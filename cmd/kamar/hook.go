@@ -67,7 +67,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				fmt.Fprint(cmd.OutOrStdout(), hook.NoteWritten(in, env))
 				return nil
 			}
-			if c := linearClient(cmd.Context(), *brain, cmd.ErrOrStderr()); c != nil {
+			if c := linearClient(); c != nil {
 				env.Tracker = c
 			}
 			if env.Remote, err = remoteClient(5 * time.Second); err != nil {

@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,14 +27,10 @@ const (
 )
 
 // Webhooks holds the secrets that sign GitHub's and Linear's webhooks for a single brain, before the ones it keeps
-// itself, and the GitHub App and Linear application whose webhooks reach the brains linked to an installation or a
-// workspace.
+// itself.
 type Webhooks struct {
 	GitHubSecret string
 	LinearSecret string
-	App          *GitHubApp
-	Linear       *LinearApp
-	Links        *Links
 }
 
 // Hooks names the webhooks a brain can take.
@@ -103,12 +98,6 @@ func hookBrains(mux *http.ServeMux, brains Brains, log *slog.Logger, env Webhook
 	}
 	mux.HandleFunc("POST "+prefix+"github", githubHook(find, log))
 	mux.HandleFunc("POST "+prefix+"linear", linearHook(find, log))
-	if env.App != nil && env.Links != nil {
-		mux.HandleFunc("POST /hooks/github-app", appHook(brains, env, log))
-	}
-	if env.Linear != nil && env.Links != nil {
-		mux.HandleFunc("POST /hooks/linear-app", linearAppHook(brains, env, log))
-	}
 }
 
 var versionTagRE = regexp.MustCompile(`^v\d`)
@@ -263,108 +252,6 @@ func takePush(store *Store, push githubPush, log *slog.Logger) (tasks int, why s
 	}
 	log.Info("github push", "repo", push.Repository.FullName, "removed", len(removed), "tasks", total)
 	return total, "", nil
-}
-
-type githubPull struct {
-	Action      string `json:"action"`
-	Number      int    `json:"number"`
-	PullRequest struct {
-		Head struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-	} `json:"pull_request"`
-	Repository struct {
-		FullName string `json:"full_name"`
-	} `json:"repository"`
-}
-
-// appHook takes the GitHub App's webhooks, for every account linked to the installation they come from: pushes,
-// which leave tasks as a repo's own webhook does, and pull requests, which get kamar's check.
-func appHook(brains Brains, hooks Webhooks, log *slog.Logger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		body, ok := signedBody(w, r, log, hooks.App.WebhookSecret, "X-Hub-Signature-256", "sha256=")
-		if !ok {
-			return
-		}
-		var head struct {
-			Action       string `json:"action"`
-			Installation struct {
-				ID int64 `json:"id"`
-			} `json:"installation"`
-		}
-		if err := json.Unmarshal(body, &head); err != nil {
-			http.Error(w, "invalid payload: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		id := strconv.FormatInt(head.Installation.ID, 10)
-		kind := r.Header.Get("X-GitHub-Event")
-		switch {
-		case kind == "installation" && head.Action == "deleted":
-			if err := hooks.Links.Forget("github", id); err != nil {
-				log.Error("github app", "err", err)
-				http.Error(w, "internal error", http.StatusInternalServerError)
-				return
-			}
-			ignore(w, log, "github app", "installation "+id+" deleted")
-			return
-		case kind == "push":
-		case kind == "pull_request" && slices.Contains([]string{"opened", "reopened", "synchronize"}, head.Action):
-		default:
-			ignore(w, log, "github app", strings.TrimSpace("event "+kind+" "+head.Action))
-			return
-		}
-		accounts := hooks.Links.Accounts("github", id)
-		if len(accounts) == 0 {
-			ignore(w, log, "github app", "installation "+id+" is linked to no brain")
-			return
-		}
-		var push githubPush
-		var pull githubPull
-		var err error
-		if kind == "push" {
-			err = json.Unmarshal(body, &push)
-		} else {
-			err = json.Unmarshal(body, &pull)
-		}
-		if err != nil {
-			http.Error(w, "invalid payload: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		total, failed := 0, false
-		for _, account := range accounts {
-			store, err := storeOf(brains, account)
-			if err == nil && kind == "push" {
-				var n int
-				n, _, err = takePush(store, push, log)
-				total += n
-			} else if err == nil {
-				err = takePR(r.Context(), hooks.App, store, head.Installation.ID, pull.Repository.FullName, pull.Number, pull.PullRequest.Head.SHA)
-				if err == nil {
-					log.Info("github pull request", "repo", pull.Repository.FullName, "number", pull.Number)
-				}
-			}
-			if err != nil {
-				log.Error("github app", "account", account, "err", err)
-				failed = true
-			}
-		}
-		if failed {
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, hookResponse{Tasks: total})
-	}
-}
-
-// storeOf returns the brain of an account: the server's only one when it keeps a single brain.
-func storeOf(brains Brains, account string) (*Store, error) {
-	switch b := brains.(type) {
-	case *Store:
-		return b, nil
-	case *Folder:
-		return b.Store(account)
-	}
-	return nil, errors.New("this server keeps no brains")
 }
 
 // linearHook turns an issue that is now closed into tasks for the notes that cite it.

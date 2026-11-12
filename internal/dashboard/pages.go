@@ -1022,14 +1022,6 @@ func notice(r *http.Request) string {
 		return "Saved. kamar takes the webhook from now on."
 	case "hook-off":
 		return "Turned off. kamar refuses the webhook until it has a secret again."
-	case "github-linked":
-		return "GitHub is connected. kamar takes the pushes and pull requests of the repos you picked."
-	case "linear-linked":
-		return "Linear is connected. Your machines take its token on their next session, and its issues that close reach kamar."
-	case "linear-unlinked":
-		return "Disconnected. Your machines revoke Linear's token and remove it on their next session."
-	case "github-unlinked":
-		return "Unlinked. The app is still installed on GitHub: uninstall it there, or link it again here."
 	}
 	return ""
 }

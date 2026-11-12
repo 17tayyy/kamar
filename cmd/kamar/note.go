@@ -287,8 +287,8 @@ func newNoteVerifyCmd(brainDir *string) *cobra.Command {
 					n.Sources = append(n.Sources, s)
 				}
 			}
-			if slices.ContainsFunc(n.Sources, func(s string) bool { return strings.HasPrefix(s, "linear:") }) && linearClient(cmd.Context(), *brainDir, cmd.ErrOrStderr()) == nil {
-				return errors.New("the note cites Linear issues and this machine cannot read Linear: connect Linear from the dashboard's Webhooks page, when the server has a Linear application, or set LINEAR_API_KEY to a personal API key")
+			if slices.ContainsFunc(n.Sources, func(s string) bool { return strings.HasPrefix(s, "linear:") }) && linearClient() == nil {
+				return errors.New("the note cites Linear issues and this machine cannot read Linear: set LINEAR_API_KEY to a personal API key")
 			}
 			n.Verified, _ = time.Parse(time.DateOnly, time.Now().Format(time.DateOnly))
 			data, err := n.Marshal()
@@ -383,23 +383,18 @@ func checkOptions(ctx context.Context, brainDir string, warn io.Writer) (check.O
 		return check.Options{}, err
 	}
 	opts := check.Options{Brain: brainDir, Repos: reg}
-	if c := linearClient(ctx, brainDir, warn); c != nil {
+	if c := linearClient(); c != nil {
 		opts.Tracker = c
 	}
 	return opts, nil
 }
 
-// linearClient is how this machine reads Linear: with the personal key in LINEAR_API_KEY, or with the token the brain
-// keeps once Linear was connected from the dashboard, renewed when it is about to expire; nil with neither.
-func linearClient(ctx context.Context, brainDir string, warn io.Writer) *linear.Client {
+// linearClient is how this machine reads Linear: with the personal key in LINEAR_API_KEY, or nil without one.
+func linearClient() *linear.Client {
 	if key := os.Getenv("LINEAR_API_KEY"); key != "" {
 		return linear.New(key)
 	}
-	c, _, err := linear.OAuth{}.FromBrain(ctx, brainDir)
-	if err != nil {
-		fmt.Fprintln(warn, "kamar:", err)
-	}
-	return c
+	return nil
 }
 
 func validSources(sources []string) error {

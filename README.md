@@ -159,8 +159,8 @@ flowchart LR
   end
   brain <-->|"pull · push"| server["kamar serve<br>SQLite · dashboard"]
   server <-->|"MCP"| others["claude.ai · ChatGPT<br>other agents"]
-  github["GitHub"] -->|"webhooks · app"| server
-  linear["Linear"] -->|"webhooks · OAuth"| server
+  github["GitHub"] -->|"webhooks"| server
+  linear["Linear"] -->|"webhooks"| server
 ```
 
 - **One brain.** It is a folder of markdown notes. `me/` holds what applies everywhere,
@@ -382,26 +382,7 @@ on the server set them too. With `--accounts`, each account has its own, at
 `/hooks/<account>/github` and `/hooks/<account>/linear`. `kamar link` records which GitHub
 repo belongs to which project. Only `/hooks/*` needs to be reachable from the internet.
 
-**In one click.** Instead of a webhook in every repo, a server can connect GitHub and
-Linear from the same page:
-
-- **GitHub App.** `kamar github-app --url <server>` makes one in your browser and saves
-  its keys to a file; `kamar serve --github-app <file>`, or `KAMAR_GITHUB_APP` set to it,
-  takes its webhooks. People install it on their account or organization, pick the
-  repos, and sign in with GitHub to show the installation is theirs. Each pull request gets a check named kamar: how many notes
-  cite files it removes or moves, and how many pitfalls are noted on files it changes,
-  never which notes. On a sealed brain the check waits until one of your machines
-  answers it: when it next starts an agent session in that project, runs `kamar tasks`, or
-  has `kamar open` running. GitHub sends pushes only to apps that may read code; kamar reads
-  the lists of files, never what they hold.
-- **Linear.** With `KAMAR_LINEAR_CLIENT_ID` and `KAMAR_LINEAR_WEBHOOK_SECRET` from a Linear
-  OAuth application, **Connect Linear** lets kamar read a workspace. The issues that close
-  reach the brain, and the machines get a read-only token that renews itself each day,
-  kept in the brain's `linear.json`. On a sealed brain the server hands the token to the
-  machines sealed for their keys and cannot read it; on a brain in the clear it syncs like
-  any other file.
-
-`kamar check` reads Linear with that token, or with a personal API key in `LINEAR_API_KEY`.
+`kamar check` reads Linear with a personal API key in `LINEAR_API_KEY`.
 
 ### MCP
 
@@ -448,7 +429,6 @@ kamar obsidian import ~/vaults/notes --to acme --dry-run   # bring a vault's not
 | `kamar tidy` | List duplicate preferences, notes in the wrong folder, notes that grow by additions and notes to archive |
 | `kamar skills save` | Record where your skills come from, and keep the ones that have no source |
 | `kamar serve` | Run the server |
-| `kamar github-app` | Make the GitHub App a server takes pushes and pull requests from |
 | `kamar remote`, `pull`, `push`, `sync`, `resolve` | Sync with the server |
 | `kamar approve` | Let in a machine or an app that shows a code |
 | `kamar keys` | Seal the brain, approve machines, recover the key, let cloud AIs in |
@@ -464,8 +444,8 @@ kamar obsidian import ~/vaults/notes --to acme --dry-run   # bring a vault's not
 ## Privacy
 
 Your brain stays on your machines and your server, and a sealed one is only readable on
-your machines. kamar talks to your server and, once you connect it or give it a key, to
-Linear; a server with a GitHub App talks to GitHub. Nothing else. It never asks for your
+your machines. kamar talks to your server and, once you give it a key, to Linear. Nothing
+else. It never asks for your
 Claude credentials or stores them.
 
 A note that looks like it holds a key or a token stays on the machine, and the push says

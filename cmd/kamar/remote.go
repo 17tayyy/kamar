@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,14 +20,13 @@ import (
 	"golang.org/x/term"
 
 	"github.com/17tayyy/kamar/internal/dashboard"
-	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/ui"
 )
 
 func newServeCmd() *cobra.Command {
-	var db, dir, account, addr, certFile, keyFile, signInURL, accountService, statusURL, maxSize, maxFile, githubApp string
+	var db, dir, account, addr, certFile, keyFile, signInURL, accountService, statusURL, maxSize, maxFile string
 	var sealedOnly bool
 	var maxRequests int
 	var admin adminFlags
@@ -50,20 +48,6 @@ func newServeCmd() *cobra.Command {
 			"--accounts, each account sets its own, at /hooks/<account>/github and\n" +
 			"/hooks/<account>/linear. --hook-secret github|linear saves one read from stdin.\n" +
 			"Only /hooks/ needs to be reachable from the internet.\n\n" +
-			"With --github-app or KAMAR_GITHUB_APP set to the file kamar github-app writes, people\n" +
-			"connect GitHub from the Webhooks page in one go: they install the app on their account\n" +
-			"or organization and pick the repos, and the app's webhooks, at POST /hooks/github-app,\n" +
-			"reach every brain linked to that installation. kamar also checks each pull request: how\n" +
-			"many notes cite files it removes or moves, and how many pitfalls are noted on files it\n" +
-			"changes, never which. On a sealed brain the check waits for one of its machines, which\n" +
-			"can read the notes.\n\n" +
-			"With KAMAR_LINEAR_CLIENT_ID and KAMAR_LINEAR_WEBHOOK_SECRET, from a Linear OAuth\n" +
-			"application whose callback URL is the server's /webhooks/linear/callback and whose\n" +
-			"webhook, on issues, is its /hooks/linear-app, people connect Linear from the Webhooks\n" +
-			"page: the issues that close in their workspace reach their brain, and their machines\n" +
-			"get Linear's token, sealed for them on an encrypted brain, to check the issues notes\n" +
-			"cite. The application is used without its secret: PKCE stands for it, so the\n" +
-			"machines renew the token themselves; on an encrypted brain the server cannot read it.\n\n" +
 			"To use the API from outside your network, serve it over https: behind a tunnel or\n" +
 			"a proxy with a certificate, or with --tls-cert and --tls-key.\n\n" +
 			"The same address serves the dashboard. kamar open, on a connected machine, opens it\n" +
@@ -145,30 +129,6 @@ func newServeCmd() *cobra.Command {
 			defer stop()
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			hooks := remote.Webhooks{GitHubSecret: os.Getenv("KAMAR_GITHUB_SECRET"), LinearSecret: os.Getenv("KAMAR_LINEAR_SECRET")}
-			linksFile := db + ".links.json"
-			if dir != "" {
-				linksFile = filepath.Join(dir, ".links.json")
-			}
-			links, err := remote.OpenLinks(linksFile)
-			if err != nil {
-				return err
-			}
-			hooks.Links = links
-			if folder, ok := brains.(*remote.Folder); ok {
-				folder.SetLinks(links)
-			}
-			if githubApp = cmp.Or(githubApp, os.Getenv("KAMAR_GITHUB_APP")); githubApp != "" {
-				if hooks.App, err = remote.LoadGitHubApp(githubApp); err != nil {
-					return err
-				}
-			}
-			if id := os.Getenv("KAMAR_LINEAR_CLIENT_ID"); id != "" {
-				secret := os.Getenv("KAMAR_LINEAR_WEBHOOK_SECRET")
-				if secret == "" {
-					return errors.New("KAMAR_LINEAR_CLIENT_ID goes with KAMAR_LINEAR_WEBHOOK_SECRET, the secret that signs the Linear application's webhooks")
-				}
-				hooks.Linear = &remote.LinearApp{OAuth: linear.OAuth{ClientID: id}, WebhookSecret: secret}
-			}
 			api := remote.Handler(brains, log, hooks)
 			devices, signins := remote.NewDevices(), remote.NewSignIns()
 			oauthKey := db + ".oauth-key"
@@ -233,12 +193,6 @@ func newServeCmd() *cobra.Command {
 			if _, ok := brains.(*remote.Folder); ok && (hooks.GitHubSecret != "" || hooks.LinearSecret != "") {
 				log.Warn("KAMAR_GITHUB_SECRET and KAMAR_LINEAR_SECRET are left unused: with --accounts, each account sets its own on the dashboard's Webhooks page")
 			}
-			if hooks.App != nil {
-				where = append(where, "github_app", hooks.App.Slug)
-			}
-			if hooks.Linear != nil {
-				where = append(where, "linear_app", true)
-			}
 			if limits != (remote.Limits{}) {
 				where = append(where, "max_size", limits.Size, "max_file", limits.File, "max_requests", limits.Requests)
 			}
@@ -263,7 +217,6 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&maxFile, "max-file", "", "the largest file a brain may hold, such as 2M")
 	cmd.Flags().IntVar(&maxRequests, "max-requests", 0, "API requests a minute each brain may make, in bursts of as many")
 	cmd.Flags().StringVar(&signInURL, "sign-in-url", "", "send people without a token to this sign-in page, such as a sign-up service's")
-	cmd.Flags().StringVar(&githubApp, "github-app", "", "take pushes and pull requests from the GitHub App whose keys kamar github-app wrote to this file (or KAMAR_GITHUB_APP)")
 	cmd.Flags().StringVar(&statusURL, "status-url", "", "link the dashboard to this page that says whether the service works")
 	cmd.Flags().StringVar(&accountService, "account-service", "", "with --accounts: ask this sign-up service's URL, with {account} in it, what each account's plan is, for the Account page")
 	cmd.Flags().StringVar(&admin.newToken, "new-token", "", "create a token for this machine name, print it and exit")

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/note"
 	"github.com/17tayyy/kamar/internal/secrets"
 )
@@ -64,10 +63,9 @@ func Kept(path string, data []byte) (bool, error) {
 	return note.KeptLocal(data)
 }
 
-// Leaks says what looks like a secret in a file of the brain, by line and kind, or "" when it has none. Linear's
-// token, which Connect Linear gave the machines to share, is the one secret the brain keeps on purpose.
+// Leaks says what looks like a secret in a file of the brain, by line and kind, or "" when it has none.
 func Leaks(path string, data []byte) string {
-	if bytes.IndexByte(data, 0) >= 0 || (path == linear.TokenFile && linear.IsToken(data)) {
+	if bytes.IndexByte(data, 0) >= 0 {
 		return ""
 	}
 	found := secrets.Scan(data)

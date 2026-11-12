@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -31,11 +30,6 @@ type localTask struct {
 	Event json.RawMessage `json:"event"`
 }
 
-// AnswerCheck tells the server what comparing a pull request with this machine's copy of the notes found.
-func (c *Client) AnswerCheck(ctx context.Context, a CheckAnswer) error {
-	return c.do(ctx, http.MethodPost, "/api/checks", a, &struct{}{})
-}
-
 // Events returns the webhook events a sealed brain kept after since, and the cursor to ask from next time.
 func (c *Client) Events(ctx context.Context, since int64) ([]Event, int64, error) {
 	var out eventsResponse
@@ -46,7 +40,6 @@ func (c *Client) Events(ctx context.Context, since int64) ([]Event, int64, error
 // SyncTasks applies the webhook events a sealed brain kept since the last time to this machine's copy of its notes,
 // as the server does for a brain in the clear: a task opens on each note an event leaves something to fix in, and
 // closes once the note no longer does. GitHub events reach the project the brain's remotes.yaml maps their repo to.
-// A pull request waiting for kamar's check is compared with the notes of that project, and the counts sent back.
 func SyncTasks(ctx context.Context, c *Client, brain string) error {
 	st, err := loadTasks(brain)
 	if err != nil {
@@ -66,19 +59,9 @@ func SyncTasks(ctx context.Context, c *Client, brain string) error {
 			return err
 		}
 	}
-	var answerErr error
 	for _, e := range events {
 		var ev event
 		if err := json.Unmarshal(e.Event, &ev); err != nil {
-			continue
-		}
-		if ev.PR != nil {
-			answer := CheckAnswer{}
-			if r, ok := remotes.Lookup(e.Remote); ok {
-				answer = prReport(projectNotes(notes, r.Project), r.Dir, ev.PR.Files)
-			}
-			answer.Check = ev.PR.Check
-			answerErr = errors.Join(answerErr, c.AnswerCheck(ctx, answer))
 			continue
 		}
 		project := ""
@@ -120,39 +103,22 @@ func SyncTasks(ctx context.Context, c *Client, brain string) error {
 		}
 	}
 	st.Tasks, st.Cursor = kept, cursor
-	return errors.Join(st.save(brain), answerErr)
-}
-
-func projectNotes(notes []check.Note, project string) []check.Note {
-	var out []check.Note
-	for _, n := range notes {
-		if id, _ := NoteProject(n.Path); id == project {
-			out = append(out, n)
-		}
-	}
-	return out
+	return st.save(brain)
 }
 
 // OpenTasks returns the open tasks of a project, "me" for the global notes: the server's, or for a sealed brain the
-// ones this machine keeps, after applying the events it had not fetched yet. On the way it takes into the brain what
-// the server holds for this machine, such as Linear's token.
+// ones this machine keeps, after applying the events it had not fetched yet.
 func OpenTasks(ctx context.Context, c *Client, brain, project string) ([]Task, error) {
 	if err := c.Unlock(ctx); err != nil {
 		return nil, err
 	}
-	var handoffErr error
-	if err := TakeHandoff(ctx, c, brain); err != nil {
-		handoffErr = fmt.Errorf("Linear's token: %w", err)
-	}
 	if c.Key == nil {
-		tasks, err := c.Tasks(ctx, project)
-		return tasks, errors.Join(err, handoffErr)
+		return c.Tasks(ctx, project)
 	}
 	if err := SyncTasks(ctx, c, brain); err != nil {
-		return nil, errors.Join(err, handoffErr)
+		return nil, err
 	}
-	tasks, err := LocalTasks(brain, project)
-	return tasks, errors.Join(err, handoffErr)
+	return LocalTasks(brain, project)
 }
 
 // MirrorTasks copies the open tasks this machine keeps for a sealed brain into store, the server of its decrypted copy
