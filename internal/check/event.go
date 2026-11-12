@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 // Note is one note of the brain as a server holds it: its path, its content and when its file was written.

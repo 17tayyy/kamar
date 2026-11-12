@@ -23,7 +23,7 @@ type machine struct {
 
 func setup(t *testing.T) (*Store, string, machine, machine) {
 	t.Helper()
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSyncBetweenTwoMachines(t *testing.T) {
 	write(t, filepath.Join(desktop.brain, "me/use-uv.md"), "uv\n")
 	write(t, filepath.Join(desktop.brain, "projects/acme/a.md"), "a\n")
 	write(t, filepath.Join(desktop.brain, ".git/HEAD"), "local only\n")
-	write(t, filepath.Join(desktop.brain, ".wong/imported.json"), "{}\n")
+	write(t, filepath.Join(desktop.brain, ".kamar/imported.json"), "{}\n")
 	if err := os.Chtimes(filepath.Join(desktop.brain, "projects/acme/a.md"), written, written); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestConflictsAreKeptAndResolved(t *testing.T) {
 		if got := read(t, filepath.Join(laptop.brain, note)); got != "laptop version\n" {
 			t.Errorf("the conflict overwrote the laptop's file: %q", got)
 		}
-		if got := read(t, filepath.Join(laptop.brain, ".wong/conflicts", note)); got != "desktop version\n" {
+		if got := read(t, filepath.Join(laptop.brain, ".kamar/conflicts", note)); got != "desktop version\n" {
 			t.Errorf("server copy = %q", got)
 		}
 		if got := pull(t, laptop).Conflicts; !slices.Equal(got, []string{note}) {
@@ -195,7 +195,7 @@ func TestConflictsAreKeptAndResolved(t *testing.T) {
 				t.Errorf("keepLocal=%v: %s has %q, want %q", keepLocal, m.brain, got, want)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(laptop.brain, ".wong/conflicts", note)); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(laptop.brain, ".kamar/conflicts", note)); !os.IsNotExist(err) {
 			t.Error("the conflict copy was left behind")
 		}
 		if err := Resolve(laptop.brain, note, true); err == nil {
@@ -211,7 +211,7 @@ func TestTheServerRefusesBadRequests(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Errorf("health: %v, %v", resp, err)
 	}
-	for _, token := range []string{"", "wong_unknown"} {
+	for _, token := range []string{"", "kamar_unknown"} {
 		c := NewClient(url, token, time.Second)
 		if _, _, err := c.Changes(context.Background(), 0); err == nil || !strings.Contains(err.Error(), "401") {
 			t.Errorf("token %q: %v", token, err)

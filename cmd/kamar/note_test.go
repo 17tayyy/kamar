@@ -15,7 +15,7 @@ func noteEnv(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("LINEAR_API_KEY", "")
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 	for rel, content := range map[string]string{
 		"projects/acme/broken.md": "---\nname: broken\ndescription: d\nkind: project\nscope: project:acme\n---\nSee [[gone]].\n",
 		"projects/acme/orca.md":   "---\nname: orca\ndescription: the orca cli\nkind: reference\nscope: project:acme\n---\nUse orca.exe.\n",
@@ -51,7 +51,7 @@ func TestNoteShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"~/.wong/projects/acme/broken.md\n", "See [[gone]].", "findings:\n  stale  [[gone]]  links to a note that does not exist"} {
+	for _, want := range []string{"~/.kamar/projects/acme/broken.md\n", "See [[gone]].", "findings:\n  stale  [[gone]]  links to a note that does not exist"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -197,7 +197,7 @@ func TestNoteWriteKeepsTagsLinksAndNotesTidy(t *testing.T) {
 		t.Errorf("related notes after writing: %v\n%s", err, out)
 	}
 	if out, err := run(t, "--brain", brain, "tags"); err != nil || out != "deploy (2)\nci (1)\n" {
-		t.Errorf("wong tags = %q, %v", out, err)
+		t.Errorf("kamar tags = %q, %v", out, err)
 	}
 }
 
@@ -223,7 +223,7 @@ func TestNoteArchive(t *testing.T) {
 	if out, err := run(t, "--brain", brain, "note", "search", "--archive", "orca"); err != nil || !strings.Contains(out, "1 archived notes match:") || !strings.Contains(out, "projects/acme/archive/orca.md") {
 		t.Errorf("search --archive: %v\n%s", err, out)
 	}
-	if out, err := run(t, "--brain", brain, "note", "show", "orca"); err != nil || !strings.Contains(out, "archived: wong check leaves it alone") {
+	if out, err := run(t, "--brain", brain, "note", "show", "orca"); err != nil || !strings.Contains(out, "archived: kamar check leaves it alone") {
 		t.Errorf("show an archived note: %v\n%s", err, out)
 	}
 	if out, err := run(t, "--brain", brain, "note", "unarchive", "orca"); err != nil || !strings.Contains(out, "brought back projects/acme/archive/orca.md -> projects/acme/orca.md") {

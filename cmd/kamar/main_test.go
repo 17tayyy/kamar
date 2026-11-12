@@ -15,7 +15,7 @@ func TestVersion(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); !strings.HasPrefix(got, "wong version ") {
+	if got := out.String(); !strings.HasPrefix(got, "kamar version ") {
 		t.Errorf("output = %q", got)
 	}
 }

@@ -12,14 +12,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/graph"
-	"github.com/17tayyy/wong/internal/link"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/repos"
-	"github.com/17tayyy/wong/internal/skills"
+	"github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/graph"
+	"github.com/17tayyy/kamar/internal/link"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/repos"
+	"github.com/17tayyy/kamar/internal/skills"
 )
 
 const (
@@ -30,7 +30,7 @@ const (
 	indexMark   = "\x00index\x00"
 )
 
-// Input is the part of a hook's JSON input that wong reads.
+// Input is the part of a hook's JSON input that kamar reads.
 type Input struct {
 	SessionID      string   `json:"session_id"`
 	Cwd            string   `json:"cwd"`
@@ -55,7 +55,7 @@ type Env struct {
 	Home    string
 	Repos   repos.Registry
 	Tracker check.Tracker
-	// Remote is this machine's wong server, or nil when it has none.
+	// Remote is this machine's kamar server, or nil when it has none.
 	Remote *remote.Client
 }
 
@@ -69,17 +69,17 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 	if env.Remote != nil {
 		_, pullErr := remote.Pull(ctx, env.Remote, env.Brain)
 		if pullErr != nil {
-			fmt.Fprintln(os.Stderr, "wong: pull:", pullErr)
+			fmt.Fprintln(os.Stderr, "kamar: pull:", pullErr)
 		}
 		if st, err := remote.LoadState(env.Brain); err == nil && len(st.Conflicts) > 0 {
-			fmt.Fprintf(&b, "wong: %d notes of the brain changed both here and on another machine; the server's versions are in %s. "+
-				"Compare them, keep or merge, then run `wong resolve <path> --keep local|server` (ask the user if unsure).\n\n",
-				len(st.Conflicts), link.MemoryDir(env.Brain, env.Home, ".wong/conflicts"))
+			fmt.Fprintf(&b, "kamar: %d notes of the brain changed both here and on another machine; the server's versions are in %s. "+
+				"Compare them, keep or merge, then run `kamar resolve <path> --keep local|server` (ask the user if unsure).\n\n",
+				len(st.Conflicts), link.MemoryDir(env.Brain, env.Home, ".kamar/conflicts"))
 		}
 		if errors.Is(pullErr, remote.ErrLocked) {
-			b.WriteString("wong: the brain is end-to-end encrypted and this machine has no key yet, so it did not sync; it asked for one. " +
-				"Tell the user to run `wong keys` here to see this machine's code and `wong keys approve` on a machine that has the key, " +
-				"approving it only if it shows the same code, or to run `wong keys recover` here with the recovery code.\n\n")
+			b.WriteString("kamar: the brain is end-to-end encrypted and this machine has no key yet, so it did not sync; it asked for one. " +
+				"Tell the user to run `kamar keys` here to see this machine's code and `kamar keys approve` on a machine that has the key, " +
+				"approving it only if it shows the same code, or to run `kamar keys recover` here with the recovery code.\n\n")
 		}
 		if st, err := env.Remote.Standing(ctx); err == nil {
 			if st.Moved != "" {
@@ -87,11 +87,11 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 				if env.Remote.Key != nil {
 					approve = ", and to approve this machine from one that has the key"
 				}
-				fmt.Fprintf(&b, "wong: the user moved their brain to %s, but this machine still syncs with the old server. Tell the user to run "+
-					"`wong setup %s` here%s.\n\n", st.Moved, st.Moved, approve)
+				fmt.Fprintf(&b, "kamar: the user moved their brain to %s, but this machine still syncs with the old server. Tell the user to run "+
+					"`kamar setup %s` here%s.\n\n", st.Moved, st.Moved, approve)
 			}
 			if st.Notice != "" {
-				fmt.Fprintf(&b, "wong: about the user's wong account: %s Tell the user at the start of your answer.\n\n", strings.TrimSpace(st.Notice+" "+st.Link))
+				fmt.Fprintf(&b, "kamar: about the user's kamar account: %s Tell the user at the start of your answer.\n\n", strings.TrimSpace(st.Notice+" "+st.Link))
 			}
 		}
 		if keys, err := env.Remote.Keys(ctx); err == nil && keys.Wrapped != nil && len(keys.Pending) > 0 {
@@ -103,7 +103,7 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 			if len(names) == 1 {
 				verb = "waits"
 			}
-			fmt.Fprintf(&b, "wong: %s %s for the key of the end-to-end encrypted brain. Tell the user to run `wong keys approve` "+
+			fmt.Fprintf(&b, "kamar: %s %s for the key of the end-to-end encrypted brain. Tell the user to run `kamar keys approve` "+
 				"in a terminal here and to approve each one only if it shows the same code.\n\n", strings.Join(names, ", "), verb)
 		}
 	}
@@ -119,8 +119,8 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 			if p := projects(env.Brain); len(p) > 0 {
 				known = " (in the brain: " + strings.Join(p, ", ") + ")"
 			}
-			fmt.Fprintf(&b, "wong: this repo is not linked to the brain, so %s. "+
-				"If it belongs to a project%s, link it with `wong link --project <id>` and restart the session.\n",
+			fmt.Fprintf(&b, "kamar: this repo is not linked to the brain, so %s. "+
+				"If it belongs to a project%s, link it with `kamar link --project <id>` and restart the session.\n",
 				outside, known)
 		}
 		if !env.Agent.hasMemory() {
@@ -131,11 +131,11 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 	}
 
 	if !env.Agent.hasMemory() {
-		fmt.Fprintf(&b, "wong: the brain's project %q (%s) is your memory in this session, shared with every agent the user works with. "+
+		fmt.Fprintf(&b, "kamar: the brain's project %q (%s) is your memory in this session, shared with every agent the user works with. "+
 			"Its notes, one a line; read the ones that bear on your task:\n%s\n",
 			project, link.MemoryDir(env.Brain, env.Home, "projects/"+project), indexMark)
 	} else {
-		fmt.Fprintf(&b, "wong: this session's memory is the brain's project %q (%s).\n",
+		fmt.Fprintf(&b, "kamar: this session's memory is the brain's project %q (%s).\n",
 			project, link.MemoryDir(env.Brain, env.Home, "projects/"+project))
 	}
 	for _, shelf := range []struct{ dir, who string }{{"projects/" + project, "This project"}, {"me", "me/"}} {
@@ -148,7 +148,7 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 			notes = "note"
 		}
 		fmt.Fprintf(&b, "%s keeps %d archived %s in %s, out of your memory on purpose: read them, or run "+
-			"`wong note search --archive <words>`, only when the user asks about older work.\n",
+			"`kamar note search --archive <words>`, only when the user asks about older work.\n",
 			shelf.who, n, notes, link.MemoryDir(env.Brain, env.Home, shelf.dir+"/"+brain.ArchiveDir))
 	}
 	globalIndex(&b, env)
@@ -159,22 +159,22 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 		findings = rep.Findings
 		if env.Remote != nil {
 			if err := env.Remote.ReportFindings(ctx, project, shared(env.Brain, rep.Findings)); err != nil {
-				fmt.Fprintln(os.Stderr, "wong: findings:", err)
+				fmt.Fprintln(os.Stderr, "kamar: findings:", err)
 			}
 		}
 	}
-	list := fmt.Sprintf("`wong check --project %s` lists everything", project)
+	list := fmt.Sprintf("`kamar check --project %s` lists everything", project)
 	if env.Remote != nil {
 		tasks, err := remote.OpenTasks(ctx, env.Remote, env.Brain, project)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "wong: tasks:", err)
+			fmt.Fprintln(os.Stderr, "kamar: tasks:", err)
 		}
 		for _, t := range tasks {
 			if !slices.ContainsFunc(findings, func(f check.Finding) bool { return f.Note == t.Note && f.Ref == t.Ref }) {
 				findings = append(findings, check.Finding{Note: t.Note, Severity: check.Severity(t.Severity), Ref: t.Ref, Message: t.Message})
 			}
 		}
-		list = fmt.Sprintf("`wong check --project %s` and `wong tasks --project %s` list everything", project, project)
+		list = fmt.Sprintf("`kamar check --project %s` and `kamar tasks --project %s` list everything", project, project)
 	}
 	var deploys, stale []check.Finding
 	review := map[string]bool{}
@@ -189,7 +189,7 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 		}
 	}
 	if len(deploys) > 0 {
-		b.WriteString("\nwong: notes of this project leave work for a deploy that has happened. Tell the user about it before " +
+		b.WriteString("\nkamar: notes of this project leave work for a deploy that has happened. Tell the user about it before " +
 			"you start on their request:\n")
 		for _, f := range deploys {
 			fmt.Fprintf(&b, "- %s: %s\n", f.Note, f.Message)
@@ -200,7 +200,7 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 		if len(stale) == 1 {
 			says = "1 finding says"
 		}
-		fmt.Fprintf(&b, "\nwong check: %s notes of this project's memory contradict their sources. "+
+		fmt.Fprintf(&b, "\nkamar check: %s notes of this project's memory contradict their sources. "+
 			"When you have finished what the user asked, fix them with the %s skill, one note at a time "+
 			"(%s):\n", says, skill(env.Agent), list)
 		for i, f := range stale {
@@ -221,11 +221,11 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 			names, more = names[:maxReview], fmt.Sprintf(" and %d more", len(names)-maxReview)
 		}
 		if len(review) == 1 {
-			fmt.Fprintf(&b, "\nwong check: this note of this project may be outdated: %s. If it bears on your task, check it against its "+
+			fmt.Fprintf(&b, "\nkamar check: this note of this project may be outdated: %s. If it bears on your task, check it against its "+
 				"sources and fix it before relying on it; otherwise maintain it with the %s skill when you have finished "+
 				"what the user asked.\n", names[0], skill(env.Agent))
 		} else {
-			fmt.Fprintf(&b, "\nwong check: these %d notes of this project may be outdated: %s%s. If one bears on your task, check it against "+
+			fmt.Fprintf(&b, "\nkamar check: these %d notes of this project may be outdated: %s%s. If one bears on your task, check it against "+
 				"its sources and fix it before relying on it. When you have finished what the user asked, maintain up to %d of the others "+
 				"with the %s skill.\n", len(review), strings.Join(names, ", "), more, maxMaintain, skill(env.Agent))
 		}
@@ -254,8 +254,8 @@ func saving(b *strings.Builder, env Env, shelf, scope string) {
 	if !env.Agent.hasMemory() {
 		fmt.Fprintf(b, "\nYou have no memory of your own between sessions: the brain is it. When you learn something worth keeping "+
 			"(what the user prefers or corrects, a decision and why, how something works that the code and its history do not say), "+
-			"look for a note on it with `wong note search <words>` and update it, or write a new one with `wong note write --to %s` "+
-			"(see `wong note write --help`). Never save what the repo already records, or what only matters to this session.\n", shelf)
+			"look for a note on it with `kamar note search <words>` and update it, or write a new one with `kamar note write --to %s` "+
+			"(see `kamar note write --help`). Never save what the repo already records, or what only matters to this session.\n", shelf)
 	}
 	fmt.Fprintf(b, "\nWhen you save a note in the brain, its frontmatter carries at the top level, beside name and description and not under "+
 		"metadata: `kind` (%s; a pitfall is what was tried and failed, or what is fragile, in the files it cites), "+

@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 // Modern versions carry their version on every request; legacy ones open with an initialize handshake.
@@ -40,9 +40,9 @@ const (
 	maxMessage = 4 << 20
 )
 
-const instructions = `wong is the user's external brain for coding agents: memory notes, preferences and skills, kept on their own server and checked against their sources.
+const instructions = `kamar is the user's external brain for coding agents: memory notes, preferences and skills, kept on their own server and checked against their sources.
 
-At the start of a task, call get_context with the repo you work in. Read the notes that apply with read_note and follow the user's preferences in them. Keep the brain true: when a note is wrong or out of date, fix it with edit_note and mark it with verify_note; write what you learn with write_note. Point to the source (issue, commit, file) instead of copying its state. Ask the user before deleting a note, archiving one or moving one to another project. Archived notes stay out of searches unless asked for: look there only when the user asks about older work. Every change is signed with this connection's token and can be undone from the wong dashboard.`
+At the start of a task, call get_context with the repo you work in. Read the notes that apply with read_note and follow the user's preferences in them. Keep the brain true: when a note is wrong or out of date, fix it with edit_note and mark it with verify_note; write what you learn with write_note. Point to the source (issue, commit, file) instead of copying its state. Ask the user before deleting a note, archiving one or moving one to another project. Archived notes stay out of searches unless asked for: look there only when the user asks about older work. Every change is signed with this connection's token and can be undone from the kamar dashboard.`
 
 type message struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -105,8 +105,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if token == "" || session.Store == nil {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="wong", resource_metadata="`+remote.BaseURL(r)+`/.well-known/oauth-protected-resource/mcp"`)
-		http.Error(w, "send a wong token: Authorization: Bearer <token>", http.StatusUnauthorized)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="kamar", resource_metadata="`+remote.BaseURL(r)+`/.well-known/oauth-protected-resource/mcp"`)
+		http.Error(w, "send a kamar token: Authorization: Bearer <token>", http.StatusUnauthorized)
 		return
 	}
 	if !s.limits.allow(session.Who()) {
@@ -222,7 +222,7 @@ func (s *Server) legacy(w http.ResponseWriter, r *http.Request, machine string, 
 }
 
 func (s *Server) info() map[string]string {
-	return map[string]string{"name": "wong", "title": "wong", "version": s.version}
+	return map[string]string{"name": "kamar", "title": "kamar", "version": s.version}
 }
 
 // call runs a tool and turns what it returns, or why it refused, into a tool result. On a sealed brain it runs on the
@@ -243,12 +243,12 @@ func (s *Server) call(machine string, p params) map[string]any {
 	switch {
 	case err != nil:
 		s.log.Error("mcp", "tool", p.Name, "machine", machine, "err", err)
-		return failed("The wong server could not open the encrypted brain to run " + p.Name + ", and kept none of its changes; try again. Its log has the details.")
+		return failed("The kamar server could not open the encrypted brain to run " + p.Name + ", and kept none of its changes; try again. Its log has the details.")
 	case !opened:
 		s.log.Info("mcp", "tool", p.Name, "machine", machine, "refused", "sealed")
-		return failed("This brain is end-to-end encrypted and its owner has not let the AIs that run in the cloud read it, so the wong server " +
+		return failed("This brain is end-to-end encrypted and its owner has not let the AIs that run in the cloud read it, so the kamar server " +
 			"cannot answer " + p.Name + ". Its notes are on the user's machines, where Claude Code and other local agents read them directly. " +
-			"The user can let cloud AIs in by running wong keys cloud-ai on, on a machine that holds the key.")
+			"The user can let cloud AIs in by running kamar keys cloud-ai on, on a machine that holds the key.")
 	}
 	return out
 }
@@ -274,7 +274,7 @@ func (s *Server) run(machine string, p params) map[string]any {
 		return failed(err.Error())
 	case err != nil:
 		s.log.Error("mcp", "tool", p.Name, "machine", machine, "err", err)
-		return failed("The wong server failed to run " + p.Name + "; nothing was changed. Its log has the details.")
+		return failed("The kamar server failed to run " + p.Name + "; nothing was changed. Its log has the details.")
 	}
 	s.log.Info("mcp", "tool", p.Name, "machine", machine)
 	return map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": false}

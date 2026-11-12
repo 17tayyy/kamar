@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 type Severity string
@@ -211,7 +211,7 @@ func newLoaded(rel string, n *note.Note, written time.Time) loaded {
 	if !n.Verified.IsZero() {
 		if !written.IsZero() && n.Verified.After(written.Add(24*time.Hour)) {
 			doubts = append(doubts, Finding{rel, Review, "verified", fmt.Sprintf("verified says %s, but the file was last written on %s: "+
-				"wong ignores it; set verified only with wong note verify", day(n.Verified), day(written))})
+				"kamar ignores it; set verified only with kamar note verify", day(n.Verified), day(written))})
 		} else {
 			verified = n.Verified.AddDate(0, 0, 1)
 		}
@@ -219,7 +219,7 @@ func newLoaded(rel string, n *note.Note, written time.Time) loaded {
 	last, ok := n.LastWrite(written)
 	if !ok {
 		doubts = append(doubts, Finding{rel, Review, "modified", fmt.Sprintf("metadata.modified says %s, but the file was last written on %s: "+
-			"wong goes by the file's date; leave modified to Claude Code and never write it by hand", n.Modified().UTC().Format("2006-01-02 15:04"), written.UTC().Format("2006-01-02 15:04"))})
+			"kamar goes by the file's date; leave modified to Claude Code and never write it by hand", n.Modified().UTC().Format("2006-01-02 15:04"), written.UTC().Format("2006-01-02 15:04"))})
 	}
 	r := extract(n.Description + "\n" + n.Body)
 	r.addSources(n.Sources)
@@ -342,7 +342,7 @@ func (c *checker) check(l loaded) []Finding {
 	return out
 }
 
-// tag finds what is wrong with a tag: a spelling wong does not keep, or a variant of a tag more notes use.
+// tag finds what is wrong with a tag: a spelling kamar does not keep, or a variant of a tag more notes use.
 func (c *checker) tag(t string) (Severity, string, bool) {
 	norm, err := note.NormalizeTag(t)
 	if err != nil {

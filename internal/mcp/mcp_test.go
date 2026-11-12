@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 const deploy = "---\nname: deploy-runbook\ndescription: How a release goes out\nkind: reference\nscope: project:acme\n---\nMerge to `main`, then promote.\n"
@@ -28,7 +28,7 @@ type client struct {
 
 func setup(t *testing.T) (*remote.Store, client) {
 	t.Helper()
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestTheEndpointGuardsItself(t *testing.T) {
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("GET: %d", resp.StatusCode)
 	}
-	if code, _ := (client{t, c.url, "wong_wrong"}).post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil); code != http.StatusUnauthorized {
+	if code, _ := (client{t, c.url, "kamar_wrong"}).post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil); code != http.StatusUnauthorized {
 		t.Errorf("an unknown token: %d", code)
 	}
 	if code, _ := c.post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Origin": "https://evil.example"}); code != http.StatusForbidden {
@@ -414,7 +414,7 @@ func TestUnauthorizedPointsToOAuth(t *testing.T) {
 }
 
 func TestASealedBrainAnswersNoTool(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestASealedBrainAnswersNoTool(t *testing.T) {
 }
 
 func TestASealedBrainAnswersTheCloudAIsItLetIn(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

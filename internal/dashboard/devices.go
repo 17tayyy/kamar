@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 const maxWrongCodes = 10
@@ -74,7 +74,7 @@ func (d *Dashboard) approveDevice(w http.ResponseWriter, r *http.Request, machin
 	if !ok {
 		d.guesses.miss(who)
 		w.WriteHeader(http.StatusNotFound)
-		d.devicePage(w, r, machine, nil, "", "No machine is waiting with that code. A code lasts ten minutes: run wong setup again for a new one.")
+		d.devicePage(w, r, machine, nil, "", "No machine is waiting with that code. A code lasts ten minutes: run kamar setup again for a new one.")
 		return
 	}
 	switch r.FormValue("do") {
@@ -95,13 +95,13 @@ func (d *Dashboard) approveDevice(w http.ResponseWriter, r *http.Request, machin
 		}
 		if !d.opts.Devices.Approve(code, d.store, dev.Name) {
 			w.WriteHeader(http.StatusNotFound)
-			d.devicePage(w, r, machine, nil, "", "That machine stopped waiting. Run wong setup on it again.")
+			d.devicePage(w, r, machine, nil, "", "That machine stopped waiting. Run kamar setup on it again.")
 			return
 		}
 		d.log.Info("device approved", "name", dev.Name, "from", dev.From, "by", machine)
 		done := "Connected. " + dev.Name + " carries on by itself in its terminal; you can close this tab."
 		if sealed, err := d.store.Sealed(); err == nil && sealed {
-			done = "Connected. The brain is end-to-end encrypted, so " + dev.Name + " still needs its key: approve it from a machine that has it, with wong keys approve."
+			done = "Connected. The brain is end-to-end encrypted, so " + dev.Name + " still needs its key: approve it from a machine that has it, with kamar keys approve."
 		}
 		d.devicePage(w, r, machine, nil, done, "")
 		return

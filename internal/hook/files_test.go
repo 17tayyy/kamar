@@ -88,8 +88,8 @@ func TestFileNotesMarkTheOnesThatContradictTheirSources(t *testing.T) {
 	in.ToolInput.FilePath = filepath.Join(repo, "app", "models.py")
 
 	got := hookContext(t, FileNotes(in, env))
-	want := "- beanie-save (~/.wong/projects/acme/beanie-save.md): about saving\n  - it contradicts its sources: [[gone-note]] links to a note that does not exist\n- models"
-	if !strings.Contains(got, want) || !strings.Contains(got, "fix it with the wong:maintain-brain skill once you have finished") {
+	want := "- beanie-save (~/.kamar/projects/acme/beanie-save.md): about saving\n  - it contradicts its sources: [[gone-note]] links to a note that does not exist\n- models"
+	if !strings.Contains(got, want) || !strings.Contains(got, "fix it with the kamar:maintain-brain skill once you have finished") {
 		t.Errorf("context:\n%s", got)
 	}
 	if strings.Contains(got[strings.Index(got, "- models"):], "  - it ") {
@@ -106,7 +106,7 @@ func TestFileNotesShowPitfallsFirst(t *testing.T) {
 	in.ToolInput.FilePath = filepath.Join(repo, "app", "payments", "billing.py")
 
 	got := hookContext(t, FileNotes(in, env))
-	if !strings.Contains(got, "or its folder, or apply to it. Read the ones that bear on what you are about to do:\n- retries (~/.wong/projects/acme/retries.md), a pitfall: retries double-charge\n- billing (") {
+	if !strings.Contains(got, "or its folder, or apply to it. Read the ones that bear on what you are about to do:\n- retries (~/.kamar/projects/acme/retries.md), a pitfall: retries double-charge\n- billing (") {
 		t.Errorf("context:\n%s", got)
 	}
 }
@@ -135,8 +135,8 @@ func TestFileNotesListSupersededNotesLast(t *testing.T) {
 	in.ToolInput.FilePath = filepath.Join(repo, "app", "limits.py")
 
 	got := hookContext(t, FileNotes(in, env))
-	if !strings.Contains(got, "\n- limits-per-key (~/.wong/projects/acme/limits-per-key.md): limits per key\n"+
-		"- limits-per-ip (~/.wong/projects/acme/limits-per-ip.md), superseded by limits-per-key: limits per IP\n") ||
+	if !strings.Contains(got, "\n- limits-per-key (~/.kamar/projects/acme/limits-per-key.md): limits per key\n"+
+		"- limits-per-ip (~/.kamar/projects/acme/limits-per-ip.md), superseded by limits-per-key: limits per IP\n") ||
 		!strings.Contains(got, "rely on the one that supersedes it") {
 		t.Errorf("context:\n%s", got)
 	}

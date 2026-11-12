@@ -179,7 +179,7 @@ func OAuthHandler(o *OAuth, log *slog.Logger) http.Handler {
 			"authorization_servers":    []string{base},
 			"scopes_supported":         []string{"brain"},
 			"bearer_methods_supported": []string{"header"},
-			"resource_name":            "wong",
+			"resource_name":            "kamar",
 		})
 	}
 	server := func(w http.ResponseWriter, r *http.Request) {

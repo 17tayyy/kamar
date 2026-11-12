@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Bridge relays MCP messages from a stdio client to a wong server's endpoint and writes the answers back, one per line.
+// Bridge relays MCP messages from a stdio client to a kamar server's endpoint and writes the answers back, one per line.
 func Bridge(ctx context.Context, in io.Reader, out io.Writer, endpoint, token string, client *http.Client) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64<<10), maxMessage)
@@ -64,7 +64,7 @@ func Bridge(ctx context.Context, in io.Reader, out io.Writer, endpoint, token st
 		resp, err := client.Do(req)
 		if err != nil {
 			if msg.ID != nil {
-				if err := fail(msg.ID, codeInternal, "the wong server did not answer: "+err.Error()); err != nil {
+				if err := fail(msg.ID, codeInternal, "the kamar server did not answer: "+err.Error()); err != nil {
 					return err
 				}
 			}
@@ -81,7 +81,7 @@ func Bridge(ctx context.Context, in io.Reader, out io.Writer, endpoint, token st
 			} `json:"result"`
 		}
 		if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || json.Unmarshal(body, &answer) != nil {
-			text := fmt.Sprintf("the wong server answered %s: %s", resp.Status, strings.TrimSpace(string(body)))
+			text := fmt.Sprintf("the kamar server answered %s: %s", resp.Status, strings.TrimSpace(string(body)))
 			if err := fail(msg.ID, codeInternal, text); err != nil {
 				return err
 			}

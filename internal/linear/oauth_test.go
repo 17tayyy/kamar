@@ -59,7 +59,7 @@ func TestConnectRenewAndForget(t *testing.T) {
 	o := OAuth{ClientID: "client", Web: "https://linear.test", API: srv.URL}
 
 	verifier := NewVerifier()
-	u, err := url.Parse(o.AuthorizeURL("https://wong.test/webhooks/linear/callback", "s1", verifier))
+	u, err := url.Parse(o.AuthorizeURL("https://kamar.test/webhooks/linear/callback", "s1", verifier))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,10 +67,10 @@ func TestConnectRenewAndForget(t *testing.T) {
 		t.Fatalf("authorize URL = %s", u)
 	}
 	f.challenge = Challenge(verifier)
-	if _, err := o.Exchange(ctx, "the-code", "https://wong.test/webhooks/linear/callback", "another"); err == nil {
+	if _, err := o.Exchange(ctx, "the-code", "https://kamar.test/webhooks/linear/callback", "another"); err == nil {
 		t.Fatal("a code was traded with the wrong verifier")
 	}
-	tok, err := o.Exchange(ctx, "the-code", "https://wong.test/webhooks/linear/callback", verifier)
+	tok, err := o.Exchange(ctx, "the-code", "https://kamar.test/webhooks/linear/callback", verifier)
 	if err != nil {
 		t.Fatal(err)
 	}

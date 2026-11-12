@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 var (

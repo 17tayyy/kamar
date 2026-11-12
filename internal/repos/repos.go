@@ -22,7 +22,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "wong", "repos.yaml"), nil
+	return filepath.Join(dir, "kamar", "repos.yaml"), nil
 }
 
 func Load(path string) (Registry, error) {

@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func TestEachBrowserGetsATokenOfItsOwn(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestEachBrowserGetsATokenOfItsOwn(t *testing.T) {
 		defer resp.Body.Close()
 		var out struct{ Token, Name string }
 		json.NewDecoder(resp.Body).Decode(&out)
-		if resp.StatusCode == http.StatusOK && (out.Token == "" || !strings.HasPrefix(out.Token, "wong_")) {
+		if resp.StatusCode == http.StatusOK && (out.Token == "" || !strings.HasPrefix(out.Token, "kamar_")) {
 			t.Errorf("no token in the answer: %+v", out)
 		}
 		return resp.StatusCode, out.Name

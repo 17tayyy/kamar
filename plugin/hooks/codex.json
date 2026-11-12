@@ -5,9 +5,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook session-start --agent codex",
+            "command": "kamar hook session-start --agent codex",
             "timeout": 30,
-            "statusMessage": "Bringing in the wong brain",
+            "statusMessage": "Bringing in the kamar brain",
             "additionalContextLimit": 10000
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook session-end --agent codex",
+            "command": "kamar hook session-end --agent codex",
             "timeout": 3
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook pre-tool-use --agent codex",
+            "command": "kamar hook pre-tool-use --agent codex",
             "timeout": 5
           }
         ]
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook post-tool-use --agent codex",
+            "command": "kamar hook post-tool-use --agent codex",
             "timeout": 5
           }
         ]

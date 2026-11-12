@@ -1,4 +1,4 @@
-// Package ui draws wong's guided commands: in a terminal, a frame of steps, boxed notes, prompts and spinners;
+// Package ui draws kamar's guided commands: in a terminal, a frame of steps, boxed notes, prompts and spinners;
 // anywhere else, plain lines.
 package ui
 
@@ -174,14 +174,14 @@ func (u *UI) cols() int {
 	return 80
 }
 
-// Intro opens the frame with wong's name and a word after it, such as the version.
+// Intro opens the frame with kamar's name and a word after it, such as the version.
 func (u *UI) Intro(after string) {
 	if u.tty == nil {
 		return
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.write(u.pal.gray("┌") + "  " + u.pal.badge(" wong ") + "  " + u.pal.gray(after) + "\n")
+	u.write(u.pal.gray("┌") + "  " + u.pal.badge(" kamar ") + "  " + u.pal.gray(after) + "\n")
 	u.last = other
 }
 
@@ -323,7 +323,7 @@ func (u *UI) Outro(msg string) {
 	u.last = none
 }
 
-// Accent paints s in wong's color, for what to look at in a line: a code, an address.
+// Accent paints s in kamar's color, for what to look at in a line: a code, an address.
 func (u *UI) Accent(s string) string { return u.pal.accent(s) }
 
 // Bold makes s bold.

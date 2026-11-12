@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 // Task is a finding a webhook left on a note, for the agent working on its project to fix.

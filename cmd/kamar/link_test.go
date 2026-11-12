@@ -18,7 +18,7 @@ func TestLink(t *testing.T) {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
 	repo, _ = filepath.EvalSymlinks(repo)
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 	settings := filepath.Join(repo, ".claude", "settings.local.json")
 	t.Chdir(repo)
 
@@ -30,11 +30,11 @@ func TestLink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("link: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, repo+"  -> ~/.wong/projects/acme") {
+	if !strings.Contains(out, repo+"  -> ~/.kamar/projects/acme") {
 		t.Errorf("output = %q", out)
 	}
 	data, err := os.ReadFile(settings)
-	if err != nil || !strings.Contains(string(data), `"autoMemoryDirectory": "~/.wong/projects/acme"`) {
+	if err != nil || !strings.Contains(string(data), `"autoMemoryDirectory": "~/.kamar/projects/acme"`) {
 		t.Errorf("settings = %s, %v", data, err)
 	}
 	if _, err := os.Stat(filepath.Join(brain, "projects", "acme")); err != nil {
@@ -66,7 +66,7 @@ func TestLink(t *testing.T) {
 
 	folder := filepath.Join(home, "acme")
 	t.Chdir(folder)
-	if out, err := run(t, "--brain", brain, "link", "--project", "acme"); err != nil || !strings.Contains(out, folder+"  -> ~/.wong/projects/acme") {
+	if out, err := run(t, "--brain", brain, "link", "--project", "acme"); err != nil || !strings.Contains(out, folder+"  -> ~/.kamar/projects/acme") {
 		t.Errorf("link a folder that is not a repo: %v\n%s", err, out)
 	}
 }
@@ -83,13 +83,13 @@ func TestLinkGlobal(t *testing.T) {
 	if err := os.WriteFile(settings, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 
-	if out, err := run(t, "--brain", brain, "link", "--global"); err != nil || !strings.Contains(out, "-> ~/.wong/me") {
+	if out, err := run(t, "--brain", brain, "link", "--global"); err != nil || !strings.Contains(out, "-> ~/.kamar/me") {
 		t.Fatalf("link --global: %v\n%s", err, out)
 	}
 	data, _ := os.ReadFile(settings)
-	if want := "{\n  \"autoMemoryDirectory\": \"~/.wong/me\",\n  \"model\": \"opus\"\n}\n"; string(data) != want {
+	if want := "{\n  \"autoMemoryDirectory\": \"~/.kamar/me\",\n  \"model\": \"opus\"\n}\n"; string(data) != want {
 		t.Errorf("settings = %q, want %q", data, want)
 	}
 
@@ -120,7 +120,7 @@ func TestLinkInAWorktreeLinksItsMainCheckout(t *testing.T) {
 		}
 	}
 	repo, _ = filepath.EvalSymlinks(repo)
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 	t.Chdir(repo)
 	if out, err := run(t, "--brain", brain, "link", "--project", "acme"); err != nil {
 		t.Fatalf("link: %v\n%s", err, out)
@@ -128,7 +128,7 @@ func TestLinkInAWorktreeLinksItsMainCheckout(t *testing.T) {
 
 	t.Chdir(worktree)
 	out, err := run(t, "--brain", brain, "link")
-	if err != nil || !strings.Contains(out, repo+"  -> ~/.wong/projects/acme") {
+	if err != nil || !strings.Contains(out, repo+"  -> ~/.kamar/projects/acme") {
 		t.Errorf("link in a worktree of a linked repo: %v\n%s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(worktree, ".claude", "settings.local.json")); !os.IsNotExist(err) {

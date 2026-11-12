@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 func TestNoteOperations(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestNoteOperations(t *testing.T) {
 }
 
 func TestServerNotesHoldNoSecretsAndStayShared(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestServerNotesHoldNoSecretsAndStayShared(t *testing.T) {
 }
 
 func TestArchiveNote(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

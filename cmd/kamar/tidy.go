@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/graph"
-	"github.com/17tayyy/wong/internal/repos"
-	"github.com/17tayyy/wong/internal/tidy"
+	"github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/graph"
+	"github.com/17tayyy/kamar/internal/repos"
+	"github.com/17tayyy/kamar/internal/tidy"
 )
 
 func newTidyCmd(brainDir *string) *cobra.Command {
@@ -25,7 +25,7 @@ func newTidyCmd(brainDir *string) *cobra.Command {
 			"notes another one supersedes or nobody wrote or verified in 120 days, which the archive\n" +
 			"could take.\n\n" +
 			"It only reports: merging, moving, rewriting and archiving notes is for the user to\n" +
-			"decide, then wong note move, wong note remove, an edit and wong note archive do it.",
+			"decide, then kamar note move, kamar note remove, an edit and kamar note archive do it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			notes, err := tidy.Load(*brainDir)

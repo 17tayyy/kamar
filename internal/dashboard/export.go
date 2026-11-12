@@ -15,7 +15,7 @@ func (d *Dashboard) export(w http.ResponseWriter, r *http.Request, _ string) {
 		d.fail(w, err)
 		return
 	}
-	name := "wong-" + cmp.Or(d.account, "brain") + "-" + time.Now().Format("2006-01-02") + ".zip"
+	name := "kamar-" + cmp.Or(d.account, "brain") + "-" + time.Now().Format("2006-01-02") + ".zip"
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	z := zip.NewWriter(w)

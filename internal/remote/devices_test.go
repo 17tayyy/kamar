@@ -11,7 +11,7 @@ import (
 )
 
 func TestDevicesHandOutATokenOnceApproved(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

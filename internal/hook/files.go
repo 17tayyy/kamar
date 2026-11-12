@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	brainfs "github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/link"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/repos"
+	brainfs "github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/link"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 const (
@@ -131,7 +131,7 @@ func fileNotes(file, session string, env Env) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "wong: notes of the brain's project %q cite %s or its folder, or apply to it. Read the ones that bear on what you are about to do:\n", project, rel)
+	fmt.Fprintf(&b, "kamar: notes of the brain's project %q cite %s or its folder, or apply to it. Read the ones that bear on what you are about to do:\n", project, rel)
 	var paths []string
 	doubts := false
 	for _, h := range hits {
@@ -140,7 +140,7 @@ func fileNotes(file, session string, env Env) string {
 		b.WriteString(Line(h, env))
 		for i, f := range findings[rel] {
 			if i == maxNoteFindings {
-				fmt.Fprintf(&b, "  - and %d more (`wong note show %s`)\n", len(findings[rel])-maxNoteFindings, h.Name)
+				fmt.Fprintf(&b, "  - and %d more (`kamar note show %s`)\n", len(findings[rel])-maxNoteFindings, h.Name)
 				break
 			}
 			says := "it may be outdated"
@@ -179,7 +179,7 @@ func Line(h Hit, env Env) string {
 }
 
 func shownPath(brain, session string) string {
-	return filepath.Join(brain, ".wong", "shown", session)
+	return filepath.Join(brain, ".kamar", "shown", session)
 }
 
 // seen returns the notes already shown in a session, so each one comes up once.

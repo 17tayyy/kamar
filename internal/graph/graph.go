@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 // Note is one note of the brain and where it lives.

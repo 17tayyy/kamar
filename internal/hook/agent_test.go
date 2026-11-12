@@ -108,13 +108,13 @@ func TestSessionStartForCodex(t *testing.T) {
 
 	got := SessionStart(context.Background(), Input{Cwd: repo}, env)
 	for _, want := range []string{
-		`wong: the brain's project "acme" (~/.wong/projects/acme) is your memory in this session`,
+		`kamar: the brain's project "acme" (~/.kamar/projects/acme) is your memory in this session`,
 		"- [A](a.md) — a",
 		"- [Use uv](use-uv.md) — uv run, never pip",
 		"You have no memory of your own between sessions",
-		"`wong note write --to acme`",
+		"`kamar note write --to acme`",
 		"`scope` (`project:acme` here",
-		"with the wong:maintain-brain skill",
+		"with the kamar:maintain-brain skill",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
@@ -125,7 +125,7 @@ func TestSessionStartForCodex(t *testing.T) {
 	}
 
 	got = SessionStart(context.Background(), Input{Cwd: env.Home}, env)
-	for _, want := range []string{"- [Use uv](use-uv.md)", "`wong note write --to me`", "`scope` (`global` here"} {
+	for _, want := range []string{"- [Use uv](use-uv.md)", "`kamar note write --to me`", "`scope` (`global` here"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("outside a repo, context lacks %q:\n%s", want, got)
 		}
@@ -191,17 +191,17 @@ func TestSessionStartForCursor(t *testing.T) {
 
 	got := cursorContext(t, SessionStart(context.Background(), cursorInput(t, `{"session_id":"c1","cursor_version":"2026.10.22","workspace_roots":["`+repo+`"]}`), env))
 	for _, want := range []string{
-		`wong: the brain's project "acme" (~/.wong/projects/acme) is your memory in this session`,
+		`kamar: the brain's project "acme" (~/.kamar/projects/acme) is your memory in this session`,
 		"- [A](a.md) — a",
 		"- [Use uv](use-uv.md) — uv run, never pip",
-		"`wong note write --to acme`",
+		"`kamar note write --to acme`",
 		"with the maintain-brain skill",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "wong:maintain-brain") || strings.Contains(got, "Claude Code") || strings.Contains(got, indexMark) {
+	if strings.Contains(got, "kamar:maintain-brain") || strings.Contains(got, "Claude Code") || strings.Contains(got, indexMark) {
 		t.Errorf("context:\n%s", got)
 	}
 
@@ -211,13 +211,13 @@ func TestSessionStartForCursor(t *testing.T) {
 	}
 	write(t, filepath.Join(env.Brain, "projects/acme/MEMORY.md"), strings.Join(lines, "\n")+"\n")
 	got = cursorContext(t, SessionStart(context.Background(), Input{Cwd: repo}, env))
-	if len(got) > maxContext || !strings.Contains(got, "- [Note 000](note-000.md)") || !strings.Contains(got, " more in ~/.wong/projects/acme/MEMORY.md\n") ||
+	if len(got) > maxContext || !strings.Contains(got, "- [Note 000](note-000.md)") || !strings.Contains(got, " more in ~/.kamar/projects/acme/MEMORY.md\n") ||
 		!strings.Contains(got, "1 finding says") {
 		t.Errorf("a long index gives %d bytes:\n%s", len(got), got)
 	}
 
 	got = cursorContext(t, SessionStart(context.Background(), Input{Cwd: env.Home}, env))
-	if !strings.Contains(got, "- [Use uv](use-uv.md)") || !strings.Contains(got, "`wong note write --to me`") {
+	if !strings.Contains(got, "- [Use uv](use-uv.md)") || !strings.Contains(got, "`kamar note write --to me`") {
 		t.Errorf("outside a repo:\n%s", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestNoteWrittenForCursor(t *testing.T) {
 func TestClipCutsAtALine(t *testing.T) {
 	text := strings.Repeat("línea con acentos\n", 100)
 	got := clip(text, 300)
-	if len(got) > 300 || !utf8.ValidString(got) || !strings.HasSuffix(got, "to fit what the agent takes from a hook)") || !strings.Contains(got, "acentos\n(wong cut") {
+	if len(got) > 300 || !utf8.ValidString(got) || !strings.HasSuffix(got, "to fit what the agent takes from a hook)") || !strings.Contains(got, "acentos\n(kamar cut") {
 		t.Errorf("clip = %q", got)
 	}
 	if got := clip("short", 300); got != "short" {
@@ -315,19 +315,19 @@ func TestHooksForOpenCode(t *testing.T) {
 	write(t, filepath.Join(repo, "app", "models.py"), "pass\n")
 
 	got := SessionStart(context.Background(), Input{SessionID: "ses_1", Cwd: repo}, env)
-	if !strings.Contains(got, `wong: the brain's project "acme"`) || !strings.Contains(got, "with the maintain-brain skill") || strings.Contains(got, "wong:maintain-brain") ||
+	if !strings.Contains(got, `kamar: the brain's project "acme"`) || !strings.Contains(got, "with the maintain-brain skill") || strings.Contains(got, "kamar:maintain-brain") ||
 		strings.HasPrefix(got, "{") {
 		t.Errorf("session start:\n%s", got)
 	}
 
 	got = FileNotes(openCodeInput(t, "ses_1", repo, "bash", map[string]string{"command": "sed -n 1,5p models.py", "workdir": filepath.Join(repo, "app")}), env)
-	if !strings.HasPrefix(got, `wong: notes of the brain's project "acme" cite app/models.py`) {
+	if !strings.HasPrefix(got, `kamar: notes of the brain's project "acme" cite app/models.py`) {
 		t.Errorf("notes before a command:\n%s", got)
 	}
 
 	note := filepath.Join(env.Brain, "projects/acme/billing.md")
 	write(t, note, "---\nname: billing\ndescription: How Acme bills\n---\nShip it.\n")
-	if got := NoteWritten(openCodeInput(t, "ses_1", repo, "write", map[string]string{"filePath": note, "content": "x"}), env); !strings.HasPrefix(got, "wong: projects/acme/billing.md is saved") {
+	if got := NoteWritten(openCodeInput(t, "ses_1", repo, "write", map[string]string{"filePath": note, "content": "x"}), env); !strings.HasPrefix(got, "kamar: projects/acme/billing.md is saved") {
 		t.Errorf("a note written:\n%s", got)
 	}
 	if got := NoteWritten(openCodeInput(t, "ses_1", repo, "write", map[string]string{"filePath": filepath.Join(repo, "x.py")}), env); got != "" {
@@ -340,7 +340,7 @@ func TestHooksForOpenCode(t *testing.T) {
 	if shown := seen(env.Brain, "ses_1"); len(shown) == 0 {
 		t.Error("the end of an OpenCode turn forgot the notes the session was shown")
 	}
-	if out := run(t, env.Brain, "ls-files", ".wong"); out != ".wong/.gitignore" {
+	if out := run(t, env.Brain, "ls-files", ".kamar"); out != ".kamar/.gitignore" {
 		t.Errorf("the brain's git tracks %q", out)
 	}
 }

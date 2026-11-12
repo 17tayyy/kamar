@@ -14,9 +14,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/seal"
-	"github.com/17tayyy/wong/internal/ui"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/seal"
+	"github.com/17tayyy/kamar/internal/ui"
 )
 
 func newKeysCmd(brain *string) *cobra.Command {
@@ -24,7 +24,7 @@ func newKeysCmd(brain *string) *cobra.Command {
 		Use:   "keys",
 		Short: "See the end-to-end encryption of the brain on the server, and this machine's code",
 		Long: "A sealed brain is end-to-end encrypted: the server keeps only what it cannot read,\n" +
-			"and the key lives on your machines. wong keys says whether the brain is sealed,\n" +
+			"and the key lives on your machines. kamar keys says whether the brain is sealed,\n" +
 			"whether this machine holds its key, which machines wait for theirs, and the code\n" +
 			"this machine shows while another approves it.",
 		Args: cobra.NoArgs,
@@ -45,17 +45,17 @@ func newKeysCmd(brain *string) *cobra.Command {
 			case keys.Sealed && keys.Wrapped != nil:
 				fmt.Fprintln(out, "The brain is end-to-end encrypted, and this machine holds its key.")
 			case keys.Sealed:
-				fmt.Fprintln(out, "The brain is end-to-end encrypted, and this machine has no key yet. It asked for one: approve\nit from a machine that has the key with wong keys approve, checking it shows the code below,\nor use the recovery code here with wong keys recover.")
+				fmt.Fprintln(out, "The brain is end-to-end encrypted, and this machine has no key yet. It asked for one: approve\nit from a machine that has the key with kamar keys approve, checking it shows the code below,\nor use the recovery code here with kamar keys recover.")
 			case keys.Required:
-				fmt.Fprintln(out, "The brain is not encrypted yet, and this server keeps every brain sealed: run wong keys seal.")
+				fmt.Fprintln(out, "The brain is not encrypted yet, and this server keeps every brain sealed: run kamar keys seal.")
 			default:
 				fmt.Fprintln(out, "The brain is not end-to-end encrypted.")
 			}
 			switch {
 			case keys.Sealed && keys.CloudAIs:
-				fmt.Fprintln(out, "The AIs that run in the cloud can read it; wong keys cloud-ai off stops them.")
+				fmt.Fprintln(out, "The AIs that run in the cloud can read it; kamar keys cloud-ai off stops them.")
 			case keys.Sealed:
-				fmt.Fprintln(out, "The AIs that run in the cloud, like claude.ai, cannot read it; wong keys cloud-ai on lets them.")
+				fmt.Fprintln(out, "The AIs that run in the cloud, like claude.ai, cannot read it; kamar keys cloud-ai on lets them.")
 			}
 			fmt.Fprintf(out, "This machine's code: %s\n", seal.Fingerprint(client.Device.Public()))
 			if keys.Wrapped != nil && len(keys.Pending) > 0 {
@@ -63,7 +63,7 @@ func newKeysCmd(brain *string) *cobra.Command {
 				for _, p := range keys.Pending {
 					fmt.Fprintf(out, "  %-20s %s\n", p.Device, seal.Fingerprint(p.Public))
 				}
-				fmt.Fprintln(out, "\nApprove one with wong keys approve <machine>, once it shows the same code.")
+				fmt.Fprintln(out, "\nApprove one with kamar keys approve <machine>, once it shows the same code.")
 			}
 			return nil
 		},
@@ -185,7 +185,7 @@ func newKeysCloudCmd() *cobra.Command {
 		Use:   "cloud-ai [on|off]",
 		Short: "Let the AIs that run in the cloud read the encrypted brain, or stop them",
 		Long: "The AIs that run on your machines read the brain there. Those that run in the\n" +
-			"cloud, like claude.ai, ChatGPT or a cloud agent connected to wong over MCP, can\n" +
+			"cloud, like claude.ai, ChatGPT or a cloud agent connected to kamar over MCP, can\n" +
 			"only read it through the server: on gives the server the brain's key to open it\n" +
 			"for them, call by call, and each one still asks you before it connects. While it\n" +
 			"is on, the server can read the brain. Off makes the server forget the key.",
@@ -210,9 +210,9 @@ func newKeysCloudCmd() *cobra.Command {
 			}
 			switch {
 			case len(args) == 0 && keys.CloudAIs:
-				fmt.Fprintln(out, "The AIs that run in the cloud can read the brain; wong keys cloud-ai off stops them.")
+				fmt.Fprintln(out, "The AIs that run in the cloud can read the brain; kamar keys cloud-ai off stops them.")
 			case len(args) == 0:
-				fmt.Fprintln(out, "The AIs that run in the cloud cannot read the brain; wong keys cloud-ai on lets them.")
+				fmt.Fprintln(out, "The AIs that run in the cloud cannot read the brain; kamar keys cloud-ai on lets them.")
 			case args[0] == "off":
 				if err := client.StopCloudAIs(ctx); err != nil {
 					return err
@@ -224,7 +224,7 @@ func newKeysCloudCmd() *cobra.Command {
 					if !ok || !isTerminal(in) {
 						return errors.New("run it in a terminal to agree, or pass --yes")
 					}
-					fmt.Fprint(out, "While this is on, the wong server can open the brain to answer the AIs you connect to it, like\n"+
+					fmt.Fprint(out, "While this is on, the kamar server can open the brain to answer the AIs you connect to it, like\n"+
 						"claude.ai or ChatGPT, and each AI sends what it reads to the company that runs it. Let them in? [y/N] ")
 					answer, _ := bufio.NewReader(in).ReadString('\n')
 					if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
@@ -290,7 +290,7 @@ func sealBrain(cmd *cobra.Command, u *ui.UI, client *remote.Client, brain string
 		return err
 	}
 	if len(st.Conflicts) > 0 {
-		return errors.New("some files changed both here and on the server: resolve them with wong resolve before sealing, which replaces the server's copies")
+		return errors.New("some files changed both here and on the server: resolve them with kamar resolve before sealing, which replaces the server's copies")
 	}
 	if len(st.Files) > 0 && !agreed {
 		switch {
@@ -305,7 +305,7 @@ func sealBrain(cmd *cobra.Command, u *ui.UI, client *remote.Client, brain string
 				return errors.New("the brain was not sealed")
 			}
 		case !terminal:
-			return errors.New("the server holds this brain in the clear: run wong keys seal in a terminal to agree to replacing it, or pass --yes")
+			return errors.New("the server holds this brain in the clear: run kamar keys seal in a terminal to agree to replacing it, or pass --yes")
 		default:
 			fmt.Fprintf(out, "The server holds the %d files of this brain in the clear. Sealing replaces them with encrypted\n"+
 				"copies from this machine, which has them all, and deletes from the server their earlier versions.\n"+
@@ -331,7 +331,7 @@ func sealBrain(cmd *cobra.Command, u *ui.UI, client *remote.Client, brain string
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(brain, ".wong", "sync.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(filepath.Join(brain, ".kamar", "sync.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	client.Key = key
@@ -387,14 +387,14 @@ func keepRecoveryCode(code, server string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := fmt.Sprintf("The recovery code of your wong brain on %s:\n\n    %s\n\n"+
+	text := fmt.Sprintf("The recovery code of your kamar brain on %s:\n\n    %s\n\n"+
 		"Write it down, keep it away from this machine, and delete this file. It opens the brain on a new\n"+
 		"machine if you lose every one you have; without it and without them, nobody can open the brain,\n"+
 		"not even the server.\n", server, code)
 	for i := 1; ; i++ {
-		name := "wong-recovery-code.txt"
+		name := "kamar-recovery-code.txt"
 		if i > 1 {
-			name = fmt.Sprintf("wong-recovery-code-%d.txt", i)
+			name = fmt.Sprintf("kamar-recovery-code-%d.txt", i)
 		}
 		path := filepath.Join(home, name)
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -424,7 +424,7 @@ func waitForKey(cmd *cobra.Command, u *ui.UI, client *remote.Client) error {
 		return remote.ErrLocked
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "\nThe brain is end-to-end encrypted. To give this machine its key, run on a machine that has it\n\n"+
-		"    wong keys approve\n\nand approve the machine that shows this code:\n\n    %s\n\nOr type the recovery code here.\n",
+		"    kamar keys approve\n\nand approve the machine that shows this code:\n\n    %s\n\nOr type the recovery code here.\n",
 		seal.Fingerprint(client.Device.Public()))
 	typed := typedLine(in)
 	poll := time.NewTicker(3 * time.Second)
@@ -460,7 +460,7 @@ func waitForKey(cmd *cobra.Command, u *ui.UI, client *remote.Client) error {
 // waitForKeyInFrame shows the code another machine approves, and waits for that or for the recovery code on r.
 func waitForKeyInFrame(ctx context.Context, u *ui.UI, client *remote.Client) error {
 	u.Note("This brain is end-to-end encrypted",
-		"To give this machine its key, run on a machine that has it", "", "    "+u.Accent("wong keys approve"), "",
+		"To give this machine its key, run on a machine that has it", "", "    "+u.Accent("kamar keys approve"), "",
 		"and approve the machine that shows this code:", "", "    "+u.Bold(u.Accent(seal.Fingerprint(client.Device.Public()))))
 	const hint = "r: type the recovery code instead"
 	sp := u.Spin("Waiting for the key", hint)

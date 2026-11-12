@@ -13,8 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/local"
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/local"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func newOpenCmd(brain *string) *cobra.Command {
@@ -22,9 +22,9 @@ func newOpenCmd(brain *string) *cobra.Command {
 		Use:   "open",
 		Short: "Open the dashboard in a browser, signed in to this machine's brain",
 		Long: "Open the dashboard in a browser, signed in to this machine's brain.\n\n" +
-			"The server makes a link that works once, for two minutes; wong opens it, and\n" +
+			"The server makes a link that works once, for two minutes; kamar opens it, and\n" +
 			"prints it for a browser on another device.\n\n" +
-			"The server cannot read an end-to-end encrypted brain, so for one wong serves the\n" +
+			"The server cannot read an end-to-end encrypted brain, so for one kamar serves the\n" +
 			"dashboard here, on this machine, from the decrypted copy, until you stop it; what\n" +
 			"you change there reaches the server encrypted, like any other change.",
 		Args: cobra.NoArgs,
@@ -44,7 +44,7 @@ func newOpenCmd(brain *string) *cobra.Command {
 	}
 }
 
-// openLocal opens the dashboard of the copy another wong process serves for this brain, or serves it until stopped.
+// openLocal opens the dashboard of the copy another kamar process serves for this brain, or serves it until stopped.
 func openLocal(cmd *cobra.Command, cloud *remote.Client, brain string) error {
 	if url, token, ok := local.Find(brain); ok {
 		return openLink(cmd, remote.NewClient(url, token, 10*time.Second), "")
@@ -57,7 +57,7 @@ func openLocal(cmd *cobra.Command, cloud *remote.Client, brain string) error {
 		return err
 	}
 	if m.Checks, err = checkOptions(ctx, brain, cmd.ErrOrStderr()); err != nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "wong: the dashboard will not show what wong check finds:", err)
+		fmt.Fprintln(cmd.ErrOrStderr(), "kamar: the dashboard will not show what kamar check finds:", err)
 	}
 	if err := m.Sync(ctx); err != nil {
 		m.Close()

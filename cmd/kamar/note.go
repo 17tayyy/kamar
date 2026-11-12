@@ -13,13 +13,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/graph"
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/link"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/graph"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/link"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 func newNoteCmd(home string, brainDir *string) *cobra.Command {
@@ -37,7 +37,7 @@ func newNoteCmd(home string, brainDir *string) *cobra.Command {
 func newNoteShowCmd(home string, brainDir *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <note>",
-		Short: "Print a note and what wong check finds in it",
+		Short: "Print a note and what kamar check finds in it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rel, err := brain.Resolve(*brainDir, args[0])
@@ -51,7 +51,7 @@ func newNoteShowCmd(home string, brainDir *string) *cobra.Command {
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "%s\n\n%s", link.MemoryDir(*brainDir, home, rel), data)
 			if brain.IsArchived(rel) {
-				fmt.Fprintln(out, "\narchived: wong check leaves it alone; wong note unarchive brings it back")
+				fmt.Fprintln(out, "\narchived: kamar check leaves it alone; kamar note unarchive brings it back")
 				return nil
 			}
 			rep, err := checkNote(cmd, *brainDir, rel)
@@ -132,7 +132,7 @@ func newNoteArchiveCmd(brainDir *string, back bool) *cobra.Command {
 		Long: short + ".\n\n" +
 			"An archived note lives in archive/ inside its shelf, is listed in that folder's\n" +
 			"MEMORY.md, keeps its history and syncs as any other, and links to it still work.\n" +
-			"Agents see it only when asked: wong note search --archive, or reading the archive.",
+			"Agents see it only when asked: kamar note search --archive, or reading the archive.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rel, err := brain.Resolve(*brainDir, args[0])
@@ -163,10 +163,10 @@ func newNoteWriteCmd(brainDir *string) *cobra.Command {
 			"file:<repo>/<path>, commit:<repo>@<sha>, note:<name> or a URL. --pending release or\n" +
 			"main marks work left for the next v* tag or push to the main branch. --applies-to,\n" +
 			"repeatable, is a glob from a repo's root (app/billing/**, *.sql) of the files the note\n" +
-			"holds for: wong shows it before an agent reads or changes one of them. --supersedes,\n" +
+			"holds for: kamar shows it before an agent reads or changes one of them. --supersedes,\n" +
 			"repeatable, names a note this one replaces, as a newer decision does an older one: the\n" +
-			"old note stays for its history, and wong shows it as superseded.\n\n" +
-			"It refuses a --tag that is a spelling of a tag in use (wong tags lists them), a [[link]]\n" +
+			"old note stays for its history, and kamar shows it as superseded.\n\n" +
+			"It refuses a --tag that is a spelling of a tag in use (kamar tags lists them), a [[link]]\n" +
 			"that reaches no note, and a note on the same shelf that covers the same subject: update\n" +
 			"that one instead, or pass --distinct when the subject is really different. Afterwards it\n" +
 			"lists the related notes the new one does not link yet.",
@@ -260,8 +260,8 @@ func newNoteVerifyCmd(brainDir *string) *cobra.Command {
 	var sources []string
 	cmd := &cobra.Command{
 		Use:   "verify <note> [--source <source>]...",
-		Short: "Add sources and mark a note verified today, if wong check finds nothing in it",
-		Long: "Add sources and mark a note verified today, if wong check finds nothing in it.\n\n" +
+		Short: "Add sources and mark a note verified today, if kamar check finds nothing in it",
+		Long: "Add sources and mark a note verified today, if kamar check finds nothing in it.\n\n" +
 			"When something is left, the note is put back as it was and the findings are\n" +
 			"listed: fix them and run it again.",
 		Args: cobra.ExactArgs(1),
@@ -397,7 +397,7 @@ func linearClient(ctx context.Context, brainDir string, warn io.Writer) *linear.
 	}
 	c, _, err := linear.OAuth{}.FromBrain(ctx, brainDir)
 	if err != nil {
-		fmt.Fprintln(warn, "wong:", err)
+		fmt.Fprintln(warn, "kamar:", err)
 	}
 	return c
 }

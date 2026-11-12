@@ -14,7 +14,7 @@ func TestLoadMissingFileIsEmpty(t *testing.T) {
 }
 
 func TestSaveAndLoad(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "wong", "repos.yaml")
+	path := filepath.Join(t.TempDir(), "kamar", "repos.yaml")
 	r := Registry{}
 	r.Add("acme", "/home/dev/acme/acme-web")
 	r.Add("acme", "/home/dev/acme/acme-api")

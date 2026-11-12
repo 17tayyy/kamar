@@ -18,35 +18,35 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/link"
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/repos"
-	"github.com/17tayyy/wong/internal/ui"
-	"github.com/17tayyy/wong/plugin"
+	"github.com/17tayyy/kamar/internal/link"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/repos"
+	"github.com/17tayyy/kamar/internal/ui"
+	"github.com/17tayyy/kamar/plugin"
 )
 
 func newSetupCmd(home string, brain *string) *cobra.Command {
 	var maps []string
 	cmd := &cobra.Command{
 		Use:   "setup [server-url]",
-		Short: "Make the brain this machine's memory, connected to a wong server or on its own",
+		Short: "Make the brain this machine's memory, connected to a kamar server or on its own",
 		Long: "Make the brain this machine's memory, in one go:\n\n" +
-			"  0. without a url, in a terminal, asks whether to sync the brain with wong\n" +
+			"  0. without a url, in a terminal, asks whether to sync the brain with kamar\n" +
 			"     cloud, with a server of your own, or with none;\n" +
 			"  1. with a server, connects this machine: it shows a code to enter in the\n" +
-			"     dashboard, in a browser signed in to wong, or takes a token made on the\n" +
-			"     server with wong serve --new-token <name>, pasted or read from stdin;\n" +
+			"     dashboard, in a browser signed in to kamar, or takes a token made on the\n" +
+			"     server with kamar serve --new-token <name>, pasted or read from stdin;\n" +
 			"     seals a new brain on a server that keeps them end-to-end encrypted, or\n" +
 			"     waits for another machine to give this one the key of a sealed brain;\n" +
 			"     then pulls the brain, which is empty until the first machine pushes;\n" +
-			"  2. imports this machine's Claude Code memory into it, as wong import does;\n" +
+			"  2. imports this machine's Claude Code memory into it, as kamar import does;\n" +
 			"  3. with a server, pushes it, so the server holds the memory of every machine;\n" +
 			"  4. links every repo it imported to its project, and every other folder to me/;\n" +
-			"  5. installs the wong plugin for Claude Code, and for Codex when it is on\n" +
+			"  5. installs the kamar plugin for Claude Code, and for Codex when it is on\n" +
 			"     this machine, letting Codex's sandbox write to the brain; with Cursor,\n" +
-			"     adds wong's hooks to ~/.cursor/hooks.json and its skill to ~/.cursor/skills;\n" +
-			"     with OpenCode, adds the wong plugin and the skill to ~/.config/opencode.\n\n" +
-			"wong import --dry-run shows first how the memory will be grouped into projects;\n" +
+			"     adds kamar's hooks to ~/.cursor/hooks.json and its skill to ~/.cursor/skills;\n" +
+			"     with OpenCode, adds the kamar plugin and the skill to ~/.config/opencode.\n\n" +
+			"kamar import --dry-run shows first how the memory will be grouped into projects;\n" +
 			"--map changes it. Run it again to connect a machine set up on its own.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -68,12 +68,12 @@ func newSetupCmd(home string, brain *string) *cobra.Command {
 	return cmd
 }
 
-const cloudURL = "https://wong-app.bytay.dev"
+const cloudURL = "https://kamar-app.bytay.dev"
 
 // setup connects this machine to the server given, or to the one picked in a terminal, then brings in its memory,
 // links its folders to the brain and sets its agents up.
 func setup(cmd *cobra.Command, u *ui.UI, home, brain string, maps, args []string) error {
-	if os.Getenv("WONG_INSTALLER") != "" {
+	if os.Getenv("KAMAR_INSTALLER") != "" {
 		u.Continue()
 	} else {
 		u.Intro(version())
@@ -120,8 +120,8 @@ func setup(cmd *cobra.Command, u *ui.UI, home, brain string, maps, args []string
 	installCodex(u, home, brain)
 	installCursor(u, home)
 	installOpenCode(u, home)
-	if filepath.Clean(brain) != filepath.Join(home, ".wong") && os.Getenv("WONG_BRAIN") != brain {
-		u.Warn("This brain is not in ~/.wong: set WONG_BRAIN=" + brain + " in your shell's profile, so your agents' hooks and every wong command find it.")
+	if filepath.Clean(brain) != filepath.Join(home, ".kamar") && os.Getenv("KAMAR_BRAIN") != brain {
+		u.Warn("This brain is not in ~/.kamar: set KAMAR_BRAIN=" + brain + " in your shell's profile, so your agents' hooks and every kamar command find it.")
 	}
 	switch {
 	case client != nil:
@@ -129,10 +129,10 @@ func setup(cmd *cobra.Command, u *ui.UI, home, brain string, maps, args []string
 	case hasServer():
 		u.Outro("Done.")
 	case u.Fancy():
-		u.Outro("Done. The brain lives on this machine alone; run wong setup again to sync it with a server.")
+		u.Outro("Done. The brain lives on this machine alone; run kamar setup again to sync it with a server.")
 	default:
-		u.Outro("\nThe brain lives on this machine alone. To sync it with a wong server, yours or wong cloud\n" +
-			"(" + cloudURL + "), run wong setup with the server's address.")
+		u.Outro("\nThe brain lives on this machine alone. To sync it with a kamar server, yours or kamar cloud\n" +
+			"(" + cloudURL + "), run kamar setup with the server's address.")
 	}
 	return nil
 }
@@ -155,12 +155,12 @@ func connectedTo(cmd *cobra.Command, url string) *remote.Client {
 	return client
 }
 
-// askServer asks whether to sync the brain with wong cloud, with a server whose address it asks next, or with none.
+// askServer asks whether to sync the brain with kamar cloud, with a server whose address it asks next, or with none.
 func askServer(u *ui.UI) (string, error) {
 	choice, err := u.Select("Sync this brain with a server?", []ui.Option{
 		{Label: "No, keep it on this machine", Hint: "you can connect one later"},
-		{Label: "Yes, with wong cloud", Hint: "by invitation, end-to-end encrypted"},
-		{Label: "Yes, with my own wong server", Hint: "you type its address next"},
+		{Label: "Yes, with kamar cloud", Hint: "by invitation, end-to-end encrypted"},
+		{Label: "Yes, with my own kamar server", Hint: "you type its address next"},
 	}, 0)
 	switch {
 	case err != nil:
@@ -168,7 +168,7 @@ func askServer(u *ui.UI) (string, error) {
 	case choice == 1:
 		return cloudURL, nil
 	case choice == 2:
-		return u.Ask(ui.Text{Question: "Your server's address", Placeholder: "http://wong.lan:8787", Check: remote.CheckURL})
+		return u.Ask(ui.Text{Question: "Your server's address", Placeholder: "http://kamar.lan:8787", Check: remote.CheckURL})
 	}
 	return "", nil
 }
@@ -210,7 +210,7 @@ func setupSync(cmd *cobra.Command, u *ui.UI, client *remote.Client, brain string
 			for _, r := range res.Refused {
 				why = append(why, r.Path+": "+r.Reason)
 			}
-			u.Warn(files(len(res.Refused))+" not pushed; fix them and run wong push:", why...)
+			u.Warn(files(len(res.Refused))+" not pushed; fix them and run kamar push:", why...)
 		}
 	}
 	st, err := remote.LoadState(brain)
@@ -219,7 +219,7 @@ func setupSync(cmd *cobra.Command, u *ui.UI, client *remote.Client, brain string
 	}
 	if len(st.Conflicts) > 0 {
 		paths := slices.Sorted(maps.Keys(st.Conflicts))
-		u.Warn(files(len(paths))+" changed both here and on the server; compare with "+filepath.Join(brain, ".wong", "conflicts")+" and run wong resolve:", paths...)
+		u.Warn(files(len(paths))+" changed both here and on the server; compare with "+filepath.Join(brain, ".kamar", "conflicts")+" and run kamar resolve:", paths...)
 	}
 	return nil
 }
@@ -245,7 +245,7 @@ func setupImport(cmd *cobra.Command, u *ui.UI, home, brain string, maps []string
 	_, unmatched, res, err := importMemory(home, brain, from, maps, false)
 	sp.Stop("")
 	for _, folder := range unmatched {
-		u.Warn("Skipped "+folder+": no folder on this machine matches it any more", "To bring its notes in, run wong import --map '"+folder+"=ID' with a project id, or me.")
+		u.Warn("Skipped "+folder+": no folder on this machine matches it any more", "To bring its notes in, run kamar import --map '"+folder+"=ID' with a project id, or me.")
 	}
 	for _, warning := range res.Warnings {
 		u.Warn(warning)
@@ -284,7 +284,7 @@ func prepareKeys(cmd *cobra.Command, u *ui.UI, client *remote.Client, brain stri
 	switch {
 	case keys.Sealed && keys.Wrapped == nil:
 		if err := waitForKey(cmd, u, client); errors.Is(err, remote.ErrLocked) {
-			return fmt.Errorf("%w; once it is approved, run wong setup %s again to finish setting this machine up", err, client.URL)
+			return fmt.Errorf("%w; once it is approved, run kamar setup %s again to finish setting this machine up", err, client.URL)
 		} else if err != nil {
 			return err
 		}
@@ -295,7 +295,7 @@ func prepareKeys(cmd *cobra.Command, u *ui.UI, client *remote.Client, brain stri
 	return nil
 }
 
-// linkEverything links every repo wong knows to its project and makes me/ the memory of every other folder.
+// linkEverything links every repo kamar knows to its project and makes me/ the memory of every other folder.
 func linkEverything(cmd *cobra.Command, u *ui.UI, brain, home string) error {
 	path, err := repos.DefaultPath()
 	if err != nil {
@@ -363,49 +363,49 @@ func linkEverything(cmd *cobra.Command, u *ui.UI, brain, home string) error {
 	return nil
 }
 
-var pluginSteps = [][]string{{"plugin", "marketplace", "add", "17tayyy/wong"}, {"plugin", "install", "wong@wong"}}
+var pluginSteps = [][]string{{"plugin", "marketplace", "add", "17tayyy/kamar"}, {"plugin", "install", "kamar@kamar"}}
 
-// installPlugin installs the wong plugin with Claude Code's own command, or says how to once Claude Code is there.
+// installPlugin installs the kamar plugin with Claude Code's own command, or says how to once Claude Code is there.
 func installPlugin(u *ui.UI) {
 	manual := []string{"  claude " + strings.Join(pluginSteps[0], " "), "  claude " + strings.Join(pluginSteps[1], " ")}
 	claude, err := exec.LookPath("claude")
 	if err != nil {
-		u.Warn("Claude Code is not on this machine's PATH. Once it is, install the wong plugin:", manual...)
+		u.Warn("Claude Code is not on this machine's PATH. Once it is, install the kamar plugin:", manual...)
 		return
 	}
-	sp := u.Spin("Installing the wong plugin for Claude Code", "")
+	sp := u.Spin("Installing the kamar plugin for Claude Code", "")
 	for i, step := range pluginSteps {
 		result, err := exec.Command(claude, step...).CombinedOutput()
 		if err != nil && (i > 0 || !strings.Contains(strings.ToLower(string(result)), "already")) {
-			sp.Fail("Installing the wong plugin for Claude Code failed ("+strings.TrimSpace(string(result))+"). Install it by hand:", manual...)
+			sp.Fail("Installing the kamar plugin for Claude Code failed ("+strings.TrimSpace(string(result))+"). Install it by hand:", manual...)
 			return
 		}
 	}
-	sp.Stop("Installed the wong plugin for Claude Code")
+	sp.Stop("Installed the kamar plugin for Claude Code")
 }
 
-var codexSteps = [][]string{{"plugin", "marketplace", "add", "17tayyy/wong"}, {"plugin", "add", "wong@wong"}}
+var codexSteps = [][]string{{"plugin", "marketplace", "add", "17tayyy/kamar"}, {"plugin", "add", "kamar@kamar"}}
 
-// installCodex installs the wong plugin in Codex, when Codex is on this machine, and lets Codex's sandbox write to the brain.
+// installCodex installs the kamar plugin in Codex, when Codex is on this machine, and lets Codex's sandbox write to the brain.
 func installCodex(u *ui.UI, home, brain string) {
 	codex, err := exec.LookPath("codex")
 	if err != nil {
 		return
 	}
-	sp := u.Spin("Installing the wong plugin for Codex", "")
+	sp := u.Spin("Installing the kamar plugin for Codex", "")
 	for _, step := range codexSteps {
 		result, err := exec.Command(codex, step...).CombinedOutput()
 		if err != nil {
-			sp.Fail("Installing the wong plugin for Codex failed ("+strings.TrimSpace(string(result))+"). Install it by hand:",
+			sp.Fail("Installing the kamar plugin for Codex failed ("+strings.TrimSpace(string(result))+"). Install it by hand:",
 				"  codex "+strings.Join(codexSteps[0], " "), "  codex "+strings.Join(codexSteps[1], " "))
 			return
 		}
 	}
-	details := []string{"Codex runs no hook until you trust it: open Codex, run /hooks and trust wong's four hooks."}
+	details := []string{"Codex runs no hook until you trust it: open Codex, run /hooks and trust kamar's four hooks."}
 	if root := writableRoot(codexHome(home), brain); root != "" {
 		details = append(details, root)
 	}
-	sp.Stop("Installed the wong plugin for Codex", details...)
+	sp.Stop("Installed the kamar plugin for Codex", details...)
 }
 
 func codexHome(home string) string {
@@ -449,7 +449,7 @@ var cursorHooks = []struct {
 	{"postToolUse", "^Write$", "post-tool-use", 5},
 }
 
-// installCursor adds wong's hooks and the maintain-brain skill to Cursor, when Cursor is on this machine.
+// installCursor adds kamar's hooks and the maintain-brain skill to Cursor, when Cursor is on this machine.
 func installCursor(u *ui.UI, home string) {
 	dir := filepath.Join(home, ".cursor")
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
@@ -459,9 +459,9 @@ func installCursor(u *ui.UI, home string) {
 	if err := setCursorHooks(hooks); err != nil {
 		var manual []string
 		for _, h := range cursorHooks {
-			manual = append(manual, fmt.Sprintf("  %s: wong hook %s --agent cursor", h.event, h.hook))
+			manual = append(manual, fmt.Sprintf("  %s: kamar hook %s --agent cursor", h.event, h.hook))
 		}
-		u.Warn(fmt.Sprintf("Adding wong's hooks to Cursor failed (%v). Add them to %s by hand:", err, hooks), manual...)
+		u.Warn(fmt.Sprintf("Adding kamar's hooks to Cursor failed (%v). Add them to %s by hand:", err, hooks), manual...)
 		return
 	}
 	skill := filepath.Join(dir, "skills", "maintain-brain", "SKILL.md")
@@ -470,13 +470,13 @@ func installCursor(u *ui.UI, home string) {
 		err = os.WriteFile(skill, plugin.Skill, 0o644)
 	}
 	if err != nil {
-		u.Warn(fmt.Sprintf("Added wong's hooks to Cursor, but writing its skill failed (%v)", err))
+		u.Warn(fmt.Sprintf("Added kamar's hooks to Cursor, but writing its skill failed (%v)", err))
 		return
 	}
-	u.Step("Added wong's hooks to Cursor, and its maintain-brain skill", "New chats pick them up.")
+	u.Step("Added kamar's hooks to Cursor, and its maintain-brain skill", "New chats pick them up.")
 }
 
-// installOpenCode adds the wong plugin and the maintain-brain skill to OpenCode, when OpenCode is on this machine.
+// installOpenCode adds the kamar plugin and the maintain-brain skill to OpenCode, when OpenCode is on this machine.
 func installOpenCode(u *ui.UI, home string) {
 	dir := filepath.Join(cmp.Or(os.Getenv("XDG_CONFIG_HOME"), filepath.Join(home, ".config")), "opencode")
 	if _, err := os.Stat(dir); err != nil {
@@ -485,7 +485,7 @@ func installOpenCode(u *ui.UI, home string) {
 		}
 	}
 	files := map[string][]byte{
-		filepath.Join(dir, "plugins", "wong.js"):                   plugin.OpenCode,
+		filepath.Join(dir, "plugins", "kamar.js"):                  plugin.OpenCode,
 		filepath.Join(dir, "skills", "maintain-brain", "SKILL.md"): plugin.Skill,
 	}
 	for path, data := range files {
@@ -494,14 +494,14 @@ func installOpenCode(u *ui.UI, home string) {
 			err = os.WriteFile(path, data, 0o644)
 		}
 		if err != nil {
-			u.Warn(fmt.Sprintf("Adding wong to OpenCode failed (%v)", err))
+			u.Warn(fmt.Sprintf("Adding kamar to OpenCode failed (%v)", err))
 			return
 		}
 	}
-	u.Step("Added the wong plugin to OpenCode, and its maintain-brain skill", "New sessions pick them up.")
+	u.Step("Added the kamar plugin to OpenCode, and its maintain-brain skill", "New sessions pick them up.")
 }
 
-// setCursorHooks adds wong's hooks to a Cursor hooks.json, replacing the ones a previous wong added and keeping every other.
+// setCursorHooks adds kamar's hooks to a Cursor hooks.json, replacing the ones a previous kamar added and keeping every other.
 func setCursorHooks(path string) error {
 	config := map[string]any{}
 	data, err := os.ReadFile(path)
@@ -531,9 +531,9 @@ func setCursorHooks(path string) error {
 		list = slices.DeleteFunc(list, func(e any) bool {
 			entry, _ := e.(map[string]any)
 			command, _ := entry["command"].(string)
-			return strings.HasPrefix(command, "wong hook ")
+			return strings.HasPrefix(command, "kamar hook ")
 		})
-		entry := map[string]any{"command": "wong hook " + h.hook + " --agent cursor", "timeout": h.timeout}
+		entry := map[string]any{"command": "kamar hook " + h.hook + " --agent cursor", "timeout": h.timeout}
 		if h.matcher != "" {
 			entry["matcher"] = h.matcher
 		}
@@ -565,7 +565,7 @@ func separator(data []byte) string {
 	return "\n"
 }
 
-// hasServer reports whether this machine is connected to a wong server already.
+// hasServer reports whether this machine is connected to a kamar server already.
 func hasServer() bool {
 	path, err := remote.ConfigPath()
 	if err != nil {

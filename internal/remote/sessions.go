@@ -123,7 +123,7 @@ func (l *SignIns) link(r *http.Request, store *Store, via, next string) (SignInL
 	return SignInLink{URL: baseURL(r) + "/signin/" + code, ExpiresIn: int(signInTTL.Seconds())}, err
 }
 
-// SignInHandler lets a machine with a token make a link that opens the dashboard on its brain, for wong open.
+// SignInHandler lets a machine with a token make a link that opens the dashboard on its brain, for kamar open.
 func SignInHandler(brains Brains, signins *SignIns, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/signin", authorized(brains, func(w http.ResponseWriter, r *http.Request, s Session) {
@@ -144,7 +144,7 @@ type adminAccount struct {
 	Created bool   `json:"created"`
 }
 
-// AdminHandler lets a sign-up service, such as wong cloud's, make accounts, sign people in to them, on the page of
+// AdminHandler lets a sign-up service, such as kamar cloud's, make accounts, sign people in to them, on the page of
 // the dashboard given as next, and see how they are and what changed in each over the last week.
 // It holds the admin token; with none, it answers nothing.
 func AdminHandler(folder *Folder, signins *SignIns, adminToken string, log *slog.Logger) http.Handler {

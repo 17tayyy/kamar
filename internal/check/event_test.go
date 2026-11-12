@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/linear"
+	"github.com/17tayyy/kamar/internal/linear"
 )
 
 func eventNote(body string, written string) Note {

@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/hook"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/hook"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
-const precheckLine = "wong precheck"
+const precheckLine = "kamar precheck"
 
 func newPrecheckCmd(home string, brain *string) *cobra.Command {
 	var install bool
@@ -64,16 +64,16 @@ func newPrecheckCmd(home string, brain *string) *cobra.Command {
 				}
 			}
 			if out.Len() > 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "wong: this commit touches files with a pitfall noted in the brain. Read it before you go on:\n%s", out.String())
+				fmt.Fprintf(cmd.OutOrStdout(), "kamar: this commit touches files with a pitfall noted in the brain. Read it before you go on:\n%s", out.String())
 			}
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&install, "install", false, "add wong precheck to this repo's pre-commit hook")
+	cmd.Flags().BoolVar(&install, "install", false, "add kamar precheck to this repo's pre-commit hook")
 	return cmd
 }
 
-// installPrecheck writes a pre-commit hook that runs wong precheck, or says how to add it to the one the repo has.
+// installPrecheck writes a pre-commit hook that runs kamar precheck, or says how to add it to the one the repo has.
 func installPrecheck(cmd *cobra.Command, top string) error {
 	dir, err := gitOut(top, "rev-parse", "--git-path", "hooks")
 	if err != nil {
@@ -86,7 +86,7 @@ func installPrecheck(cmd *cobra.Command, top string) error {
 	data, err := os.ReadFile(path)
 	switch {
 	case err == nil && strings.Contains(string(data), precheckLine):
-		fmt.Fprintf(cmd.OutOrStdout(), "%s already runs wong precheck\n", path)
+		fmt.Fprintf(cmd.OutOrStdout(), "%s already runs kamar precheck\n", path)
 		return nil
 	case err == nil:
 		fmt.Fprintf(cmd.OutOrStdout(), "%s is already there; add this line to it, before any exit:\n  %s || true\n", path, precheckLine)
@@ -100,7 +100,7 @@ func installPrecheck(cmd *cobra.Command, top string) error {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+precheckLine+" || true\n"), 0o755); err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Added wong precheck to %s\n", path)
+	fmt.Fprintf(cmd.OutOrStdout(), "Added kamar precheck to %s\n", path)
 	return nil
 }
 

@@ -1,4 +1,4 @@
-module github.com/17tayyy/wong
+module github.com/17tayyy/kamar
 
 go 1.27
 

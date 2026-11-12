@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 // ErrCloudAIsOff marks a server that keeps no key to open brains for the AIs that run in the cloud.

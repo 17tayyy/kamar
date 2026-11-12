@@ -94,7 +94,7 @@ func (s *Store) writable() error {
 	case err != nil:
 		return err
 	case moved != "":
-		return refuse(ErrReadOnly, "This brain moved to %s, so this server keeps it read-only. Run wong setup %s on this machine to follow it.", moved, moved)
+		return refuse(ErrReadOnly, "This brain moved to %s, so this server keeps it read-only. Run kamar setup %s on this machine to follow it.", moved, moved)
 	case st.Mode == ReadOnly:
 		return refuse(ErrReadOnly, "%s", st.say("This account is read-only: its brain can be read and taken away, but not changed."))
 	case st.Mode == Suspended:

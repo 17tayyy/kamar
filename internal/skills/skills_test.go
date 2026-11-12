@@ -32,7 +32,7 @@ func TestSave(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	home := t.TempDir()
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 	write(t, filepath.Join(home, ".agents", ".skill-lock.json"), `{"version": 3, "skills": {"orca-cli": {
 		"source": "acme/orca", "sourceType": "github", "sourceUrl": "https://github.com/acme/orca.git",
 		"skillPath": "skills/orca-cli/SKILL.md", "skillFolderHash": "abc", "installedAt": "2026-07-29"}}}`)

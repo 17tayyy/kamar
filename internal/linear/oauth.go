@@ -65,7 +65,7 @@ func Challenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// AuthorizeURL sends a person to Linear to let wong read their workspace, coming back to redirect with state.
+// AuthorizeURL sends a person to Linear to let kamar read their workspace, coming back to redirect with state.
 func (o OAuth) AuthorizeURL(redirect, state, verifier string) string {
 	q := url.Values{"client_id": {o.ClientID}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {"read"},
 		"state": {state}, "prompt": {"consent"}, "actor": {"user"}, "code_challenge": {Challenge(verifier)}, "code_challenge_method": {"S256"}}

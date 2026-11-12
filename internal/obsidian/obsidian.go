@@ -15,9 +15,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/graph"
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/graph"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 // ExportReport says what an export wrote.

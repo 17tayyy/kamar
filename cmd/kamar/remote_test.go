@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func TestRemoteSync(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	store, err := remote.Open(filepath.Join(home, "wong.db"))
+	store, err := remote.Open(filepath.Join(home, "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +45,13 @@ func TestRemoteSync(t *testing.T) {
 			t.Errorf("%s without a server: %v", cmd, err)
 		}
 	}
-	if _, err := runWithInput(t, token+"\n", "remote", "http://wong.example.com"); err == nil || !strings.Contains(err.Error(), "unencrypted") {
+	if _, err := runWithInput(t, token+"\n", "remote", "http://kamar.example.com"); err == nil || !strings.Contains(err.Error(), "unencrypted") {
 		t.Errorf("remote over plain http to a public host: %v", err)
 	}
 	if out, err := runWithInput(t, token+"\n", "remote", srv.URL); err != nil {
 		t.Fatalf("remote: %v\n%s", err, out)
 	}
-	if info, err := os.Stat(filepath.Join(home, ".config", "wong", "remote.yaml")); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(filepath.Join(home, ".config", "kamar", "remote.yaml")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("remote.yaml: %v, %v", info, err)
 	}
 
@@ -120,9 +120,9 @@ projects/acme/b.md
 }
 
 func TestServeTokens(t *testing.T) {
-	db := filepath.Join(t.TempDir(), "wong.db")
+	db := filepath.Join(t.TempDir(), "kamar.db")
 	for _, name := range []string{"desktop", "laptop"} {
-		if out, err := run(t, "serve", "--db", db, "--new-token", name); err != nil || !strings.HasPrefix(out, "wong_") {
+		if out, err := run(t, "serve", "--db", db, "--new-token", name); err != nil || !strings.HasPrefix(out, "kamar_") {
 			t.Fatalf("new token: %v\n%s", err, out)
 		}
 	}
@@ -147,7 +147,7 @@ func TestServeTokens(t *testing.T) {
 func TestServeAccountTokens(t *testing.T) {
 	dir := t.TempDir()
 	for _, a := range [][2]string{{"alice", "laptop"}, {"alice", "desktop"}, {"bob", "laptop"}} {
-		if out, err := run(t, "serve", "--accounts", dir, "--account", a[0], "--new-token", a[1]); err != nil || !strings.Contains(out, "wong_"+a[0]+"_") {
+		if out, err := run(t, "serve", "--accounts", dir, "--account", a[0], "--new-token", a[1]); err != nil || !strings.Contains(out, "kamar_"+a[0]+"_") {
 			t.Fatalf("new token for %s: %v\n%s", a[0], err, out)
 		}
 	}
@@ -177,7 +177,7 @@ func TestServeAccountTokens(t *testing.T) {
 		t.Errorf("a hook secret for an account the folder lacks: %v", err)
 	}
 	if _, err := runWithInput(t, "a-secret\n", "serve", "--accounts", dir, "--account", "bob", "--hook-secret", "gitlab"); err == nil {
-		t.Error("a secret for a webhook wong does not take was saved")
+		t.Error("a secret for a webhook kamar does not take was saved")
 	}
 	folder, err := remote.OpenFolder(dir)
 	if err != nil {
@@ -194,7 +194,7 @@ func TestServeAccountTokens(t *testing.T) {
 }
 
 func TestApprovedToken(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,16 +237,16 @@ func TestApprovedToken(t *testing.T) {
 	}
 
 	typed := make(chan string, 1)
-	typed <- "wong_pasted"
-	if token, err := approvedToken(ctx, remote.NewClient(srv.URL, "", 5*time.Second), "laptop", io.Discard, typed); err != nil || token != "wong_pasted" {
+	typed <- "kamar_pasted"
+	if token, err := approvedToken(ctx, remote.NewClient(srv.URL, "", 5*time.Second), "laptop", io.Discard, typed); err != nil || token != "kamar_pasted" {
 		t.Errorf("a pasted token: %q, %v", token, err)
 	}
 
 	old := httptest.NewServer(remote.Handler(store, log, remote.Webhooks{}))
 	t.Cleanup(old.Close)
 	out = lockedBuffer{}
-	typed <- "wong_pasted"
-	if token, err := approvedToken(ctx, remote.NewClient(old.URL, "", 5*time.Second), "laptop", &out, typed); err != nil || token != "wong_pasted" || !strings.Contains(out.String(), "Token for this machine") {
+	typed <- "kamar_pasted"
+	if token, err := approvedToken(ctx, remote.NewClient(old.URL, "", 5*time.Second), "laptop", &out, typed); err != nil || token != "kamar_pasted" || !strings.Contains(out.String(), "Token for this machine") {
 		t.Errorf("a server without approvals: %q, %v\n%s", token, err, out.String())
 	}
 }

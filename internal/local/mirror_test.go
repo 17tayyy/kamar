@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 func write(t *testing.T, path, content string) {
@@ -46,7 +46,7 @@ const runbook = "---\nname: deploy-runbook\ndescription: How a release goes out\
 func TestTheCopyOfASealedBrainServesAndSyncsIt(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func callTool(t *testing.T, m *Mirror, name, args string) string {
 func TestTheCopyShowsWhatTheMachineFindsOutdated(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 // asCloudAI reads the files of store's brain as an AI in the cloud would, and writes ups first when given.

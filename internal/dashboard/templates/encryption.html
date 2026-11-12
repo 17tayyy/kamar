@@ -12,7 +12,7 @@
   {{with .Warning}}<div class="callout yellow" role="alert">{{icon "triangle-alert"}}<p>{{.}}</p></div>{{end}}
 
   {{if not .Sealed}}
-  <div class="callout gray">{{icon "info"}}<p>Seal them from a machine that has the brain with <code>wong keys seal</code>. It makes the key and a recovery code, then replaces what this server keeps with copies it cannot read.{{if .Required}} This server takes no notes until you do, and the first machine that runs <code>wong setup</code> with its address does it for you.{{end}}</p></div>
+  <div class="callout gray">{{icon "info"}}<p>Seal them from a machine that has the brain with <code>kamar keys seal</code>. It makes the key and a recovery code, then replaces what this server keeps with copies it cannot read.{{if .Required}} This server takes no notes until you do, and the first machine that runs <code>kamar setup</code> with its address does it for you.{{end}}</p></div>
   {{else}}
   <section class="part" aria-labelledby="machines-h">
     <h2 id="machines-h">Machines with the key</h2>
@@ -24,11 +24,11 @@
   {{if .Waiting}}
   <section class="part" aria-labelledby="waiting-h">
     <h2 id="waiting-h">Waiting for the key</h2>
-    <p class="desc">Approve a machine only if it shows the same code, which <code>wong keys</code> prints on it. Leave any machine you did not connect yourself waiting.</p>
+    <p class="desc">Approve a machine only if it shows the same code, which <code>kamar keys</code> prints on it. Leave any machine you did not connect yourself waiting.</p>
     <div class="props">
       {{range .Waiting}}<div class="prop machine"><span class="k">{{icon "laptop"}}<span>{{.Name}}</span></span><span class="v"><code class="chip fingerprint">{{.Code}}</code>{{if $.Encryption.Holds}}<form method="post" action="/encryption"><input type="hidden" name="machine" value="{{.Name}}"><input type="hidden" name="code" value="{{.Code}}"><button class="btn small" name="do" value="approve">Approve</button></form>{{end}}</span></div>{{end}}
     </div>
-    {{if not .Holds}}<p class="part-note">This browser does not hold the key, so it cannot give it. Approve them on a machine that does: with <code>wong keys approve</code>, or on its dashboard, opened with <code>wong open</code>.</p>{{end}}
+    {{if not .Holds}}<p class="part-note">This browser does not hold the key, so it cannot give it. Approve them on a machine that does: with <code>kamar keys approve</code>, or on its dashboard, opened with <code>kamar open</code>.</p>{{end}}
   </section>
   {{end}}
 
@@ -44,13 +44,13 @@
       <button class="btn" name="do" value="cloud-on">Let them read the brain</button>
     </form>
     {{else}}
-    <p class="part-note">This browser does not hold the key, so it cannot turn this on. Do it on a machine that does: with <code>wong keys cloud-ai on</code>, or on its dashboard, opened with <code>wong open</code>.</p>
+    <p class="part-note">This browser does not hold the key, so it cannot turn this on. Do it on a machine that does: with <code>kamar keys cloud-ai on</code>, or on its dashboard, opened with <code>kamar open</code>.</p>
     {{end}}
   </section>
 
   <section class="part" aria-labelledby="recovery-h">
     <h2 id="recovery-h">Recovery code</h2>
-    <p class="desc">If you lose every machine, the recovery code you wrote down when you sealed the brain opens it on a new one with <code>wong keys recover</code>. Without the code or your machines nobody can open the brain, not even this server.</p>
+    <p class="desc">If you lose every machine, the recovery code you wrote down when you sealed the brain opens it on a new one with <code>kamar keys recover</code>. Without the code or your machines nobody can open the brain, not even this server.</p>
   </section>
   {{end}}
 </div>

@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	version   = 1
-	keySize   = 32
-	codeSize  = 20
-	maxPath   = 4096
+	version  = 1
+	keySize  = 32
+	codeSize = 20
+	maxPath  = 4096
+	// The labels keep wong's name so brains sealed by wong still open.
 	wrapInfo  = "wong brain key v1"
 	codeInfo  = "wong recovery v1"
 	notesInfo = "wong notes v1"
@@ -118,7 +119,7 @@ func (k *Key) Open(id string, blob []byte) (path string, content []byte, err err
 	return string(plain[2 : 2+size]), plain[2+size:], nil
 }
 
-// Device is the key pair of one device of the account: a machine with wong, or a browser.
+// Device is the key pair of one device of the account: a machine with kamar, or a browser.
 type Device struct {
 	private hpke.PrivateKey
 }

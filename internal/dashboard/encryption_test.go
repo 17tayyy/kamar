@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 // fakeKeyring is the keyring a machine that holds the key would see, recording what the page asked of it.
@@ -63,7 +63,7 @@ func newDevice(t *testing.T) *seal.Device {
 }
 
 func TestEncryptionInABrowserWithoutTheKey(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestEncryptionInABrowserWithoutTheKey(t *testing.T) {
 }
 
 func TestEncryptionOnAMachineThatHoldsTheKey(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

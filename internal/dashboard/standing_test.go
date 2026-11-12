@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func TestAnAccountsNoticeExportAndDeletion(t *testing.T) {
@@ -115,7 +115,7 @@ func TestAnAccountsNoticeExportAndDeletion(t *testing.T) {
 }
 
 func TestASuspendedAccountSaysWhy(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

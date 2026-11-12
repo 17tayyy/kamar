@@ -30,11 +30,11 @@ originSessionId: 7d1e9f20-6a3b-4c5d-8e7f-90a1b2c3d4e5
 FastAPI app for an online shop.
 `
 
-const wongNote = `---
+const kamarNote = `---
 name: eng-76-paused
 description: ENG-76 is paused until the app review passes
 metadata:
-  type: project # kept by wong
+  type: project # kept by kamar
 kind: decision
 scope: project:acme
 visibility: local
@@ -72,7 +72,7 @@ func extraKeys(n *Note) []string {
 	return keys
 }
 
-func TestParseClaudeCodeNoteWithoutWongFields(t *testing.T) {
+func TestParseClaudeCodeNoteWithoutKamarFields(t *testing.T) {
 	n := mustParse(t, claudeNote)
 
 	if n.Name != "project-billing-migration" || n.Description != "Billing migration" {
@@ -85,7 +85,7 @@ func TestParseClaudeCodeNoteWithoutWongFields(t *testing.T) {
 		t.Errorf("Body = %q", n.Body)
 	}
 	if n.Kind != "" || n.Scope != "" || n.Sources != nil || !n.Verified.IsZero() {
-		t.Errorf("wong fields set: %+v", n)
+		t.Errorf("kamar fields set: %+v", n)
 	}
 }
 
@@ -128,8 +128,8 @@ func TestParseLegacyTopLevelType(t *testing.T) {
 	}
 }
 
-func TestParseWongFields(t *testing.T) {
-	n := mustParse(t, wongNote)
+func TestParseKamarFields(t *testing.T) {
+	n := mustParse(t, kamarNote)
 
 	if n.Kind != Decision || n.Scope != "project:acme" || n.Visibility != Local {
 		t.Errorf("kind, scope, visibility = %q, %q, %q", n.Kind, n.Scope, n.Visibility)
@@ -143,13 +143,13 @@ func TestParseWongFields(t *testing.T) {
 	}
 }
 
-func TestMarshalWongNoteUnchanged(t *testing.T) {
-	if got := mustMarshal(t, mustParse(t, wongNote)); got != wongNote {
-		t.Errorf("Marshal() =\n%s\nwant\n%s", got, wongNote)
+func TestMarshalKamarNoteUnchanged(t *testing.T) {
+	if got := mustMarshal(t, mustParse(t, kamarNote)); got != kamarNote {
+		t.Errorf("Marshal() =\n%s\nwant\n%s", got, kamarNote)
 	}
 }
 
-func TestMarshalDoesNotAddWongFields(t *testing.T) {
+func TestMarshalDoesNotAddKamarFields(t *testing.T) {
 	for _, text := range []string{claudeNote, legacyNote} {
 		got := mustMarshal(t, mustParse(t, text))
 
@@ -182,7 +182,7 @@ func TestMarshalQuotesStringsThatLookLikeOtherTypes(t *testing.T) {
 }
 
 func TestParseQuotedVerifiedDate(t *testing.T) {
-	n := mustParse(t, strings.Replace(wongNote, "verified: 2026-10-27", "verified: '2026-10-27'", 1))
+	n := mustParse(t, strings.Replace(kamarNote, "verified: 2026-10-27", "verified: '2026-10-27'", 1))
 
 	if n.Verified.Format(time.DateOnly) != "2026-10-27" {
 		t.Errorf("Verified = %v", n.Verified)
@@ -248,7 +248,7 @@ func TestKeptLocal(t *testing.T) {
 		kept      bool
 		err       string
 	}{
-		{"a note in wong's format", wongNote, true, ""},
+		{"a note in kamar's format", kamarNote, true, ""},
 		{"a note without it", claudeNote, false, ""},
 		{"no frontmatter", "Just text.\n", false, ""},
 		{"quoted", "---\nname: n\ndescription: d\nvisibility: \"local\"\n---\n", true, ""},
@@ -257,7 +257,7 @@ func TestKeptLocal(t *testing.T) {
 		{"a frontmatter that is not YAML", "---\nname: [n\nvisibility: local\n---\n", true, ""},
 		{"under metadata, where agents put fields by mistake", "---\nname: n\nmetadata:\n  visibility: local\n---\n", true, ""},
 		{"a visibility in the body", "---\nname: n\n---\nvisibility: local\n", false, ""},
-		{"a visibility wong does not know", "---\nname: n\nvisibility: private\n---\n", false, `unknown visibility "private"`},
+		{"a visibility kamar does not know", "---\nname: n\nvisibility: private\n---\n", false, `unknown visibility "private"`},
 		{"a list", "---\nname: n\nvisibility: [local]\n---\n", false, "visibility must be a string"},
 	}
 	for _, tt := range tests {

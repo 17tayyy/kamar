@@ -38,13 +38,13 @@ func TestTokensAreListedAndRevoked(t *testing.T) {
 }
 
 func TestOpenAddsTheColumnsOfNewerVersions(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "wong.db")
+	file := filepath.Join(t.TempDir(), "kamar.db")
 	db, err := sql.Open("sqlite", "file:"+file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`CREATE TABLE tokens (name TEXT PRIMARY KEY, hash TEXT NOT NULL, created_at TEXT NOT NULL);
-		INSERT INTO tokens VALUES ('desktop', '` + Sha([]byte("wong_old")) + `', '2026-10-01T00:00:00Z');`); err != nil {
+		INSERT INTO tokens VALUES ('desktop', '` + Sha([]byte("kamar_old")) + `', '2026-10-01T00:00:00Z');`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -54,7 +54,7 @@ func TestOpenAddsTheColumnsOfNewerVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if name, err := store.Machine("wong_old"); err != nil || name != "desktop" {
+	if name, err := store.Machine("kamar_old"); err != nil || name != "desktop" {
 		t.Errorf("Machine = %q, %v", name, err)
 	}
 	if tokens, err := store.Tokens(); err != nil || len(tokens) != 1 || tokens[0].LastUsed == "" {
@@ -64,19 +64,19 @@ func TestOpenAddsTheColumnsOfNewerVersions(t *testing.T) {
 
 func TestCheckURL(t *testing.T) {
 	for url, ok := range map[string]bool{
-		"https://wong.example.com":     true,
-		"http://192.168.0.10:8787":     true,
-		"http://10.0.0.2:8787":         true,
-		"http://100.64.0.10:8787":      true,
-		"http://localhost:8787":        true,
-		"http://[::1]:8787":            true,
-		"http://homelab:8787":          true,
-		"http://wong.local:8787":       true,
-		"http://wong.tail1234.ts.net/": true,
-		"http://wong.example.com":      false,
-		"http://203.0.113.7:8787":      false,
-		"ftp://wong.example.com":       false,
-		"wong.example.com":             false,
+		"https://kamar.example.com":     true,
+		"http://192.168.0.10:8787":      true,
+		"http://10.0.0.2:8787":          true,
+		"http://100.64.0.10:8787":       true,
+		"http://localhost:8787":         true,
+		"http://[::1]:8787":             true,
+		"http://homelab:8787":           true,
+		"http://kamar.local:8787":       true,
+		"http://kamar.tail1234.ts.net/": true,
+		"http://kamar.example.com":      false,
+		"http://203.0.113.7:8787":       false,
+		"ftp://kamar.example.com":       false,
+		"kamar.example.com":             false,
 	} {
 		if err := CheckURL(url); (err == nil) != ok {
 			t.Errorf("CheckURL(%q) = %v", url, err)

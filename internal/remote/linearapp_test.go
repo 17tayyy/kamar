@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 const linearAppSecret = "linear-app-secret"
@@ -45,7 +45,7 @@ func linearAppSetup(t *testing.T) (*Store, *Links, *LinearApp, string, machine, 
 	t.Helper()
 	api, revoked := fakeLinearAPI(t)
 	app := &LinearApp{OAuth: linear.OAuth{ClientID: "client", API: api}, WebhookSecret: linearAppSecret}
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestLinearsTokenReachesASealedBrainsMachinesSealed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := ConnectLinear(ctx, app, links, store, "", "the-code", "https://wong.test/webhooks/linear/callback", "v"); err != nil {
+	if err := ConnectLinear(ctx, app, links, store, "", "the-code", "https://kamar.test/webhooks/linear/callback", "v"); err != nil {
 		t.Fatal(err)
 	}
 	if got := links.Of("linear", ""); len(got) != 1 || got[0].ID != "org-acme" || got[0].Name != "Acme" {
@@ -126,7 +126,7 @@ func TestLinearsAppWebhooksReachTheLinkedBrain(t *testing.T) {
 	if code := send(payload("org-acme")); code != http.StatusOK || len(tasks(t, desktop, "acme")) != 0 {
 		t.Fatalf("a workspace linked to no brain: %d, %+v", code, tasks(t, desktop, "acme"))
 	}
-	if err := ConnectLinear(ctx, app, links, store, "", "the-code", "https://wong.test/webhooks/linear/callback", "v"); err != nil {
+	if err := ConnectLinear(ctx, app, links, store, "", "the-code", "https://kamar.test/webhooks/linear/callback", "v"); err != nil {
 		t.Fatal(err)
 	}
 	if code := send(payload("org-other")); code != http.StatusOK || len(tasks(t, desktop, "acme")) != 0 {

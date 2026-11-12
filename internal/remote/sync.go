@@ -14,17 +14,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/secrets"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/secrets"
 )
 
 const (
-	statePath    = ".wong/sync.json"
-	conflictsDir = ".wong/conflicts"
+	statePath    = ".kamar/sync.json"
+	conflictsDir = ".kamar/conflicts"
 )
 
-var ownFolders = []string{".git", ".wong", ".obsidian", ".trash"}
+var ownFolders = []string{".git", ".kamar", ".obsidian", ".trash"}
 
 // State is what this machine last synced: the server's cursor, each file's sha, the conflicts left to resolve, the notes it keeps to itself, and whether the brain was sealed then.
 type State struct {
@@ -50,7 +50,7 @@ type Refusal struct {
 	Reason string
 }
 
-// Synced reports whether a file of the brain, by its slash path, syncs: all but each machine's own folders, git's, wong's and Obsidian's.
+// Synced reports whether a file of the brain, by its slash path, syncs: all but each machine's own folders, git's, kamar's and Obsidian's.
 func Synced(rel string) bool {
 	top, _, _ := strings.Cut(rel, "/")
 	return rel != "" && rel != "." && top != ".." && !slices.Contains(ownFolders, top)
@@ -378,7 +378,7 @@ func (st *State) synced(path, sha string) {
 	delete(st.Conflicts, path)
 }
 
-// conflict keeps the server's version of a file under .wong/conflicts, leaving this machine's untouched.
+// conflict keeps the server's version of a file under .kamar/conflicts, leaving this machine's untouched.
 func (st *State) conflict(brain string, ch Change) error {
 	st.Conflicts[ch.Path] = ch.Sha
 	copyPath := filepath.Join(brain, conflictsDir, ch.Path)

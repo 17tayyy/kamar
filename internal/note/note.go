@@ -1,4 +1,4 @@
-// Package note reads and writes memory notes: Claude Code's frontmatter plus wong's fields.
+// Package note reads and writes memory notes: Claude Code's frontmatter plus kamar's fields.
 package note
 
 import (
@@ -360,7 +360,7 @@ func (n *Note) Modified() time.Time {
 const modifiedSlack = time.Minute
 
 // LastWrite is when a note was last written: its file's date, or metadata.modified when it runs ahead of it by no more than a minute.
-// It reports false when metadata.modified claims a later write than the file had, which wong does not believe.
+// It reports false when metadata.modified claims a later write than the file had, which kamar does not believe.
 func (n *Note) LastWrite(file time.Time) (time.Time, bool) {
 	m := n.Modified()
 	switch {

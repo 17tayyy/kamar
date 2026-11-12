@@ -19,12 +19,12 @@ func TestPrecheckWarnsOfPitfallsInTheCommit(t *testing.T) {
 		}
 	}
 	files := map[string]string{
-		filepath.Join(home, ".config/wong/repos.yaml"):        "acme:\n  - " + repo + "\n",
-		filepath.Join(home, ".wong/projects/acme/fragile.md"): "---\nname: fragile-billing\ndescription: retries double-charge\nkind: pitfall\nscope: project:acme\n---\nRetrying in `app/billing.py` charged twice.\n",
-		filepath.Join(home, ".wong/projects/acme/billing.md"): "---\nname: billing\ndescription: how billing works\nkind: reference\nscope: project:acme\n---\nSee `app/billing.py`.\n",
-		filepath.Join(repo, "app/billing.py"):                 "pass\n",
-		filepath.Join(repo, "app/other.py"):                   "pass\n",
-		filepath.Join(home, ".wong/projects/acme/MEMORY.md"):  "",
+		filepath.Join(home, ".config/kamar/repos.yaml"):        "acme:\n  - " + repo + "\n",
+		filepath.Join(home, ".kamar/projects/acme/fragile.md"): "---\nname: fragile-billing\ndescription: retries double-charge\nkind: pitfall\nscope: project:acme\n---\nRetrying in `app/billing.py` charged twice.\n",
+		filepath.Join(home, ".kamar/projects/acme/billing.md"): "---\nname: billing\ndescription: how billing works\nkind: reference\nscope: project:acme\n---\nSee `app/billing.py`.\n",
+		filepath.Join(repo, "app/billing.py"):                  "pass\n",
+		filepath.Join(repo, "app/other.py"):                    "pass\n",
+		filepath.Join(home, ".kamar/projects/acme/MEMORY.md"):  "",
 	}
 	for path, content := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -48,19 +48,19 @@ func TestPrecheckWarnsOfPitfallsInTheCommit(t *testing.T) {
 	}
 	stage("app/billing.py")
 	out := mustRun(t, "precheck")
-	if !strings.Contains(out, "app/billing.py:\n- fragile-billing (~/.wong/projects/acme/fragile.md), a pitfall: retries double-charge\n") ||
+	if !strings.Contains(out, "app/billing.py:\n- fragile-billing (~/.kamar/projects/acme/fragile.md), a pitfall: retries double-charge\n") ||
 		strings.Contains(out, "- billing (") || strings.Contains(out, "other.py") {
 		t.Errorf("precheck:\n%s", out)
 	}
 
 	hook := filepath.Join(repo, ".git", "hooks", "pre-commit")
-	if out := mustRun(t, "precheck", "--install"); !strings.Contains(out, "Added wong precheck") {
+	if out := mustRun(t, "precheck", "--install"); !strings.Contains(out, "Added kamar precheck") {
 		t.Errorf("install: %s", out)
 	}
-	if data, _ := os.ReadFile(hook); string(data) != "#!/bin/sh\nwong precheck || true\n" {
+	if data, _ := os.ReadFile(hook); string(data) != "#!/bin/sh\nkamar precheck || true\n" {
 		t.Errorf("pre-commit = %q", data)
 	}
-	if out := mustRun(t, "precheck", "--install"); !strings.Contains(out, "already runs wong precheck") {
+	if out := mustRun(t, "precheck", "--install"); !strings.Contains(out, "already runs kamar precheck") {
 		t.Errorf("a second install: %s", out)
 	}
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nmake lint\n"), 0o755); err != nil {

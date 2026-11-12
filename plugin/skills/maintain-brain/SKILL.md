@@ -1,12 +1,12 @@
 ---
 name: maintain-brain
-description: Keep the wong brain true. Use when wong hands you pending tasks, when `wong check` reports stale or review findings, when asked to maintain or clean the brain, and whenever you write or update a memory note.
+description: Keep the kamar brain true. Use when kamar hands you pending tasks, when `kamar check` reports stale or review findings, when asked to maintain or clean the brain, and whenever you write or update a memory note.
 ---
 
-# Maintain the wong brain
+# Maintain the kamar brain
 
 The brain is your memory: you read it, write it and keep it true. A note is a snapshot of
-when it was written. `wong check` compares that snapshot with its sources (git, Linear,
+when it was written. `kamar check` compares that snapshot with its sources (git, Linear,
 other notes) and reports where the world moved since:
 
 - **stale**: the note contradicts its source. Fix it.
@@ -30,20 +30,20 @@ user did not ask for:
 
 ## Workflow
 
-1. Run `wong check --project <id>` and, when the machine has a wong server, `wong tasks
+1. Run `kamar check --project <id>` and, when the machine has a kamar server, `kamar tasks
    --project <id>` (or start from the tasks you were given). Tasks come from the server's
    webhooks: a file removed on GitHub or an issue closed in Linear. They close by
-   themselves once the fixed note reaches the server: `wong push`, or the session-end hook.
+   themselves once the fixed note reaches the server: `kamar push`, or the session-end hook.
 2. Take one note at a time and handle all of its findings, stale and review, in one go:
    editing a note refreshes its date, so whatever you leave behind stops being reported.
-3. `wong note show <note>` prints the note, its path and its findings. Read it whole,
+3. `kamar note show <note>` prints the note, its path and its findings. Read it whole,
    description included, before touching it.
 4. Gather the evidence for each finding (see below). The finding is a lead, not a
    verdict: the open word it quotes may belong to another issue in the same sentence.
 5. While you are in the note, check the other claims you can verify cheaply (a stash, a
    branch, a deploy): `check` only sees what the note cites.
 6. Edit the note file at that path. Change only what the evidence contradicts.
-7. `wong note verify <note> --source <source>...` adds the sources you checked and marks
+7. `kamar note verify <note> --source <source>...` adds the sources you checked and marks
    the note verified today. It refuses, and puts the note back as it was, while any
    finding is left: fix what it lists and run it again. Verify only when every claim you
    could check holds; if you only fixed a link, skip it.
@@ -59,9 +59,9 @@ user did not ask for:
   and where to read more, or disappears if the note keeps the lesson elsewhere.
 - **Ask before**: deleting a note, archiving one, merging notes from different projects,
   moving a note to another project, and touching a note of kind `person` or `client`.
-  Once the user agrees, `wong note move <note> --to <project|me>` moves it and updates
+  Once the user agrees, `kamar note move <note> --to <project|me>` moves it and updates
   both indexes.
-- **Keep the notes on the files you touch true.** Before you read or change a file, wong
+- **Keep the notes on the files you touch true.** Before you read or change a file, kamar
   shows the notes that cite it or its folder. Read the ones that bear on your task, and
   when your change makes one of them wrong (a path, a behaviour, a pending step), fix
   that note in the same session.
@@ -123,7 +123,7 @@ left; if something is still waiting for a later deploy, keep `pending` and say w
 
 ## Tidying the brain
 
-`wong tidy` lists preferences that repeat each other (often the same rule saved once per
+`kamar tidy` lists preferences that repeat each other (often the same rule saved once per
 project), notes that seem to live in the wrong folder, notes that grow by dated
 additions ("**Measured 2026-10-10:** …", "Status 2026-10-14: …") instead of being
 rewritten with what holds now, and notes the archive could take: the ones another note
@@ -133,10 +133,10 @@ notes that merely mention another project. Show the user what you would do with 
 act only on what they approve:
 
 - **Duplicates:** write one note with everything still true from the group, usually in
-  `me/` (`wong note write --to me ... --distinct`: without `--distinct` it is refused for
-  looking like the notes it replaces), then `wong note remove` each of the others. Fix
+  `me/` (`kamar note write --to me ... --distinct`: without `--distinct` it is refused for
+  looking like the notes it replaces), then `kamar note remove` each of the others. Fix
   the links that `remove` reports.
-- **Wrong folder:** `wong note move <note> --to <project|me>`.
+- **Wrong folder:** `kamar note move <note> --to <project|me>`.
 - **For the archive:** offer them to the user as the archive section below says, several
   at once if you can.
 - **Grows by additions:** rewrite the note with the current state first, then a short
@@ -151,34 +151,34 @@ act only on what they approve:
 
 Each shelf keeps an `archive/` folder for notes that are no longer needed but may be one
 day: finished work, decisions about something that is gone, history kept for its own
-sake. An archived note stays out of `MEMORY.md`, `wong check`, the session start, the
-notes shown before an edit and `wong note search`; it keeps its history and syncs, and
+sake. An archived note stays out of `MEMORY.md`, `kamar check`, the session start, the
+notes shown before an edit and `kamar note search`; it keeps its history and syncs, and
 links to it still work. The session start says how many a project keeps.
 
 - **Look in it only when asked**: when the user asks about older work, or about something
-  the live notes do not cover, run `wong note search --archive <words>` or read the
+  the live notes do not cover, run `kamar note search --archive <words>` or read the
   archive's `MEMORY.md`. Do not fix archived notes or bring their content into your work
   otherwise.
 - **Propose, do not archive on your own.** When a note only records what is over, or
   `check` keeps flagging one whose subject is gone, offer to archive it, several at once
-  if you can. Once the user agrees, `wong note archive <note>`; `wong note unarchive
+  if you can. Once the user agrees, `kamar note archive <note>`; `kamar note unarchive
   <note>` brings one back when it matters again.
 
 ## Writing a note
 
-Before writing, look for a note that already covers the subject with `wong note search
+Before writing, look for a note that already covers the subject with `kamar note search
 <words>` (it matches names, descriptions, tags and text, with or without accents) and
 update it instead of writing a second one. Search the same way when you need what the
 brain knows about a topic, rather than reading a long `MEMORY.md` index line by line.
 
-`wong note write --to <project|me> --name <name> --description <text> --kind <kind>
+`kamar note write --to <project|me> --name <name> --description <text> --kind <kind>
 --source <source>... --tag <tag>... < body.md` creates a note with the right frontmatter
 and adds it to the folder's `MEMORY.md`. Prefer it to writing the file yourself: it
 refuses a tag that is a new spelling of one in use, a `[[link]]` that reaches no note,
 and a note on the same shelf that covers the same subject (pass `--distinct` only when
 you checked that the subject is really different), and it lists the related notes the new
 one does not link yet. Writing the file yourself works too, following this format: when
-you save a note of the brain, wong checks it and answers with what to fix, and you fix it
+you save a note of the brain, kamar checks it and answers with what to fix, and you fix it
 at once. Either way, every note declares where its claims come from:
 
 ```yaml
@@ -197,43 +197,43 @@ verified: 2026-10-27
 ```
 
 - `kind`: preference, project, person, client, decision, reference or pitfall. A pitfall is
-  what was tried and failed, or what is fragile, in the files it cites: wong shows it first
-  when an agent is about to touch one of them, and `wong precheck` warns of it before a
+  what was tried and failed, or what is fragile, in the files it cites: kamar shows it first
+  when an agent is about to touch one of them, and `kamar precheck` warns of it before a
   commit. Write one when an approach did not work and the next agent would try it again.
 - `scope`: `global` (lives in `me/`) or `project:<id>` (lives in `projects/<id>/`).
 - `sources`: `linear:<ID>`, `file:<repo>/<path>`, `commit:<repo>@<sha>`, `note:<name>`,
   or a URL.
 - `tags`: a few tags for what the note is about, reusing the tags in use: the session
-  start lists them, and `wong tags` too. A tag is lowercase, words joined by `-`, nested
+  start lists them, and `kamar tags` too. A tag is lowercase, words joined by `-`, nested
   with `/` (`infra/k8s`). Never a new spelling of a tag in use (`deployment` when `deploy`
-  exists, `Testing` when `test` exists); `wong check` flags those.
+  exists, `Testing` when `test` exists); `kamar check` flags those.
 - `applies_to`: globs from a repo's root of the files the note holds for, such as
-  `[app/billing/**, "*.sql"]`, for conventions that cover a whole folder or kind of file. wong
+  `[app/billing/**, "*.sql"]`, for conventions that cover a whole folder or kind of file. kamar
   shows the note before an agent reads or changes a file that matches, without the note
   citing each one. A glob with no folder matches the file's name anywhere. Set it with
-  `--applies-to` on `wong note write`.
+  `--applies-to` on `kamar note write`.
 - `supersedes`: the names of the notes this one replaces, such as an older decision a new
   one reverses: `supersedes: [rate-limits-per-ip]`. Write the new note instead of rewriting
   the old one when the old one still tells why things were as they were: it stays for its
-  history, wong shows it as superseded and `wong tidy` offers to archive it. Set it with
-  `--supersedes` on `wong note write`.
+  history, kamar shows it as superseded and `kamar tidy` offers to archive it. Set it with
+  `--supersedes` on `kamar note write`.
 - `pending`: `release` when the note leaves work for the next release (a `v*` tag in the
   project's repos), `main` when it leaves work for the next push to the main branch: a
   migration to run in production, a flag to turn on, someone to tell. When the deploy
   happens, whoever deploys, the session start and the server's tasks remind the user.
-  Set it with `--pending` on `wong note write`, and drop it once nothing is left.
+  Set it with `--pending` on `kamar note write`, and drop it once nothing is left.
 - `visibility: local`: the note stays on this machine, for what the user wants kept off the
   server: it is never pushed, and a pull never overwrites it. Its `MEMORY.md` line still syncs.
-- `verified`: the date you last checked the note against its sources; set it with `wong
-  note verify`. `wong check` reads `sources` and measures from `verified`: when a source
+- `verified`: the date you last checked the note against its sources; set it with `kamar
+  note verify`. `kamar check` reads `sources` and measures from `verified`: when a source
   changes after that date (an issue closes, a file is deleted), the note comes back for
   review.
 - Link the notes it builds on or that build on it with `[[name]]`, using the exact name
-  or file name of a note that exists. Never link a note you have not seen: `wong check`
-  reports links that reach no note. `wong note show` lists related notes that share
+  or file name of a note that exists. Never link a note you have not seen: `kamar check`
+  reports links that reach no note. `kamar note show` lists related notes that share
   sources or tags and are not linked yet; link the ones a reader would want next.
 - Keep Claude Code's own fields (`metadata`, `originSessionId`) as they are, and never
-  write `metadata.modified` or `verified` by hand: Claude Code sets the first and `wong
+  write `metadata.modified` or `verified` by hand: Claude Code sets the first and `kamar
   note verify` the second. `check` goes from those dates, so a made-up later one would
-  hide what changed since; wong ignores a date later than the file's own and reports it.
+  hide what changed since; kamar ignores a date later than the file's own and reports it.
 - Update the project's `MEMORY.md` line if the note's name or description changes.

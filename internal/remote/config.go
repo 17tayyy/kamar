@@ -12,10 +12,10 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
-// Config is where this machine's wong server is and the token it uses.
+// Config is where this machine's kamar server is and the token it uses.
 type Config struct {
 	URL   string `yaml:"url"`
 	Token string `yaml:"token"`
@@ -26,7 +26,7 @@ func ConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "wong", "remote.yaml"), nil
+	return filepath.Join(dir, "kamar", "remote.yaml"), nil
 }
 
 // LoadConfig returns the machine's server, or ok false when none is set.

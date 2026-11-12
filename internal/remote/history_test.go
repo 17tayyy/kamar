@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/check"
+	"github.com/17tayyy/kamar/internal/check"
 )
 
 func applyAs(t *testing.T, s *Store, machine, path, base, content string) {

@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 // LinearApp is the Linear OAuth application a server connects workspaces with, and the secret that signs the

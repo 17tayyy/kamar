@@ -9,7 +9,7 @@ import (
 )
 
 // SealHeader is what a client that encrypts sends with every call; a sealed brain answers no other.
-const SealHeader = "Wong-Seal"
+const SealHeader = "Kamar-Seal"
 
 var (
 	// ErrSealed refuses to seal a brain that already is.
@@ -19,9 +19,9 @@ var (
 	// ErrNoKey refuses an approval from a device that does not hold the brain's key, or for one that did not ask.
 	ErrNoKey = errors.New("no such key or request")
 	// ErrOldClient refuses a client that does not encrypt, so it cannot write files in the clear into a sealed brain.
-	ErrOldClient = errors.New("this brain is end-to-end encrypted: update wong to sync it")
+	ErrOldClient = errors.New("this brain is end-to-end encrypted: update kamar to sync it")
 	// ErrMustSeal refuses files for a brain that is not sealed yet, on a server that keeps every brain sealed.
-	ErrMustSeal = errors.New("this server keeps brains end-to-end encrypted: seal this one first with wong keys seal")
+	ErrMustSeal = errors.New("this server keeps brains end-to-end encrypted: seal this one first with kamar keys seal")
 )
 
 // KeyRequest is a device that asked for the brain's key and waits for one that holds it to approve.

@@ -1,4 +1,4 @@
-// Package local serves a sealed brain on the machine that holds its key: a wong server of the decrypted copy, on
+// Package local serves a sealed brain on the machine that holds its key: a kamar server of the decrypted copy, on
 // localhost only, whose dashboard and MCP read and write that copy while it syncs with the brain's folder, and the
 // folder syncs encrypted with the brain's server.
 package local
@@ -15,24 +15,24 @@ import (
 	"path/filepath"
 	"time"
 
-	brainfs "github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/dashboard"
-	"github.com/17tayyy/wong/internal/mcp"
-	"github.com/17tayyy/wong/internal/remote"
+	brainfs "github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/dashboard"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 const (
-	dbPath     = ".wong/local.db"
-	statePath  = ".wong/local-sync.json"
-	lockPath   = ".wong/local.json"
+	dbPath     = ".kamar/local.db"
+	statePath  = ".kamar/local-sync.json"
+	lockPath   = ".kamar/local.json"
 	cloudEvery = 30 * time.Second
 	checkEvery = 5 * time.Minute
 )
 
 // Mirror is the server of a sealed brain's decrypted copy on this machine. A sealed brain's server cannot tell which
 // notes are outdated, so the mirror shows what this machine finds: the tasks it keeps from the webhooks' events, and,
-// when Checks names the brain, what wong check finds every few minutes.
+// when Checks names the brain, what kamar check finds every few minutes.
 type Mirror struct {
 	URL     string
 	Token   string
@@ -53,7 +53,7 @@ type lock struct {
 	Token string `json:"token"`
 }
 
-// Find returns the address and token of the copy another wong process serves for this brain, when it answers.
+// Find returns the address and token of the copy another kamar process serves for this brain, when it answers.
 func Find(brain string) (url, token string, ok bool) {
 	data, err := os.ReadFile(filepath.Join(brain, lockPath))
 	if err != nil {
@@ -75,7 +75,7 @@ func Find(brain string) (url, token string, ok bool) {
 // Start opens the decrypted copy of the brain whose folder is brain, kept in sync with the server through cloud, and
 // serves it on a free port of localhost.
 func Start(brain string, cloud *remote.Client, version string, log *slog.Logger) (*Mirror, error) {
-	if err := os.MkdirAll(filepath.Join(brain, ".wong"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(brain, ".kamar"), 0o700); err != nil {
 		return nil, err
 	}
 	if err := brainfs.IgnoreState(brain, "local*"); err != nil {
@@ -167,7 +167,7 @@ func (m *Mirror) Sync(ctx context.Context) error {
 	return err
 }
 
-// check runs wong check on the brain and keeps what it finds, for each shelf, as this machine's findings.
+// check runs kamar check on the brain and keeps what it finds, for each shelf, as this machine's findings.
 func (m *Mirror) check(ctx context.Context) error {
 	rep, err := check.Run(ctx, m.Checks)
 	if err != nil {

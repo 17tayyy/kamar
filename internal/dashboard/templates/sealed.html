@@ -9,7 +9,7 @@
     <p class="desc">This browser can make a key of its own and decrypt your notes here. A machine that already has the brain's key approves it once, after you check that both show the same code. Each browser is approved on its own.</p>
     <div class="formbar"><button class="btn primary" type="button" data-unlock-start>{{icon "key-round"}}Open in this browser</button></div>
     <p class="part-note" data-unlock-unsupported hidden role="alert">This browser cannot keep a key of its own. Private windows often block it: open this page in a normal window.</p>
-    <p class="part-note" data-unlock-webkit hidden role="status">Opening your notes in the browser does not work yet in Safari or on an iPhone or iPad. Use Chrome, Edge or Firefox on a computer, or <code>wong open</code> on a machine that has the key.</p>
+    <p class="part-note" data-unlock-webkit hidden role="status">Opening your notes in the browser does not work yet in Safari or on an iPhone or iPad. Use Chrome, Edge or Firefox on a computer, or <code>kamar open</code> on a machine that has the key.</p>
     <noscript><p class="part-note">Opening your notes here needs JavaScript.</p></noscript>
   </section>
   <div class="unlock" role="dialog" aria-modal="true" aria-labelledby="unlock-title" data-unlock-overlay hidden>
@@ -32,7 +32,7 @@
           <div class="pair" data-pair hidden>
             <p class="pair-k">This browser's code</p>
             <p class="pair-code" data-code></p>
-            <p class="pair-help">On that machine, open Encryption in the dashboard <code>wong open</code> serves, or run <code>wong keys approve</code>, and approve <strong data-name></strong> only if it shows this same code. This screen moves on by itself.</p>
+            <p class="pair-help">On that machine, open Encryption in the dashboard <code>kamar open</code> serves, or run <code>kamar keys approve</code>, and approve <strong data-name></strong> only if it shows this same code. This screen moves on by itself.</p>
           </div>
         </div></li>
         <li data-step="open"><span class="mark" aria-hidden="true">{{icon "check"}}</span><div>
@@ -48,7 +48,7 @@
     </div>
   </div>
   {{else}}
-  <div class="callout gray">{{icon "info"}}<p>Your agents read and write the notes on your machines as always. On a machine that has the key, <code>wong open</code> shows them in its own dashboard.</p></div>
+  <div class="callout gray">{{icon "info"}}<p>Your agents read and write the notes on your machines as always. On a machine that has the key, <code>kamar open</code> shows them in its own dashboard.</p></div>
   {{end}}
   <div class="formbar"><a class="btn{{if .Browser}} ghost{{end}}" href="/encryption">{{icon "key-round"}}Encryption</a><a class="btn ghost" href="/device">{{icon "plus"}}Connect a machine</a>{{with .AccountURL}}<a class="btn ghost" href="{{.}}">{{icon "circle-user"}}Account</a>{{end}}</div>
 </div>

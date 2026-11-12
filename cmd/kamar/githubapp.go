@@ -17,11 +17,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 var manifestPage = template.Must(template.New("manifest").Parse(`<!doctype html>
-<meta charset="utf-8"><title>Make wong's GitHub App</title>
+<meta charset="utf-8"><title>Make kamar's GitHub App</title>
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="manifest" value="{{.Manifest}}">
 <p>Taking you to GitHub to make the app…</p>
@@ -30,7 +30,7 @@ var manifestPage = template.Must(template.New("manifest").Parse(`<!doctype html>
 <script>document.forms[0].submit()</script>`))
 
 const madePage = `<!doctype html>
-<meta charset="utf-8"><title>wong's GitHub App</title>
+<meta charset="utf-8"><title>kamar's GitHub App</title>
 <p>%s You can close this tab.</p>`
 
 func newGitHubAppCmd() *cobra.Command {
@@ -38,8 +38,8 @@ func newGitHubAppCmd() *cobra.Command {
 	var public bool
 	cmd := &cobra.Command{
 		Use:   "github-app",
-		Short: "Make the GitHub App a wong server takes pushes and pull requests from",
-		Long: "Make the GitHub App a wong server takes pushes and pull requests from, so that people\n" +
+		Short: "Make the GitHub App a kamar server takes pushes and pull requests from",
+		Long: "Make the GitHub App a kamar server takes pushes and pull requests from, so that people\n" +
 			"connect GitHub from the dashboard's Webhooks page instead of adding a webhook to each repo.\n\n" +
 			"It opens GitHub in your browser with the app filled in: its webhook at the server's\n" +
 			"/hooks/github-app, read access to pull requests and to code, which GitHub asks of any app\n" +
@@ -52,7 +52,7 @@ func newGitHubAppCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			base, err := url.Parse(strings.TrimSuffix(server, "/"))
 			if err != nil || (base.Scheme != "https" && base.Scheme != "http") || base.Host == "" {
-				return errors.New("--url must be the server's address, such as https://wong.example.com")
+				return errors.New("--url must be the server's address, such as https://kamar.example.com")
 			}
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -64,7 +64,7 @@ func newGitHubAppCmd() *cobra.Command {
 			rand.Read(raw)
 			state := hex.EncodeToString(raw)
 			manifest, err := json.Marshal(map[string]any{
-				"name":            cmp.Or(name, "wong "+base.Hostname()),
+				"name":            cmp.Or(name, "kamar "+base.Hostname()),
 				"url":             base.String(),
 				"description":     "Leaves tasks on the brain's notes a push makes outdated, and checks each pull request against them.",
 				"hook_attributes": map[string]any{"url": base.String() + "/hooks/github-app"},
@@ -102,7 +102,7 @@ func newGitHubAppCmd() *cobra.Command {
 					made, err = remote.SaveGitHubApp(out, data)
 				}
 				if err != nil {
-					fmt.Fprintf(w, madePage, "wong could not keep the app's keys: "+template.HTMLEscapeString(err.Error())+".")
+					fmt.Fprintf(w, madePage, "kamar could not keep the app's keys: "+template.HTMLEscapeString(err.Error())+".")
 				} else {
 					fmt.Fprintf(w, madePage, "The app is made, and its keys are saved.")
 				}
@@ -134,7 +134,7 @@ func newGitHubAppCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&server, "url", "", "the server's address, as GitHub reaches it (required)")
-	cmd.Flags().StringVar(&name, "name", "", "the app's name, which must be free on GitHub (default \"wong <host>\")")
+	cmd.Flags().StringVar(&name, "name", "", "the app's name, which must be free on GitHub (default \"kamar <host>\")")
 	cmd.Flags().StringVar(&org, "org", "", "make the app for this organization instead of your account")
 	cmd.Flags().BoolVar(&public, "public", false, "let any GitHub account install the app")
 	cmd.Flags().StringVar(&out, "out", "github-app.json", "where to write the app's keys")

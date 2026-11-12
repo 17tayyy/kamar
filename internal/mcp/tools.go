@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/graph"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/graph"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 type tool struct {
@@ -62,7 +62,7 @@ var tools = []tool{
 		Name:  "get_context",
 		Title: "Load the brain for a task",
 		Description: "Start here. Returns the user's global preferences (me/MEMORY.md), the project's index of notes " +
-			"(projects/<id>/MEMORY.md), the tags in use, and what is open on its notes: findings from wong check and tasks " +
+			"(projects/<id>/MEMORY.md), the tags in use, and what is open on its notes: findings from kamar check and tasks " +
 			"from GitHub and Linear webhooks. Name the project by its id, or by the git remote of the repo you work in; with " +
 			"neither you get the preferences and the list of projects.",
 		InputSchema: object(nil, map[string]any{
@@ -110,8 +110,8 @@ var tools = []tool{
 			"body":        str("The note's text, in markdown. Link other notes with [[name]], only to notes that exist."),
 			"sources":     strs(sourceArg),
 			"tags":        strs("Tags for the note: reuse the tags in use; lowercase, words joined by -, nested with /."),
-			"supersedes":  strs("Names of the notes this one replaces, as a newer decision does an older one. The old notes stay for their history; wong shows them as superseded."),
-			"applies_to":  strs("Globs of the files the note holds for, from a repo's root, such as app/billing/** or *.sql: wong shows the note to agents about to read or change one of them, without citing each file."),
+			"supersedes":  strs("Names of the notes this one replaces, as a newer decision does an older one. The old notes stay for their history; kamar shows them as superseded."),
+			"applies_to":  strs("Globs of the files the note holds for, from a repo's root, such as app/billing/** or *.sql: kamar shows the note to agents about to read or change one of them, without citing each file."),
 			"pending":     map[string]any{"type": "string", "enum": []string{"release", "main"}, "description": "Set it when the note leaves work for the next deploy: release for the next v* tag, main for the next push to the main branch. The user is reminded once it happens."},
 			"distinct":    map[string]any{"type": "boolean", "description": "Set it only when write_note said a note covers the same subject and you checked that it does not."},
 		}),
@@ -169,7 +169,7 @@ var tools = []tool{
 		Name:  "delete_note",
 		Title: "Delete a note",
 		Description: "Delete a note and its MEMORY.md line. Ask the user first. It stays in the history, and the user can " +
-			"undo it from the wong dashboard.",
+			"undo it from the kamar dashboard.",
 		InputSchema: object([]string{"note"}, map[string]any{"note": str(noteArg)}),
 		Annotations: destructive,
 		run:         deleteNote,
@@ -215,7 +215,7 @@ func (s *Server) issues(project, only string) ([]string, error) {
 		out = append(out, fmt.Sprintf("- [%s] %s, %s: %s (from %s)", severity, n, ref, msg, source))
 	}
 	for _, f := range findings {
-		add(f.Note, string(f.Severity), f.Ref, f.Message, "wong check")
+		add(f.Note, string(f.Severity), f.Ref, f.Message, "kamar check")
 	}
 	for _, t := range tasks {
 		source, _, _ := strings.Cut(t.Source, " ")
@@ -273,7 +273,7 @@ func getContext(s *Server, _ string, args json.RawMessage) (string, error) {
 		if p, ok := projectOf(b, a.Repo); ok {
 			project = p
 		} else {
-			fmt.Fprintf(&out, "No project is linked to the repo %s yet: a machine links it when it runs `wong link` there. Pass a project id from the list below, or write notes for it on a new project id.\n\n", a.Repo)
+			fmt.Fprintf(&out, "No project is linked to the repo %s yet: a machine links it when it runs `kamar link` there. Pass a project id from the list below, or write notes for it on a new project id.\n\n", a.Repo)
 		}
 	}
 	if _, ok := known[project]; project != "" && !ok {
@@ -561,5 +561,5 @@ func deleteNote(s *Server, machine string, args json.RawMessage) (string, error)
 	if _, err := s.store.DeleteNote(machine, p); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Deleted %s and its MEMORY.md line. It stays in the history; the user can undo it from the wong dashboard.", p), nil
+	return fmt.Sprintf("Deleted %s and its MEMORY.md line. It stays in the history; the user can undo it from the kamar dashboard.", p), nil
 }

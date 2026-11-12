@@ -10,7 +10,7 @@
       {{range .Skills}}
       <tr><td class="name">{{if .Path}}<a href="{{notePath .Path}}">{{icon "puzzle"}}<span>{{.Name}}</span></a>{{else}}<span class="plain">{{icon "puzzle"}}<span>{{.Name}}</span></span>{{end}}</td><td class="muted">{{.Source}}</td></tr>
       {{else}}
-      <tr><td colspan="2" class="empty">No skills recorded yet. The session-end hook records them with wong skills save.</td></tr>
+      <tr><td colspan="2" class="empty">No skills recorded yet. The session-end hook records them with kamar skills save.</td></tr>
       {{end}}
     </tbody>
   </table>

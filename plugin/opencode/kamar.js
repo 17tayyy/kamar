@@ -1,4 +1,4 @@
-// The wong plugin for OpenCode 1 and 2: it runs `wong hook` and hands on what wong says. wong setup installs it.
+// The kamar plugin for OpenCode 1 and 2: it runs `kamar hook` and hands on what kamar says. kamar setup installs it.
 import { spawn } from "node:child_process"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -6,15 +6,15 @@ import { join } from "node:path"
 const tools = new Set(["read", "write", "edit", "bash", "shell", "apply_patch"])
 const writes = new Set(["write", "edit", "apply_patch"])
 const slashes = (path) => path.replaceAll("\\", "/")
-const brain = slashes(join(homedir(), ".wong"))
+const brain = slashes(join(homedir(), ".kamar"))
 const inBrain = (paths) => paths.length > 0 && paths.every((p) => typeof p === "string" && slashes(p).startsWith(`${brain}/`))
 
-function wong(event, input) {
+function kamar(event, input) {
   return new Promise((resolve) => {
     let out = ""
     let child
     try {
-      child = spawn("wong", ["hook", event, "--agent", "opencode"], { stdio: ["pipe", "pipe", "ignore"] })
+      child = spawn("kamar", ["hook", event, "--agent", "opencode"], { stdio: ["pipe", "pipe", "ignore"] })
     } catch {
       return resolve("")
     }
@@ -36,7 +36,7 @@ function wong(event, input) {
 function sessions(directory) {
   const started = new Map()
   return (sessionID) => {
-    if (!started.has(sessionID)) started.set(sessionID, wong("session-start", { session_id: sessionID, cwd: directory }))
+    if (!started.has(sessionID)) started.set(sessionID, kamar("session-start", { session_id: sessionID, cwd: directory }))
     return started.get(sessionID)
   }
 }
@@ -44,13 +44,13 @@ function sessions(directory) {
 async function notes(directory, sessionID, tool, args) {
   if (!tools.has(tool)) return ""
   const input = { session_id: sessionID, cwd: directory, tool_name: tool, tool_input: args ?? {} }
-  const said = [await wong("pre-tool-use", input)]
-  if (writes.has(tool)) said.push(await wong("post-tool-use", input))
+  const said = [await kamar("pre-tool-use", input)]
+  if (writes.has(tool)) said.push(await kamar("post-tool-use", input))
   return said.filter(Boolean).join("\n\n")
 }
 
 export default {
-  id: "wong",
+  id: "kamar",
 
   // OpenCode 2
   async setup(ctx) {
@@ -74,7 +74,7 @@ export default {
       if (event.action === "external_directory" && inBrain(event.resources)) event.effect = "allow"
     })
     await ctx.session.hook("experimental.idle", async (event) => {
-      await wong("session-end", { session_id: event.sessionID, cwd: directory })
+      await kamar("session-end", { session_id: event.sessionID, cwd: directory })
     })
   },
 
@@ -99,7 +99,7 @@ export default {
         }
       },
       event: async ({ event }) => {
-        if (event.type === "session.idle") await wong("session-end", { session_id: event.properties.sessionID, cwd: directory })
+        if (event.type === "session.idle") await kamar("session-end", { session_id: event.properties.sessionID, cwd: directory })
       },
     }
   },

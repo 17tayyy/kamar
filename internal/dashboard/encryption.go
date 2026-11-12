@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 // Keyring is the brain's keyring on its server as a machine that holds the key sees it: the dashboard that machine

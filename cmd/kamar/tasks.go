@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func newTasksCmd(brain *string) *cobra.Command {
@@ -22,7 +22,7 @@ func newTasksCmd(brain *string) *cobra.Command {
 			"default branch that a note leaves work for (pending: release or main) leave a task\n" +
 			"on the note.\n" +
 			"A task closes by itself when the note reaches the server and no longer breaks the\n" +
-			"rule: fix it with the wong:maintain-brain skill and run wong push (the session-end\n" +
+			"rule: fix it with the kamar:maintain-brain skill and run kamar push (the session-end\n" +
 			"hook does). The server of a sealed brain keeps only the events, and this machine\n" +
 			"applies them to its notes and keeps the tasks.",
 		Args: cobra.NoArgs,

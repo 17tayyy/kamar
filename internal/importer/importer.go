@@ -16,14 +16,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 const (
 	indexName     = "MEMORY.md"
 	indexMaxLines = 200
 	indexMaxBytes = 25 << 10
-	importedPath  = ".wong/imported.json"
+	importedPath  = ".kamar/imported.json"
 )
 
 var (

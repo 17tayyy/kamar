@@ -1,4 +1,4 @@
-// The service worker that opens a sealed brain in this browser: it runs the wong dashboard, compiled to WebAssembly,
+// The service worker that opens a sealed brain in this browser: it runs the kamar dashboard, compiled to WebAssembly,
 // on the notes it decrypts here with a key of its own, and lets everything that is the server's own through.
 importScripts('/static/web/wasm_exec.js');
 
@@ -6,16 +6,16 @@ const server = /^\/(api|static|hooks|mcp|oauth|\.well-known|login|signin|account
 
 let runtime;
 
-// dashboard starts wong once per worker, and opens the brain again with the key this browser kept.
+// dashboard starts kamar once per worker, and opens the brain again with the key this browser kept.
 function dashboard() {
   runtime ??= (async () => {
     const go = new Go();
-    const { instance } = await WebAssembly.instantiateStreaming(fetch('/static/web/wong.wasm'), go.importObject);
+    const { instance } = await WebAssembly.instantiateStreaming(fetch('/static/web/kamar.wasm'), go.importObject);
     go.run(instance);
-    while (!self.wong) await new Promise((r) => setTimeout(r, 5));
+    while (!self.kamar) await new Promise((r) => setTimeout(r, 5));
     const kept = await keep('readonly', (s) => s.get('self'));
-    if (kept) self.wong.start(self.location.origin, kept.token, kept.device);
-    return self.wong;
+    if (kept) self.kamar.start(self.location.origin, kept.token, kept.device);
+    return self.kamar;
   })();
   return runtime;
 }
@@ -23,7 +23,7 @@ function dashboard() {
 // keep runs one request on the browser's own store, where it keeps its token and its device key.
 function keep(mode, run) {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open('wong', 1);
+    const open = indexedDB.open('kamar', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('browser');
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
@@ -47,8 +47,8 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === '/__wong/unlock' && e.request.method === 'POST') return e.respondWith(unlock().catch(failed));
-  if (url.pathname === '/__wong/status') return e.respondWith(status().catch(failed));
+  if (url.pathname === '/__kamar/unlock' && e.request.method === 'POST') return e.respondWith(unlock().catch(failed));
+  if (url.pathname === '/__kamar/status') return e.respondWith(status().catch(failed));
   if (url.pathname === '/logout' && e.request.method === 'POST') return e.respondWith(signOut(e.request));
   if (server.test(url.pathname)) return;
   e.respondWith(page(e.request));

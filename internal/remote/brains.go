@@ -258,9 +258,9 @@ func (f *Folder) Close() error {
 	return errors.Join(errs...)
 }
 
-// accountOf reads the account of a Folder's token: wong_<account>_<secret>.
+// accountOf reads the account of a Folder's token: kamar_<account>_<secret>.
 func accountOf(token string) (string, bool) {
-	rest, ok := strings.CutPrefix(token, "wong_")
+	rest, ok := strings.CutPrefix(token, "kamar_")
 	if !ok {
 		return "", false
 	}

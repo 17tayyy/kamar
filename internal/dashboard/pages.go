@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	brainfs "github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/remote"
+	brainfs "github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 type page struct {
@@ -1020,13 +1020,13 @@ func notice(r *http.Request) string {
 	case "hook-new":
 		return "A new secret is ready below. Paste it into each repo's webhook; the old one no longer works."
 	case "hook-saved":
-		return "Saved. wong takes the webhook from now on."
+		return "Saved. kamar takes the webhook from now on."
 	case "hook-off":
-		return "Turned off. wong refuses the webhook until it has a secret again."
+		return "Turned off. kamar refuses the webhook until it has a secret again."
 	case "github-linked":
-		return "GitHub is connected. wong takes the pushes and pull requests of the repos you picked."
+		return "GitHub is connected. kamar takes the pushes and pull requests of the repos you picked."
 	case "linear-linked":
-		return "Linear is connected. Your machines take its token on their next session, and its issues that close reach wong."
+		return "Linear is connected. Your machines take its token on their next session, and its issues that close reach kamar."
 	case "linear-unlinked":
 		return "Disconnected. Your machines revoke Linear's token and remove it on their next session."
 	case "github-unlinked":

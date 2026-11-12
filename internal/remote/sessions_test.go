@@ -13,7 +13,7 @@ import (
 )
 
 func TestSessionsAreNotTokens(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestSessionsAreNotTokens(t *testing.T) {
 }
 
 func TestSignInLinksWorkOnce(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

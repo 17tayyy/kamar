@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
-// server starts an empty wong server and gives a client for it on the same device as like.
+// server starts an empty kamar server and gives a client for it on the same device as like.
 func server(t *testing.T, like *Client) (*Store, *Client) {
 	t.Helper()
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestHistoryMovesOnlyIntoAnEmptyBrain(t *testing.T) {
 	if err := store.ImportHistory([]Entry{entry}, false); !errors.Is(err, ErrNotMoving) {
 		t.Errorf("history moved into a brain that holds files: %v", err)
 	}
-	empty, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	empty, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

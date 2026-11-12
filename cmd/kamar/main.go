@@ -18,15 +18,15 @@ func main() {
 func newRootCmd() *cobra.Command {
 	home, _ := os.UserHomeDir()
 	root := &cobra.Command{
-		Use:   "wong",
+		Use:   "kamar",
 		Short: "An external brain for coding agents.",
 		Long: "An external brain for coding agents.\n\n" +
-			"Start on each machine with wong setup: it asks whether to sync the brain with wong cloud,\n" +
-			"with a server of your own, or with none. wong setup <server-url> skips the question.",
+			"Start on each machine with kamar setup: it asks whether to sync the brain with kamar cloud,\n" +
+			"with a server of your own, or with none. kamar setup <server-url> skips the question.",
 		Version:      version(),
 		SilenceUsage: true,
 	}
-	brain := root.PersistentFlags().String("brain", cmp.Or(os.Getenv("WONG_BRAIN"), filepath.Join(home, ".wong")), "brain directory (or WONG_BRAIN)")
+	brain := root.PersistentFlags().String("brain", cmp.Or(os.Getenv("KAMAR_BRAIN"), filepath.Join(home, ".kamar")), "brain directory (or KAMAR_BRAIN)")
 	root.AddCommand(newSetupCmd(home, brain), newImportCmd(home, brain), newCheckCmd(brain), newLinkCmd(home, brain), newNoteCmd(home, brain),
 		newTagsCmd(brain), newObsidianCmd(brain), newTidyCmd(brain), newSkillsCmd(home, brain), newServeCmd(), newRemoteCmd(), newOpenCmd(brain), newTasksCmd(brain), newMCPCmd(brain), newHookCmd(home, brain), newKeysCmd(brain), newMoveCmd(brain),
 		newPrecheckCmd(home, brain), newGitHubAppCmd())

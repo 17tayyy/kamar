@@ -6,8 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/obsidian"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/obsidian"
 )
 
 const claudeIndexLines = 200
@@ -18,7 +18,7 @@ func newObsidianCmd(brainDir *string) *cobra.Command {
 		Short: "Copy the brain into an Obsidian vault, or bring a vault's notes into the brain",
 		Long: "Copy the brain into an Obsidian vault, or bring a vault's notes into the brain.\n\n" +
 			"The brain itself opens as a vault too: Obsidian keeps its settings in .obsidian, which\n" +
-			"wong push leaves on each machine, and notes whose name is not their file name carry it\n" +
+			"kamar push leaves on each machine, and notes whose name is not their file name carry it\n" +
 			"as an alias, so [[name]] links resolve in Obsidian as they do for agents.",
 	}
 	export := &cobra.Command{
@@ -78,13 +78,13 @@ func newObsidianCmd(brainDir *string) *cobra.Command {
 				fmt.Fprintf(out, "%d attachments were not brought: %s\n", len(rep.Attachments), sample(rep.Attachments, 8))
 			}
 			if len(rep.Missing) > 0 {
-				fmt.Fprintf(out, "%d links reach no note; wong check will report them:\n  %s\n", len(rep.Missing), strings.Join(rep.Missing, "\n  "))
+				fmt.Fprintf(out, "%d links reach no note; kamar check will report them:\n  %s\n", len(rep.Missing), strings.Join(rep.Missing, "\n  "))
 			}
 			if rep.IndexLines > claudeIndexLines {
 				fmt.Fprintf(out, "the shelf's MEMORY.md will have %d lines, and Claude Code loads only the first %d: consider importing onto a project of its own\n", rep.IndexLines, claudeIndexLines)
 			}
 			if !dryRun && written > 0 && hasServer() {
-				fmt.Fprintln(out, "run wong push to send them to the server, or let the session-end hook do it")
+				fmt.Fprintln(out, "run kamar push to send them to the server, or let the session-end hook do it")
 			}
 			return nil
 		},

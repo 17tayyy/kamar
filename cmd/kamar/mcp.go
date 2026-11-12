@@ -11,23 +11,23 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/local"
-	"github.com/17tayyy/wong/internal/mcp"
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/local"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func newMCPCmd(brain *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "mcp",
-		Short: "Serve the brain over MCP on stdin and stdout, through this machine's wong server",
+		Short: "Serve the brain over MCP on stdin and stdout, through this machine's kamar server",
 		Long: "Serve the brain over MCP on stdin and stdout, for agents that start their MCP servers as a\n" +
 			"command, such as Codex. It relays every message to the /mcp endpoint of this machine's server,\n" +
-			"set with wong setup <server-url>, with this machine's token, so the agent's changes are signed\n" +
+			"set with kamar setup <server-url>, with this machine's token, so the agent's changes are signed\n" +
 			"by this machine.\n\n" +
 			"Clients that speak Streamable HTTP can use <server>/mcp directly, with a token of their own:\n" +
-			"wong serve --new-token <name> on the server.\n\n" +
+			"kamar serve --new-token <name> on the server.\n\n" +
 			"The server cannot read an end-to-end encrypted brain, so for one the messages go to the\n" +
-			"decrypted copy on this machine instead: the one wong open serves, or one served for as long\n" +
+			"decrypted copy on this machine instead: the one kamar open serves, or one served for as long\n" +
 			"as the agent keeps this running.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -40,7 +40,7 @@ func newMCPCmd(brain *string) *cobra.Command {
 				return err
 			}
 			if !ok {
-				return errors.New("no server set: run wong setup <server-url>")
+				return errors.New("no server set: run kamar setup <server-url>")
 			}
 			client := &http.Client{Timeout: 2 * time.Minute}
 			cloud, err := remoteClient(30 * time.Second)

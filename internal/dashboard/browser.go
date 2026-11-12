@@ -2,7 +2,7 @@
 
 package dashboard
 
-//go:generate sh -c "GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o web/wong.wasm ../../cmd/wongweb && gzip -9nf web/wong.wasm && cp $GOROOT/lib/wasm/wasm_exec.js web/"
+//go:generate sh -c "GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o web/kamar.wasm ../../cmd/kamarweb && gzip -9nf web/kamar.wasm && cp $GOROOT/lib/wasm/wasm_exec.js web/"
 
 import (
 	"bytes"
@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 // webFS holds the service worker and, when the build generated them, the dashboard compiled for the browser and the
@@ -31,7 +31,7 @@ var webFS embed.FS
 
 // browserBundle tells whether this build carries the dashboard for the browser, which a sealed brain needs to open in one.
 func browserBundle() bool {
-	_, err := fs.Stat(webFS, "web/wong.wasm.gz")
+	_, err := fs.Stat(webFS, "web/kamar.wasm.gz")
 	return err == nil
 }
 
@@ -48,16 +48,16 @@ func (d *Dashboard) browserRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /static/web/wasm_exec.js", func(w http.ResponseWriter, r *http.Request) {
 		serveWeb(w, r, "web/wasm_exec.js", "text/javascript; charset=utf-8", "")
 	})
-	mux.HandleFunc("GET /static/web/wong.wasm", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Wong-Bytes", strconv.FormatInt(bundleSize(), 10))
-		serveWeb(w, r, "web/wong.wasm.gz", "application/wasm", "gzip")
+	mux.HandleFunc("GET /static/web/kamar.wasm", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Kamar-Bytes", strconv.FormatInt(bundleSize(), 10))
+		serveWeb(w, r, "web/kamar.wasm.gz", "application/wasm", "gzip")
 	})
 }
 
 // bundleSize is how many bytes the browser receives of the dashboard once decompressed, for the page to show how
 // far the download got.
 var bundleSize = sync.OnceValue(func() int64 {
-	f, err := webFS.Open("web/wong.wasm.gz")
+	f, err := webFS.Open("web/kamar.wasm.gz")
 	if err != nil {
 		return 0
 	}

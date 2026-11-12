@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/brain"
-	"github.com/17tayyy/wong/internal/graph"
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/brain"
+	"github.com/17tayyy/kamar/internal/graph"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 const (

@@ -1,14 +1,14 @@
-// Package plugin holds the wong plugin for coding agents: its hooks, the maintain-brain skill and the OpenCode plugin.
+// Package plugin holds the kamar plugin for coding agents: its hooks, the maintain-brain skill and the OpenCode plugin.
 package plugin
 
 import _ "embed"
 
-// Skill is the maintain-brain skill, for the agents that get it from wong setup rather than from a plugin.
+// Skill is the maintain-brain skill, for the agents that get it from kamar setup rather than from a plugin.
 //
 //go:embed skills/maintain-brain/SKILL.md
 var Skill []byte
 
-// OpenCode is the plugin wong setup installs in OpenCode.
+// OpenCode is the plugin kamar setup installs in OpenCode.
 //
-//go:embed opencode/wong.js
+//go:embed opencode/kamar.js
 var OpenCode []byte

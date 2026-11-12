@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 // Opened is a sealed brain decrypted into a store in memory and kept in step with where the sealed brain lives: the

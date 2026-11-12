@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
-// Client talks to a wong server. With this machine's Device, it opens the key of a sealed brain the first time it
+// Client talks to a kamar server. With this machine's Device, it opens the key of a sealed brain the first time it
 // syncs, and from then on its Key encrypts what it pushes and decrypts what it pulls. Linear is where it revokes
 // Linear's token once the server says it was disconnected: Linear's own addresses unless a test sets others.
 type Client struct {
@@ -192,7 +192,7 @@ func (c *Client) StopCloudAIs(ctx context.Context) error {
 }
 
 // ErrLocked marks a sealed brain whose key this machine does not hold yet.
-var ErrLocked = errors.New("this brain is end-to-end encrypted and this machine has no key yet; it asked for one: run wong keys to see its code and approve it from a machine that has the key with wong keys approve, or use the recovery code here with wong keys recover")
+var ErrLocked = errors.New("this brain is end-to-end encrypted and this machine has no key yet; it asked for one: run kamar keys to see its code and approve it from a machine that has the key with kamar keys approve, or use the recovery code here with kamar keys recover")
 
 // Unlock learns whether the brain is sealed and, when it is, opens its key with this machine's Device; a client
 // that has not unlocked a sealed brain never syncs it, and asks for its key, for a machine that holds it to approve.
@@ -307,12 +307,12 @@ func (c *Client) send(ctx context.Context, method, path string, in any) (*http.R
 	req.Header.Set(SealHeader, "1")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("wong server: %w", err)
+		return nil, fmt.Errorf("kamar server: %w", err)
 	}
 	return resp, nil
 }
 
 func failed(resp *http.Response) error {
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	return fmt.Errorf("wong server: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+	return fmt.Errorf("kamar server: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
 }

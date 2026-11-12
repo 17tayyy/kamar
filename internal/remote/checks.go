@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 const (
-	checkName   = "wong"
+	checkName   = "kamar"
 	checksKept  = 30 * 24 * time.Hour
 	maxCheckRow = 200
 )
@@ -92,9 +92,9 @@ func prReport(notes []check.Note, repo string, files []prFile) CheckAnswer {
 func waitingRun(sha string) checkRun {
 	return checkRun{Name: checkName, HeadSHA: sha, Status: "queued", Output: &checkOutput{
 		Title: "Waiting for one of your machines",
-		Summary: "The brain is end-to-end encrypted, so the wong server cannot compare this pull request with its notes. " +
-			"One of your machines does when it next starts an agent session in this project, runs wong tasks, or has " +
-			"wong open running, and the result shows here.",
+		Summary: "The brain is end-to-end encrypted, so the kamar server cannot compare this pull request with its notes. " +
+			"One of your machines does when it next starts an agent session in this project, runs kamar tasks, or has " +
+			"kamar open running, and the result shows here.",
 	}}
 }
 
@@ -106,8 +106,8 @@ func checkResult(a CheckAnswer) checkRun {
 		run.Conclusion = "skipped"
 		run.Output = &checkOutput{
 			Title: "This repository is in no project of the brain",
-			Summary: "wong compares a pull request with the notes of the project its repository belongs to. Link the " +
-				"repository to a project with `wong link` on a machine where it is cloned, then `wong push`, and its next pull " +
+			Summary: "kamar compares a pull request with the notes of the project its repository belongs to. Link the " +
+				"repository to a project with `kamar link` on a machine where it is cloned, then `kamar push`, and its next pull " +
 				"requests are checked.",
 		}
 		return run
@@ -141,7 +141,7 @@ func checkResult(a CheckAnswer) checkRun {
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", file, f.Change, count(f.Notes), count(f.Pitfalls))
 	}
-	b.WriteString("\nWhich notes they are stays in the brain. Open these files with your agent and wong shows it the notes; " +
+	b.WriteString("\nWhich notes they are stays in the brain. Open these files with your agent and kamar shows it the notes; " +
 		"the ones that cite a removed or moved file come back as tasks once this is merged.")
 	run.Output = &checkOutput{Title: strings.ToUpper(title[:1]) + title[1:], Summary: b.String()}
 	return run
@@ -187,7 +187,7 @@ func takePR(ctx context.Context, app *GitHubApp, store *Store, installation int6
 		}
 		if err != nil {
 			failed := checkRun{Status: "completed", Conclusion: "neutral", Output: &checkOutput{
-				Title: "wong could not read this pull request", Summary: "Push to it again and wong tries once more."}}
+				Title: "kamar could not read this pull request", Summary: "Push to it again and kamar tries once more."}}
 			return errors.Join(err, app.UpdateCheck(ctx, installation, repo, run, failed))
 		}
 		return nil

@@ -18,9 +18,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 type browser struct {
@@ -58,7 +58,7 @@ const runbook = "---\nname: deploy-runbook\ndescription: How a release goes out\
 
 func setup(t *testing.T) (*remote.Store, browser, string) {
 	t.Helper()
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +92,10 @@ func setup(t *testing.T) (*remote.Store, browser, string) {
 func TestSignIn(t *testing.T) {
 	_, b, token := setup(t)
 
-	if _, body := b.get("/"); !strings.Contains(body, "Sign in to wong") {
+	if _, body := b.get("/"); !strings.Contains(body, "Sign in to kamar") {
 		t.Fatalf("an anonymous visit was not sent to sign in:\n%s", body)
 	}
-	if code, body := b.post("/login", url.Values{"token": {"wong_wrong"}}, b.srv.URL); code != http.StatusUnauthorized || !strings.Contains(body, "not one this server knows") {
+	if code, body := b.post("/login", url.Values{"token": {"kamar_wrong"}}, b.srv.URL); code != http.StatusUnauthorized || !strings.Contains(body, "not one this server knows") {
 		t.Errorf("wrong token: %d", code)
 	}
 	if code, _ := b.post("/login", url.Values{"token": {token}}, "https://evil.example"); code != http.StatusForbidden {
@@ -396,7 +396,7 @@ func TestWebhooksPage(t *testing.T) {
 	}
 
 	_, body := b.get("/webhooks")
-	if !strings.Contains(body, srv.URL+"/hooks/bob/github") || !strings.Contains(body, srv.URL+"/hooks/bob/linear") || strings.Contains(body, "WONG_GITHUB_SECRET") || strings.Count(body, `<span class="pill gray">Off</span>`) != 2 {
+	if !strings.Contains(body, srv.URL+"/hooks/bob/github") || !strings.Contains(body, srv.URL+"/hooks/bob/linear") || strings.Contains(body, "KAMAR_GITHUB_SECRET") || strings.Count(body, `<span class="pill gray">Off</span>`) != 2 {
 		t.Fatalf("an account's webhooks page:\n%s", body)
 	}
 	if code, body := b.post("/webhooks/github", url.Values{"do": {"generate"}}, srv.URL); code != http.StatusOK || !strings.Contains(body, "A new secret is ready") {
@@ -419,7 +419,7 @@ func TestWebhooksPage(t *testing.T) {
 		t.Errorf("Linear's webhook is still on: %q", secret)
 	}
 	if code, _ := b.post("/webhooks/gitlab", url.Values{"do": {"generate"}}, srv.URL); code != http.StatusNotFound {
-		t.Errorf("a webhook wong does not take: %d", code)
+		t.Errorf("a webhook kamar does not take: %d", code)
 	}
 	if code, _ := b.post("/webhooks/github", url.Values{"do": {"off"}}, "https://evil.example"); code != http.StatusForbidden {
 		t.Errorf("a cross-site post: %d", code)
@@ -427,7 +427,7 @@ func TestWebhooksPage(t *testing.T) {
 }
 
 func TestWebhooksPageOfASingleBrain(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,13 +449,13 @@ func TestWebhooksPageOfASingleBrain(t *testing.T) {
 	}
 
 	_, body := b.get("/webhooks")
-	if !strings.Contains(body, srv.URL+"/hooks/github") || !strings.Contains(body, "<code>WONG_GITHUB_SECRET</code>") || strings.Contains(body, `action="/webhooks/github"`) || !strings.Contains(body, `action="/webhooks/linear"`) {
+	if !strings.Contains(body, srv.URL+"/hooks/github") || !strings.Contains(body, "<code>KAMAR_GITHUB_SECRET</code>") || strings.Contains(body, `action="/webhooks/github"`) || !strings.Contains(body, `action="/webhooks/linear"`) {
 		t.Errorf("a single brain's webhooks page:\n%s", body)
 	}
 }
 
 func TestConnectAMachine(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,10 +477,10 @@ func TestConnectAMachine(t *testing.T) {
 		t.Fatalf("sign in: %d", code)
 	}
 
-	if _, body := b.get("/device"); !strings.Contains(body, "wong setup "+srv.URL+"</code>") || !strings.Contains(body, "install.sh | sh -s -- "+srv.URL) {
+	if _, body := b.get("/device"); !strings.Contains(body, "kamar setup "+srv.URL+"</code>") || !strings.Contains(body, "install.sh | sh -s -- "+srv.URL) {
 		t.Errorf("the page does not say what to run on the machine:\n%s", body)
 	}
-	if _, body := b.get("/"); !strings.Contains(body, "Connect a machine with <code>wong setup "+srv.URL+"</code>") {
+	if _, body := b.get("/"); !strings.Contains(body, "Connect a machine with <code>kamar setup "+srv.URL+"</code>") {
 		t.Errorf("an empty brain's library does not say how to fill it:\n%s", body)
 	}
 	if code, body := b.post("/device", url.Values{"code": {"BCDF-GHJK"}, "do": {"find"}}, srv.URL); code != http.StatusNotFound || !strings.Contains(body, "No machine is waiting") {
@@ -545,7 +545,7 @@ func TestConnectAMachine(t *testing.T) {
 }
 
 func TestSignInLinksAndSigningOut(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +635,7 @@ func TestArchiveInTheDashboard(t *testing.T) {
 }
 
 func TestConnectAnApp(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +668,7 @@ func TestConnectAnApp(t *testing.T) {
 	params := url.Values{"response_type": {"code"}, "client_id": {reg["client_id"]}, "redirect_uri": {"https://claude.example/cb"},
 		"state": {"s1"}, "code_challenge": {"abc"}, "code_challenge_method": {"S256"}}
 
-	if _, body := b.get("/oauth/authorize?" + params.Encode()); !strings.Contains(body, "Sign in to wong") {
+	if _, body := b.get("/oauth/authorize?" + params.Encode()); !strings.Contains(body, "Sign in to kamar") {
 		t.Fatal("an anonymous visit was not sent to sign in first")
 	}
 	if code, body := b.post("/login", url.Values{"token": {token}, "next": {"/oauth/authorize?" + params.Encode()}}, web.URL); code != http.StatusOK || !strings.Contains(body, "<h1>Connect Claude</h1>") || !strings.Contains(body, "<code>claude.example</code>") {
@@ -713,7 +713,7 @@ func TestConnectAnApp(t *testing.T) {
 }
 
 func TestASealedBrainShowsNoNotes(t *testing.T) {
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -756,7 +756,7 @@ func TestASealedBrainShowsNoNotes(t *testing.T) {
 	params := url.Values{"response_type": {"code"}, "client_id": {client["client_id"]}, "redirect_uri": {"https://claude.example/cb"},
 		"code_challenge": {"abc"}, "code_challenge_method": {"S256"}}
 	if code, body := b.get("/oauth/authorize?" + params.Encode()); code != http.StatusOK || !strings.Contains(body, "<h1>Connect Claude</h1>") ||
-		!strings.Contains(body, "wong keys cloud-ai on") || strings.Contains(body, strings.Repeat("ab", 32)) {
+		!strings.Contains(body, "kamar keys cloud-ai on") || strings.Contains(body, strings.Repeat("ab", 32)) {
 		t.Errorf("connecting an app to a sealed brain should ask, warn that it reads nothing yet, and list no file: %d", code)
 	}
 	for _, path := range []string{"/", "/graph", "/history", "/notes/me/use-uv.md"} {
@@ -775,7 +775,7 @@ func TestTheRailLinksTheStatusPageWhenTheServiceHasOne(t *testing.T) {
 		t.Error("a server without a status page links one")
 	}
 
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -916,7 +916,7 @@ func TestConnectGitHub(t *testing.T) {
 		}
 	}))
 	t.Cleanup(gh.Close)
-	data, _ := json.Marshal(map[string]any{"id": 42, "slug": "wong-test", "client_id": "Iv1.test", "client_secret": "s", "webhook_secret": "w",
+	data, _ := json.Marshal(map[string]any{"id": 42, "slug": "kamar-test", "client_id": "Iv1.test", "client_secret": "s", "webhook_secret": "w",
 		"pem": string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))})
 	app, err := remote.SaveGitHubApp(filepath.Join(t.TempDir(), "app.json"), data)
 	if err != nil {
@@ -927,7 +927,7 @@ func TestConnectGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -944,7 +944,7 @@ func TestConnectGitHub(t *testing.T) {
 	if code, _ := b.post("/login", url.Values{"token": {token}}, srv.URL); code != http.StatusSeeOther {
 		t.Fatalf("sign in: %d", code)
 	}
-	if _, body := b.get("/webhooks"); !strings.Contains(body, gh.URL+"/apps/wong-test/installations/new") || !strings.Contains(body, "Connect GitHub") {
+	if _, body := b.get("/webhooks"); !strings.Contains(body, gh.URL+"/apps/kamar-test/installations/new") || !strings.Contains(body, "Connect GitHub") {
 		t.Fatalf("the page offers no app:\n%s", body)
 	}
 
@@ -961,7 +961,7 @@ func TestConnectGitHub(t *testing.T) {
 		}
 		return to.Query().Get("state")
 	}
-	if _, body := b.get("/webhooks/github/callback?error=access_denied&error_description=The+user+has+denied+your+application+access.&state=" + state("7")); !strings.Contains(body, "did not let wong in, so nothing changed: The user has denied your application access.") {
+	if _, body := b.get("/webhooks/github/callback?error=access_denied&error_description=The+user+has+denied+your+application+access.&state=" + state("7")); !strings.Contains(body, "did not let kamar in, so nothing changed: The user has denied your application access.") {
 		t.Errorf("a refusal on GitHub:\n%s", body)
 	}
 	s := state("7")
@@ -1005,7 +1005,7 @@ func TestConnectLinear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1039,7 +1039,7 @@ func TestConnectLinear(t *testing.T) {
 		}
 		return to.Query().Get("state")
 	}
-	if _, body := b.get("/webhooks/linear/callback?error=access_denied&state=" + state()); !strings.Contains(body, "did not let wong in") {
+	if _, body := b.get("/webhooks/linear/callback?error=access_denied&state=" + state()); !strings.Contains(body, "did not let kamar in") {
 		t.Errorf("a refusal:\n%s", body)
 	}
 	if code, _ := b.get("/webhooks/linear/callback?code=good&state=" + state()); code != http.StatusSeeOther {
@@ -1063,7 +1063,7 @@ func TestConnectLinear(t *testing.T) {
 }
 
 func TestADashboardElsewhereShowsTheServersRail(t *testing.T) {
-	server, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	server, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

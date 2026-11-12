@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 const railEvery = time.Minute

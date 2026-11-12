@@ -14,11 +14,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
-const tasksPath = ".wong/tasks.json"
+const tasksPath = ".kamar/tasks.json"
 
 // localTasks are the tasks a machine keeps for a sealed brain, whose server holds only the webhook events.
 type localTasks struct {
@@ -46,7 +46,7 @@ func (c *Client) Events(ctx context.Context, since int64) ([]Event, int64, error
 // SyncTasks applies the webhook events a sealed brain kept since the last time to this machine's copy of its notes,
 // as the server does for a brain in the clear: a task opens on each note an event leaves something to fix in, and
 // closes once the note no longer does. GitHub events reach the project the brain's remotes.yaml maps their repo to.
-// A pull request waiting for wong's check is compared with the notes of that project, and the counts sent back.
+// A pull request waiting for kamar's check is compared with the notes of that project, and the counts sent back.
 func SyncTasks(ctx context.Context, c *Client, brain string) error {
 	st, err := loadTasks(brain)
 	if err != nil {

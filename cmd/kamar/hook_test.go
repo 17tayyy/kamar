@@ -19,7 +19,7 @@ func TestHookNeverFailsTheSession(t *testing.T) {
 			cmd.SetOut(&out)
 			cmd.SetErr(&out)
 			cmd.SetIn(strings.NewReader(input))
-			cmd.SetArgs([]string{"--brain", filepath.Join(home, ".wong"), "hook", event})
+			cmd.SetArgs([]string{"--brain", filepath.Join(home, ".kamar"), "hook", event})
 			if err := cmd.Execute(); err != nil {
 				t.Errorf("hook %s with %q: %v", event, input, err)
 			}
@@ -44,7 +44,7 @@ func TestClaudeHooksStayQuietInCursor(t *testing.T) {
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
 		cmd.SetIn(strings.NewReader(`{"session_id":"c1","cursor_version":"2026.10.22","workspace_roots":["` + home + `"],"tool_name":"Read","tool_input":{"file_path":"` + home + `/x"}}`))
-		cmd.SetArgs([]string{"--brain", filepath.Join(home, ".wong"), "hook", event})
+		cmd.SetArgs([]string{"--brain", filepath.Join(home, ".kamar"), "hook", event})
 		if err := cmd.Execute(); err != nil || out.String() != "{}" {
 			t.Errorf("hook %s from Claude Code's plugin in Cursor: %q, %v", event, out.String(), err)
 		}

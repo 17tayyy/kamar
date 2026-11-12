@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/repos"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/repos"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 func run(t *testing.T, dir string, args ...string) string {
@@ -55,7 +55,7 @@ func newEnv(t *testing.T) (Env, string) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "acme", "acme-api")
 	run(t, home, "init", "-q", repo)
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 	write(t, filepath.Join(brain, "me", "MEMORY.md"), "- [Use uv](use-uv.md) — uv run, never pip\n")
 	write(t, filepath.Join(brain, "projects", "acme", "MEMORY.md"), "- [A](a.md) — a\n")
 	write(t, filepath.Join(brain, "projects", "acme", "a.md"), "---\nname: a\ndescription: d\n---\nSee [[gone]].\n")
@@ -68,11 +68,11 @@ func TestSessionStartInALinkedRepo(t *testing.T) {
 	got := SessionStart(context.Background(), Input{Cwd: filepath.Join(repo)}, env)
 
 	for _, want := range []string{
-		`wong: this session's memory is the brain's project "acme" (~/.wong/projects/acme).`,
-		"the notes are in ~/.wong/me",
+		`kamar: this session's memory is the brain's project "acme" (~/.kamar/projects/acme).`,
+		"the notes are in ~/.kamar/me",
 		"- [Use uv](use-uv.md) — uv run, never pip",
 		"1 finding says notes of this project's memory contradict their sources",
-		"wong:maintain-brain",
+		"kamar:maintain-brain",
 		"- projects/acme/a.md: [[gone]] links to a note that does not exist",
 	} {
 		if !strings.Contains(got, want) {
@@ -149,7 +149,7 @@ func TestSessionEndIgnoresABrainWithoutGit(t *testing.T) {
 
 func TestSessionsSyncThroughTheServer(t *testing.T) {
 	env, repo := newEnv(t)
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestSessionStartShowsTheServersTasks(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(env.Brain, "projects", "acme", "b.md"), old, old); err != nil {
 		t.Fatal(err)
 	}
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestSessionStartShowsTheServersTasks(t *testing.T) {
 	task := `- projects/acme/b.md: ENG-15 Done since 2026-10-20, but the note says "en pausa"`
 
 	got := SessionStart(context.Background(), Input{Cwd: repo}, env)
-	for _, want := range []string{"2 findings say", task, "`wong tasks --project acme`"} {
+	for _, want := range []string{"2 findings say", task, "`kamar tasks --project acme`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
 		}
@@ -281,7 +281,7 @@ func TestSessionStartPutsWorkLeftForADeployFirst(t *testing.T) {
 	}
 }
 
-func TestNoteWrittenAsksForWhatWongNeeds(t *testing.T) {
+func TestNoteWrittenAsksForWhatKamarNeeds(t *testing.T) {
 	env, repo := newEnv(t)
 	write(t, filepath.Join(repo, "app", "billing.py"), "pass\n")
 	run(t, repo, "add", "app/billing.py")
@@ -295,7 +295,7 @@ func TestNoteWrittenAsksForWhatWongNeeds(t *testing.T) {
 		return NoteWritten(in, env)
 	}
 
-	write(t, filepath.Join(env.Brain, ".wong", "linear-teams"), "ENG\n")
+	write(t, filepath.Join(env.Brain, ".kamar", "linear-teams"), "ENG\n")
 	got := written("Write", "projects/acme/billing.md", "---\nname: billing\ndescription: How Acme ships billing\nmetadata:\n  type: feedback\n"+
 		"pending: later\n---\nSee `app/billing.py`, ENG-15 and [[nope]], under AGPL-3.0.\n")
 	var out struct{ Decision, Reason string }
@@ -307,7 +307,7 @@ func TestNoteWrittenAsksForWhatWongNeeds(t *testing.T) {
 	}
 	for _, want := range []string{"projects/acme/billing.md is saved", "add `kind`", "metadata.type says preference", "set `scope: project:acme`",
 		`unknown pending "later"`, "reusing those in use: deploy", "[[nope]] reaches no note", "projects/acme/deploy-flow.md (How Acme ships billing) seems to cover",
-		"`sources`, so wong notices when it changes: linear:ENG-15, file:acme-api/app/billing.py"} {
+		"`sources`, so kamar notices when it changes: linear:ENG-15, file:acme-api/app/billing.py"} {
 		if !strings.Contains(out.Reason, want) {
 			t.Errorf("reason lacks %q:\n%s", want, out.Reason)
 		}
@@ -319,12 +319,12 @@ func TestNoteWrittenAsksForWhatWongNeeds(t *testing.T) {
 	}
 	if got := written("Edit", "projects/acme/billing.md", "---\nname: billing\ndescription: Billing runs on Stripe\nkind: decision\nscope: project:acme\n"+
 		"tags: [deploy, billing]\nsources:\n  - linear:ENG-15\n  - file:acme-api/app/billing.py\n---\nSee `app/billing.py`, ENG-15 and [[deploy-flow]].\n"); got != "" {
-		t.Errorf("a note in wong's format: %s", got)
+		t.Errorf("a note in kamar's format: %s", got)
 	}
 	if got := written("Write", "me/no-frontmatter.md", "Just text.\n"); !strings.Contains(got, "frontmatter does not parse") {
 		t.Errorf("a note without frontmatter: %s", got)
 	}
-	for _, rel := range []string{"projects/acme/MEMORY.md", ".wong/notes.md", "projects/acme/sub/x.md"} {
+	for _, rel := range []string{"projects/acme/MEMORY.md", ".kamar/notes.md", "projects/acme/sub/x.md"} {
 		if got := written("Write", rel, "x\n"); got != "" {
 			t.Errorf("%s: %s", rel, got)
 		}
@@ -354,8 +354,8 @@ func TestNoteWrittenKeepsSecretsOut(t *testing.T) {
 	}
 	for _, tt := range []struct{ why, rel, content, want string }{
 		{"a note", "projects/acme/ci-user.md", note(""),
-			"wong will not push this file to the server while it holds what looks like a secret, at line 9 (AWS access key ID): take it out, or set visibility: local"},
-		{"a note with a visibility wong does not know", "projects/acme/ci-user.md", note("visibility: private\n"), `unknown visibility "private"`},
+			"kamar will not push this file to the server while it holds what looks like a secret, at line 9 (AWS access key ID): take it out, or set visibility: local"},
+		{"a note with a visibility kamar does not know", "projects/acme/ci-user.md", note("visibility: private\n"), `unknown visibility "private"`},
 		{"an index", "projects/acme/MEMORY.md", "- [CI user](ci-user.md) — runs as " + awsKey + "\n", "at line 1 (AWS access key ID): take it out"},
 		{"an archived note", "projects/acme/archive/ci-user.md", note(""), "at line 9 (AWS access key ID)"},
 	} {
@@ -368,14 +368,14 @@ func TestNoteWrittenKeepsSecretsOut(t *testing.T) {
 	if got := written("projects/acme/ci-user.md", note("visibility: local\n")); got != "" {
 		t.Errorf("a note kept on this machine: %s", got)
 	}
-	if got := written(".wong/notes.md", awsKey+"\n"); got != "" {
+	if got := written(".kamar/notes.md", awsKey+"\n"); got != "" {
 		t.Errorf("a file of the machine's own folder: %s", got)
 	}
 }
 
 func TestSessionsKeepSecretsAndLocalNotesOffTheServer(t *testing.T) {
 	env, repo := newEnv(t)
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,14 +424,14 @@ func TestSessionStartCountsTheArchive(t *testing.T) {
 		write(t, filepath.Join(env.Brain, "projects", "acme", "archive", name+".md"), "---\nname: "+name+"\ndescription: d\n---\nSee `app/missing.py`.\n")
 	}
 	got := SessionStart(t.Context(), Input{Cwd: repo}, env)
-	if !strings.Contains(got, "This project keeps 2 archived notes in ~/.wong/projects/acme/archive, out of your memory on purpose") || strings.Contains(got, "old-a") {
+	if !strings.Contains(got, "This project keeps 2 archived notes in ~/.kamar/projects/acme/archive, out of your memory on purpose") || strings.Contains(got, "old-a") {
 		t.Errorf("session start:\n%s", got)
 	}
 }
 
 func TestSessionStartOnASealedBrain(t *testing.T) {
 	env, repo := newEnv(t)
-	store, err := remote.Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

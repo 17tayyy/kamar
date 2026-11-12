@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/graph"
+	"github.com/17tayyy/kamar/internal/graph"
 )
 
 func newTagsCmd(brainDir *string) *cobra.Command {

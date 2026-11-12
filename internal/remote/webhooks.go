@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/linear"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/linear"
 )
 
 const (
@@ -279,7 +279,7 @@ type githubPull struct {
 }
 
 // appHook takes the GitHub App's webhooks, for every account linked to the installation they come from: pushes,
-// which leave tasks as a repo's own webhook does, and pull requests, which get wong's check.
+// which leave tasks as a repo's own webhook does, and pull requests, which get kamar's check.
 func appHook(brains Brains, hooks Webhooks, log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := signedBody(w, r, log, hooks.App.WebhookSecret, "X-Hub-Signature-256", "sha256=")

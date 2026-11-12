@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 // connection is a client asking to use this brain, as the approval page shows it.

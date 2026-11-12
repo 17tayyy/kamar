@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 const indexName = "MEMORY.md"
@@ -105,7 +105,7 @@ func Write(brain, folder string, n *note.Note) (string, error) {
 	rel := filepath.Join(folder, stem+".md")
 	path := filepath.Join(brain, rel)
 	if _, err := os.Stat(path); err == nil {
-		return "", fmt.Errorf("%s already exists: edit it and run wong note verify", rel)
+		return "", fmt.Errorf("%s already exists: edit it and run kamar note verify", rel)
 	}
 	n.Alias(stem)
 	data, err := n.Marshal()
@@ -386,9 +386,9 @@ func notesIn(dir string) ([]string, error) {
 	return slices.DeleteFunc(paths, func(p string) bool { return filepath.Base(p) == indexName }), nil
 }
 
-// IgnoreState keeps files of wong's own state in the brain's .wong folder, matched by pattern, out of the brain's git.
+// IgnoreState keeps files of kamar's own state in the brain's .kamar folder, matched by pattern, out of the brain's git.
 func IgnoreState(brain, pattern string) error {
-	path := filepath.Join(brain, ".wong", ".gitignore")
+	path := filepath.Join(brain, ".kamar", ".gitignore")
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

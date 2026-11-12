@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
-const cookieName = "wong_token"
+const cookieName = "kamar_token"
 
 //go:embed templates/*.html
 var templateFS embed.FS
@@ -28,10 +28,10 @@ var staticFS embed.FS
 
 // Options are what the dashboard shares with the rest of the server: the webhook secrets it sets for a single brain,
 // which the dashboard shows but cannot change, the machines waiting to be let in, the one-time sign-in links, the
-// OAuth server that MCP clients ask to be approved, where people without a token sign in, such as wong cloud's
+// OAuth server that MCP clients ask to be approved, where people without a token sign in, such as kamar cloud's
 // sign-in with GitHub, the sign-up service that describes each account's plan on the Account page, the page that
 // says whether the service works, and, for a dashboard that runs from a sealed brain's copy elsewhere, the server
-// whose account, status page and machines its rail shows, and whether that dashboard runs where wong check and the
+// whose account, status page and machines its rail shows, and whether that dashboard runs where kamar check and the
 // webhooks' tasks do not reach, as in a browser, so its pages say so instead of that nothing is outdated.
 type Options struct {
 	Webhooks  remote.Webhooks
@@ -225,7 +225,7 @@ func (d *Dashboard) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	d.openSession(w, r, s.Store, s.Machine, next)
 }
 
-// signIn spends a one-time link, made by wong open or a sign-up service, and opens a session on its brain.
+// signIn spends a one-time link, made by kamar open or a sign-up service, and opens a session on its brain.
 func (d *Dashboard) signIn(w http.ResponseWriter, r *http.Request) {
 	link, ok := d.opts.SignIns.Redeem(r.PathValue("code"))
 	if !ok {
@@ -422,5 +422,5 @@ func (d *Dashboard) unknownToken() string {
 	if d.opts.SignInURL != "" {
 		return "That token is not one this server knows."
 	}
-	return "That token is not one this server knows. Create one with wong serve --new-token <name>."
+	return "That token is not one this server knows. Create one with kamar serve --new-token <name>."
 }

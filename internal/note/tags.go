@@ -12,7 +12,7 @@ var (
 	spaceRE = regexp.MustCompile(`\s+`)
 )
 
-// NormalizeTag writes a tag the way wong keeps them: lowercase, words joined by hyphens, nested with /, without #.
+// NormalizeTag writes a tag the way kamar keeps them: lowercase, words joined by hyphens, nested with /, without #.
 func NormalizeTag(t string) (string, error) {
 	norm := spaceRE.ReplaceAllString(strings.ToLower(strings.TrimPrefix(strings.TrimSpace(t), "#")), "-")
 	if !tagRE.MatchString(norm) || digitRE.MatchString(norm) {

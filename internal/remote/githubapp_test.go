@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 const appSecret = "app-secret"
@@ -48,7 +48,7 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, *GitHubApp) {
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	data, _ := json.Marshal(map[string]any{"id": 42, "slug": "wong-test", "name": "wong test", "client_id": "Iv1.test",
+	data, _ := json.Marshal(map[string]any{"id": 42, "slug": "kamar-test", "name": "kamar test", "client_id": "Iv1.test",
 		"client_secret": "client-secret", "webhook_secret": appSecret, "pem": string(pemKey)})
 	app, err := SaveGitHubApp(filepath.Join(t.TempDir(), "github-app.json"), data)
 	if err != nil {
@@ -142,7 +142,7 @@ func (f *fakeGitHub) only() checkRun {
 
 func appSetup(t *testing.T, app *GitHubApp) (*Store, *Links, string, machine) {
 	t.Helper()
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestAPullRequestOfABrainInTheClearGetsItsCheckAtOnce(t *testing.T) {
 		t.Fatalf("status %d", code)
 	}
 	run := gh.only()
-	if run.Name != "wong" || run.HeadSHA != "abc123" || run.Status != "completed" || run.Conclusion != "neutral" {
+	if run.Name != "kamar" || run.HeadSHA != "abc123" || run.Status != "completed" || run.Conclusion != "neutral" {
 		t.Fatalf("check = %+v", run)
 	}
 	want := "2 notes cite files this pull request removes or moves, and 1 pitfall is noted on files it changes"
@@ -293,7 +293,7 @@ func TestUserInstallationsSaysWhoCameBack(t *testing.T) {
 	mine := Installation{ID: 7}
 	mine.Account.Login, mine.Account.Type = "acme", "Organization"
 	gh.users["ghu_code1"] = []Installation{mine}
-	got, err := app.UserInstallations(context.Background(), "code1", "http://wong.test/webhooks/github/callback")
+	got, err := app.UserInstallations(context.Background(), "code1", "http://kamar.test/webhooks/github/callback")
 	if err != nil || len(got) != 1 || got[0].ID != 7 {
 		t.Fatalf("installations = %+v %v", got, err)
 	}

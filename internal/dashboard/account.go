@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 // AccountService is the sign-up service that knows each account's plan; the Account page asks it what to say, at URL

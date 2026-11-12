@@ -20,11 +20,11 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/17tayyy/wong/internal/dashboard"
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/mcp"
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/ui"
+	"github.com/17tayyy/kamar/internal/dashboard"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/ui"
 )
 
 func newServeCmd() *cobra.Command {
@@ -34,8 +34,8 @@ func newServeCmd() *cobra.Command {
 	var admin adminFlags
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Run the wong server that keeps the brain for every machine",
-		Long: "Run the wong server that keeps the brain for every machine.\n\n" +
+		Short: "Run the kamar server that keeps the brain for every machine",
+		Long: "Run the kamar server that keeps the brain for every machine.\n\n" +
 			"Every file of the brain is stored with its history in a SQLite database. Each\n" +
 			"machine uses its own token: create one with --new-token <name>, see them with\n" +
 			"--tokens and revoke a lost machine's with --revoke-token <name>.\n\n" +
@@ -46,18 +46,18 @@ func newServeCmd() *cobra.Command {
 			"other server.\n\n" +
 			"Webhooks leave tasks on the notes they make outdated: POST /hooks/github (push\n" +
 			"events) and POST /hooks/linear (issue events), signed with the secret set on the\n" +
-			"dashboard's Webhooks page, or in WONG_GITHUB_SECRET and WONG_LINEAR_SECRET. With\n" +
+			"dashboard's Webhooks page, or in KAMAR_GITHUB_SECRET and KAMAR_LINEAR_SECRET. With\n" +
 			"--accounts, each account sets its own, at /hooks/<account>/github and\n" +
 			"/hooks/<account>/linear. --hook-secret github|linear saves one read from stdin.\n" +
 			"Only /hooks/ needs to be reachable from the internet.\n\n" +
-			"With --github-app or WONG_GITHUB_APP set to the file wong github-app writes, people\n" +
+			"With --github-app or KAMAR_GITHUB_APP set to the file kamar github-app writes, people\n" +
 			"connect GitHub from the Webhooks page in one go: they install the app on their account\n" +
 			"or organization and pick the repos, and the app's webhooks, at POST /hooks/github-app,\n" +
-			"reach every brain linked to that installation. wong also checks each pull request: how\n" +
+			"reach every brain linked to that installation. kamar also checks each pull request: how\n" +
 			"many notes cite files it removes or moves, and how many pitfalls are noted on files it\n" +
 			"changes, never which. On a sealed brain the check waits for one of its machines, which\n" +
 			"can read the notes.\n\n" +
-			"With WONG_LINEAR_CLIENT_ID and WONG_LINEAR_WEBHOOK_SECRET, from a Linear OAuth\n" +
+			"With KAMAR_LINEAR_CLIENT_ID and KAMAR_LINEAR_WEBHOOK_SECRET, from a Linear OAuth\n" +
 			"application whose callback URL is the server's /webhooks/linear/callback and whose\n" +
 			"webhook, on issues, is its /hooks/linear-app, people connect Linear from the Webhooks\n" +
 			"page: the issues that close in their workspace reach their brain, and their machines\n" +
@@ -66,9 +66,9 @@ func newServeCmd() *cobra.Command {
 			"machines renew the token themselves; on an encrypted brain the server cannot read it.\n\n" +
 			"To use the API from outside your network, serve it over https: behind a tunnel or\n" +
 			"a proxy with a certificate, or with --tls-cert and --tls-key.\n\n" +
-			"The same address serves the dashboard. wong open, on a connected machine, opens it\n" +
+			"The same address serves the dashboard. kamar open, on a connected machine, opens it\n" +
 			"signed in; a token, such as one made with --new-token browser, signs in too.\n\n" +
-			"With --accounts and WONG_ADMIN_TOKEN set, a sign-up service can create accounts\n" +
+			"With --accounts and KAMAR_ADMIN_TOKEN set, a sign-up service can create accounts\n" +
 			"and sign people in to them: PUT /admin/accounts/<id>, and POST\n" +
 			"/admin/accounts/<id>/signin for a one-time link, with that token as bearer;\n" +
 			"GET /admin/accounts lists every account with its size and last change.\n" +
@@ -144,7 +144,7 @@ func newServeCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-			hooks := remote.Webhooks{GitHubSecret: os.Getenv("WONG_GITHUB_SECRET"), LinearSecret: os.Getenv("WONG_LINEAR_SECRET")}
+			hooks := remote.Webhooks{GitHubSecret: os.Getenv("KAMAR_GITHUB_SECRET"), LinearSecret: os.Getenv("KAMAR_LINEAR_SECRET")}
 			linksFile := db + ".links.json"
 			if dir != "" {
 				linksFile = filepath.Join(dir, ".links.json")
@@ -157,15 +157,15 @@ func newServeCmd() *cobra.Command {
 			if folder, ok := brains.(*remote.Folder); ok {
 				folder.SetLinks(links)
 			}
-			if githubApp = cmp.Or(githubApp, os.Getenv("WONG_GITHUB_APP")); githubApp != "" {
+			if githubApp = cmp.Or(githubApp, os.Getenv("KAMAR_GITHUB_APP")); githubApp != "" {
 				if hooks.App, err = remote.LoadGitHubApp(githubApp); err != nil {
 					return err
 				}
 			}
-			if id := os.Getenv("WONG_LINEAR_CLIENT_ID"); id != "" {
-				secret := os.Getenv("WONG_LINEAR_WEBHOOK_SECRET")
+			if id := os.Getenv("KAMAR_LINEAR_CLIENT_ID"); id != "" {
+				secret := os.Getenv("KAMAR_LINEAR_WEBHOOK_SECRET")
 				if secret == "" {
-					return errors.New("WONG_LINEAR_CLIENT_ID goes with WONG_LINEAR_WEBHOOK_SECRET, the secret that signs the Linear application's webhooks")
+					return errors.New("KAMAR_LINEAR_CLIENT_ID goes with KAMAR_LINEAR_WEBHOOK_SECRET, the secret that signs the Linear application's webhooks")
 				}
 				hooks.Linear = &remote.LinearApp{OAuth: linear.OAuth{ClientID: id}, WebhookSecret: secret}
 			}
@@ -181,10 +181,10 @@ func newServeCmd() *cobra.Command {
 			}
 			opts := dashboard.Options{Webhooks: hooks, Devices: devices, SignIns: signins, OAuth: oauth, SignInURL: signInURL, StatusURL: statusURL}
 			if accountService != "" {
-				if dir == "" || os.Getenv("WONG_ADMIN_TOKEN") == "" || !strings.Contains(accountService, "{account}") {
-					return errors.New("--account-service needs --accounts, WONG_ADMIN_TOKEN and {account} in its URL")
+				if dir == "" || os.Getenv("KAMAR_ADMIN_TOKEN") == "" || !strings.Contains(accountService, "{account}") {
+					return errors.New("--account-service needs --accounts, KAMAR_ADMIN_TOKEN and {account} in its URL")
 				}
-				opts.Account = &dashboard.AccountService{URL: accountService, Token: os.Getenv("WONG_ADMIN_TOKEN")}
+				opts.Account = &dashboard.AccountService{URL: accountService, Token: os.Getenv("KAMAR_ADMIN_TOKEN")}
 			}
 			web, err := dashboard.Handler(brains, log, opts)
 			if err != nil {
@@ -200,7 +200,7 @@ func newServeCmd() *cobra.Command {
 			root.Handle("/oauth/register", connect)
 			root.Handle("/oauth/token", connect)
 			if folder, ok := brains.(*remote.Folder); ok {
-				root.Handle("/admin/", remote.AdminHandler(folder, signins, os.Getenv("WONG_ADMIN_TOKEN"), log))
+				root.Handle("/admin/", remote.AdminHandler(folder, signins, os.Getenv("KAMAR_ADMIN_TOKEN"), log))
 			}
 			root.Handle("/hooks/", api)
 			root.Handle("/mcp", mcp.Handler(brains, log, version()))
@@ -228,10 +228,10 @@ func newServeCmd() *cobra.Command {
 					where = append(where, hook+"_hook", env[hook] != "" || secret != "")
 				}
 			} else {
-				where = append(where, "admin", os.Getenv("WONG_ADMIN_TOKEN") != "")
+				where = append(where, "admin", os.Getenv("KAMAR_ADMIN_TOKEN") != "")
 			}
 			if _, ok := brains.(*remote.Folder); ok && (hooks.GitHubSecret != "" || hooks.LinearSecret != "") {
-				log.Warn("WONG_GITHUB_SECRET and WONG_LINEAR_SECRET are left unused: with --accounts, each account sets its own on the dashboard's Webhooks page")
+				log.Warn("KAMAR_GITHUB_SECRET and KAMAR_LINEAR_SECRET are left unused: with --accounts, each account sets its own on the dashboard's Webhooks page")
 			}
 			if hooks.App != nil {
 				where = append(where, "github_app", hooks.App.Slug)
@@ -254,7 +254,7 @@ func newServeCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&db, "db", "wong.db", "SQLite database file")
+	cmd.Flags().StringVar(&db, "db", "kamar.db", "SQLite database file")
 	cmd.Flags().StringVar(&dir, "accounts", "", "keep a brain for each account, one SQLite file each, in this folder")
 	cmd.Flags().StringVar(&account, "account", "", "with --accounts: the account whose tokens --new-token, --tokens and --revoke-token act on")
 	cmd.Flags().StringVar(&addr, "addr", ":8787", "address to listen on")
@@ -263,7 +263,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&maxFile, "max-file", "", "the largest file a brain may hold, such as 2M")
 	cmd.Flags().IntVar(&maxRequests, "max-requests", 0, "API requests a minute each brain may make, in bursts of as many")
 	cmd.Flags().StringVar(&signInURL, "sign-in-url", "", "send people without a token to this sign-in page, such as a sign-up service's")
-	cmd.Flags().StringVar(&githubApp, "github-app", "", "take pushes and pull requests from the GitHub App whose keys wong github-app wrote to this file (or WONG_GITHUB_APP)")
+	cmd.Flags().StringVar(&githubApp, "github-app", "", "take pushes and pull requests from the GitHub App whose keys kamar github-app wrote to this file (or KAMAR_GITHUB_APP)")
 	cmd.Flags().StringVar(&statusURL, "status-url", "", "link the dashboard to this page that says whether the service works")
 	cmd.Flags().StringVar(&accountService, "account-service", "", "with --accounts: ask this sign-up service's URL, with {account} in it, what each account's plan is, for the Account page")
 	cmd.Flags().StringVar(&admin.newToken, "new-token", "", "create a token for this machine name, print it and exit")
@@ -395,7 +395,7 @@ func lastUsed(t remote.TokenInfo) string {
 func newRemoteCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "remote <url>",
-		Short: "Connect this machine to a wong server, approved in a browser or with a token on stdin",
+		Short: "Connect this machine to a kamar server, approved in a browser or with a token on stdin",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			u := ui.New(cmd.OutOrStdout(), cmd.InOrStdin())
@@ -459,7 +459,7 @@ func setRemote(cmd *cobra.Command, u *ui.UI, url string) (*remote.Client, error)
 // approveInFrame shows the code to enter in the dashboard and waits for the approval, opening the page on Enter
 // and taking a pasted token on t; with a server that cannot do that, it asks for the token alone.
 func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name string) (string, error) {
-	tokenPrompt := ui.Text{Question: "Token for this machine", Hint: "Made on the server with wong serve --new-token <name>", Secret: true, Check: filled}
+	tokenPrompt := ui.Text{Question: "Token for this machine", Hint: "Made on the server with kamar serve --new-token <name>", Secret: true, Check: filled}
 	sp := u.Spin("Asking "+client.URL+" to let this machine in", "")
 	start, err := client.AskDevice(ctx, name)
 	sp.Stop("")
@@ -470,7 +470,7 @@ func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name s
 		return "", err
 	}
 	u.Note("Connect this machine",
-		"Open "+u.Accent(start.URL)+" in a browser signed in to wong, and enter this code:", "", "    "+u.Bold(u.Accent(start.Code)))
+		"Open "+u.Accent(start.URL)+" in a browser signed in to kamar, and enter this code:", "", "    "+u.Bold(u.Accent(start.Code)))
 	const hint = "enter: open it in your browser · t: paste a token instead"
 	sp = u.Spin("Waiting for the approval", hint)
 	poll := time.NewTicker(time.Duration(start.Interval) * time.Second)
@@ -489,7 +489,7 @@ func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name s
 				}
 			case k.Rune == 't':
 				sp.Stop("")
-				tokenPrompt.Hint = "Made on the server with wong serve --new-token <name> · Esc: back to waiting"
+				tokenPrompt.Hint = "Made on the server with kamar serve --new-token <name> · Esc: back to waiting"
 				token, err := u.Ask(tokenPrompt)
 				if !errors.Is(err, ui.ErrCancelled) {
 					return token, err
@@ -538,10 +538,10 @@ func filled(s string) error {
 func approvedToken(ctx context.Context, client *remote.Client, name string, out io.Writer, typed <-chan string) (string, error) {
 	start, err := client.AskDevice(ctx, name)
 	if errors.Is(err, remote.ErrNoDevices) && typed == nil {
-		return "", errors.New("this server lets machines in with a token only: pass one on stdin, e.g. wong setup <url> < token.txt")
+		return "", errors.New("this server lets machines in with a token only: pass one on stdin, e.g. kamar setup <url> < token.txt")
 	}
 	if errors.Is(err, remote.ErrNoDevices) {
-		fmt.Fprint(out, "Token for this machine (on the server: wong serve --new-token <name>): ")
+		fmt.Fprint(out, "Token for this machine (on the server: kamar serve --new-token <name>): ")
 		select {
 		case token, ok := <-typed:
 			if !ok {
@@ -556,11 +556,11 @@ func approvedToken(ctx context.Context, client *remote.Client, name string, out 
 		return "", err
 	}
 	if typed == nil {
-		fmt.Fprintf(out, "To connect this machine, open %s in a browser signed in to wong and enter\n\n    %s\n\n"+
-			"wong waits here until the machine is approved, for up to %d minutes.\n", start.URL, start.Code, max(start.ExpiresIn/60, 1))
+		fmt.Fprintf(out, "To connect this machine, open %s in a browser signed in to kamar and enter\n\n    %s\n\n"+
+			"kamar waits here until the machine is approved, for up to %d minutes.\n", start.URL, start.Code, max(start.ExpiresIn/60, 1))
 	} else {
-		fmt.Fprintf(out, "To connect this machine, open %s in a browser signed in to wong and enter\n\n    %s\n\n"+
-			"or paste a token made on the server with wong serve --new-token <name>.\n", start.URL, start.Code)
+		fmt.Fprintf(out, "To connect this machine, open %s in a browser signed in to kamar and enter\n\n    %s\n\n"+
+			"or paste a token made on the server with kamar serve --new-token <name>.\n", start.URL, start.Code)
 	}
 	poll := time.NewTicker(time.Duration(start.Interval) * time.Second)
 	defer poll.Stop()
@@ -652,7 +652,7 @@ func syncBrain(cmd *cobra.Command, client *remote.Client, brain string, pull, pu
 		if len(st.Conflicts) == 1 {
 			what = "1 file changed"
 		}
-		fmt.Fprintf(out, "%s both here and on the server; compare with %s and run wong resolve:\n", what, filepath.Join(brain, ".wong", "conflicts"))
+		fmt.Fprintf(out, "%s both here and on the server; compare with %s and run kamar resolve:\n", what, filepath.Join(brain, ".kamar", "conflicts"))
 		for path := range st.Conflicts {
 			fmt.Fprintln(out, "  ", path)
 		}
@@ -717,7 +717,7 @@ func remoteClient(timeout time.Duration) (*remote.Client, error) {
 func requireRemote(timeout time.Duration) (*remote.Client, error) {
 	client, err := remoteClient(timeout)
 	if err == nil && client == nil {
-		err = errors.New("no server set: run wong setup <server-url>")
+		err = errors.New("no server set: run kamar setup <server-url>")
 	}
 	return client, err
 }

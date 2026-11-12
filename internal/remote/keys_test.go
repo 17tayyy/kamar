@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 func newDevice(t *testing.T) *seal.Device {

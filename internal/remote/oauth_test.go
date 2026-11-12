@@ -16,7 +16,7 @@ import (
 
 func TestOAuthConnectsAClientToABrain(t *testing.T) {
 	dir := t.TempDir()
-	store, err := Open(filepath.Join(dir, "wong.db"))
+	store, err := Open(filepath.Join(dir, "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

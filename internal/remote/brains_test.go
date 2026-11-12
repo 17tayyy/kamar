@@ -33,7 +33,7 @@ func TestFolderKeepsEachBrainToItsTokens(t *testing.T) {
 		return token
 	}
 	aliceLaptop, aliceDesktop, bobLaptop := newToken("alice", "laptop"), newToken("alice", "desktop"), newToken("bob", "laptop")
-	if !strings.HasPrefix(aliceLaptop, "wong_alice_") {
+	if !strings.HasPrefix(aliceLaptop, "kamar_alice_") {
 		t.Errorf("a token of the brain alice does not name it: %s", aliceLaptop[:12])
 	}
 	if _, created, err := folder.Create("alice"); err != nil || created {
@@ -55,12 +55,12 @@ func TestFolderKeepsEachBrainToItsTokens(t *testing.T) {
 		t.Errorf("bob's token reads alice's brain: %v, %v", changes, err)
 	}
 
-	secret := aliceLaptop[len("wong_alice_"):]
+	secret := aliceLaptop[len("kamar_alice_"):]
 	for name, token := range map[string]string{
-		"alice's secret under bob": "wong_bob_" + secret,
-		"a brain the folder lacks": "wong_carol_" + secret,
-		"a token without a brain":  "wong_" + secret,
-		"a path for a brain":       "wong_.._" + secret,
+		"alice's secret under bob": "kamar_bob_" + secret,
+		"a brain the folder lacks": "kamar_carol_" + secret,
+		"a token without a brain":  "kamar_" + secret,
+		"a path for a brain":       "kamar_.._" + secret,
 	} {
 		if _, _, err := client(token).Changes(ctx, 0); err == nil || !strings.Contains(err.Error(), "401") {
 			t.Errorf("%s opened a brain: %v", name, err)
@@ -86,11 +86,11 @@ func TestBrainOfAFolderServesAloneWithItsTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	folder.Close()
-	if err := os.Rename(filepath.Join(dir, "alice.db"), filepath.Join(dir, "wong.db")); err != nil {
+	if err := os.Rename(filepath.Join(dir, "alice.db"), filepath.Join(dir, "kamar.db")); err != nil {
 		t.Fatal(err)
 	}
 
-	alone, err := Open(filepath.Join(dir, "wong.db"))
+	alone, err := Open(filepath.Join(dir, "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

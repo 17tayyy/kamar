@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/17tayyy/wong/internal/linear"
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 // hookView is a webhook on the Webhooks page: where to point it, and the secret that signs it or the variable that sets
@@ -50,7 +50,7 @@ func (d *Dashboard) webhooksPage(w http.ResponseWriter, r *http.Request, machine
 	}
 	for _, id := range remote.Hooks {
 		h := hookView{ID: id, Name: map[string]string{"github": "GitHub", "linear": "Linear"}[id], URL: origin(r) + where + id}
-		env := map[string][2]string{"github": {d.opts.Webhooks.GitHubSecret, "WONG_GITHUB_SECRET"}, "linear": {d.opts.Webhooks.LinearSecret, "WONG_LINEAR_SECRET"}}[id]
+		env := map[string][2]string{"github": {d.opts.Webhooks.GitHubSecret, "KAMAR_GITHUB_SECRET"}, "linear": {d.opts.Webhooks.LinearSecret, "KAMAR_LINEAR_SECRET"}}[id]
 		if d.account == "" && env[0] != "" {
 			h.Env = env[1]
 		} else if h.Secret, err = d.store.HookSecret(id); err != nil {
@@ -169,13 +169,13 @@ func (d *Dashboard) githubCallback(w http.ResponseWriter, r *http.Request, machi
 	}
 	if problem := r.URL.Query().Get("error"); problem != "" {
 		d.log.Warn("github connect", "account", d.account, "error", problem, "description", r.URL.Query().Get("error_description"))
-		d.webhooksPage(w, r, machine, "GitHub did not let wong in, so nothing changed: "+cmp.Or(r.URL.Query().Get("error_description"), problem)+".")
+		d.webhooksPage(w, r, machine, "GitHub did not let kamar in, so nothing changed: "+cmp.Or(r.URL.Query().Get("error_description"), problem)+".")
 		return
 	}
 	installs, err := app.UserInstallations(r.Context(), r.URL.Query().Get("code"), origin(r)+"/webhooks/github/callback")
 	if err != nil {
 		d.log.Warn("github sign-in", "err", err)
-		d.webhooksPage(w, r, machine, "GitHub did not say who you are, so wong linked nothing. Connect GitHub again.")
+		d.webhooksPage(w, r, machine, "GitHub did not say who you are, so kamar linked nothing. Connect GitHub again.")
 		return
 	}
 	linked := 0
@@ -192,7 +192,7 @@ func (d *Dashboard) githubCallback(w http.ResponseWriter, r *http.Request, machi
 	}
 	d.log.Info("github connect", "account", d.account, "installation", cn.installation, "reachable", len(installs), "linked", linked)
 	if linked == 0 {
-		d.webhooksPage(w, r, machine, "Your GitHub user cannot reach that installation of the app, so wong linked nothing. Install the app on an account or organization you manage.")
+		d.webhooksPage(w, r, machine, "Your GitHub user cannot reach that installation of the app, so kamar linked nothing. Install the app on an account or organization you manage.")
 		return
 	}
 	http.Redirect(w, r, "/webhooks?done=github-linked", http.StatusSeeOther)
@@ -204,7 +204,7 @@ func (d *Dashboard) githubLink(w http.ResponseWriter, r *http.Request, machine s
 	d.githubSetup(w, r, machine)
 }
 
-// linearConnect sends a person to Linear to let wong read their workspace.
+// linearConnect sends a person to Linear to let kamar read their workspace.
 func (d *Dashboard) linearConnect(w http.ResponseWriter, r *http.Request, _ string) {
 	app := d.opts.Webhooks.Linear
 	if app == nil || d.opts.Webhooks.Links == nil {
@@ -216,7 +216,7 @@ func (d *Dashboard) linearConnect(w http.ResponseWriter, r *http.Request, _ stri
 	http.Redirect(w, r, app.OAuth.AuthorizeURL(origin(r)+"/webhooks/linear/callback", state, verifier), http.StatusSeeOther)
 }
 
-// linearCallback links the workspace a person let wong into, and hands its token to the brain's machines.
+// linearCallback links the workspace a person let kamar into, and hands its token to the brain's machines.
 func (d *Dashboard) linearCallback(w http.ResponseWriter, r *http.Request, machine string) {
 	app, links := d.opts.Webhooks.Linear, d.opts.Webhooks.Links
 	if app == nil || links == nil {
@@ -230,13 +230,13 @@ func (d *Dashboard) linearCallback(w http.ResponseWriter, r *http.Request, machi
 		return
 	case r.URL.Query().Get("error") != "":
 		d.log.Warn("linear connect", "account", d.account, "error", r.URL.Query().Get("error"), "description", r.URL.Query().Get("error_description"))
-		d.webhooksPage(w, r, machine, "Linear did not let wong in, so nothing changed.")
+		d.webhooksPage(w, r, machine, "Linear did not let kamar in, so nothing changed.")
 		return
 	}
 	err := remote.ConnectLinear(r.Context(), app, links, d.store, d.account, r.URL.Query().Get("code"), origin(r)+"/webhooks/linear/callback", cn.verifier)
 	if err != nil {
 		d.log.Warn("linear connect", "err", err)
-		d.webhooksPage(w, r, machine, "Linear did not hand wong a token, so nothing changed. Connect Linear again.")
+		d.webhooksPage(w, r, machine, "Linear did not hand kamar a token, so nothing changed. Connect Linear again.")
 		return
 	}
 	http.Redirect(w, r, "/webhooks?done=linear-linked", http.StatusSeeOther)

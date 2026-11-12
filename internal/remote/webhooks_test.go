@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 const (
@@ -27,7 +27,7 @@ const (
 
 func hookSetup(t *testing.T) (string, machine) {
 	t.Helper()
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,13 +337,13 @@ func TestSingleBrainKeepsItsWebhookSecret(t *testing.T) {
 		t.Errorf("a webhook turned off: status %d", code)
 	}
 	if err := store.SetHookSecret("gitlab", "x"); err == nil {
-		t.Error("a secret for a webhook wong does not take was kept")
+		t.Error("a secret for a webhook kamar does not take was kept")
 	}
 }
 
 func TestASealedBrainsMachinesApplyItsWebhooks(t *testing.T) {
 	ctx := context.Background()
-	store, err := Open(filepath.Join(t.TempDir(), "wong.db"))
+	store, err := Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

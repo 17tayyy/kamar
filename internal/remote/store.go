@@ -1,4 +1,4 @@
-// Package remote keeps the brain on a wong server: the server's store and API, and the client that syncs with it.
+// Package remote keeps the brain on a kamar server: the server's store and API, and the client that syncs with it.
 package remote
 
 import (
@@ -346,16 +346,16 @@ func (s *Store) NewToken(name string) (string, error) {
 	return token, err
 }
 
-// newSecret makes a token or session for this brain: wong_<secret>, or wong_<account>_<secret> in a Folder.
+// newSecret makes a token or session for this brain: kamar_<secret>, or kamar_<account>_<secret> in a Folder.
 func (s *Store) newSecret() (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
 	if s.id != "" {
-		return "wong_" + s.id + "_" + hex.EncodeToString(raw), nil
+		return "kamar_" + s.id + "_" + hex.EncodeToString(raw), nil
 	}
-	return "wong_" + hex.EncodeToString(raw), nil
+	return "kamar_" + hex.EncodeToString(raw), nil
 }
 
 // Machine returns the name of the token's owner, or "" when the token is unknown, and notes when it was used.
@@ -419,11 +419,11 @@ func Sha(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ValidPath accepts a clean path inside the brain, outside its local .git and .wong folders.
+// ValidPath accepts a clean path inside the brain, outside its local .git and .kamar folders.
 func ValidPath(p string) error {
 	clean := path.Clean(p)
 	if p == "" || clean != p || path.IsAbs(p) || strings.HasPrefix(p, "../") || p == ".." ||
-		strings.HasPrefix(p, ".git/") || strings.HasPrefix(p, ".wong/") || strings.Contains(p, "\\") {
+		strings.HasPrefix(p, ".git/") || strings.HasPrefix(p, ".kamar/") || strings.Contains(p, "\\") {
 		return fmt.Errorf("invalid path %q", p)
 	}
 	return nil

@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/importer"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/importer"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 func newImportCmd(home string, brain *string) *cobra.Command {
@@ -41,7 +41,7 @@ func newImportCmd(home string, brain *string) *cobra.Command {
 func runImport(cmd *cobra.Command, home, brain, from string, maps []string, dryRun bool) error {
 	sources, unmatched, res, err := importMemory(home, brain, from, maps, dryRun)
 	for _, folder := range unmatched {
-		fmt.Fprintf(cmd.ErrOrStderr(), "skipped %s: no folder on this machine matches it any more; to bring its notes in, run wong import --map '%s=ID' with a project id, or me\n", folder, folder)
+		fmt.Fprintf(cmd.ErrOrStderr(), "skipped %s: no folder on this machine matches it any more; to bring its notes in, run kamar import --map '%s=ID' with a project id, or me\n", folder, folder)
 	}
 	out := cmd.OutOrStdout()
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)

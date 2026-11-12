@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/check"
-	"github.com/17tayyy/wong/internal/graph"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/check"
+	"github.com/17tayyy/kamar/internal/graph"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
-// NoteWritten answers PostToolUse on files of the brain with what wong needs to check them and sync them, for the agent to fix at once.
+// NoteWritten answers PostToolUse on files of the brain with what kamar needs to check them and sync them, for the agent to fix at once.
 func NoteWritten(in Input, env Env) string {
 	if env.Brain == "" {
 		return answer(env.Agent, "PostToolUse", "")
@@ -29,7 +29,7 @@ func NoteWritten(in Input, env Env) string {
 	return answer(env.Agent, "PostToolUse", strings.Join(reasons, "\n"))
 }
 
-// noteFixes says what a file of the brain lacks for wong to check it and sync it, or "" when it lacks nothing.
+// noteFixes says what a file of the brain lacks for kamar to check it and sync it, or "" when it lacks nothing.
 func noteFixes(file string, created bool, env Env) string {
 	rel, err := filepath.Rel(filepath.Clean(env.Brain), filepath.Clean(file))
 	rel = filepath.ToSlash(rel)
@@ -46,11 +46,11 @@ func noteFixes(file string, created bool, env Env) string {
 		fixes = append(fixes, err.Error())
 	}
 	if leak := remote.Leaks(rel, data); leak != "" && !kept {
-		fixes = append(fixes, "wong will not push this file to the server while "+leak)
+		fixes = append(fixes, "kamar will not push this file to the server while "+leak)
 	}
 	if project, scope, ok := shelfOf(rel); ok {
 		if n, err := note.Parse(data); err != nil {
-			fixes = append(fixes, fmt.Sprintf("its frontmatter does not parse (%v), so wong leaves it out", err))
+			fixes = append(fixes, fmt.Sprintf("its frontmatter does not parse (%v), so kamar leaves it out", err))
 		} else {
 			fixes = append(fixes, lint(n, rel, scope, project, created, env)...)
 		}
@@ -58,7 +58,7 @@ func noteFixes(file string, created bool, env Env) string {
 	if len(fixes) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("wong: %s is saved, but needs this so wong can check it and sync it. Fix it now, in one edit; wong's fields go at the top level "+
+	return fmt.Sprintf("kamar: %s is saved, but needs this so kamar can check it and sync it. Fix it now, in one edit; kamar's fields go at the top level "+
 		"of the frontmatter, beside name and description, not under metadata:\n- %s\n", rel, strings.Join(fixes, "\n- "))
 }
 
@@ -78,7 +78,7 @@ func shelfOf(rel string) (string, string, bool) {
 	return project, "project:" + project, true
 }
 
-// lint lists what a note lacks or gets wrong in wong's format, checked against the rest of the brain.
+// lint lists what a note lacks or gets wrong in kamar's format, checked against the rest of the brain.
 func lint(n *note.Note, rel, scope, project string, created bool, env Env) []string {
 	var fixes []string
 	if n.Kind == "" {
@@ -122,7 +122,7 @@ func lint(n *note.Note, rel, scope, project string, created bool, env Env) []str
 		declared = append(declared, o.Sources...)
 	}
 	if sources := check.Undeclared(n, env.Repos[project], env.Home, check.KnownTeams(env.Brain, declared)); len(sources) > 0 {
-		fixes = append(fixes, "declare what it cites in `sources`, so wong notices when it changes: "+strings.Join(sources, ", "))
+		fixes = append(fixes, "declare what it cites in `sources`, so kamar notices when it changes: "+strings.Join(sources, ", "))
 	}
 	return fixes
 }

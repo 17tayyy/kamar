@@ -31,7 +31,7 @@ const (
 )
 
 // GitHubApp is the GitHub App a server takes webhooks from and posts checks with, as GitHub returned it when the app
-// was made from wong's manifest.
+// was made from kamar's manifest.
 type GitHubApp struct {
 	ID            int64  `json:"id"`
 	Slug          string `json:"slug"`
@@ -58,7 +58,7 @@ type installToken struct {
 	expires time.Time
 }
 
-// LoadGitHubApp reads the GitHub App a server uses, written by wong github-app.
+// LoadGitHubApp reads the GitHub App a server uses, written by kamar github-app.
 func LoadGitHubApp(file string) (*GitHubApp, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -318,7 +318,7 @@ type checkOutput struct {
 	Summary string `json:"summary"`
 }
 
-// CreateCheck posts wong's check on a commit of a repo and returns its id.
+// CreateCheck posts kamar's check on a commit of a repo and returns its id.
 func (a *GitHubApp) CreateCheck(ctx context.Context, installation int64, repo string, run checkRun) (int64, error) {
 	var out struct {
 		ID int64 `json:"id"`
@@ -327,7 +327,7 @@ func (a *GitHubApp) CreateCheck(ctx context.Context, installation int64, repo st
 	return out.ID, err
 }
 
-// UpdateCheck changes what one of wong's checks says.
+// UpdateCheck changes what one of kamar's checks says.
 func (a *GitHubApp) UpdateCheck(ctx context.Context, installation int64, repo string, id int64, run checkRun) error {
 	return a.as(ctx, installation, http.MethodPatch, "/repos/"+repo+"/check-runs/"+strconv.FormatInt(id, 10), run, nil)
 }

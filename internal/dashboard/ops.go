@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/remote"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 const changedMsg = "This note changed since you opened it, so your text was not saved."

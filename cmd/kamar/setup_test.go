@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/plugin"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/plugin"
 )
 
 // machine gives a fresh home with a repo and its Claude Code memory, and makes it the current one.
@@ -72,7 +72,7 @@ func fakeClaude(t *testing.T) string {
 func TestSetupBringsEachMachinesMemoryToTheServer(t *testing.T) {
 	record := fakeClaude(t)
 	root := t.TempDir()
-	store, err := remote.Open(filepath.Join(root, "wong.db"))
+	store, err := remote.Open(filepath.Join(root, "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +92,12 @@ func TestSetupBringsEachMachinesMemoryToTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	for _, want := range []string{"pulled: 0 updated", "imported 1 note", "pushed: 2", repo + "  -> ", "Installed the wong plugin"} {
+	for _, want := range []string{"pulled: 0 updated", "imported 1 note", "pushed: 2", repo + "  -> ", "Installed the kamar plugin"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("desktop setup lacks %q:\n%s", want, out)
 		}
 	}
-	if data, _ := os.ReadFile(record); string(data) != "plugin marketplace add 17tayyy/wong\nplugin install wong@wong\n" {
+	if data, _ := os.ReadFile(record); string(data) != "plugin marketplace add 17tayyy/kamar\nplugin install kamar@kamar\n" {
 		t.Errorf("claude was run with %q", data)
 	}
 	if _, err := os.Stat(filepath.Join(repo, ".claude", "settings.local.json")); err != nil {
@@ -114,7 +114,7 @@ func TestSetupBringsEachMachinesMemoryToTheServer(t *testing.T) {
 	if out, err := runWithInput(t, token+"\n", "setup", srv.URL); err != nil || !strings.Contains(out, "pulled: 2 updated") {
 		t.Fatalf("laptop setup: %v\n%s", err, out)
 	}
-	index, err := os.ReadFile(filepath.Join(laptop, ".wong", "projects", "acme", "MEMORY.md"))
+	index, err := os.ReadFile(filepath.Join(laptop, ".kamar", "projects", "acme", "MEMORY.md"))
 	if err != nil || !strings.Contains(string(index), "(deploy.md)") || !strings.Contains(string(index), "(oncall.md)") {
 		t.Errorf("laptop index = %s, %v", index, err)
 	}
@@ -123,7 +123,7 @@ func TestSetupBringsEachMachinesMemoryToTheServer(t *testing.T) {
 	if out, err := run(t, "pull"); err != nil || !strings.Contains(out, "pulled: 2 updated") {
 		t.Errorf("desktop pull: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(desktop, ".wong", "projects", "acme", "oncall.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(desktop, ".kamar", "projects", "acme", "oncall.md")); err != nil {
 		t.Errorf("the laptop's note did not reach the desktop: %v", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestSetupWithoutAServer(t *testing.T) {
 		!strings.Contains(out, repo+"  -> ") || !strings.Contains(out, "Claude Code is not on this machine's PATH") {
 		t.Errorf("setup without a server:\n%s", out)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".config", "wong", "remote.yaml")); err == nil {
+	if _, err := os.Stat(filepath.Join(home, ".config", "kamar", "remote.yaml")); err == nil {
 		t.Error("setup without a server saved one")
 	}
 }
@@ -148,7 +148,7 @@ func TestSetupWithoutAServer(t *testing.T) {
 func TestSetupSealsABrainAndOtherMachinesGetItsKey(t *testing.T) {
 	fakeClaude(t)
 	root := t.TempDir()
-	store, err := remote.Open(filepath.Join(root, "wong.db"))
+	store, err := remote.Open(filepath.Join(root, "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestSetupSealsABrainAndOtherMachinesGetItsKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("desktop setup: %v\n%s", err, out)
 	}
-	file := filepath.Join(desktop, "wong-recovery-code.txt")
+	file := filepath.Join(desktop, "kamar-recovery-code.txt")
 	kept, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatalf("the recovery code is not in %s: %v\n%s", file, err, out)
@@ -197,7 +197,7 @@ func TestSetupSealsABrainAndOtherMachinesGetItsKey(t *testing.T) {
 	}
 	laptopCode := regexp.MustCompile(`This machine's code: ([\d ]+)`).FindStringSubmatch(mustRun(t, "keys"))
 	if laptopCode == nil {
-		t.Fatal("wong keys does not show this machine's code")
+		t.Fatal("kamar keys does not show this machine's code")
 	}
 
 	machine(t, root, "desktop", "deploy.md")
@@ -212,12 +212,12 @@ func TestSetupSealsABrainAndOtherMachinesGetItsKey(t *testing.T) {
 	if out, err := run(t, "sync"); err != nil || !strings.Contains(out, "pulled: 2 updated") {
 		t.Fatalf("the laptop could not sync once approved: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(laptop, ".wong", "projects", "acme", "deploy.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(laptop, ".kamar", "projects", "acme", "deploy.md")); err != nil {
 		t.Errorf("the desktop's note did not reach the laptop: %v", err)
 	}
 
 	phone, _ := machine(t, root, "phone", "notes.md")
-	if err := remote.SaveConfig(filepath.Join(phone, ".config", "wong", "remote.yaml"), remote.Config{URL: srv.URL, Token: token("phone")}); err != nil {
+	if err := remote.SaveConfig(filepath.Join(phone, ".config", "kamar", "remote.yaml"), remote.Config{URL: srv.URL, Token: token("phone")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runWithInput(t, "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH\n", "keys", "recover"); err == nil {
@@ -268,14 +268,14 @@ func TestSetupInstallsTheCodexPlugin(t *testing.T) {
 
 	for range 2 {
 		out, err := run(t, "setup")
-		if err != nil || !strings.Contains(out, "Installed the wong plugin for Codex") || !strings.Contains(out, "run /hooks") {
+		if err != nil || !strings.Contains(out, "Installed the kamar plugin for Codex") || !strings.Contains(out, "run /hooks") {
 			t.Fatalf("setup: %v\n%s", err, out)
 		}
 	}
-	if data, _ := os.ReadFile(codexLog); strings.Count(string(data), "plugin marketplace add 17tayyy/wong\nplugin add wong@wong\n") != 2 {
+	if data, _ := os.ReadFile(codexLog); strings.Count(string(data), "plugin marketplace add 17tayyy/kamar\nplugin add kamar@kamar\n") != 2 {
 		t.Errorf("codex was run with %q", data)
 	}
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 	want := "model = \"gpt-6.1-sol\"\n\n[sandbox_workspace_write]\nwritable_roots = ['" + brain + "']\n"
 	if data, _ := os.ReadFile(filepath.Join(codexHome, "config.toml")); string(data) != want {
 		t.Errorf("config.toml = %q, want %q", data, want)
@@ -288,27 +288,27 @@ func TestWritableRootLeavesAConfigThatSetsThemAlone(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := writableRoot(dir, "/home/me/.wong"); !strings.Contains(got, "add /home/me/.wong to sandbox_workspace_write.writable_roots") {
+	if got := writableRoot(dir, "/home/me/.kamar"); !strings.Contains(got, "add /home/me/.kamar to sandbox_workspace_write.writable_roots") {
 		t.Errorf("writableRoot = %q", got)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "config.toml")); string(data) != config {
 		t.Errorf("config.toml changed: %q", data)
 	}
 	empty := t.TempDir()
-	if got := writableRoot(empty, "/home/me/.wong"); !strings.Contains(got, "Codex may now write notes in /home/me/.wong") {
+	if got := writableRoot(empty, "/home/me/.kamar"); !strings.Contains(got, "Codex may now write notes in /home/me/.kamar") {
 		t.Errorf("writableRoot without a config = %q", got)
 	}
-	if data, _ := os.ReadFile(filepath.Join(empty, "config.toml")); string(data) != "[sandbox_workspace_write]\nwritable_roots = ['/home/me/.wong']\n" {
+	if data, _ := os.ReadFile(filepath.Join(empty, "config.toml")); string(data) != "[sandbox_workspace_write]\nwritable_roots = ['/home/me/.kamar']\n" {
 		t.Errorf("a new config.toml = %q", data)
 	}
 }
 
-func TestSetupAddsWongToCursor(t *testing.T) {
+func TestSetupAddsKamarToCursor(t *testing.T) {
 	fakeClaude(t)
 	home, _ := machine(t, t.TempDir(), "laptop", "deploy.md")
 	hooks := filepath.Join(home, ".cursor", "hooks.json")
 	other := `{"hooks":{"stop":[{"command":"[ -x ~/x.sh ] && ~/x.sh >/dev/null","timeout":10}],` +
-		`"sessionStart":[{"command":"wong hook session-start --agent cursor","timeout":3}]},"version":1}`
+		`"sessionStart":[{"command":"kamar hook session-start --agent cursor","timeout":3}]},"version":1}`
 	if err := os.MkdirAll(filepath.Dir(hooks), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestSetupAddsWongToCursor(t *testing.T) {
 	var first []byte
 	for i := range 2 {
 		out, err := run(t, "setup")
-		if err != nil || !strings.Contains(out, "Added wong's hooks to Cursor") {
+		if err != nil || !strings.Contains(out, "Added kamar's hooks to Cursor") {
 			t.Fatalf("setup: %v\n%s", err, out)
 		}
 		data, _ := os.ReadFile(hooks)
@@ -343,7 +343,7 @@ func TestSetupAddsWongToCursor(t *testing.T) {
 		t.Errorf("hooks.json lost another tool's hook:\n%s", first)
 	}
 	for event, want := range map[string]string{"sessionStart": "session-start", "sessionEnd": "session-end", "preToolUse": "pre-tool-use", "postToolUse": "post-tool-use"} {
-		if h := config.Hooks[event]; len(h) != 1 || h[0].Command != "wong hook "+want+" --agent cursor" || h[0].Timeout == 0 {
+		if h := config.Hooks[event]; len(h) != 1 || h[0].Command != "kamar hook "+want+" --agent cursor" || h[0].Timeout == 0 {
 			t.Errorf("%s = %+v", event, h)
 		}
 	}
@@ -357,7 +357,7 @@ func TestSetupAddsWongToCursor(t *testing.T) {
 	if err := os.WriteFile(hooks, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := run(t, "setup"); !strings.Contains(out, "Add them to "+hooks+" by hand") || !strings.Contains(out, "preToolUse: wong hook pre-tool-use --agent cursor") {
+	if out, _ := run(t, "setup"); !strings.Contains(out, "Add them to "+hooks+" by hand") || !strings.Contains(out, "preToolUse: kamar hook pre-tool-use --agent cursor") {
 		t.Errorf("setup with a broken hooks.json:\n%s", out)
 	}
 	if data, _ := os.ReadFile(hooks); string(data) != "{not json" {
@@ -378,17 +378,17 @@ func TestSetupLeavesAgentsAloneWhenTheyAreNotThere(t *testing.T) {
 	}
 }
 
-func TestSetupAddsWongToOpenCode(t *testing.T) {
+func TestSetupAddsKamarToOpenCode(t *testing.T) {
 	fakeClaude(t)
 	home, _ := machine(t, t.TempDir(), "laptop", "deploy.md")
 	dir := filepath.Join(home, ".config", "opencode")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run(t, "setup"); err != nil || !strings.Contains(out, "Added the wong plugin to OpenCode") {
+	if out, err := run(t, "setup"); err != nil || !strings.Contains(out, "Added the kamar plugin to OpenCode") {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	for path, want := range map[string][]byte{"plugins/wong.js": plugin.OpenCode, "skills/maintain-brain/SKILL.md": plugin.Skill} {
+	for path, want := range map[string][]byte{"plugins/kamar.js": plugin.OpenCode, "skills/maintain-brain/SKILL.md": plugin.Skill} {
 		if data, _ := os.ReadFile(filepath.Join(dir, path)); len(data) == 0 || !bytes.Equal(data, want) {
 			t.Errorf("%s = %q", path, data)
 		}
@@ -398,7 +398,7 @@ func TestSetupAddsWongToOpenCode(t *testing.T) {
 func TestSetupWithoutATerminalWaitsForTheApproval(t *testing.T) {
 	fakeClaude(t)
 	root := t.TempDir()
-	store, err := remote.Open(filepath.Join(root, "wong.db"))
+	store, err := remote.Open(filepath.Join(root, "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestSetupWithoutATerminalWaitsForTheApproval(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if code == "" || !strings.Contains(out.String(), "wong waits here until the machine is approved") || strings.Contains(out.String(), "paste a token") {
+	if code == "" || !strings.Contains(out.String(), "kamar waits here until the machine is approved") || strings.Contains(out.String(), "paste a token") {
 		t.Fatalf("setup without a terminal should show the code and wait:\n%s", out.String())
 	}
 	if !devices.Approve(code, store, "desktop") {
@@ -440,12 +440,12 @@ func TestSetupWithoutATerminalWaitsForTheApproval(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("setup: %v\n%s", err, out.String())
 	}
-	for _, want := range []string{"approved: this machine is desktop", "pushed: 2", "wong-recovery-code.txt"} {
+	for _, want := range []string{"approved: this machine is desktop", "pushed: 2", "kamar-recovery-code.txt"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("setup lacks %q:\n%s", want, out.String())
 		}
 	}
-	if _, err := os.Stat(filepath.Join(home, "wong-recovery-code.txt")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, "kamar-recovery-code.txt")); err != nil {
 		t.Error(err)
 	}
 }

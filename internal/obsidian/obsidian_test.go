@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 func put(t *testing.T, dir, rel, content string) {

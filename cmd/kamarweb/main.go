@@ -1,6 +1,6 @@
 //go:build js
 
-// Command wongweb runs the wong dashboard inside a browser's service worker, on a sealed brain it decrypts there with a
+// Command kamarweb runs the kamar dashboard inside a browser's service worker, on a sealed brain it decrypts there with a
 // key of its own: the server only ever sees what it cannot read.
 package main
 
@@ -16,9 +16,9 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/17tayyy/wong/internal/dashboard"
-	"github.com/17tayyy/wong/internal/remote"
-	"github.com/17tayyy/wong/internal/seal"
+	"github.com/17tayyy/kamar/internal/dashboard"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/seal"
 )
 
 // runtime is the brain this browser opened, or how far it got: locked, starting, waiting for a machine to approve its
@@ -36,8 +36,8 @@ type runtime struct {
 
 func main() {
 	rt := &runtime{state: "locked", log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	wong := js.Global().Get("Object").New()
-	wong.Set("newDevice", js.FuncOf(func(js.Value, []js.Value) any {
+	kamar := js.Global().Get("Object").New()
+	kamar.Set("newDevice", js.FuncOf(func(js.Value, []js.Value) any {
 		d, err := seal.NewDevice()
 		if err != nil {
 			return js.Null()
@@ -48,11 +48,11 @@ func main() {
 		}
 		return toJS(b)
 	}))
-	wong.Set("start", js.FuncOf(rt.start))
-	wong.Set("status", js.FuncOf(rt.status))
-	wong.Set("serve", js.FuncOf(rt.serve))
-	wong.Set("forget", js.FuncOf(rt.forget))
-	js.Global().Set("wong", wong)
+	kamar.Set("start", js.FuncOf(rt.start))
+	kamar.Set("status", js.FuncOf(rt.status))
+	kamar.Set("serve", js.FuncOf(rt.serve))
+	kamar.Set("forget", js.FuncOf(rt.forget))
+	js.Global().Set("kamar", kamar)
 	select {}
 }
 
@@ -167,7 +167,7 @@ func (rt *runtime) serve(_ js.Value, args []js.Value) any {
 			pair := headers.Index(i)
 			req.Header.Add(pair.Index(0).String(), pair.Index(1).String())
 		}
-		req.Header.Set("Cookie", "wong_token="+rt.session)
+		req.Header.Set("Cookie", "kamar_token="+rt.session)
 		ctx := context.Background()
 		if err := rt.opened.Refresh(ctx); err != nil {
 			rt.log.Warn("refresh", "err", err)

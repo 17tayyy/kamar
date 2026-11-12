@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 func write(t *testing.T, path, content string) {
@@ -246,7 +246,7 @@ func TestIgnoreStateAddsAPatternOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".wong", ".gitignore"), []byte("shown/\nlocal*"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".kamar", ".gitignore"), []byte("shown/\nlocal*"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := IgnoreState(dir, "local*"); err != nil {
@@ -255,7 +255,7 @@ func TestIgnoreStateAddsAPatternOnce(t *testing.T) {
 	if err := IgnoreState(dir, "other"); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(dir, ".wong", ".gitignore")); string(data) != "shown/\nlocal*\nother\n" {
+	if data, _ := os.ReadFile(filepath.Join(dir, ".kamar", ".gitignore")); string(data) != "shown/\nlocal*\nother\n" {
 		t.Errorf(".gitignore = %q", data)
 	}
 }

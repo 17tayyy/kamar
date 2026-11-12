@@ -142,7 +142,7 @@ document.documentElement.classList.add('js');
     url.searchParams.delete('op');
     url.searchParams.set('done', kind);
     if (res.op) url.searchParams.set('op', res.op);
-    store.put('wong:place', {
+    store.put('kamar:place', {
       at: url.pathname,
       y: scrollY,
       tree: $('#side .tree')?.scrollTop || 0,
@@ -487,7 +487,7 @@ document.documentElement.classList.add('js');
     let editor = null;
     let saving = Promise.resolve({ at: -1, delta: 0 });
     const keep = (ed) => {
-      store.put('wong:draft', { path: article.dataset.path, src: ed.src, text: ed.ta.value });
+      store.put('kamar:draft', { path: article.dataset.path, src: ed.src, text: ed.ta.value });
       unsaved.clear();
       location.reload();
     };
@@ -575,7 +575,7 @@ document.documentElement.classList.add('js');
 
     document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && finish());
 
-    const draft = store.take('wong:draft');
+    const draft = store.take('kamar:draft');
     if (draft && draft.path === article.dataset.path && draft.src != null) {
       start($$('.blk', prose).findIndex((b) => b.dataset.md === draft.src), null, { at: -1, delta: 0 });
       editor.ta.value = draft.text;
@@ -610,7 +610,7 @@ document.documentElement.classList.add('js');
             ? {
                 label: 'Reload and keep my text',
                 run: () => {
-                  store.put('wong:draft', { path: article.dataset.path, text: ta.value });
+                  store.put('kamar:draft', { path: article.dataset.path, text: ta.value });
                   unsaved.clear();
                   location.reload();
                 },
@@ -619,7 +619,7 @@ document.documentElement.classList.add('js');
         );
       }
     };
-    const draft = store.take('wong:draft');
+    const draft = store.take('kamar:draft');
     if (draft && draft.path === article.dataset.path && draft.src == null) {
       ta.value = draft.text;
       unsaved.add(ta);
@@ -660,7 +660,7 @@ document.documentElement.classList.add('js');
       setTimeout(() => announce($('span', s).textContent + ($('.snack-undo', s) ? ' Press Control or Command and Z to undo.' : '')), 300);
       snack(s, 10000, true);
     }
-    const place = store.take('wong:place');
+    const place = store.take('kamar:place');
     if (place) {
       for (const id of place.open || []) {
         const summary = $$('#side .tree summary').find((x) => x.dataset.shelf === id);
@@ -823,9 +823,9 @@ document.documentElement.classList.add('js');
 
     const download = async (mine) => {
       at('get', 'Starting the download…');
-      const res = await fetch('/static/web/wong.wasm', { cache: 'no-cache' });
+      const res = await fetch('/static/web/kamar.wasm', { cache: 'no-cache' });
       if (!res.ok) throw new Error(`The server did not send the dashboard (it answered ${res.status}). Try again in a minute.`);
-      const total = Number(res.headers.get('X-Wong-Bytes')) || 0;
+      const total = Number(res.headers.get('X-Kamar-Bytes')) || 0;
       const bar = $('.bar', step('get'));
       bar.hidden = !total;
       const reader = res.body.getReader();
@@ -871,7 +871,7 @@ document.documentElement.classList.add('js');
     const poll = async (mine) => {
       if (mine !== run) return;
       try {
-        follow(await answer(await fetch('/__wong/status')), mine);
+        follow(await answer(await fetch('/__kamar/status')), mine);
       } catch {
         setTimeout(() => poll(mine), 4000);
       }
@@ -890,7 +890,7 @@ document.documentElement.classList.add('js');
           'This browser did not start what keeps its key. Private windows often block it: open this page in a normal window.');
         await within(controlled(), 20000,
           'This browser did not start what keeps its key. Private windows often block it: open this page in a normal window.');
-        const res = await within(fetch('/__wong/unlock', { method: 'POST' }), 90000,
+        const res = await within(fetch('/__kamar/unlock', { method: 'POST' }), 90000,
           'This browser took too long to make its key. Check the connection and try again.');
         follow(await answer(res), mine);
       } catch (err) {
@@ -903,7 +903,7 @@ document.documentElement.classList.add('js');
     $('[data-unlock-cancel]', overlay).addEventListener('click', close);
     overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     if (navigator.serviceWorker.controller) {
-      fetch('/__wong/status').then(answer).then((s) => {
+      fetch('/__kamar/status').then(answer).then((s) => {
         if (!['starting', 'waiting', 'opening'].includes(s.state)) return;
         const mine = ++run;
         show();

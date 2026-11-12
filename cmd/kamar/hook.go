@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/hook"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/hook"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 func newHookCmd(home string, brain *string) *cobra.Command {
@@ -20,7 +20,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 	var detached bool
 	cmd := &cobra.Command{
 		Use:       "hook session-start|session-end|pre-tool-use|post-tool-use",
-		Short:     "Answer the hooks of Claude Code, Codex, Cursor and OpenCode (wong setup installs them)",
+		Short:     "Answer the hooks of Claude Code, Codex, Cursor and OpenCode (kamar setup installs them)",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"session-start", "session-end", "pre-tool-use", "post-tool-use"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -32,18 +32,18 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			}
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "wong hook: reading the hook input:", err)
+				fmt.Fprintln(cmd.ErrOrStderr(), "kamar hook: reading the hook input:", err)
 				return nil
 			}
 			if args[0] == "session-end" && hook.Agent(agent) != hook.Claude && !detached {
 				if err := detach(raw, "hook", "session-end", "--agent", agent, "--detached", "--brain", *brain); err != nil {
-					fmt.Fprintln(cmd.ErrOrStderr(), "wong hook:", err)
+					fmt.Fprintln(cmd.ErrOrStderr(), "kamar hook:", err)
 				}
 				return nil
 			}
 			in, err := hook.ReadInput(raw)
 			if err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "wong hook:", err)
+				fmt.Fprintln(cmd.ErrOrStderr(), "kamar hook:", err)
 				return nil
 			}
 			if in.CursorVersion != "" && hook.Agent(agent) == hook.Claude {
@@ -56,7 +56,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				env.Repos, err = repos.Load(path)
 			}
 			if err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "wong hook:", err)
+				fmt.Fprintln(cmd.ErrOrStderr(), "kamar hook:", err)
 				return nil
 			}
 			switch args[0] {
@@ -71,14 +71,14 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				env.Tracker = c
 			}
 			if env.Remote, err = remoteClient(5 * time.Second); err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "wong hook:", err)
+				fmt.Fprintln(cmd.ErrOrStderr(), "kamar hook:", err)
 			}
 			if args[0] == "session-start" {
 				fmt.Fprint(cmd.OutOrStdout(), hook.SessionStart(cmd.Context(), in, env))
 				return nil
 			}
 			if err := hook.SessionEnd(cmd.Context(), in, env); err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "wong hook:", err)
+				fmt.Fprintln(cmd.ErrOrStderr(), "kamar hook:", err)
 			}
 			return nil
 		},
@@ -89,7 +89,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 	return cmd
 }
 
-// detach runs wong again with args and input on its stdin, in a session of its own, and returns without waiting for it.
+// detach runs kamar again with args and input on its stdin, in a session of its own, and returns without waiting for it.
 func detach(input []byte, args ...string) error {
 	self, err := os.Executable()
 	if err != nil {

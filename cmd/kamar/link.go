@@ -14,9 +14,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/wong/internal/link"
-	"github.com/17tayyy/wong/internal/note"
-	"github.com/17tayyy/wong/internal/repos"
+	"github.com/17tayyy/kamar/internal/link"
+	"github.com/17tayyy/kamar/internal/note"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 type linkTarget struct {
@@ -33,7 +33,7 @@ func newLinkCmd(home string, brain *string) *cobra.Command {
 			"Sets autoMemoryDirectory in .claude/settings.local.json of the current repo (or\n" +
 			"folder, with --project) to the project's folder in the brain, so sessions there\n" +
 			"read and write the brain instead of ~/.claude/projects. The project comes from\n" +
-			"--project or from the repos that wong import registered. --global sets me/ as the\n" +
+			"--project or from the repos that kamar import registered. --global sets me/ as the\n" +
 			"memory of every folder that is not linked. Restart open sessions to pick it up.\n\n" +
 			"It also adds each linked repo's GitHub origin to the brain's remotes.yaml, so that\n" +
 			"webhooks from GitHub reach the right project.",
@@ -89,7 +89,7 @@ func newLinkCmd(home string, brain *string) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&project, "project", "", "project to link this repo or folder to")
-	cmd.Flags().BoolVar(&all, "all", false, "link every repo and folder that wong knows")
+	cmd.Flags().BoolVar(&all, "all", false, "link every repo and folder that kamar knows")
 	cmd.Flags().BoolVar(&global, "global", false, "use me/ as the memory of every folder that is not linked")
 	cmd.Flags().BoolVar(&remove, "remove", false, "go back to Claude Code's own memory folder")
 	return cmd

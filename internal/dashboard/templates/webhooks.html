@@ -2,14 +2,14 @@
 {{define "main"}}
 <div class="page">
   <h1>Webhooks</h1>
-  <p class="desc">GitHub and Linear tell wong when a file is removed, a version is tagged or an issue closes, and wong leaves a task on the notes that cite it before an agent reads them.</p>
+  <p class="desc">GitHub and Linear tell kamar when a file is removed, a version is tagged or an issue closes, and kamar leaves a task on the notes that cite it before an agent reads them.</p>
   {{with .Notice}}<p class="toast" role="status">{{icon "circle-check"}}{{.}}</p>{{end}}
   {{with .Error}}<div class="callout red" role="alert">{{icon "triangle-alert"}}<p>{{.}}</p></div>{{end}}
   {{range .Hooks}}
   <section class="part" id="{{.ID}}" aria-labelledby="{{.ID}}-h">
     <h2 id="{{.ID}}-h">{{.Name}}{{if or .Secret .Env .Linked}}<span class="pill green">On</span>{{else}}<span class="pill gray">Off</span>{{end}}</h2>
     {{if and .App (eq .ID "github")}}
-    <p class="desc">Install wong's GitHub App on your account or organization and pick the repos. wong reads pushes to the default branch and new <code>v*</code> tags, and checks each pull request: it says how many notes cite files the pull request removes or moves, and how many pitfalls are noted on files it changes, never which notes.</p>
+    <p class="desc">Install kamar's GitHub App on your account or organization and pick the repos. kamar reads pushes to the default branch and new <code>v*</code> tags, and checks each pull request: it says how many notes cite files the pull request removes or moves, and how many pitfalls are noted on files it changes, never which notes.</p>
     {{if .Linked}}
     <div class="props">
       {{range .Linked}}
@@ -24,10 +24,10 @@
       <a class="btn{{if not .Linked}} primary{{end}}" href="{{.InstallURL}}">{{icon "plus"}}{{if .Linked}}Install on another account{{else}}Connect GitHub{{end}}</a>
       <a class="btn ghost" href="/webhooks/github/link">Link an installation you already have</a>
     </div>
-    <p class="part-note">GitHub sends pushes only to apps allowed to read a repo's code: wong reads the list of files of each push and pull request, never what they hold. On an end-to-end encrypted brain, a pull request's check waits until one of your machines syncs, since only they can read the notes.</p>
+    <p class="part-note">GitHub sends pushes only to apps allowed to read a repo's code: kamar reads the list of files of each push and pull request, never what they hold. On an end-to-end encrypted brain, a pull request's check waits until one of your machines syncs, since only they can read the notes.</p>
     <details class="manual"><summary>{{icon "chevron-right"}}Or add a webhook to each repo by hand</summary>{{template "manual" .}}</details>
     {{else if .App}}
-    <p class="desc">Let wong read your Linear workspace. The issues that close reach wong with no webhook to set up, and your machines check the issues notes cite with Linear's own token, so they need no <code>LINEAR_API_KEY</code>.</p>
+    <p class="desc">Let kamar read your Linear workspace. The issues that close reach kamar with no webhook to set up, and your machines check the issues notes cite with Linear's own token, so they need no <code>LINEAR_API_KEY</code>.</p>
     {{if .Linked}}
     <div class="props">
       {{range .Linked}}
@@ -41,7 +41,7 @@
     <div class="formbar">
       <a class="btn{{if not .Linked}} primary{{end}}" href="/webhooks/linear/connect">{{icon "plus"}}{{if .Linked}}Connect another workspace instead{{else}}Connect Linear{{end}}</a>
     </div>
-    <p class="part-note">wong asks Linear to read, nothing more. Your machines keep its token in the brain's <code>linear.json</code> and renew it each day; on an end-to-end encrypted brain the server hands it to them sealed for their keys and cannot read it.</p>
+    <p class="part-note">kamar asks Linear to read, nothing more. Your machines keep its token in the brain's <code>linear.json</code> and renew it each day; on an end-to-end encrypted brain the server hands it to them sealed for their keys and cannot read it.</p>
     <details class="manual"><summary>{{icon "chevron-right"}}Or add a webhook in Linear by hand</summary>{{template "manual" .}}</details>
     {{else}}
     {{template "manual" .}}
@@ -54,9 +54,9 @@
 
 {{define "manual"}}
     {{if eq .ID "github"}}
-    <p class="desc">In each repo, Settings → Webhooks → Add webhook, with these values. wong reads pushes to the default branch and new <code>v*</code> tags.</p>
+    <p class="desc">In each repo, Settings → Webhooks → Add webhook, with these values. kamar reads pushes to the default branch and new <code>v*</code> tags.</p>
     {{else}}
-    <p class="desc">In Linear, Settings → API → Webhooks → New webhook, with these values. wong reads the issues that close.</p>
+    <p class="desc">In Linear, Settings → API → Webhooks → New webhook, with these values. kamar reads the issues that close.</p>
     {{end}}
     <div class="props">
       <div class="prop"><span class="k">{{icon "link"}}{{if eq .ID "github"}}Payload URL{{else}}URL{{end}}</span><span class="v"><code class="chip">{{.URL}}</code></span></div>

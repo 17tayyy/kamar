@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 func mk(path, name, desc, body string, tags ...string) Note {

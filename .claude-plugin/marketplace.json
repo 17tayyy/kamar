@@ -1,14 +1,14 @@
 {
-  "name": "wong",
+  "name": "kamar",
   "owner": {
     "name": "17tayyy"
   },
-  "description": "wong: an external brain for coding agents.",
+  "description": "kamar: an external brain for coding agents.",
   "plugins": [
     {
-      "name": "wong",
+      "name": "kamar",
       "source": "./plugin",
-      "description": "Keeps Claude Code's memory in the wong brain and true to its sources."
+      "description": "Keeps Claude Code's memory in the kamar brain and true to its sources."
     }
   ]
 }

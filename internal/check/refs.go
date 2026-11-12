@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/wong/internal/note"
+	"github.com/17tayyy/kamar/internal/note"
 )
 
 var (
@@ -209,7 +209,7 @@ func fileSource(f string, dirs []string, home string) (string, bool) {
 }
 
 func teamsFile(brain string) string {
-	return filepath.Join(brain, ".wong", "linear-teams")
+	return filepath.Join(brain, ".kamar", "linear-teams")
 }
 
 // saveTeams keeps the Linear team keys check read, for the hooks that run without a Linear key.

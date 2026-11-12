@@ -55,7 +55,7 @@ func TestImport(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(brain, "projects", "side-project", "a.md")); err != nil {
 		t.Error(err)
 	}
-	registry, err := os.ReadFile(filepath.Join(home, ".config", "wong", "repos.yaml"))
+	registry, err := os.ReadFile(filepath.Join(home, ".config", "kamar", "repos.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

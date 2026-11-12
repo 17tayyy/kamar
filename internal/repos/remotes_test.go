@@ -42,7 +42,7 @@ func TestWriteRemotes(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	home := t.TempDir()
-	brain := filepath.Join(home, ".wong")
+	brain := filepath.Join(home, ".kamar")
 	api, web, local, plain := filepath.Join(home, "acme-api"), filepath.Join(home, "web"), filepath.Join(home, "notes"), filepath.Join(home, "plain")
 	gitRepo(t, api, "git@github.com:acme/acme-api.git")
 	gitRepo(t, web, "https://github.com/acme/acme-web")
@@ -81,7 +81,7 @@ acme/acme-web:
 }
 
 func TestWriteRemotesWithoutGitHubReposWritesNothing(t *testing.T) {
-	brain := filepath.Join(t.TempDir(), ".wong")
+	brain := filepath.Join(t.TempDir(), ".kamar")
 
 	if err := WriteRemotes(brain, Registry{"side": {t.TempDir()}}); err != nil {
 		t.Fatal(err)

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook session-start",
+            "command": "kamar hook session-start",
             "timeout": 30
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook session-end",
+            "command": "kamar hook session-end",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook pre-tool-use",
+            "command": "kamar hook pre-tool-use",
             "timeout": 5
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "wong hook post-tool-use",
+            "command": "kamar hook post-tool-use",
             "timeout": 5
           }
         ]
