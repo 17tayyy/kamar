@@ -37,7 +37,6 @@ type Options struct {
 	Webhooks  remote.Webhooks
 	Devices   *remote.Devices
 	SignIns   *remote.SignIns
-	OAuth     *remote.OAuth
 	SignInURL string
 	Account   *AccountService
 	Keyring   Keyring
@@ -67,7 +66,7 @@ func Handler(brains remote.Brains, log *slog.Logger, opts Options) (http.Handler
 	if err != nil {
 		return nil, err
 	}
-	for _, page := range []string{"library", "note", "edit", "new", "graph", "corrections", "history", "week", "change", "skills", "webhooks", "device", "authorize", "login", "account", "sealed", "encryption", "suspended"} {
+	for _, page := range []string{"library", "note", "edit", "new", "graph", "corrections", "history", "week", "change", "skills", "webhooks", "device", "login", "account", "sealed", "encryption", "suspended"} {
 		t, err := template.Must(layout.Clone()).ParseFS(templateFS, "templates/"+page+".html")
 		if err != nil {
 			return nil, err
@@ -121,10 +120,6 @@ func Handler(brains remote.Brains, log *slog.Logger, opts Options) (http.Handler
 	mux.HandleFunc("GET /webhooks/linear/connect", d.session((*Dashboard).linearConnect))
 	mux.HandleFunc("GET /webhooks/linear/callback", d.session((*Dashboard).linearCallback))
 	mux.HandleFunc("POST /webhooks/linear/unlink", d.session((*Dashboard).linearUnlink))
-	if opts.OAuth != nil {
-		mux.HandleFunc("GET /oauth/authorize", d.session((*Dashboard).authorize))
-		mux.HandleFunc("POST /oauth/authorize", d.session((*Dashboard).authorize))
-	}
 	if opts.Account != nil {
 		mux.HandleFunc("GET /account", d.session((*Dashboard).accountPage))
 		mux.HandleFunc("POST /account/delete", d.session((*Dashboard).deleteAccount))

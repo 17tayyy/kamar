@@ -27,7 +27,8 @@ const (
 // ErrTooManyDevices marks a request to connect refused because too many are waiting.
 var ErrTooManyDevices = errors.New("too many machines are waiting to be approved")
 
-// Devices holds the machines that asked to connect until someone signed in approves them, for ten minutes.
+// Devices holds the machines and apps that asked to connect until someone approves them with kamar approve, for ten
+// minutes.
 type Devices struct {
 	PollEvery time.Duration
 	mu        sync.Mutex
@@ -35,15 +36,25 @@ type Devices struct {
 	now       func() time.Time
 }
 
-// Device is a machine waiting to connect: the code it shows, the name it asked for, and where it asked from.
+// Device is a machine or an app waiting to connect: the code it shows, the name it asked for, and where it asked from.
 type Device struct {
 	Code   string
 	Name   string
 	From   string
 	Asked  time.Time
+	App    *AppRequest
 	secret string
 	store  *Store
 	denied bool
+}
+
+// AppRequest is an MCP client asking through OAuth to use the brain: the request it sent, to answer once approved.
+type AppRequest struct {
+	Client    string
+	ClientID  string
+	Redirect  string
+	State     string
+	Challenge string
 }
 
 func NewDevices() *Devices {
@@ -52,12 +63,21 @@ func NewDevices() *Devices {
 
 // Ask records a machine that wants to connect and returns the secret it polls with and the code a person approves.
 func (d *Devices) Ask(name, from string) (secret, code string, err error) {
+	return d.ask(&Device{Name: name, From: from})
+}
+
+// AskApp records an MCP client that wants to use the brain, as Ask does a machine.
+func (d *Devices) AskApp(app AppRequest, from string) (secret, code string, err error) {
+	return d.ask(&Device{Name: MachineName(app.Client), From: from, App: &app})
+}
+
+func (d *Devices) ask(dev *Device) (secret, code string, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.prune()
 	same := 0
-	for _, dev := range d.waiting {
-		if dev.From == from {
+	for _, other := range d.waiting {
+		if other.From == dev.From {
 			same++
 		}
 	}
@@ -79,7 +99,8 @@ func (d *Devices) Ask(name, from string) (secret, code string, err error) {
 		code = string(pick)
 	}
 	secret = hex.EncodeToString(raw)
-	d.waiting[code] = &Device{Code: code, Name: name, From: from, Asked: d.now(), secret: secret}
+	dev.Code, dev.Asked, dev.secret = code, d.now(), secret
+	d.waiting[code] = dev
 	return secret, code, nil
 }
 
@@ -134,25 +155,34 @@ const (
 
 // Poll answers a waiting machine: once approved, it makes its token, which it hands out once with the name it got.
 func (d *Devices) Poll(secret string) (DeviceStatus, Session, string, error) {
+	status, dev := d.take(secret, false)
+	if status != DeviceApproved {
+		return status, Session{}, "", nil
+	}
+	token, err := dev.store.NewToken(dev.Name)
+	return DeviceApproved, Session{Store: dev.store, Account: dev.store.id, Machine: dev.Name}, token, err
+}
+
+// take finds the request a secret stands for, of a machine or of an app, and forgets it once it is decided.
+func (d *Devices) take(secret string, app bool) (DeviceStatus, Device) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.prune()
 	for code, dev := range d.waiting {
-		if subtle.ConstantTimeCompare([]byte(dev.secret), []byte(secret)) != 1 {
+		if (dev.App != nil) != app || subtle.ConstantTimeCompare([]byte(dev.secret), []byte(secret)) != 1 {
 			continue
 		}
 		switch {
 		case dev.denied:
 			delete(d.waiting, code)
-			return DeviceDenied, Session{}, "", nil
+			return DeviceDenied, *dev
 		case dev.store == nil:
-			return DeviceWaiting, Session{}, "", nil
+			return DeviceWaiting, *dev
 		}
 		delete(d.waiting, code)
-		token, err := dev.store.NewToken(dev.Name)
-		return DeviceApproved, Session{Store: dev.store, Account: dev.store.id, Machine: dev.Name}, token, err
+		return DeviceApproved, *dev
 	}
-	return DeviceGone, Session{}, "", nil
+	return DeviceGone, Device{}
 }
 
 func (d *Devices) prune() {

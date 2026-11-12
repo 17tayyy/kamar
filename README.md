@@ -104,7 +104,7 @@ and pushes when it ends.
 
 Your coding agent can do all of this: ask it to set kamar up following
 [kamar.bytay.dev/llms.txt](https://kamar.bytay.dev/llms.txt). Without a terminal, `kamar setup`
-prints the page and the code for you to approve the machine and waits, and keeps the
+prints the code for you to approve the machine with `kamar approve` and waits, and keeps the
 recovery code in `~/kamar-recovery-code.txt`, which only you can read, instead of printing
 it, so the agent never sees it.
 
@@ -418,7 +418,7 @@ codex mcp add kamar -- kamar mcp     # stdio, through this machine's token
 
 Clients that speak HTTP can use `<server>/mcp` directly with a token of their own.
 Clients that connect with OAuth, such as claude.ai, take the address of `/mcp` and send
-you to the dashboard to approve them. Over HTTP, a sealed brain answers only while
+you to a page with a code: run `kamar approve <code>` on a connected machine to let them in. Over HTTP, a sealed brain answers only while
 `kamar keys cloud-ai` is on; `kamar mcp`, on a machine with the key, works either way.
 
 ## Obsidian
@@ -450,6 +450,7 @@ kamar obsidian import ~/vaults/notes --to acme --dry-run   # bring a vault's not
 | `kamar serve` | Run the server |
 | `kamar github-app` | Make the GitHub App a server takes pushes and pull requests from |
 | `kamar remote`, `pull`, `push`, `sync`, `resolve` | Sync with the server |
+| `kamar approve` | Let in a machine or an app that shows a code |
 | `kamar keys` | Seal the brain, approve machines, recover the key, let cloud AIs in |
 | `kamar move` | Take the brain, its history and its key to another server |
 | `kamar open` | Open the dashboard in a browser, signed in |

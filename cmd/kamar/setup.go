@@ -33,8 +33,8 @@ func newSetupCmd(home string, brain *string) *cobra.Command {
 		Long: "Make the brain this machine's memory, in one go:\n\n" +
 			"  0. without a url, in a terminal, asks whether to sync the brain with kamar\n" +
 			"     cloud, with a server of your own, or with none;\n" +
-			"  1. with a server, connects this machine: it shows a code to enter in the\n" +
-			"     dashboard, in a browser signed in to kamar, or takes a token made on the\n" +
+			"  1. with a server, connects this machine: it shows a code to approve with\n" +
+			"     kamar approve on a machine already connected, or takes a token made on the\n" +
 			"     server with kamar serve --new-token <name>, pasted or read from stdin;\n" +
 			"     seals a new brain on a server that keeps them end-to-end encrypted, or\n" +
 			"     waits for another machine to give this one the key of a sealed brain;\n" +

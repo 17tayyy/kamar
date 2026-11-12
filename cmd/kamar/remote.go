@@ -77,8 +77,8 @@ func newServeCmd() *cobra.Command {
 			"service answers at its URL, with {account} replaced, asked with that token.\n" +
 			"--status-url links the dashboard to a page that says whether the service works.\n\n" +
 			"MCP clients such as claude.ai connect with OAuth: given the address of /mcp, they\n" +
-			"register and send you to approve them on the dashboard, and get a token of the\n" +
-			"brain, named after them and revoked like any other. The key that signs their\n" +
+			"register and show you a code to approve them with kamar approve, and get a token\n" +
+			"of the brain, named after them and revoked like any other. The key that signs their\n" +
 			"registrations is kept beside the database, or in the accounts folder.\n\n" +
 			"--max-size, --max-file and --max-requests bound what each brain may take: its\n" +
 			"size on disk with its history, the size of one file, and API requests a minute.\n" +
@@ -179,7 +179,7 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opts := dashboard.Options{Webhooks: hooks, Devices: devices, SignIns: signins, OAuth: oauth, SignInURL: signInURL, StatusURL: statusURL}
+			opts := dashboard.Options{Webhooks: hooks, Devices: devices, SignIns: signins, SignInURL: signInURL, StatusURL: statusURL}
 			if accountService != "" {
 				if dir == "" || os.Getenv("KAMAR_ADMIN_TOKEN") == "" || !strings.Contains(accountService, "{account}") {
 					return errors.New("--account-service needs --accounts, KAMAR_ADMIN_TOKEN and {account} in its URL")
@@ -195,10 +195,10 @@ func newServeCmd() *cobra.Command {
 			root.Handle("/api/device", remote.DeviceHandler(devices, log))
 			root.Handle("/api/device/", remote.DeviceHandler(devices, log))
 			root.Handle("/api/signin", remote.SignInHandler(brains, signins, log))
-			connect := remote.OAuthHandler(oauth, log)
+			root.Handle("/api/approvals/", remote.ApprovalsHandler(brains, devices, log))
+			connect := remote.OAuthHandler(oauth, devices, log)
 			root.Handle("/.well-known/", connect)
-			root.Handle("/oauth/register", connect)
-			root.Handle("/oauth/token", connect)
+			root.Handle("/oauth/", connect)
 			if folder, ok := brains.(*remote.Folder); ok {
 				root.Handle("/admin/", remote.AdminHandler(folder, signins, os.Getenv("KAMAR_ADMIN_TOKEN"), log))
 			}
@@ -395,7 +395,7 @@ func lastUsed(t remote.TokenInfo) string {
 func newRemoteCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "remote <url>",
-		Short: "Connect this machine to a kamar server, approved in a browser or with a token on stdin",
+		Short: "Connect this machine to a kamar server, approved with kamar approve or with a token on stdin",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			u := ui.New(cmd.OutOrStdout(), cmd.InOrStdin())
@@ -406,7 +406,7 @@ func newRemoteCmd() *cobra.Command {
 	}
 }
 
-// setRemote saves the server at url with this machine's token: read from stdin, or on a terminal, pasted or got by approving the machine in a browser.
+// setRemote saves the server at url with this machine's token: read from stdin, or on a terminal, pasted or got by approving the machine with kamar approve elsewhere.
 func setRemote(cmd *cobra.Command, u *ui.UI, url string) (*remote.Client, error) {
 	if err := remote.CheckURL(url); err != nil {
 		return nil, err
@@ -456,8 +456,8 @@ func setRemote(cmd *cobra.Command, u *ui.UI, url string) (*remote.Client, error)
 	return remote.NewClient(url, token, 30*time.Second), nil
 }
 
-// approveInFrame shows the code to enter in the dashboard and waits for the approval, opening the page on Enter
-// and taking a pasted token on t; with a server that cannot do that, it asks for the token alone.
+// approveInFrame shows the code to approve with kamar approve on another machine and waits for the approval, taking
+// a pasted token on t; with a server that cannot do that, it asks for the token alone.
 func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name string) (string, error) {
 	tokenPrompt := ui.Text{Question: "Token for this machine", Hint: "Made on the server with kamar serve --new-token <name>", Secret: true, Check: filled}
 	sp := u.Spin("Asking "+client.URL+" to let this machine in", "")
@@ -470,8 +470,8 @@ func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name s
 		return "", err
 	}
 	u.Note("Connect this machine",
-		"Open "+u.Accent(start.URL)+" in a browser signed in to kamar, and enter this code:", "", "    "+u.Bold(u.Accent(start.Code)))
-	const hint = "enter: open it in your browser · t: paste a token instead"
+		"On a machine already connected to kamar, run:", "", "    "+u.Bold(u.Accent("kamar approve "+start.Code)))
+	const hint = "t: paste a token instead"
 	sp = u.Spin("Waiting for the approval", hint)
 	poll := time.NewTicker(time.Duration(start.Interval) * time.Second)
 	defer poll.Stop()
@@ -483,10 +483,6 @@ func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name s
 			case !ok:
 				sp.Stop("")
 				return "", ui.ErrCancelled
-			case k.Name == "enter":
-				if openBrowser(start.URL) == nil {
-					sp.Hint("opened in your browser · t: paste a token instead")
-				}
 			case k.Rune == 't':
 				sp.Stop("")
 				tokenPrompt.Hint = "Made on the server with kamar serve --new-token <name> · Esc: back to waiting"
@@ -510,7 +506,7 @@ func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name s
 				return got.Token, nil
 			case status == remote.DeviceDenied:
 				sp.Stop("")
-				return "", errors.New("the machine was turned away in the dashboard")
+				return "", errors.New("the machine was turned away")
 			case status == remote.DeviceGone:
 				sp.Stop("")
 				return "", errors.New("the code expired: run the command again for a new one")
@@ -532,7 +528,7 @@ func filled(s string) error {
 	return nil
 }
 
-// approvedToken asks the server to let this machine in once someone signed in to the dashboard enters the code it shows,
+// approvedToken asks the server to let this machine in once someone approves the code it shows with kamar approve,
 // and waits for that or for a token typed instead; with a server that cannot do that, it waits for the token alone.
 // With no input to type into, typed is nil and it only waits, as when an agent runs it.
 func approvedToken(ctx context.Context, client *remote.Client, name string, out io.Writer, typed <-chan string) (string, error) {
@@ -556,11 +552,11 @@ func approvedToken(ctx context.Context, client *remote.Client, name string, out 
 		return "", err
 	}
 	if typed == nil {
-		fmt.Fprintf(out, "To connect this machine, open %s in a browser signed in to kamar and enter\n\n    %s\n\n"+
-			"kamar waits here until the machine is approved, for up to %d minutes.\n", start.URL, start.Code, max(start.ExpiresIn/60, 1))
+		fmt.Fprintf(out, "To connect this machine, run this on a machine already connected to kamar:\n\n    kamar approve %s\n\n"+
+			"kamar waits here until the machine is approved, for up to %d minutes.\n", start.Code, max(start.ExpiresIn/60, 1))
 	} else {
-		fmt.Fprintf(out, "To connect this machine, open %s in a browser signed in to kamar and enter\n\n    %s\n\n"+
-			"or paste a token made on the server with kamar serve --new-token <name>.\n", start.URL, start.Code)
+		fmt.Fprintf(out, "To connect this machine, run this on a machine already connected to kamar:\n\n    kamar approve %s\n\n"+
+			"or paste a token made on the server with kamar serve --new-token <name>.\n", start.Code)
 	}
 	poll := time.NewTicker(time.Duration(start.Interval) * time.Second)
 	defer poll.Stop()
@@ -584,7 +580,7 @@ func approvedToken(ctx context.Context, client *remote.Client, name string, out 
 				fmt.Fprintf(out, "approved: this machine is %s\n", got.Name)
 				return got.Token, nil
 			case status == remote.DeviceDenied:
-				return "", errors.New("the machine was turned away in the dashboard")
+				return "", errors.New("the machine was turned away")
 			case status == remote.DeviceGone:
 				return "", errors.New("the code expired: run the command again for a new one")
 			}

@@ -268,6 +268,35 @@ func (c *Client) PollDevice(ctx context.Context, secret string) (DeviceStatus, D
 	return DeviceGone, out, failed(resp)
 }
 
+// ErrNameTaken refuses to let something in under the name of a token the brain has, unless it is to replace it.
+var ErrNameTaken = errors.New("the brain has a token of that name already")
+
+// Approval returns what waits with a code to be let into the brain.
+func (c *Client) Approval(ctx context.Context, code string) (Approval, error) {
+	var out Approval
+	err := c.do(ctx, http.MethodGet, "/api/approvals/"+url.PathEscape(code), nil, &out)
+	return out, err
+}
+
+// Decide lets what waits with a code into the brain, or turns it away.
+func (c *Client) Decide(ctx context.Context, code string, d Decision) (Decided, error) {
+	var out Decided
+	resp, err := c.send(ctx, http.MethodPost, "/api/approvals/"+url.PathEscape(code), d)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		err = json.NewDecoder(resp.Body).Decode(&out)
+	case http.StatusConflict:
+		err = ErrNameTaken
+	default:
+		err = failed(resp)
+	}
+	return out, err
+}
+
 // SignIn makes a link that opens the dashboard signed in to this machine's brain, once.
 func (c *Client) SignIn(ctx context.Context) (SignInLink, error) {
 	var out SignInLink

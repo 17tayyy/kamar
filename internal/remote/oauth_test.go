@@ -25,7 +25,7 @@ func TestOAuthConnectsAClientToABrain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(OAuthHandler(o, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	srv := httptest.NewServer(OAuthHandler(o, NewDevices(), slog.New(slog.NewTextHandler(io.Discard, nil))))
 	t.Cleanup(srv.Close)
 
 	var meta map[string]any
@@ -80,15 +80,15 @@ func TestOAuthConnectsAClientToABrain(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	code, _ := o.Grant(store, id, redirect, challenge)
+	code, _ := o.Grant(store, id, redirect, challenge, "claude")
 	if status, out := token(code, "wrong-verifier", redirect); status != http.StatusBadRequest || out["error"] != "invalid_grant" {
 		t.Errorf("a wrong verifier: %d %v", status, out)
 	}
-	code, _ = o.Grant(store, id, redirect, challenge)
+	code, _ = o.Grant(store, id, redirect, challenge, "claude")
 	if status, _ := token(code, verifier, "https://claude.ai/elsewhere"); status != http.StatusBadRequest {
 		t.Errorf("another redirect_uri: %d", status)
 	}
-	code, _ = o.Grant(store, id, redirect, challenge)
+	code, _ = o.Grant(store, id, redirect, challenge, "claude")
 	status, out := token(code, verifier, redirect)
 	access, _ := out["access_token"].(string)
 	if status != http.StatusOK || out["token_type"] != "Bearer" || access == "" {

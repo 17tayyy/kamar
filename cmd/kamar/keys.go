@@ -234,7 +234,7 @@ func newKeysCloudCmd() *cobra.Command {
 				if err := client.LetCloudAIs(ctx, client.Key); err != nil {
 					return err
 				}
-				fmt.Fprintf(out, "The AIs that run in the cloud can read the brain now. Connect one to %s/mcp: it asks you to\napprove it in the browser.\n", client.URL)
+				fmt.Fprintf(out, "The AIs that run in the cloud can read the brain now. Connect one to %s/mcp: it shows a code\nto approve with kamar approve.\n", client.URL)
 			}
 			return nil
 		},

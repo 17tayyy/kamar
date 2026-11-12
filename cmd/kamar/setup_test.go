@@ -425,7 +425,7 @@ func TestSetupWithoutATerminalWaitsForTheApproval(t *testing.T) {
 	go func() { done <- cmd.Execute() }()
 	var code string
 	for range 300 {
-		if _, after, ok := strings.Cut(out.String(), "enter\n\n    "); ok {
+		if _, after, ok := strings.Cut(out.String(), "    kamar approve "); ok {
 			code, _, _ = strings.Cut(after, "\n")
 			break
 		}

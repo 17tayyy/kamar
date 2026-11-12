@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -28,8 +29,8 @@ const (
 	maxClient = 2048
 )
 
-// OAuth lets MCP clients such as claude.ai connect to a brain as they expect to: they register, send the person to
-// approve them on the dashboard, and trade the code they get back for a token of that brain. A client's registration
+// OAuth lets MCP clients such as claude.ai connect to a brain as they expect to: they register, send the person to a
+// page that shows a code to approve with kamar approve, and trade the code they get back for a token of that brain. A client's registration
 // travels signed inside its id, so the server keeps none.
 type OAuth struct {
 	key   []byte
@@ -103,10 +104,9 @@ func (o *OAuth) Client(id string) (OAuthClient, bool) {
 	return c, true
 }
 
-// Grant makes the one-time code a client trades for a token of a brain, with the PKCE challenge it sent.
-func (o *OAuth) Grant(store *Store, clientID, redirect, challenge string) (string, error) {
-	c, ok := o.Client(clientID)
-	if !ok {
+// Grant makes the one-time code a client trades for a token of a brain under a name, with the PKCE challenge it sent.
+func (o *OAuth) Grant(store *Store, clientID, redirect, challenge, name string) (string, error) {
+	if _, ok := o.Client(clientID); !ok {
 		return "", errors.New("unknown client")
 	}
 	o.mu.Lock()
@@ -120,7 +120,7 @@ func (o *OAuth) Grant(store *Store, clientID, redirect, challenge string) (strin
 		return "", err
 	}
 	code := hex.EncodeToString(raw)
-	o.codes[code] = grant{store: store, client: clientID, redirect: redirect, challenge: challenge, name: MachineName(c.Name), made: o.now()}
+	o.codes[code] = grant{store: store, client: clientID, redirect: redirect, challenge: challenge, name: name, made: o.now()}
 	return code, nil
 }
 
@@ -169,8 +169,9 @@ type oauthError struct {
 }
 
 // OAuthHandler serves what an MCP client finds and calls on its own: the metadata of the MCP resource and of this
-// authorization server, client registration, and the token endpoint. Approving a client is the dashboard's.
-func OAuthHandler(o *OAuth, log *slog.Logger) http.Handler {
+// authorization server, client registration and the token endpoint; and the page that shows the person the code to
+// approve the client with, and sends them back to it once they do.
+func OAuthHandler(o *OAuth, devices *Devices, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	resource := func(w http.ResponseWriter, r *http.Request) {
 		base := baseURL(r)
@@ -240,6 +241,57 @@ func OAuthHandler(o *OAuth, log *slog.Logger) http.Handler {
 			"grant_types": []string{"authorization_code"}, "response_types": []string{"code"}, "token_endpoint_auth_method": "none",
 		})
 	}))
+	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		clientID, redirect, state := q.Get("client_id"), q.Get("redirect_uri"), q.Get("state")
+		client, ok := o.Client(clientID)
+		if !ok || !slices.Contains(client.Redirects, redirect) {
+			showApp(w, http.StatusBadRequest, appPage{Problem: "This request to connect is not valid: the app that sent you here " +
+				"is not registered with this server, or asked to answer somewhere it did not register. Start again from the app."})
+			return
+		}
+		switch {
+		case q.Get("response_type") != "code":
+			answer(w, r, redirect, state, url.Values{"error": {"unsupported_response_type"}})
+			return
+		case q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256":
+			answer(w, r, redirect, state, url.Values{"error": {"invalid_request"}, "error_description": {"PKCE with S256 is required"}})
+			return
+		}
+		from := ClientIP(r)
+		secret, _, err := devices.AskApp(AppRequest{Client: client.Name, ClientID: clientID, Redirect: redirect, State: state,
+			Challenge: q.Get("code_challenge")}, from)
+		if errors.Is(err, ErrTooManyDevices) {
+			showApp(w, http.StatusServiceUnavailable, appPage{Problem: "Too many requests to connect are waiting. Try again in a few minutes."})
+			return
+		}
+		if err != nil {
+			log.Error("oauth", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		log.Info("oauth client asked", "name", client.Name, "from", from)
+		http.Redirect(w, r, "/oauth/wait/"+secret, http.StatusSeeOther)
+	})
+	mux.HandleFunc("GET /oauth/wait/{secret}", func(w http.ResponseWriter, r *http.Request) {
+		status, dev := devices.take(r.PathValue("secret"), true)
+		switch status {
+		case DeviceWaiting:
+			showApp(w, http.StatusOK, appPage{Client: dev.App.Client, Code: ShowCode(dev.Code)})
+		case DeviceDenied:
+			answer(w, r, dev.App.Redirect, dev.App.State, url.Values{"error": {"access_denied"}})
+		case DeviceApproved:
+			code, err := o.Grant(dev.store, dev.App.ClientID, dev.App.Redirect, dev.App.Challenge, dev.Name)
+			if err != nil {
+				log.Error("oauth", "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			answer(w, r, dev.App.Redirect, dev.App.State, url.Values{"code": {code}, "iss": {baseURL(r)}})
+		default:
+			showApp(w, http.StatusGone, appPage{Problem: "This request to connect expired or was answered already. Start again from the app."})
+		}
+	})
 	mux.HandleFunc("POST /oauth/token", public(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		if r.FormValue("grant_type") != "authorization_code" {
@@ -278,4 +330,69 @@ func oauthFail(w http.ResponseWriter, status int, code, description string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(oauthError{code, description})
+}
+
+// answer sends the person back to the client that asked, with the outcome and the state it sent.
+func answer(w http.ResponseWriter, r *http.Request, redirect, state string, params url.Values) {
+	u, err := url.Parse(redirect)
+	if err != nil {
+		http.Error(w, "invalid redirect_uri", http.StatusBadRequest)
+		return
+	}
+	q := u.Query()
+	for k, v := range params {
+		q[k] = v
+	}
+	if state != "" {
+		q.Set("state", state)
+	}
+	u.RawQuery = q.Encode()
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, u.String(), http.StatusFound)
+}
+
+type appPage struct {
+	Client  string
+	Code    string
+	Problem string
+}
+
+var appTemplate = template.Must(template.New("app").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Code}}<meta http-equiv="refresh" content="3">{{end}}
+<title>{{if .Client}}Connect {{.Client}} to kamar{{else}}Connect an app to kamar{{end}}</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;color:#1f2328;background:#fff}
+code{font:1.4rem ui-monospace,monospace;display:block;margin:1rem 0;padding:.75rem 1rem;background:#f3f4f6;border-radius:6px}
+p.small{color:#57606a;font-size:.9rem}
+@media (prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}code{background:#161b22}p.small{color:#8b949e}}
+</style>
+</head>
+<body>
+{{if .Code}}
+<h1>Connect {{.Client}}</h1>
+<p>{{.Client}} asks to use your kamar brain: to read your notes and preferences, and to write and change notes as you
+work with it. If you started this from {{.Client}} just now, run this on a machine connected to the brain:</p>
+<code>kamar approve {{.Code}}</code>
+<p class="small">This page carries on by itself once you approve it. The code lasts ten minutes.</p>
+{{else}}
+<h1>Connect an app</h1>
+<p>{{.Problem}}</p>
+{{end}}
+</body>
+</html>
+`))
+
+func showApp(w http.ResponseWriter, status int, p appPage) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = appTemplate.Execute(w, p)
 }

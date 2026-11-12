@@ -219,13 +219,13 @@ func TestApprovedToken(t *testing.T) {
 	}()
 	var code string
 	for range 100 {
-		if _, after, ok := strings.Cut(out.String(), "enter\n\n    "); ok {
+		if _, after, ok := strings.Cut(out.String(), "    kamar approve "); ok {
 			code, _, _ = strings.Cut(after, "\n")
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(out.String(), srv.URL+"/device") || !devices.Approve(code, store, "laptop") {
+	if !devices.Approve(code, store, "laptop") {
 		t.Fatalf("no code to approve was shown:\n%s", out.String())
 	}
 	<-done
