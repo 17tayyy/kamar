@@ -1,0 +1,354 @@
+// Package store keeps kamar's tasks and what came of them in one SQLite file, written only by kamar.
+package store
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/gates"
+)
+
+// State is where a task stands.
+type State string
+
+const (
+	Queued    State = "queued"
+	Running   State = "running"
+	Done      State = "done"
+	NotDone   State = "not_done"
+	Failed    State = "failed"
+	Cancelled State = "cancelled"
+)
+
+// Task is one piece of work and what came of it: Report is the factory's report once it ran, as JSON.
+type Task struct {
+	ID       string
+	Source   string
+	Base     string
+	Text     string
+	Gates    []gates.Gate
+	WantsPR  bool
+	State    State
+	Report   json.RawMessage
+	PRNumber int
+	PRURL    string
+	Error    string
+	Created  time.Time
+	Started  time.Time
+	Finished time.Time
+}
+
+// ErrNotFound marks a task the store does not have.
+var ErrNotFound = errors.New("no such task")
+
+// Store is the database.
+type Store struct {
+	db *sql.DB
+}
+
+var migrations = []string{`
+CREATE TABLE tasks (
+	id          TEXT PRIMARY KEY,
+	source      TEXT NOT NULL,
+	base        TEXT NOT NULL DEFAULT '',
+	text        TEXT NOT NULL,
+	gates       TEXT NOT NULL DEFAULT '[]',
+	wants_pr    INTEGER NOT NULL DEFAULT 0,
+	state       TEXT NOT NULL,
+	report      TEXT NOT NULL DEFAULT '',
+	pr_number   INTEGER NOT NULL DEFAULT 0,
+	pr_url      TEXT NOT NULL DEFAULT '',
+	error       TEXT NOT NULL DEFAULT '',
+	pid         INTEGER NOT NULL DEFAULT 0,
+	created_at  TEXT NOT NULL,
+	started_at  TEXT NOT NULL DEFAULT '',
+	finished_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX tasks_state ON tasks(state, created_at);
+CREATE TABLE usage (
+	id         INTEGER PRIMARY KEY CHECK (id = 1),
+	usage      TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);`}
+
+// Open opens the database at path, making it and its folder the first time.
+func Open(path string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &Store{db: db}, nil
+}
+
+func migrate(db *sql.DB) error {
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	for i := version; i < len(migrations); i++ {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// Add queues a task and returns it with its new id.
+func (s *Store) Add(t Task) (Task, error) {
+	g, err := json.Marshal(nonNil(t.Gates))
+	if err != nil {
+		return t, err
+	}
+	t.State, t.Created = Queued, time.Now().UTC().Truncate(time.Second)
+	for range 5 {
+		t.ID = newID()
+		_, err = s.db.Exec(`INSERT INTO tasks (id, source, base, text, gates, wants_pr, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created))
+		if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+			break
+		}
+	}
+	return t, err
+}
+
+// Claim takes the oldest queued task and marks it running in this process, or reports there is none.
+func (s *Store) Claim() (Task, bool, error) {
+	row := s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = ? WHERE id =
+		(SELECT id FROM tasks WHERE state = ? ORDER BY created_at, rowid LIMIT 1) RETURNING `+columns,
+		Running, stamp(time.Now()), os.Getpid(), Queued)
+	t, err := scan(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, false, nil
+	}
+	return t, err == nil, err
+}
+
+// Start marks a queued task running in this process, for one run at once by hand instead of from the queue.
+func (s *Store) Start(id string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, started_at = ?, pid = ? WHERE id = ? AND state = ?`,
+		Running, stamp(time.Now()), os.Getpid(), id, Queued)
+	return affected(res, err, fmt.Errorf("task %s is not queued", id))
+}
+
+// Finish records how a running task ended and its report.
+func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
+	_, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ? WHERE id = ?`,
+		state, string(report), failure, stamp(time.Now()), id)
+	return err
+}
+
+// SetPR records the pull request a task got.
+func (s *Store) SetPR(id string, number int, url string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ? WHERE id = ?`, number, url, id)
+	return affected(res, err, ErrNotFound)
+}
+
+// Cancel takes a queued task out of the queue, and reports whether it was queued.
+func (s *Store) Cancel(id string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state = ?`, Cancelled, stamp(time.Now()), id, Queued)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Abandon marks failed the tasks left running by a kamar that stopped without finishing them, those whose process
+// alive says is gone, and returns how many.
+func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
+	rows, err := s.db.Query(`SELECT id, pid FROM tasks WHERE state = ?`, Running)
+	if err != nil {
+		return 0, err
+	}
+	var gone []string
+	for rows.Next() {
+		var id string
+		var pid int
+		if err := rows.Scan(&id, &pid); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if !alive(pid) {
+			gone = append(gone, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, id := range gone {
+		if _, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ? WHERE id = ? AND state = ?`,
+			Failed, why, stamp(time.Now()), id, Running); err != nil {
+			return 0, err
+		}
+	}
+	return len(gone), nil
+}
+
+// Get returns a task by its id, or by the start of it when only one task's id starts so.
+func (s *Store) Get(id string) (Task, error) {
+	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks WHERE id LIKE ? ESCAPE '\' LIMIT 2`, likePrefix(id))
+	if err != nil {
+		return Task{}, err
+	}
+	defer rows.Close()
+	var found []Task
+	for rows.Next() {
+		t, err := scan(rows)
+		if err != nil {
+			return Task{}, err
+		}
+		found = append(found, t)
+	}
+	switch {
+	case rows.Err() != nil:
+		return Task{}, rows.Err()
+	case len(found) == 0 || id == "":
+		return Task{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	case len(found) > 1:
+		return Task{}, fmt.Errorf("more than one task starts with %s", id)
+	}
+	return found[0], nil
+}
+
+// List returns the latest tasks, newest first.
+func (s *Store) List(limit int) ([]Task, error) {
+	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []Task
+	for rows.Next() {
+		t, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, t)
+	}
+	return tasks, rows.Err()
+}
+
+// SetUsage keeps the plan's usage as the latest run reported it.
+func (s *Store) SetUsage(u agent.Usage) error {
+	data, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO usage (id, usage, updated_at) VALUES (1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET usage = excluded.usage, updated_at = excluded.updated_at`, string(data), stamp(time.Now()))
+	return err
+}
+
+// Usage is the plan's usage as the latest run reported it, and when; zero before any run.
+func (s *Store) Usage() (agent.Usage, time.Time, error) {
+	var data, at string
+	err := s.db.QueryRow(`SELECT usage, updated_at FROM usage`).Scan(&data, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return agent.Usage{}, time.Time{}, nil
+	}
+	if err != nil {
+		return agent.Usage{}, time.Time{}, err
+	}
+	var u agent.Usage
+	if err := json.Unmarshal([]byte(data), &u); err != nil {
+		return u, time.Time{}, err
+	}
+	return u, parse(at), nil
+}
+
+const columns = `id, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at`
+
+type scanner interface{ Scan(...any) error }
+
+func scan(row scanner) (Task, error) {
+	var t Task
+	var g, report, created, started, finished string
+	if err := row.Scan(&t.ID, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
+		&created, &started, &finished); err != nil {
+		return t, err
+	}
+	if err := json.Unmarshal([]byte(g), &t.Gates); err != nil {
+		return t, err
+	}
+	if report != "" {
+		t.Report = json.RawMessage(report)
+	}
+	t.Created, t.Started, t.Finished = parse(created), parse(started), parse(finished)
+	return t, nil
+}
+
+func affected(res sql.Result, err, none error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmpErr(err, none)
+	}
+	return nil
+}
+
+func cmpErr(err, otherwise error) error {
+	if err != nil {
+		return err
+	}
+	return otherwise
+}
+
+func likePrefix(id string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(id) + "%"
+}
+
+func nonNil(g []gates.Gate) []gates.Gate {
+	if g == nil {
+		return []gates.Gate{}
+	}
+	return g
+}
+
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func parse(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339, s)
+	return t
+}
+
+func newID() string {
+	raw := make([]byte, 4)
+	_, _ = rand.Read(raw)
+	return hex.EncodeToString(raw)
+}

@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"os"
 	"slices"
 	"testing"
 )
@@ -17,5 +18,14 @@ func TestCleanEnvKeepsOnlyWhatAgentsNeed(t *testing.T) {
 	}
 	if slices.Contains(env, "CLAUDECODE=1") {
 		t.Errorf("CleanEnv() = %q, carries CLAUDECODE", env)
+	}
+}
+
+func TestAlive(t *testing.T) {
+	if !Alive(os.Getpid()) {
+		t.Error("this process is not alive")
+	}
+	if Alive(0) || Alive(-1) {
+		t.Error("no process has pid 0 or -1")
 	}
 }
