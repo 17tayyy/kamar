@@ -111,6 +111,17 @@ func (w Worktree) CommitAll(ctx context.Context, id Identity, message string) er
 	return err
 }
 
+// pushHelper gives git the token from the environment of the push, so it never shows in a command line.
+const pushHelper = `!f() { echo username=x-access-token; echo "password=$KAMAR_PUSH_TOKEN"; }; f`
+
+// Push sends the branch to url, where it gets the same name, with token as the password when url asks for one.
+func (w Worktree) Push(ctx context.Context, url, token string) error {
+	_, err := gitEnv(ctx, w.Dir, []string{"KAMAR_PUSH_TOKEN=" + token},
+		"-c", "credential.helper=", "-c", "credential.helper="+pushHelper,
+		"push", "--quiet", url, "refs/heads/"+w.Branch+":refs/heads/"+w.Branch)
+	return err
+}
+
 // Commits lists the subjects of the commits the branch has over its base, oldest first.
 func (w Worktree) Commits(ctx context.Context) ([]string, error) {
 	out, err := git(ctx, w.Dir, "log", "--reverse", "--format=%s", w.Base+"..HEAD")

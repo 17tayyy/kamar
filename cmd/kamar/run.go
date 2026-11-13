@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -26,6 +27,7 @@ func newRunCmd() *cobra.Command {
 		source, base, text, textFile, model, effort, claude, author string
 		gateFlags                                                   []string
 		maxTurns                                                    int
+		openPR                                                      bool
 		agentTime, gateTime                                         time.Duration
 	)
 	cmd := &cobra.Command{
@@ -39,7 +41,11 @@ func newRunCmd() *cobra.Command {
 			"is a shell command run in the worktree after the agent, as NAME=COMMAND or COMMAND.\n\n" +
 			"The worktree, the branch and every event of the run stay under kamar's data folder\n" +
 			"(KAMAR_DATA, or ~/.local/share/kamar). The exit status is 0 only when the agent finished,\n" +
-			"left commits and every gate passed.",
+			"left commits and every gate passed.\n\n" +
+			"With --pr, a done task's branch is pushed to the repository's GitHub origin and gets a\n" +
+			"draft pull request, with the token in ~/.config/kamar/github-token: a fine-grained token\n" +
+			"with access to the repositories kamar works on, Contents and Pull requests set to read and\n" +
+			"write, in a file only you can read. Agents never see it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if textFile != "" {
@@ -60,6 +66,12 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var pub *github.Publisher
+			if openPR {
+				if pub, err = publisher(cmd, source); err != nil {
+					return err
+				}
+			}
 			out := cmd.OutOrStdout()
 			f := factory.Factory{
 				Identity: id,
@@ -71,13 +83,21 @@ func newRunCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			fmt.Fprintf(out, "kamar: the agent is working, committing as %s <%s>; Ctrl-C stops it\n", id.Name, id.Email)
-			r, err := f.Implement(ctx, factory.Task{Source: source, Base: base, Text: text, Gates: parseGates(gateFlags)})
+			task := factory.Task{Source: source, Base: base, Text: text, Gates: parseGates(gateFlags)}
+			r, err := f.Implement(ctx, task)
 			report(out, r)
 			if err != nil {
 				return err
 			}
 			if !r.Done() {
 				return errQuiet
+			}
+			if pub != nil {
+				pr, err := f.Publish(ctx, r, task, pub)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "draft pull request #%d: %s\n", pr.Number, pr.URL)
 			}
 			return nil
 		},
@@ -92,12 +112,31 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&gateTime, "gate-timeout", 0, "the most time each gate may take (default 15m)")
 	cmd.Flags().StringVar(&model, "model", "", "the model the agent uses (default: Claude Code's)")
 	cmd.Flags().StringVar(&effort, "effort", "", "the agent's effort level (default: Claude Code's)")
+	cmd.Flags().BoolVar(&openPR, "pr", false, "push a done task's branch and open a draft pull request on GitHub")
 	cmd.Flags().StringVar(&author, "author", "", `who the commits are by, as "Name <email>" (default: your git identity)`)
 	cmd.Flags().StringVar(&claude, "claude", "", "the claude binary to run")
 	_ = cmd.Flags().MarkHidden("claude")
 	_ = cmd.MarkFlagRequired("repo")
 	cmd.MarkFlagsMutuallyExclusive("task", "task-file")
 	return cmd
+}
+
+// publisher is how a done task reaches GitHub: the repository its source stands for, and kamar's token, both checked
+// before any agent runs.
+func publisher(cmd *cobra.Command, source string) (*github.Publisher, error) {
+	path, err := github.TokenFile()
+	if err != nil {
+		return nil, err
+	}
+	token, err := github.ReadToken(path)
+	if err != nil {
+		return nil, err
+	}
+	r, err := github.Upstream(cmd.Context(), source)
+	if err != nil {
+		return nil, err
+	}
+	return &github.Publisher{Repo: r, Client: github.Client{Token: token}}, nil
 }
 
 // identity is who the commits are by: the one given as "Name <email>", or the user's own in git's global settings.

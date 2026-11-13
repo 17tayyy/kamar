@@ -1,0 +1,193 @@
+// Package github pushes kamar's branches and opens their draft pull requests, with a token only kamar holds.
+package github
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+// Repo is a repository on GitHub.
+type Repo struct {
+	Owner string
+	Name  string
+}
+
+func (r Repo) String() string { return r.Owner + "/" + r.Name }
+
+// CloneURL is the https address kamar pushes to with its token.
+func (r Repo) CloneURL() string { return "https://github.com/" + r.Owner + "/" + r.Name + ".git" }
+
+var remoteRE = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+
+// ParseRemote reads the repository a GitHub remote URL names, https or ssh.
+func ParseRemote(url string) (Repo, bool) {
+	m := remoteRE.FindStringSubmatch(strings.TrimSpace(url))
+	if m == nil {
+		return Repo{}, false
+	}
+	return Repo{Owner: m[1], Name: m[2]}, true
+}
+
+// Upstream is the GitHub repository a task's source stands for: the source itself when it is a GitHub URL, or the
+// origin of the checkout it is a path to.
+func Upstream(ctx context.Context, source string) (Repo, error) {
+	if r, ok := ParseRemote(source); ok {
+		return r, nil
+	}
+	out, err := exec.CommandContext(ctx, "git", "-C", source, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return Repo{}, fmt.Errorf("%s has no origin to open a pull request on", source)
+	}
+	r, ok := ParseRemote(string(out))
+	if !ok {
+		return Repo{}, fmt.Errorf("the origin of %s, %s, is not on GitHub", source, strings.TrimSpace(string(out)))
+	}
+	return r, nil
+}
+
+// TokenFile is where kamar keeps its GitHub token: github-token in kamar's config folder.
+func TokenFile() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "kamar", "github-token"), nil
+}
+
+// ReadToken reads the token from path, refusing a file others can read.
+func ReadToken(path string) (string, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("no GitHub token at %s: create a fine-grained token with access to the repositories kamar works on, "+
+			"with Contents and Pull requests set to read and write, and save it there, readable only by you (chmod 600)", path)
+	}
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s can be read by others: chmod 600 %s", path, path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	token := strings.TrimSpace(string(data))
+	if token == "" {
+		return "", fmt.Errorf("%s is empty", path)
+	}
+	return token, nil
+}
+
+// Client calls GitHub's API with kamar's token. API is GitHub's address unless a test sets another.
+type Client struct {
+	Token string
+	API   string
+	HTTP  *http.Client
+}
+
+// PR is a pull request to open, or one opened with its number and address.
+type PR struct {
+	Title  string `json:"title"`
+	Head   string `json:"head"`
+	Base   string `json:"base"`
+	Body   string `json:"body"`
+	Draft  bool   `json:"draft"`
+	Number int    `json:"number,omitempty"`
+	URL    string `json:"html_url,omitempty"`
+}
+
+// OpenPR opens a pull request, or returns the open one the branch already has.
+func (c Client) OpenPR(ctx context.Context, r Repo, pr PR) (PR, error) {
+	var opened PR
+	status, body, err := c.call(ctx, http.MethodPost, "/repos/"+r.String()+"/pulls", pr, &opened)
+	if err != nil {
+		return PR{}, err
+	}
+	switch {
+	case status == http.StatusCreated:
+		return opened, nil
+	case status == http.StatusUnprocessableEntity && strings.Contains(body, "already exists"):
+		var open []PR
+		if _, _, err := c.call(ctx, http.MethodGet, "/repos/"+r.String()+"/pulls?state=open&head="+r.Owner+":"+pr.Head, nil, &open); err != nil {
+			return PR{}, err
+		}
+		if len(open) > 0 {
+			return open[0], nil
+		}
+	}
+	return PR{}, fmt.Errorf("github: opening a pull request on %s: %d %s", r, status, strings.TrimSpace(body))
+}
+
+func (c Client) call(ctx context.Context, method, path string, in, out any) (int, string, error) {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return 0, "", err
+		}
+		body = bytes.NewReader(data)
+	}
+	api := c.API
+	if api == "" {
+		api = "https://api.github.com"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(api, "/")+path, body)
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return 0, "", fmt.Errorf("github: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return resp.StatusCode, "", err
+	}
+	if resp.StatusCode/100 == 2 && out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			return resp.StatusCode, string(data), fmt.Errorf("github: %w", err)
+		}
+	}
+	return resp.StatusCode, string(data), nil
+}
+
+// Publisher pushes a worktree's branch to a repository and opens its pull request there, with one token.
+type Publisher struct {
+	Repo   Repo
+	Client Client
+}
+
+// Push sends the worktree's branch to the repository.
+func (p Publisher) Push(ctx context.Context, w repo.Worktree) error {
+	return w.Push(ctx, p.Repo.CloneURL(), p.Client.Token)
+}
+
+// OpenPR opens the pull request on the repository.
+func (p Publisher) OpenPR(ctx context.Context, pr PR) (PR, error) {
+	return p.Client.OpenPR(ctx, p.Repo, pr)
+}

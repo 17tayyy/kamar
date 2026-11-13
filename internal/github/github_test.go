@@ -1,0 +1,109 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestParseRemote(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://github.com/acme/api.git":     "acme/api",
+		"https://github.com/acme/api":         "acme/api",
+		"git@github.com:acme/web.git":         "acme/web",
+		"ssh://git@github.com/acme/web.git\n": "acme/web",
+		"https://gitlab.com/acme/api.git":     "",
+		"/home/me/code/api":                   "",
+	} {
+		r, ok := ParseRemote(url)
+		if got := r.String(); ok != (want != "") || ok && got != want {
+			t.Errorf("ParseRemote(%q) = %q, %v", url, got, ok)
+		}
+	}
+	if got := (Repo{"acme", "api"}).CloneURL(); got != "https://github.com/acme/api.git" {
+		t.Errorf("CloneURL = %s", got)
+	}
+}
+
+func TestUpstreamOfACheckoutIsItsOrigin(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "--quiet"}, {"remote", "add", "origin", "git@github.com:acme/api.git"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	if r, err := Upstream(context.Background(), dir); err != nil || r.String() != "acme/api" {
+		t.Errorf("Upstream = %v, %v", r, err)
+	}
+	if r, err := Upstream(context.Background(), "https://github.com/acme/web.git"); err != nil || r.String() != "acme/web" {
+		t.Errorf("Upstream of a URL = %v, %v", r, err)
+	}
+	if _, err := Upstream(context.Background(), t.TempDir()); err == nil {
+		t.Error("a folder without an origin has an upstream")
+	}
+}
+
+func TestReadTokenRefusesAFileOthersCanRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "github-token")
+	if _, err := ReadToken(path); err == nil || !strings.Contains(err.Error(), "fine-grained") {
+		t.Errorf("a missing token: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("ghp_x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadToken(path); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+		t.Errorf("a token others can read: %v", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := ReadToken(path); err != nil || token != "ghp_x" {
+		t.Errorf("ReadToken = %q, %v", token, err)
+	}
+}
+
+func TestOpenPR(t *testing.T) {
+	var got PR
+	exists := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/api/pulls" && !exists:
+			json.NewDecoder(r.Body).Decode(&got)
+			w.WriteHeader(http.StatusCreated)
+			json.NewEncoder(w).Encode(PR{Number: 7, URL: "https://github.com/acme/api/pull/7"})
+		case r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			w.Write([]byte(`{"message":"Validation Failed","errors":[{"message":"A pull request already exists for acme:kamar/1."}]}`))
+		case r.Method == http.MethodGet && r.URL.Query().Get("head") == "acme:kamar/1":
+			json.NewEncoder(w).Encode([]PR{{Number: 7, URL: "https://github.com/acme/api/pull/7"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := Client{Token: "tok", API: srv.URL}
+	pr, err := c.OpenPR(context.Background(), Repo{"acme", "api"}, PR{Title: "Add x", Head: "kamar/1", Base: "main", Body: "b", Draft: true})
+	if err != nil || pr.Number != 7 || pr.URL != "https://github.com/acme/api/pull/7" {
+		t.Fatalf("OpenPR = %+v, %v", pr, err)
+	}
+	if got.Title != "Add x" || got.Head != "kamar/1" || got.Base != "main" || !got.Draft {
+		t.Errorf("GitHub got %+v", got)
+	}
+	exists = true
+	if pr, err := c.OpenPR(context.Background(), Repo{"acme", "api"}, PR{Head: "kamar/1", Base: "main"}); err != nil || pr.Number != 7 {
+		t.Errorf("a branch that has a pull request already: %+v, %v", pr, err)
+	}
+	if _, err := (Client{Token: "wrong", API: srv.URL}).OpenPR(context.Background(), Repo{"acme", "api"}, PR{}); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Errorf("a wrong token: %v", err)
+	}
+}

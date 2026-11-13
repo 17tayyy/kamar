@@ -77,6 +77,24 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 	}
 }
 
+func TestRunWithPRChecksTheTokenBeforeTheAgent(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	ran := filepath.Join(t.TempDir(), "ran")
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch "+ran+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := execute(t, "run", "--repo", src, "--task", "x", "--claude", bin, "--author", "Ada <ada@example.com>", "--pr")
+	if err == nil || !strings.Contains(err.Error(), "github-token") {
+		t.Errorf("a run with --pr and no token: %v", err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the agent ran before the token was checked")
+	}
+}
+
 func TestIdentity(t *testing.T) {
 	if id, err := identity("  Ada Lovelace <ada@example.com> "); err != nil || id.Name != "Ada Lovelace" || id.Email != "ada@example.com" {
 		t.Errorf("identity = %+v, %v", id, err)

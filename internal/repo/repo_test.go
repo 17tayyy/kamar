@@ -83,6 +83,14 @@ func TestACloneWorksOnItsOwnBranchAndCannotPush(t *testing.T) {
 	if branches := run(t, src, "git", "branch", "--list", "kamar/*"); branches != "" {
 		t.Errorf("the user's checkout got branches: %s", branches)
 	}
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	if err := w.Push(ctx, bare, "a-token"); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(t, bare, "git", "log", "-1", "--format=%s", "kamar/t1"); got != "add new.txt" {
+		t.Errorf("the upstream's kamar/t1 is at %q", got)
+	}
 	if err := c.RemoveWorktree(ctx, w); err != nil {
 		t.Fatal(err)
 	}
@@ -124,5 +132,21 @@ func TestName(t *testing.T) {
 		if got := Name(in); got != want {
 			t.Errorf("Name(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestThePushHelperGivesTheTokenFromTheEnvironment(t *testing.T) {
+	cmd := exec.Command("git", "-c", "credential.helper=", "-c", "credential.helper="+pushHelper, "credential", "fill")
+	cmd.Env = append(os.Environ(), "KAMAR_PUSH_TOKEN=s3cret", "GIT_TERMINAL_PROMPT=0")
+	cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\n\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "username=x-access-token\n") || !strings.Contains(string(out), "password=s3cret\n") {
+		t.Errorf("git would push with:\n%s", out)
+	}
+	if strings.Contains(pushHelper, "s3cret") {
+		t.Error("the token is in the helper")
 	}
 }
