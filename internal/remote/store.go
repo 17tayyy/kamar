@@ -90,15 +90,6 @@ CREATE TABLE IF NOT EXISTS recovery (
 	public  BLOB NOT NULL,
 	wrapped BLOB NOT NULL
 );
-CREATE TABLE IF NOT EXISTS standing (
-	id         INTEGER PRIMARY KEY CHECK (id = 1),
-	mode       TEXT NOT NULL DEFAULT '',
-	notice     TEXT NOT NULL DEFAULT '',
-	link       TEXT NOT NULL DEFAULT '',
-	until      TEXT NOT NULL DEFAULT '',
-	size       INTEGER NOT NULL DEFAULT 0,
-	updated_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS moving (
 	id         INTEGER PRIMARY KEY CHECK (id = 1),
 	done       INTEGER NOT NULL DEFAULT 0,
@@ -142,11 +133,9 @@ type Upload struct {
 var ErrBadPush = errors.New("bad push")
 
 type Store struct {
-	db       *sql.DB
-	id       string
-	limits   Limits
-	cloud    *CloudAIs
-	standing standingCache
+	db     *sql.DB
+	limits Limits
+	cloud  *CloudAIs
 }
 
 func Open(file string) (*Store, error) {
@@ -315,7 +304,6 @@ func (s *Store) apply(machine, op string, pushes []Upload) (accepted []string, c
 }
 
 // NewToken creates a token for a machine or person and returns it; only its hash is stored.
-// In a Folder, tokens name their account, so the server knows which brain they open.
 func (s *Store) NewToken(name string) (string, error) {
 	token, err := s.newSecret()
 	if err != nil {
@@ -327,14 +315,11 @@ func (s *Store) NewToken(name string) (string, error) {
 	return token, err
 }
 
-// newSecret makes a token or session for this brain: kamar_<secret>, or kamar_<account>_<secret> in a Folder.
+// newSecret makes a token for this brain: kamar_<secret>.
 func (s *Store) newSecret() (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
-	}
-	if s.id != "" {
-		return "kamar_" + s.id + "_" + hex.EncodeToString(raw), nil
 	}
 	return "kamar_" + hex.EncodeToString(raw), nil
 }

@@ -19,9 +19,9 @@ var ErrCloudAIsOff = errors.New("this server cannot open brains for the AIs that
 
 const cloudIdle = 10 * time.Minute
 
-// CloudAIs opens the sealed brains whose accounts let the AIs that run in the cloud, connected over MCP, read them.
-// Such an account keeps its brain's key wrapped for the server's own key, which lives beside the brains and never in
-// their backups; the server opens the brain in memory for each call and seals back what the call changed.
+// CloudAIs opens a sealed brain that lets the AIs that run in the cloud, connected over MCP, read it. Such a brain
+// keeps its key wrapped for the server's own key, which lives beside it and never in its backups; the server opens
+// the brain in memory for each call and seals back what the call changed.
 type CloudAIs struct {
 	device *seal.Device
 	mu     sync.Mutex

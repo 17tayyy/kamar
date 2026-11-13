@@ -191,3 +191,15 @@ func CopyHistory(ctx context.Context, from, to *Client, seals *seal.Key, progres
 	}
 	return moved, to.ImportHistory(ctx, nil, true)
 }
+
+// ErrReadOnly refuses a change to a brain that moved to another server.
+var ErrReadOnly = errors.New("this brain is read-only")
+
+// writable refuses a change to a brain that moved to another server.
+func (s *Store) writable() error {
+	moved, err := s.MovedTo()
+	if err != nil || moved == "" {
+		return err
+	}
+	return refuse(ErrReadOnly, "This brain moved to %s, so this server keeps it read-only. Run kamar setup %s on this machine to follow it.", moved, moved)
+}

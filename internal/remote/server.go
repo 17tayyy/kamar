@@ -77,10 +77,6 @@ func Handler(brains Brains, log *slog.Logger, hooks Webhooks) http.Handler {
 				http.Error(w, fmt.Sprintf("too many requests: this brain takes %d a minute", s.Store.limits.Requests), http.StatusTooManyRequests)
 				return
 			}
-			if err := s.Store.Usable(); err != nil {
-				http.Error(w, err.Error(), http.StatusForbidden)
-				return
-			}
 			if r.Header.Get(SealHeader) == "" {
 				sealed, err := s.Store.Sealed()
 				if err != nil {
@@ -133,7 +129,7 @@ func Handler(brains Brains, log *slog.Logger, hooks Webhooks) http.Handler {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
-			if errors.Is(err, ErrReadOnly) || errors.Is(err, ErrSuspended) {
+			if errors.Is(err, ErrReadOnly) {
 				http.Error(w, err.Error(), http.StatusForbidden)
 				return
 			}
@@ -144,20 +140,14 @@ func Handler(brains Brains, log *slog.Logger, hooks Webhooks) http.Handler {
 		log.Info("push", "machine", s.Who(), "accepted", len(accepted), "conflicts", len(conflicts))
 		writeJSON(w, pushResponse{Accepted: accepted, Conflicts: conflicts})
 	}))
-	mux.HandleFunc("GET /api/standing", metered(func(w http.ResponseWriter, _ *http.Request, s Session) {
-		st, err := s.Store.Standing()
+	mux.HandleFunc("GET /api/moved", metered(func(w http.ResponseWriter, _ *http.Request, s Session) {
+		url, err := s.Store.MovedTo()
 		if err != nil {
-			log.Error("standing", "err", err)
+			log.Error("moved", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		st.Size = 0
-		if st.Moved, err = s.Store.MovedTo(); err != nil {
-			log.Error("standing", "err", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, st)
+		writeJSON(w, movedResponse{URL: url})
 	}))
 	mux.HandleFunc("GET /api/history", metered(func(w http.ResponseWriter, r *http.Request, s Session) {
 		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
@@ -182,7 +172,7 @@ func Handler(brains Brains, log *slog.Logger, hooks Webhooks) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, ErrLimit):
 			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
-		case errors.Is(err, ErrReadOnly), errors.Is(err, ErrSuspended):
+		case errors.Is(err, ErrReadOnly):
 			http.Error(w, err.Error(), http.StatusForbidden)
 		case err != nil:
 			log.Error("history import", "err", err)
@@ -331,4 +321,8 @@ func baseURL(r *http.Request) string {
 		return "https://" + r.Host
 	}
 	return "http://" + r.Host
+}
+
+type movedResponse struct {
+	URL string `json:"url,omitempty"`
 }

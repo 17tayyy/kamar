@@ -144,55 +144,6 @@ func TestServeTokens(t *testing.T) {
 	}
 }
 
-func TestServeAccountTokens(t *testing.T) {
-	dir := t.TempDir()
-	for _, a := range [][2]string{{"alice", "laptop"}, {"alice", "desktop"}, {"bob", "laptop"}} {
-		if out, err := run(t, "serve", "--accounts", dir, "--account", a[0], "--new-token", a[1]); err != nil || !strings.Contains(out, "kamar_"+a[0]+"_") {
-			t.Fatalf("new token for %s: %v\n%s", a[0], err, out)
-		}
-	}
-	if _, err := run(t, "serve", "--accounts", dir, "--new-token", "phone"); err == nil || !strings.Contains(err.Error(), "--account <id>") {
-		t.Errorf("a token without an account: %v", err)
-	}
-	if _, err := run(t, "serve", "--accounts", dir, "--account", "carol", "--revoke-token", "laptop"); err == nil || !strings.Contains(err.Error(), "no such account") {
-		t.Errorf("revoking in an account the folder lacks: %v", err)
-	}
-	if _, err := run(t, "serve", "--account", "alice", "--tokens"); err == nil || !strings.Contains(err.Error(), "goes with --accounts") {
-		t.Errorf("--account without --accounts: %v", err)
-	}
-	if out, err := run(t, "serve", "--accounts", dir, "--account", "alice", "--revoke-token", "laptop"); err != nil || out != "revoked the token of laptop\n" {
-		t.Errorf("revoke: %v\n%s", err, out)
-	}
-	out, err := run(t, "serve", "--accounts", dir, "--tokens")
-	if err != nil || !strings.Contains(out, "ACCOUNT") || strings.Count(out, "\n") != 3 || !strings.Contains(out, "alice    desktop") || !strings.Contains(out, "bob      laptop") {
-		t.Errorf("tokens of every account: %v\n%s", err, out)
-	}
-	if out, err := run(t, "serve", "--accounts", dir, "--account", "bob", "--tokens"); err != nil || strings.Contains(out, "alice") {
-		t.Errorf("tokens of one account: %v\n%s", err, out)
-	}
-	if out, err := runWithInput(t, "a-secret\n", "serve", "--accounts", dir, "--account", "bob", "--hook-secret", "github"); err != nil || out != "saved the secret of the github webhook\n" {
-		t.Errorf("hook secret: %v\n%s", err, out)
-	}
-	if _, err := runWithInput(t, "a-secret\n", "serve", "--accounts", dir, "--account", "carol", "--hook-secret", "github"); err == nil || !strings.Contains(err.Error(), "no such account") {
-		t.Errorf("a hook secret for an account the folder lacks: %v", err)
-	}
-	if _, err := runWithInput(t, "a-secret\n", "serve", "--accounts", dir, "--account", "bob", "--hook-secret", "gitlab"); err == nil {
-		t.Error("a secret for a webhook kamar does not take was saved")
-	}
-	folder, err := remote.OpenFolder(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer folder.Close()
-	bob, _ := folder.Store("bob")
-	if secret, _ := bob.HookSecret("github"); secret != "a-secret" {
-		t.Errorf("bob's github secret = %q", secret)
-	}
-	if out, err := runWithInput(t, "", "serve", "--accounts", dir, "--account", "bob", "--hook-secret", "github"); err != nil || out != "turned the github webhook off\n" {
-		t.Errorf("turn off: %v\n%s", err, out)
-	}
-}
-
 func TestApprovedToken(t *testing.T) {
 	store, err := remote.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {

@@ -78,8 +78,7 @@ curl -fsSL https://kamar.bytay.dev/install.sh | sh
 ```
 
 The script installs kamar and runs `kamar setup`, which asks where to sync the brain: with
-kamar cloud, `https://kamar-app.bytay.dev`, if you were invited to it, with your own server,
-whose address it asks next, or nowhere. With a server, it shows a code. Run
+your server, whose address it asks next, or nowhere. With a server, it shows a code. Run
 `kamar approve <code>` on a machine already connected, or paste the token made on the
 server, and the machine gets a token of its own. Then `kamar setup`:
 
@@ -299,10 +298,7 @@ as `docker exec kamar /kamar serve --tokens`. A token piped to `kamar setup <url
 `KAMAR_TOKEN` for the install script along with the address, connects a machine without
 a code, for scripts. `--new-token` with a name in use replaces that token.
 
-One server can keep a brain for each person or team: `kamar serve --accounts <dir>` keeps
-each account's brain in a SQLite file of its own, and `--account <id> --new-token <name>`
-creates an account. Its tokens open that brain alone, in the API and MCP.
-`--max-size`, `--max-file` and `--max-requests` bound what each brain may take.
+`--max-size`, `--max-file` and `--max-requests` bound what the brain may take.
 
 A note changed on two machines at once is never overwritten. The server's version goes
 to `~/.kamar/.kamar/conflicts`, and `kamar resolve <path> --keep local|server` settles it.
@@ -351,9 +347,8 @@ itself once the fixed note reaches the server.
   when it is completed or canceled.
 
 `kamar serve --hook-secret github|linear` saves the secret that signs each one, read from
-stdin; `KAMAR_GITHUB_SECRET` and `KAMAR_LINEAR_SECRET` on the server set them too. With `--accounts`, each account has its own, at
-`/hooks/<account>/github` and `/hooks/<account>/linear`. `kamar link` records which GitHub
-repo belongs to which project. Only `/hooks/*` needs to be reachable from the internet.
+stdin; `KAMAR_GITHUB_SECRET` and `KAMAR_LINEAR_SECRET` on the server set them too.
+`kamar link` records which GitHub repo belongs to which project. Only `/hooks/*` needs to be reachable from the internet.
 
 `kamar check` reads Linear with a personal API key in `LINEAR_API_KEY`.
 
@@ -428,9 +423,9 @@ private, or behind HTTPS with tokens.
 
 ## Status
 
-1.0: the note format and the sync protocol stay as they are from here on. The author uses
-kamar every day on two machines. kamar cloud, a hosted version where every brain is
-end-to-end encrypted, is in beta. Next: teams.
+Early and not ready to use. kamar starts from the code of wong, an external brain for
+coding agents, and grows from it into a self-hosted system that runs coding agents on your
+issues, in parallel, with that brain as their memory.
 
 ## Contributing
 

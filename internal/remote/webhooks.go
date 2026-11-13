@@ -64,40 +64,21 @@ func (s *Store) SetHookSecret(hook, secret string) error {
 // hookBrain finds the brain a webhook request is for and the secret that signs it; no store or secret means no such webhook.
 type hookBrain func(r *http.Request, hook string) (*Store, string, error)
 
-// hookBrains serves a single brain's webhooks at /hooks/<hook>, and each account's of a Folder at /hooks/<account>/<hook>.
+// hookBrains serves the brain's webhooks at /hooks/<hook>.
 func hookBrains(mux *http.ServeMux, brains Brains, log *slog.Logger, env Webhooks) {
-	var find hookBrain
-	prefix := "/hooks/"
-	switch b := brains.(type) {
-	case *Store:
-		find = func(_ *http.Request, hook string) (*Store, string, error) {
-			if secret := map[string]string{"github": env.GitHubSecret, "linear": env.LinearSecret}[hook]; secret != "" {
-				return b, secret, nil
-			}
-			secret, err := b.HookSecret(hook)
-			return b, secret, err
-		}
-	case *Folder:
-		prefix = "/hooks/{account}/"
-		find = func(r *http.Request, hook string) (*Store, string, error) {
-			if ValidAccount(r.PathValue("account")) != nil {
-				return nil, "", nil
-			}
-			s, err := b.Store(r.PathValue("account"))
-			if errors.Is(err, ErrNoAccount) {
-				return nil, "", nil
-			}
-			if err != nil {
-				return nil, "", err
-			}
-			secret, err := s.HookSecret(hook)
-			return s, secret, err
-		}
-	default:
+	b, ok := brains.(*Store)
+	if !ok {
 		return
 	}
-	mux.HandleFunc("POST "+prefix+"github", githubHook(find, log))
-	mux.HandleFunc("POST "+prefix+"linear", linearHook(find, log))
+	find := func(_ *http.Request, hook string) (*Store, string, error) {
+		if secret := map[string]string{"github": env.GitHubSecret, "linear": env.LinearSecret}[hook]; secret != "" {
+			return b, secret, nil
+		}
+		secret, err := b.HookSecret(hook)
+		return b, secret, err
+	}
+	mux.HandleFunc("POST /hooks/github", githubHook(find, log))
+	mux.HandleFunc("POST /hooks/linear", linearHook(find, log))
 }
 
 var versionTagRE = regexp.MustCompile(`^v\d`)

@@ -67,7 +67,7 @@ var rules = []rule{
 	{kind: "Linear API key", bits: 3,
 		re: regexp.MustCompile(`\blin_(?:api|oauth)_(?P<s>[0-9A-Za-z]{40,64})\b`)},
 	{kind: "kamar token", bits: 3,
-		re: regexp.MustCompile(`\bkamar_(?:[a-z0-9][a-z0-9-]{0,62}_)?(?P<s>[0-9a-f]{64})\b`)},
+		re: regexp.MustCompile(`\bkamar_(?P<s>[0-9a-f]{64})\b`)},
 	{kind: "bearer token", bits: 2.5, loose: true,
 		re: regexp.MustCompile(`(?i)\bbearer[ \t]+(?P<s>[0-9a-z._~+/-]{20,}=*)`)},
 	{kind: "password in a URL", bits: 2, loose: true,

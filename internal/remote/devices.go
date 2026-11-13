@@ -160,7 +160,7 @@ func (d *Devices) Poll(secret string) (DeviceStatus, Session, string, error) {
 		return status, Session{}, "", nil
 	}
 	token, err := dev.store.NewToken(dev.Name)
-	return DeviceApproved, Session{Store: dev.store, Account: dev.store.id, Machine: dev.Name}, token, err
+	return DeviceApproved, Session{Store: dev.store, Machine: dev.Name}, token, err
 }
 
 // take finds the request a secret stands for, of a machine or of an app, and forgets it once it is decided.
@@ -231,11 +231,10 @@ type devicePoll struct {
 	Secret string `json:"device_code"`
 }
 
-// DeviceToken is what an approved machine gets: its token, the name it was given and the account it joined.
+// DeviceToken is what an approved machine gets: its token and the name it was given.
 type DeviceToken struct {
-	Token   string `json:"token"`
-	Name    string `json:"name"`
-	Account string `json:"account,omitempty"`
+	Token string `json:"token"`
+	Name  string `json:"name"`
 }
 
 // DeviceHandler lets a machine without a token ask to connect, and come back for its token once someone approves it.
@@ -281,7 +280,7 @@ func DeviceHandler(devices *Devices, log *slog.Logger) http.Handler {
 			http.Error(w, "the code expired", http.StatusGone)
 		default:
 			log.Info("device connected", "machine", s.Who())
-			writeJSON(w, DeviceToken{Token: token, Name: s.Machine, Account: s.Account})
+			writeJSON(w, DeviceToken{Token: token, Name: s.Machine})
 		}
 	})
 	return mux

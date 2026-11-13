@@ -310,7 +310,7 @@ func OAuthHandler(o *OAuth, devices *Devices, log *slog.Logger) http.Handler {
 			oauthFail(w, http.StatusInternalServerError, "server_error", "")
 			return
 		}
-		log.Info("oauth client connected", "machine", Session{Account: g.store.id, Machine: g.name}.Who())
+		log.Info("oauth client connected", "machine", g.name)
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, map[string]any{"access_token": token, "token_type": "Bearer", "scope": "brain"})
 	}))

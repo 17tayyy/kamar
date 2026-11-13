@@ -21,8 +21,8 @@ func newRootCmd() *cobra.Command {
 		Use:   "kamar",
 		Short: "An external brain for coding agents.",
 		Long: "An external brain for coding agents.\n\n" +
-			"Start on each machine with kamar setup: it asks whether to sync the brain with kamar cloud,\n" +
-			"with a server of your own, or with none. kamar setup <server-url> skips the question.",
+			"Start on each machine with kamar setup: it asks whether to sync the brain with your kamar\n" +
+			"server or with none. kamar setup <server-url> skips the question.",
 		Version:      version(),
 		SilenceUsage: true,
 	}

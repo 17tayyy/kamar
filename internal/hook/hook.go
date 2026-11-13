@@ -81,18 +81,13 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 				"Tell the user to run `kamar keys` here to see this machine's code and `kamar keys approve` on a machine that has the key, " +
 				"approving it only if it shows the same code, or to run `kamar keys recover` here with the recovery code.\n\n")
 		}
-		if st, err := env.Remote.Standing(ctx); err == nil {
-			if st.Moved != "" {
-				approve := ""
-				if env.Remote.Key != nil {
-					approve = ", and to approve this machine from one that has the key"
-				}
-				fmt.Fprintf(&b, "kamar: the user moved their brain to %s, but this machine still syncs with the old server. Tell the user to run "+
-					"`kamar setup %s` here%s.\n\n", st.Moved, st.Moved, approve)
+		if moved, err := env.Remote.MovedTo(ctx); err == nil && moved != "" {
+			approve := ""
+			if env.Remote.Key != nil {
+				approve = ", and to approve this machine from one that has the key"
 			}
-			if st.Notice != "" {
-				fmt.Fprintf(&b, "kamar: about the user's kamar account: %s Tell the user at the start of your answer.\n\n", strings.TrimSpace(st.Notice+" "+st.Link))
-			}
+			fmt.Fprintf(&b, "kamar: the user moved their brain to %s, but this machine still syncs with the old server. Tell the user to run "+
+				"`kamar setup %s` here%s.\n\n", moved, moved, approve)
 		}
 		if keys, err := env.Remote.Keys(ctx); err == nil && keys.Wrapped != nil && len(keys.Pending) > 0 {
 			names := make([]string, len(keys.Pending))

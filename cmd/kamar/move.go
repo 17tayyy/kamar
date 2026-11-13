@@ -19,10 +19,10 @@ func newMoveCmd(brain *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "move <url>",
 		Short: "Move the brain, with its history and its key, to another kamar server, and this machine with it",
-		Long: "Move the brain to the kamar server at url: a new account in kamar cloud, or a server of\n" +
-			"your own that holds no brain yet. The brain keeps its whole history and, when it is\n" +
-			"end-to-end encrypted, its key and its recovery code; a brain in the clear going to\n" +
-			"a server that keeps brains sealed is sealed on the way, with a new recovery code.\n" +
+		Long: "Move the brain to the kamar server at url, which holds no brain yet. The brain keeps\n" +
+			"its whole history and, when it is end-to-end encrypted, its key and its recovery\n" +
+			"code; a brain in the clear going to a server that keeps brains sealed is sealed on\n" +
+			"the way, with a new recovery code.\n" +
 			"The old server keeps its copy until you delete it there, and tells your other\n" +
 			"machines where the brain went: run kamar setup <url> on each.",
 		Args: cobra.ExactArgs(1),

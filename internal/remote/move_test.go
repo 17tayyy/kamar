@@ -91,8 +91,8 @@ func TestASealedBrainMovesWithItsHistoryAndItsKey(t *testing.T) {
 	if k, err := recovery.Unwrap(keys.Recovery); err != nil || k.ID("x") != key.ID("x") {
 		t.Errorf("the recovery code does not open the brain on its new server: %v", err)
 	}
-	if st, err := desktop.client.Standing(ctx); err != nil || st.Moved != to.URL {
-		t.Errorf("the old server does not tell where the brain went: %+v %v", st, err)
+	if moved, err := desktop.client.MovedTo(ctx); err != nil || moved != to.URL {
+		t.Errorf("the old server does not tell where the brain went: %q %v", moved, err)
 	}
 	stale := NewClient(desktop.client.URL, desktop.client.Token, 5*time.Second)
 	stale.Device, stale.Key = desktop.client.Device, key

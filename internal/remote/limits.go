@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -36,13 +35,6 @@ func (s *Store) Size() (int64, error) {
 	return pages * size, nil
 }
 
-// LastChange is when a file of the brain last changed, "" when none ever did.
-func (s *Store) LastChange() (string, error) {
-	var at sql.NullString
-	err := s.db.QueryRow(`SELECT MAX(created_at) FROM history`).Scan(&at)
-	return at.String, err
-}
-
 // room refuses changes with a file larger than a file may be, or that would grow the brain past its size.
 func (s *Store) room(pushes []Upload) error {
 	var adding int64
@@ -52,7 +44,7 @@ func (s *Store) room(pushes []Upload) error {
 		}
 		adding += 2 * int64(len(p.Content))
 	}
-	limit := s.SizeLimit()
+	limit := s.limits.Size
 	if limit == 0 || adding == 0 {
 		return nil
 	}
@@ -64,14 +56,6 @@ func (s *Store) room(pushes []Upload) error {
 		return refuse(ErrLimit, "This brain takes %s of the %s it may, and the change does not fit. Deleting notes frees no room, since the brain keeps their history: ask whoever runs the server for more.", Bytes(size), Bytes(limit))
 	}
 	return nil
-}
-
-// SizeLimit is how much this brain may take: what the service that runs the accounts gave it, or the server's limit.
-func (s *Store) SizeLimit() int64 {
-	if st, err := s.Standing(); err == nil && st.Size > 0 {
-		return st.Size
-	}
-	return s.limits.Size
 }
 
 // Bytes writes a size the way people read it.

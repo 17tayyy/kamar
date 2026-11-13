@@ -25,7 +25,7 @@ import (
 )
 
 func newServeCmd() *cobra.Command {
-	var db, dir, account, addr, certFile, keyFile, maxSize, maxFile string
+	var db, addr, certFile, keyFile, maxSize, maxFile string
 	var sealedOnly bool
 	var maxRequests int
 	var admin adminFlags
@@ -36,37 +36,27 @@ func newServeCmd() *cobra.Command {
 			"Every file of the brain is stored with its history in a SQLite database. Each\n" +
 			"machine uses its own token: create one with --new-token <name>, see them with\n" +
 			"--tokens and revoke a lost machine's with --revoke-token <name>.\n\n" +
-			"One server can keep a brain for each person or team: with --accounts <dir>, the\n" +
-			"brain of each account is a SQLite file in that folder, and its tokens open it\n" +
-			"alone, in the API and MCP. --account <id> --new-token <name>\n" +
-			"creates the account with its first token; machines connect with it as to any\n" +
-			"other server.\n\n" +
+
 			"Webhooks leave tasks on the notes they make outdated: POST /hooks/github (push\n" +
 			"events) and POST /hooks/linear (issue events), signed with the secret saved with\n" +
 			"--hook-secret github|linear, read from stdin, or set in KAMAR_GITHUB_SECRET and\n" +
-			"KAMAR_LINEAR_SECRET. With --accounts, each account has its own, at\n" +
-			"/hooks/<account>/github and /hooks/<account>/linear.\n" +
+			"KAMAR_LINEAR_SECRET.\n" +
 			"Only /hooks/ needs to be reachable from the internet.\n\n" +
 			"To use the API from outside your network, serve it over https: behind a tunnel or\n" +
 			"a proxy with a certificate, or with --tls-cert and --tls-key.\n\n" +
-			"With --accounts and KAMAR_ADMIN_TOKEN set, a sign-up service can create accounts:\n" +
-			"PUT /admin/accounts/<id>, with that token as bearer; GET /admin/accounts lists every\n" +
-			"account with its size and last change.\n\n" +
+
 			"MCP clients such as claude.ai connect with OAuth: given the address of /mcp, they\n" +
 			"register and show you a code to approve them with kamar approve, and get a token\n" +
 			"of the brain, named after them and revoked like any other. The key that signs their\n" +
-			"registrations is kept beside the database, or in the accounts folder.\n\n" +
-			"--max-size, --max-file and --max-requests bound what each brain may take: its\n" +
+			"registrations is kept beside the database.\n\n" +
+			"--max-size, --max-file and --max-requests bound what the brain may take: its\n" +
 			"size on disk with its history, the size of one file, and API requests a minute.\n" +
-			"--sealed keeps every brain end-to-end encrypted: a brain takes no file until a\n" +
-			"machine seals it, and the server never holds one it can read.",
+			"--sealed keeps the brain end-to-end encrypted: it takes no file until a machine\n" +
+			"seals it, and the server never holds one it can read.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if (certFile == "") != (keyFile == "") {
 				return errors.New("--tls-cert and --tls-key go together")
-			}
-			if account != "" && dir == "" {
-				return errors.New("--account goes with --accounts")
 			}
 			limits := remote.Limits{Requests: maxRequests, Sealed: sealedOnly}
 			for _, l := range []struct {
@@ -82,52 +72,27 @@ func newServeCmd() *cobra.Command {
 				}
 				*l.to = n
 			}
-			var brains remote.Brains
-			var done bool
-			if dir == "" {
-				store, err := remote.Open(db)
-				if err != nil {
-					return err
-				}
-				defer store.Close()
-				if done, err = adminCmds(cmd, store, admin); done || err != nil {
-					return err
-				}
-				store.SetLimits(limits)
-				cloud, err := remote.NewCloudAIs(db + ".cloud-key")
-				if err != nil {
-					return err
-				}
-				store.SetCloudAIs(cloud)
-				brains = store
-			} else {
-				folder, err := remote.OpenFolder(dir)
-				if err != nil {
-					return err
-				}
-				defer folder.Close()
-				if done, err = folderAdminCmds(cmd, folder, account, admin); done || err != nil {
-					return err
-				}
-				folder.SetLimits(limits)
-				cloud, err := remote.NewCloudAIs(filepath.Join(dir, ".cloud-key"))
-				if err != nil {
-					return err
-				}
-				folder.SetCloudAIs(cloud)
-				brains = folder
+			store, err := remote.Open(db)
+			if err != nil {
+				return err
 			}
+			defer store.Close()
+			if done, err := adminCmds(cmd, store, admin); done || err != nil {
+				return err
+			}
+			store.SetLimits(limits)
+			cloud, err := remote.NewCloudAIs(db + ".cloud-key")
+			if err != nil {
+				return err
+			}
+			store.SetCloudAIs(cloud)
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			hooks := remote.Webhooks{GitHubSecret: os.Getenv("KAMAR_GITHUB_SECRET"), LinearSecret: os.Getenv("KAMAR_LINEAR_SECRET")}
-			api := remote.Handler(brains, log, hooks)
+			api := remote.Handler(store, log, hooks)
 			devices := remote.NewDevices()
-			oauthKey := db + ".oauth-key"
-			if dir != "" {
-				oauthKey = filepath.Join(dir, ".oauth-key")
-			}
-			oauth, err := remote.NewOAuth(oauthKey)
+			oauth, err := remote.NewOAuth(db + ".oauth-key")
 			if err != nil {
 				return err
 			}
@@ -135,15 +100,12 @@ func newServeCmd() *cobra.Command {
 			root.Handle("/api/", api)
 			root.Handle("/api/device", remote.DeviceHandler(devices, log))
 			root.Handle("/api/device/", remote.DeviceHandler(devices, log))
-			root.Handle("/api/approvals/", remote.ApprovalsHandler(brains, devices, log))
+			root.Handle("/api/approvals/", remote.ApprovalsHandler(store, devices, log))
 			connect := remote.OAuthHandler(oauth, devices, log)
 			root.Handle("/.well-known/", connect)
 			root.Handle("/oauth/", connect)
-			if folder, ok := brains.(*remote.Folder); ok {
-				root.Handle("/admin/", remote.AdminHandler(folder, os.Getenv("KAMAR_ADMIN_TOKEN"), log))
-			}
 			root.Handle("/hooks/", api)
-			root.Handle("/mcp", mcp.Handler(brains, log, version()))
+			root.Handle("/mcp", mcp.Handler(store, log, version()))
 			srv := &http.Server{
 				Addr:              addr,
 				Handler:           root,
@@ -158,19 +120,11 @@ func newServeCmd() *cobra.Command {
 				defer cancel()
 				_ = srv.Shutdown(shutdown)
 			}()
-			where := []any{"accounts", dir}
-			if store, ok := brains.(*remote.Store); ok {
-				where = []any{"db", db}
-				env := map[string]string{"github": hooks.GitHubSecret, "linear": hooks.LinearSecret}
-				for _, hook := range remote.Hooks {
-					secret, _ := store.HookSecret(hook)
-					where = append(where, hook+"_hook", env[hook] != "" || secret != "")
-				}
-			} else {
-				where = append(where, "admin", os.Getenv("KAMAR_ADMIN_TOKEN") != "")
-			}
-			if _, ok := brains.(*remote.Folder); ok && (hooks.GitHubSecret != "" || hooks.LinearSecret != "") {
-				log.Warn("KAMAR_GITHUB_SECRET and KAMAR_LINEAR_SECRET are left unused: with --accounts, each account sets its own with --account <id> --hook-secret")
+			where := []any{"db", db}
+			env := map[string]string{"github": hooks.GitHubSecret, "linear": hooks.LinearSecret}
+			for _, hook := range remote.Hooks {
+				secret, _ := store.HookSecret(hook)
+				where = append(where, hook+"_hook", env[hook] != "" || secret != "")
 			}
 			if limits != (remote.Limits{}) {
 				where = append(where, "max_size", limits.Size, "max_file", limits.File, "max_requests", limits.Requests)
@@ -188,8 +142,6 @@ func newServeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&db, "db", "kamar.db", "SQLite database file")
-	cmd.Flags().StringVar(&dir, "accounts", "", "keep a brain for each account, one SQLite file each, in this folder")
-	cmd.Flags().StringVar(&account, "account", "", "with --accounts: the account whose tokens --new-token, --tokens and --revoke-token act on")
 	cmd.Flags().StringVar(&addr, "addr", ":8787", "address to listen on")
 	cmd.Flags().StringVar(&maxSize, "max-size", "", "the most room each brain may take on disk, history included, such as 100M")
 	cmd.Flags().BoolVar(&sealedOnly, "sealed", false, "keep every brain end-to-end encrypted: a brain takes no file until a machine seals it")
@@ -202,7 +154,6 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&certFile, "tls-cert", "", "serve https with this certificate file")
 	cmd.Flags().StringVar(&keyFile, "tls-key", "", "and this key file")
 	cmd.MarkFlagsMutuallyExclusive("new-token", "tokens", "revoke-token", "hook-secret")
-	cmd.MarkFlagsMutuallyExclusive("db", "accounts")
 	return cmd
 }
 
@@ -255,54 +206,6 @@ func adminCmds(cmd *cobra.Command, store *remote.Store, a adminFlags) (bool, err
 		return false, nil
 	}
 	return true, nil
-}
-
-// folderAdminCmds is adminCmds on an account of a folder: --new-token creates the account, and --tokens lists every account's without --account.
-func folderAdminCmds(cmd *cobra.Command, folder *remote.Folder, account string, a adminFlags) (bool, error) {
-	switch {
-	case (a.newToken != "" || a.revoke != "" || a.hook != "") && account == "":
-		return true, errors.New("with --accounts, say which account with --account <id>")
-	case a.newToken != "":
-		store, created, err := folder.Create(account)
-		if err != nil {
-			return true, err
-		}
-		if created {
-			fmt.Fprintf(cmd.ErrOrStderr(), "created the account %s\n", account)
-		}
-		return adminCmds(cmd, store, a)
-	case a.revoke != "" || a.hook != "":
-		store, err := folder.Store(account)
-		if err != nil {
-			return true, err
-		}
-		return adminCmds(cmd, store, a)
-	case a.list:
-		ids := []string{account}
-		if account == "" {
-			var err error
-			if ids, err = folder.IDs(); err != nil {
-				return true, err
-			}
-		}
-		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "ACCOUNT\tNAME\tCREATED\tLAST USED")
-		for _, id := range ids {
-			store, err := folder.Store(id)
-			if err != nil {
-				return true, err
-			}
-			tokens, err := store.Tokens()
-			if err != nil {
-				return true, err
-			}
-			for _, t := range tokens {
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", id, t.Name, t.Created, lastUsed(t))
-			}
-		}
-		return true, w.Flush()
-	}
-	return false, nil
 }
 
 func printTokens(out io.Writer, tokens []remote.TokenInfo) error {
@@ -427,9 +330,6 @@ func approveInFrame(ctx context.Context, u *ui.UI, client *remote.Client, name s
 			case err != nil:
 				sp.Stop("")
 				return "", err
-			case status == remote.DeviceApproved && got.Account != "":
-				sp.Stop("Approved: this machine is " + u.Bold(got.Name) + " in the account " + u.Bold(got.Account))
-				return got.Token, nil
 			case status == remote.DeviceApproved:
 				sp.Stop("Approved: this machine is " + u.Bold(got.Name))
 				return got.Token, nil
@@ -502,9 +402,6 @@ func approvedToken(ctx context.Context, client *remote.Client, name string, out 
 			switch {
 			case err != nil:
 				return "", err
-			case status == remote.DeviceApproved && got.Account != "":
-				fmt.Fprintf(out, "approved: this machine is %s in the account %s\n", got.Name, got.Account)
-				return got.Token, nil
 			case status == remote.DeviceApproved:
 				fmt.Fprintf(out, "approved: this machine is %s\n", got.Name)
 				return got.Token, nil

@@ -31,8 +31,8 @@ func newSetupCmd(home string, brain *string) *cobra.Command {
 		Use:   "setup [server-url]",
 		Short: "Make the brain this machine's memory, connected to a kamar server or on its own",
 		Long: "Make the brain this machine's memory, in one go:\n\n" +
-			"  0. without a url, in a terminal, asks whether to sync the brain with kamar\n" +
-			"     cloud, with a server of your own, or with none;\n" +
+			"  0. without a url, in a terminal, asks whether to sync the brain with your\n" +
+			"     kamar server or with none;\n" +
 			"  1. with a server, connects this machine: it shows a code to approve with\n" +
 			"     kamar approve on a machine already connected, or takes a token made on the\n" +
 			"     server with kamar serve --new-token <name>, pasted or read from stdin;\n" +
@@ -67,8 +67,6 @@ func newSetupCmd(home string, brain *string) *cobra.Command {
 	cmd.Flags().StringArrayVar(&maps, "map", nil, "send a directory or memory folder to a project: PATH=ID (ID \"me\" for global notes)")
 	return cmd
 }
-
-const cloudURL = "https://kamar-app.bytay.dev"
 
 // setup connects this machine to the server given, or to the one picked in a terminal, then brings in its memory,
 // links its folders to the brain and sets its agents up.
@@ -131,8 +129,8 @@ func setup(cmd *cobra.Command, u *ui.UI, home, brain string, maps, args []string
 	case u.Fancy():
 		u.Outro("Done. The brain lives on this machine alone; run kamar setup again to sync it with a server.")
 	default:
-		u.Outro("\nThe brain lives on this machine alone. To sync it with a kamar server, yours or kamar cloud\n" +
-			"(" + cloudURL + "), run kamar setup with the server's address.")
+		u.Outro("\nThe brain lives on this machine alone. To sync it with your kamar server, run kamar setup\n" +
+			"with the server's address.")
 	}
 	return nil
 }
@@ -155,19 +153,16 @@ func connectedTo(cmd *cobra.Command, url string) *remote.Client {
 	return client
 }
 
-// askServer asks whether to sync the brain with kamar cloud, with a server whose address it asks next, or with none.
+// askServer asks whether to sync the brain with a server, whose address it asks next, or with none.
 func askServer(u *ui.UI) (string, error) {
 	choice, err := u.Select("Sync this brain with a server?", []ui.Option{
 		{Label: "No, keep it on this machine", Hint: "you can connect one later"},
-		{Label: "Yes, with kamar cloud", Hint: "by invitation, end-to-end encrypted"},
-		{Label: "Yes, with my own kamar server", Hint: "you type its address next"},
+		{Label: "Yes, with my kamar server", Hint: "you type its address next"},
 	}, 0)
 	switch {
 	case err != nil:
 		return "", err
 	case choice == 1:
-		return cloudURL, nil
-	case choice == 2:
 		return u.Ask(ui.Text{Question: "Your server's address", Placeholder: "http://kamar.lan:8787", Check: remote.CheckURL})
 	}
 	return "", nil
