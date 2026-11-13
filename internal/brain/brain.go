@@ -363,21 +363,6 @@ func WithoutIndexEntry(index, file string) string {
 	return strings.Join(lines, "")
 }
 
-// WithIndexLine returns a MEMORY.md whose link to file points to newFile under the note's name, adding a line when there is none.
-func WithIndexLine(index, file, newFile string, n *note.Note) string {
-	link := `\[[^\]]*\]\(` + regexp.QuoteMeta(file) + `\)`
-	label := fmt.Sprintf("[%s](%s)", n.Name, newFile)
-	linkRE := regexp.MustCompile(link)
-	if !linkRE.MatchString(index) {
-		return WithIndexEntry(index, newFile, n)
-	}
-	whole := regexp.MustCompile(`(?m)^(\s*[-*+] )` + link + `(?: — .*)?$`)
-	index = whole.ReplaceAllStringFunc(index, func(line string) string {
-		return whole.FindStringSubmatch(line)[1] + label + " — " + strings.Join(strings.Fields(n.Description), " ")
-	})
-	return linkRE.ReplaceAllLiteralString(index, label)
-}
-
 func notesIn(dir string) ([]string, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, "*.md"))
 	if err != nil {

@@ -66,12 +66,6 @@ CREATE TABLE IF NOT EXISTS findings (
 );
 CREATE INDEX IF NOT EXISTS findings_project ON findings(project, machine);
 CREATE INDEX IF NOT EXISTS findings_note ON findings(note);
-CREATE TABLE IF NOT EXISTS sessions (
-	hash       TEXT PRIMARY KEY,
-	via        TEXT NOT NULL,
-	created_at TEXT NOT NULL,
-	expires_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS hooks (
 	name       TEXT PRIMARY KEY,
 	secret     TEXT NOT NULL,
@@ -384,17 +378,13 @@ func (s *Store) Tokens() ([]TokenInfo, error) {
 	return tokens, rows.Err()
 }
 
-// RevokeToken deletes a token, the brain's key wrapped for it and the dashboard sessions it opened, and reports
-// whether there was one with that name.
+// RevokeToken deletes a token and the brain's key wrapped for it, and reports whether there was one with that name.
 func (s *Store) RevokeToken(name string) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM tokens WHERE name = ?`, name)
 	if err != nil {
 		return false, err
 	}
 	if err := s.ForgetKey(name); err != nil {
-		return false, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM sessions WHERE via = ?`, name); err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()

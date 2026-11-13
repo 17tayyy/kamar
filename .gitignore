@@ -1,4 +1,2 @@
 /kamar
 /dist/
-/internal/dashboard/web/kamar.wasm*
-/internal/dashboard/web/wasm_exec.js

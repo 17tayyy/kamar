@@ -122,7 +122,7 @@ func newMoveCmd(brain *string) *cobra.Command {
 	return cmd
 }
 
-// setRemoteClient connects this machine to the server at url, approved in a browser or with a token on stdin, without
+// setRemoteClient connects this machine to the server at url, approved with kamar approve or with a token on stdin, without
 // making it this machine's server yet.
 func setRemoteClient(cmd *cobra.Command, url string) (*remote.Client, error) {
 	if err := remote.CheckURL(url); err != nil {

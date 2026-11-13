@@ -3,7 +3,6 @@ package remote
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -48,7 +47,7 @@ type Brain struct {
 	graph *graph.Graph
 }
 
-// Checks are what a write must pass besides a frontmatter that parses: agents get them, people in the dashboard do not.
+// Checks are what a write must pass besides a frontmatter that parses.
 type Checks struct {
 	Tags, Links, Duplicates, Secrets bool
 }
@@ -342,108 +341,6 @@ func (s *Store) EditNote(machine, ref, base string, data []byte, checks Checks) 
 		return "", err
 	}
 	return Sha(data), s.commit(machine, "", []Upload{upload(p, base, data)})
-}
-
-// SetDescription changes a note's description, and its line in MEMORY.md when it has one.
-func (s *Store) SetDescription(machine, ref, base, description string) (string, error) {
-	description = strings.Join(strings.Fields(description), " ")
-	if description == "" {
-		return "", refuse(ErrInvalid, "A note needs a one-line description.")
-	}
-	b, err := s.Brain()
-	if err != nil {
-		return "", err
-	}
-	f, n, err := b.Note(ref)
-	if err != nil {
-		return "", err
-	}
-	n.Description = description
-	data, err := n.Marshal()
-	if err != nil {
-		return "", err
-	}
-	ups := []Upload{upload(f.Path, base, data)}
-	file := path.Base(f.Path)
-	if up, ok := b.index(path.Dir(f.Path), func(s string) string {
-		if !strings.Contains(s, "("+file+")") {
-			return s
-		}
-		return brain.WithIndexLine(s, file, file, n)
-	}); ok {
-		ups = append(ups, up)
-	}
-	return Sha(data), s.commit(machine, NewOp("edit"), ups)
-}
-
-// RenameNote gives a note a new name and file name, rewriting its MEMORY.md line and the links to it in other notes.
-func (s *Store) RenameNote(machine, ref, name string) (string, string, error) {
-	name = strings.Join(strings.Fields(name), " ")
-	if name == "" || strings.ContainsAny(name, "[]|#") {
-		return "", "", refuse(ErrInvalid, "A note needs a name, without [ ] | or #, which links use.")
-	}
-	b, err := s.Brain()
-	if err != nil {
-		return "", "", err
-	}
-	f, n, err := b.Note(ref)
-	if err != nil {
-		return "", "", err
-	}
-	if name == n.Name {
-		return f.Path, "", nil
-	}
-	stem, err := brain.Stem(name)
-	if err != nil {
-		return "", "", refuse(ErrInvalid, "The name needs at least one letter or digit to make a file name from.")
-	}
-	folder, file := path.Dir(f.Path), path.Base(f.Path)
-	target := folder + "/" + stem + ".md"
-	if _, taken := b.Files[target]; taken && target != f.Path {
-		return "", "", refuse(ErrTaken, "There is already a note at %s. Pick another name.", target)
-	}
-	oldName, oldStem := n.Name, strings.TrimSuffix(file, ".md")
-	rename := func(m string) string {
-		at := note.WikiLinkRE.FindStringSubmatchIndex(m)
-		linked := strings.TrimSpace(m[at[2]:at[3]])
-		if p, ok := b.Resolve(linked); !ok || p != f.Path {
-			return m
-		}
-		to := name
-		if linked == oldStem && linked != oldName {
-			to = stem
-		}
-		return m[:at[2]] + to + m[at[3]:]
-	}
-	relink := func(text string) string {
-		return note.OutsideCode(text, func(text string) string { return note.WikiLinkRE.ReplaceAllStringFunc(text, rename) })
-	}
-	n.Name, n.Description, n.Body = name, relink(n.Description), relink(n.Body)
-	n.Alias(stem)
-	data, err := n.Marshal()
-	if err != nil {
-		return "", "", err
-	}
-	ups := []Upload{upload(target, "", data)}
-	if target == f.Path {
-		ups[0].Base = f.Sha
-	} else {
-		ups = append(ups, upload(f.Path, f.Sha, nil))
-	}
-	if up, ok := b.index(folder, func(s string) string { return brain.WithIndexLine(s, file, stem+".md", n) }); ok {
-		ups = append(ups, up)
-	}
-	for _, p := range slices.Sorted(maps.Keys(b.Files)) {
-		o := b.Files[p]
-		if _, isNote := NoteProject(p); !isNote || p == f.Path {
-			continue
-		}
-		if text := relink(string(o.Content)); text != string(o.Content) {
-			ups = append(ups, upload(p, o.Sha, []byte(text)))
-		}
-	}
-	op := NewOp("rename")
-	return target, op, s.commit(machine, op, ups)
 }
 
 // MoveNote puts a note on another shelf, with that shelf's scope, and moves its MEMORY.md line along.

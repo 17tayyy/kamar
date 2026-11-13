@@ -19,14 +19,13 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/17tayyy/kamar/internal/dashboard"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/ui"
 )
 
 func newServeCmd() *cobra.Command {
-	var db, dir, account, addr, certFile, keyFile, signInURL, accountService, statusURL, maxSize, maxFile string
+	var db, dir, account, addr, certFile, keyFile, maxSize, maxFile string
 	var sealedOnly bool
 	var maxRequests int
 	var admin adminFlags
@@ -39,27 +38,20 @@ func newServeCmd() *cobra.Command {
 			"--tokens and revoke a lost machine's with --revoke-token <name>.\n\n" +
 			"One server can keep a brain for each person or team: with --accounts <dir>, the\n" +
 			"brain of each account is a SQLite file in that folder, and its tokens open it\n" +
-			"alone, in the API, the dashboard and MCP. --account <id> --new-token <name>\n" +
+			"alone, in the API and MCP. --account <id> --new-token <name>\n" +
 			"creates the account with its first token; machines connect with it as to any\n" +
 			"other server.\n\n" +
 			"Webhooks leave tasks on the notes they make outdated: POST /hooks/github (push\n" +
-			"events) and POST /hooks/linear (issue events), signed with the secret set on the\n" +
-			"dashboard's Webhooks page, or in KAMAR_GITHUB_SECRET and KAMAR_LINEAR_SECRET. With\n" +
-			"--accounts, each account sets its own, at /hooks/<account>/github and\n" +
-			"/hooks/<account>/linear. --hook-secret github|linear saves one read from stdin.\n" +
+			"events) and POST /hooks/linear (issue events), signed with the secret saved with\n" +
+			"--hook-secret github|linear, read from stdin, or set in KAMAR_GITHUB_SECRET and\n" +
+			"KAMAR_LINEAR_SECRET. With --accounts, each account has its own, at\n" +
+			"/hooks/<account>/github and /hooks/<account>/linear.\n" +
 			"Only /hooks/ needs to be reachable from the internet.\n\n" +
 			"To use the API from outside your network, serve it over https: behind a tunnel or\n" +
 			"a proxy with a certificate, or with --tls-cert and --tls-key.\n\n" +
-			"The same address serves the dashboard. kamar open, on a connected machine, opens it\n" +
-			"signed in; a token, such as one made with --new-token browser, signs in too.\n\n" +
-			"With --accounts and KAMAR_ADMIN_TOKEN set, a sign-up service can create accounts\n" +
-			"and sign people in to them: PUT /admin/accounts/<id>, and POST\n" +
-			"/admin/accounts/<id>/signin for a one-time link, with that token as bearer;\n" +
-			"GET /admin/accounts lists every account with its size and last change.\n" +
-			"--sign-in-url sends people without a token to the service's sign-in page, and\n" +
-			"--account-service adds an Account page to the dashboard, filled with what the\n" +
-			"service answers at its URL, with {account} replaced, asked with that token.\n" +
-			"--status-url links the dashboard to a page that says whether the service works.\n\n" +
+			"With --accounts and KAMAR_ADMIN_TOKEN set, a sign-up service can create accounts:\n" +
+			"PUT /admin/accounts/<id>, with that token as bearer; GET /admin/accounts lists every\n" +
+			"account with its size and last change.\n\n" +
 			"MCP clients such as claude.ai connect with OAuth: given the address of /mcp, they\n" +
 			"register and show you a code to approve them with kamar approve, and get a token\n" +
 			"of the brain, named after them and revoked like any other. The key that signs their\n" +
@@ -130,7 +122,7 @@ func newServeCmd() *cobra.Command {
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			hooks := remote.Webhooks{GitHubSecret: os.Getenv("KAMAR_GITHUB_SECRET"), LinearSecret: os.Getenv("KAMAR_LINEAR_SECRET")}
 			api := remote.Handler(brains, log, hooks)
-			devices, signins := remote.NewDevices(), remote.NewSignIns()
+			devices := remote.NewDevices()
 			oauthKey := db + ".oauth-key"
 			if dir != "" {
 				oauthKey = filepath.Join(dir, ".oauth-key")
@@ -139,32 +131,19 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opts := dashboard.Options{Webhooks: hooks, Devices: devices, SignIns: signins, SignInURL: signInURL, StatusURL: statusURL}
-			if accountService != "" {
-				if dir == "" || os.Getenv("KAMAR_ADMIN_TOKEN") == "" || !strings.Contains(accountService, "{account}") {
-					return errors.New("--account-service needs --accounts, KAMAR_ADMIN_TOKEN and {account} in its URL")
-				}
-				opts.Account = &dashboard.AccountService{URL: accountService, Token: os.Getenv("KAMAR_ADMIN_TOKEN")}
-			}
-			web, err := dashboard.Handler(brains, log, opts)
-			if err != nil {
-				return err
-			}
 			root := http.NewServeMux()
 			root.Handle("/api/", api)
 			root.Handle("/api/device", remote.DeviceHandler(devices, log))
 			root.Handle("/api/device/", remote.DeviceHandler(devices, log))
-			root.Handle("/api/signin", remote.SignInHandler(brains, signins, log))
 			root.Handle("/api/approvals/", remote.ApprovalsHandler(brains, devices, log))
 			connect := remote.OAuthHandler(oauth, devices, log)
 			root.Handle("/.well-known/", connect)
 			root.Handle("/oauth/", connect)
 			if folder, ok := brains.(*remote.Folder); ok {
-				root.Handle("/admin/", remote.AdminHandler(folder, signins, os.Getenv("KAMAR_ADMIN_TOKEN"), log))
+				root.Handle("/admin/", remote.AdminHandler(folder, os.Getenv("KAMAR_ADMIN_TOKEN"), log))
 			}
 			root.Handle("/hooks/", api)
 			root.Handle("/mcp", mcp.Handler(brains, log, version()))
-			root.Handle("/", web)
 			srv := &http.Server{
 				Addr:              addr,
 				Handler:           root,
@@ -191,7 +170,7 @@ func newServeCmd() *cobra.Command {
 				where = append(where, "admin", os.Getenv("KAMAR_ADMIN_TOKEN") != "")
 			}
 			if _, ok := brains.(*remote.Folder); ok && (hooks.GitHubSecret != "" || hooks.LinearSecret != "") {
-				log.Warn("KAMAR_GITHUB_SECRET and KAMAR_LINEAR_SECRET are left unused: with --accounts, each account sets its own on the dashboard's Webhooks page")
+				log.Warn("KAMAR_GITHUB_SECRET and KAMAR_LINEAR_SECRET are left unused: with --accounts, each account sets its own with --account <id> --hook-secret")
 			}
 			if limits != (remote.Limits{}) {
 				where = append(where, "max_size", limits.Size, "max_file", limits.File, "max_requests", limits.Requests)
@@ -216,9 +195,6 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&sealedOnly, "sealed", false, "keep every brain end-to-end encrypted: a brain takes no file until a machine seals it")
 	cmd.Flags().StringVar(&maxFile, "max-file", "", "the largest file a brain may hold, such as 2M")
 	cmd.Flags().IntVar(&maxRequests, "max-requests", 0, "API requests a minute each brain may make, in bursts of as many")
-	cmd.Flags().StringVar(&signInURL, "sign-in-url", "", "send people without a token to this sign-in page, such as a sign-up service's")
-	cmd.Flags().StringVar(&statusURL, "status-url", "", "link the dashboard to this page that says whether the service works")
-	cmd.Flags().StringVar(&accountService, "account-service", "", "with --accounts: ask this sign-up service's URL, with {account} in it, what each account's plan is, for the Account page")
 	cmd.Flags().StringVar(&admin.newToken, "new-token", "", "create a token for this machine name, print it and exit")
 	cmd.Flags().BoolVar(&admin.list, "tokens", false, "list who has a token and when they last used it, and exit")
 	cmd.Flags().StringVar(&admin.revoke, "revoke-token", "", "revoke this machine name's token and exit")

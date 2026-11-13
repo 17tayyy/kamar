@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -87,22 +86,6 @@ func TestTheCopyOfASealedBrainServesAndSyncsIt(t *testing.T) {
 		t.Fatalf("another process would not find the copy: %s %v", url, ok)
 	}
 
-	link, err := remote.NewClient(m.URL, m.Token, 5*time.Second).SignIn(ctx)
-	if err != nil || !strings.HasPrefix(link.URL, m.URL+"/signin/") {
-		t.Fatalf("no sign-in link to the copy's dashboard: %+v %v", link, err)
-	}
-	jar, _ := cookiejar.New(nil)
-	browser := &http.Client{Jar: jar}
-	resp, err := browser.Get(link.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if !strings.Contains(string(page), "deploy-runbook") || strings.Contains(string(page), "Your notes are encrypted") {
-		t.Errorf("the copy's dashboard does not show the notes")
-	}
-
 	text := callTool(t, m, "search_notes", `{"query":"Tuesdays"}`)
 	if !strings.Contains(text, "projects/acme/deploy-runbook.md") {
 		t.Errorf("the copy's MCP does not find the note:\n%s", text)
@@ -116,7 +99,7 @@ func TestTheCopyOfASealedBrainServesAndSyncsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(brain, "projects/acme/deploy-runbook.md")); got != edited {
-		t.Errorf("an edit in the dashboard did not reach the folder: %q", got)
+		t.Errorf("an edit in the copy did not reach the folder: %q", got)
 	}
 	m.last = time.Time{}
 	if err := m.Sync(ctx); err != nil {

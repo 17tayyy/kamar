@@ -122,7 +122,7 @@ func OpenTasks(ctx context.Context, c *Client, brain, project string) ([]Task, e
 }
 
 // MirrorTasks copies the open tasks this machine keeps for a sealed brain into store, the server of its decrypted copy
-// on this machine, and closes there the ones it no longer keeps, so that the copy's dashboard shows what is open and
+// on this machine, and closes there the ones it no longer keeps, so that the copy shows what is open and
 // what was fixed.
 func MirrorTasks(store *Store, brain string) error {
 	st, err := loadTasks(brain)

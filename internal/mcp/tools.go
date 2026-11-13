@@ -166,10 +166,9 @@ var tools = []tool{
 		run:         archiveNote,
 	},
 	{
-		Name:  "delete_note",
-		Title: "Delete a note",
-		Description: "Delete a note and its MEMORY.md line. Ask the user first. It stays in the history, and the user can " +
-			"undo it from the kamar dashboard.",
+		Name:        "delete_note",
+		Title:       "Delete a note",
+		Description: "Delete a note and its MEMORY.md line. Ask the user first. It stays in the brain's history.",
 		InputSchema: object([]string{"note"}, map[string]any{"note": str(noteArg)}),
 		Annotations: destructive,
 		run:         deleteNote,
@@ -561,5 +560,5 @@ func deleteNote(s *Server, machine string, args json.RawMessage) (string, error)
 	if _, err := s.store.DeleteNote(machine, p); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Deleted %s and its MEMORY.md line. It stays in the history; the user can undo it from the kamar dashboard.", p), nil
+	return fmt.Sprintf("Deleted %s and its MEMORY.md line. It stays in the brain's history.", p), nil
 }

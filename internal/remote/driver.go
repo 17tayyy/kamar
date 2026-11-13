@@ -1,5 +1,3 @@
-//go:build !js
-
 package remote
 
 import _ "modernc.org/sqlite"

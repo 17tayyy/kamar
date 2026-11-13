@@ -1,6 +1,6 @@
 // Package local serves a sealed brain on the machine that holds its key: a kamar server of the decrypted copy, on
-// localhost only, whose dashboard and MCP read and write that copy while it syncs with the brain's folder, and the
-// folder syncs encrypted with the brain's server.
+// localhost only, whose MCP reads and writes that copy while it syncs with the brain's folder, and the folder syncs
+// encrypted with the brain's server.
 package local
 
 import (
@@ -17,7 +17,6 @@ import (
 
 	brainfs "github.com/17tayyy/kamar/internal/brain"
 	"github.com/17tayyy/kamar/internal/check"
-	"github.com/17tayyy/kamar/internal/dashboard"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/remote"
 )
@@ -31,7 +30,7 @@ const (
 )
 
 // Mirror is the server of a sealed brain's decrypted copy on this machine. A sealed brain's server cannot tell which
-// notes are outdated, so the mirror shows what this machine finds: the tasks it keeps from the webhooks' events, and,
+// notes are outdated, so the mirror keeps what this machine finds: the tasks it keeps from the webhooks' events, and,
 // when Checks names the brain, what kamar check finds every few minutes.
 type Mirror struct {
 	URL     string
@@ -94,19 +93,10 @@ func Start(brain string, cloud *remote.Client, version string, log *slog.Logger)
 		store.Close()
 		return nil, err
 	}
-	signins := remote.NewSignIns()
-	web, err := dashboard.Handler(store, log, dashboard.Options{Devices: remote.NewDevices(), SignIns: signins, Keyring: remote.Holder{C: cloud},
-		Upstream: &dashboard.Upstream{URL: cloud.URL, Token: cloud.Token}})
-	if err != nil {
-		store.Close()
-		return nil, err
-	}
 	api := remote.Handler(store, log, remote.Webhooks{})
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
-	root.Handle("/api/signin", remote.SignInHandler(store, signins, log))
 	root.Handle("/mcp", mcp.Handler(store, log, version))
-	root.Handle("/", web)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		store.Close()

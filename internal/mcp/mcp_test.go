@@ -239,7 +239,7 @@ func TestTools(t *testing.T) {
 	if text, failed := c.tool("move_note", `{"note":"rate-limits","to":"me"}`); failed || !strings.Contains(text, "me/rate-limits.md") {
 		t.Errorf("move_note: %s", text)
 	}
-	if text, failed := c.tool("delete_note", `{"note":"me/rate-limits.md"}`); failed || !strings.Contains(text, "undo") {
+	if text, failed := c.tool("delete_note", `{"note":"me/rate-limits.md"}`); failed || !strings.Contains(text, "history") {
 		t.Errorf("delete_note: %s", text)
 	}
 	log, _ := store.Log(1, 0)

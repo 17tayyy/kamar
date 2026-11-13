@@ -27,8 +27,8 @@ func newMCPCmd(brain *string) *cobra.Command {
 			"Clients that speak Streamable HTTP can use <server>/mcp directly, with a token of their own:\n" +
 			"kamar serve --new-token <name> on the server.\n\n" +
 			"The server cannot read an end-to-end encrypted brain, so for one the messages go to the\n" +
-			"decrypted copy on this machine instead: the one kamar open serves, or one served for as long\n" +
-			"as the agent keeps this running.",
+			"decrypted copy on this machine instead: the one another kamar mcp serves, or one served for\n" +
+			"as long as the agent keeps this running.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path, err := remote.ConfigPath()

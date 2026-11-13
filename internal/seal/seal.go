@@ -119,7 +119,7 @@ func (k *Key) Open(id string, blob []byte) (path string, content []byte, err err
 	return string(plain[2 : 2+size]), plain[2+size:], nil
 }
 
-// Device is the key pair of one device of the account: a machine with kamar, or a browser.
+// Device is the key pair of one device of the account: a machine with kamar.
 type Device struct {
 	private hpke.PrivateKey
 }

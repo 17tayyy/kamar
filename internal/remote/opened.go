@@ -3,7 +3,6 @@ package remote
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,9 +11,8 @@ import (
 	"github.com/17tayyy/kamar/internal/seal"
 )
 
-// Opened is a sealed brain decrypted into a store in memory and kept in step with where the sealed brain lives: the
-// server's own store, when the server opens it for the AIs that run in the cloud, or the server through a client, in a
-// browser that holds the key. Refresh brings in what the machines pushed; Flush seals back what changed in memory.
+// Opened is a sealed brain decrypted into a store in memory and kept in step with the server's own store, which opens
+// it for the AIs that run in the cloud. Refresh brings in what the machines pushed; Flush seals back what changed in memory.
 type Opened struct {
 	Plain *Store
 	key   *seal.Key
@@ -43,36 +41,6 @@ func (s storeSide) Changes(_ context.Context, since int64) ([]Change, int64, err
 
 func (s storeSide) Apply(_ context.Context, machine string, ups []Upload) ([]string, []Change, error) {
 	return s.s.Apply(machine, ups)
-}
-
-// clientSide reaches the sealed brain through a client, whose token signs what it pushes.
-type clientSide struct{ c *Client }
-
-func (s clientSide) Changes(ctx context.Context, since int64) ([]Change, int64, error) {
-	return s.c.Changes(ctx, since)
-}
-
-func (s clientSide) Apply(ctx context.Context, _ string, ups []Upload) ([]string, []Change, error) {
-	return s.c.Push(ctx, ups)
-}
-
-// OpenThrough decrypts the sealed brain c reaches, with the key c unlocked, into a store in memory.
-func OpenThrough(ctx context.Context, c *Client) (*Opened, error) {
-	if err := c.Unlock(ctx); err != nil {
-		return nil, err
-	}
-	if c.Key == nil {
-		return nil, errors.New("the brain is not end-to-end encrypted")
-	}
-	o, err := open(c.Key, clientSide{c})
-	if err != nil {
-		return nil, err
-	}
-	if err := o.Refresh(ctx); err != nil {
-		o.Close()
-		return nil, err
-	}
-	return o, nil
 }
 
 func open(key *seal.Key, side sealedSide) (*Opened, error) {

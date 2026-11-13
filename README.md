@@ -29,11 +29,6 @@
   <a href="#commands">Commands</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/graph-dark.png">
-  <img src=".github/assets/graph-light.png" alt="The kamar dashboard showing a brain as a graph: notes coloured by project, tags as square nodes, and outdated notes ringed in red and yellow">
-</picture>
-
 ## Install
 
 kamar has two parts: the **server**, which keeps the brain and its history, and **kamar on
@@ -46,11 +41,11 @@ On any machine your others can reach:
 
 ```sh
 docker run -d --name kamar --restart unless-stopped -p 8787:8787 -v kamar:/data ghcr.io/17tayyy/kamar
-docker exec kamar /kamar serve --new-token browser    # signs you in to the dashboard
+docker exec kamar /kamar serve --new-token desktop    # the token of your first machine
 ```
 
-Open the server's address in a browser and sign in with that token. Machines are let in
-from there.
+The first machine connects with that token. Every other machine shows a code, and
+`kamar approve <code>` on a machine already connected lets it in.
 
 <details>
 <summary>With Docker Compose, or without Docker</summary>
@@ -84,9 +79,9 @@ curl -fsSL https://kamar.bytay.dev/install.sh | sh
 
 The script installs kamar and runs `kamar setup`, which asks where to sync the brain: with
 kamar cloud, `https://kamar-app.bytay.dev`, if you were invited to it, with your own server,
-whose address it asks next, or nowhere. With a server, it shows a code. Enter it on the
-dashboard's **Connect a machine** page, and the machine gets a token of its own. Then
-`kamar setup`:
+whose address it asks next, or nowhere. With a server, it shows a code. Run
+`kamar approve <code>` on a machine already connected, or paste the token made on the
+server, and the machine gets a token of its own. Then `kamar setup`:
 
 1. Pulls the brain from the server.
 2. Imports this machine's Claude Code memory and pushes it.
@@ -128,8 +123,8 @@ that.
 
 To try kamar on a single machine, answer that the brain stays on it when `kamar setup` asks.
 Running `kamar setup` again connects that machine to a server later. Without one, the
-brain, the checks, the notes on each file and `kamar precheck` all work; the dashboard
-(`kamar open`), `kamar tasks`, `kamar keys` and `kamar mcp` need a server.
+brain, the checks, the notes on each file and `kamar precheck` all work; `kamar tasks`,
+`kamar keys` and `kamar mcp` need a server.
 
 ## Why
 
@@ -157,7 +152,7 @@ flowchart LR
   subgraph machine ["Each machine"]
     agent["Claude Code · Codex<br>Cursor · OpenCode"] <--> brain[("~/.kamar<br>markdown notes")]
   end
-  brain <-->|"pull · push"| server["kamar serve<br>SQLite · dashboard"]
+  brain <-->|"pull · push"| server["kamar serve<br>SQLite"]
   server <-->|"MCP"| others["claude.ai · ChatGPT<br>other agents"]
   github["GitHub"] -->|"webhooks"| server
   linear["Linear"] -->|"webhooks"| server
@@ -180,7 +175,7 @@ flowchart LR
   about the pitfalls noted on the files it touches.
 - **Your server.** `kamar serve` is a single binary with SQLite, or a Docker image. It
   syncs your machines and keeps every version of every note. It also turns GitHub and Linear
-  events into tasks, serves a dashboard and speaks MCP.
+  events into tasks and speaks MCP.
 - **Sealed if you want.** With end-to-end encryption the server keeps only what it cannot
   read, and the key lives on your machines.
 
@@ -302,11 +297,11 @@ Each machine has its own token, which it gets when you let it in. `kamar serve -
 lists them, and `--revoke-token <name>` revokes a lost machine's. With Docker, run them
 as `docker exec kamar /kamar serve --tokens`. A token piped to `kamar setup <url>`, or set in
 `KAMAR_TOKEN` for the install script along with the address, connects a machine without
-the dashboard, for scripts. `--new-token` with a name in use replaces that token.
+a code, for scripts. `--new-token` with a name in use replaces that token.
 
 One server can keep a brain for each person or team: `kamar serve --accounts <dir>` keeps
-each account's brain in a SQLite file of its own, and `--account <id> --new-token browser`
-creates an account. Its tokens open that brain alone, in the API, the dashboard and MCP.
+each account's brain in a SQLite file of its own, and `--account <id> --new-token <name>`
+creates an account. Its tokens open that brain alone, in the API and MCP.
 `--max-size`, `--max-file` and `--max-requests` bound what each brain may take.
 
 A note changed on two machines at once is never overwritten. The server's version goes
@@ -336,34 +331,13 @@ the brain, the server included. `kamar serve --sealed` keeps every brain on a se
 sealed: the first machine set up against it seals the brain, and the others wait for a
 machine with the key to approve them.
 
-With a sealed brain, `kamar open` and `kamar mcp` serve the dashboard and MCP from the
-machine's own copy, and the machines apply the webhooks' events as they sync. A browser
-opens the notes itself once a machine with the key approves it. That works in Chrome,
-Edge or Firefox on a computer, and not yet in Safari or on an iPhone or iPad.
+With a sealed brain, `kamar mcp` serves MCP from the machine's own copy, and the machines
+apply the webhooks' events as they sync.
 
 AIs that run in the cloud, such as claude.ai, can only reach a sealed brain through the
 server. `kamar keys cloud-ai on` gives the server the key to open it for them, call by
-call, and each one still asks you before it connects. While it is on, the server can read
+call, and each one still needs `kamar approve` before it connects. While it is on, the server can read
 the brain; `off` makes it forget the key.
-
-### Dashboard
-
-Open the server's address in a browser and sign in with a token, or run `kamar open` on a
-connected machine to open it signed in. You can:
-
-- read and edit notes in place, then rename, move, archive or delete them;
-- undo any change, and see what every machine and agent changed;
-- browse the brain as a graph, coloured by project, kind or tag;
-- see what is outdated, and on **This week** what changed, what was fixed and what is
-  left;
-- let machines in, revoke the ones you lost or apps such as claude.ai, and connect
-  GitHub and Linear;
-- see which machines hold the brain's key, and approve the ones that wait for it.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/note-dark.png">
-  <img src=".github/assets/note-light.png" alt="A note in the kamar dashboard with its tags, kind and status, and a red callout saying acme-api released v1.2.0, so the work the note leaves for that release is due">
-</picture>
 
 ### Webhooks
 
@@ -376,9 +350,8 @@ itself once the fixed note reaches the server.
 - **Linear:** issue events at `/hooks/linear`. An issue that a note cites leaves a task
   when it is completed or canceled.
 
-The dashboard's **Webhooks** page shows each URL and the events to pick, makes a secret
-for GitHub and keeps the one Linear shows. `KAMAR_GITHUB_SECRET` and `KAMAR_LINEAR_SECRET`
-on the server set them too. With `--accounts`, each account has its own, at
+`kamar serve --hook-secret github|linear` saves the secret that signs each one, read from
+stdin; `KAMAR_GITHUB_SECRET` and `KAMAR_LINEAR_SECRET` on the server set them too. With `--accounts`, each account has its own, at
 `/hooks/<account>/github` and `/hooks/<account>/linear`. `kamar link` records which GitHub
 repo belongs to which project. Only `/hooks/*` needs to be reachable from the internet.
 
@@ -433,7 +406,6 @@ kamar obsidian import ~/vaults/notes --to acme --dry-run   # bring a vault's not
 | `kamar approve` | Let in a machine or an app that shows a code |
 | `kamar keys` | Seal the brain, approve machines, recover the key, let cloud AIs in |
 | `kamar move` | Take the brain, its history and its key to another server |
-| `kamar open` | Open the dashboard in a browser, signed in |
 | `kamar tasks` | List the tasks that webhooks left |
 | `kamar hook` | What the agents call when a session starts, around a tool and when it ends |
 | `kamar mcp` | Serve the brain over MCP on stdio |

@@ -80,7 +80,7 @@ func TestTheAdminSetsStandingsAndDeletesAccounts(t *testing.T) {
 	if _, _, err := folder.Create("acme"); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(AdminHandler(folder, NewSignIns(), "admin-secret", slog.New(slog.NewTextHandler(io.Discard, nil))))
+	srv := httptest.NewServer(AdminHandler(folder, "admin-secret", slog.New(slog.NewTextHandler(io.Discard, nil))))
 	t.Cleanup(srv.Close)
 	call := func(method, path, body string) int {
 		t.Helper()
