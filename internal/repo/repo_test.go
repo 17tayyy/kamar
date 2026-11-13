@@ -1,0 +1,125 @@
+package repo
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func run(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func source(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	run(t, dir, "git", "init", "--quiet", "--initial-branch=main")
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(t, dir, "git", "add", ".")
+	run(t, dir, "git", "commit", "--quiet", "-m", "init")
+	return dir
+}
+
+func TestACloneWorksOnItsOwnBranchAndCannotPush(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := run(t, c.Dir, "git", "remote", "get-url", "--push", "origin"); got != noPush {
+		t.Errorf("the clone pushes to %q", got)
+	}
+	base, err := c.DefaultBranch(ctx)
+	if err != nil || base != "main" {
+		t.Fatalf("DefaultBranch = %q, %v", base, err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirty, err := w.Dirty(ctx); err != nil || dirty {
+		t.Errorf("a new worktree is dirty: %v %v", dirty, err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Dir, "new.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if dirty, _ := w.Dirty(ctx); !dirty {
+		t.Error("a new file does not make the worktree dirty")
+	}
+	if err := w.CommitAll(ctx, "add new.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if commits, err := w.Commits(ctx); err != nil || !slices.Equal(commits, []string{"add new.txt"}) {
+		t.Errorf("Commits = %v, %v", commits, err)
+	}
+	if stat, _ := w.DiffStat(ctx); !strings.Contains(stat, "1 file changed") {
+		t.Errorf("DiffStat = %q", stat)
+	}
+	if out, err := exec.Command("git", "-C", w.Dir, "push", "origin", "kamar/t1").CombinedOutput(); err == nil {
+		t.Errorf("an agent could push from the worktree:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(src, "new.txt")); err == nil {
+		t.Error("the work reached the user's checkout")
+	}
+	if branches := run(t, src, "git", "branch", "--list", "kamar/*"); branches != "" {
+		t.Errorf("the user's checkout got branches: %s", branches)
+	}
+	if err := c.RemoveWorktree(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(w.Dir); err == nil {
+		t.Error("the worktree is still there")
+	}
+	if got := run(t, c.Dir, "git", "branch", "--list", "kamar/t1"); got == "" {
+		t.Error("removing the worktree deleted its branch")
+	}
+}
+
+func TestSyncFetchesWhatTheSourceGotSince(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	dir := filepath.Join(t.TempDir(), "api")
+	if _, err := Sync(ctx, src, dir); err != nil {
+		t.Fatal(err)
+	}
+	run(t, src, "git", "commit", "--quiet", "--allow-empty", "-m", "later")
+	if _, err := Sync(ctx, src, dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(t, dir, "git", "log", "-1", "--format=%s", "origin/main"); got != "later" {
+		t.Errorf("origin/main is at %q", got)
+	}
+	if got := run(t, dir, "git", "remote", "get-url", "--push", "origin"); got != noPush {
+		t.Errorf("a second sync left the clone pushing to %q", got)
+	}
+}
+
+func TestName(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/acme/api.git": "api",
+		"git@github.com:acme/web.git":     "web",
+		"/home/me/code/wong/":             "wong",
+		"/":                               "repo",
+		"weird name":                      "weird-name",
+	} {
+		if got := Name(in); got != want {
+			t.Errorf("Name(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

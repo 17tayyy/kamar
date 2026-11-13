@@ -2,24 +2,57 @@
 package main
 
 import (
+	"errors"
 	"fmt"
-	"io"
 	"os"
+	"path/filepath"
+
+	"github.com/spf13/cobra"
 )
 
 var release = "dev"
 
+// errQuiet ends a command with a failing exit status once it has said why.
+var errQuiet = errors.New("quiet")
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	if err := newRootCmd().Execute(); err != nil {
+		if !errors.Is(err, errQuiet) {
+			fmt.Fprintln(os.Stderr, "kamar:", err)
+		}
+		os.Exit(1)
+	}
 }
 
-func run(args []string, out, errOut io.Writer) int {
-	switch {
-	case len(args) == 1 && (args[0] == "version" || args[0] == "--version"):
-		fmt.Fprintln(out, "kamar", release)
-		return 0
-	default:
-		fmt.Fprintln(errOut, "usage: kamar version")
-		return 2
+func newRootCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:           "kamar",
+		Short:         "Run coding agents on issues",
+		Version:       release,
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
+	root.SetVersionTemplate("kamar {{.Version}}\n")
+	root.AddCommand(&cobra.Command{
+		Use:   "version",
+		Short: "Print kamar's version",
+		Args:  cobra.NoArgs,
+		Run:   func(cmd *cobra.Command, _ []string) { fmt.Fprintln(cmd.OutOrStdout(), "kamar", release) },
+	}, newRunCmd())
+	return root
+}
+
+// dataDir is where kamar keeps its clones, worktrees and runs: KAMAR_DATA, or kamar in the user's data folder.
+func dataDir() (string, error) {
+	if dir := os.Getenv("KAMAR_DATA"); dir != "" {
+		return dir, nil
+	}
+	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
+		return filepath.Join(dir, "kamar"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", "kamar"), nil
 }

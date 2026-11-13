@@ -1,0 +1,124 @@
+// Package repo keeps kamar's own clone of each repository and the worktrees its agents work in, apart from the
+// user's checkout. A clone cannot push: kamar pushes with an explicit URL, so an agent never can.
+package repo
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// Clone is kamar's copy of a repository.
+type Clone struct {
+	Dir    string
+	Source string
+}
+
+const noPush = "DISABLED"
+
+// Sync clones source into dir the first time and fetches it every other, and keeps the clone unable to push.
+func Sync(ctx context.Context, source, dir string) (Clone, error) {
+	c := Clone{Dir: dir, Source: source}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+			return c, err
+		}
+		if _, err := git(ctx, "", "clone", "--quiet", "--no-local", source, dir); err != nil {
+			return c, err
+		}
+	} else if err != nil {
+		return c, err
+	} else if _, err := git(ctx, dir, "fetch", "--quiet", "--prune", "origin"); err != nil {
+		return c, err
+	}
+	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)
+	return c, err
+}
+
+// Name turns a repository's path or URL into the name of its clone: "github.com/acme/api.git" is "api".
+func Name(source string) string {
+	name := strings.TrimSuffix(filepath.Base(strings.TrimRight(source, "/")), ".git")
+	name = regexp.MustCompile(`[^A-Za-z0-9._-]+`).ReplaceAllString(name, "-")
+	if name == "" || name == "." || name == ".." {
+		return "repo"
+	}
+	return name
+}
+
+// DefaultBranch is the branch the clone's origin points HEAD at.
+func (c Clone) DefaultBranch(ctx context.Context) (string, error) {
+	out, err := git(ctx, c.Dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimPrefix(out, "origin/"), nil
+}
+
+// Worktree is where one task's agents work, on a branch of its own.
+type Worktree struct {
+	Dir    string
+	Branch string
+	Base   string
+}
+
+// AddWorktree makes a worktree at dir on a new branch from origin's base.
+func (c Clone) AddWorktree(ctx context.Context, dir, branch, base string) (Worktree, error) {
+	start := "origin/" + base
+	if _, err := git(ctx, c.Dir, "worktree", "add", "--quiet", "-b", branch, dir, start); err != nil {
+		return Worktree{}, err
+	}
+	return Worktree{Dir: dir, Branch: branch, Base: start}, nil
+}
+
+// RemoveWorktree deletes a worktree and keeps its branch.
+func (c Clone) RemoveWorktree(ctx context.Context, w Worktree) error {
+	_, err := git(ctx, c.Dir, "worktree", "remove", "--force", w.Dir)
+	return err
+}
+
+// Dirty reports whether the worktree has changes that are not committed.
+func (w Worktree) Dirty(ctx context.Context) (bool, error) {
+	out, err := git(ctx, w.Dir, "status", "--porcelain")
+	return out != "", err
+}
+
+// CommitAll commits every change in the worktree, as kamar does with what an agent left uncommitted.
+func (w Worktree) CommitAll(ctx context.Context, message string) error {
+	if _, err := git(ctx, w.Dir, "add", "--all"); err != nil {
+		return err
+	}
+	_, err := git(ctx, w.Dir, "-c", "user.name=kamar", "-c", "user.email=kamar@localhost", "commit", "--quiet", "-m", message)
+	return err
+}
+
+// Commits lists the subjects of the commits the branch has over its base, oldest first.
+func (w Worktree) Commits(ctx context.Context) ([]string, error) {
+	out, err := git(ctx, w.Dir, "log", "--reverse", "--format=%s", w.Base+"..HEAD")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// DiffStat is git's summary of what the branch changed over its base.
+func (w Worktree) DiffStat(ctx context.Context) (string, error) {
+	return git(ctx, w.Dir, "diff", "--shortstat", w.Base+"...HEAD")
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}

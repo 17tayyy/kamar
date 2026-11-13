@@ -55,7 +55,7 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	var types []string
 	r := Runner{Binary: bin, OnEvent: func(e Event) { types = append(types, e.Type) }}
 	res, err := r.Run(context.Background(), Spec{
-		Dir: work, Prompt: "Read hello.txt", Tools: []string{"Read", "Grep"}, Allowed: []string{"Read"},
+		Dir: work, Prompt: "Read hello.txt", Tools: []string{"Read", "Grep"}, Allowed: []string{"Read"}, Denied: []string{"Bash(git push *)"},
 		Model: "claude-opus-5-5", MaxTurns: 3, Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=t"}, Log: &log,
 	})
 	if err != nil {
@@ -75,7 +75,7 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	}
 	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
 	for _, pair := range [][2]string{{"--output-format", "stream-json"}, {"--setting-sources", "project"}, {"--permission-mode", "dontAsk"},
-		{"--tools", "Read,Grep"}, {"--allowedTools", "Read"}, {"--model", "claude-opus-5-5"}, {"--max-turns", "3"}} {
+		{"--tools", "Read,Grep"}, {"--allowedTools", "Read"}, {"--disallowedTools", "Bash(git push *)"}, {"--model", "claude-opus-5-5"}, {"--max-turns", "3"}} {
 		if i := slices.Index(args, pair[0]); i < 0 || i+1 >= len(args) || args[i+1] != pair[1] {
 			t.Errorf("args lack %s %s: %v", pair[0], pair[1], args)
 		}

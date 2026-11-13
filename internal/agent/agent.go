@@ -9,22 +9,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
-// Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, and Allowed the
-// ones it uses without asking; anything else that would ask is denied, since nobody is there to answer.
+// Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
+// uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
+// ask is denied, since nobody is there to answer.
 type Spec struct {
 	Dir          string
 	Prompt       string
 	AppendSystem string
 	Tools        []string
 	Allowed      []string
+	Denied       []string
 	Model        string
 	Effort       string
 	MaxTurns     int
@@ -90,7 +93,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	}
 	cmd := exec.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
-	cmd.Env = append(baseEnv(), s.Env...)
+	cmd.Env = append(proc.CleanEnv(), s.Env...)
 	cmd.Stdin = strings.NewReader(s.Prompt)
 	var stderr tail
 	cmd.Stderr = &stderr
@@ -98,7 +101,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	ownGroup(cmd)
+	proc.OwnGroup(cmd)
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		return Result{}, err
@@ -107,11 +110,11 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	go func() {
 		select {
 		case <-ctx.Done():
-			terminate(cmd)
+			proc.Terminate(cmd)
 			select {
 			case <-stopped:
 			case <-time.After(r.grace()):
-				kill(cmd)
+				proc.Kill(cmd)
 			}
 		case <-stopped:
 		}
@@ -146,6 +149,9 @@ func (s Spec) args() []string {
 	if len(s.Allowed) > 0 {
 		a = append(a, "--allowedTools", strings.Join(s.Allowed, ","))
 	}
+	if len(s.Denied) > 0 {
+		a = append(a, "--disallowedTools", strings.Join(s.Denied, ","))
+	}
 	for _, f := range []struct{ flag, value string }{
 		{"--mcp-config", s.MCPConfig}, {"--settings", s.Settings}, {"--model", s.Model}, {"--effort", s.Effort},
 		{"--session-id", s.SessionID}, {"--resume", s.Resume}, {"--append-system-prompt", s.AppendSystem},
@@ -158,18 +164,6 @@ func (s Spec) args() []string {
 		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
 	}
 	return a
-}
-
-// baseEnv is the little of this process's environment an agent gets, so the variables of the session that started
-// kamar, such as Claude Code's own, never reach it.
-func baseEnv() []string {
-	var env []string
-	for _, k := range []string{"HOME", "PATH", "LANG", "TMPDIR", "USER"} {
-		if v, ok := os.LookupEnv(k); ok {
-			env = append(env, k+"="+v)
-		}
-	}
-	return env
 }
 
 func (r Runner) read(stdout io.Reader, log io.Writer) (Result, bool, error) {
