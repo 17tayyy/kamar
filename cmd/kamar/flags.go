@@ -58,7 +58,8 @@ func (f *taskFlags) task() (store.Task, error) {
 // agentFlags say how agents run: their model, effort and limits, and who their commits are by.
 type agentFlags struct {
 	model, effort, claude, author string
-	maxTurns                      int
+	maxTurns, rounds              int
+	noReview                      bool
 	agentTime, gateTime           time.Duration
 }
 
@@ -66,6 +67,8 @@ func (f *agentFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&f.maxTurns, "max-turns", 0, "the most turns an agent may take (default 60)")
 	cmd.Flags().DurationVar(&f.agentTime, "timeout", 0, "the most time an agent may take (default 30m)")
 	cmd.Flags().DurationVar(&f.gateTime, "gate-timeout", 0, "the most time each gate may take (default 15m)")
+	cmd.Flags().IntVar(&f.rounds, "rounds", 0, "the most rounds of implementing, checking and reviewing before a task needs a human (default 2)")
+	cmd.Flags().BoolVar(&f.noReview, "no-review", false, "skip the reviewer: a task is done once the gates pass")
 	cmd.Flags().StringVar(&f.model, "model", "", "the model agents use (default: Claude Code's)")
 	cmd.Flags().StringVar(&f.effort, "effort", "", "the agents' effort level (default: Claude Code's)")
 	cmd.Flags().StringVar(&f.author, "author", "", `who the commits are by, as "Name <email>" (default: your git identity)`)
@@ -83,8 +86,9 @@ func (f *agentFlags) factory(data string, onEvent func(agent.Event)) (factory.Fa
 		Runner:   agent.Runner{Binary: f.claude, OnEvent: onEvent},
 		Model:    f.model,
 		Effort:   f.effort,
-		Limits:   factory.Limits{MaxTurns: f.maxTurns, Agent: f.agentTime, Gate: f.gateTime},
+		Limits:   factory.Limits{MaxTurns: f.maxTurns, Agent: f.agentTime, Gate: f.gateTime, Rounds: f.rounds},
 		Identity: id,
+		Review:   !f.noReview,
 	}, nil
 }
 

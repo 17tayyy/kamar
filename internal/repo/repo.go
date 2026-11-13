@@ -82,6 +82,20 @@ func (c Clone) RemoveWorktree(ctx context.Context, w Worktree) error {
 	return err
 }
 
+// Head is the commit the worktree is at.
+func (w Worktree) Head(ctx context.Context) (string, error) {
+	return git(ctx, w.Dir, "rev-parse", "HEAD")
+}
+
+// Restore puts the worktree back at commit, dropping every change since, untracked files included.
+func (w Worktree) Restore(ctx context.Context, commit string) error {
+	if _, err := git(ctx, w.Dir, "reset", "--quiet", "--hard", commit); err != nil {
+		return err
+	}
+	_, err := git(ctx, w.Dir, "clean", "--quiet", "-fd")
+	return err
+}
+
 // Dirty reports whether the worktree has changes that are not committed.
 func (w Worktree) Dirty(ctx context.Context) (bool, error) {
 	out, err := git(ctx, w.Dir, "status", "--porcelain")

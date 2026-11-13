@@ -23,12 +23,13 @@ import (
 type State string
 
 const (
-	Queued    State = "queued"
-	Running   State = "running"
-	Done      State = "done"
-	NotDone   State = "not_done"
-	Failed    State = "failed"
-	Cancelled State = "cancelled"
+	Queued     State = "queued"
+	Running    State = "running"
+	Done       State = "done"
+	NotDone    State = "not_done"
+	NeedsHuman State = "needs_human"
+	Failed     State = "failed"
+	Cancelled  State = "cancelled"
 )
 
 // Task is one piece of work and what came of it: Report is the factory's report once it ran, as JSON.

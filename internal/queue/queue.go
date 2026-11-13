@@ -27,18 +27,20 @@ type Exec struct {
 // Run runs a task the store has marked running, records how it ended, the plan's usage and its report, and opens
 // its pull request when it is done and wants one. A failure to publish stays on the task and is returned.
 func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
-	r, err := e.Factory.Implement(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
-	if r.Agent.Usage.Status != "" {
-		if uerr := e.Store.SetUsage(r.Agent.Usage); uerr != nil {
+	r, err := e.Factory.Run(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
+	if u := r.Usage(); u.Status != "" {
+		if uerr := e.Store.SetUsage(u); uerr != nil {
 			return r, uerr
 		}
 	}
-	state, failure := store.NotDone, ""
+	state, failure := store.NotDone, r.Why
 	switch {
 	case err != nil:
 		state, failure = store.Failed, err.Error()
 	case r.Done():
 		state = store.Done
+	case r.NeedsHuman:
+		state = store.NeedsHuman
 	}
 	data, merr := json.Marshal(r)
 	if merr != nil {
@@ -47,11 +49,11 @@ func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if ferr := e.Store.Finish(t.ID, state, data, failure); ferr != nil {
 		return r, ferr
 	}
-	if err != nil || state != store.Done || !t.WantsPR {
+	if err != nil || !r.Publishable() || !t.WantsPR {
 		return r, err
 	}
 	if _, err := e.publish(ctx, t, r); err != nil {
-		if ferr := e.Store.Finish(t.ID, state, data, "publishing: "+err.Error()); ferr != nil {
+		if ferr := e.Store.Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
 			return r, ferr
 		}
 		return r, fmt.Errorf("publishing: %w", err)
@@ -59,10 +61,11 @@ func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	return r, nil
 }
 
-// Publish opens the pull request of a done task that has none yet, as when publishing failed the first time.
+// Publish opens the pull request of a done task, or of one that needs a person, that has none yet, as when publishing
+// failed the first time.
 func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) {
 	switch {
-	case t.State != store.Done:
+	case t.State != store.Done && t.State != store.NeedsHuman:
 		return github.Opened{}, fmt.Errorf("task %s is %s, not done", t.ID, t.State)
 	case t.PRURL != "":
 		return github.Opened{Number: t.PRNumber, URL: t.PRURL}, nil
@@ -73,7 +76,7 @@ func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) 
 	}
 	pr, err := e.publish(ctx, t, r)
 	if err == nil {
-		err = e.Store.Finish(t.ID, t.State, t.Report, "")
+		err = e.Store.Finish(t.ID, t.State, t.Report, r.Why)
 	}
 	return pr, err
 }
@@ -169,9 +172,11 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 	case err != nil:
 		w.say("%s failed: %v", t.ID, err)
 	case r.Done():
-		w.say("%s done in %d turns", t.ID, r.Agent.Turns)
+		w.say("%s done in %s", t.ID, plural(len(r.Rounds), "round"))
+	case r.NeedsHuman:
+		w.say("%s needs a human: %s", t.ID, r.Why)
 	default:
-		w.say("%s not done", t.ID)
+		w.say("%s not done: %s", t.ID, r.Why)
 	}
 }
 
@@ -222,6 +227,20 @@ func (w *Worker) say(format string, args ...any) {
 	if w.Say != nil {
 		w.Say(fmt.Sprintf(format, args...))
 	}
+}
+
+func joinWhy(why, more string) string {
+	if why == "" {
+		return more
+	}
+	return why + "; " + more
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
 
 func firstLine(s string) string {

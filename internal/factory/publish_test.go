@@ -27,30 +27,52 @@ func (p *fakePublisher) OpenPR(_ context.Context, pr github.PR) (github.Opened, 
 	return github.Opened{Number: 3, URL: "https://github.com/acme/api/pull/3"}, nil
 }
 
+func doneReport() Report {
+	return Report{ID: "ab12", Worktree: repo.Worktree{Branch: "kamar/ab12", Base: "origin/main"}, Commits: []string{"add x"},
+		Rounds: []Round{{Number: 1, Agent: agent.Result{Text: "Added x."},
+			Gates:  []gates.Outcome{{Gate: gates.Gate{Name: "test", Command: "go test ./..."}, OK: true}},
+			Review: &Review{Summary: "Does what it says.", Findings: []Finding{{File: "README.md", Line: 3, Severity: "minor", Problem: "a typo"}}}}}}
+}
+
 func TestPublishOpensADraftForADoneTask(t *testing.T) {
-	r := Report{ID: "ab12", Worktree: repo.Worktree{Branch: "kamar/ab12", Base: "origin/main"}, Commits: []string{"add x"},
-		Agent: agent.Result{Text: "Added x."}, Gates: []gates.Outcome{{Gate: gates.Gate{Name: "test", Command: "go test ./..."}, OK: true}}}
-	task := Task{Text: "Add x to the README\n\nIt should say hello."}
 	p := &fakePublisher{}
-	pr, err := Factory{}.Publish(context.Background(), r, task, p)
+	pr, err := Factory{}.Publish(context.Background(), doneReport(), Task{Text: "Add x to the README\n\nIt should say hello."}, p)
 	if err != nil || pr.Number != 3 {
 		t.Fatalf("Publish = %+v, %v", pr, err)
 	}
 	if p.pushed != "kamar/ab12" || p.pr.Head != "kamar/ab12" || p.pr.Base != "main" || !p.pr.Draft || p.pr.Title != "add x" {
 		t.Errorf("published %q as %+v", p.pushed, p.pr)
 	}
-	for _, want := range []string{"It should say hello.", "## What the agent says\n\nAdded x.", "- test: `go test ./...` passed", "kamar task ab12"} {
+	for _, want := range []string{"It should say hello.", "## What the agent says\n\nAdded x.", "## Review\n\nDoes what it says.",
+		"- [minor] README.md:3: a typo", "- test: `go test ./...` passed", "kamar task ab12", "in 1 round."} {
 		if !strings.Contains(p.pr.Body, want) {
 			t.Errorf("the body lacks %q:\n%s", want, p.pr.Body)
 		}
 	}
-	if strings.Contains(strings.ToLower(p.pr.Body), "claude") {
-		t.Errorf("the body credits Claude:\n%s", p.pr.Body)
+	if strings.Contains(strings.ToLower(p.pr.Body), "claude") || strings.Contains(p.pr.Body, "Needs a human") {
+		t.Errorf("the body:\n%s", p.pr.Body)
+	}
+}
+
+func TestATaskThatNeedsAHumanGetsAMarkedDraft(t *testing.T) {
+	r := doneReport()
+	r.NeedsHuman, r.Why = true, "the reviewer still finds problems after 2 rounds"
+	r.Rounds[0].Review.Findings[0].Severity = "major"
+	p := &fakePublisher{}
+	if _, err := (Factory{}).Publish(context.Background(), r, Task{Text: "Add x"}, p); err != nil {
+		t.Fatal(err)
+	}
+	if p.pr.Title != "[needs human] add x" || !p.pr.Draft {
+		t.Errorf("pr = %+v", p.pr)
+	}
+	if !strings.Contains(p.pr.Body, "## Needs a human\n\nThe reviewer still finds problems after 2 rounds.") || !strings.Contains(p.pr.Body, "[major] README.md:3") {
+		t.Errorf("the body:\n%s", p.pr.Body)
 	}
 }
 
 func TestAPullRequestOfSeveralCommitsIsTitledAsTheTask(t *testing.T) {
-	r := Report{Worktree: repo.Worktree{Branch: "kamar/1", Base: "origin/main"}, Commits: []string{"one", "two"}}
+	r := doneReport()
+	r.Commits = []string{"one", "two"}
 	p := &fakePublisher{}
 	if _, err := (Factory{}).Publish(context.Background(), r, Task{Text: strings.Repeat("Make the README say hello ", 5)}, p); err != nil {
 		t.Fatal(err)
@@ -62,7 +84,7 @@ func TestAPullRequestOfSeveralCommitsIsTitledAsTheTask(t *testing.T) {
 
 func TestPublishRefusesATaskThatIsNotDone(t *testing.T) {
 	p := &fakePublisher{}
-	r := Report{Commits: []string{"x"}, Gates: []gates.Outcome{{OK: false}}}
+	r := Report{Commits: []string{"x"}, Rounds: []Round{{Gates: []gates.Outcome{{OK: false}}}}}
 	if _, err := (Factory{}).Publish(context.Background(), r, Task{Text: "x"}, p); !errors.Is(err, ErrNotDone) || p.pushed != "" {
 		t.Errorf("Publish = %v, pushed %q", err, p.pushed)
 	}

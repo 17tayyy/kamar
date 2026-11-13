@@ -1,0 +1,291 @@
+// Package factory takes tasks through their steps, each a bounded agent run judged by checks the agent does not run.
+package factory
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+// Task is one piece of work on a repository: its id, where the repository is, what to do, and the checks that judge
+// it. OnEvent, when set, gets the events of its agents instead of the runner's OnEvent.
+type Task struct {
+	ID      string
+	Source  string
+	Base    string
+	Text    string
+	Gates   []gates.Gate
+	OnEvent func(agent.Event)
+}
+
+// Limits bound the work: turns and time for each agent run, time for each gate, and the rounds of implementing,
+// checking and reviewing before a person takes over.
+type Limits struct {
+	MaxTurns int
+	Agent    time.Duration
+	Gate     time.Duration
+	Rounds   int
+}
+
+// Factory runs tasks with its data under Data: the clones in repos/, the worktrees in worktrees/ and every run's
+// events in runs/. Identity is who the commits of its agents and its own are by; empty, git's own setting. With
+// Review, a reviewer agent reads each change that passed the gates.
+type Factory struct {
+	Data     string
+	Runner   agent.Runner
+	Model    string
+	Effort   string
+	Limits   Limits
+	Identity repo.Identity
+	Review   bool
+}
+
+// agentSettings are the Claude Code settings every agent runs with: no auto memory, since what an agent learns goes
+// through kamar, and no attribution in commits and pull requests.
+const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
+
+// Round is one pass of the work: the agent's run, the commit kamar made with what it left, the gates and the review.
+type Round struct {
+	Number      int
+	Agent       agent.Result
+	Log         string
+	CommittedBy bool
+	Gates       []gates.Outcome
+	Review      *Review
+}
+
+// Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
+// whether that needs a person.
+type Report struct {
+	ID         string
+	Worktree   repo.Worktree
+	Rounds     []Round
+	Commits    []string
+	DiffStat   string
+	NeedsHuman bool
+	Why        string
+}
+
+// Last is the last round, or a zero one before any.
+func (r Report) Last() Round {
+	if len(r.Rounds) == 0 {
+		return Round{}
+	}
+	return r.Rounds[len(r.Rounds)-1]
+}
+
+// Usage is the Claude plan's usage as the latest run of the task, its agent's or its reviewer's, reported it.
+func (r Report) Usage() agent.Usage {
+	var u agent.Usage
+	for _, rd := range r.Rounds {
+		if rd.Agent.Usage.Status != "" {
+			u = rd.Agent.Usage
+		}
+		if rd.Review != nil && rd.Review.Agent.Usage.Status != "" {
+			u = rd.Review.Agent.Usage
+		}
+	}
+	return u
+}
+
+// Done reports whether the task is finished: its last round's agent ended well, left commits, every gate passed and
+// the reviewer, when there is one, approved.
+func (r Report) Done() bool {
+	l := r.Last()
+	return len(r.Rounds) > 0 && !r.NeedsHuman && !l.Agent.IsError && len(r.Commits) > 0 && gates.Passed(l.Gates) &&
+		(l.Review == nil || l.Review.Approved())
+}
+
+var (
+	implementTools = []string{"Read", "Edit", "Write", "Bash"}
+	noPush         = []string{"Bash(git push *)"}
+)
+
+// Run works a task in rounds: an agent makes the change in a worktree of kamar's clone, kamar commits what it left
+// uncommitted, the gates judge the branch, and a reviewer reads it. When a gate fails or the reviewer asks for
+// changes, the same agent fixes it in the next round; once the rounds run out, the task needs a person. A run that
+// stops short, by its limits or ctx, returns the report so far and the error.
+func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
+	r := Report{ID: t.ID}
+	if r.ID == "" {
+		r.ID = newID()
+	}
+	var err error
+	if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
+		return r, err
+	}
+	var session, feedback, reviewedAt string
+	var reviewed *Review
+	for n := 1; n <= f.rounds(); n++ {
+		round := Round{Number: n}
+		prompt, perr := implementPrompt(r.Worktree, t.Text)
+		if n > 1 {
+			prompt, perr = fixPrompt(r.Worktree, feedback)
+		}
+		if perr != nil {
+			return r, perr
+		}
+		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", n), agent.Spec{
+			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
+		}, r.Worktree)
+		if err != nil {
+			r.Rounds = append(r.Rounds, round)
+			return r, fmt.Errorf("the agent did not finish: %w", err)
+		}
+		if round.Agent.SessionID != "" {
+			session = round.Agent.SessionID
+		}
+		if round.CommittedBy, err = f.commitLeftovers(ctx, r.Worktree, t); err != nil {
+			return r, err
+		}
+		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
+			return r, err
+		}
+		if round.Agent.IsError || len(r.Commits) == 0 {
+			r.Rounds = append(r.Rounds, round)
+			r.Why = "the agent left no changes"
+			if round.Agent.IsError {
+				r.Why = "the agent stopped: " + round.Agent.Subtype
+			}
+			break
+		}
+		round.Gates = gates.Run(ctx, r.Worktree.Dir, t.Gates, f.limit(f.Limits.Gate, 15*time.Minute))
+		if !gates.Passed(round.Gates) {
+			r.Rounds = append(r.Rounds, round)
+			feedback = gateFeedback(round.Gates)
+			if n == f.rounds() {
+				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds", n)
+			}
+			continue
+		}
+		if !f.Review {
+			r.Rounds = append(r.Rounds, round)
+			break
+		}
+		head, herr := r.Worktree.Head(ctx)
+		if herr != nil {
+			return r, herr
+		}
+		review, rerr := f.review(ctx, t, r.ID, n, r.Worktree, reviewed, reviewedAt)
+		round.Review = &review
+		r.Rounds = append(r.Rounds, round)
+		if rerr != nil {
+			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
+		}
+		switch {
+		case review.Tampered:
+			r.NeedsHuman, r.Why = true, "the reviewer changed files, which kamar undid"
+		case review.Invalid != "":
+			r.NeedsHuman, r.Why = true, "the reviewer gave no verdict: "+review.Invalid
+		case !review.Approved() && n == f.rounds():
+			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
+		case !review.Approved():
+			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			continue
+		}
+		break
+	}
+	if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
+		return r, err
+	}
+	if r.DiffStat, err = r.Worktree.DiffStat(ctx); err != nil {
+		return r, err
+	}
+	return r, ctx.Err()
+}
+
+// run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.
+func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
+	path := filepath.Join(f.Data, "runs", id, name+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return agent.Result{}, "", err
+	}
+	log, err := os.Create(path)
+	if err != nil {
+		return agent.Result{}, "", err
+	}
+	defer log.Close()
+	actx, cancel := context.WithTimeout(ctx, f.limit(f.Limits.Agent, 30*time.Minute))
+	defer cancel()
+	runner := f.Runner
+	if t.OnEvent != nil {
+		runner.OnEvent = t.OnEvent
+	}
+	s.Dir, s.Log, s.Settings, s.Env = w.Dir, log, agentSettings, f.Identity.Env()
+	s.Model, s.Effort, s.MaxTurns = f.Model, f.Effort, f.maxTurns()
+	res, err := runner.Run(actx, s)
+	return res, path, err
+}
+
+// commitLeftovers commits what the agent left uncommitted, and reports whether there was anything.
+func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (bool, error) {
+	dirty, err := w.Dirty(ctx)
+	if err != nil || !dirty {
+		return false, err
+	}
+	return true, w.CommitAll(ctx, f.Identity, "Uncommitted work of the agent\n\nTask: "+firstLine(t.Text))
+}
+
+// clones serialises the work on each clone: fetching and adding worktrees, which git does not allow at once.
+var clones sync.Map
+
+// worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
+func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
+	dir := filepath.Join(f.Data, "repos", repo.Name(t.Source))
+	mu, _ := clones.LoadOrStore(dir, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	clone, err := repo.Sync(ctx, t.Source, dir)
+	if err != nil {
+		return repo.Worktree{}, err
+	}
+	base := t.Base
+	if base == "" {
+		if base, err = clone.DefaultBranch(ctx); err != nil {
+			return repo.Worktree{}, err
+		}
+	}
+	return clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, base)
+}
+
+func (f Factory) limit(d, otherwise time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return otherwise
+}
+
+func (f Factory) maxTurns() int {
+	if f.Limits.MaxTurns > 0 {
+		return f.Limits.MaxTurns
+	}
+	return 60
+}
+
+func (f Factory) rounds() int {
+	if f.Limits.Rounds > 0 {
+		return f.Limits.Rounds
+	}
+	return 2
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
+}
+
+func newID() string {
+	raw := make([]byte, 4)
+	_, _ = rand.Read(raw)
+	return hex.EncodeToString(raw)
+}

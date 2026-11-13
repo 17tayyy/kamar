@@ -65,34 +65,21 @@ func report(out io.Writer, r factory.Report) {
 	if r.Worktree.Branch != "" {
 		fmt.Fprintf(out, "task %s on %s, from %s\n", r.ID, r.Worktree.Branch, r.Worktree.Base)
 	}
-	if a := r.Agent; a.SessionID != "" {
-		fmt.Fprintf(out, "agent: %s in %d turns, %s, about $%.2f", a.Subtype, a.Turns, a.Duration.Round(time.Second), a.CostUSD)
-		if u := a.Usage; !u.SevenDay.ResetsAt.IsZero() {
-			fmt.Fprintf(out, "; plan at %.0f%% of 5 h and %.0f%% of the week", 100*u.FiveHour.Utilization, 100*u.SevenDay.Utilization)
+	for _, rd := range r.Rounds {
+		fmt.Fprintf(out, "round %d\n", rd.Number)
+		if a := rd.Agent; a.SessionID != "" {
+			fmt.Fprintf(out, "  agent: %s in %d turns, %s, about $%.2f\n", a.Subtype, a.Turns, a.Duration.Round(time.Second), a.CostUSD)
+			if a.Denials > 0 {
+				fmt.Fprintf(out, "    %d tool uses were denied\n", a.Denials)
+			}
+			if text := strings.TrimSpace(a.Text); text != "" {
+				fmt.Fprintln(out, "    says: "+strings.ReplaceAll(text, "\n", "\n          "))
+			}
 		}
-		fmt.Fprintln(out)
-		if a.Denials > 0 {
-			fmt.Fprintf(out, "  %d tool uses were denied\n", a.Denials)
+		if rd.CommittedBy {
+			fmt.Fprintln(out, "  kamar committed what the agent left uncommitted")
 		}
-		if text := strings.TrimSpace(a.Text); text != "" {
-			fmt.Fprintln(out, "  says: "+strings.ReplaceAll(text, "\n", "\n        "))
-		}
-	}
-	if len(r.Commits) > 0 {
-		fmt.Fprintln(out, "commits:")
-		for _, c := range r.Commits {
-			fmt.Fprintln(out, "  "+c)
-		}
-		if r.CommittedBy {
-			fmt.Fprintln(out, "  (the last one is kamar's, with what the agent left uncommitted)")
-		}
-		fmt.Fprintln(out, "changes: "+r.DiffStat)
-	} else if r.Agent.SessionID != "" {
-		fmt.Fprintln(out, "commits: none")
-	}
-	if len(r.Gates) > 0 {
-		fmt.Fprintln(out, "gates:")
-		for _, g := range r.Gates {
+		for _, g := range rd.Gates {
 			switch {
 			case g.OK:
 				fmt.Fprintf(out, "  ok   %s (%s)\n", g.Gate.Name, g.Duration.Round(100*time.Millisecond))
@@ -105,19 +92,52 @@ func report(out io.Writer, r factory.Report) {
 				fmt.Fprintln(out, "       "+strings.ReplaceAll(lastLines(g.Output, 15), "\n", "\n       "))
 			}
 		}
+		if v := rd.Review; v != nil {
+			switch {
+			case v.Tampered:
+				fmt.Fprintln(out, "  review: the reviewer changed files, and kamar undid them")
+			case v.Invalid != "":
+				fmt.Fprintln(out, "  review: no verdict: "+v.Invalid)
+			case v.Approved():
+				fmt.Fprintln(out, "  review: approved. "+v.Summary)
+			default:
+				fmt.Fprintln(out, "  review: changes asked. "+v.Summary)
+			}
+			for _, f := range v.Findings {
+				where := f.File
+				if f.Line > 0 {
+					where = fmt.Sprintf("%s:%d", f.File, f.Line)
+				}
+				fmt.Fprintf(out, "    [%s] %s: %s\n", f.Severity, where, f.Problem)
+			}
+		}
+	}
+	if len(r.Commits) > 0 {
+		fmt.Fprintln(out, "commits:")
+		for _, c := range r.Commits {
+			fmt.Fprintln(out, "  "+c)
+		}
+		fmt.Fprintln(out, "changes: "+r.DiffStat)
+	} else if len(r.Rounds) > 0 {
+		fmt.Fprintln(out, "commits: none")
+	}
+	if u := r.Usage(); !u.SevenDay.ResetsAt.IsZero() {
+		fmt.Fprintf(out, "plan at %.0f%% of 5 h and %.0f%% of the week\n", 100*u.FiveHour.Utilization, 100*u.SevenDay.Utilization)
 	}
 	if r.Worktree.Dir != "" {
 		fmt.Fprintln(out, "worktree: "+r.Worktree.Dir)
 	}
-	if r.Log != "" {
-		fmt.Fprintln(out, "events: "+r.Log)
+	if l := r.Last().Log; l != "" {
+		fmt.Fprintln(out, "events: "+filepath.Dir(l))
 	}
-	if r.Agent.SessionID != "" {
-		if r.Done() {
-			fmt.Fprintln(out, "done")
-		} else {
-			fmt.Fprintln(out, "not done")
-		}
+	switch {
+	case len(r.Rounds) == 0:
+	case r.Done():
+		fmt.Fprintln(out, "done")
+	case r.NeedsHuman:
+		fmt.Fprintln(out, "needs a human: "+r.Why)
+	default:
+		fmt.Fprintln(out, "not done: "+r.Why)
 	}
 }
 

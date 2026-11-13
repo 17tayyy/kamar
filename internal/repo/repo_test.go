@@ -83,6 +83,18 @@ func TestACloneWorksOnItsOwnBranchAndCannotPush(t *testing.T) {
 	if branches := run(t, src, "git", "branch", "--list", "kamar/*"); branches != "" {
 		t.Errorf("the user's checkout got branches: %s", branches)
 	}
+	head, err := w.Head(ctx)
+	if err != nil || len(head) != 40 {
+		t.Fatalf("Head = %q, %v", head, err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "README.md"), []byte("changed\n"), 0o644)
+	os.WriteFile(filepath.Join(w.Dir, "stray.txt"), []byte("x\n"), 0o644)
+	if err := w.Restore(ctx, head); err != nil {
+		t.Fatal(err)
+	}
+	if dirty, _ := w.Dirty(ctx); dirty {
+		t.Error("Restore left changes behind")
+	}
 	bare := filepath.Join(t.TempDir(), "upstream.git")
 	run(t, data, "git", "init", "--quiet", "--bare", bare)
 	if err := w.Push(ctx, bare, "a-token"); err != nil {

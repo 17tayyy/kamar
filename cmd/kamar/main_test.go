@@ -57,6 +57,7 @@ func TestRunShowsTheAgentAndTheGates(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
 cat > /dev/null
+case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Adding the file.\nMore."},{"type":"tool_use","name":"Write","input":{"file_path":"/x/y/done.txt"}}]}}'
 echo hello > done.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done.txt.","session_id":"s-1","num_turns":2,"total_cost_usd":0.12}'
@@ -70,14 +71,14 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for _, want := range []string{"committing as Ada <ada@example.com>", "  . Adding the file.\n", "  > Write done.txt\n", "agent: success in 2 turns", "says: Added done.txt.",
-		"(the last one is kamar's", "  ok   file", "  ok   true", "\ndone\n"} {
+		"kamar committed what the agent left uncommitted", "  ok   file", "  ok   true", "review: approved. Looks right.", "\ndone\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the output lacks %q:\n%s", want, out)
 		}
 	}
 
 	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--gate", "false")
-	if !errors.Is(err, errQuiet) || !strings.Contains(out, "FAIL false: exit 1") || !strings.Contains(out, "\nnot done\n") {
+	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || !strings.Contains(out, "\nneeds a human: the gates still fail after 2 rounds\n") {
 		t.Errorf("a failing gate: %v\n%s", err, out)
 	}
 	if _, err := execute(t, "run", "--repo", src); err == nil {
@@ -125,7 +126,7 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	src := source(t)
 	t.Setenv("KAMAR_DATA", t.TempDir())
 	bin := filepath.Join(t.TempDir(), "claude")
-	script := "#!/bin/sh\ncat > /dev/null\necho hi > done.txt\n" +
+	script := "#!/bin/sh\ncat > /dev/null\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
 		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -151,7 +152,7 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	out, err := executeCtx(t, ctx, "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1")
-	if err != nil || !strings.Contains(out, ids[0]+" started: Add done.txt") || !strings.Contains(out, ids[0]+" done in 2 turns") {
+	if err != nil || !strings.Contains(out, ids[0]+" started: Add done.txt") || !strings.Contains(out, ids[0]+" done in 1 round") {
 		t.Errorf("serve = %v\n%s", err, out)
 	}
 	out, err = execute(t, "task", ids[0])

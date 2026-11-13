@@ -1,0 +1,283 @@
+package factory
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func source(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main")
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "init")
+	return dir
+}
+
+// fake is a claude that is the implementer, or the reviewer when it gets a schema. It keeps each call's prompt and
+// arguments in its state folder. The implementer commits a change to work.txt, unless state/implementer says to do
+// something else. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
+// "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict.
+type fake struct {
+	bin   string
+	state string
+}
+
+func newFake(t *testing.T) fake {
+	t.Helper()
+	state := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+S="` + state + `"
+n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
+cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
+case " $* " in
+*" --json-schema "*)
+	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"
+	v=$(cat "$S/verdict-$r" 2>/dev/null || echo approve)
+	case $v in
+	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
+	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;
+	tamper) echo x > tampered.txt; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
+	none) out='"x":0' ;;
+	esac
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"reviewed","session_id":"rev-'$n'",'"$out"'}' ;;
+*)
+	if [ -f "$S/implementer" ]; then sh "$S/implementer"; else echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"; fi
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"impl-1","num_turns":2}' ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return fake{bin: bin, state: state}
+}
+
+func (f fake) set(t *testing.T, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.state, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f fake) get(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.state, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func (f fake) factory(t *testing.T, review bool) Factory {
+	return Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: f.bin}, Review: review,
+		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
+}
+
+func TestADoneTaskWasCheckedAndReviewed(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt\nwith more detail.",
+		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Review == nil || !r.Rounds[0].Review.Approved() || r.Rounds[0].Review.Summary != "Looks right." {
+		t.Fatalf("report = %+v", r)
+	}
+	if r.Worktree.Branch != "kamar/"+r.ID || len(r.Commits) != 1 || r.Commits[0] != "work 1" {
+		t.Errorf("report = %+v", r)
+	}
+	if got := git(t, r.Worktree.Dir, "log", "-1", "--format=%an <%ae>"); got != "Ada <ada@example.com>" {
+		t.Errorf("the agent committed as %s", got)
+	}
+	impl, rev := fk.get(t, "prompt-1"), fk.get(t, "prompt-2")
+	if !strings.Contains(impl, "Add work.txt\nwith more detail.") || !strings.Contains(impl, "Do not push") {
+		t.Errorf("the implementer was told:\n%s", impl)
+	}
+	if !strings.Contains(rev, "you change nothing") || !strings.Contains(rev, "git diff origin/main...HEAD") || !strings.Contains(rev, "Add work.txt") {
+		t.Errorf("the reviewer was told:\n%s", rev)
+	}
+	args := fk.get(t, "args-2")
+	if !strings.Contains(args, "--json-schema") || !strings.Contains(args, "Bash(git diff *)") || strings.Contains(args, "Edit") || strings.Contains(args, "--resume") {
+		t.Errorf("the reviewer ran with:\n%s", args)
+	}
+	if !strings.Contains(fk.get(t, "args-1"), `"autoMemoryEnabled":false`) {
+		t.Error("the implementer ran without kamar's settings")
+	}
+	if _, err := os.Stat(filepath.Join(src, "work.txt")); err == nil {
+		t.Error("the work reached the user's checkout")
+	}
+}
+
+func TestTheAgentFixesWhatTheReviewerFound(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "major")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Done() || len(r.Rounds) != 2 || r.Rounds[0].Review.Approved() || !r.Rounds[1].Review.Approved() || len(r.Commits) != 2 {
+		t.Fatalf("report = %+v", r)
+	}
+	fix := fk.get(t, "prompt-3")
+	if !strings.Contains(fix, "needs another round") || !strings.Contains(fix, "[major] work.txt:1: the major problem Fix: do it right") {
+		t.Errorf("the fix was asked as:\n%s", fix)
+	}
+	if args := fk.get(t, "args-3"); !strings.Contains(args, "--resume\nimpl-1\n") {
+		t.Errorf("the fix did not resume the implementer's session:\n%s", args)
+	}
+	again := fk.get(t, "prompt-4")
+	if !strings.Contains(again, "already read this change") || !strings.Contains(again, "the major problem") || !strings.Contains(again, "..HEAD") {
+		t.Errorf("the second review was asked as:\n%s", again)
+	}
+}
+
+func TestATaskTheReviewerKeepsRejectingNeedsAHuman(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "major")
+	fk.set(t, "verdict-2", "major")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Done() || !r.NeedsHuman || len(r.Rounds) != 2 || !strings.Contains(r.Why, "reviewer still finds problems after 2 rounds") {
+		t.Errorf("report = %+v", r)
+	}
+	if !r.Publishable() {
+		t.Error("a task that needs a human cannot be published for one to look at")
+	}
+}
+
+func TestMinorFindingsDoNotBlock(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || len(r.Rounds[0].Review.Findings) != 1 {
+		t.Errorf("report = %+v, %v", r, err)
+	}
+}
+
+func TestTheAgentFixesWhatTheGatesFound(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt",
+		Gates: []gates.Gate{{Name: "twice", Command: "test $(wc -l < work.txt) -ge 2 || { echo only one line; exit 1; }"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Done() || len(r.Rounds) != 2 || r.Rounds[0].Review != nil || gates.Passed(r.Rounds[0].Gates) || r.Rounds[1].Review == nil {
+		t.Fatalf("report = %+v", r)
+	}
+	if fix := fk.get(t, "prompt-2"); !strings.Contains(fix, "These checks failed") || !strings.Contains(fix, "only one line") {
+		t.Errorf("the fix was asked as:\n%s", fix)
+	}
+}
+
+func TestAReviewerThatChangesFilesIsUndone(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "tamper")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Done() || !r.NeedsHuman || !r.Rounds[0].Review.Tampered || !strings.Contains(r.Why, "reviewer changed files") {
+		t.Errorf("report = %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(r.Worktree.Dir, "tampered.txt")); err == nil {
+		t.Error("the reviewer's file is still there")
+	}
+}
+
+func TestAReviewWithoutAVerdictNeedsAHuman(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "none")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.NeedsHuman || r.Rounds[0].Review.Invalid == "" {
+		t.Errorf("report = %+v, %v", r, err)
+	}
+}
+
+func TestWithoutReviewTheGatesAreEnough(t *testing.T) {
+	fk := newFake(t)
+	r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Review != nil || fk.get(t, "count") != "1\n" {
+		t.Errorf("report = %+v, %v", r, err)
+	}
+}
+
+func TestATaskWithoutChangesIsNotDone(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Nothing"})
+	if err != nil || r.Done() || r.NeedsHuman || r.Why != "the agent left no changes" {
+		t.Errorf("report = %+v, %v", r, err)
+	}
+}
+
+func TestWhatTheAgentLeftIsCommitted(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "echo hi > left.txt")
+	r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Add left.txt"})
+	if err != nil || !r.Done() || !r.Rounds[0].CommittedBy || !strings.Contains(r.DiffStat, "1 file changed") {
+		t.Errorf("report = %+v, %v", r, err)
+	}
+}
+
+func TestTasksOfOneRepositoryRunAtOnce(t *testing.T) {
+	src := source(t)
+	f := newFake(t).factory(t, false)
+	f.Runner.Binary = writeScript(t, `cat > /dev/null; echo "$PWD" > done.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","num_turns":1}'`)
+	errs := make(chan error, 4)
+	for i := range 4 {
+		go func() {
+			r, err := f.Run(context.Background(), Task{ID: fmt.Sprintf("t%d", i), Source: src, Text: "x"})
+			if err == nil && (r.ID != fmt.Sprintf("t%d", i) || !r.Done()) {
+				err = fmt.Errorf("report = %+v", r)
+			}
+			errs <- err
+		}()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func writeScript(t *testing.T, body string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
