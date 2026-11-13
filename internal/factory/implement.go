@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"text/template"
 	"time"
 
@@ -17,12 +18,15 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-// Task is one piece of work on a repository: where the repository is, what to do, and the checks that judge it.
+// Task is one piece of work on a repository: its id, where the repository is, what to do, and the checks that judge
+// it. OnEvent, when set, gets the events of its agent instead of the runner's OnEvent.
 type Task struct {
-	Source string
-	Base   string
-	Text   string
-	Gates  []gates.Gate
+	ID      string
+	Source  string
+	Base    string
+	Text    string
+	Gates   []gates.Gate
+	OnEvent func(agent.Event)
 }
 
 // Limits bound one step: turns and time for the agent, and time for each gate.
@@ -70,18 +74,12 @@ var implementTools = []string{"Read", "Edit", "Write", "Bash"}
 // left uncommitted, and the gates judge the branch. A run that stops short, by its limits or ctx, returns the report
 // so far and the error.
 func (f Factory) Implement(ctx context.Context, t Task) (Report, error) {
-	r := Report{ID: newID()}
-	clone, err := repo.Sync(ctx, t.Source, filepath.Join(f.Data, "repos", repo.Name(t.Source)))
-	if err != nil {
-		return r, err
+	r := Report{ID: t.ID}
+	if r.ID == "" {
+		r.ID = newID()
 	}
-	base := t.Base
-	if base == "" {
-		if base, err = clone.DefaultBranch(ctx); err != nil {
-			return r, err
-		}
-	}
-	if r.Worktree, err = clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", r.ID), "kamar/"+r.ID, base); err != nil {
+	var err error
+	if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
 	}
 	r.Log = filepath.Join(f.Data, "runs", r.ID, "implement.jsonl")
@@ -99,7 +97,11 @@ func (f Factory) Implement(ctx context.Context, t Task) (Report, error) {
 	}
 	actx, cancel := context.WithTimeout(ctx, f.limit(f.Limits.Agent, 30*time.Minute))
 	defer cancel()
-	r.Agent, err = f.Runner.Run(actx, agent.Spec{
+	runner := f.Runner
+	if t.OnEvent != nil {
+		runner.OnEvent = t.OnEvent
+	}
+	r.Agent, err = runner.Run(actx, agent.Spec{
 		Dir: r.Worktree.Dir, Prompt: prompt, Tools: implementTools, Allowed: implementTools,
 		Denied: []string{"Bash(git push *)"}, Model: f.Model, Effort: f.Effort, MaxTurns: f.maxTurns(), Log: log,
 		Settings: agentSettings, Env: f.Identity.Env(),
@@ -125,6 +127,28 @@ func (f Factory) Implement(ctx context.Context, t Task) (Report, error) {
 	}
 	r.Gates = gates.Run(ctx, r.Worktree.Dir, t.Gates, f.limit(f.Limits.Gate, 15*time.Minute))
 	return r, ctx.Err()
+}
+
+// clones serialises the work on each clone: fetching and adding worktrees, which git does not allow at once.
+var clones sync.Map
+
+// worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
+func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
+	dir := filepath.Join(f.Data, "repos", repo.Name(t.Source))
+	mu, _ := clones.LoadOrStore(dir, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	clone, err := repo.Sync(ctx, t.Source, dir)
+	if err != nil {
+		return repo.Worktree{}, err
+	}
+	base := t.Base
+	if base == "" {
+		if base, err = clone.DefaultBranch(ctx); err != nil {
+			return repo.Worktree{}, err
+		}
+	}
+	return clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, base)
 }
 
 func (f Factory) limit(d, otherwise time.Duration) time.Duration {

@@ -2,6 +2,7 @@ package factory
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,6 +98,27 @@ func TestImplementCommitsWhatTheAgentLeft(t *testing.T) {
 	}
 	if r.Done() {
 		t.Error("a task whose gate failed is done")
+	}
+}
+
+func TestTasksOfOneRepositoryRunAtOnce(t *testing.T) {
+	src := source(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	f := Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: fakeClaude(t, `echo "$PWD" > done.txt`)}}
+	errs := make(chan error, 4)
+	for i := range 4 {
+		go func() {
+			r, err := f.Implement(context.Background(), Task{ID: fmt.Sprintf("t%d", i), Source: src, Text: "x"})
+			if err == nil && (r.ID != fmt.Sprintf("t%d", i) || len(r.Commits) != 1) {
+				err = fmt.Errorf("report = %+v", r)
+			}
+			errs <- err
+		}()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
 	}
 }
 
