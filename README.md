@@ -9,6 +9,26 @@ request. You watch the agents work live and merge what you want.
 
 **Status:** early. Nothing here works yet.
 
+## Try it
+
+`kamar run` takes one task through an agent and the gates, in a clone and worktree of
+its own, so your checkout is never touched:
+
+```sh
+go install github.com/17tayyy/kamar/cmd/kamar@latest
+
+kamar run --repo ~/code/myproject \
+  --task "Fix the off-by-one in the pager" \
+  --gate vet="go vet ./..." --gate test="go test ./..." \
+  --pr
+```
+
+Each `--gate` is a command run in the worktree after the agent, as `NAME=COMMAND` or
+`COMMAND`. With `--pr`, a done task's branch is pushed and gets a draft pull request.
+The GitHub token goes in `~/.config/kamar/github-token`, readable only by you
+(`chmod 600`): a fine-grained token with Contents and Pull requests set to read and
+write. Agents never see it. `kamar run --help` has the rest.
+
 ## How it is meant to work
 
 - **One Go program.** `kamar serve` runs the factory, the API and the MCP server on one
