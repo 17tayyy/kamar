@@ -8,15 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -61,35 +60,17 @@ func Upstream(ctx context.Context, source string) (Repo, error) {
 
 // TokenFile is where kamar keeps its GitHub token: github-token in kamar's config folder.
 func TokenFile() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := config.Dir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "kamar", "github-token"), nil
+	return filepath.Join(dir, "github-token"), nil
 }
 
 // ReadToken reads the token from path, refusing a file others can read.
 func ReadToken(path string) (string, error) {
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("no GitHub token at %s: create a fine-grained token with access to the repositories kamar works on, "+
-			"with Contents and Pull requests set to read and write, and save it there, readable only by you (chmod 600)", path)
-	}
-	if err != nil {
-		return "", err
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("%s can be read by others: chmod 600 %s", path, path)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	token := strings.TrimSpace(string(data))
-	if token == "" {
-		return "", fmt.Errorf("%s is empty", path)
-	}
-	return token, nil
+	return config.ReadSecret(path, "create a fine-grained GitHub token with access to the repositories kamar works on, "+
+		"with Contents and Pull requests set to read and write")
 }
 
 // Client calls GitHub's API with kamar's token. API is GitHub's address unless a test sets another.
