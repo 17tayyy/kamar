@@ -76,6 +76,27 @@ func (c Clone) AddWorktree(ctx context.Context, dir, branch, base string) (Workt
 	return Worktree{Dir: dir, Branch: branch, Base: start}, nil
 }
 
+// Has reports whether the clone has a commit or ref.
+func (c Clone) Has(ctx context.Context, rev string) bool {
+	_, err := git(ctx, c.Dir, "cat-file", "-e", rev+"^{commit}")
+	return err == nil
+}
+
+// AddDetached makes a worktree at dir on a commit, without a branch, for reading.
+func (c Clone) AddDetached(ctx context.Context, dir, commit string) (Worktree, error) {
+	if _, err := git(ctx, c.Dir, "worktree", "add", "--quiet", "--detach", dir, commit); err != nil {
+		return Worktree{}, err
+	}
+	return Worktree{Dir: dir, Base: commit}, nil
+}
+
+// Fetch brings refs from url into the clone, with token as the password when url asks for one.
+func (c Clone) Fetch(ctx context.Context, url, token string, refspecs ...string) error {
+	args := append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper, "fetch", "--quiet", "--no-tags", url}, refspecs...)
+	_, err := gitEnv(ctx, c.Dir, []string{"KAMAR_PUSH_TOKEN=" + token}, args...)
+	return err
+}
+
 // RemoveWorktree deletes a worktree and keeps its branch.
 func (c Clone) RemoveWorktree(ctx context.Context, w Worktree) error {
 	_, err := git(ctx, c.Dir, "worktree", "remove", "--force", w.Dir)

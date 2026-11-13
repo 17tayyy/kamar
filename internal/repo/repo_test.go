@@ -114,6 +114,38 @@ func TestACloneWorksOnItsOwnBranchAndCannotPush(t *testing.T) {
 	}
 }
 
+func TestAPullRequestIsReadInADetachedWorktree(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	run(t, src, "git", "switch", "--quiet", "-c", "feature")
+	os.WriteFile(filepath.Join(src, "feature.txt"), []byte("x\n"), 0o644)
+	run(t, src, "git", "add", ".")
+	run(t, src, "git", "commit", "--quiet", "-m", "feature")
+	head := run(t, src, "git", "rev-parse", "HEAD")
+	run(t, src, "git", "update-ref", "refs/pull/7/head", head)
+	run(t, src, "git", "switch", "--quiet", "main")
+	c, err := Sync(ctx, src, filepath.Join(t.TempDir(), "api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Fetch(ctx, src, "", "+refs/pull/7/head:refs/kamar/pull/7"); err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddDetached(ctx, filepath.Join(t.TempDir(), "pull-7"), "refs/kamar/pull/7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := w.Head(ctx); got != head {
+		t.Errorf("the worktree is at %s, not %s", got, head)
+	}
+	if _, err := os.Stat(filepath.Join(w.Dir, "feature.txt")); err != nil {
+		t.Error("the pull request's file is not in the worktree")
+	}
+	if err := c.RemoveWorktree(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSyncFetchesWhatTheSourceGotSince(t *testing.T) {
 	ctx := context.Background()
 	src := source(t)

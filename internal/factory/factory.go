@@ -236,26 +236,37 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	return true, w.CommitAll(ctx, f.Identity, "Uncommitted work of the agent\n\nTask: "+firstLine(t.Text))
 }
 
-// clones serialises the work on each clone: fetching and adding worktrees, which git does not allow at once.
+// clones serialises the work on each clone: fetching and adding or removing worktrees, which git does not allow at
+// once.
 var clones sync.Map
+
+// locked runs do holding the lock of the clone at dir.
+func (f Factory) locked(dir string, do func()) {
+	mu, _ := clones.LoadOrStore(dir, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	do()
+}
 
 // worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
 func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
 	dir := filepath.Join(f.Data, "repos", repo.Name(t.Source))
-	mu, _ := clones.LoadOrStore(dir, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
-	clone, err := repo.Sync(ctx, t.Source, dir)
-	if err != nil {
-		return repo.Worktree{}, err
-	}
-	base := t.Base
-	if base == "" {
-		if base, err = clone.DefaultBranch(ctx); err != nil {
-			return repo.Worktree{}, err
+	var w repo.Worktree
+	var err error
+	f.locked(dir, func() {
+		var clone repo.Clone
+		if clone, err = repo.Sync(ctx, t.Source, dir); err != nil {
+			return
 		}
-	}
-	return clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, base)
+		base := t.Base
+		if base == "" {
+			if base, err = clone.DefaultBranch(ctx); err != nil {
+				return
+			}
+		}
+		w, err = clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, base)
+	})
+	return w, err
 }
 
 func (f Factory) limit(d, otherwise time.Duration) time.Duration {
