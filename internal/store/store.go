@@ -85,7 +85,30 @@ CREATE TABLE usage (
 	updated_at TEXT NOT NULL
 );`, `
 ALTER TABLE tasks ADD COLUMN issue TEXT NOT NULL DEFAULT '';
-CREATE INDEX tasks_issue ON tasks(issue) WHERE issue != '';`}
+CREATE INDEX tasks_issue ON tasks(issue) WHERE issue != '';`, `
+CREATE TABLE pulls (
+	repo       TEXT NOT NULL,
+	number     INTEGER NOT NULL,
+	pull       TEXT NOT NULL,
+	files      TEXT NOT NULL DEFAULT '[]',
+	task_id    TEXT NOT NULL DEFAULT '',
+	brief      TEXT NOT NULL DEFAULT '',
+	brief_sha  TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (repo, number)
+);
+CREATE TABLE releases (
+	repo  TEXT NOT NULL,
+	name  TEXT NOT NULL,
+	sha   TEXT NOT NULL,
+	at    TEXT NOT NULL,
+	pulls TEXT NOT NULL DEFAULT '[]',
+	PRIMARY KEY (repo, name)
+);
+CREATE TABLE synced (
+	repo TEXT PRIMARY KEY,
+	at   TEXT NOT NULL
+);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
