@@ -93,6 +93,9 @@ func report(out io.Writer, r factory.Report) {
 			}
 		}
 		if v := rd.Review; v != nil {
+			if a := v.Agent; a.SessionID != "" {
+				fmt.Fprintf(out, "  reviewer: %d turns, %s, about $%.2f\n", a.Turns, a.Duration.Round(time.Second), a.CostUSD)
+			}
 			switch {
 			case v.Tampered:
 				fmt.Fprintln(out, "  review: the reviewer changed files, and kamar undid them")
