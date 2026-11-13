@@ -1,0 +1,139 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const stream = `{"type":"system","subtype":"init","session_id":"s-1","tools":["Read"]}
+{"type":"assistant","session_id":"s-1","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"hello.txt"}}]}}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.1,"resetsAt":1794580200,"status":"allowed"},"seven_day":{"utilization":0.57,"resetsAt":1794618000,"status":"allowed"}}}}
+{"type":"user","session_id":"s-1","message":{"content":[{"type":"tool_result","content":"banana split"}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"banana","session_id":"s-1","num_turns":2,"total_cost_usd":0.06,"permission_denials":[]}
+`
+
+// fakeClaude writes a claude that records how it was called into dir and then runs body.
+func fakeClaude(t *testing.T, body string) (bin, dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	bin = filepath.Join(dir, "claude")
+	script := "#!/bin/sh\n" +
+		"for a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"" + dir + "/args\"\n" +
+		"cat > \"" + dir + "/stdin\"\n" +
+		"env > \"" + dir + "/env\"\n" +
+		"pwd > \"" + dir + "/pwd\"\n" + body + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "stream"), []byte(stream), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return bin, dir
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
+	bin, dir := fakeClaude(t, `cat "$(dirname "$0")/stream"`)
+	work := t.TempDir()
+	t.Setenv("CLAUDECODE", "1")
+	var log bytes.Buffer
+	var types []string
+	r := Runner{Binary: bin, OnEvent: func(e Event) { types = append(types, e.Type) }}
+	res, err := r.Run(context.Background(), Spec{
+		Dir: work, Prompt: "Read hello.txt", Tools: []string{"Read", "Grep"}, Allowed: []string{"Read"},
+		Model: "claude-opus-5-5", MaxTurns: 3, Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=t"}, Log: &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SessionID != "s-1" || res.Subtype != "success" || res.IsError || res.Text != "banana" || res.Turns != 2 || res.CostUSD != 0.06 {
+		t.Errorf("result = %+v", res)
+	}
+	if res.Usage.FiveHour.Utilization != 0.1 || res.Usage.SevenDay.Utilization != 0.57 || !res.Usage.SevenDay.ResetsAt.Equal(time.Unix(1794618000, 0)) {
+		t.Errorf("usage = %+v", res.Usage)
+	}
+	if want := []string{"system", "assistant", "rate_limit_event", "user", "result"}; !slices.Equal(types, want) {
+		t.Errorf("events = %v", types)
+	}
+	if log.String() != stream {
+		t.Errorf("the log does not hold the stream as it came:\n%s", log.String())
+	}
+	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
+	for _, pair := range [][2]string{{"--output-format", "stream-json"}, {"--setting-sources", "project"}, {"--permission-mode", "dontAsk"},
+		{"--tools", "Read,Grep"}, {"--allowedTools", "Read"}, {"--model", "claude-opus-5-5"}, {"--max-turns", "3"}} {
+		if i := slices.Index(args, pair[0]); i < 0 || i+1 >= len(args) || args[i+1] != pair[1] {
+			t.Errorf("args lack %s %s: %v", pair[0], pair[1], args)
+		}
+	}
+	if !slices.Contains(args, "--strict-mcp-config") || slices.Contains(args, "--resume") {
+		t.Errorf("args = %v", args)
+	}
+	if got := read(t, filepath.Join(dir, "stdin")); got != "Read hello.txt" {
+		t.Errorf("the prompt went in as %q", got)
+	}
+	if got := strings.TrimSpace(read(t, filepath.Join(dir, "pwd"))); got != work {
+		t.Errorf("ran in %s", got)
+	}
+	env := read(t, filepath.Join(dir, "env"))
+	if strings.Contains(env, "CLAUDECODE") || !strings.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN=t") {
+		t.Errorf("the agent's environment:\n%s", env)
+	}
+}
+
+func TestToolsCanBeNone(t *testing.T) {
+	if got := (Spec{}).args(); !slices.Contains(got, "--tools") || got[slices.Index(got, "--tools")+1] != "" {
+		t.Errorf("a spec without tools should pass --tools \"\": %v", got)
+	}
+}
+
+func TestAnErrorResultIsAResult(t *testing.T) {
+	bin, _ := fakeClaude(t, `echo '{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"s-2","num_turns":3}'`)
+	res, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: t.TempDir()})
+	if err != nil || res.Subtype != "error_max_turns" || !res.IsError || res.Turns != 3 {
+		t.Errorf("Run = %+v, %v", res, err)
+	}
+}
+
+func TestACrashSaysWhy(t *testing.T) {
+	bin, _ := fakeClaude(t, `echo boom >&2; exit 3`)
+	_, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: t.TempDir()})
+	if !errors.Is(err, ErrNoResult) || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCancellingStopsTheRun(t *testing.T) {
+	for name, body := range map[string]string{
+		"it stops when asked":        `sleep 30`,
+		"it is killed when it won't": `trap '' TERM; sleep 30`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin, _ := fakeClaude(t, body)
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			_, err := Runner{Binary: bin, Grace: 300 * time.Millisecond}.Run(ctx, Spec{Dir: t.TempDir()})
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("err = %v", err)
+			}
+			if took := time.Since(start); took > 5*time.Second {
+				t.Errorf("stopping took %s", took)
+			}
+		})
+	}
+}

@@ -1,0 +1,279 @@
+// Package agent runs one step of Claude Code headless and reports what it did.
+package agent
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, and Allowed the
+// ones it uses without asking; anything else that would ask is denied, since nobody is there to answer.
+type Spec struct {
+	Dir          string
+	Prompt       string
+	AppendSystem string
+	Tools        []string
+	Allowed      []string
+	Model        string
+	Effort       string
+	MaxTurns     int
+	SessionID    string
+	Resume       string
+	MCPConfig    string
+	Settings     string
+	Env          []string
+	Log          io.Writer
+}
+
+// Result is how a run ended, as its last event says.
+type Result struct {
+	SessionID string
+	Subtype   string
+	IsError   bool
+	Text      string
+	Turns     int
+	CostUSD   float64
+	Denials   int
+	Duration  time.Duration
+	Usage     Usage
+}
+
+// Usage is where the Claude plan stands, as the last rate limit event of the run said.
+type Usage struct {
+	Status   string
+	FiveHour Window
+	SevenDay Window
+}
+
+// Window is one usage window of the plan: how much of it is used, from 0 to 1, and when it starts over.
+type Window struct {
+	Utilization float64
+	ResetsAt    time.Time
+	Status      string
+}
+
+// Event is one line of the run's stream, with its type and the line as it came.
+type Event struct {
+	Type    string
+	Subtype string
+	Raw     json.RawMessage
+}
+
+// Runner starts Claude Code. OnEvent, when set, gets every event as it arrives; Grace is how long a cancelled run
+// has to stop before it is killed.
+type Runner struct {
+	Binary  string
+	OnEvent func(Event)
+	Grace   time.Duration
+}
+
+// ErrNoResult marks a run that ended without its result event.
+var ErrNoResult = errors.New("claude ended without a result")
+
+// Run runs the spec until Claude Code ends or ctx does. A run that ends with an error result, such as running out of
+// turns, returns that result and no error; a run cut short returns ctx's error.
+func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
+	bin := r.Binary
+	if bin == "" {
+		bin = "claude"
+	}
+	cmd := exec.Command(bin, s.args()...)
+	cmd.Dir = s.Dir
+	cmd.Env = append(baseEnv(), s.Env...)
+	cmd.Stdin = strings.NewReader(s.Prompt)
+	var stderr tail
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return Result{}, err
+	}
+	ownGroup(cmd)
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		return Result{}, err
+	}
+	stopped := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			terminate(cmd)
+			select {
+			case <-stopped:
+			case <-time.After(r.grace()):
+				kill(cmd)
+			}
+		case <-stopped:
+		}
+	}()
+	res, found, readErr := r.read(stdout, s.Log)
+	waitErr := cmd.Wait()
+	close(stopped)
+	res.Duration = time.Since(start)
+	switch {
+	case ctx.Err() != nil:
+		return res, ctx.Err()
+	case readErr != nil:
+		return res, readErr
+	case !found && waitErr != nil:
+		return res, fmt.Errorf("%w: %v: %s", ErrNoResult, waitErr, stderr.String())
+	case !found:
+		return res, ErrNoResult
+	}
+	return res, nil
+}
+
+func (r Runner) grace() time.Duration {
+	if r.Grace > 0 {
+		return r.Grace
+	}
+	return 10 * time.Second
+}
+
+func (s Spec) args() []string {
+	a := []string{"-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--strict-mcp-config",
+		"--permission-mode", "dontAsk", "--tools", strings.Join(s.Tools, ",")}
+	if len(s.Allowed) > 0 {
+		a = append(a, "--allowedTools", strings.Join(s.Allowed, ","))
+	}
+	for _, f := range []struct{ flag, value string }{
+		{"--mcp-config", s.MCPConfig}, {"--settings", s.Settings}, {"--model", s.Model}, {"--effort", s.Effort},
+		{"--session-id", s.SessionID}, {"--resume", s.Resume}, {"--append-system-prompt", s.AppendSystem},
+	} {
+		if f.value != "" {
+			a = append(a, f.flag, f.value)
+		}
+	}
+	if s.MaxTurns > 0 {
+		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
+	}
+	return a
+}
+
+// baseEnv is the little of this process's environment an agent gets, so the variables of the session that started
+// kamar, such as Claude Code's own, never reach it.
+func baseEnv() []string {
+	var env []string
+	for _, k := range []string{"HOME", "PATH", "LANG", "TMPDIR", "USER"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+func (r Runner) read(stdout io.Reader, log io.Writer) (Result, bool, error) {
+	var res Result
+	found := false
+	br := bufio.NewReaderSize(stdout, 1<<16)
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			if log != nil {
+				if _, werr := log.Write(line); werr != nil {
+					return res, found, werr
+				}
+			}
+			r.handle(bytes.TrimSpace(line), &res, &found)
+		}
+		if errors.Is(err, io.EOF) {
+			return res, found, nil
+		}
+		if err != nil {
+			return res, found, err
+		}
+	}
+}
+
+func (r Runner) handle(line []byte, res *Result, found *bool) {
+	var head struct {
+		Type    string `json:"type"`
+		Subtype string `json:"subtype"`
+	}
+	if json.Unmarshal(line, &head) != nil {
+		return
+	}
+	if r.OnEvent != nil {
+		r.OnEvent(Event{Type: head.Type, Subtype: head.Subtype, Raw: append(json.RawMessage(nil), line...)})
+	}
+	switch head.Type {
+	case "rate_limit_event":
+		var e rateLimitEvent
+		if json.Unmarshal(line, &e) == nil {
+			res.Usage = e.usage()
+		}
+	case "result":
+		var e resultEvent
+		if json.Unmarshal(line, &e) == nil {
+			*found = true
+			res.SessionID, res.Subtype, res.IsError, res.Text = e.SessionID, e.Subtype, e.IsError, e.Result
+			res.Turns, res.CostUSD, res.Denials = e.NumTurns, e.TotalCostUSD, len(e.PermissionDenials)
+		}
+	}
+}
+
+type resultEvent struct {
+	Subtype           string            `json:"subtype"`
+	IsError           bool              `json:"is_error"`
+	Result            string            `json:"result"`
+	SessionID         string            `json:"session_id"`
+	NumTurns          int               `json:"num_turns"`
+	TotalCostUSD      float64           `json:"total_cost_usd"`
+	PermissionDenials []json.RawMessage `json:"permission_denials"`
+}
+
+type rateLimitEvent struct {
+	Info struct {
+		Status  string `json:"status"`
+		Windows map[string]struct {
+			Utilization float64 `json:"utilization"`
+			ResetsAt    int64   `json:"resetsAt"`
+			Status      string  `json:"status"`
+		} `json:"unifiedWindows"`
+	} `json:"rate_limit_info"`
+}
+
+func (e rateLimitEvent) usage() Usage {
+	u := Usage{Status: e.Info.Status}
+	window := func(name string) Window {
+		w, ok := e.Info.Windows[name]
+		if !ok {
+			return Window{}
+		}
+		return Window{Utilization: w.Utilization, ResetsAt: time.Unix(w.ResetsAt, 0), Status: w.Status}
+	}
+	u.FiveHour, u.SevenDay = window("five_hour"), window("seven_day")
+	return u
+}
+
+// tail keeps the last few KB written to it, enough to say why a process failed.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if over := len(t.buf) - 4096; over > 0 {
+		t.buf = t.buf[over:]
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
+}
