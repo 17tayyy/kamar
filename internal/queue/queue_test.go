@@ -15,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -179,7 +180,7 @@ func TestTheWorkerWaitsForThePlan(t *testing.T) {
 	}
 	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
 	var said []string
-	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond, Pause: Pause{FiveHour: 0.9},
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond, Pause: plan.Limits{FiveHour: 0.9},
 		Say: func(line string) { said = append(said, line) }}
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()

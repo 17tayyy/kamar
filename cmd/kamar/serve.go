@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
 )
 
@@ -52,7 +53,7 @@ func newServeCmd() *cobra.Command {
 			w := &queue.Worker{
 				Exec:    e,
 				Agents:  agents,
-				Pause:   queue.Pause{FiveHour: pause5h / 100, SevenDay: pauseWeek / 100},
+				Pause:   plan.Limits{FiveHour: pause5h / 100, SevenDay: pauseWeek / 100},
 				Say:     say,
 				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
 			}

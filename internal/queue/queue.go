@@ -12,6 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -108,13 +109,6 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 	return pr, e.Store.SetPR(t.ID, pr.Number, pr.URL)
 }
 
-// Pause is the share of each usage window of the Claude plan at which the queue stops taking tasks until the window
-// starts over; 0 never stops.
-type Pause struct {
-	FiveHour float64
-	SevenDay float64
-}
-
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.
 type Intake interface {
 	Poll(ctx context.Context) (int, error)
@@ -126,7 +120,7 @@ type Intake interface {
 type Worker struct {
 	Exec      Exec
 	Agents    int
-	Pause     Pause
+	Pause     plan.Limits
 	Every     time.Duration
 	Intake    Intake
 	PollEvery time.Duration
@@ -212,17 +206,7 @@ func (w *Worker) paused() (time.Time, string) {
 	if err != nil {
 		return time.Time{}, ""
 	}
-	now := w.clock()
-	for _, c := range []struct {
-		name  string
-		limit float64
-		win   agent.Window
-	}{{"the five-hour window", w.Pause.FiveHour, u.FiveHour}, {"the week", w.Pause.SevenDay, u.SevenDay}} {
-		if c.limit > 0 && c.win.Utilization >= c.limit && now.Before(c.win.ResetsAt) {
-			return c.win.ResetsAt, fmt.Sprintf("the plan is at %.0f%% of %s", 100*c.win.Utilization, c.name)
-		}
-	}
-	return time.Time{}, ""
+	return w.Pause.Wait(u, w.clock())
 }
 
 func (w *Worker) sleep(ctx context.Context, d time.Duration) {
