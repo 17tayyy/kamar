@@ -7,7 +7,8 @@ work and proposes it; once you approve, a factory runs several Claude Code agent
 parallel, each in its own git worktree, and every piece of work ends in a draft pull
 request. You watch the agents work live and merge what you want.
 
-**Status:** early. Nothing here works yet.
+**Status:** early. `kamar run` takes one task through an agent, the gates and a draft pull
+request; the rest is not built yet.
 
 ## Try it
 
@@ -15,7 +16,7 @@ request. You watch the agents work live and merge what you want.
 its own, so your checkout is never touched:
 
 ```sh
-go install github.com/17tayyy/kamar/cmd/kamar@latest
+go build -o ~/.local/bin/kamar ./cmd/kamar    # from a clone of this repository
 
 kamar run --repo ~/code/myproject \
   --task "Fix the off-by-one in the pager" \
