@@ -1,0 +1,316 @@
+// Package watch follows the pull requests and releases of the repositories kamar works on, everyone's and not only
+// kamar's, and has each pull request briefed for a person.
+package watch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// GitHub is how the watcher reaches a repository's GitHub: the repository its source stands for, and a client.
+type GitHub func(ctx context.Context, source string) (github.Repo, github.Client, error)
+
+// Watcher keeps the configured repositories' pull requests and releases in the store and briefs the pull requests.
+// Since is how far back it looks the first time, and how old a merged pull request may be to be briefed. Say, when
+// set, gets a line on each brief and each thing that went wrong.
+type Watcher struct {
+	Store   *store.Store
+	Factory factory.Factory
+	Config  config.Config
+	GitHub  GitHub
+	Since   time.Duration
+	Say     func(string)
+	now     func() time.Time
+	fetch   func(github.Repo) string
+}
+
+// Sync reads each configured repository's pull requests updated since it last looked, and its new releases.
+func (w *Watcher) Sync(ctx context.Context) error {
+	var errs []error
+	for _, r := range w.Config.Repos {
+		if err := w.sync(ctx, r); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", repo.Name(r.Source), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
+	gr, client, err := w.GitHub(ctx, r.Source)
+	if err != nil {
+		return err
+	}
+	name := gr.String()
+	last, err := w.Store.Synced(name)
+	if err != nil {
+		return err
+	}
+	started := w.clock()
+	since := started.Add(-w.since())
+	if !last.IsZero() {
+		since = last.Add(-time.Hour)
+	}
+	pulls, err := client.Pulls(ctx, gr, since, 300)
+	if err != nil {
+		return err
+	}
+	for _, p := range pulls {
+		files, err := client.Files(ctx, gr, p.Number)
+		if err != nil {
+			return err
+		}
+		task := ""
+		if id, ok := strings.CutPrefix(p.Head, "kamar/"); ok {
+			if t, err := w.Store.Get(id); err == nil && t.ID == id {
+				task = id
+			}
+		}
+		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {
+			return err
+		}
+	}
+	if err := w.releases(ctx, r, gr, client.Token); err != nil {
+		return err
+	}
+	return w.Store.SetSynced(name, started)
+}
+
+// releases records the repository's releases it has not yet: each new tag that matches its pattern, with the merged
+// pull requests it is the first to carry, or each merge into its release branch.
+func (w *Watcher) releases(ctx context.Context, r config.Repo, gr github.Repo, token string) error {
+	name := gr.String()
+	known, err := w.Store.Releases(name, 1000)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, k := range known {
+		seen[k.Name] = true
+	}
+	pulls, err := w.Store.Pulls(name, false, 1000)
+	if err != nil {
+		return err
+	}
+	if r.Release.Branch != "" {
+		for _, p := range pulls {
+			if p.Pull.Merged == nil || p.Pull.Base != r.Release.Branch || seen[fmt.Sprintf("#%d", p.Pull.Number)] {
+				continue
+			}
+			rel := store.Release{Repo: name, Name: fmt.Sprintf("#%d", p.Pull.Number), SHA: p.Pull.MergeCommit, At: *p.Pull.Merged, Pulls: []int{p.Pull.Number}}
+			if err := w.Store.SaveRelease(rel); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	pattern := r.Release.Tags
+	if pattern == "" {
+		pattern = "v*"
+	}
+	dir := repo.CloneDir(w.Factory.Data, r.Source)
+	var tags []repo.Tag
+	var clone repo.Clone
+	repo.Locked(dir, func() {
+		if clone, err = repo.Sync(ctx, r.Source, dir); err != nil {
+			return
+		}
+		if err = clone.Fetch(ctx, w.fetchURL(gr), token, "+refs/tags/*:refs/tags/*"); err != nil {
+			return
+		}
+		tags, err = clone.Tags(ctx, pattern)
+	})
+	if err != nil {
+		return err
+	}
+	oldest := w.clock().Add(-w.since())
+	for i, t := range tags {
+		if seen[t.Name] || t.At.Before(oldest) {
+			continue
+		}
+		rel := store.Release{Repo: name, Name: t.Name, SHA: t.SHA, At: t.At}
+		for _, p := range pulls {
+			if p.Pull.Merged == nil || p.Pull.MergeCommit == "" || !clone.Contains(ctx, t.SHA, p.Pull.MergeCommit) {
+				continue
+			}
+			if i > 0 && clone.Contains(ctx, tags[i-1].SHA, p.Pull.MergeCommit) {
+				continue
+			}
+			rel.Pulls = append(rel.Pulls, p.Pull.Number)
+		}
+		slices.Sort(rel.Pulls)
+		if err := w.Store.SaveRelease(rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Wanting lists the pull requests that need a brief, newest first: the open ones whose brief read an older commit, or
+// that have none, and the merged ones never briefed that are no older than Since.
+func (w *Watcher) Wanting() ([]store.Pull, error) {
+	pulls, err := w.Store.Pulls("", false, 1000)
+	if err != nil {
+		return nil, err
+	}
+	oldest := w.clock().Add(-w.since())
+	var out []store.Pull
+	for _, p := range pulls {
+		merged := p.Pull.Merged != nil && p.Pull.Merged.After(oldest) && len(p.Brief) == 0
+		if p.Stale() || merged {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// BriefNext briefs up to n of the pull requests that need it, and returns how many it briefed. A brief that fails is
+// kept with its error, so the same commit is not tried again.
+func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
+	pulls, err := w.Wanting()
+	if err != nil {
+		return 0, err
+	}
+	sources := map[string]config.Repo{}
+	clients := map[string]github.Client{}
+	for _, r := range w.Config.Repos {
+		gr, c, err := w.GitHub(ctx, r.Source)
+		if err != nil {
+			continue
+		}
+		sources[gr.String()], clients[gr.String()] = r, c
+	}
+	done := 0
+	for _, p := range pulls {
+		if done == n || ctx.Err() != nil {
+			break
+		}
+		r, ok := sources[p.Repo]
+		if !ok {
+			continue
+		}
+		gr, _ := github.ParseRemote("https://github.com/" + p.Repo)
+		b, err := w.Factory.Brief(ctx, factory.PullRequest{
+			Source: r.Source, FetchURL: w.fetchURL(gr), Token: clients[p.Repo].Token, Number: p.Pull.Number,
+			Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author, Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA,
+			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p),
+		})
+		if ctx.Err() != nil {
+			return done, nil
+		}
+		if err != nil {
+			b.Error = err.Error()
+			w.say("%s#%d: %v", p.Repo, p.Pull.Number, err)
+		} else {
+			w.say("briefed %s#%d: %s", p.Repo, p.Pull.Number, p.Pull.Title)
+		}
+		data, merr := json.Marshal(b)
+		if merr != nil {
+			return done, merr
+		}
+		if err := w.Store.SetBrief(p.Repo, p.Pull.Number, p.Pull.HeadSHA, data); err != nil {
+			return done, err
+		}
+		done++
+	}
+	return done, nil
+}
+
+// context is what kamar knows of why a pull request was made: the task it came from, what its agent said and what
+// its reviewer found.
+func (w *Watcher) context(p store.Pull) string {
+	if p.TaskID == "" {
+		return ""
+	}
+	t, err := w.Store.Get(p.TaskID)
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "kamar made it as task %s", t.ID)
+	if t.Issue != "" {
+		fmt.Fprintf(&b, ", for the Linear issue %s", t.Issue)
+	}
+	b.WriteString(". The task:\n" + strings.TrimSpace(t.Text) + "\n")
+	var r factory.Report
+	if json.Unmarshal(t.Report, &r) == nil {
+		last := r.Last()
+		if s := strings.TrimSpace(last.Agent.Text); s != "" {
+			b.WriteString("\nWhat its agent said when it finished:\n" + s + "\n")
+		}
+		if v := last.Review; v != nil && v.Summary != "" {
+			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")
+			for _, f := range v.Findings {
+				fmt.Fprintf(&b, "- [%s] %s: %s\n", f.Severity, f.File, f.Problem)
+			}
+		}
+	}
+	return b.String()
+}
+
+// Overlaps lists, for each open pull request, by "owner/name#number", the other open ones of its repository that
+// touch one of its files.
+func Overlaps(pulls []store.Pull) map[string][]int {
+	byFile := map[string][]store.Pull{}
+	for _, p := range pulls {
+		if !p.Pull.Open() {
+			continue
+		}
+		for _, f := range p.Files {
+			byFile[p.Repo+":"+f.Path] = append(byFile[p.Repo+":"+f.Path], p)
+		}
+	}
+	out := map[string][]int{}
+	for _, ps := range byFile {
+		for _, a := range ps {
+			key := fmt.Sprintf("%s#%d", a.Repo, a.Pull.Number)
+			for _, b := range ps {
+				if b.Pull.Number != a.Pull.Number && !slices.Contains(out[key], b.Pull.Number) {
+					out[key] = append(out[key], b.Pull.Number)
+				}
+			}
+		}
+	}
+	for k := range out {
+		slices.Sort(out[k])
+	}
+	return out
+}
+
+// fetchURL is where the repository's refs are fetched from: its GitHub address, unless a test sets another.
+func (w *Watcher) fetchURL(gr github.Repo) string {
+	if w.fetch != nil {
+		return w.fetch(gr)
+	}
+	return gr.CloneURL()
+}
+
+func (w *Watcher) since() time.Duration {
+	if w.Since > 0 {
+		return w.Since
+	}
+	return 14 * 24 * time.Hour
+}
+
+func (w *Watcher) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
+}
+
+func (w *Watcher) say(format string, args ...any) {
+	if w.Say != nil {
+		w.Say(fmt.Sprintf(format, args...))
+	}
+}

@@ -1,0 +1,358 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
+)
+
+func newWatchCmd() *cobra.Command {
+	var af agentFlags
+	var briefs int
+	cmd := &cobra.Command{
+		Use:   "watch",
+		Short: "Read the pull requests and releases of kamar's repositories now, and brief the pull requests",
+		Long: "Read the pull requests and releases of the repositories in kamar.yaml now, everyone's and not\n" +
+			"only kamar's, and brief up to --briefs of the pull requests that need it: an agent that only\n" +
+			"reads writes what a person needs to know to merge each one. kamar serve does this every few\n" +
+			"minutes. A release is a tag that matches the repository's release.tags (\"v*\" by default), or\n" +
+			"every merge into its release.branch.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			out := cmd.OutOrStdout()
+			w, err := watcher(k, &af, func(line string) { fmt.Fprintln(out, line) })
+			if err != nil {
+				return err
+			}
+			if err := w.Sync(cmd.Context()); err != nil {
+				return err
+			}
+			n, err := w.BriefNext(cmd.Context(), briefs)
+			if err != nil {
+				return err
+			}
+			wanting, _ := w.Wanting()
+			fmt.Fprintf(out, "briefed %d pull requests; %d still want a brief\n", n, len(wanting))
+			return nil
+		},
+	}
+	af.bind(cmd)
+	cmd.Flags().IntVar(&briefs, "briefs", 10, "the most pull requests to brief now")
+	return cmd
+}
+
+// watcher follows the repositories of kamar.yaml with kamar's GitHub token.
+func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error) {
+	c, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	if len(c.Repos) == 0 {
+		return nil, fmt.Errorf("kamar.yaml lists no repositories: kamar linear --help shows how to write it")
+	}
+	f, err := af.factory(k.data, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &watch.Watcher{Store: k.store, Factory: f, Config: c, GitHub: githubAccess(), Say: say}, nil
+}
+
+// watchEvery syncs and briefs every interval until ctx ends, briefing at most a few at a time and none while the plan
+// is at its limits.
+func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string)) {
+	for {
+		if err := w.Sync(ctx); err != nil && ctx.Err() == nil {
+			say("watching: " + err.Error())
+		}
+		if u, _, err := s.Usage(); err == nil {
+			if until, _ := limits.Wait(u, time.Now()); until.IsZero() {
+				if _, err := w.BriefNext(ctx, 5); err != nil && ctx.Err() == nil {
+					say("briefing: " + err.Error())
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+func newPRsCmd() *cobra.Command {
+	var all bool
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "prs",
+		Short: "List the open pull requests waiting for a merge, each with what it does and why",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			pulls, err := k.store.Pulls("", !all, limit)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if len(pulls) == 0 {
+				fmt.Fprintln(out, "no open pull requests: kamar watch reads them")
+				return nil
+			}
+			overlaps := watch.Overlaps(pulls)
+			for _, p := range pulls {
+				listPull(out, p, overlaps[fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number)])
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&all, "all", false, "list merged and closed pull requests too")
+	cmd.Flags().IntVarP(&limit, "limit", "n", 30, "how many to list")
+	return cmd
+}
+
+func listPull(out io.Writer, p store.Pull, overlap []int) {
+	state := ""
+	switch {
+	case p.Pull.Merged != nil:
+		state = " merged"
+	case !p.Pull.Open():
+		state = " closed"
+	case p.Pull.Draft:
+		state = " draft"
+	}
+	fmt.Fprintf(out, "%s#%d%s  %s  %s  %s\n", p.Repo, p.Pull.Number, state, p.Pull.Author, age(p.Pull.Updated), p.Pull.Title)
+	b, ok := pullBrief(p)
+	switch {
+	case !ok:
+		fmt.Fprintln(out, "    no brief yet")
+	case b.Error != "":
+		fmt.Fprintln(out, "    the brief failed: "+b.Error)
+	default:
+		fmt.Fprintln(out, "    "+b.Summary)
+		if b.Why != "" {
+			fmt.Fprintln(out, "    why: "+b.Why)
+		}
+		for _, r := range b.Risks {
+			if r.Level == "high" {
+				fmt.Fprintln(out, "    high risk: "+r.What)
+			}
+		}
+		if b.Beyond != "" {
+			fmt.Fprintln(out, "    beyond what it was asked: "+b.Beyond)
+		}
+		if b.Mixed != "" {
+			fmt.Fprintln(out, "    mixes: "+b.Mixed)
+		}
+		if p.Stale() {
+			fmt.Fprintln(out, "    (the brief read an older commit)")
+		}
+	}
+	if len(overlap) > 0 {
+		fmt.Fprintf(out, "    touches the same files as %s\n", numbers(overlap))
+	}
+}
+
+func newPRCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "pr <owner/name#number>",
+		Short: "Show a pull request's brief: what it does, why, its risks and what to look at",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			name, number, err := parsePull(k.store, args[0])
+			if err != nil {
+				return err
+			}
+			p, err := k.store.GetPull(name, number)
+			if err != nil {
+				return err
+			}
+			open, _ := k.store.Pulls(name, true, 500)
+			showPull(cmd.OutOrStdout(), p, watch.Overlaps(append(open, p))[fmt.Sprintf("%s#%d", name, number)])
+			return nil
+		},
+	}
+}
+
+// parsePull reads "owner/name#7", or "#7" or "7" when kamar follows a single repository.
+func parsePull(s *store.Store, arg string) (string, int, error) {
+	name, num, ok := strings.Cut(arg, "#")
+	if !ok {
+		name, num = "", arg
+	}
+	number, err := strconv.Atoi(num)
+	if err != nil {
+		return "", 0, fmt.Errorf("%q: write it as owner/name#number", arg)
+	}
+	if name != "" {
+		return name, number, nil
+	}
+	pulls, err := s.Pulls("", false, 1000)
+	if err != nil {
+		return "", 0, err
+	}
+	repos := map[string]bool{}
+	for _, p := range pulls {
+		repos[p.Repo] = true
+	}
+	if len(repos) != 1 {
+		return "", 0, fmt.Errorf("%q: say which repository, as owner/name#%d", arg, number)
+	}
+	for r := range repos {
+		name = r
+	}
+	return name, number, nil
+}
+
+func showPull(out io.Writer, p store.Pull, overlap []int) {
+	state := p.Pull.State
+	switch {
+	case p.Pull.Merged != nil:
+		state = "merged " + p.Pull.Merged.Local().Format("Mon 2 Jan 15:04")
+	case p.Pull.Draft:
+		state = "open, a draft"
+	}
+	fmt.Fprintf(out, "%s#%d %q by %s, %s, from %s into %s\n%s\n", p.Repo, p.Pull.Number, p.Pull.Title, p.Pull.Author, state, p.Pull.Head, p.Pull.Base, p.Pull.URL)
+	if p.TaskID != "" {
+		fmt.Fprintf(out, "made by kamar: kamar task %s\n", p.TaskID)
+	}
+	adds, dels := 0, 0
+	for _, f := range p.Files {
+		adds, dels = adds+f.Additions, dels+f.Deletions
+	}
+	fmt.Fprintf(out, "%d files, +%d -%d\n", len(p.Files), adds, dels)
+	if len(overlap) > 0 {
+		fmt.Fprintf(out, "touches the same files as %s\n", numbers(overlap))
+	}
+	b, ok := pullBrief(p)
+	if !ok {
+		fmt.Fprintln(out, "\nno brief yet: kamar watch writes it")
+		return
+	}
+	if b.Error != "" {
+		fmt.Fprintln(out, "\nthe brief failed: "+b.Error)
+		return
+	}
+	fmt.Fprintln(out, "\n"+b.Summary)
+	fmt.Fprintln(out, "\nwhy: "+b.Why)
+	section(out, "changes", len(b.Changes), func(i int) string { return b.Changes[i].Area + ": " + b.Changes[i].What })
+	section(out, "decided without being asked", len(b.Decisions), func(i int) string { return b.Decisions[i] })
+	section(out, "risks", len(b.Risks), func(i int) string { return "[" + b.Risks[i].Level + "] " + b.Risks[i].What })
+	section(out, "look closely at", len(b.Check), func(i int) string { return b.Check[i] })
+	if b.Beyond != "" {
+		fmt.Fprintln(out, "\nbeyond what it was asked: "+b.Beyond)
+	}
+	if b.Mixed != "" {
+		fmt.Fprintln(out, "\nmixes: "+b.Mixed)
+	}
+	note := "the current commit"
+	if p.Stale() {
+		note = "an older commit than its head"
+	}
+	fmt.Fprintf(out, "\n(brief of %s, %s)\n", short(b.SHA), note)
+}
+
+func section(out io.Writer, title string, n int, item func(int) string) {
+	if n == 0 {
+		return
+	}
+	fmt.Fprintln(out, "\n"+title+":")
+	for i := range n {
+		fmt.Fprintln(out, "  - "+item(i))
+	}
+}
+
+func newReleasesCmd() *cobra.Command {
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "releases",
+		Short: "List what reached production in each release, and why",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			rels, err := k.store.Releases("", limit)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if len(rels) == 0 {
+				fmt.Fprintln(out, "no releases yet: kamar watch reads them")
+				return nil
+			}
+			for _, r := range rels {
+				fmt.Fprintf(out, "%s %s, %s\n", r.Repo, r.Name, r.At.Local().Format("Mon 2 Jan 15:04"))
+				if len(r.Pulls) == 0 {
+					fmt.Fprintln(out, "  no pull request kamar follows")
+				}
+				for _, n := range r.Pulls {
+					p, err := k.store.GetPull(r.Repo, n)
+					if err != nil {
+						fmt.Fprintf(out, "  #%d\n", n)
+						continue
+					}
+					fmt.Fprintf(out, "  #%d %s (%s)\n", n, p.Pull.Title, p.Pull.Author)
+					if b, ok := pullBrief(p); ok && b.Error == "" {
+						fmt.Fprintln(out, "     "+b.Summary)
+						if b.Why != "" {
+							fmt.Fprintln(out, "     why: "+b.Why)
+						}
+					}
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVarP(&limit, "limit", "n", 10, "how many releases to list")
+	return cmd
+}
+
+func pullBrief(p store.Pull) (factory.Brief, bool) {
+	var b factory.Brief
+	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &b) != nil {
+		return b, false
+	}
+	return b, true
+}
+
+func numbers(ns []int) string {
+	s := make([]string, len(ns))
+	for i, n := range ns {
+		s[i] = "#" + strconv.Itoa(n)
+	}
+	return strings.Join(s, ", ")
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}

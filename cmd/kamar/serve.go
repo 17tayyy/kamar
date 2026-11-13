@@ -20,6 +20,7 @@ func newServeCmd() *cobra.Command {
 	var af agentFlags
 	var agents int
 	var pause5h, pauseWeek float64
+	var watchTime time.Duration
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the queued tasks, several at once",
@@ -68,13 +69,27 @@ func newServeCmd() *cobra.Command {
 			if in != nil {
 				say(fmt.Sprintf("taking open issues labeled %q from Linear teams %v every %s", in.Config.Linear.Label, in.Teams(), every))
 			}
-			return w.Run(ctx)
+			watched := make(chan struct{})
+			if wt, err := watcher(k, &af, say); err == nil && watchTime > 0 {
+				say(fmt.Sprintf("following the pull requests and releases of %d repositories every %s", len(wt.Config.Repos), watchTime))
+				go func() {
+					defer close(watched)
+					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say)
+				}()
+			} else {
+				close(watched)
+			}
+			err = w.Run(ctx)
+			stop()
+			<-watched
+			return err
 		},
 	}
 	af.bind(cmd)
 	cmd.Flags().IntVar(&agents, "agents", 2, "the most agents at once")
 	cmd.Flags().Float64Var(&pause5h, "pause-5h", 90, "stop taking tasks at this percent of the plan's five-hour window (0: never)")
 	cmd.Flags().Float64Var(&pauseWeek, "pause-week", 90, "stop taking tasks at this percent of the plan's week (0: never)")
+	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar.yaml's repositories and brief them (0: never)")
 	return cmd
 }
 

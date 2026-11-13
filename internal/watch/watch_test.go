@@ -1,0 +1,187 @@
+package watch
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func commit(t *testing.T, dir, file string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(file+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "add "+file)
+	return git(t, dir, "rev-parse", "HEAD")
+}
+
+// world is a repository as GitHub keeps it: v1.0.0, then #6 merged and released as v1.1.0, and #7 and #8 open.
+type world struct {
+	src          string
+	base         string
+	merge6       string
+	head6        string
+	head7, head8 string
+	store        *store.Store
+	watcher      *Watcher
+	prompts      string
+	taskID       string
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{src: t.TempDir()}
+	git(t, w.src, "init", "--quiet", "--initial-branch=main")
+	w.base = commit(t, w.src, "README.md")
+	git(t, w.src, "tag", "v1.0.0")
+	git(t, w.src, "switch", "--quiet", "-c", "six")
+	w.head6 = commit(t, w.src, "six.go")
+	git(t, w.src, "switch", "--quiet", "main")
+	git(t, w.src, "merge", "--quiet", "--no-ff", "-m", "Merge pull request #6", "six")
+	w.merge6 = git(t, w.src, "rev-parse", "HEAD")
+	git(t, w.src, "tag", "v1.1.0")
+	for n, file := range map[int]string{7: "retry.go", 8: "pager.go"} {
+		git(t, w.src, "switch", "--quiet", "-c", fmt.Sprint("b", n), w.merge6)
+		head := commit(t, w.src, file)
+		git(t, w.src, "update-ref", fmt.Sprintf("refs/pull/%d/head", n), head)
+		if n == 7 {
+			w.head7 = head
+		} else {
+			w.head8 = head
+		}
+	}
+	git(t, w.src, "update-ref", "refs/pull/6/head", w.head6)
+	git(t, w.src, "switch", "--quiet", "main")
+
+	var err error
+	if w.store, err = store.Open(filepath.Join(t.TempDir(), "kamar.db")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.store.Close() })
+	task, _ := w.store.Add(store.Task{Source: w.src, Text: "Retry the webhooks", Issue: "ENG-1"})
+	w.taskID = task.ID
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	pull := func(n int, state, head, sha, merged, mergeCommit string) string {
+		return fmt.Sprintf(`{"number":%d,"title":"Pull %d","body":"Body of %d","user":{"login":"bob"},"state":%q,"draft":false,`+
+			`"head":{"ref":%q,"sha":%q},"base":{"ref":"main","sha":%q},"html_url":"u","merge_commit_sha":%s,`+
+			`"created_at":%q,"updated_at":%q,"merged_at":%s}`, n, n, n, state, head, sha, w.base, mergeCommit, now, now, merged)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pulls"):
+			rw.Write([]byte("[" + strings.Join([]string{
+				pull(8, "open", "b8", w.head8, "null", "null"),
+				pull(7, "open", "kamar/"+w.taskID, w.head7, "null", "null"),
+				pull(6, "closed", "six", w.head6, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.merge6)),
+			}, ",") + "]"))
+		case strings.HasSuffix(r.URL.Path, "/pulls/7/files"):
+			rw.Write([]byte(`[{"filename":"retry.go","status":"added"},{"filename":"webhooks.go","status":"modified"}]`))
+		case strings.HasSuffix(r.URL.Path, "/pulls/8/files"):
+			rw.Write([]byte(`[{"filename":"webhooks.go","status":"modified"}]`))
+		default:
+			rw.Write([]byte(`[{"filename":"six.go","status":"added"}]`))
+		}
+	}))
+	t.Cleanup(api.Close)
+
+	w.prompts = t.TempDir()
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+cat > "` + w.prompts + `/$(git rev-parse --short HEAD)"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":2,"structured_output":{"summary":"It does a thing.","why":"Because.","changes":[],"decisions":[],"risks":[],"check":[],"beyond":"","mixed":""}}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.watcher = &Watcher{
+		Store:   w.store,
+		Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}},
+		Config:  config.Config{Repos: []config.Repo{{Source: w.src}}},
+		GitHub: func(context.Context, string) (github.Repo, github.Client, error) {
+			return github.Repo{Owner: "acme", Name: "api"}, github.Client{Token: "tok", API: api.URL}, nil
+		},
+		fetch: func(github.Repo) string { return w.src },
+	}
+	return w
+}
+
+func TestSyncFollowsEveryPullRequestAndRelease(t *testing.T) {
+	w := newWorld(t)
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	pulls, _ := w.store.Pulls("acme/api", false, 10)
+	if len(pulls) != 3 {
+		t.Fatalf("pulls = %+v", pulls)
+	}
+	seven, _ := w.store.GetPull("acme/api", 7)
+	if seven.TaskID != w.taskID || len(seven.Files) != 2 || !seven.Stale() {
+		t.Errorf("#7 = %+v", seven)
+	}
+	if eight, _ := w.store.GetPull("acme/api", 8); eight.TaskID != "" {
+		t.Errorf("#8 is a task's: %+v", eight)
+	}
+	rels, _ := w.store.Releases("acme/api", 10)
+	if len(rels) != 2 || rels[0].Name != "v1.1.0" || !slices.Equal(rels[0].Pulls, []int{6}) || len(rels[1].Pulls) != 0 {
+		t.Errorf("releases = %+v", rels)
+	}
+	if got := Overlaps(pulls); !slices.Equal(got["acme/api#7"], []int{8}) || !slices.Equal(got["acme/api#8"], []int{7}) || got["acme/api#6"] != nil {
+		t.Errorf("overlaps = %v", got)
+	}
+	if synced, _ := w.store.Synced("acme/api"); synced.IsZero() {
+		t.Error("the repository was not marked synced")
+	}
+}
+
+func TestBriefNextBriefsWhatNeedsIt(t *testing.T) {
+	w := newWorld(t)
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if wanting, _ := w.watcher.Wanting(); len(wanting) != 3 {
+		t.Fatalf("wanting = %d", len(wanting))
+	}
+	n, err := w.watcher.BriefNext(context.Background(), 10)
+	if err != nil || n != 3 {
+		t.Fatalf("BriefNext = %d, %v", n, err)
+	}
+	seven, _ := w.store.GetPull("acme/api", 7)
+	if seven.Stale() || !strings.Contains(string(seven.Brief), `"summary":"It does a thing."`) || seven.BriefSHA != w.head7 {
+		t.Errorf("#7 = %+v", seven)
+	}
+	prompt, err := os.ReadFile(filepath.Join(w.prompts, w.head7[:7]))
+	if err != nil || !strings.Contains(string(prompt), "kamar made it as task "+w.taskID+", for the Linear issue ENG-1") || !strings.Contains(string(prompt), "Retry the webhooks") {
+		t.Errorf("the brief of #7 was asked as:\n%s", prompt)
+	}
+	if wanting, _ := w.watcher.Wanting(); len(wanting) != 0 {
+		t.Errorf("still wanting a brief: %+v", wanting)
+	}
+}

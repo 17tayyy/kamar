@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // taskFlags say what a task is: the repository, what to do, the gates and whether it wants a pull request.
@@ -116,15 +117,15 @@ func (k *kamar) exec(f factory.Factory) queue.Exec {
 	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers()}
 }
 
-// publishers is how tasks reach GitHub: kamar's token, read once, and the repository each source stands for, which
+// githubAccess is how kamar reaches GitHub: its token, read once, and the repository each source stands for, which
 // the token is checked to reach and write to once a run.
-func publishers() func(ctx context.Context, source string) (factory.Publisher, error) {
+func githubAccess() watch.GitHub {
 	var once sync.Once
 	var token string
 	var tokenErr error
 	var mu sync.Mutex
 	checked := map[github.Repo]bool{}
-	return func(ctx context.Context, source string) (factory.Publisher, error) {
+	return func(ctx context.Context, source string) (github.Repo, github.Client, error) {
 		once.Do(func() {
 			var path string
 			if path, tokenErr = github.TokenFile(); tokenErr == nil {
@@ -132,20 +133,32 @@ func publishers() func(ctx context.Context, source string) (factory.Publisher, e
 			}
 		})
 		if tokenErr != nil {
-			return nil, tokenErr
+			return github.Repo{}, github.Client{}, tokenErr
 		}
 		r, err := github.Upstream(ctx, source)
 		if err != nil {
-			return nil, err
+			return r, github.Client{}, err
 		}
 		c := github.Client{Token: token}
 		mu.Lock()
 		defer mu.Unlock()
 		if !checked[r] {
 			if err := c.CheckAccess(ctx, r); err != nil {
-				return nil, err
+				return r, c, err
 			}
 			checked[r] = true
+		}
+		return r, c, nil
+	}
+}
+
+// publishers is how tasks reach GitHub: a publisher on the repository each source stands for.
+func publishers() func(ctx context.Context, source string) (factory.Publisher, error) {
+	access := githubAccess()
+	return func(ctx context.Context, source string) (factory.Publisher, error) {
+		r, c, err := access(ctx, source)
+		if err != nil {
+			return nil, err
 		}
 		return github.Publisher{Repo: r, Client: c}, nil
 	}
