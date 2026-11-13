@@ -99,15 +99,19 @@ type Client struct {
 	HTTP  *http.Client
 }
 
-// PR is a pull request to open, or one opened with its number and address.
+// PR is a pull request to open.
 type PR struct {
-	Title  string `json:"title"`
-	Head   string `json:"head"`
-	Base   string `json:"base"`
-	Body   string `json:"body"`
-	Draft  bool   `json:"draft"`
-	Number int    `json:"number,omitempty"`
-	URL    string `json:"html_url,omitempty"`
+	Title string `json:"title"`
+	Head  string `json:"head"`
+	Base  string `json:"base"`
+	Body  string `json:"body"`
+	Draft bool   `json:"draft"`
+}
+
+// Opened is a pull request GitHub has: its number and its address.
+type Opened struct {
+	Number int    `json:"number"`
+	URL    string `json:"html_url"`
 }
 
 // CheckAccess makes sure the token reaches a repository and may push to it, saying what to change when it does not.
@@ -134,25 +138,25 @@ func (c Client) CheckAccess(ctx context.Context, r Repo) error {
 }
 
 // OpenPR opens a pull request, or returns the open one the branch already has.
-func (c Client) OpenPR(ctx context.Context, r Repo, pr PR) (PR, error) {
-	var opened PR
+func (c Client) OpenPR(ctx context.Context, r Repo, pr PR) (Opened, error) {
+	var opened Opened
 	status, body, err := c.call(ctx, http.MethodPost, "/repos/"+r.String()+"/pulls", pr, &opened)
 	if err != nil {
-		return PR{}, err
+		return Opened{}, err
 	}
 	switch {
 	case status == http.StatusCreated:
 		return opened, nil
 	case status == http.StatusUnprocessableEntity && strings.Contains(body, "already exists"):
-		var open []PR
+		var open []Opened
 		if _, _, err := c.call(ctx, http.MethodGet, "/repos/"+r.String()+"/pulls?state=open&head="+r.Owner+":"+pr.Head, nil, &open); err != nil {
-			return PR{}, err
+			return Opened{}, err
 		}
 		if len(open) > 0 {
 			return open[0], nil
 		}
 	}
-	return PR{}, fmt.Errorf("github: opening a pull request on %s: %d %s", r, status, strings.TrimSpace(body))
+	return Opened{}, fmt.Errorf("github: opening a pull request on %s: %d %s", r, status, strings.TrimSpace(body))
 }
 
 func (c Client) call(ctx context.Context, method, path string, in, out any) (int, string, error) {
@@ -211,6 +215,6 @@ func (p Publisher) Push(ctx context.Context, w repo.Worktree) error {
 }
 
 // OpenPR opens the pull request on the repository.
-func (p Publisher) OpenPR(ctx context.Context, pr PR) (PR, error) {
+func (p Publisher) OpenPR(ctx context.Context, pr PR) (Opened, error) {
 	return p.Client.OpenPR(ctx, p.Repo, pr)
 }

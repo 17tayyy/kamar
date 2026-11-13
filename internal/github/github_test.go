@@ -103,12 +103,13 @@ func TestOpenPR(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/api/pulls" && !exists:
 			json.NewDecoder(r.Body).Decode(&got)
 			w.WriteHeader(http.StatusCreated)
-			json.NewEncoder(w).Encode(PR{Number: 7, URL: "https://github.com/acme/api/pull/7"})
+			w.Write([]byte(`{"number":7,"html_url":"https://github.com/acme/api/pull/7","title":"Add x","draft":true,` +
+				`"head":{"ref":"kamar/1","sha":"abc","repo":{"full_name":"acme/api"}},"base":{"ref":"main","sha":"def"}}`))
 		case r.Method == http.MethodPost:
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			w.Write([]byte(`{"message":"Validation Failed","errors":[{"message":"A pull request already exists for acme:kamar/1."}]}`))
 		case r.Method == http.MethodGet && r.URL.Query().Get("head") == "acme:kamar/1":
-			json.NewEncoder(w).Encode([]PR{{Number: 7, URL: "https://github.com/acme/api/pull/7"}})
+			w.Write([]byte(`[{"number":7,"html_url":"https://github.com/acme/api/pull/7","head":{"ref":"kamar/1"},"base":{"ref":"main"}}]`))
 		default:
 			http.NotFound(w, r)
 		}

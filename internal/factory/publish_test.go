@@ -22,10 +22,9 @@ func (p *fakePublisher) Push(_ context.Context, w repo.Worktree) error {
 	return nil
 }
 
-func (p *fakePublisher) OpenPR(_ context.Context, pr github.PR) (github.PR, error) {
+func (p *fakePublisher) OpenPR(_ context.Context, pr github.PR) (github.Opened, error) {
 	p.pr = pr
-	pr.Number, pr.URL = 3, "https://github.com/acme/api/pull/3"
-	return pr, nil
+	return github.Opened{Number: 3, URL: "https://github.com/acme/api/pull/3"}, nil
 }
 
 func TestPublishOpensADraftForADoneTask(t *testing.T) {
@@ -37,7 +36,7 @@ func TestPublishOpensADraftForADoneTask(t *testing.T) {
 	if err != nil || pr.Number != 3 {
 		t.Fatalf("Publish = %+v, %v", pr, err)
 	}
-	if p.pushed != "kamar/ab12" || p.pr.Head != "kamar/ab12" || p.pr.Base != "main" || !p.pr.Draft || p.pr.Title != "Add x to the README" {
+	if p.pushed != "kamar/ab12" || p.pr.Head != "kamar/ab12" || p.pr.Base != "main" || !p.pr.Draft || p.pr.Title != "add x" {
 		t.Errorf("published %q as %+v", p.pushed, p.pr)
 	}
 	for _, want := range []string{"It should say hello.", "## What the agent says\n\nAdded x.", "- test: `go test ./...` passed", "kamar task ab12"} {
@@ -47,6 +46,17 @@ func TestPublishOpensADraftForADoneTask(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(p.pr.Body), "claude") {
 		t.Errorf("the body credits Claude:\n%s", p.pr.Body)
+	}
+}
+
+func TestAPullRequestOfSeveralCommitsIsTitledAsTheTask(t *testing.T) {
+	r := Report{Worktree: repo.Worktree{Branch: "kamar/1", Base: "origin/main"}, Commits: []string{"one", "two"}}
+	p := &fakePublisher{}
+	if _, err := (Factory{}).Publish(context.Background(), r, Task{Text: strings.Repeat("Make the README say hello ", 5)}, p); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(p.pr.Title, "Make the README say hello") || len([]rune(p.pr.Title)) > 72 || !strings.HasSuffix(p.pr.Title, "…") {
+		t.Errorf("title = %q", p.pr.Title)
 	}
 }
 

@@ -13,22 +13,27 @@ import (
 // Publisher pushes a task's branch and opens its pull request.
 type Publisher interface {
 	Push(ctx context.Context, w repo.Worktree) error
-	OpenPR(ctx context.Context, pr github.PR) (github.PR, error)
+	OpenPR(ctx context.Context, pr github.PR) (github.Opened, error)
 }
 
 // ErrNotDone refuses to publish a task that is not done.
 var ErrNotDone = errors.New("the task is not done: its branch stays here")
 
-// Publish pushes the branch of a done task and opens a draft pull request for it.
-func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (github.PR, error) {
+// Publish pushes the branch of a done task and opens a draft pull request for it, titled as its one commit, or as
+// the first line of the task when it has more.
+func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, error) {
 	if !r.Done() {
-		return github.PR{}, ErrNotDone
+		return github.Opened{}, ErrNotDone
 	}
 	if err := p.Push(ctx, r.Worktree); err != nil {
-		return github.PR{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+		return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+	}
+	title := clip(firstLine(t.Text), 72)
+	if len(r.Commits) == 1 && !r.CommittedBy {
+		title = r.Commits[0]
 	}
 	return p.OpenPR(ctx, github.PR{
-		Title: clip(firstLine(t.Text), 72),
+		Title: title,
 		Head:  r.Worktree.Branch,
 		Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
 		Body:  prBody(r, t),
