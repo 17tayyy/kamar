@@ -1,0 +1,199 @@
+package queue
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+const usage = `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":4102444800,"status":"allowed"},"seven_day":{"utilization":0.6,"resetsAt":4102444800,"status":"allowed"}}}}`
+const result = `{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"s","num_turns":3}`
+
+func source(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "--quiet", "--initial-branch=main"}, {"commit", "--quiet", "--allow-empty", "-m", "init"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+// setup makes a store and a factory whose agent runs body and then reports a result and the plan's usage.
+func setup(t *testing.T, body string) (*store.Store, factory.Factory) {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\ncat > /dev/null\n" + body + "\necho '" + usage + "'\necho '" + result + "'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return s, factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
+		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
+}
+
+type fakePublisher struct {
+	fail   bool
+	opened int
+}
+
+func (p *fakePublisher) Push(context.Context, repo.Worktree) error { return nil }
+
+func (p *fakePublisher) OpenPR(context.Context, github.PR) (github.Opened, error) {
+	if p.fail {
+		return github.Opened{}, errors.New("github is down")
+	}
+	p.opened++
+	return github.Opened{Number: 9, URL: "https://github.com/acme/api/pull/9"}, nil
+}
+
+func TestADoneTaskGetsItsPullRequest(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+	if err := s.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Done || got.PRNumber != 9 || got.Error != "" || !strings.Contains(string(got.Report), `"Commits":[`) {
+		t.Errorf("task = %+v", got)
+	}
+	if u, _, _ := s.Usage(); u.SevenDay.Utilization != 0.6 {
+		t.Errorf("the plan's usage was not kept: %+v", u)
+	}
+}
+
+func TestPublishingAgainNeedsNoAgent(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	p := &fakePublisher{fail: true}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err == nil || !strings.Contains(err.Error(), "github is down") {
+		t.Fatalf("Run = %v", err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Done || got.PRURL != "" || !strings.Contains(got.Error, "publishing: github is down") {
+		t.Fatalf("after a failed publish: %+v", got)
+	}
+	p.fail = false
+	f.Runner.Binary = "/nonexistent"
+	e.Factory = f
+	pr, err := e.Publish(context.Background(), got)
+	if err != nil || pr.Number != 9 {
+		t.Fatalf("Publish = %+v, %v", pr, err)
+	}
+	if got, _ := s.Get(task.ID); got.PRNumber != 9 || got.Error != "" {
+		t.Errorf("after publishing again: %+v", got)
+	}
+	notDone, _ := s.Add(store.Task{Source: "x", Text: "y"})
+	if _, err := e.Publish(context.Background(), notDone); err == nil {
+		t.Error("a queued task was published")
+	}
+}
+
+func TestTheWorkerKeepsToItsAgents(t *testing.T) {
+	marks := t.TempDir()
+	// Each agent marks its start, waits, notes how many are running, and marks its end.
+	s, f := setup(t, `id=$(basename "$PWD"); touch "`+marks+`/$id.start"; sleep 0.4
+running=$(( $(ls "`+marks+`"/*.start | wc -l) - $(ls "`+marks+`"/*.end 2>/dev/null | wc -l) ))
+echo "$running" >> "`+marks+`/peaks"; touch "`+marks+`/$id.end"; echo hi > done.txt`)
+	src := source(t)
+	for i := range 3 {
+		s.Add(store.Task{Source: src, Text: "task " + strconv.Itoa(i)})
+	}
+	var mu sync.Mutex
+	var said []string
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 2, Every: 50 * time.Millisecond,
+		Say: func(line string) { mu.Lock(); said = append(said, line); mu.Unlock() }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { done <- w.Run(ctx) }()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		tasks, _ := s.List(10)
+		finished := 0
+		for _, task := range tasks {
+			if task.State == store.Done {
+				finished++
+			}
+		}
+		if finished == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the tasks did not finish: %+v", tasks)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(marks, "peaks"))
+	peak := 0
+	for _, line := range strings.Fields(string(data)) {
+		n, _ := strconv.Atoi(line)
+		peak = max(peak, n)
+	}
+	if peak != 2 {
+		t.Errorf("at most %d agents ran at once, not 2: %q", peak, data)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(said) != 6 {
+		t.Errorf("the worker said: %q", said)
+	}
+}
+
+func TestTheWorkerWaitsForThePlan(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	reset := time.Now().Add(time.Hour)
+	if err := s.SetUsage(agent.Usage{FiveHour: agent.Window{Utilization: 0.95, ResetsAt: reset}}); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
+	var said []string
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond, Pause: Pause{FiveHour: 0.9},
+		Say: func(line string) { said = append(said, line) }}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.State != store.Queued {
+		t.Errorf("a task was taken while the plan was at its limit: %s", got.State)
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "paused until") || !strings.Contains(said[0], "95% of the five-hour window") {
+		t.Errorf("the worker said: %q", said)
+	}
+	w.now = func() time.Time { return reset.Add(time.Second) }
+	if until, _ := w.paused(); !until.IsZero() {
+		t.Error("the worker still waits after the window started over")
+	}
+}

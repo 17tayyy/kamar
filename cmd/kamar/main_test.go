@@ -2,17 +2,25 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func execute(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	return executeCtx(t, context.Background(), args...)
+}
+
+func executeCtx(t *testing.T, ctx context.Context, args ...string) (string, error) {
+	t.Helper()
 	cmd := newRootCmd()
+	cmd.SetContext(ctx)
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -110,5 +118,49 @@ func TestParseGates(t *testing.T) {
 	gs := parseGates([]string{"test=go test ./...", "go vet ./...", "a=b=c"})
 	if gs[0].Name != "test" || gs[0].Command != "go test ./..." || gs[1].Name != "go" || gs[1].Command != "go vet ./..." || gs[2].Name != "a" || gs[2].Command != "b=c" {
 		t.Errorf("parseGates = %+v", gs)
+	}
+}
+
+func TestTheQueueFromTheCommandLine(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\ncat > /dev/null\necho hi > done.txt\n" +
+		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 2)
+	for i, text := range []string{"Add done.txt", "Something else"} {
+		out, err := execute(t, "add", "--repo", src, "--task", text, "--gate", "grep -q hi done.txt")
+		if err != nil || !strings.HasPrefix(out, "queued ") {
+			t.Fatalf("add = %q, %v", out, err)
+		}
+		ids[i] = strings.TrimSpace(strings.TrimPrefix(out, "queued "))
+	}
+	if out, err := execute(t, "cancel", ids[1][:4]); err != nil || out != "cancelled "+ids[1]+"\n" {
+		t.Errorf("cancel = %q, %v", out, err)
+	}
+	if _, err := execute(t, "cancel", ids[1]); err == nil || !strings.Contains(err.Error(), "only a queued task") {
+		t.Errorf("cancelling twice: %v", err)
+	}
+	out, _ := execute(t, "tasks")
+	if !strings.Contains(out, ids[0]+"  queued") || !strings.Contains(out, ids[1]+"  cancelled") {
+		t.Errorf("tasks before serving:\n%s", out)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := executeCtx(t, ctx, "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1")
+	if err != nil || !strings.Contains(out, ids[0]+" started: Add done.txt") || !strings.Contains(out, ids[0]+" done in 2 turns") {
+		t.Errorf("serve = %v\n%s", err, out)
+	}
+	out, err = execute(t, "task", ids[0])
+	for _, want := range []string{"task " + ids[0] + ": done", "asked: Add done.txt", "says: Added it.", "  ok   grep"} {
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("task lacks %q: %v\n%s", want, err, out)
+		}
+	}
+	if _, err := execute(t, "publish", ids[1]); err == nil || !strings.Contains(err.Error(), "not done") {
+		t.Errorf("publishing a cancelled task: %v", err)
 	}
 }

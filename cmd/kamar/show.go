@@ -1,0 +1,142 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/factory"
+)
+
+// show prints what an agent does as it does it: each tool it uses and the first line of what it says, after prefix.
+func show(out io.Writer, prefix string) func(agent.Event) {
+	var mu sync.Mutex
+	return func(e agent.Event) {
+		if e.Type != "assistant" {
+			return
+		}
+		var m struct {
+			Message struct {
+				Content []struct {
+					Type  string         `json:"type"`
+					Text  string         `json:"text"`
+					Name  string         `json:"name"`
+					Input map[string]any `json:"input"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(e.Raw, &m) != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range m.Message.Content {
+			switch c.Type {
+			case "tool_use":
+				fmt.Fprintf(out, "%s  > %s %s\n", prefix, c.Name, clip(brief(c.Input), 90))
+			case "text":
+				if line := firstLine(c.Text); line != "" {
+					fmt.Fprintf(out, "%s  . %s\n", prefix, clip(line, 100))
+				}
+			}
+		}
+	}
+}
+
+func brief(input map[string]any) string {
+	for _, k := range []string{"command", "file_path", "pattern", "path", "url", "description"} {
+		if v, ok := input[k].(string); ok {
+			if k == "file_path" {
+				return filepath.Base(v)
+			}
+			return firstLine(v)
+		}
+	}
+	return ""
+}
+
+func report(out io.Writer, r factory.Report) {
+	fmt.Fprintln(out)
+	if r.Worktree.Branch != "" {
+		fmt.Fprintf(out, "task %s on %s, from %s\n", r.ID, r.Worktree.Branch, r.Worktree.Base)
+	}
+	if a := r.Agent; a.SessionID != "" {
+		fmt.Fprintf(out, "agent: %s in %d turns, %s, about $%.2f", a.Subtype, a.Turns, a.Duration.Round(time.Second), a.CostUSD)
+		if u := a.Usage; !u.SevenDay.ResetsAt.IsZero() {
+			fmt.Fprintf(out, "; plan at %.0f%% of 5 h and %.0f%% of the week", 100*u.FiveHour.Utilization, 100*u.SevenDay.Utilization)
+		}
+		fmt.Fprintln(out)
+		if a.Denials > 0 {
+			fmt.Fprintf(out, "  %d tool uses were denied\n", a.Denials)
+		}
+		if text := strings.TrimSpace(a.Text); text != "" {
+			fmt.Fprintln(out, "  says: "+strings.ReplaceAll(text, "\n", "\n        "))
+		}
+	}
+	if len(r.Commits) > 0 {
+		fmt.Fprintln(out, "commits:")
+		for _, c := range r.Commits {
+			fmt.Fprintln(out, "  "+c)
+		}
+		if r.CommittedBy {
+			fmt.Fprintln(out, "  (the last one is kamar's, with what the agent left uncommitted)")
+		}
+		fmt.Fprintln(out, "changes: "+r.DiffStat)
+	} else if r.Agent.SessionID != "" {
+		fmt.Fprintln(out, "commits: none")
+	}
+	if len(r.Gates) > 0 {
+		fmt.Fprintln(out, "gates:")
+		for _, g := range r.Gates {
+			switch {
+			case g.OK:
+				fmt.Fprintf(out, "  ok   %s (%s)\n", g.Gate.Name, g.Duration.Round(100*time.Millisecond))
+			case g.TimedOut:
+				fmt.Fprintf(out, "  FAIL %s: took too long\n", g.Gate.Name)
+			default:
+				fmt.Fprintf(out, "  FAIL %s: exit %d\n", g.Gate.Name, g.ExitCode)
+			}
+			if !g.OK && g.Output != "" {
+				fmt.Fprintln(out, "       "+strings.ReplaceAll(lastLines(g.Output, 15), "\n", "\n       "))
+			}
+		}
+	}
+	if r.Worktree.Dir != "" {
+		fmt.Fprintln(out, "worktree: "+r.Worktree.Dir)
+	}
+	if r.Log != "" {
+		fmt.Fprintln(out, "events: "+r.Log)
+	}
+	if r.Agent.SessionID != "" {
+		if r.Done() {
+			fmt.Fprintln(out, "done")
+		} else {
+			fmt.Fprintln(out, "not done")
+		}
+	}
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}

@@ -1,0 +1,74 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/queue"
+)
+
+func newServeCmd() *cobra.Command {
+	var af agentFlags
+	var agents int
+	var pause5h, pauseWeek float64
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the queued tasks, several at once",
+		Long: "Run the tasks queued with kamar add, up to --agents at once, each as kamar run would, and\n" +
+			"open the draft pull requests of those that asked for one.\n\n" +
+			"Each run reports how much of the Claude plan is used; once the five-hour window or the week\n" +
+			"reach --pause-5h or --pause-week percent, no new task starts until that window starts over.\n" +
+			"The running ones finish. Ctrl-C stops the running agents, and their tasks are marked failed.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			out := &lockedWriter{w: cmd.OutOrStdout()}
+			f, err := af.factory(k.data, nil)
+			if err != nil {
+				return err
+			}
+			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			w := &queue.Worker{
+				Exec:    k.exec(f),
+				Agents:  agents,
+				Pause:   queue.Pause{FiveHour: pause5h / 100, SevenDay: pauseWeek / 100},
+				Say:     say,
+				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
+				max(agents, 1), f.Identity.Name, f.Identity.Email))
+			return w.Run(ctx)
+		},
+	}
+	af.bind(cmd)
+	cmd.Flags().IntVar(&agents, "agents", 2, "the most agents at once")
+	cmd.Flags().Float64Var(&pause5h, "pause-5h", 90, "stop taking tasks at this percent of the plan's five-hour window (0: never)")
+	cmd.Flags().Float64Var(&pauseWeek, "pause-week", 90, "stop taking tasks at this percent of the plan's week (0: never)")
+	return cmd
+}
+
+// lockedWriter keeps the lines of agents that run at once from mixing.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}

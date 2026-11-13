@@ -1,0 +1,169 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func newTasksCmd() *cobra.Command {
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "tasks",
+		Short: "List the latest tasks and how they stand",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			tasks, err := k.store.List(limit)
+			if err != nil {
+				return err
+			}
+			if len(tasks) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "no tasks yet: kamar add or kamar run makes one")
+				return nil
+			}
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
+			fmt.Fprintln(w, "ID\tSTATE\tAGE\tREPO\tTASK\tPR")
+			for _, t := range tasks {
+				pr := ""
+				if t.PRNumber > 0 {
+					pr = fmt.Sprintf("#%d", t.PRNumber)
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.State, age(t.Created), repo.Name(t.Source), clip(firstLine(t.Text), 50), pr)
+			}
+			return w.Flush()
+		},
+	}
+	cmd.Flags().IntVarP(&limit, "limit", "n", 20, "how many tasks to list")
+	return cmd
+}
+
+func newTaskCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "task <id>",
+		Short: "Show a task: what it asked for, how it went and its pull request",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			t, err := k.store.Get(args[0])
+			if err != nil {
+				return err
+			}
+			describe(cmd.OutOrStdout(), t)
+			return nil
+		},
+	}
+}
+
+func newPublishCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "publish <id>",
+		Short: "Push a done task's branch and open its draft pull request, without running its agent again",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			t, err := k.store.Get(args[0])
+			if err != nil {
+				return err
+			}
+			pr, err := k.exec(factory.Factory{}).Publish(cmd.Context(), t)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "draft pull request #%d: %s\n", pr.Number, pr.URL)
+			return nil
+		},
+	}
+}
+
+func newCancelCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "cancel <id>",
+		Short: "Take a queued task out of the queue",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			t, err := k.store.Get(args[0])
+			if err != nil {
+				return err
+			}
+			ok, err := k.store.Cancel(t.ID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("task %s is %s: only a queued task can be cancelled", t.ID, t.State)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "cancelled %s\n", t.ID)
+			return nil
+		},
+	}
+}
+
+func describe(out io.Writer, t store.Task) {
+	fmt.Fprintf(out, "task %s: %s\n", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
+	base := t.Base
+	if base == "" {
+		base = "its default branch"
+	}
+	fmt.Fprintf(out, "repo: %s, from %s\n", t.Source, base)
+	when := "queued " + t.Created.Local().Format("Mon 2 Jan 15:04")
+	if !t.Started.IsZero() {
+		when += ", started " + t.Started.Local().Format("15:04")
+	}
+	if !t.Finished.IsZero() {
+		when += ", ended " + t.Finished.Local().Format("15:04")
+	}
+	fmt.Fprintln(out, when)
+	fmt.Fprintln(out, "asked: "+strings.ReplaceAll(strings.TrimSpace(t.Text), "\n", "\n       "))
+	if t.Error != "" {
+		fmt.Fprintln(out, "error: "+t.Error)
+	}
+	if t.PRURL != "" {
+		fmt.Fprintf(out, "draft pull request #%d: %s\n", t.PRNumber, t.PRURL)
+	}
+	if len(t.Report) > 0 {
+		var r factory.Report
+		if err := json.Unmarshal(t.Report, &r); err == nil {
+			report(out, r)
+		}
+	}
+}
+
+func age(t time.Time) string {
+	switch d := time.Since(t); {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+}

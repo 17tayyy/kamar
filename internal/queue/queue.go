@@ -1,0 +1,234 @@
+// Package queue runs the tasks the store holds: one by hand, or as many at once as the limits allow.
+package queue
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Exec runs one task and records it. Publisher, when set, is how a done task that wants a pull request gets one: the
+// publisher of the repository its source stands for.
+type Exec struct {
+	Store     *store.Store
+	Factory   factory.Factory
+	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
+}
+
+// Run runs a task the store has marked running, records how it ended, the plan's usage and its report, and opens
+// its pull request when it is done and wants one. A failure to publish stays on the task and is returned.
+func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
+	r, err := e.Factory.Implement(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
+	if r.Agent.Usage.Status != "" {
+		if uerr := e.Store.SetUsage(r.Agent.Usage); uerr != nil {
+			return r, uerr
+		}
+	}
+	state, failure := store.NotDone, ""
+	switch {
+	case err != nil:
+		state, failure = store.Failed, err.Error()
+	case r.Done():
+		state = store.Done
+	}
+	data, merr := json.Marshal(r)
+	if merr != nil {
+		return r, merr
+	}
+	if ferr := e.Store.Finish(t.ID, state, data, failure); ferr != nil {
+		return r, ferr
+	}
+	if err != nil || state != store.Done || !t.WantsPR {
+		return r, err
+	}
+	if _, err := e.publish(ctx, t, r); err != nil {
+		if ferr := e.Store.Finish(t.ID, state, data, "publishing: "+err.Error()); ferr != nil {
+			return r, ferr
+		}
+		return r, fmt.Errorf("publishing: %w", err)
+	}
+	return r, nil
+}
+
+// Publish opens the pull request of a done task that has none yet, as when publishing failed the first time.
+func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) {
+	switch {
+	case t.State != store.Done:
+		return github.Opened{}, fmt.Errorf("task %s is %s, not done", t.ID, t.State)
+	case t.PRURL != "":
+		return github.Opened{Number: t.PRNumber, URL: t.PRURL}, nil
+	}
+	var r factory.Report
+	if err := json.Unmarshal(t.Report, &r); err != nil {
+		return github.Opened{}, fmt.Errorf("task %s: reading its report: %w", t.ID, err)
+	}
+	pr, err := e.publish(ctx, t, r)
+	if err == nil {
+		err = e.Store.Finish(t.ID, t.State, t.Report, "")
+	}
+	return pr, err
+}
+
+func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (github.Opened, error) {
+	if e.Publisher == nil {
+		return github.Opened{}, errors.New("kamar has no way to publish here")
+	}
+	p, err := e.Publisher(ctx, t.Source)
+	if err != nil {
+		return github.Opened{}, err
+	}
+	pr, err := e.Factory.Publish(ctx, r, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}, p)
+	if err != nil {
+		return pr, err
+	}
+	return pr, e.Store.SetPR(t.ID, pr.Number, pr.URL)
+}
+
+// Pause is the share of each usage window of the Claude plan at which the queue stops taking tasks until the window
+// starts over; 0 never stops.
+type Pause struct {
+	FiveHour float64
+	SevenDay float64
+}
+
+// Worker takes queued tasks and runs up to Agents of them at once. Say, when set, gets a line on each task that starts
+// or ends and on every pause; OnEvent gets every agent event with its task.
+type Worker struct {
+	Exec    Exec
+	Agents  int
+	Pause   Pause
+	Every   time.Duration
+	Say     func(string)
+	OnEvent func(task string, e agent.Event)
+	now     func() time.Time
+}
+
+// Run works until ctx ends, then lets the running tasks stop and returns. Tasks left running by a kamar that stopped
+// are marked failed first.
+func (w *Worker) Run(ctx context.Context) error {
+	if n, err := w.Exec.Store.Abandon("kamar stopped while it ran", proc.Alive); err != nil {
+		return err
+	} else if n > 0 {
+		w.say("%d tasks left running by a kamar that stopped are marked failed", n)
+	}
+	slots := make(chan struct{}, max(w.Agents, 1))
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	paused := time.Time{}
+	for ctx.Err() == nil {
+		if until, why := w.paused(); !until.IsZero() {
+			if !until.Equal(paused) {
+				w.say("paused until %s: %s", until.Local().Format("Mon 15:04"), why)
+				paused = until
+			}
+			w.sleep(ctx, min(time.Until(until), time.Minute))
+			continue
+		}
+		paused = time.Time{}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return nil
+		}
+		t, ok, err := w.Exec.Store.Claim()
+		if err != nil || !ok {
+			<-slots
+			if err != nil {
+				return err
+			}
+			w.sleep(ctx, w.every())
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			w.run(ctx, t)
+		}()
+	}
+	return nil
+}
+
+func (w *Worker) run(ctx context.Context, t store.Task) {
+	w.say("%s started: %s", t.ID, firstLine(t.Text))
+	var onEvent func(agent.Event)
+	if w.OnEvent != nil {
+		onEvent = func(e agent.Event) { w.OnEvent(t.ID, e) }
+	}
+	r, err := w.Exec.Run(ctx, t, onEvent)
+	switch {
+	case err != nil:
+		w.say("%s failed: %v", t.ID, err)
+	case r.Done():
+		w.say("%s done in %d turns", t.ID, r.Agent.Turns)
+	default:
+		w.say("%s not done", t.ID)
+	}
+}
+
+// paused says until when the queue waits for the plan, and why; zero while it may take tasks.
+func (w *Worker) paused() (time.Time, string) {
+	u, _, err := w.Exec.Store.Usage()
+	if err != nil {
+		return time.Time{}, ""
+	}
+	now := w.clock()
+	for _, c := range []struct {
+		name  string
+		limit float64
+		win   agent.Window
+	}{{"the five-hour window", w.Pause.FiveHour, u.FiveHour}, {"the week", w.Pause.SevenDay, u.SevenDay}} {
+		if c.limit > 0 && c.win.Utilization >= c.limit && now.Before(c.win.ResetsAt) {
+			return c.win.ResetsAt, fmt.Sprintf("the plan is at %.0f%% of %s", 100*c.win.Utilization, c.name)
+		}
+	}
+	return time.Time{}, ""
+}
+
+func (w *Worker) sleep(ctx context.Context, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+func (w *Worker) every() time.Duration {
+	if w.Every > 0 {
+		return w.Every
+	}
+	return 2 * time.Second
+}
+
+func (w *Worker) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
+}
+
+func (w *Worker) say(format string, args ...any) {
+	if w.Say != nil {
+		w.Say(fmt.Sprintf(format, args...))
+	}
+}
+
+func firstLine(s string) string {
+	for i, r := range s {
+		if r == '\n' {
+			return s[:i]
+		}
+	}
+	return s
+}
