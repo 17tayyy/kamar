@@ -169,3 +169,16 @@ func TestARunThatGaveItsResultIsDone(t *testing.T) {
 		}
 	})
 }
+
+func TestASchemaGivesAStructuredAnswer(t *testing.T) {
+	bin, dir := fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"yes\"}","structured_output":{"verdict":"yes"},"session_id":"s","num_turns":2}'`)
+	schema := `{"type":"object","properties":{"verdict":{"type":"string"}},"required":["verdict"]}`
+	res, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: t.TempDir(), Schema: schema})
+	if err != nil || string(res.Structured) != `{"verdict":"yes"}` {
+		t.Errorf("Run = %+v, %v", res, err)
+	}
+	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
+	if i := slices.Index(args, "--json-schema"); i < 0 || args[i+1] != schema {
+		t.Errorf("args = %v", args)
+	}
+}

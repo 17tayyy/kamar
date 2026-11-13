@@ -21,7 +21,8 @@ import (
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
-// ask is denied, since nobody is there to answer.
+// ask is denied, since nobody is there to answer. Schema, a JSON schema, makes the agent end with an answer of that
+// shape, in the result's Structured.
 type Spec struct {
 	Dir          string
 	Prompt       string
@@ -36,21 +37,23 @@ type Spec struct {
 	Resume       string
 	MCPConfig    string
 	Settings     string
+	Schema       string
 	Env          []string
 	Log          io.Writer
 }
 
 // Result is how a run ended, as its last event says.
 type Result struct {
-	SessionID string
-	Subtype   string
-	IsError   bool
-	Text      string
-	Turns     int
-	CostUSD   float64
-	Denials   int
-	Duration  time.Duration
-	Usage     Usage
+	SessionID  string
+	Subtype    string
+	IsError    bool
+	Text       string
+	Turns      int
+	CostUSD    float64
+	Denials    int
+	Duration   time.Duration
+	Usage      Usage
+	Structured json.RawMessage
 }
 
 // Usage is where the Claude plan stands, as the last rate limit event of the run said.
@@ -184,7 +187,7 @@ func (s Spec) args() []string {
 	}
 	for _, f := range []struct{ flag, value string }{
 		{"--mcp-config", s.MCPConfig}, {"--settings", s.Settings}, {"--model", s.Model}, {"--effort", s.Effort},
-		{"--session-id", s.SessionID}, {"--resume", s.Resume}, {"--append-system-prompt", s.AppendSystem},
+		{"--session-id", s.SessionID}, {"--resume", s.Resume}, {"--append-system-prompt", s.AppendSystem}, {"--json-schema", s.Schema},
 	} {
 		if f.value != "" {
 			a = append(a, f.flag, f.value)
@@ -247,6 +250,9 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 			*found = true
 			res.SessionID, res.Subtype, res.IsError, res.Text = e.SessionID, e.Subtype, e.IsError, e.Result
 			res.Turns, res.CostUSD, res.Denials = e.NumTurns, e.TotalCostUSD, len(e.PermissionDenials)
+			if len(e.Structured) > 0 && string(e.Structured) != "null" {
+				res.Structured = e.Structured
+			}
 		}
 	}
 }
@@ -259,6 +265,7 @@ type resultEvent struct {
 	NumTurns          int               `json:"num_turns"`
 	TotalCostUSD      float64           `json:"total_cost_usd"`
 	PermissionDenials []json.RawMessage `json:"permission_denials"`
+	Structured        json.RawMessage   `json:"structured_output"`
 }
 
 type rateLimitEvent struct {
