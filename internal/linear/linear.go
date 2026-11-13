@@ -1,0 +1,213 @@
+// Package linear reads the issues handed to kamar from Linear's GraphQL API and writes back how they went.
+package linear
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+)
+
+// Endpoint is Linear's GraphQL API.
+const Endpoint = "https://api.linear.app/graphql"
+
+// Client calls Linear's API with a personal API key. URL is Linear's own unless a test sets another.
+type Client struct {
+	Key  string
+	URL  string
+	HTTP *http.Client
+}
+
+// Issue is an issue as kamar takes it: its ids, what it says, where it is and the team and project it belongs to.
+type Issue struct {
+	ID          string
+	Identifier  string
+	Title       string
+	Description string
+	URL         string
+	Team        string
+	Project     string
+	State       string
+}
+
+// KeyFile is where kamar keeps its Linear API key: linear-token in kamar's config folder.
+func KeyFile() (string, error) {
+	dir, err := config.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "linear-token"), nil
+}
+
+// ReadKey reads the API key from path, refusing a file others can read.
+func ReadKey(path string) (string, error) {
+	return config.ReadSecret(path, "create a personal API key in Linear, under Settings, Security & access")
+}
+
+const viewerQuery = `query { viewer { name } }`
+
+// Viewer is the name of the person the key belongs to, which also proves the key works.
+func (c Client) Viewer(ctx context.Context) (string, error) {
+	var out struct {
+		Viewer struct{ Name string }
+	}
+	err := c.query(ctx, viewerQuery, nil, &out)
+	return out.Viewer.Name, err
+}
+
+const issueQuery = `query($id: String!) {
+  issue(id: $id) { id identifier title description url team { key } project { name } state { name } }
+}`
+
+type issueNode struct {
+	ID, Identifier, Title, URL string
+	Description                *string
+	Team                       struct{ Key string }
+	Project                    *struct{ Name string }
+	State                      struct{ Name string }
+}
+
+func (n issueNode) issue() Issue {
+	i := Issue{ID: n.ID, Identifier: n.Identifier, Title: n.Title, URL: n.URL, Team: n.Team.Key, State: n.State.Name}
+	if n.Description != nil {
+		i.Description = *n.Description
+	}
+	if n.Project != nil {
+		i.Project = n.Project.Name
+	}
+	return i
+}
+
+// Issue reads one issue by its id or identifier, such as ENG-123.
+func (c Client) Issue(ctx context.Context, id string) (Issue, error) {
+	var out struct{ Issue issueNode }
+	err := c.query(ctx, issueQuery, map[string]any{"id": id}, &out)
+	return out.Issue.issue(), err
+}
+
+const labeledQuery = `query($label: String!, $teams: [String!]) {
+  issues(first: 100, filter: {
+    labels: {some: {name: {eqIgnoreCase: $label}}},
+    team: {key: {in: $teams}},
+    state: {type: {nin: ["completed", "canceled", "duplicate"]}}
+  }) {
+    nodes { id identifier title description url team { key } project { name } state { name } }
+  }
+}`
+
+// Labeled returns the open issues of the teams that carry the label, as kamar's hand-off.
+func (c Client) Labeled(ctx context.Context, label string, teams []string) ([]Issue, error) {
+	var out struct {
+		Issues struct{ Nodes []issueNode }
+	}
+	if err := c.query(ctx, labeledQuery, map[string]any{"label": label, "teams": teams}, &out); err != nil {
+		return nil, err
+	}
+	issues := make([]Issue, 0, len(out.Issues.Nodes))
+	for _, n := range out.Issues.Nodes {
+		issues = append(issues, n.issue())
+	}
+	return issues, nil
+}
+
+const commentMutation = `mutation($issue: String!, $body: String!) {
+  commentCreate(input: {issueId: $issue, body: $body}) { success }
+}`
+
+// Comment writes a comment, in Markdown, on an issue named by its id or identifier.
+func (c Client) Comment(ctx context.Context, issue, body string) error {
+	var out struct {
+		CommentCreate struct{ Success bool }
+	}
+	if err := c.query(ctx, commentMutation, map[string]any{"issue": issue, "body": body}, &out); err != nil {
+		return err
+	}
+	if !out.CommentCreate.Success {
+		return fmt.Errorf("linear: the comment on %s was not created", issue)
+	}
+	return nil
+}
+
+const statesQuery = `query($team: String!, $name: String!) {
+  workflowStates(filter: {team: {key: {eq: $team}}, name: {eqIgnoreCase: $name}}) { nodes { id name } }
+}`
+
+const moveMutation = `mutation($issue: String!, $state: String!) {
+  issueUpdate(id: $issue, input: {stateId: $state}) { success }
+}`
+
+// Move puts an issue of a team in the team's state of that name.
+func (c Client) Move(ctx context.Context, issue, team, state string) error {
+	var states struct {
+		WorkflowStates struct {
+			Nodes []struct{ ID, Name string }
+		}
+	}
+	if err := c.query(ctx, statesQuery, map[string]any{"team": team, "name": state}, &states); err != nil {
+		return err
+	}
+	if len(states.WorkflowStates.Nodes) == 0 {
+		return fmt.Errorf("linear: team %s has no state named %q", team, state)
+	}
+	var out struct {
+		IssueUpdate struct{ Success bool }
+	}
+	if err := c.query(ctx, moveMutation, map[string]any{"issue": issue, "state": states.WorkflowStates.Nodes[0].ID}, &out); err != nil {
+		return err
+	}
+	if !out.IssueUpdate.Success {
+		return fmt.Errorf("linear: %s did not move to %s", issue, state)
+	}
+	return nil
+}
+
+func (c Client) query(ctx context.Context, query string, vars map[string]any, out any) error {
+	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	if err != nil {
+		return err
+	}
+	url := c.URL
+	if url == "" {
+		url = Endpoint
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", c.Key)
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("linear: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return fmt.Errorf("linear: %w", err)
+	}
+	var envelope struct {
+		Data   json.RawMessage
+		Errors []struct{ Message string }
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return fmt.Errorf("linear: %s: %s", resp.Status, strings.TrimSpace(string(data)))
+	}
+	if len(envelope.Errors) > 0 {
+		return fmt.Errorf("linear: %s", envelope.Errors[0].Message)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("linear: %s", resp.Status)
+	}
+	return json.Unmarshal(envelope.Data, out)
+}

@@ -1,0 +1,101 @@
+package linear
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type call struct {
+	Query     string
+	Variables map[string]any
+}
+
+// fakeLinear answers each query with the reply whose key the query contains, and keeps the calls it got.
+func fakeLinear(t *testing.T, replies map[string]string) (Client, *[]call) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []call
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "lin_api_key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"errors":[{"message":"Authentication required"}]}`))
+			return
+		}
+		var c call
+		json.NewDecoder(r.Body).Decode(&c)
+		mu.Lock()
+		calls = append(calls, c)
+		mu.Unlock()
+		for key, reply := range replies {
+			if strings.Contains(c.Query, key) {
+				w.Write([]byte(reply))
+				return
+			}
+		}
+		w.Write([]byte(`{"errors":[{"message":"unexpected query"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	return Client{Key: "lin_api_key", URL: srv.URL}, &calls
+}
+
+func TestLabeled(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{"issues(": `{"data":{"issues":{"nodes":[
+		{"id":"u1","identifier":"ENG-1","title":"Fix the pager","description":"It skips a page.","url":"https://linear.app/acme/issue/ENG-1","team":{"key":"ENG"},"project":{"name":"API"},"state":{"name":"Todo"}},
+		{"id":"u2","identifier":"ENG-2","title":"No words","description":null,"url":"u","team":{"key":"ENG"},"project":null,"state":{"name":"Backlog"}}]}}}`})
+	issues, err := c.Labeled(context.Background(), "Agent", []string{"ENG"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) != 2 || issues[0] != (Issue{ID: "u1", Identifier: "ENG-1", Title: "Fix the pager", Description: "It skips a page.",
+		URL: "https://linear.app/acme/issue/ENG-1", Team: "ENG", Project: "API", State: "Todo"}) || issues[1].Project != "" || issues[1].Description != "" {
+		t.Errorf("issues = %+v", issues)
+	}
+	q := (*calls)[0]
+	if q.Variables["label"] != "Agent" || !strings.Contains(q.Query, `labels: {some: {name: {eqIgnoreCase: $label}}}`) ||
+		!strings.Contains(q.Query, `nin: ["completed", "canceled", "duplicate"]`) {
+		t.Errorf("the query was %+v", q)
+	}
+}
+
+func TestIssue(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{"issue(": `{"data":{"issue":{"id":"u1","identifier":"ENG-1","title":"Fix the pager","description":null,"url":"u","team":{"key":"ENG"},"project":null,"state":{"name":"Done"}}}}`})
+	i, err := c.Issue(context.Background(), "ENG-1")
+	if err != nil || i.Identifier != "ENG-1" || i.Team != "ENG" || i.State != "Done" || (*calls)[0].Variables["id"] != "ENG-1" {
+		t.Errorf("Issue = %+v, %v", i, err)
+	}
+}
+
+func TestCommentAndMove(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{
+		"commentCreate":  `{"data":{"commentCreate":{"success":true}}}`,
+		"workflowStates": `{"data":{"workflowStates":{"nodes":[{"id":"s-review","name":"In Review"}]}}}`,
+		"issueUpdate":    `{"data":{"issueUpdate":{"success":true}}}`,
+	})
+	if err := c.Comment(context.Background(), "ENG-1", "kamar took this"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Move(context.Background(), "ENG-1", "ENG", "in review"); err != nil {
+		t.Fatal(err)
+	}
+	got := *calls
+	if len(got) != 3 || got[0].Variables["body"] != "kamar took this" || got[0].Variables["issue"] != "ENG-1" ||
+		got[1].Variables["team"] != "ENG" || got[1].Variables["name"] != "in review" || got[2].Variables["state"] != "s-review" {
+		t.Errorf("calls = %+v", got)
+	}
+}
+
+func TestErrorsSayWhatLinearSaid(t *testing.T) {
+	c, _ := fakeLinear(t, map[string]string{"workflowStates": `{"data":{"workflowStates":{"nodes":[]}}}`})
+	if err := c.Move(context.Background(), "ENG-1", "ENG", "Shipped"); err == nil || !strings.Contains(err.Error(), `no state named "Shipped"`) {
+		t.Errorf("a missing state: %v", err)
+	}
+	c.Key = "wrong"
+	if _, err := c.Viewer(context.Background()); err == nil || !strings.Contains(err.Error(), "Authentication required") {
+		t.Errorf("a wrong key: %v", err)
+	}
+}
