@@ -1,48 +1,25 @@
+// Command kamar runs coding agents on issues and keeps what they learn.
 package main
 
 import (
-	"cmp"
+	"fmt"
+	"io"
 	"os"
-	"path/filepath"
-	"runtime/debug"
-
-	"github.com/spf13/cobra"
 )
 
+var release = "dev"
+
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
-		os.Exit(1)
-	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func newRootCmd() *cobra.Command {
-	home, _ := os.UserHomeDir()
-	root := &cobra.Command{
-		Use:   "kamar",
-		Short: "An external brain for coding agents.",
-		Long: "An external brain for coding agents.\n\n" +
-			"Start on each machine with kamar setup: it asks whether to sync the brain with your kamar\n" +
-			"server or with none. kamar setup <server-url> skips the question.",
-		Version:      version(),
-		SilenceUsage: true,
+func run(args []string, out, errOut io.Writer) int {
+	switch {
+	case len(args) == 1 && (args[0] == "version" || args[0] == "--version"):
+		fmt.Fprintln(out, "kamar", release)
+		return 0
+	default:
+		fmt.Fprintln(errOut, "usage: kamar version")
+		return 2
 	}
-	brain := root.PersistentFlags().String("brain", cmp.Or(os.Getenv("KAMAR_BRAIN"), filepath.Join(home, ".kamar")), "brain directory (or KAMAR_BRAIN)")
-	root.AddCommand(newSetupCmd(home, brain), newImportCmd(home, brain), newCheckCmd(brain), newLinkCmd(home, brain), newNoteCmd(home, brain),
-		newTagsCmd(brain), newObsidianCmd(brain), newTidyCmd(brain), newSkillsCmd(home, brain), newServeCmd(), newRemoteCmd(), newTasksCmd(brain), newMCPCmd(brain), newHookCmd(home, brain), newKeysCmd(brain), newMoveCmd(brain),
-		newPrecheckCmd(home, brain), newApproveCmd())
-	root.AddCommand(newSyncCmds(brain)...)
-	return root
-}
-
-// release is the version a release build sets with -ldflags "-X main.release=v1.2.3".
-var release string
-
-func version() string {
-	if release != "" {
-		return release
-	}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "dev"
 }

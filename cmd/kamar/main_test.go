@@ -2,20 +2,15 @@ package main
 
 import (
 	"bytes"
-	"strings"
 	"testing"
 )
 
 func TestVersion(t *testing.T) {
-	cmd := newRootCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--version"})
-
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"version"}, &out, &errOut); code != 0 || out.String() != "kamar dev\n" {
+		t.Errorf("run(version) = %d, %q", code, out.String())
 	}
-	if got := out.String(); !strings.HasPrefix(got, "kamar version ") {
-		t.Errorf("output = %q", got)
+	if code := run(nil, &out, &errOut); code != 2 || errOut.Len() == 0 {
+		t.Errorf("run() = %d, %q", code, errOut.String())
 	}
 }
