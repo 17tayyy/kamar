@@ -110,6 +110,29 @@ type PR struct {
 	URL    string `json:"html_url,omitempty"`
 }
 
+// CheckAccess makes sure the token reaches a repository and may push to it, saying what to change when it does not.
+func (c Client) CheckAccess(ctx context.Context, r Repo) error {
+	var repo struct {
+		Permissions *struct {
+			Push bool `json:"push"`
+		} `json:"permissions"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, "/repos/"+r.String(), nil, &repo)
+	switch {
+	case err != nil:
+		return err
+	case status == http.StatusUnauthorized:
+		return errors.New("github: the token is not valid, or it expired")
+	case status == http.StatusNotFound:
+		return fmt.Errorf("github: the token does not reach %s: add it under the token's Repository access", r)
+	case status != http.StatusOK:
+		return fmt.Errorf("github: reading %s: %d %s", r, status, strings.TrimSpace(body))
+	case repo.Permissions != nil && !repo.Permissions.Push:
+		return fmt.Errorf("github: the token may not write to %s: set Contents and Pull requests to Read and write", r)
+	}
+	return nil
+}
+
 // OpenPR opens a pull request, or returns the open one the branch already has.
 func (c Client) OpenPR(ctx context.Context, r Repo, pr PR) (PR, error) {
 	var opened PR

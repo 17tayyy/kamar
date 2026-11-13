@@ -68,6 +68,29 @@ func TestReadTokenRefusesAFileOthersCanRead(t *testing.T) {
 	}
 }
 
+func TestCheckAccessSaysWhatToChange(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/acme/api":
+			w.Write([]byte(`{"permissions":{"push":true}}`))
+		case "/repos/acme/docs":
+			w.Write([]byte(`{"permissions":{"push":false}}`))
+		case "/repos/acme/plain":
+			w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := Client{Token: "tok", API: srv.URL}
+	for name, want := range map[string]string{"api": "", "plain": "", "docs": "Read and write", "secret": "Repository access"} {
+		err := c.CheckAccess(context.Background(), Repo{"acme", name})
+		if (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("CheckAccess(acme/%s) = %v", name, err)
+		}
+	}
+}
+
 func TestOpenPR(t *testing.T) {
 	var got PR
 	exists := false

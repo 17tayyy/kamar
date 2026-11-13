@@ -116,10 +116,14 @@ const pushHelper = `!f() { echo username=x-access-token; echo "password=$KAMAR_P
 
 // Push sends the branch to url, where it gets the same name, with token as the password when url asks for one.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
-	_, err := gitEnv(ctx, w.Dir, []string{"KAMAR_PUSH_TOKEN=" + token},
-		"-c", "credential.helper=", "-c", "credential.helper="+pushHelper,
+	cmd := exec.CommandContext(ctx, "git", "-c", "credential.helper=", "-c", "credential.helper="+pushHelper,
 		"push", "--quiet", url, "refs/heads/"+w.Branch+":refs/heads/"+w.Branch)
-	return err
+	cmd.Dir = w.Dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "KAMAR_PUSH_TOKEN="+token)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git push to %s: %s", url, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // Commits lists the subjects of the commits the branch has over its base, oldest first.

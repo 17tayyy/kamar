@@ -136,7 +136,11 @@ func publisher(cmd *cobra.Command, source string) (*github.Publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &github.Publisher{Repo: r, Client: github.Client{Token: token}}, nil
+	c := github.Client{Token: token}
+	if err := c.CheckAccess(cmd.Context(), r); err != nil {
+		return nil, err
+	}
+	return &github.Publisher{Repo: r, Client: c}, nil
 }
 
 // identity is who the commits are by: the one given as "Name <email>", or the user's own in git's global settings.
