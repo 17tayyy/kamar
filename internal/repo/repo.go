@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Clone is kamar's copy of a repository.
@@ -39,6 +41,21 @@ func Sync(ctx context.Context, source, dir string) (Clone, error) {
 	}
 	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)
 	return c, err
+}
+
+// CloneDir is where kamar keeps the clone of a repository under its data folder.
+func CloneDir(data, source string) string { return filepath.Join(data, "repos", Name(source)) }
+
+// locks serialises the work on each clone: fetching and adding or removing worktrees, which git does not allow at
+// once.
+var locks sync.Map
+
+// Locked runs do holding the lock of the clone at dir.
+func Locked(dir string, do func()) {
+	mu, _ := locks.LoadOrStore(dir, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	do()
 }
 
 // Name turns a repository's path or URL into the name of its clone: "github.com/acme/api.git" is "api".
@@ -74,6 +91,42 @@ func (c Clone) AddWorktree(ctx context.Context, dir, branch, base string) (Workt
 		return Worktree{}, err
 	}
 	return Worktree{Dir: dir, Branch: branch, Base: start}, nil
+}
+
+// Tag is a tag of the clone: its name, the commit it names, and when it was made.
+type Tag struct {
+	Name string
+	SHA  string
+	At   time.Time
+}
+
+// Tags lists the clone's tags that match a pattern such as "v*", oldest first.
+func (c Clone) Tags(ctx context.Context, pattern string) ([]Tag, error) {
+	out, err := git(ctx, c.Dir, "for-each-ref", "--sort=creatordate",
+		"--format=%(refname:short)%09%(objectname)%09%(*objectname)%09%(creatordate:iso-strict)", "refs/tags/"+pattern)
+	if err != nil || out == "" {
+		return nil, err
+	}
+	var tags []Tag
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != 4 {
+			continue
+		}
+		t := Tag{Name: f[0], SHA: f[1]}
+		if f[2] != "" {
+			t.SHA = f[2]
+		}
+		t.At, _ = time.Parse(time.RFC3339, f[3])
+		tags = append(tags, t)
+	}
+	return tags, nil
+}
+
+// Contains reports whether commit is in the history of rev.
+func (c Clone) Contains(ctx context.Context, rev, commit string) bool {
+	_, err := git(ctx, c.Dir, "merge-base", "--is-ancestor", commit, rev)
+	return err == nil
 }
 
 // Has reports whether the clone has a commit or ref.

@@ -27,6 +27,7 @@ type Brief struct {
 	SHA       string        `json:"sha"`
 	Agent     agent.Result  `json:"agent"`
 	Tampered  bool          `json:"tampered,omitempty"`
+	Error     string        `json:"error,omitempty"`
 }
 
 // BriefChange is what a change does in one area of the code.
@@ -68,13 +69,13 @@ const briefSchema = `{"type":"object","additionalProperties":false,"required":["
 // Brief has an agent that only reads write a brief of a pull request, in a worktree of kamar's clone at the pull
 // request's head, made for it and removed after. Whatever the agent changes there is dropped with it.
 func (f Factory) Brief(ctx context.Context, pr PullRequest) (Brief, error) {
-	dir := filepath.Join(f.Data, "repos", repo.Name(pr.Source))
+	dir := repo.CloneDir(f.Data, pr.Source)
 	name := fmt.Sprintf("pull-%s-%d-%s", repo.Name(pr.Source), pr.Number, short(pr.HeadSHA))
 	clone, w, base, err := f.readAt(ctx, dir, pr, name)
 	if err != nil {
 		return Brief{}, err
 	}
-	defer f.locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), w) })
+	defer repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), w) })
 	prompt, err := briefPrompt(pr, base)
 	if err != nil {
 		return Brief{}, err
@@ -109,7 +110,7 @@ func (f Factory) readAt(ctx context.Context, dir string, pr PullRequest, name st
 	var w repo.Worktree
 	base := pr.BaseSHA
 	var err error
-	f.locked(dir, func() {
+	repo.Locked(dir, func() {
 		if clone, err = repo.Sync(ctx, pr.Source, dir); err != nil {
 			return
 		}

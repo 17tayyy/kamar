@@ -29,10 +29,18 @@ type Linear struct {
 // Repo is a repository kamar works on: where it is, the gates that judge its tasks, and the Linear issues that are its
 // tasks.
 type Repo struct {
-	Source string     `yaml:"source"`
-	Base   string     `yaml:"base"`
-	Gates  []string   `yaml:"gates"`
-	Linear LinearRepo `yaml:"linear"`
+	Source  string     `yaml:"source"`
+	Base    string     `yaml:"base"`
+	Gates   []string   `yaml:"gates"`
+	Linear  LinearRepo `yaml:"linear"`
+	Release Release    `yaml:"release"`
+}
+
+// Release says how a repository reaches production: with a tag that matches Tags, "v*" when neither is set, or with
+// every merge into Branch.
+type Release struct {
+	Tags   string `yaml:"tags"`
+	Branch string `yaml:"branch"`
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review

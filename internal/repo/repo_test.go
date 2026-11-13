@@ -194,3 +194,28 @@ func TestThePushHelperGivesTheTokenFromTheEnvironment(t *testing.T) {
 		t.Error("the token is in the helper")
 	}
 }
+
+func TestTagsAndWhatTheyContain(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	first := run(t, src, "git", "rev-parse", "HEAD")
+	run(t, src, "git", "tag", "v1.0.0")
+	run(t, src, "git", "commit", "--quiet", "--allow-empty", "-m", "later")
+	later := run(t, src, "git", "rev-parse", "HEAD")
+	run(t, src, "git", "tag", "-a", "v1.1.0", "-m", "release")
+	run(t, src, "git", "tag", "other")
+	c, err := Sync(ctx, src, filepath.Join(t.TempDir(), "api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Fetch(ctx, src, "", "+refs/tags/*:refs/tags/*"); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := c.Tags(ctx, "v*")
+	if err != nil || len(tags) != 2 || tags[0].Name != "v1.0.0" || tags[1].Name != "v1.1.0" || tags[1].SHA != later || tags[0].At.IsZero() {
+		t.Fatalf("Tags = %+v, %v", tags, err)
+	}
+	if !c.Contains(ctx, "v1.1.0", first) || c.Contains(ctx, "v1.0.0", later) || c.Contains(ctx, "v1.1.0", "0000000000000000000000000000000000000000") {
+		t.Error("Contains is wrong")
+	}
+}

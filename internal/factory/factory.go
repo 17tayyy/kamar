@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -236,24 +235,12 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	return true, w.CommitAll(ctx, f.Identity, "Uncommitted work of the agent\n\nTask: "+firstLine(t.Text))
 }
 
-// clones serialises the work on each clone: fetching and adding or removing worktrees, which git does not allow at
-// once.
-var clones sync.Map
-
-// locked runs do holding the lock of the clone at dir.
-func (f Factory) locked(dir string, do func()) {
-	mu, _ := clones.LoadOrStore(dir, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
-	do()
-}
-
 // worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
 func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
-	dir := filepath.Join(f.Data, "repos", repo.Name(t.Source))
+	dir := repo.CloneDir(f.Data, t.Source)
 	var w repo.Worktree
 	var err error
-	f.locked(dir, func() {
+	repo.Locked(dir, func() {
 		var clone repo.Clone
 		if clone, err = repo.Sync(ctx, t.Source, dir); err != nil {
 			return
