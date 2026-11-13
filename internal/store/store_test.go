@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -104,6 +105,42 @@ func TestOnlyTasksOfAGoneProcessAreAbandoned(t *testing.T) {
 	}
 	if got, _ := s.Get(a.ID); got.State != Failed || got.Error != "kamar stopped" {
 		t.Errorf("an abandoned task: %+v", got)
+	}
+}
+
+func TestATaskKnowsItsIssue(t *testing.T) {
+	s, _ := open(t)
+	if _, ok, err := s.ForIssue("ENG-1"); ok || err != nil {
+		t.Errorf("an issue without tasks: %v %v", ok, err)
+	}
+	first, _ := s.Add(Task{Issue: "ENG-1", Source: "a", Text: "x"})
+	s.Add(Task{Source: "a", Text: "y"})
+	got, ok, err := s.ForIssue("ENG-1")
+	if err != nil || !ok || got.ID != first.ID || got.Issue != "ENG-1" {
+		t.Errorf("ForIssue = %+v, %v, %v", got, ok, err)
+	}
+}
+
+func TestADatabaseOfTheFirstVersionIsMigrated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kamar.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateTo(db, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO tasks (id, source, text, state, created_at) VALUES ('old1', 'a', 'x', 'done', '2026-11-13T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, err := s.Get("old1"); err != nil || got.Issue != "" || got.State != Done {
+		t.Errorf("an old task after the migration: %+v, %v", got, err)
 	}
 }
 

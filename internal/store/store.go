@@ -32,9 +32,11 @@ const (
 	Cancelled  State = "cancelled"
 )
 
-// Task is one piece of work and what came of it: Report is the factory's report once it ran, as JSON.
+// Task is one piece of work and what came of it: Issue is the Linear issue it comes from, if any, and Report the
+// factory's report once it ran, as JSON.
 type Task struct {
 	ID       string
+	Issue    string
 	Source   string
 	Base     string
 	Text     string
@@ -81,7 +83,9 @@ CREATE TABLE usage (
 	id         INTEGER PRIMARY KEY CHECK (id = 1),
 	usage      TEXT NOT NULL,
 	updated_at TEXT NOT NULL
-);`}
+);`, `
+ALTER TABLE tasks ADD COLUMN issue TEXT NOT NULL DEFAULT '';
+CREATE INDEX tasks_issue ON tasks(issue) WHERE issue != '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -100,12 +104,14 @@ func Open(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-func migrate(db *sql.DB) error {
+func migrate(db *sql.DB) error { return migrateTo(db, len(migrations)) }
+
+func migrateTo(db *sql.DB, to int) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	for i := version; i < len(migrations); i++ {
+	for i := version; i < to; i++ {
 		tx, err := db.Begin()
 		if err != nil {
 			return err
@@ -136,8 +142,8 @@ func (s *Store) Add(t Task) (Task, error) {
 	t.State, t.Created = Queued, time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		t.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO tasks (id, source, base, text, gates, wants_pr, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			t.ID, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created))
+		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created))
 		if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
 			break
 		}
@@ -245,6 +251,15 @@ func (s *Store) Get(id string) (Task, error) {
 	return found[0], nil
 }
 
+// ForIssue returns the latest task of a Linear issue, and whether it has one.
+func (s *Store) ForIssue(issue string) (Task, bool, error) {
+	t, err := scan(s.db.QueryRow(`SELECT `+columns+` FROM tasks WHERE issue = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, false, nil
+	}
+	return t, err == nil, err
+}
+
 // List returns the latest tasks, newest first.
 func (s *Store) List(limit int) ([]Task, error) {
 	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?`, limit)
@@ -291,14 +306,14 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u, parse(at), nil
 }
 
-const columns = `id, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at`
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
 	var g, report, created, started, finished string
-	if err := row.Scan(&t.ID, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
+	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished); err != nil {
 		return t, err
 	}

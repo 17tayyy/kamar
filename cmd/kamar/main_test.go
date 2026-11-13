@@ -115,13 +115,6 @@ func TestIdentity(t *testing.T) {
 	}
 }
 
-func TestParseGates(t *testing.T) {
-	gs := parseGates([]string{"test=go test ./...", "go vet ./...", "a=b=c"})
-	if gs[0].Name != "test" || gs[0].Command != "go test ./..." || gs[1].Name != "go" || gs[1].Command != "go vet ./..." || gs[2].Name != "a" || gs[2].Command != "b=c" {
-		t.Errorf("parseGates = %+v", gs)
-	}
-}
-
 func TestTheQueueFromTheCommandLine(t *testing.T) {
 	src := source(t)
 	t.Setenv("KAMAR_DATA", t.TempDir())
@@ -163,5 +156,27 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	}
 	if _, err := execute(t, "publish", ids[1]); err == nil || !strings.Contains(err.Error(), "not done") {
 		t.Errorf("publishing a cancelled task: %v", err)
+	}
+}
+
+func TestLinearSaysWhatIsMissing(t *testing.T) {
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	if out, err := execute(t, "linear"); err != nil || !strings.Contains(out, "no repository in kamar.yaml takes Linear issues") {
+		t.Errorf("without a config: %q, %v", out, err)
+	}
+	if err := os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	yaml := "repos:\n  - source: /code/api\n    linear:\n      team: ENG\n"
+	if err := os.WriteFile(filepath.Join(cfg, "kamar", "kamar.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := execute(t, "linear"); err == nil || !strings.Contains(err.Error(), "linear-token") {
+		t.Errorf("without a key: %v", err)
+	}
+	if _, err := execute(t, "serve", "--author", "Ada <ada@example.com>"); err == nil || !strings.Contains(err.Error(), "linear-token") {
+		t.Errorf("serve without a key: %v", err)
 	}
 }

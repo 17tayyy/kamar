@@ -36,13 +36,13 @@ func newTasksCmd() *cobra.Command {
 				return nil
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tSTATE\tAGE\tREPO\tTASK\tPR")
+			fmt.Fprintln(w, "ID\tSTATE\tAGE\tREPO\tISSUE\tTASK\tPR")
 			for _, t := range tasks {
 				pr := ""
 				if t.PRNumber > 0 {
 					pr = fmt.Sprintf("#%d", t.PRNumber)
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.State, age(t.Created), repo.Name(t.Source), clip(firstLine(t.Text), 50), pr)
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.State, age(t.Created), repo.Name(t.Source), t.Issue, clip(firstLine(t.Text), 50), pr)
 			}
 			return w.Flush()
 		},
@@ -132,6 +132,9 @@ func describe(out io.Writer, t store.Task) {
 		base = "its default branch"
 	}
 	fmt.Fprintf(out, "repo: %s, from %s\n", t.Source, base)
+	if t.Issue != "" {
+		fmt.Fprintln(out, "issue: "+t.Issue)
+	}
 	when := "queued " + t.Created.Local().Format("Mon 2 Jan 15:04")
 	if !t.Started.IsZero() {
 		when += ", started " + t.Started.Local().Format("15:04")

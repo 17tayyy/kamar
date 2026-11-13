@@ -40,17 +40,33 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			in, err := linearIntake(k.store, say)
+			if err != nil {
+				return err
+			}
+			every, err := pollEvery(in)
+			if err != nil {
+				return err
+			}
+			e := k.exec(f)
 			w := &queue.Worker{
-				Exec:    k.exec(f),
+				Exec:    e,
 				Agents:  agents,
 				Pause:   queue.Pause{FiveHour: pause5h / 100, SevenDay: pauseWeek / 100},
 				Say:     say,
 				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
 			}
+			if in != nil {
+				w.Intake, w.PollEvery = in, every
+				w.Exec.OnFinish = in.Finished
+			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
+			if in != nil {
+				say(fmt.Sprintf("taking open issues labeled %q from Linear teams %v every %s", in.Config.Linear.Label, in.Teams(), every))
+			}
 			return w.Run(ctx)
 		},
 	}

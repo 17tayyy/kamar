@@ -1,0 +1,167 @@
+package intake
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+type call struct {
+	Query     string
+	Variables map[string]any
+}
+
+type fakeLinear struct {
+	mu     sync.Mutex
+	calls  []call
+	issues string
+}
+
+func (f *fakeLinear) client(t *testing.T) linear.Client {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var c call
+		json.NewDecoder(r.Body).Decode(&c)
+		f.mu.Lock()
+		f.calls = append(f.calls, c)
+		f.mu.Unlock()
+		switch {
+		case strings.Contains(c.Query, "issues("):
+			w.Write([]byte(`{"data":{"issues":{"nodes":[` + f.issues + `]}}}`))
+		case strings.Contains(c.Query, "commentCreate"):
+			w.Write([]byte(`{"data":{"commentCreate":{"success":true}}}`))
+		case strings.Contains(c.Query, "workflowStates"):
+			w.Write([]byte(`{"data":{"workflowStates":{"nodes":[{"id":"state-` + c.Variables["name"].(string) + `","name":"x"}]}}}`))
+		case strings.Contains(c.Query, "issueUpdate"):
+			w.Write([]byte(`{"data":{"issueUpdate":{"success":true}}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return linear.Client{Key: "k", URL: srv.URL}
+}
+
+// of returns the calls whose query has key, in order.
+func (f *fakeLinear) of(key string) []call {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []call
+	for _, c := range f.calls {
+		if strings.Contains(c.Query, key) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func issue(id, team, project, title string) string {
+	return `{"id":"u-` + id + `","identifier":"` + id + `","title":"` + title + `","description":"It is broken.","url":"https://linear.app/x/` + id +
+		`","team":{"key":"` + team + `"},"project":{"name":"` + project + `"},"state":{"name":"Todo"}}`
+}
+
+func setup(t *testing.T, issues ...string) (*Linear, *fakeLinear) {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	f := &fakeLinear{issues: strings.Join(issues, ",")}
+	l := &Linear{Client: f.client(t), Store: s, Config: config.Config{
+		Linear: config.Linear{Label: "Agent"},
+		Repos: []config.Repo{
+			{Source: "/code/api", Gates: []string{"test=go test ./..."}, Linear: config.LinearRepo{Team: "ENG", Project: "API", Started: "In Progress", Review: "In Review"}},
+			{Source: "/code/web", Linear: config.LinearRepo{Team: "WEB"}},
+		}}}
+	return l, f
+}
+
+func TestPollTakesEachIssueOnce(t *testing.T) {
+	l, f := setup(t, issue("ENG-1", "ENG", "API", "Fix the pager"), issue("ENG-2", "ENG", "Billing", "Not for kamar's repos"),
+		issue("WEB-3", "WEB", "", "Fix the header"))
+	n, err := l.Poll(context.Background())
+	if err != nil || n != 2 {
+		t.Fatalf("Poll = %d, %v", n, err)
+	}
+	q := f.of("issues(")[0]
+	if q.Variables["label"] != "Agent" || len(q.Variables["teams"].([]any)) != 2 {
+		t.Errorf("the issues were asked as %+v", q.Variables)
+	}
+	task, ok, _ := l.Store.ForIssue("ENG-1")
+	if !ok || task.Source != "/code/api" || !task.WantsPR || task.State != store.Queued || len(task.Gates) != 1 || task.Gates[0].Name != "test" {
+		t.Fatalf("the task of ENG-1: %+v", task)
+	}
+	if task.Text != "Fix the pager\n\nIt is broken.\n\nFixes ENG-1" {
+		t.Errorf("the task says %q", task.Text)
+	}
+	if _, ok, _ := l.Store.ForIssue("ENG-2"); ok {
+		t.Error("an issue of a project no repository has was taken")
+	}
+	comments := f.of("commentCreate")
+	if len(comments) != 2 || comments[0].Variables["issue"] != "ENG-1" || !strings.Contains(comments[0].Variables["body"].(string), "kamar took this as task `"+task.ID+"`") {
+		t.Errorf("comments = %+v", comments)
+	}
+	moves := f.of("issueUpdate")
+	if len(moves) != 1 || moves[0].Variables["issue"] != "ENG-1" || moves[0].Variables["state"] != "state-In Progress" {
+		t.Errorf("moves = %+v", moves)
+	}
+	if n, err := l.Poll(context.Background()); err != nil || n != 0 {
+		t.Errorf("a second poll took %d, %v", n, err)
+	}
+}
+
+func TestFinishedTellsTheIssue(t *testing.T) {
+	l, f := setup(t, issue("ENG-1", "ENG", "API", "Fix the pager"))
+	l.Poll(context.Background())
+	task, _, _ := l.Store.ForIssue("ENG-1")
+	l.Store.Start(task.ID)
+	report, _ := json.Marshal(factory.Report{Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: "Fixed the off-by-one."}}}})
+	l.Store.Finish(task.ID, store.Done, report, "")
+	l.Store.SetPR(task.ID, 4, "https://github.com/acme/api/pull/4")
+	l.Finished(context.Background(), task.ID)
+	comments := f.of("commentCreate")
+	last := comments[len(comments)-1].Variables["body"].(string)
+	for _, want := range []string{"Done. Draft pull request: https://github.com/acme/api/pull/4", "Fixed the off-by-one.", "`kamar task " + task.ID + "`"} {
+		if !strings.Contains(last, want) {
+			t.Errorf("the comment lacks %q:\n%s", want, last)
+		}
+	}
+	moves := f.of("issueUpdate")
+	if len(moves) != 2 || moves[1].Variables["state"] != "state-In Review" {
+		t.Errorf("moves = %+v", moves)
+	}
+}
+
+func TestOutcome(t *testing.T) {
+	needs := Outcome(store.Task{ID: "t1", State: store.NeedsHuman, PRURL: "https://x/pull/1"},
+		factory.Report{Why: "the reviewer still finds problems after 2 rounds"})
+	if !strings.Contains(needs, "This needs a human: the reviewer still finds problems after 2 rounds.") || !strings.Contains(needs, "https://x/pull/1") {
+		t.Errorf("needs a human:\n%s", needs)
+	}
+	failed := Outcome(store.Task{ID: "t2", State: store.Failed, Error: "the agent did not finish: context canceled"}, factory.Report{})
+	if !strings.Contains(failed, "kamar could not finish this: the agent did not finish: context canceled.") {
+		t.Errorf("failed:\n%s", failed)
+	}
+	unpublished := Outcome(store.Task{ID: "t3", State: store.Done, Error: "publishing: github is down"}, factory.Report{})
+	if !strings.Contains(unpublished, "could not be opened: publishing: github is down") {
+		t.Errorf("done without a pull request:\n%s", unpublished)
+	}
+}
+
+func TestATaskWithoutAnIssueIsLeftAlone(t *testing.T) {
+	l, f := setup(t)
+	task, _ := l.Store.Add(store.Task{Source: "/code/api", Text: "x"})
+	l.Finished(context.Background(), task.ID)
+	if len(f.of("commentCreate")) != 0 {
+		t.Error("a task without an issue commented on one")
+	}
+}

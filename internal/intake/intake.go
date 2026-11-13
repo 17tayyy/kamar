@@ -1,0 +1,221 @@
+// Package intake takes the issues handed to kamar in Linear as tasks, and tells each issue how its task went.
+package intake
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Linear takes, from the teams of the configured repositories, the open issues that carry the label. Linear stays
+// where the issues live: kamar comments on them and, when the config names the states, moves them. Say, when set,
+// gets a line on each issue taken and each thing that went wrong.
+type Linear struct {
+	Client linear.Client
+	Store  *store.Store
+	Config config.Config
+	Say    func(string)
+}
+
+// Candidate is a labeled issue as kamar sees it: the repository it goes to, if any, and its task, if it has one.
+type Candidate struct {
+	Issue linear.Issue
+	Repo  *config.Repo
+	Task  *store.Task
+}
+
+// Teams are the Linear teams of the configured repositories.
+func (l *Linear) Teams() []string {
+	var teams []string
+	for _, r := range l.Config.Repos {
+		if t := r.Linear.Team; t != "" && !slices.Contains(teams, t) {
+			teams = append(teams, t)
+		}
+	}
+	return teams
+}
+
+// Candidates lists the labeled open issues of the configured teams, each with its repository and task.
+func (l *Linear) Candidates(ctx context.Context) ([]Candidate, error) {
+	teams := l.Teams()
+	if len(teams) == 0 {
+		return nil, nil
+	}
+	issues, err := l.Client.Labeled(ctx, l.Config.Linear.Label, teams)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Candidate, 0, len(issues))
+	for _, i := range issues {
+		c := Candidate{Issue: i, Repo: l.repoFor(i)}
+		t, ok, err := l.Store.ForIssue(i.Identifier)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			c.Task = &t
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// Poll queues a task with a pull request for each labeled issue that has a repository and no task yet, tells the
+// issue, and moves it to the repository's started state. An issue whose task ended is not taken again: kamar add
+// --issue does that. It returns how many it took.
+func (l *Linear) Poll(ctx context.Context) (int, error) {
+	cs, err := l.Candidates(ctx)
+	if err != nil {
+		return 0, err
+	}
+	taken := 0
+	for _, c := range cs {
+		if c.Repo == nil || c.Task != nil {
+			continue
+		}
+		t, err := l.Take(ctx, c.Issue, *c.Repo)
+		if err != nil {
+			return taken, err
+		}
+		taken++
+		l.say("took %s as task %s: %s", c.Issue.Identifier, t.ID, c.Issue.Title)
+	}
+	return taken, nil
+}
+
+// TakeByID queues the task of an issue named by its identifier, whether or not it carries the label or had a task.
+func (l *Linear) TakeByID(ctx context.Context, id string) (store.Task, error) {
+	i, err := l.Client.Issue(ctx, id)
+	if err != nil {
+		return store.Task{}, err
+	}
+	r := l.repoFor(i)
+	if r == nil {
+		return store.Task{}, fmt.Errorf("no repository in kamar.yaml takes the issues of team %s, project %q", i.Team, i.Project)
+	}
+	return l.Take(ctx, i, *r)
+}
+
+// Take queues the task of an issue on a repository and tells the issue.
+func (l *Linear) Take(ctx context.Context, i linear.Issue, r config.Repo) (store.Task, error) {
+	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: TaskText(i), Gates: gates.Parse(r.Gates), WantsPR: true})
+	if err != nil {
+		return t, err
+	}
+	l.tell(ctx, i.Identifier, fmt.Sprintf("kamar took this as task `%s`: an agent works on it, and a draft pull request will follow here.", t.ID))
+	if r.Linear.Started != "" {
+		if err := l.Client.Move(ctx, i.Identifier, i.Team, r.Linear.Started); err != nil {
+			l.say("%s: %v", i.Identifier, err)
+		}
+	}
+	return t, nil
+}
+
+// Finished tells the issue of a task that ended how it went, and moves it to the repository's review state when its
+// pull request is open. A task without an issue is left alone.
+func (l *Linear) Finished(ctx context.Context, id string) {
+	t, err := l.Store.Get(id)
+	if err != nil || t.Issue == "" {
+		return
+	}
+	var r factory.Report
+	if len(t.Report) > 0 {
+		_ = json.Unmarshal(t.Report, &r)
+	}
+	l.tell(ctx, t.Issue, Outcome(t, r))
+	repo := l.repoBySource(t.Source)
+	if t.PRURL != "" && repo != nil && repo.Linear.Review != "" {
+		team, _, _ := strings.Cut(t.Issue, "-")
+		if err := l.Client.Move(ctx, t.Issue, team, repo.Linear.Review); err != nil {
+			l.say("%s: %v", t.Issue, err)
+		}
+	}
+}
+
+// Outcome is what kamar tells an issue when its task ends.
+func Outcome(t store.Task, r factory.Report) string {
+	pr := ""
+	if t.PRURL != "" {
+		pr = fmt.Sprintf("Draft pull request: %s", t.PRURL)
+	}
+	var b strings.Builder
+	switch t.State {
+	case store.Done:
+		b.WriteString("Done. ")
+		if pr != "" {
+			b.WriteString(pr + "\n")
+		} else if t.Error != "" {
+			b.WriteString("The pull request could not be opened: " + t.Error + "\n")
+		}
+		if summary := strings.TrimSpace(r.Last().Agent.Text); summary != "" {
+			b.WriteString("\n" + summary + "\n")
+		}
+	case store.NeedsHuman:
+		fmt.Fprintf(&b, "This needs a human: %s.\n", why(t, r))
+		if pr != "" {
+			b.WriteString("\n" + pr + ", with what the agent did and the reviewer's findings.\n")
+		}
+	default:
+		fmt.Fprintf(&b, "kamar could not finish this: %s.\n", why(t, r))
+	}
+	fmt.Fprintf(&b, "\n`kamar task %s` has the rest.", t.ID)
+	return b.String()
+}
+
+func why(t store.Task, r factory.Report) string {
+	switch {
+	case t.Error != "":
+		return t.Error
+	case r.Why != "":
+		return r.Why
+	}
+	return "no reason was recorded"
+}
+
+// TaskText is the task an issue makes: its title, its description, and the line that links the pull request to it.
+func TaskText(i linear.Issue) string {
+	text := i.Title
+	if d := strings.TrimSpace(i.Description); d != "" {
+		text += "\n\n" + d
+	}
+	return text + "\n\nFixes " + i.Identifier
+}
+
+// repoFor is the first configured repository of the issue's team whose project, when it names one, is the issue's.
+func (l *Linear) repoFor(i linear.Issue) *config.Repo {
+	for k, r := range l.Config.Repos {
+		if strings.EqualFold(r.Linear.Team, i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project)) {
+			return &l.Config.Repos[k]
+		}
+	}
+	return nil
+}
+
+func (l *Linear) repoBySource(source string) *config.Repo {
+	for k, r := range l.Config.Repos {
+		if r.Source == source {
+			return &l.Config.Repos[k]
+		}
+	}
+	return nil
+}
+
+func (l *Linear) tell(ctx context.Context, issue, body string) {
+	if err := l.Client.Comment(ctx, issue, body); err != nil {
+		l.say("%s: %v", issue, err)
+	}
+}
+
+func (l *Linear) say(format string, args ...any) {
+	if l.Say != nil {
+		l.Say(fmt.Sprintf(format, args...))
+	}
+}

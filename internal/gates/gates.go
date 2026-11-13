@@ -28,6 +28,19 @@ type Outcome struct {
 	Duration time.Duration
 }
 
+// Parse reads gates written as NAME=COMMAND, or as a bare COMMAND named after its first word.
+func Parse(specs []string) []Gate {
+	gs := make([]Gate, 0, len(specs))
+	for _, s := range specs {
+		name, command, ok := strings.Cut(s, "=")
+		if !ok || strings.ContainsAny(name, " \t'\"") {
+			name, command = strings.Fields(s + " gate")[0], s
+		}
+		gs = append(gs, Gate{Name: name, Command: command})
+	}
+	return gs
+}
+
 // Passed reports whether every gate passed.
 func Passed(outcomes []Outcome) bool {
 	for _, o := range outcomes {

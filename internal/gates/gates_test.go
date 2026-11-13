@@ -40,3 +40,10 @@ func TestGatesReportEachOutcome(t *testing.T) {
 		t.Error("Passed is wrong")
 	}
 }
+
+func TestParseGates(t *testing.T) {
+	gs := Parse([]string{"test=go test ./...", "go vet ./...", "a=b=c"})
+	if gs[0].Name != "test" || gs[0].Command != "go test ./..." || gs[1].Name != "go" || gs[1].Command != "go vet ./..." || gs[2].Name != "a" || gs[2].Command != "b=c" {
+		t.Errorf("parseGates = %+v", gs)
+	}
+}

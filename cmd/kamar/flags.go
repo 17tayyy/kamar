@@ -52,7 +52,7 @@ func (f *taskFlags) task() (store.Task, error) {
 	if strings.TrimSpace(text) == "" {
 		return store.Task{}, errors.New("say what to do with --task or --task-file")
 	}
-	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: parseGates(f.gates), WantsPR: f.pr}, nil
+	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), WantsPR: f.pr}, nil
 }
 
 // agentFlags say how agents run: their model, effort and limits, and who their commits are by.
@@ -169,16 +169,4 @@ func identity(given string) (repo.Identity, error) {
 		*to = strings.TrimSpace(string(out))
 	}
 	return id, nil
-}
-
-func parseGates(flags []string) []gates.Gate {
-	gs := make([]gates.Gate, 0, len(flags))
-	for _, f := range flags {
-		name, command, ok := strings.Cut(f, "=")
-		if !ok || strings.ContainsAny(name, " \t'\"") {
-			name, command = strings.Fields(f + " gate")[0], f
-		}
-		gs = append(gs, gates.Gate{Name: name, Command: command})
-	}
-	return gs
 }

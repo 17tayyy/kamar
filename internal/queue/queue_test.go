@@ -197,3 +197,49 @@ func TestTheWorkerWaitsForThePlan(t *testing.T) {
 		t.Error("the worker still waits after the window started over")
 	}
 }
+
+type countingIntake struct {
+	mu    sync.Mutex
+	polls int
+	add   func()
+}
+
+func (c *countingIntake) Poll(context.Context) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.polls++
+	if c.polls == 1 && c.add != nil {
+		c.add()
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func TestTheWorkerTakesWhatTheIntakeQueuesAndTellsWhenItEnds(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	src := source(t)
+	in := &countingIntake{add: func() { s.Add(store.Task{Source: src, Text: "from the intake"}) }}
+	var mu sync.Mutex
+	var finished []string
+	w := &Worker{Exec: Exec{Store: s, Factory: f, OnFinish: func(_ context.Context, id string) { mu.Lock(); finished = append(finished, id); mu.Unlock() }},
+		Agents: 1, Every: 20 * time.Millisecond, Intake: in, PollEvery: 100 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tasks, _ := s.List(5)
+	if len(tasks) != 1 || tasks[0].State != store.Done {
+		t.Fatalf("tasks = %+v", tasks)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(finished) != 1 || finished[0] != tasks[0].ID {
+		t.Errorf("finished = %v", finished)
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.polls < 5 {
+		t.Errorf("the intake was polled %d times in 2 s, every 100 ms", in.polls)
+	}
+}

@@ -17,16 +17,28 @@ import (
 )
 
 // Exec runs one task and records it. Publisher, when set, is how a done task that wants a pull request gets one: the
-// publisher of the repository its source stands for.
+// publisher of the repository its source stands for. OnFinish, when set, hears of every task that ended, by its id,
+// once it is recorded and published.
 type Exec struct {
 	Store     *store.Store
 	Factory   factory.Factory
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
+	OnFinish  func(ctx context.Context, id string)
 }
 
 // Run runs a task the store has marked running, records how it ended, the plan's usage and its report, and opens
 // its pull request when it is done and wants one. A failure to publish stays on the task and is returned.
 func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
+	r, err := e.run(ctx, t, onEvent)
+	if e.OnFinish != nil {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		e.OnFinish(fctx, t.ID)
+		cancel()
+	}
+	return r, err
+}
+
+func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
 	r, err := e.Factory.Run(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
 	if u := r.Usage(); u.Status != "" {
 		if uerr := e.Store.SetUsage(u); uerr != nil {
@@ -103,16 +115,24 @@ type Pause struct {
 	SevenDay float64
 }
 
-// Worker takes queued tasks and runs up to Agents of them at once. Say, when set, gets a line on each task that starts
-// or ends and on every pause; OnEvent gets every agent event with its task.
+// Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.
+type Intake interface {
+	Poll(ctx context.Context) (int, error)
+}
+
+// Worker takes queued tasks and runs up to Agents of them at once, polling Intake every PollEvery when it has one.
+// Say, when set, gets a line on each task that starts or ends and on every pause; OnEvent gets every agent event
+// with its task.
 type Worker struct {
-	Exec    Exec
-	Agents  int
-	Pause   Pause
-	Every   time.Duration
-	Say     func(string)
-	OnEvent func(task string, e agent.Event)
-	now     func() time.Time
+	Exec      Exec
+	Agents    int
+	Pause     Pause
+	Every     time.Duration
+	Intake    Intake
+	PollEvery time.Duration
+	Say       func(string)
+	OnEvent   func(task string, e agent.Event)
+	now       func() time.Time
 }
 
 // Run works until ctx ends, then lets the running tasks stop and returns. Tasks left running by a kamar that stopped
@@ -126,8 +146,14 @@ func (w *Worker) Run(ctx context.Context) error {
 	slots := make(chan struct{}, max(w.Agents, 1))
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	paused := time.Time{}
+	paused, polled := time.Time{}, time.Time{}
 	for ctx.Err() == nil {
+		if w.Intake != nil && time.Since(polled) >= w.pollEvery() {
+			polled = time.Now()
+			if _, err := w.Intake.Poll(ctx); err != nil && ctx.Err() == nil {
+				w.say("taking issues: %v", err)
+			}
+		}
 		if until, why := w.paused(); !until.IsZero() {
 			if !until.Equal(paused) {
 				w.say("paused until %s: %s", until.Local().Format("Mon 15:04"), why)
@@ -207,6 +233,13 @@ func (w *Worker) sleep(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-time.After(d):
 	}
+}
+
+func (w *Worker) pollEvery() time.Duration {
+	if w.PollEvery > 0 {
+		return w.PollEvery
+	}
+	return 2 * time.Minute
 }
 
 func (w *Worker) every() time.Duration {
