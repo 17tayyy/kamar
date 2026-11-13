@@ -137,3 +137,35 @@ func TestCancellingStopsTheRun(t *testing.T) {
 		})
 	}
 }
+
+func TestARunThatGaveItsResultIsDone(t *testing.T) {
+	result := `echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","num_turns":1}'`
+	t.Run("even when it lingers", func(t *testing.T) {
+		bin, _ := fakeClaude(t, result+"; sleep 30")
+		start := time.Now()
+		res, err := Runner{Binary: bin, Linger: 200 * time.Millisecond, Grace: 200 * time.Millisecond}.Run(context.Background(), Spec{Dir: t.TempDir()})
+		if err != nil || res.Text != "ok" {
+			t.Errorf("Run = %+v, %v", res, err)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("a lingering run took %s to stop", took)
+		}
+	})
+	t.Run("even when ctx ends after the result", func(t *testing.T) {
+		bin, _ := fakeClaude(t, result+"; sleep 30")
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		res, err := Runner{Binary: bin, Linger: time.Minute, Grace: 200 * time.Millisecond}.Run(ctx, Spec{Dir: t.TempDir()})
+		if err != nil || res.Text != "ok" {
+			t.Errorf("Run = %+v, %v", res, err)
+		}
+	})
+	t.Run("but not when the result came after ctx ended", func(t *testing.T) {
+		bin, _ := fakeClaude(t, `trap 'echo {\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true}; exit 1' TERM; sleep 30 & wait`)
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		if _, err := (Runner{Binary: bin, Grace: time.Second}).Run(ctx, Spec{Dir: t.TempDir()}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}

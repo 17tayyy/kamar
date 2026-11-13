@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/proc"
@@ -74,18 +75,20 @@ type Event struct {
 }
 
 // Runner starts Claude Code. OnEvent, when set, gets every event as it arrives; Grace is how long a cancelled run
-// has to stop before it is killed.
+// has to stop before it is killed, and Linger how long a run that gave its result may take to end before it is
+// stopped, as when the agent left a command running.
 type Runner struct {
 	Binary  string
 	OnEvent func(Event)
 	Grace   time.Duration
+	Linger  time.Duration
 }
 
 // ErrNoResult marks a run that ended without its result event.
 var ErrNoResult = errors.New("claude ended without a result")
 
 // Run runs the spec until Claude Code ends or ctx does. A run that ends with an error result, such as running out of
-// turns, returns that result and no error; a run cut short returns ctx's error.
+// turns, returns that result and no error; a run cut short before its result returns ctx's error.
 func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	bin := r.Binary
 	if bin == "" {
@@ -106,26 +109,46 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if err := cmd.Start(); err != nil {
 		return Result{}, err
 	}
-	stopped := make(chan struct{})
+	stopped, resulted := make(chan struct{}), make(chan struct{})
+	var cut, early atomic.Bool
 	go func() {
-		select {
-		case <-ctx.Done():
+		stop := func(wait time.Duration) {
+			select {
+			case <-stopped:
+				return
+			case <-time.After(wait):
+			case <-ctx.Done():
+			}
 			proc.Terminate(cmd)
 			select {
 			case <-stopped:
 			case <-time.After(r.grace()):
 				proc.Kill(cmd)
 			}
+		}
+		select {
+		case <-ctx.Done():
+			cut.Store(true)
+			stop(0)
+		case <-resulted:
+			stop(r.linger())
 		case <-stopped:
 		}
 	}()
-	res, found, readErr := r.read(stdout, s.Log)
+	res, found, readErr := r.read(stdout, s.Log, func() {
+		early.Store(!cut.Load())
+		close(resulted)
+	})
 	waitErr := cmd.Wait()
 	close(stopped)
 	res.Duration = time.Since(start)
 	switch {
-	case ctx.Err() != nil:
+	case found && early.Load():
+		return res, nil
+	case cut.Load():
 		return res, ctx.Err()
+	case found:
+		return res, nil
 	case readErr != nil:
 		return res, readErr
 	case !found && waitErr != nil:
@@ -134,6 +157,13 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 		return res, ErrNoResult
 	}
 	return res, nil
+}
+
+func (r Runner) linger() time.Duration {
+	if r.Linger > 0 {
+		return r.Linger
+	}
+	return 30 * time.Second
 }
 
 func (r Runner) grace() time.Duration {
@@ -166,7 +196,8 @@ func (s Spec) args() []string {
 	return a
 }
 
-func (r Runner) read(stdout io.Reader, log io.Writer) (Result, bool, error) {
+// read takes the run's events until its output ends, calling resulted once when the result arrives.
+func (r Runner) read(stdout io.Reader, log io.Writer, resulted func()) (Result, bool, error) {
 	var res Result
 	found := false
 	br := bufio.NewReaderSize(stdout, 1<<16)
@@ -178,7 +209,11 @@ func (r Runner) read(stdout io.Reader, log io.Writer) (Result, bool, error) {
 					return res, found, werr
 				}
 			}
+			had := found
 			r.handle(bytes.TrimSpace(line), &res, &found)
+			if found && !had && resulted != nil {
+				resulted()
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return res, found, nil
