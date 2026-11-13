@@ -88,12 +88,26 @@ func (w Worktree) Dirty(ctx context.Context) (bool, error) {
 	return out != "", err
 }
 
-// CommitAll commits every change in the worktree, as kamar does with what an agent left uncommitted.
-func (w Worktree) CommitAll(ctx context.Context, message string) error {
+// Identity is who commits: a name and an email, as git takes them.
+type Identity struct {
+	Name  string
+	Email string
+}
+
+// Env is the identity as the variables git reads for a commit's author and committer; none when it is empty.
+func (id Identity) Env() []string {
+	if id.Name == "" || id.Email == "" {
+		return nil
+	}
+	return []string{"GIT_AUTHOR_NAME=" + id.Name, "GIT_AUTHOR_EMAIL=" + id.Email, "GIT_COMMITTER_NAME=" + id.Name, "GIT_COMMITTER_EMAIL=" + id.Email}
+}
+
+// CommitAll commits every change in the worktree as id, as kamar does with what an agent left uncommitted.
+func (w Worktree) CommitAll(ctx context.Context, id Identity, message string) error {
 	if _, err := git(ctx, w.Dir, "add", "--all"); err != nil {
 		return err
 	}
-	_, err := git(ctx, w.Dir, "-c", "user.name=kamar", "-c", "user.email=kamar@localhost", "commit", "--quiet", "-m", message)
+	_, err := gitEnv(ctx, w.Dir, id.Env(), "commit", "--quiet", "-m", message)
 	return err
 }
 
@@ -112,9 +126,13 @@ func (w Worktree) DiffStat(ctx context.Context) (string, error) {
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitEnv(ctx, dir, nil, args...)
+}
+
+func gitEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {

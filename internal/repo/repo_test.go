@@ -62,8 +62,11 @@ func TestACloneWorksOnItsOwnBranchAndCannotPush(t *testing.T) {
 	if dirty, _ := w.Dirty(ctx); !dirty {
 		t.Error("a new file does not make the worktree dirty")
 	}
-	if err := w.CommitAll(ctx, "add new.txt"); err != nil {
+	if err := w.CommitAll(ctx, Identity{Name: "Ada", Email: "ada@example.com"}, "add new.txt"); err != nil {
 		t.Fatal(err)
+	}
+	if got := run(t, w.Dir, "git", "log", "-1", "--format=%an <%ae> %cn <%ce>"); got != "Ada <ada@example.com> Ada <ada@example.com>" {
+		t.Errorf("committed as %s", got)
 	}
 	if commits, err := w.Commits(ctx); err != nil || !slices.Equal(commits, []string{"add new.txt"}) {
 		t.Errorf("Commits = %v, %v", commits, err)

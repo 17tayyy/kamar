@@ -10,6 +10,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 const result = `{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s-1","num_turns":4}`
@@ -52,8 +53,8 @@ func TestImplementEndsInABranchTheGatesJudge(t *testing.T) {
 	src := source(t)
 	data := t.TempDir()
 	t.Setenv("TMPDIR", t.TempDir())
-	f := Factory{Data: data, Runner: agent.Runner{Binary: fakeClaude(t,
-		`echo hello > done.txt && git add done.txt && git -c user.name=a -c user.email=a@a commit --quiet -m "add done.txt"`)}}
+	f := Factory{Data: data, Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}, Runner: agent.Runner{Binary: fakeClaude(t,
+		`echo "$*" > "$TMPDIR/args.txt"; echo hello > done.txt && git add done.txt && git commit --quiet -m "add done.txt"`)}}
 	r, err := f.Implement(context.Background(), Task{Source: src, Text: "Add done.txt saying hello\nwith more detail.",
 		Gates: []gates.Gate{{Name: "file", Command: "grep -q hello done.txt"}, {Name: "clean", Command: "test -z \"$(git status --porcelain)\""}}})
 	if err != nil {
@@ -74,6 +75,12 @@ func TestImplementEndsInABranchTheGatesJudge(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(src, "done.txt")); err == nil {
 		t.Error("the work reached the user's checkout")
+	}
+	if got := git(t, r.Worktree.Dir, "log", "-1", "--format=%an <%ae>"); got != "Ada <ada@example.com>" {
+		t.Errorf("the agent committed as %s", got)
+	}
+	if args, _ := os.ReadFile(filepath.Join(os.Getenv("TMPDIR"), "args.txt")); !strings.Contains(string(args), `--settings {"autoMemoryEnabled":false,"attribution":{"commit":""`) {
+		t.Errorf("the agent ran without kamar's settings: %s", args)
 	}
 }
 

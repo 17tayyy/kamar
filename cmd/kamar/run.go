@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -17,14 +18,15 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func newRunCmd() *cobra.Command {
 	var (
-		source, base, text, textFile, model, effort, claude string
-		gateFlags                                           []string
-		maxTurns                                            int
-		agentTime, gateTime                                 time.Duration
+		source, base, text, textFile, model, effort, claude, author string
+		gateFlags                                                   []string
+		maxTurns                                                    int
+		agentTime, gateTime                                         time.Duration
 	)
 	cmd := &cobra.Command{
 		Use:   "run --repo <path-or-url> --task <text>",
@@ -54,16 +56,21 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			id, err := identity(author)
+			if err != nil {
+				return err
+			}
 			out := cmd.OutOrStdout()
 			f := factory.Factory{
-				Data:   data,
-				Runner: agent.Runner{Binary: claude, OnEvent: show(out)},
-				Model:  model, Effort: effort,
+				Identity: id,
+				Data:     data,
+				Runner:   agent.Runner{Binary: claude, OnEvent: show(out)},
+				Model:    model, Effort: effort,
 				Limits: factory.Limits{MaxTurns: maxTurns, Agent: agentTime, Gate: gateTime},
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			fmt.Fprintln(out, "kamar: the agent is working; Ctrl-C stops it")
+			fmt.Fprintf(out, "kamar: the agent is working, committing as %s <%s>; Ctrl-C stops it\n", id.Name, id.Email)
 			r, err := f.Implement(ctx, factory.Task{Source: source, Base: base, Text: text, Gates: parseGates(gateFlags)})
 			report(out, r)
 			if err != nil {
@@ -85,11 +92,32 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&gateTime, "gate-timeout", 0, "the most time each gate may take (default 15m)")
 	cmd.Flags().StringVar(&model, "model", "", "the model the agent uses (default: Claude Code's)")
 	cmd.Flags().StringVar(&effort, "effort", "", "the agent's effort level (default: Claude Code's)")
+	cmd.Flags().StringVar(&author, "author", "", `who the commits are by, as "Name <email>" (default: your git identity)`)
 	cmd.Flags().StringVar(&claude, "claude", "", "the claude binary to run")
 	_ = cmd.Flags().MarkHidden("claude")
 	_ = cmd.MarkFlagRequired("repo")
 	cmd.MarkFlagsMutuallyExclusive("task", "task-file")
 	return cmd
+}
+
+// identity is who the commits are by: the one given as "Name <email>", or the user's own in git's global settings.
+func identity(given string) (repo.Identity, error) {
+	if given != "" {
+		name, email, ok := strings.Cut(strings.TrimSuffix(strings.TrimSpace(given), ">"), "<")
+		if !ok || strings.TrimSpace(name) == "" || !strings.Contains(email, "@") {
+			return repo.Identity{}, fmt.Errorf("--author %q: write it as \"Name <email>\"", given)
+		}
+		return repo.Identity{Name: strings.TrimSpace(name), Email: strings.TrimSpace(email)}, nil
+	}
+	var id repo.Identity
+	for key, to := range map[string]*string{"user.name": &id.Name, "user.email": &id.Email} {
+		out, err := exec.Command("git", "config", "--global", "--get", key).Output()
+		if err != nil {
+			return id, fmt.Errorf("git has no %s: set it, or pass --author \"Name <email>\"", key)
+		}
+		*to = strings.TrimSpace(string(out))
+	}
+	return id, nil
 }
 
 func parseGates(flags []string) []gates.Gate {

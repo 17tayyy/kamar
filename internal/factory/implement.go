@@ -33,14 +33,19 @@ type Limits struct {
 }
 
 // Factory runs tasks with its data under Data: the clones in repos/, the worktrees in worktrees/ and every run's
-// events in runs/.
+// events in runs/. Identity is who the commits of its agents and its own are by; empty, git's own setting.
 type Factory struct {
-	Data   string
-	Runner agent.Runner
-	Model  string
-	Effort string
-	Limits Limits
+	Data     string
+	Runner   agent.Runner
+	Model    string
+	Effort   string
+	Limits   Limits
+	Identity repo.Identity
 }
+
+// agentSettings are the Claude Code settings every agent runs with: no auto memory, since what an agent learns goes
+// through kamar, and no attribution in commits and pull requests.
+const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
 
 // Report is what came of a task.
 type Report struct {
@@ -97,6 +102,7 @@ func (f Factory) Implement(ctx context.Context, t Task) (Report, error) {
 	r.Agent, err = f.Runner.Run(actx, agent.Spec{
 		Dir: r.Worktree.Dir, Prompt: prompt, Tools: implementTools, Allowed: implementTools,
 		Denied: []string{"Bash(git push *)"}, Model: f.Model, Effort: f.Effort, MaxTurns: f.maxTurns(), Log: log,
+		Settings: agentSettings, Env: f.Identity.Env(),
 	})
 	if err != nil {
 		return r, fmt.Errorf("the agent did not finish: %w", err)
@@ -106,7 +112,7 @@ func (f Factory) Implement(ctx context.Context, t Task) (Report, error) {
 		return r, err
 	}
 	if dirty {
-		if err := r.Worktree.CommitAll(ctx, "Uncommitted work of the agent\n\nTask: "+firstLine(t.Text)); err != nil {
+		if err := r.Worktree.CommitAll(ctx, f.Identity, "Uncommitted work of the agent\n\nTask: "+firstLine(t.Text)); err != nil {
 			return r, err
 		}
 		r.CommittedBy = true

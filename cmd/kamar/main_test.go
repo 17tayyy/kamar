@@ -56,24 +56,35 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, err := execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin,
+	out, err := execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>",
 		"--gate", "file=grep -q hello done.txt", "--gate", "true")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"  . Adding the file.\n", "  > Write done.txt\n", "agent: success in 2 turns", "says: Added done.txt.",
+	for _, want := range []string{"committing as Ada <ada@example.com>", "  . Adding the file.\n", "  > Write done.txt\n", "agent: success in 2 turns", "says: Added done.txt.",
 		"(the last one is kamar's", "  ok   file", "  ok   true", "\ndone\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the output lacks %q:\n%s", want, out)
 		}
 	}
 
-	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--gate", "false")
+	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--gate", "false")
 	if !errors.Is(err, errQuiet) || !strings.Contains(out, "FAIL false: exit 1") || !strings.Contains(out, "\nnot done\n") {
 		t.Errorf("a failing gate: %v\n%s", err, out)
 	}
 	if _, err := execute(t, "run", "--repo", src); err == nil {
 		t.Error("a run without a task was accepted")
+	}
+}
+
+func TestIdentity(t *testing.T) {
+	if id, err := identity("  Ada Lovelace <ada@example.com> "); err != nil || id.Name != "Ada Lovelace" || id.Email != "ada@example.com" {
+		t.Errorf("identity = %+v, %v", id, err)
+	}
+	for _, bad := range []string{"Ada", "<ada@example.com>", "Ada <ada>"} {
+		if _, err := identity(bad); err == nil {
+			t.Errorf("identity(%q) was taken", bad)
+		}
 	}
 }
 
