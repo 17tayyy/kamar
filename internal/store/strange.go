@@ -1,0 +1,279 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// A conversation is a chat with Strange or a digest Strange wrote.
+const (
+	Chat   = "chat"
+	Digest = "digest"
+)
+
+// Conversation is one of Strange's: its kind, the name of the digest that made it when it is one, its title, and the
+// Claude Code session it goes on in.
+type Conversation struct {
+	ID      string
+	Kind    string
+	Digest  string
+	Title   string
+	Session string
+	Created time.Time
+	Updated time.Time
+}
+
+// Who says a message.
+const (
+	User    = "user"
+	Strange = "strange"
+	Kamar   = "kamar"
+)
+
+// Message is one turn of a conversation: the user's, Strange's, or a note of kamar's, such as what came of a
+// proposal.
+type Message struct {
+	Seq  int
+	Role string
+	Text string
+	At   time.Time
+}
+
+// ProposalState is where a proposal stands.
+type ProposalState string
+
+const (
+	Pending  ProposalState = "pending"
+	Approved ProposalState = "approved"
+	Rejected ProposalState = "rejected"
+)
+
+// What an item proposes.
+const (
+	ItemTask    = "task"
+	ItemStop    = "stop"
+	ItemPublish = "publish"
+)
+
+// Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source, or
+// stopping or publishing the task Target. Once decided, Kept says whether the user kept it, Outcome what came of it,
+// and TaskID the task it queued.
+type Item struct {
+	Kind    string `json:"kind"`
+	Repo    string `json:"repo,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Task    string `json:"task,omitempty"`
+	Base    string `json:"base,omitempty"`
+	PR      bool   `json:"pr,omitempty"`
+	Target  string `json:"target,omitempty"`
+	Kept    bool   `json:"kept,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+	TaskID  string `json:"task_id,omitempty"`
+}
+
+// Proposal is work Strange proposes in a conversation, which runs only once the user approves it.
+type Proposal struct {
+	ID           string
+	Conversation string
+	Why          string
+	Items        []Item
+	State        ProposalState
+	Created      time.Time
+	Decided      time.Time
+}
+
+// ErrDecided marks a proposal that is no longer pending.
+var ErrDecided = errors.New("already decided")
+
+// AddConversation starts a conversation and returns it with its new id.
+func (s *Store) AddConversation(c Conversation) (Conversation, error) {
+	if c.Kind == "" {
+		c.Kind = Chat
+	}
+	c.Created = time.Now().UTC().Truncate(time.Second)
+	c.Updated = c.Created
+	var err error
+	for range 5 {
+		c.ID = newID()
+		_, err = s.db.Exec(`INSERT INTO conversations (id, kind, digest, title, session, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			c.ID, c.Kind, c.Digest, c.Title, c.Session, stamp(c.Created), stamp(c.Updated))
+		if err == nil || !isUnique(err) {
+			break
+		}
+	}
+	return c, err
+}
+
+const conversationColumns = `id, kind, digest, title, session, created_at, updated_at`
+
+func scanConversation(row scanner) (Conversation, error) {
+	var c Conversation
+	var created, updated string
+	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &created, &updated)
+	c.Created, c.Updated = parse(created), parse(updated)
+	return c, err
+}
+
+// GetConversation returns a conversation by its id, or by the start of it when only one conversation's id starts so.
+func (s *Store) GetConversation(id string) (Conversation, error) {
+	found, err := many(s.db, `SELECT `+conversationColumns+` FROM conversations WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanConversation, likePrefix(id))
+	if err != nil {
+		return Conversation{}, err
+	}
+	switch {
+	case len(found) == 0 || id == "":
+		return Conversation{}, fmt.Errorf("no such conversation: %s", id)
+	case len(found) > 1:
+		return Conversation{}, fmt.Errorf("more than one conversation starts with %s", id)
+	}
+	return found[0], nil
+}
+
+// Conversations returns the latest conversations, the most recently active first.
+func (s *Store) Conversations(limit int) ([]Conversation, error) {
+	return many(s.db, `SELECT `+conversationColumns+` FROM conversations ORDER BY updated_at DESC, rowid DESC LIMIT ?`, scanConversation, limit)
+}
+
+// SetSession keeps the Claude Code session a conversation goes on in.
+func (s *Store) SetSession(id, session string) error {
+	res, err := s.db.Exec(`UPDATE conversations SET session = ? WHERE id = ?`, session, id)
+	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
+}
+
+// SetTitle names a conversation.
+func (s *Store) SetTitle(id, title string) error {
+	res, err := s.db.Exec(`UPDATE conversations SET title = ? WHERE id = ?`, title, id)
+	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
+}
+
+// LastDigest is when the latest digest of a name was made, or of any name when name is empty; zero before any.
+func (s *Store) LastDigest(name string) (time.Time, error) {
+	var at sql.NullString
+	err := s.db.QueryRow(`SELECT MAX(created_at) FROM conversations WHERE kind = ? AND (? = '' OR digest = ?)`, Digest, name, name).Scan(&at)
+	return parse(at.String), err
+}
+
+// Say adds a message to the end of a conversation.
+func (s *Store) Say(conversation, role, text string) (Message, error) {
+	m := Message{Role: role, Text: text, At: time.Now().UTC().Truncate(time.Second)}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return m, err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation = ?`, conversation).Scan(&m.Seq); err != nil {
+		return m, err
+	}
+	if _, err := tx.Exec(`INSERT INTO messages (conversation, seq, role, text, at) VALUES (?, ?, ?, ?, ?)`,
+		conversation, m.Seq, role, text, stamp(m.At)); err != nil {
+		return m, err
+	}
+	if _, err := tx.Exec(`UPDATE conversations SET updated_at = ? WHERE id = ?`, stamp(m.At), conversation); err != nil {
+		return m, err
+	}
+	return m, tx.Commit()
+}
+
+// Messages returns the last messages of a conversation, in order.
+func (s *Store) Messages(conversation string, limit int) ([]Message, error) {
+	msgs, err := many(s.db, `SELECT seq, role, text, at FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
+		func(row scanner) (Message, error) {
+			var m Message
+			var at string
+			err := row.Scan(&m.Seq, &m.Role, &m.Text, &at)
+			m.At = parse(at)
+			return m, err
+		}, conversation, limit)
+	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
+		msgs[i], msgs[j] = msgs[j], msgs[i]
+	}
+	return msgs, err
+}
+
+// Propose keeps a pending proposal and returns it with its new id.
+func (s *Store) Propose(p Proposal) (Proposal, error) {
+	items, err := json.Marshal(p.Items)
+	if err != nil {
+		return p, err
+	}
+	p.State, p.Created = Pending, time.Now().UTC().Truncate(time.Second)
+	for range 5 {
+		p.ID = newID()
+		_, err = s.db.Exec(`INSERT INTO proposals (id, conversation, why, items, state, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			p.ID, p.Conversation, p.Why, string(items), p.State, stamp(p.Created))
+		if err == nil || !isUnique(err) {
+			break
+		}
+	}
+	return p, err
+}
+
+const proposalColumns = `id, conversation, why, items, state, created_at, decided_at`
+
+func scanProposal(row scanner) (Proposal, error) {
+	var p Proposal
+	var items, created, decided string
+	if err := row.Scan(&p.ID, &p.Conversation, &p.Why, &items, &p.State, &created, &decided); err != nil {
+		return p, err
+	}
+	p.Created, p.Decided = parse(created), parse(decided)
+	return p, json.Unmarshal([]byte(items), &p.Items)
+}
+
+// GetProposal returns a proposal by its id, or by the start of it when only one proposal's id starts so.
+func (s *Store) GetProposal(id string) (Proposal, error) {
+	found, err := many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanProposal, likePrefix(id))
+	if err != nil {
+		return Proposal{}, err
+	}
+	switch {
+	case len(found) == 0 || id == "":
+		return Proposal{}, fmt.Errorf("no such proposal: %s", id)
+	case len(found) > 1:
+		return Proposal{}, fmt.Errorf("more than one proposal starts with %s", id)
+	}
+	return found[0], nil
+}
+
+// Proposals returns the latest proposals, newest first: of one conversation, or of all when conversation is empty,
+// and only the pending ones when asked.
+func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]Proposal, error) {
+	return many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE (? = '' OR conversation = ?) AND (? = 0 OR state = ?)
+		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanProposal, conversation, conversation, pendingOnly, Pending, limit)
+}
+
+// Decide settles a pending proposal as approved or rejected, so that only one decision ever takes it.
+func (s *Store) Decide(id string, state ProposalState) error {
+	res, err := s.db.Exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ? AND state = ?`, state, stamp(time.Now()), id, Pending)
+	return affected(res, err, fmt.Errorf("proposal %s is %w", id, ErrDecided))
+}
+
+// SetItems keeps what came of a decided proposal's items.
+func (s *Store) SetItems(id string, items []Item) error {
+	data, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.Exec(`UPDATE proposals SET items = ? WHERE id = ?`, string(data), id)
+	return affected(res, err, fmt.Errorf("no such proposal: %s", id))
+}
+
+func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args ...any) ([]T, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

@@ -13,7 +13,9 @@ import (
 )
 
 func newMCPCmd() *cobra.Command {
-	return &cobra.Command{
+	var forStrange bool
+	var conversation string
+	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve kamar to Claude Code over MCP, on standard input and output",
 		Long: `Serve kamar to Claude Code over the Model Context Protocol, on standard input and output: its tasks, the pull
@@ -34,9 +36,14 @@ Add it to Claude Code with:
 			}
 			defer k.Close()
 			exec := k.exec(factory.Factory{})
-			s := &mcp.Server{Store: k.store, Config: cfg, Version: release,
+			s := &mcp.Server{Store: k.store, Config: cfg, Version: release, Strange: forStrange, Conversation: conversation,
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
+	cmd.Flags().BoolVar(&forStrange, "strange", false, "serve Strange's tools, which propose work instead of queueing it")
+	cmd.Flags().StringVar(&conversation, "conversation", "", "the conversation of Strange's that proposals belong to")
+	_ = cmd.Flags().MarkHidden("strange")
+	_ = cmd.Flags().MarkHidden("conversation")
+	return cmd
 }

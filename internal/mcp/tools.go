@@ -26,8 +26,15 @@ type tool struct {
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations"`
+	only        string
 	run         func(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 }
+
+// Who a tool is only for: the user's own sessions, or Strange.
+const (
+	forSessions = "sessions"
+	forStrange  = "strange"
+)
 
 func object(required []string, props map[string]any) map[string]any {
 	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
@@ -45,6 +52,10 @@ func integer(desc string) map[string]any {
 
 func enum(desc string, values ...string) map[string]any {
 	return map[string]any{"type": "string", "enum": values, "description": desc}
+}
+
+func boolean(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
 }
 
 var (
@@ -70,6 +81,20 @@ var tools = []tool{
 		InputSchema: object(nil, map[string]any{}),
 		Annotations: readOnly,
 		run:         status,
+	},
+	{
+		Name:  "what_happened",
+		Title: "What happened since a time",
+		Description: "Everything kamar recorded from a time until now, to tell the user what happened: the tasks that " +
+			"ended and how, the pull requests opened, merged and closed, the releases and the pull requests each was " +
+			"the first to carry, with why each was made; and as it stands now, what runs, what is queued, the proposals " +
+			"waiting for the user, the pull requests waiting for a merge, the longest waiting first, and the plan.",
+		InputSchema: object([]string{"since"}, map[string]any{
+			"since": str("From when: a time such as 2026-11-14T09:00:00+01:00, or how long ago, such as 24h or 7d."),
+			"repo":  str(repoArg + " Only this repository's pull requests, releases and tasks."),
+		}),
+		Annotations: readOnly,
+		run:         whatHappened,
 	},
 	{
 		Name:  "list_tasks",
@@ -107,6 +132,7 @@ var tools = []tool{
 			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true."},
 		}),
 		Annotations: writes,
+		only:        forSessions,
 		run:         addTask,
 	},
 	{
@@ -116,6 +142,7 @@ var tools = []tool{
 			"and the task ends cancelled, with what it did so far left in its worktree.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
 		Annotations: stops,
+		only:        forSessions,
 		run:         cancelTask,
 	},
 	{
@@ -125,7 +152,32 @@ var tools = []tool{
 			"or opening it failed. It runs no agent. A task that has one already gets it back.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
 		Annotations: pushes,
+		only:        forSessions,
 		run:         publishTask,
+	},
+	{
+		Name:  "propose",
+		Title: "Propose work to the user",
+		Description: "Propose work for the user to approve: tasks for kamar's agents, or stopping or publishing tasks. " +
+			"kamar shows the user the proposal as a card, and they approve all of it, part or none; nothing runs " +
+			"until they do, and you hear what they decided in the conversation. Write each task for a developer who " +
+			"knows the code but not this conversation: what to change, why, and how to tell it is done. Propose only " +
+			"what the user asked for or agreed to.",
+		InputSchema: object([]string{"why", "items"}, map[string]any{
+			"why": str("In a sentence or two, what this is for, as the user will read it on the card."),
+			"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "What to do, in order.",
+				"items": object([]string{"kind"}, map[string]any{
+					"kind": enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request.", store.ItemTask, store.ItemStop, store.ItemPublish),
+					"repo": str("For a task: " + repoArg + " It must be one of kamar.yaml's."),
+					"task": str("For a task: what to do."),
+					"base": str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
+					"pr":   boolean("For a task: open a draft pull request once it is done. Default true."),
+					"id":   str("For stop and publish: " + taskArg),
+				})},
+		}),
+		Annotations: writes,
+		only:        forStrange,
+		run:         propose,
 	},
 	{
 		Name:  "list_pulls",
@@ -167,14 +219,6 @@ var tools = []tool{
 		Annotations: readOnly,
 		run:         listReleases,
 	},
-}
-
-var byName = map[string]tool{}
-
-func init() {
-	for _, t := range tools {
-		byName[t.Name] = t
-	}
 }
 
 func decode(args json.RawMessage, into any) error {
@@ -226,14 +270,35 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 }
 
 type statusView struct {
-	Now      time.Time     `json:"now"`
-	Running  []taskLine    `json:"running"`
-	Queued   []taskLine    `json:"queued"`
-	Ended    []taskLine    `json:"ended_last_day"`
-	Pending  pendingView   `json:"pending_merge"`
-	Releases []releaseLine `json:"latest_releases"`
-	Plan     *planView     `json:"plan,omitempty"`
-	Repos    []repoView    `json:"repos"`
+	Now       time.Time      `json:"now"`
+	Running   []taskLine     `json:"running"`
+	Queued    []taskLine     `json:"queued"`
+	Ended     []taskLine     `json:"ended_last_day"`
+	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
+	Pending   pendingView    `json:"pending_merge"`
+	Releases  []releaseLine  `json:"latest_releases"`
+	Plan      *planView      `json:"plan,omitempty"`
+	Repos     []repoView     `json:"repos"`
+}
+
+type proposalLine struct {
+	ID           string       `json:"id"`
+	Conversation string       `json:"conversation,omitempty"`
+	Why          string       `json:"why"`
+	Created      *time.Time   `json:"created"`
+	Items        []store.Item `json:"items"`
+}
+
+func (s *Server) waiting() ([]proposalLine, error) {
+	ps, err := s.Store.Proposals("", true, 50)
+	var out []proposalLine
+	for _, p := range ps {
+		for i := range p.Items {
+			p.Items[i].Source, p.Items[i].Task = "", clip(firstLine(p.Items[i].Task), 120)
+		}
+		out = append(out, proposalLine{ID: p.ID, Conversation: p.Conversation, Why: p.Why, Created: at(p.Created), Items: p.Items})
+	}
+	return out, err
 }
 
 type pendingView struct {
@@ -286,6 +351,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 	}
 	slices.Reverse(v.Queued)
+	if v.Proposals, err = s.waiting(); err != nil {
+		return nil, err
+	}
 	open, err := s.Store.Pulls("", true, 1000)
 	if err != nil {
 		return nil, err
@@ -697,20 +765,235 @@ func listReleases(ctx context.Context, s *Server, args json.RawMessage) (any, er
 		if a.Repo != "" && !refers(a.Repo, r.Repo, r.Repo) {
 			continue
 		}
-		v := releaseView{Repo: r.Repo, Name: r.Name, At: at(r.At), SHA: r.SHA, Pulls: []releasedPull{}}
-		for _, n := range r.Pulls {
-			rp := releasedPull{Number: n}
-			if p, err := s.Store.GetPull(r.Repo, n); err == nil {
-				rp.Title, rp.Author, rp.Task = p.Pull.Title, p.Pull.Author, p.TaskID
-				if b, ok := brief(p); ok && b.Error == "" {
-					rp.Summary, rp.Why = b.Summary, b.Why
-				}
-			}
-			v.Pulls = append(v.Pulls, rp)
-		}
-		out = append(out, v)
+		out = append(out, s.releaseView(r))
 	}
 	return out, nil
+}
+
+func (s *Server) releaseView(r store.Release) releaseView {
+	v := releaseView{Repo: r.Repo, Name: r.Name, At: at(r.At), SHA: r.SHA, Pulls: []releasedPull{}}
+	for _, n := range r.Pulls {
+		rp := releasedPull{Number: n}
+		if p, err := s.Store.GetPull(r.Repo, n); err == nil {
+			rp.Title, rp.Author, rp.Task = p.Pull.Title, p.Pull.Author, p.TaskID
+			if b, ok := brief(p); ok && b.Error == "" {
+				rp.Summary, rp.Why = b.Summary, b.Why
+			}
+		}
+		v.Pulls = append(v.Pulls, rp)
+	}
+	return v
+}
+
+type happenedView struct {
+	From      *time.Time     `json:"from"`
+	To        *time.Time     `json:"to"`
+	Ended     []taskLine     `json:"tasks_ended"`
+	Opened    []pullLine     `json:"pulls_opened"`
+	Merged    []pullLine     `json:"pulls_merged"`
+	Closed    []pullLine     `json:"pulls_closed_unmerged"`
+	Releases  []releaseView  `json:"releases"`
+	Running   []taskLine     `json:"running_now"`
+	Queued    int            `json:"queued_now"`
+	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
+	Waiting   waitingView    `json:"waiting_for_merge"`
+	Plan      *planView      `json:"plan,omitempty"`
+}
+
+type waitingView struct {
+	Open              int        `json:"open"`
+	WithoutFreshBrief int        `json:"without_fresh_brief"`
+	Overlapping       int        `json:"overlapping"`
+	Longest           []pullLine `json:"longest_waiting"`
+}
+
+func whatHappened(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Since string `json:"since"`
+		Repo  string `json:"repo"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	since, err := Since(a.Since, s.clock())
+	if err != nil {
+		return nil, err
+	}
+	return s.Happened(ctx, since, a.Repo)
+}
+
+// Since reads a time as what_happened takes it: RFC 3339, or a duration back from now in hours, minutes or days.
+func Since(text string, now time.Time) (time.Time, error) {
+	text = strings.TrimSpace(text)
+	if t, err := time.Parse(time.RFC3339, text); err == nil {
+		return t, nil
+	}
+	if days, ok := strings.CutSuffix(text, "d"); ok {
+		var n int
+		if _, err := fmt.Sscanf(days, "%d", &n); err == nil && n > 0 && fmt.Sprint(n) == days {
+			return now.AddDate(0, 0, -n), nil
+		}
+	}
+	if d, err := time.ParseDuration(text); err == nil && d > 0 {
+		return now.Add(-d), nil
+	}
+	return time.Time{}, fmt.Errorf("since %q: give a time such as 2026-11-14T09:00:00+01:00, or how long ago, such as 24h or 7d", text)
+}
+
+// Happened is what kamar recorded from since until now, of one repository or of all when repo is empty, and what
+// stands now.
+func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) (any, error) {
+	now := s.clock()
+	v := happenedView{From: at(since), To: at(now), Ended: []taskLine{}, Opened: []pullLine{}, Merged: []pullLine{},
+		Closed: []pullLine{}, Releases: []releaseView{}, Running: []taskLine{}}
+	ofRepo := func(source, name string) bool { return repoRef == "" || refers(repoRef, source, name) }
+	tasks, err := s.Store.List(2000)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tasks {
+		if !ofRepo(t.Source, s.repoOf(ctx, t.Source)) {
+			continue
+		}
+		switch {
+		case t.State == store.Running:
+			v.Running = append(v.Running, s.taskLine(ctx, t))
+		case t.State == store.Queued:
+			v.Queued++
+		case !t.Finished.Before(since) && !t.Finished.IsZero():
+			v.Ended = append(v.Ended, s.taskLine(ctx, t))
+		}
+	}
+	slices.Reverse(v.Ended)
+	if v.Proposals, err = s.waiting(); err != nil {
+		return nil, err
+	}
+	pulls, err := s.Store.Pulls("", false, 5000)
+	if err != nil {
+		return nil, err
+	}
+	var open []store.Pull
+	for _, p := range pulls {
+		if p.Pull.Open() {
+			open = append(open, p)
+		}
+	}
+	overlaps := watch.Overlaps(open)
+	for _, p := range pulls {
+		if !ofRepo(p.Repo, p.Repo) {
+			continue
+		}
+		l := pullLineOf(p, overlaps)
+		if !p.Pull.Created.Before(since) {
+			v.Opened = append(v.Opened, l)
+		}
+		switch {
+		case p.Pull.Merged != nil && !p.Pull.Merged.Before(since):
+			v.Merged = append(v.Merged, l)
+		case p.Pull.Merged == nil && !p.Pull.Open() && !p.Pull.Updated.Before(since):
+			v.Closed = append(v.Closed, l)
+		case p.Pull.Open():
+			v.Waiting.Open++
+			if briefStatus(p) != "fresh" {
+				v.Waiting.WithoutFreshBrief++
+			}
+			if len(overlaps[key(p)]) > 0 {
+				v.Waiting.Overlapping++
+			}
+			v.Waiting.Longest = append(v.Waiting.Longest, l)
+		}
+	}
+	slices.SortFunc(v.Waiting.Longest, func(a, b pullLine) int { return a.Created.Compare(*b.Created) })
+	v.Waiting.Longest = v.Waiting.Longest[:min(len(v.Waiting.Longest), 5)]
+	if v.Waiting.Longest == nil {
+		v.Waiting.Longest = []pullLine{}
+	}
+	rels, err := s.Store.Releases("", 5000)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rels {
+		if !r.At.Before(since) && ofRepo(r.Repo, r.Repo) {
+			v.Releases = append(v.Releases, s.releaseView(r))
+		}
+	}
+	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
+		v.Plan = &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
+			Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read)}
+	}
+	return v, nil
+}
+
+func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Why   string `json:"why"`
+		Items []struct {
+			Kind string `json:"kind"`
+			Repo string `json:"repo"`
+			Task string `json:"task"`
+			Base string `json:"base"`
+			PR   *bool  `json:"pr"`
+			ID   string `json:"id"`
+		} `json:"items"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	switch {
+	case strings.TrimSpace(a.Why) == "":
+		return nil, errors.New("say in why what the proposal is for")
+	case len(a.Items) == 0:
+		return nil, errors.New("propose at least one item")
+	case len(a.Items) > 20:
+		return nil, errors.New("propose at most 20 items at once")
+	}
+	var items []store.Item
+	for i, in := range a.Items {
+		n := i + 1
+		switch in.Kind {
+		case store.ItemTask:
+			if strings.TrimSpace(in.Task) == "" || in.ID != "" {
+				return nil, fmt.Errorf("item %d: a task needs repo and task, and no id", n)
+			}
+			r, err := s.configured(ctx, in.Repo)
+			if err != nil {
+				return nil, fmt.Errorf("item %d: %w", n, err)
+			}
+			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, r.Source), Source: r.Source, Task: strings.TrimSpace(in.Task),
+				Base: in.Base, PR: in.PR == nil || *in.PR})
+		case store.ItemStop, store.ItemPublish:
+			if in.ID == "" || in.Repo != "" || in.Task != "" || in.Base != "" || in.PR != nil {
+				return nil, fmt.Errorf("item %d: %s takes only the id of a task", n, in.Kind)
+			}
+			t, err := s.Store.Get(in.ID)
+			if err != nil {
+				return nil, fmt.Errorf("item %d: %w", n, err)
+			}
+			if in.Kind == store.ItemStop && t.State != store.Queued && t.State != store.Running {
+				return nil, fmt.Errorf("item %d: task %s is %s; only a queued or running task can be stopped", n, t.ID, t.State)
+			}
+			if in.Kind == store.ItemPublish && (t.State != store.Done || t.PRURL != "") {
+				return nil, fmt.Errorf("item %d: task %s is %s%s; only a done task without a pull request can be published", n, t.ID, t.State, alsoPR(t))
+			}
+			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, t.Source), Target: t.ID, Task: clip(firstLine(t.Text), 120)})
+		default:
+			return nil, fmt.Errorf("item %d: kind is task, stop or publish", n)
+		}
+	}
+	p, err := s.Store.Propose(store.Proposal{Conversation: s.Conversation, Why: strings.TrimSpace(a.Why), Items: items})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"proposal": p.ID, "items": len(items), "state": p.State,
+		"note": "kamar shows the user this proposal as a card once your reply ends; nothing runs until they approve it. " +
+			"Do not ask them to approve it in your reply, and do not propose it again."}, nil
+}
+
+func alsoPR(t store.Task) string {
+	if t.PRURL != "" {
+		return " with pull request " + t.PRURL
+	}
+	return ""
 }
 
 // configured finds the repository of kamar.yaml a reference names.

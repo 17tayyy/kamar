@@ -1,0 +1,98 @@
+package store
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestConversationsKeepTheirMessagesAndSession(t *testing.T) {
+	s, _ := open(t)
+	c, err := s.AddConversation(Conversation{Title: "Webhooks"})
+	if err != nil || c.Kind != Chat || len(c.ID) != 8 {
+		t.Fatalf("AddConversation = %+v, %v", c, err)
+	}
+	for _, m := range []struct{ role, text string }{{User, "What is going on?"}, {Strange, "Two tasks run."}, {Kamar, "Task a1 is done."}} {
+		if _, err := s.Say(c.ID, m.role, m.text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	msgs, err := s.Messages(c.ID, 2)
+	if err != nil || len(msgs) != 2 || msgs[0].Seq != 2 || msgs[0].Role != Strange || msgs[1].Text != "Task a1 is done." {
+		t.Fatalf("Messages = %+v, %v", msgs, err)
+	}
+	if err := s.SetSession(c.ID, "sess-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTitle(c.ID[:4], "x"); err == nil {
+		t.Error("a title was set by the start of an id")
+	}
+	got, err := s.GetConversation(c.ID[:5])
+	if err != nil || got.Session != "sess-1" || got.Title != "Webhooks" {
+		t.Fatalf("GetConversation = %+v, %v", got, err)
+	}
+	if _, err := s.GetConversation("zz"); err == nil {
+		t.Error("an unknown conversation was found")
+	}
+	if last, err := s.LastDigest(""); err != nil || !last.IsZero() {
+		t.Errorf("LastDigest before any = %v, %v", last, err)
+	}
+	d, _ := s.AddConversation(Conversation{Kind: Digest, Digest: "morning"})
+	if last, err := s.LastDigest("morning"); err != nil || !last.Equal(d.Created) {
+		t.Errorf("LastDigest(morning) = %v, %v; want %v", last, err, d.Created)
+	}
+	if last, _ := s.LastDigest("pulse"); !last.IsZero() {
+		t.Errorf("LastDigest(pulse) = %v", last)
+	}
+	if last, _ := s.LastDigest(""); last.IsZero() {
+		t.Error("LastDigest of any name found none")
+	}
+	all, err := s.Conversations(10)
+	if err != nil || len(all) != 2 {
+		t.Errorf("Conversations = %+v, %v", all, err)
+	}
+}
+
+func TestAProposalIsDecidedOnce(t *testing.T) {
+	s, _ := open(t)
+	c, _ := s.AddConversation(Conversation{})
+	p, err := s.Propose(Proposal{Conversation: c.ID, Why: "The user asked for both.", Items: []Item{
+		{Kind: ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager", PR: true},
+		{Kind: ItemStop, Target: "a1b2c3d4"},
+	}})
+	if err != nil || p.State != Pending {
+		t.Fatalf("Propose = %+v, %v", p, err)
+	}
+	pending, err := s.Proposals(c.ID, true, 10)
+	if err != nil || len(pending) != 1 || len(pending[0].Items) != 2 || pending[0].Items[0].Source != "/code/api" {
+		t.Fatalf("Proposals = %+v, %v", pending, err)
+	}
+	if err := s.Decide(p.ID, Approved); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Decide(p.ID, Rejected); !errors.Is(err, ErrDecided) {
+		t.Errorf("a second decision = %v", err)
+	}
+	p.Items[0].Kept, p.Items[0].TaskID = true, "e5f6a7b8"
+	if err := s.SetItems(p.ID, p.Items); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProposal(p.ID[:6])
+	if err != nil || got.State != Approved || got.Decided.IsZero() || !got.Items[0].Kept || got.Items[0].TaskID != "e5f6a7b8" || got.Items[1].Kept {
+		t.Errorf("GetProposal = %+v, %v", got, err)
+	}
+	if pending, _ := s.Proposals("", true, 10); len(pending) != 0 {
+		t.Errorf("still pending: %+v", pending)
+	}
+	task, _ := s.Add(Task{Source: "/code/api", Text: "Fix the pager", Proposal: p.ID})
+	if got, _ := s.Get(task.ID); got.Proposal != p.ID {
+		t.Errorf("the task's proposal = %q", got.Proposal)
+	}
+}
+
+func TestMessagesNeedTheirConversation(t *testing.T) {
+	s, _ := open(t)
+	if _, err := s.Say("nope", User, "hi"); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Errorf("a message without a conversation: %v", err)
+	}
+}

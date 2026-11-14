@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
 )
@@ -58,9 +61,21 @@ func newServeCmd() *cobra.Command {
 				Say:     say,
 				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
 			}
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			st, err := k.strange(cfg, af.claude)
+			if err != nil {
+				return err
+			}
+			w.Exec.OnFinish = st.Finished
 			if in != nil {
 				w.Intake, w.PollEvery = in, every
-				w.Exec.OnFinish = in.Finished
+				w.Exec.OnFinish = func(ctx context.Context, id string) {
+					in.Finished(ctx, id)
+					st.Finished(ctx, id)
+				}
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -79,9 +94,24 @@ func newServeCmd() *cobra.Command {
 			} else {
 				close(watched)
 			}
+			digested := make(chan struct{})
+			if len(cfg.Digests) > 0 {
+				var names []string
+				for _, d := range cfg.Digests {
+					names = append(names, d.Name)
+				}
+				say(fmt.Sprintf("writing kamar.yaml's digests when they come due: %s", strings.Join(names, ", ")))
+				go func() {
+					defer close(digested)
+					st.RunDigests(ctx, cfg.Digests, time.Minute, say)
+				}()
+			} else {
+				close(digested)
+			}
 			err = w.Run(ctx)
 			stop()
 			<-watched
+			<-digested
 			return err
 		},
 	}

@@ -21,11 +21,12 @@ import (
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
-// ask is denied, since nobody is there to answer. Schema, a JSON schema, makes the agent end with an answer of that
-// shape, in the result's Structured.
+// ask is denied, since nobody is there to answer. System replaces Claude Code's system prompt and AppendSystem adds
+// to it. Schema, a JSON schema, makes the agent end with an answer of that shape, in the result's Structured.
 type Spec struct {
 	Dir          string
 	Prompt       string
+	System       string
 	AppendSystem string
 	Tools        []string
 	Allowed      []string
@@ -187,7 +188,8 @@ func (s Spec) args() []string {
 	}
 	for _, f := range []struct{ flag, value string }{
 		{"--mcp-config", s.MCPConfig}, {"--settings", s.Settings}, {"--model", s.Model}, {"--effort", s.Effort},
-		{"--session-id", s.SessionID}, {"--resume", s.Resume}, {"--append-system-prompt", s.AppendSystem}, {"--json-schema", s.Schema},
+		{"--session-id", s.SessionID}, {"--resume", s.Resume}, {"--system-prompt", s.System}, {"--append-system-prompt", s.AppendSystem},
+		{"--json-schema", s.Schema},
 	} {
 		if f.value != "" {
 			a = append(a, f.flag, f.value)

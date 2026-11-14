@@ -1,5 +1,5 @@
 // Package mcp serves kamar to Claude Code over the Model Context Protocol, on standard input and output: what its
-// tasks, pull requests and releases are, and work to queue, stop or publish.
+// tasks, pull requests and releases are, and work to queue, stop or publish; or, for Strange, work to propose.
 package mcp
 
 import (
@@ -45,6 +45,12 @@ Start with status to see what is going on. Use these tools to tell the user what
 	`why, what waits for their merge and what reached production. Queue, stop or publish work only when the user asks: ` +
 	`each task runs agents on the user's Claude plan, and publishing pushes to GitHub.`
 
+const strangeInstructions = `kamar is the user's software factory, and these are its tools for Strange. Its agents work on tasks in ` +
+	`parallel, each in a worktree of its own, and a done task ends in a draft pull request. kamar follows every pull ` +
+	`request and release of the user's repositories and briefs each pull request for a person.
+
+Read freely. Work runs only through propose: the user approves each proposal, whole or in part, before anything runs.`
+
 type message struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -73,12 +79,15 @@ type response struct {
 }
 
 // Server answers for kamar's store. Config names the repositories work may be queued for; Publish, when set, opens
-// a done task's pull request; Version is kamar's.
+// a done task's pull request; Version is kamar's. For Strange, it cannot queue, stop or publish, only propose, in
+// Conversation.
 type Server struct {
-	Store   *store.Store
-	Config  config.Config
-	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
-	Version string
+	Store        *store.Store
+	Config       config.Config
+	Publish      func(ctx context.Context, t store.Task) (github.Opened, error)
+	Version      string
+	Strange      bool
+	Conversation string
 
 	now   func() time.Time
 	mu    sync.Mutex
@@ -142,11 +151,11 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		switch msg.Method {
 		case "server/discover":
 			result = map[string]any{"supportedVersions": slices.Concat(modernVersions, legacyVersions),
-				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": instructions}
+				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructions()}
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
-			result = map[string]any{"tools": tools}
+			result = map[string]any{"tools": s.tools()}
 		case "tools/call":
 			result = s.call(ctx, p)
 		default:
@@ -165,11 +174,11 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 			version = p.Version
 		}
 		r.Result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": s.info(), "instructions": instructions}
+			"serverInfo": s.info(), "instructions": s.instructions()}
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
-		r.Result = map[string]any{"tools": tools}
+		r.Result = map[string]any{"tools": s.tools()}
 	case "tools/call":
 		r.Result = s.call(ctx, p)
 	default:
@@ -182,12 +191,31 @@ func (s *Server) info() map[string]string {
 	return map[string]string{"name": "kamar", "title": "kamar", "version": s.Version}
 }
 
+func (s *Server) instructions() string {
+	if s.Strange {
+		return strangeInstructions
+	}
+	return instructions
+}
+
+// tools are the ones this server offers: Strange's, or those of the user's own sessions.
+func (s *Server) tools() []tool {
+	var out []tool
+	for _, t := range tools {
+		if t.only == "" || (t.only == forStrange) == s.Strange {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // call runs a tool and turns what it returns, or why it refused, into a tool result.
 func (s *Server) call(ctx context.Context, p params) map[string]any {
-	t, ok := byName[p.Name]
-	if !ok {
+	i := slices.IndexFunc(s.tools(), func(t tool) bool { return t.Name == p.Name })
+	if i < 0 {
 		return failed("Unknown tool " + p.Name + ".")
 	}
+	t := s.tools()[i]
 	args := p.Arguments
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage(`{}`)

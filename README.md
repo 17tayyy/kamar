@@ -7,8 +7,9 @@ work and proposes it; once you approve, a factory runs several Claude Code agent
 parallel, each in its own git worktree, and every piece of work ends in a draft pull
 request. You watch the agents work live and merge what you want.
 
-**Status:** early. The factory, the Linear intake, the pull request briefs and the MCP
-server work from the command line; Strange, the API and the desktop app are not built yet.
+**Status:** early. The factory, the Linear intake, the pull request briefs, the MCP server
+and Strange with its digests work from the command line; the API and the desktop app are
+not built yet.
 
 ## Try it
 
@@ -52,6 +53,26 @@ repos:
 - `kamar mcp` gives Claude Code the same: what is going on, the tasks, the pull requests
   and their briefs, the releases, and work to queue, stop or publish. Add it once with
   `claude mcp add --scope user kamar -- kamar mcp`.
+- `kamar strange` is a conversation with Strange. It reads all of the above and answers;
+  when you want work done, it proposes it, and kamar shows you a card to approve all of
+  it, part or none. Nothing runs before you approve, there or later with `kamar approve`.
+  `kamar strange ls` lists the conversations, and `kamar strange <id>` goes on with one.
+- `kamar digest` has Strange tell what happened since the last digest, or what you ask,
+  such as `kamar digest "what reached production this week, and why"`. `kamar serve`
+  writes the digests you list in `kamar.yaml` on their own:
+
+```yaml
+strange:
+  language: English               # what Strange answers in when you have not written
+digests:
+  - name: morning
+    at: "09:00"
+    days: [mon, tue, wed, thu, fri]
+    ask: Everything since the last one, what needs me first.
+  - name: production
+    every: 24h
+    ask: What reached production, and why.
+```
 
 ## How it is meant to work
 
@@ -67,9 +88,10 @@ repos:
   outside the agent, and the agent that implements cannot touch the tests that judge it.
   Agents commit locally; kamar pushes the branch and opens the pull request, so agents
   never hold a token that writes to GitHub.
-- **Strange consults and delegates.** Each conversation is a Claude Code session with
-  kamar's tools: read the memory, the log and the tasks; propose work. It never approves
-  its own proposals, and it never writes code itself.
+- **Strange consults and delegates.** Each conversation is a Claude Code session whose
+  only tools are kamar's: read the tasks, the pull requests and what reached production
+  (later also the memory and the log), and propose work. It never approves its own
+  proposals, and it never writes code itself.
 - **A board of its own.** Tasks show on a board with their state, their live agent
   sessions and the conversation that started them. Issues from Linear are mirrored, and
   progress is written back there.

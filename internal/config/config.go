@@ -9,16 +9,42 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// Config is kamar.yaml: the repositories kamar works on, and how it takes work from Linear.
+// Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
+// digests it writes on its own.
 type Config struct {
-	Linear Linear `yaml:"linear"`
-	Repos  []Repo `yaml:"repos"`
+	Linear  Linear   `yaml:"linear"`
+	Repos   []Repo   `yaml:"repos"`
+	Strange Strange  `yaml:"strange"`
+	Digests []Digest `yaml:"digests"`
 }
+
+// Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, and the language it answers
+// in when the user has not written in one, as with a digest nobody asked for in words.
+type Strange struct {
+	Model    string `yaml:"model"`
+	Effort   string `yaml:"effort"`
+	Language string `yaml:"language"`
+}
+
+// Digest is one that kamar serve has Strange write on its own: what to tell, in the user's words, and when, either
+// at a time of day on some days of the week, every day when Days is empty, or every so often.
+type Digest struct {
+	Name  string   `yaml:"name"`
+	Ask   string   `yaml:"ask"`
+	At    string   `yaml:"at"`
+	Days  []string `yaml:"days"`
+	Every string   `yaml:"every"`
+}
+
+// Weekdays are the names Days takes.
+var Weekdays = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 
 // Linear is how kamar takes issues: the label that hands an issue to kamar, and how often it looks.
 type Linear struct {
@@ -100,7 +126,45 @@ func LoadFile(path string) (Config, error) {
 	if c.Linear.Label == "" {
 		c.Linear.Label = "kamar"
 	}
+	names := map[string]bool{}
+	for i, d := range c.Digests {
+		if err := d.check(); err != nil {
+			return c, fmt.Errorf("%s: digest %d: %w", path, i+1, err)
+		}
+		if names[d.Name] {
+			return c, fmt.Errorf("%s: two digests are named %q", path, d.Name)
+		}
+		names[d.Name] = true
+	}
 	return c, nil
+}
+
+func (d Digest) check() error {
+	switch {
+	case strings.TrimSpace(d.Name) == "":
+		return errors.New("it has no name")
+	case (d.At == "") == (d.Every == ""):
+		return errors.New(`give it either "at", a time of day such as "09:00", or "every", such as "4h"`)
+	case d.Every != "" && len(d.Days) > 0:
+		return errors.New(`"days" goes with "at", not with "every"`)
+	}
+	if d.At != "" {
+		if _, err := time.Parse("15:04", d.At); err != nil {
+			return fmt.Errorf("at %q: write a time of day as 09:00", d.At)
+		}
+	}
+	for _, day := range d.Days {
+		if !slices.Contains(Weekdays, strings.ToLower(day)) {
+			return fmt.Errorf("day %q: write days as %s", day, strings.Join(Weekdays, ", "))
+		}
+	}
+	if d.Every != "" {
+		every, err := time.ParseDuration(d.Every)
+		if err != nil || every < 15*time.Minute {
+			return fmt.Errorf("every %q: write a duration of at least 15m, such as 4h", d.Every)
+		}
+	}
+	return nil
 }
 
 // ReadSecret reads a secret kept in a file only its owner can read, saying how to make one when there is none.

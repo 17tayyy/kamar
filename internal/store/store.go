@@ -32,8 +32,9 @@ const (
 	Cancelled  State = "cancelled"
 )
 
-// Task is one piece of work and what came of it: Issue is the Linear issue it comes from, if any, Report the
-// factory's report once it ran, as JSON, and StopAsked when someone asked to stop it while it ran.
+// Task is one piece of work and what came of it: Issue is the Linear issue it comes from, if any, Proposal the
+// proposal of Strange's it was approved from, if any, Report the factory's report once it ran, as JSON, and StopAsked
+// when someone asked to stop it while it ran.
 type Task struct {
 	ID        string
 	Issue     string
@@ -51,6 +52,7 @@ type Task struct {
 	Started   time.Time
 	Finished  time.Time
 	StopAsked time.Time
+	Proposal  string
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -110,7 +112,36 @@ CREATE TABLE synced (
 	repo TEXT PRIMARY KEY,
 	at   TEXT NOT NULL
 );`, `
-ALTER TABLE tasks ADD COLUMN stop_asked TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN stop_asked TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE tasks ADD COLUMN proposal TEXT NOT NULL DEFAULT '';
+CREATE TABLE conversations (
+	id         TEXT PRIMARY KEY,
+	kind       TEXT NOT NULL,
+	digest     TEXT NOT NULL DEFAULT '',
+	title      TEXT NOT NULL DEFAULT '',
+	session    TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX conversations_digest ON conversations(kind, digest, created_at);
+CREATE TABLE messages (
+	conversation TEXT NOT NULL REFERENCES conversations(id),
+	seq          INTEGER NOT NULL,
+	role         TEXT NOT NULL,
+	text         TEXT NOT NULL,
+	at           TEXT NOT NULL,
+	PRIMARY KEY (conversation, seq)
+);
+CREATE TABLE proposals (
+	id           TEXT PRIMARY KEY,
+	conversation TEXT NOT NULL DEFAULT '',
+	why          TEXT NOT NULL DEFAULT '',
+	items        TEXT NOT NULL,
+	state        TEXT NOT NULL,
+	created_at   TEXT NOT NULL,
+	decided_at   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX proposals_conversation ON proposals(conversation, created_at);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -167,9 +198,9 @@ func (s *Store) Add(t Task) (Task, error) {
 	t.State, t.Created = Queued, time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		t.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created))
-		if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal)
+		if err == nil || !isUnique(err) {
 			break
 		}
 	}
@@ -358,7 +389,7 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u, parse(at), nil
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal`
 
 type scanner interface{ Scan(...any) error }
 
@@ -366,7 +397,7 @@ func scan(row scanner) (Task, error) {
 	var t Task
 	var g, report, created, started, finished, stop string
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished, &stop); err != nil {
+		&created, &started, &finished, &stop, &t.Proposal); err != nil {
 		return t, err
 	}
 	if err := json.Unmarshal([]byte(g), &t.Gates); err != nil {
@@ -400,6 +431,8 @@ func likePrefix(id string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return r.Replace(id) + "%"
 }
+
+func isUnique(err error) bool { return strings.Contains(err.Error(), "UNIQUE") }
 
 func nonNil(g []gates.Gate) []gates.Gate {
 	if g == nil {

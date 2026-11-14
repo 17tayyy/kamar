@@ -54,6 +54,41 @@ repos:
 	}
 }
 
+func TestDigestsAndStrange(t *testing.T) {
+	c, err := LoadFile(write(t, `
+strange:
+  model: opus
+  language: Spanish
+digests:
+  - name: morning
+    at: "09:00"
+    days: [mon, tue, wed, thu, fri]
+    ask: Everything since the last one.
+  - name: pulse
+    every: 4h
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Strange.Model != "opus" || c.Strange.Language != "Spanish" || len(c.Digests) != 2 || len(c.Digests[0].Days) != 5 || c.Digests[1].Every != "4h" {
+		t.Errorf("config = %+v", c)
+	}
+	for yaml, want := range map[string]string{
+		"digests:\n  - at: '09:00'\n":                                        "no name",
+		"digests:\n  - name: a\n":                                            "either",
+		"digests:\n  - name: a\n    at: '09:00'\n    every: 4h\n":            "either",
+		"digests:\n  - name: a\n    at: '9am'\n":                             "09:00",
+		"digests:\n  - name: a\n    at: '09:00'\n    days: [monday]\n":       "mon, tue",
+		"digests:\n  - name: a\n    every: 5m\n":                             "at least 15m",
+		"digests:\n  - name: a\n    every: 4h\n    days: [mon]\n":            "goes with",
+		"digests:\n  - name: a\n    every: 4h\n  - name: a\n    every: 2h\n": "two digests",
+	} {
+		if _, err := LoadFile(write(t, yaml)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", yaml, err, want)
+		}
+	}
+}
+
 func TestReadSecret(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linear-token")
 	if _, err := ReadSecret(path, "make one"); err == nil || !strings.Contains(err.Error(), "make one") {
