@@ -48,6 +48,10 @@ repos:
 	if _, err := LoadFile(write(t, "repos:\n  - gates: [y]\n")); err == nil || !strings.Contains(err.Error(), "no source") {
 		t.Errorf("a repo without a source: %v", err)
 	}
+	t.Setenv("HOME", "/home/ada")
+	if c, err := LoadFile(write(t, "repos:\n  - source: ~/code/api\n")); err != nil || c.Repos[0].Source != "/home/ada/code/api" {
+		t.Errorf("a source in the home folder: %+v, %v", c.Repos, err)
+	}
 }
 
 func TestReadSecret(t *testing.T) {

@@ -1,0 +1,215 @@
+// Package mcp serves kamar to Claude Code over the Model Context Protocol, on standard input and output: what its
+// tasks, pull requests and releases are, and work to queue, stop or publish.
+package mcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Modern versions carry their version on every request; legacy ones open with an initialize handshake.
+var (
+	modernVersions = []string{"2026-07-28"}
+	legacyVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
+)
+
+const (
+	metaVersion    = "io.modelcontextprotocol/protocolVersion"
+	metaServerInfo = "io.modelcontextprotocol/serverInfo"
+
+	codeParse         = -32700
+	codeInvalidParams = -32602
+	codeNoMethod      = -32601
+	codeUnsupported   = -32022
+
+	maxMessage = 4 << 20
+)
+
+const instructions = `kamar is the user's software factory. Its agents work on tasks in parallel, each in a worktree of its own, ` +
+	`and a done task ends in a draft pull request. kamar also follows every pull request and release of the user's ` +
+	`repositories, theirs and their teammates', and briefs each pull request for a person: what it does, why, its risks ` +
+	`and what to look at.
+
+Start with status to see what is going on. Use these tools to tell the user what a task or a pull request did and ` +
+	`why, what waits for their merge and what reached production. Queue, stop or publish work only when the user asks: ` +
+	`each task runs agents on the user's Claude plan, and publishing pushes to GitHub.`
+
+type message struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type params struct {
+	Name      string                     `json:"name"`
+	Arguments json.RawMessage            `json:"arguments"`
+	Version   string                     `json:"protocolVersion"`
+	Meta      map[string]json.RawMessage `json:"_meta"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+type response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+// Server answers for kamar's store. Config names the repositories work may be queued for; Publish, when set, opens
+// a done task's pull request; Version is kamar's.
+type Server struct {
+	Store   *store.Store
+	Config  config.Config
+	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
+	Version string
+
+	now   func() time.Time
+	mu    sync.Mutex
+	names map[string]string
+}
+
+// Serve reads one JSON-RPC message per line from in and writes each answer as a line to out, until in ends.
+func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 64<<10), maxMessage)
+	enc := json.NewEncoder(out)
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		if r, ok := s.handle(ctx, line); ok {
+			if err := enc.Encode(r); err != nil {
+				return err
+			}
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
+	if err := scanner.Err(); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
+// handle answers one message, and says whether it needs an answer: notifications get none.
+func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
+	var msg message
+	if line[0] == '[' {
+		return response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: codeParse, Message: "batches are not supported: send one message per line"}}, true
+	}
+	if err := json.Unmarshal(line, &msg); err != nil || msg.Method == "" {
+		return response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: codeParse, Message: "not a JSON-RPC request or notification"}}, true
+	}
+	if msg.ID == nil {
+		return response{}, false
+	}
+	r := response{JSONRPC: "2.0", ID: msg.ID}
+	var p params
+	if len(msg.Params) > 0 {
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			r.Error = &rpcError{Code: codeInvalidParams, Message: "params must be an object"}
+			return r, true
+		}
+	}
+	if raw, modern := p.Meta[metaVersion]; modern {
+		var version string
+		_ = json.Unmarshal(raw, &version)
+		if !slices.Contains(modernVersions, version) {
+			r.Error = &rpcError{Code: codeUnsupported, Message: "Unsupported protocol version",
+				Data: map[string]any{"supported": slices.Concat(modernVersions, legacyVersions), "requested": version}}
+			return r, true
+		}
+		var result map[string]any
+		switch msg.Method {
+		case "server/discover":
+			result = map[string]any{"supportedVersions": slices.Concat(modernVersions, legacyVersions),
+				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": instructions}
+		case "ping":
+			result = map[string]any{}
+		case "tools/list":
+			result = map[string]any{"tools": tools}
+		case "tools/call":
+			result = s.call(ctx, p)
+		default:
+			r.Error = &rpcError{Code: codeNoMethod, Message: "Method not found: " + msg.Method}
+			return r, true
+		}
+		result["resultType"] = "complete"
+		result["_meta"] = map[string]any{metaServerInfo: s.info()}
+		r.Result = result
+		return r, true
+	}
+	switch msg.Method {
+	case "initialize":
+		version := legacyVersions[0]
+		if slices.Contains(legacyVersions, p.Version) {
+			version = p.Version
+		}
+		r.Result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": s.info(), "instructions": instructions}
+	case "ping":
+		r.Result = map[string]any{}
+	case "tools/list":
+		r.Result = map[string]any{"tools": tools}
+	case "tools/call":
+		r.Result = s.call(ctx, p)
+	default:
+		r.Error = &rpcError{Code: codeNoMethod, Message: "Method not found: " + msg.Method}
+	}
+	return r, true
+}
+
+func (s *Server) info() map[string]string {
+	return map[string]string{"name": "kamar", "title": "kamar", "version": s.Version}
+}
+
+// call runs a tool and turns what it returns, or why it refused, into a tool result.
+func (s *Server) call(ctx context.Context, p params) map[string]any {
+	t, ok := byName[p.Name]
+	if !ok {
+		return failed("Unknown tool " + p.Name + ".")
+	}
+	args := p.Arguments
+	if len(args) == 0 || string(args) == "null" {
+		args = json.RawMessage(`{}`)
+	}
+	out, err := t.run(ctx, s, args)
+	if err != nil {
+		return failed(err.Error())
+	}
+	text, err := json.Marshal(out)
+	if err != nil {
+		return failed(err.Error())
+	}
+	return map[string]any{"content": []map[string]string{{"type": "text", "text": string(text)}}, "isError": false}
+}
+
+func failed(text string) map[string]any {
+	return map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": true}
+}
+
+func (s *Server) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}

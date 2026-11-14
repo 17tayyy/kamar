@@ -26,8 +26,8 @@ type Linear struct {
 	Every string `yaml:"every"`
 }
 
-// Repo is a repository kamar works on: where it is, the gates that judge its tasks, and the Linear issues that are its
-// tasks.
+// Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
+// gates that judge its tasks, and the Linear issues that are its tasks.
 type Repo struct {
 	Source  string     `yaml:"source"`
 	Base    string     `yaml:"base"`
@@ -88,6 +88,13 @@ func LoadFile(path string) (Config, error) {
 	for i, r := range c.Repos {
 		if strings.TrimSpace(r.Source) == "" {
 			return c, fmt.Errorf("%s: repo %d has no source", path, i+1)
+		}
+		if rest, ok := strings.CutPrefix(r.Source, "~/"); ok {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return c, err
+			}
+			c.Repos[i].Source = filepath.Join(home, rest)
 		}
 	}
 	if c.Linear.Label == "" {

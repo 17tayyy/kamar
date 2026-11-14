@@ -7,8 +7,8 @@ work and proposes it; once you approve, a factory runs several Claude Code agent
 parallel, each in its own git worktree, and every piece of work ends in a draft pull
 request. You watch the agents work live and merge what you want.
 
-**Status:** early. `kamar run` takes one task through an agent, the gates and a draft pull
-request; the rest is not built yet.
+**Status:** early. The factory, the Linear intake, the pull request briefs and the MCP
+server work from the command line; Strange, the API and the desktop app are not built yet.
 
 ## Try it
 
@@ -26,14 +26,38 @@ kamar run --repo ~/code/myproject \
 
 Each `--gate` is a command run in the worktree after the agent, as `NAME=COMMAND` or
 `COMMAND`. With `--pr`, a done task's branch is pushed and gets a draft pull request.
-The GitHub token goes in `~/.config/kamar/github-token`, readable only by you
+The GitHub token goes in `github-token` in kamar's config folder (`~/.config/kamar` on
+Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 (`chmod 600`): a fine-grained token with Contents and Pull requests set to read and
 write. Agents never see it. `kamar run --help` has the rest.
 
+For more than one task, list your repositories in `kamar.yaml` in the same folder and
+leave `kamar serve` running. It runs queued tasks a few agents at a time, waits when the
+Claude plan nears its limits, takes Linear issues that carry the `kamar` label, and
+follows every pull request and release of those repositories:
+
+```yaml
+repos:
+  - source: ~/code/myproject      # a checkout, or a URL git can clone
+    gates: ["go vet ./...", "go test ./..."]
+    release: {tags: "v*"}         # or {branch: main}: what reaching production means
+```
+
+- `kamar add` queues a task, `kamar tasks` and `kamar task <id>` show how they went, and
+  `kamar cancel <id>` takes one out of the queue or stops it while it runs.
+- `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
+  kamar's, each with a brief: what it does, why, its risks and what it does beyond what it
+  was asked. `kamar pr owner/name#7` shows a brief whole, and `kamar releases` shows what
+  reached production and why.
+- `kamar mcp` gives Claude Code the same: what is going on, the tasks, the pull requests
+  and their briefs, the releases, and work to queue, stop or publish. Add it once with
+  `claude mcp add --scope user kamar -- kamar mcp`.
+
 ## How it is meant to work
 
-- **One Go program.** `kamar serve` runs the factory, the API and the MCP server on one
-  SQLite database. The same binary is the client on your machines.
+- **One Go program.** `kamar serve` runs the factory and the API on one SQLite database,
+  and `kamar mcp` serves the same to Claude Code. The same binary is the client on your
+  machines.
 - **The factory is code, not a model.** Each task moves through fixed steps: admission,
   plan, reproduce, implement, gates, review, draft pull request, learn. Code decides
   what runs, in what order and within which limits: agents at once, turns per step, and

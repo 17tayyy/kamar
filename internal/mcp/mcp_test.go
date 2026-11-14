@@ -1,0 +1,333 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+const src = "https://github.com/acme/api"
+
+type answer struct {
+	ID     json.RawMessage `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *rpcError       `json:"error"`
+}
+
+func serve(t *testing.T, s *Server, lines ...string) []answer {
+	t.Helper()
+	var out strings.Builder
+	if err := s.Serve(context.Background(), strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	var answers []answer
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var a answer
+		if err := json.Unmarshal([]byte(line), &a); err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		answers = append(answers, a)
+	}
+	return answers
+}
+
+// call runs a tool and returns its text and whether it failed.
+func call(t *testing.T, s *Server, name, args string) (string, bool) {
+	t.Helper()
+	got := serve(t, s, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, args))
+	if len(got) != 1 || got[0].Error != nil {
+		t.Fatalf("%s: %+v", name, got)
+	}
+	var r struct {
+		Content []struct{ Text string }
+		IsError bool
+	}
+	if err := json.Unmarshal(got[0].Result, &r); err != nil || len(r.Content) != 1 {
+		t.Fatalf("%s: %s", name, got[0].Result)
+	}
+	return r.Content[0].Text, r.IsError
+}
+
+func callOK(t *testing.T, s *Server, name, args string, into any) {
+	t.Helper()
+	text, failed := call(t, s, name, args)
+	if failed {
+		t.Fatalf("%s failed: %s", name, text)
+	}
+	if err := json.Unmarshal([]byte(text), into); err != nil {
+		t.Fatalf("%s: %v\n%s", name, err, text)
+	}
+}
+
+// world is a kamar with a task of each kind, the pull requests #7 and #8 open and touching one file, and #6 merged
+// and released as v1.1.0.
+func world(t *testing.T) (*Server, map[string]string) {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ids := map[string]string{}
+	for _, name := range []string{"done", "running", "queued"} {
+		task, err := s.Add(store.Task{Source: src, Text: "Make it " + name + "\nwith detail", Issue: "ENG-" + name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = task.ID
+	}
+	s.Start(ids["done"])
+	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Rounds: []factory.Round{{Number: 1,
+		Agent:  agent.Result{Text: "Retried the webhooks.", Turns: 4},
+		Review: &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}}}}})
+	s.Finish(ids["done"], store.Done, r, "")
+	s.SetPR(ids["done"], 7, "https://github.com/acme/api/pull/7")
+	s.Start(ids["running"])
+	s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.31}, SevenDay: agent.Window{Utilization: 0.6}})
+
+	now := time.Now().UTC().Truncate(time.Second)
+	merged := now.Add(-time.Hour)
+	brief, _ := json.Marshal(factory.Brief{Summary: "Retries the webhooks.", Why: "They got lost.", SHA: "h7",
+		Risks: []factory.BriefRisk{{Level: "high", What: "double delivery"}, {Level: "low", What: "logs"}}})
+	for _, p := range []store.Pull{
+		{Repo: "acme/api", TaskID: ids["done"], Pull: github.Pull{Number: 7, Title: "Retry webhooks", Author: "kamar", State: "open", HeadSHA: "h7", Head: "kamar/" + ids["done"], Created: now},
+			Files: []github.File{{Path: "webhooks.go"}}},
+		{Repo: "acme/api", Pull: github.Pull{Number: 8, Title: "Pager", Author: "bob", State: "open", Draft: true, HeadSHA: "h8", Created: now},
+			Files: []github.File{{Path: "webhooks.go"}, {Path: "pager.go"}}},
+		{Repo: "acme/api", Pull: github.Pull{Number: 6, Title: "Six", Author: "ann", State: "closed", Merged: &merged, MergeCommit: "m6", Created: now}},
+	} {
+		if err := s.SavePull(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.SetBrief("acme/api", 7, "h7", brief)
+	six, _ := json.Marshal(factory.Brief{Summary: "Adds six.", Why: "Asked in ENG-6.", SHA: "h6"})
+	s.SetBrief("acme/api", 6, "h6", six)
+	s.SaveRelease(store.Release{Repo: "acme/api", Name: "v1.1.0", SHA: "m6", At: now, Pulls: []int{6}})
+	s.SetSynced("acme/api", now)
+
+	cfg := config.Config{Repos: []config.Repo{{Source: src, Base: "main", Gates: []string{"test=go test ./..."}}}}
+	return &Server{Store: s, Config: cfg, Version: "test"}, ids
+}
+
+func TestTheHandshakeAndTheTools(t *testing.T) {
+	s, _ := world(t)
+	got := serve(t, s,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":4,"method":"resources/list"}`,
+		`not json`,
+	)
+	if len(got) != 5 {
+		t.Fatalf("answers = %+v", got)
+	}
+	var init struct {
+		ProtocolVersion string
+		Instructions    string
+		ServerInfo      struct{ Name string }
+	}
+	json.Unmarshal(got[0].Result, &init)
+	if init.ProtocolVersion != "2025-06-18" || init.ServerInfo.Name != "kamar" || !strings.Contains(init.Instructions, "status") {
+		t.Errorf("initialize = %s", got[0].Result)
+	}
+	var list struct {
+		Tools []struct {
+			Name        string
+			InputSchema map[string]any
+		}
+	}
+	json.Unmarshal(got[1].Result, &list)
+	if len(list.Tools) != len(tools) || list.Tools[0].Name != "status" || list.Tools[0].InputSchema["type"] != "object" {
+		t.Errorf("tools/list = %s", got[1].Result)
+	}
+	if string(got[2].ID) != "3" || string(got[2].Result) != "{}" {
+		t.Errorf("ping = %+v", got[2])
+	}
+	if got[3].Error == nil || got[3].Error.Code != codeNoMethod {
+		t.Errorf("an unknown method = %+v", got[3])
+	}
+	if got[4].Error == nil || got[4].Error.Code != codeParse {
+		t.Errorf("a line that is not JSON = %+v", got[4])
+	}
+}
+
+func TestAModernClientCarriesItsVersion(t *testing.T) {
+	s, _ := world(t)
+	got := serve(t, s,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1999-01-01"}}}`,
+	)
+	var list struct {
+		Tools      []any
+		ResultType string
+	}
+	json.Unmarshal(got[0].Result, &list)
+	if len(list.Tools) != len(tools) || list.ResultType != "complete" {
+		t.Errorf("a modern tools/list = %s", got[0].Result)
+	}
+	if got[1].Error == nil || got[1].Error.Code != codeUnsupported {
+		t.Errorf("an unknown version = %+v", got[1])
+	}
+}
+
+func TestStatusSaysWhatIsGoingOn(t *testing.T) {
+	s, ids := world(t)
+	var v statusView
+	callOK(t, s, "status", `{}`, &v)
+	if len(v.Running) != 1 || v.Running[0].ID != ids["running"] || v.Running[0].Repo != "acme/api" || v.Running[0].Task != "Make it running" {
+		t.Errorf("running = %+v", v.Running)
+	}
+	if len(v.Queued) != 1 || len(v.Ended) != 1 || v.Ended[0].PR != "https://github.com/acme/api/pull/7" {
+		t.Errorf("queued = %+v, ended = %+v", v.Queued, v.Ended)
+	}
+	if v.Pending.Open != 2 || v.Pending.WithoutFreshBrief != 1 || v.Pending.Overlapping != 2 || len(v.Pending.Newest) != 2 {
+		t.Errorf("pending = %+v", v.Pending)
+	}
+	if len(v.Releases) != 1 || v.Releases[0].Name != "v1.1.0" || v.Plan == nil || v.Plan.FiveHour != 31 || v.Plan.Week != 60 {
+		t.Errorf("releases = %+v, plan = %+v", v.Releases, v.Plan)
+	}
+	if len(v.Repos) != 1 || v.Repos[0].Repo != "acme/api" || v.Repos[0].Synced == nil {
+		t.Errorf("repos = %+v", v.Repos)
+	}
+}
+
+func TestTasksAndWhatCameOfThem(t *testing.T) {
+	s, ids := world(t)
+	var lines []taskLine
+	callOK(t, s, "list_tasks", `{"state":"done","repo":"api"}`, &lines)
+	if len(lines) != 1 || lines[0].ID != ids["done"] || lines[0].Issue != "ENG-done" {
+		t.Errorf("list_tasks = %+v", lines)
+	}
+	callOK(t, s, "list_tasks", `{"repo":"other/repo"}`, &lines)
+	if len(lines) != 0 {
+		t.Errorf("tasks of another repository: %+v", lines)
+	}
+	var v taskView
+	callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q}`, ids["done"][:5]), &v)
+	if v.Asked != "Make it done\nwith detail" || len(v.Rounds) != 1 || v.Rounds[0].AgentSaid != "Retried the webhooks." ||
+		v.Rounds[0].Review == nil || !v.Rounds[0].Review.Approved || len(v.Rounds[0].Review.Findings) != 1 || v.Commits[0] != "feat: retry" {
+		t.Errorf("get_task = %+v", v)
+	}
+	if text, failed := call(t, s, "get_task", `{"id":"zzzz"}`); !failed || !strings.Contains(text, "no such task") {
+		t.Errorf("a missing task: %q", text)
+	}
+	if text, failed := call(t, s, "get_task", `{"task":"x"}`); !failed || !strings.Contains(text, "unknown field") {
+		t.Errorf("a wrong argument: %q", text)
+	}
+}
+
+func TestQueueingWorkOnlyForKamarsRepositories(t *testing.T) {
+	s, _ := world(t)
+	if text, failed := call(t, s, "add_task", `{"repo":"acme/other","task":"Do it"}`); !failed || !strings.Contains(text, "acme/api") {
+		t.Errorf("a repository kamar.yaml does not list: %q", text)
+	}
+	var added struct {
+		ID          string
+		State       string
+		QueuedAhead int `json:"queued_ahead"`
+	}
+	callOK(t, s, "add_task", `{"repo":"api","task":"  Add a pager  "}`, &added)
+	task, err := s.Store.Get(added.ID)
+	if err != nil || task.Source != src || task.Base != "main" || task.Text != "Add a pager" || !task.WantsPR ||
+		len(task.Gates) != 1 || task.Gates[0].Command != "go test ./..." || added.QueuedAhead != 1 {
+		t.Errorf("the task queued = %+v, %+v", task, added)
+	}
+	callOK(t, s, "add_task", `{"repo":"https://github.com/acme/api","task":"No PR","base":"dev","pr":false}`, &added)
+	if task, _ := s.Store.Get(added.ID); task.WantsPR || task.Base != "dev" {
+		t.Errorf("a task without a pull request = %+v", task)
+	}
+}
+
+func TestCancellingAndPublishing(t *testing.T) {
+	s, ids := world(t)
+	var got struct{ State string }
+	callOK(t, s, "cancel_task", fmt.Sprintf(`{"id":%q}`, ids["queued"]), &got)
+	if got.State != "cancelled" {
+		t.Errorf("cancelling a queued task = %+v", got)
+	}
+	callOK(t, s, "cancel_task", fmt.Sprintf(`{"id":%q}`, ids["running"]), &got)
+	if got.State != "stopping" {
+		t.Errorf("cancelling a running task = %+v", got)
+	}
+	var lines []taskLine
+	callOK(t, s, "list_tasks", `{"state":"running"}`, &lines)
+	if len(lines) != 1 || lines[0].State != "stopping" {
+		t.Errorf("a task asked to stop = %+v", lines)
+	}
+	if text, failed := call(t, s, "publish_task", fmt.Sprintf(`{"id":%q}`, ids["done"])); !failed || !strings.Contains(text, "cannot publish") {
+		t.Errorf("publishing without GitHub: %q", text)
+	}
+	s.Publish = func(_ context.Context, task store.Task) (github.Opened, error) {
+		if task.ID != ids["done"] {
+			return github.Opened{}, errors.New("wrong task")
+		}
+		return github.Opened{Number: 7, URL: task.PRURL}, nil
+	}
+	var pr struct {
+		PR  int
+		URL string
+	}
+	callOK(t, s, "publish_task", fmt.Sprintf(`{"id":%q}`, ids["done"]), &pr)
+	if pr.PR != 7 || pr.URL != "https://github.com/acme/api/pull/7" {
+		t.Errorf("publish_task = %+v", pr)
+	}
+}
+
+func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
+	s, ids := world(t)
+	var pulls []pullLine
+	callOK(t, s, "list_pulls", `{}`, &pulls)
+	if len(pulls) != 2 {
+		t.Fatalf("open pulls = %+v", pulls)
+	}
+	byNumber := map[string]pullLine{}
+	for _, p := range pulls {
+		byNumber[p.Pull] = p
+	}
+	seven, eight := byNumber["acme/api#7"], byNumber["acme/api#8"]
+	if seven.Task != ids["done"] || seven.BriefStatus != "fresh" || seven.Brief == nil || seven.Brief.Why != "They got lost." ||
+		len(seven.Brief.HighRisks) != 1 || len(seven.Overlaps) != 1 || seven.Overlaps[0] != 8 {
+		t.Errorf("#7 = %+v", seven)
+	}
+	if eight.State != "draft" || eight.BriefStatus != "none" || eight.Brief != nil {
+		t.Errorf("#8 = %+v", eight)
+	}
+	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &pulls)
+	if len(pulls) != 1 || pulls[0].Pull != "acme/api#6" || pulls[0].Merged == nil {
+		t.Errorf("merged pulls = %+v", pulls)
+	}
+	var v pullView
+	callOK(t, s, "get_pull", `{"number":6}`, &v)
+	if v.Brief == nil || v.Brief.Summary != "Adds six." || v.ReleasedIn != "v1.1.0" || v.ReleasedAt == nil {
+		t.Errorf("get_pull #6 = %+v", v)
+	}
+	var v7 pullView
+	callOK(t, s, "get_pull", `{"repo":"api","number":7}`, &v7)
+	if v7.Brief == nil || len(v7.Brief.Risks) != 2 || v7.Brief.Read != "h7" || len(v7.Touched) != 1 || v7.ReleasedIn != "" || v7.Merged != nil {
+		t.Errorf("get_pull #7 = %+v", v7)
+	}
+	if text, failed := call(t, s, "get_pull", `{"number":99}`); !failed || !strings.Contains(text, "#99") {
+		t.Errorf("a pull request kamar does not follow: %q", text)
+	}
+	var rels []releaseView
+	callOK(t, s, "list_releases", `{"repo":"api"}`, &rels)
+	if len(rels) != 1 || len(rels[0].Pulls) != 1 || rels[0].Pulls[0].Title != "Six" || rels[0].Pulls[0].Why != "Asked in ENG-6." {
+		t.Errorf("list_releases = %+v", rels)
+	}
+}
