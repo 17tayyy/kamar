@@ -1,6 +1,7 @@
-import { ArrowRight, ArrowUp, ChevronRight, Info, MessageCircle, Newspaper, SquarePen, Square, X } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, useData, useLive, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
+import { ArrowRight, ChevronRight, Info, MessageCircle, Newspaper, SquarePen, X } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { api, useData, useLive, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
+import { Chip, Composer, modelName } from "../components/Composer";
 import { Markdown } from "../components/Markdown";
 import { Orbit, StrangeMark, type OrbitState } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
@@ -9,70 +10,17 @@ import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago, clock } from "../format";
 import { t, tn } from "../i18n";
-import { link, navigate } from "../router";
+import { link, navigate, query } from "../router";
+
+type Me = { strange?: { model: string; effort: string } };
+
+const refs = (attached: Attached[]) => attached.map((a) => ({ kind: a.kind, ref: a.ref }));
 
 // verb says what a tool of Strange's does, now or done: "Listing pull requests", "Listed pull requests".
 function verb(tool: string | undefined, done: boolean): string {
   const key = ("tool." + tool + (done ? ".done" : ".doing")) as any;
   const said = t(key);
   return said === key ? (tool || "") : said;
-}
-
-function Composer({ busy, onSend, onStop, draft }: { busy: boolean; onSend: (text: string) => void; onStop?: () => void; draft?: string }) {
-  const [text, setText] = useState("");
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (draft) {
-      setText(draft);
-      ref.current?.focus();
-    }
-  }, [draft]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 220) + "px";
-  }, [text]);
-  useEffect(() => ref.current?.focus(), []);
-  function send() {
-    if (!text.trim() || busy) return;
-    onSend(text.trim());
-    setText("");
-  }
-  return (
-    <div className="composer">
-      <div className="composer-box">
-        <textarea
-          ref={ref}
-          rows={1}
-          value={text}
-          enterKeyHint="send"
-          placeholder={busy ? t("strange.placeholderBusy") : t("strange.placeholder")}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            } else if (e.key === "Escape" && busy && onStop) {
-              onStop();
-            }
-          }}
-        />
-        <div className="composer-foot">
-          <span className="desktop-only">{busy ? t("strange.keysBusy") : t("strange.keys")}</span>
-          {busy && onStop ? (
-            <button className="send stop" onClick={onStop} aria-label={t("strange.stop")}>
-              <Square size={11} fill="currentColor" />
-            </button>
-          ) : (
-            <button className="send" disabled={!text.trim()} onClick={send} aria-label={t("strange.send")}>
-              <ArrowUp size={15} />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export function DigestDialog({ onClose }: { onClose: () => void }) {
@@ -178,7 +126,9 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
   );
 }
 
-type Entry = { kind: "message"; key: string; role: string; text: string; tools?: Part[] } | { kind: "proposal"; key: string; proposal: Proposal };
+type Entry =
+  | { kind: "message"; key: string; role: string; text: string; tools?: Part[]; context?: Attached[]; model?: string }
+  | { kind: "proposal"; key: string; proposal: Proposal };
 
 // forStrange are kamar's notes that only tell Strange what the user decided, which the cards already show.
 const forStrange = /^(The user (approved|rejected) your proposal|Your proposal )/;
@@ -189,7 +139,7 @@ function timeline(c: Conversation): Entry[] {
   const left = [...c.proposals];
   for (const m of c.messages) {
     if (m.role === "kamar" && forStrange.test(m.text)) continue;
-    out.push({ kind: "message", key: "m" + m.seq, role: m.role, text: m.text, tools: (m as any).tools });
+    out.push({ kind: "message", key: "m" + m.seq, role: m.role, text: m.text, tools: m.tools, context: m.context, model: m.model });
     if (m.role === "strange") {
       while (left.length && left[0].created <= m.at) {
         const p = left.shift()!;
@@ -201,7 +151,7 @@ function timeline(c: Conversation): Entry[] {
   return out;
 }
 
-function Used({ tools }: { tools: Part[] }) {
+function Used({ tools, model }: { tools: Part[]; model?: string }) {
   const [open, setOpen] = useState(false);
   const verbs = Array.from(new Set(tools.map((p) => verb(p.tool, true))));
   const summary = verbs.slice(0, 2).join(", ") + (verbs.length > 2 ? "…" : "");
@@ -210,6 +160,7 @@ function Used({ tools }: { tools: Part[] }) {
       <button className={"used-sum" + (open ? " open" : "")} onClick={() => setOpen(!open)}>
         <ChevronRight size={13} className="chev" />
         {summary} · {tn("strange.calls", tools.length)}
+        {model && <span className="faint"> · {modelName(model)}</span>}
       </button>
       {open && (
         <div className="uses">
@@ -265,8 +216,9 @@ function Live({ parts, since }: { parts: Part[]; since: string }) {
 
 function Chat({ id }: { id: string }) {
   const { data: c, error, reload } = useData<Conversation>("/conversations/" + id);
+  const { data: me } = useData<Me>("/me");
   const [live, setLive] = useState<Part[]>([]);
-  const [sent, setSent] = useState<string>();
+  const [sent, setSent] = useState<{ text: string; context: Attached[] }>();
   const [answering, setAnswering] = useState(false);
   const [since, setSince] = useState(new Date().toISOString());
   const [failed, setFailed] = useState<string>();
@@ -290,7 +242,7 @@ function Chat({ id }: { id: string }) {
   useEffect(() => {
     if (!c) return;
     if (!c.busy && !answering) setLive([]);
-    if (sent && c.messages.some((m) => m.role === "user" && m.text === sent)) setSent(undefined);
+    if (sent && c.messages.some((m) => m.role === "user" && m.text === sent.text)) setSent(undefined);
   }, [c, answering, sent]);
 
   const busy = answering || !!c?.busy;
@@ -299,17 +251,26 @@ function Chat({ id }: { id: string }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [c, live.length, sent]);
 
-  async function send(text: string) {
-    setSent(text);
+  async function send(text: string, attached: Attached[]) {
+    setSent({ text, context: attached });
     setFailed(undefined);
     setAnswering(true);
     setSince(new Date().toISOString());
     try {
-      await api(`/conversations/${id}/messages`, { text });
+      await api(`/conversations/${id}/messages`, { text, context: refs(attached) });
     } catch (e) {
       setAnswering(false);
       setSent(undefined);
       setFailed((e as Error).message);
+    }
+  }
+
+  async function choose(model: string, effort: string) {
+    try {
+      await api(`/conversations/${id}/settings`, { model, effort });
+      reload();
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
     }
   }
 
@@ -336,12 +297,12 @@ function Chat({ id }: { id: string }) {
                     <ProposalCard proposal={e.proposal} onDecided={reload} onReply={() => setDraft(t("strange.aboutProposal"))} />
                   </div>
                 ) : e.role === "user" ? (
-                  <div className="msg-user">{e.text}</div>
+                  <UserMessage text={e.text} context={e.context} />
                 ) : e.role === "strange" ? (
                   <div className="msg-strange">
                     <StrangeMark />
                     <div className="body">
-                      {e.tools && e.tools.length > 0 && <Used tools={e.tools} />}
+                      {e.tools && e.tools.length > 0 ? <Used tools={e.tools} model={e.model} /> : e.model && <div className="used-sum faint" style={{ padding: 0, marginBottom: 6 }}>{modelName(e.model)}</div>}
                       <Markdown text={e.text} />
                     </div>
                   </div>
@@ -353,12 +314,27 @@ function Chat({ id }: { id: string }) {
                 )}
               </Fragment>
             ))}
-          {sent && <div className="msg-user">{sent}</div>}
+          {sent && <UserMessage text={sent.text} context={sent.context} />}
           {busy && <Live parts={live} since={since} />}
           {failed && <div className="error">{t("strange.error", { why: failed })}</div>}
         </div>
       </div>
-      <Composer busy={busy} onSend={send} onStop={stop} draft={draft} />
+      <Composer busy={busy} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} />
+    </div>
+  );
+}
+
+function UserMessage({ text, context }: { text: string; context?: Attached[] }) {
+  return (
+    <div className="msg-user-wrap">
+      {context && context.length > 0 && (
+        <div className="chips sent">
+          {context.map((a) => (
+            <Chip key={a.kind + a.ref} a={a} />
+          ))}
+        </div>
+      )}
+      <div className="msg-user">{text}</div>
     </div>
   );
 }
@@ -375,14 +351,26 @@ function starters(s?: Status): string[] {
   return out.slice(0, 4);
 }
 
+function preset(): Attached[] {
+  try {
+    const v = JSON.parse(query("ctx") || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
 function Start() {
   const { data: s } = useData<Status>("/status");
+  const { data: me } = useData<Me>("/me");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  async function start(text: string) {
+  const [model, setModel] = useState({ model: "", effort: "" });
+  const [initial] = useState(preset);
+  async function start(text: string, attached: Attached[] = []) {
     setBusy(true);
     try {
-      const c = await api<ConversationLine>("/conversations", { text });
+      const c = await api<ConversationLine>("/conversations", { text, model: model.model, effort: model.effort, context: refs(attached) });
       navigate("/strange/" + c.id, true);
     } catch (e) {
       setError((e as Error).message);
@@ -398,8 +386,8 @@ function Start() {
           <h2>{t("strange.hello")}</h2>
           <p>{t("strange.empty")}</p>
           <div className="starters">
-            {starters(s).map((q) => (
-              <button key={q} disabled={busy} onClick={() => start(q)}>
+            {(initial.length ? [t("strange.sCtxHow"), t("strange.sCtxLeft"), t("strange.sCtxDo")] : starters(s)).map((q) => (
+              <button key={q} disabled={busy} onClick={() => start(q, initial)}>
                 <MessageCircle size={14} />
                 {q}
                 <ArrowRight size={13} className="arrow faint" />
@@ -409,7 +397,15 @@ function Start() {
           {error && <div className="error" style={{ marginTop: 14 }}>{error}</div>}
         </div>
       </div>
-      <Composer busy={busy} onSend={start} />
+      <Composer
+        busy={busy}
+        onSend={start}
+        initial={initial}
+        model={model.model}
+        effort={model.effort}
+        fallback={me?.strange?.model}
+        onModel={(m, e) => setModel({ model: m, effort: e })}
+      />
     </div>
   );
 }

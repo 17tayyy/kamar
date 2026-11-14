@@ -28,6 +28,7 @@ case " $* " in *" --resume gone "*)
 	echo '{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"gone","result":""}'
 	exit 1;;
 esac
+echo '{"type":"system","subtype":"init","model":"claude-opus-5-5"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","name":"mcp__kamar__status","input":{}}]}}'
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":4102444800}}}}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Two tasks run."}]}}'
@@ -129,6 +130,36 @@ func TestAConversationGoesOnInItsSession(t *testing.T) {
 	}
 }
 
+func TestAttachedThingsAndTheModelOfAConversation(t *testing.T) {
+	s, runs := setup(t)
+	c, _ := s.Start("")
+	s.Store.SetModel(c.ID, "sonnet", "low")
+	attached := []Attached{{Kind: "pull", Ref: "acme/api#7", Title: "Retry webhooks", Text: `{"pull":"acme/api#7","state":"open"}`},
+		{Kind: "linear", Ref: "ENG-4", Title: "Pager skips", Text: "ENG-4: the pager skips a page"}}
+	if _, err := s.SayWith(context.Background(), c.ID, "How is this going?", attached, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := read(t, runs, "prompt", 1)
+	for _, want := range []string{`<attached kind="pull" ref="acme/api#7" title="Retry webhooks">`, `{"pull":"acme/api#7","state":"open"}`, `<attached kind="linear" ref="ENG-4"`, "</kamar>\n\nHow is this going?"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, p)
+		}
+	}
+	if args := read(t, runs, "args", 1); !strings.Contains(args, "--model\nsonnet\n") || !strings.Contains(args, "--effort\nlow\n") {
+		t.Errorf("the conversation's model was not used:\n%s", args)
+	}
+	msgs, _ := s.Store.Messages(c.ID, 5)
+	if string(msgs[0].Context) != `[{"kind":"pull","ref":"acme/api#7","title":"Retry webhooks"},{"kind":"linear","ref":"ENG-4","title":"Pager skips"}]` || msgs[1].Model != "claude-opus-5-5" {
+		t.Errorf("messages = %+v", msgs)
+	}
+	s.Config.Strange.Model = "opus"
+	d, _ := s.Start("")
+	s.Say(context.Background(), d.ID, "And here?", nil)
+	if args := read(t, runs, "args", 2); !strings.Contains(args, "--model\nopus\n") || strings.Contains(args, "--effort") {
+		t.Errorf("kamar.yaml's model was not used:\n%s", args)
+	}
+}
+
 func TestAGoneSessionStartsAgainWithTheHistory(t *testing.T) {
 	s, runs := setup(t)
 	c, _ := s.Start("Pager")
@@ -177,11 +208,13 @@ func TestDecidingAProposal(t *testing.T) {
 		{Kind: store.ItemStop, Target: running.ID},
 		{Kind: store.ItemPublish, Target: done.ID},
 		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Not this", Base: "next"},
+		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager of ENG-9", Issue: "ENG-9"},
+		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Make retries safe", Issue: "ENG-10"},
 	}})
-	if _, err := s.Decide(context.Background(), p.ID, []int{1, 6}); err == nil || !strings.Contains(err.Error(), "items 1 to 5") {
+	if _, err := s.Decide(context.Background(), p.ID, []int{1, 8}); err == nil || !strings.Contains(err.Error(), "items 1 to 7") {
 		t.Errorf("deciding an item it has not: %v", err)
 	}
-	got, err := s.Decide(context.Background(), p.ID[:5], []int{1, 2, 3, 4})
+	got, err := s.Decide(context.Background(), p.ID[:5], []int{1, 2, 3, 4, 6, 7})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +229,12 @@ func TestDecidingAProposal(t *testing.T) {
 		if !strings.Contains(got.Items[i].Outcome, want) {
 			t.Errorf("item %d: %q, want %q", i+1, got.Items[i].Outcome, want)
 		}
+	}
+	if t6, _ := s.Store.Get(got.Items[5].TaskID); t6.Issue != "ENG-9" || t6.Text != "Fix the pager of ENG-9" {
+		t.Errorf("a task for a Linear issue already named = %+v", t6)
+	}
+	if t7, _ := s.Store.Get(got.Items[6].TaskID); t7.Issue != "ENG-10" || t7.Text != "Make retries safe\n\nFixes ENG-10" {
+		t.Errorf("a task for a Linear issue = %+v", t7)
 	}
 	if len(published) != 1 || published[0] != done.ID {
 		t.Errorf("published = %v", published)

@@ -147,10 +147,25 @@ export interface ConversationLine {
   kind: "chat" | "digest";
   digest?: string;
   title: string;
+  model: string;
+  effort: string;
   created: string;
   updated: string;
   waiting: number;
   busy: boolean;
+}
+
+export interface Attached {
+  kind: string;
+  ref: string;
+  title: string;
+}
+
+export interface Candidate extends Attached {
+  sub?: string;
+  state?: string;
+  url?: string;
+  at?: string;
 }
 
 export interface Message {
@@ -158,7 +173,9 @@ export interface Message {
   role: "user" | "strange" | "kamar";
   text: string;
   at: string;
+  context?: Attached[];
   tools?: Part[];
+  model?: string;
 }
 
 export interface Conversation extends ConversationLine {

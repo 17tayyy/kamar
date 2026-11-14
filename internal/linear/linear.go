@@ -211,3 +211,36 @@ func (c Client) query(ctx context.Context, query string, vars map[string]any, ou
 	}
 	return json.Unmarshal(envelope.Data, out)
 }
+
+// Open returns the open issues of the teams, or the ones assigned to the key's owner when no team is given, the
+// most recently updated first; with a term, only those whose title contains it.
+func (c Client) Open(ctx context.Context, teams []string, term string, first int) ([]Issue, error) {
+	filter := []string{`state: {type: {nin: ["completed", "canceled", "duplicate"]}}`}
+	vars := map[string]any{"first": first}
+	params := []string{"$first: Int!"}
+	if len(teams) > 0 {
+		filter = append(filter, "team: {key: {in: $teams}}")
+		vars["teams"] = teams
+		params = append(params, "$teams: [String!]")
+	} else {
+		filter = append(filter, "assignee: {isMe: {eq: true}}")
+	}
+	if term != "" {
+		filter = append(filter, "title: {containsIgnoreCase: $term}")
+		vars["term"] = term
+		params = append(params, "$term: String!")
+	}
+	query := "query(" + strings.Join(params, ", ") + ") {\n  issues(first: $first, orderBy: updatedAt, filter: {" + strings.Join(filter, ", ") +
+		"}) {\n    nodes { id identifier title description url team { key } project { name } state { name } }\n  }\n}"
+	var out struct {
+		Issues struct{ Nodes []issueNode }
+	}
+	if err := c.query(ctx, query, vars, &out); err != nil {
+		return nil, err
+	}
+	issues := make([]Issue, 0, len(out.Issues.Nodes))
+	for _, n := range out.Issues.Nodes {
+		issues = append(issues, n.issue())
+	}
+	return issues, nil
+}

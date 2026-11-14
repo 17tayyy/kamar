@@ -14,14 +14,16 @@ const (
 	Digest = "digest"
 )
 
-// Conversation is one of Strange's: its kind, the name of the digest that made it when it is one, its title, and the
-// Claude Code session it goes on in.
+// Conversation is one of Strange's: its kind, the name of the digest that made it when it is one, its title, the
+// Claude Code session it goes on in, and the model and effort chosen for it, empty for the ones kamar.yaml gives.
 type Conversation struct {
 	ID      string
 	Kind    string
 	Digest  string
 	Title   string
 	Session string
+	Model   string
+	Effort  string
 	Created time.Time
 	Updated time.Time
 }
@@ -34,13 +36,16 @@ const (
 )
 
 // Message is one turn of a conversation: the user's, Strange's, or a note of kamar's, such as what came of a
-// proposal. Tools, for Strange's, are the tools it used to answer, as JSON.
+// proposal. Context, for the user's, is what they attached; Tools and Model, for Strange's, are the tools it used to
+// answer and the model that answered, as Claude Code named it.
 type Message struct {
-	Seq   int
-	Role  string
-	Text  string
-	At    time.Time
-	Tools json.RawMessage
+	Seq     int
+	Role    string
+	Text    string
+	At      time.Time
+	Context json.RawMessage
+	Tools   json.RawMessage
+	Model   string
 }
 
 // ProposalState is where a proposal stands.
@@ -59,13 +64,14 @@ const (
 	ItemPublish = "publish"
 )
 
-// Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source, or
-// stopping or publishing the task Target. Once decided, Kept says whether the user kept it, Outcome what came of it,
-// and TaskID the task it queued.
+// Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source,
+// made for a Linear issue when Issue is set, or stopping or publishing the task Target. Once decided, Kept says
+// whether the user kept it, Outcome what came of it, and TaskID the task it queued.
 type Item struct {
 	Kind    string `json:"kind"`
 	Repo    string `json:"repo,omitempty"`
 	Source  string `json:"source,omitempty"`
+	Issue   string `json:"issue,omitempty"`
 	Task    string `json:"task,omitempty"`
 	Base    string `json:"base,omitempty"`
 	PR      bool   `json:"pr,omitempty"`
@@ -99,8 +105,8 @@ func (s *Store) AddConversation(c Conversation) (Conversation, error) {
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO conversations (id, kind, digest, title, session, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			c.ID, c.Kind, c.Digest, c.Title, c.Session, stamp(c.Created), stamp(c.Updated))
+		_, err = s.db.Exec(`INSERT INTO conversations (id, kind, digest, title, session, model, effort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ID, c.Kind, c.Digest, c.Title, c.Session, c.Model, c.Effort, stamp(c.Created), stamp(c.Updated))
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -108,12 +114,12 @@ func (s *Store) AddConversation(c Conversation) (Conversation, error) {
 	return c, err
 }
 
-const conversationColumns = `id, kind, digest, title, session, created_at, updated_at`
+const conversationColumns = `id, kind, digest, title, session, model, effort, created_at, updated_at`
 
 func scanConversation(row scanner) (Conversation, error) {
 	var c Conversation
 	var created, updated string
-	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &created, &updated)
+	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &c.Model, &c.Effort, &created, &updated)
 	c.Created, c.Updated = parse(created), parse(updated)
 	return c, err
 }
@@ -144,6 +150,12 @@ func (s *Store) SetSession(id, session string) error {
 	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
 }
 
+// SetModel chooses the model and effort a conversation goes on with; empty, the ones kamar.yaml gives.
+func (s *Store) SetModel(id, model, effort string) error {
+	res, err := s.db.Exec(`UPDATE conversations SET model = ?, effort = ? WHERE id = ?`, model, effort, id)
+	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
+}
+
 // SetTitle names a conversation.
 func (s *Store) SetTitle(id, title string) error {
 	res, err := s.db.Exec(`UPDATE conversations SET title = ? WHERE id = ?`, title, id)
@@ -159,12 +171,12 @@ func (s *Store) LastDigest(name string) (time.Time, error) {
 
 // Say adds a message to the end of a conversation.
 func (s *Store) Say(conversation, role, text string) (Message, error) {
-	return s.SayWith(conversation, role, text, nil)
+	return s.AddMessage(conversation, Message{Role: role, Text: text})
 }
 
-// SayWith adds a message to the end of a conversation with the tools used to write it.
-func (s *Store) SayWith(conversation, role, text string, tools json.RawMessage) (Message, error) {
-	m := Message{Role: role, Text: text, At: time.Now().UTC().Truncate(time.Second), Tools: tools}
+// AddMessage adds a message to the end of a conversation, with what was attached to it or used to write it.
+func (s *Store) AddMessage(conversation string, m Message) (Message, error) {
+	m.At = time.Now().UTC().Truncate(time.Second)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return m, err
@@ -173,8 +185,8 @@ func (s *Store) SayWith(conversation, role, text string, tools json.RawMessage) 
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation = ?`, conversation).Scan(&m.Seq); err != nil {
 		return m, err
 	}
-	if _, err := tx.Exec(`INSERT INTO messages (conversation, seq, role, text, at, tools) VALUES (?, ?, ?, ?, ?, ?)`,
-		conversation, m.Seq, role, text, stamp(m.At), string(tools)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO messages (conversation, seq, role, text, at, context, tools, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		conversation, m.Seq, m.Role, m.Text, stamp(m.At), string(m.Context), string(m.Tools), m.Model); err != nil {
 		return m, err
 	}
 	if _, err := tx.Exec(`UPDATE conversations SET updated_at = ? WHERE id = ?`, stamp(m.At), conversation); err != nil {
@@ -185,12 +197,15 @@ func (s *Store) SayWith(conversation, role, text string, tools json.RawMessage) 
 
 // Messages returns the last messages of a conversation, in order.
 func (s *Store) Messages(conversation string, limit int) ([]Message, error) {
-	msgs, err := many(s.db, `SELECT seq, role, text, at, tools FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
+	msgs, err := many(s.db, `SELECT seq, role, text, at, context, tools, model FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
 		func(row scanner) (Message, error) {
 			var m Message
-			var at, tools string
-			err := row.Scan(&m.Seq, &m.Role, &m.Text, &at, &tools)
+			var at, context, tools string
+			err := row.Scan(&m.Seq, &m.Role, &m.Text, &at, &context, &tools, &m.Model)
 			m.At = parse(at)
+			if context != "" {
+				m.Context = json.RawMessage(context)
+			}
 			if tools != "" {
 				m.Tools = json.RawMessage(tools)
 			}

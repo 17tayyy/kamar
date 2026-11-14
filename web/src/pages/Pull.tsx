@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useData, type PullLine, type PullView } from "../api";
 import { Diffstat } from "../components/Diffstat";
 import { Markdown } from "../components/Markdown";
+import { AskStrange } from "../components/AskStrange";
 import { Avatar } from "../components/People";
 import { BriefGlyph, PullIcon, RiskGlyph } from "../components/Status";
 import { Topbar } from "../components/Topbar";
@@ -94,6 +95,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   return (
     <>
       <Topbar crumbs={crumbs} back="/pulls">
+        <AskStrange items={[{ kind: "pull", ref: `${repo}#${number}`, title: p.title }]} />
         <a className="btn" href={p.url} target="_blank" rel="noreferrer">
           <ExternalLink size={13} /> GitHub
         </a>

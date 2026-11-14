@@ -24,11 +24,22 @@ func TestConversationsKeepTheirMessagesAndSession(t *testing.T) {
 	if err := s.SetSession(c.ID, "sess-1"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetModel(c.ID, "opus", "high"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.AddMessage(c.ID, Message{Role: User, Text: "This one", Context: []byte(`[{"kind":"pull","ref":"acme/api#7"}]`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AddMessage(c.ID, Message{Role: Strange, Text: "Fine.", Model: "claude-opus-5-5"})
+	if last, _ := s.Messages(c.ID, 2); string(last[0].Context) != `[{"kind":"pull","ref":"acme/api#7"}]` || last[0].Seq != m.Seq || last[1].Model != "claude-opus-5-5" {
+		t.Errorf("messages with context and model = %+v", last)
+	}
 	if err := s.SetTitle(c.ID[:4], "x"); err == nil {
 		t.Error("a title was set by the start of an id")
 	}
 	got, err := s.GetConversation(c.ID[:5])
-	if err != nil || got.Session != "sess-1" || got.Title != "Webhooks" {
+	if err != nil || got.Session != "sess-1" || got.Title != "Webhooks" || got.Model != "opus" || got.Effort != "high" {
 		t.Fatalf("GetConversation = %+v, %v", got, err)
 	}
 	if _, err := s.GetConversation("zz"); err == nil {

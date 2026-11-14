@@ -349,12 +349,13 @@ func TestStrangeProposesInsteadOfQueueing(t *testing.T) {
 	for args, want := range map[string]string{
 		`{"why":"","items":[{"kind":"task","repo":"api","task":"x"}]}`: "why",
 		`{"why":"w","items":[]}`: "at least one",
-		`{"why":"w","items":[{"kind":"task","repo":"web","task":"x"}]}`:                  "not one of kamar's",
-		`{"why":"w","items":[{"kind":"task","repo":"api","task":" "}]}`:                  "needs repo and task",
-		`{"why":"w","items":[{"kind":"stop","id":"` + ids["done"] + `"}]}`:               "only a queued or running",
-		`{"why":"w","items":[{"kind":"publish","id":"` + ids["done"] + `"}]}`:            "pull/7",
-		`{"why":"w","items":[{"kind":"stop","id":"` + ids["running"] + `","task":"x"}]}`: "only the id",
-		`{"why":"w","items":[{"kind":"merge","id":"x"}]}`:                                "task, stop or publish",
+		`{"why":"w","items":[{"kind":"task","repo":"web","task":"x"}]}`:                      "not one of kamar's",
+		`{"why":"w","items":[{"kind":"task","repo":"api","task":" "}]}`:                      "needs repo and task",
+		`{"why":"w","items":[{"kind":"stop","id":"` + ids["done"] + `"}]}`:                   "only a queued or running",
+		`{"why":"w","items":[{"kind":"publish","id":"` + ids["done"] + `"}]}`:                "pull/7",
+		`{"why":"w","items":[{"kind":"stop","id":"` + ids["running"] + `","task":"x"}]}`:     "only the id",
+		`{"why":"w","items":[{"kind":"merge","id":"x"}]}`:                                    "task, stop or publish",
+		`{"why":"w","items":[{"kind":"task","repo":"api","task":"x","issue":"acme/api#4"}]}`: "Linear identifier",
 	} {
 		if text, failed := call(t, s, "propose", args); !failed || !strings.Contains(text, want) {
 			t.Errorf("propose %s = %s, want %q", args, text, want)
@@ -366,7 +367,7 @@ func TestStrangeProposesInsteadOfQueueing(t *testing.T) {
 	}
 	callOK(t, s, "propose", `{"why":"The user wants the pager fixed and the old run stopped.","items":[`+
 		`{"kind":"task","repo":"acme/api","task":"Fix the pager.\nIt pages twice."},`+
-		`{"kind":"task","repo":"api","task":"Bump the logger","pr":false,"base":"next"},`+
+		`{"kind":"task","repo":"api","task":"Bump the logger","pr":false,"base":"next","issue":"ENG-12"},`+
 		`{"kind":"stop","id":"`+ids["running"][:5]+`"}]}`, &out)
 	p, err := s.Store.GetProposal(out.Proposal)
 	if err != nil || out.Items != 3 || p.Conversation != conv.ID || p.State != store.Pending {
@@ -375,7 +376,7 @@ func TestStrangeProposesInsteadOfQueueing(t *testing.T) {
 	if i := p.Items[0]; i.Repo != "acme/api" || i.Source != src || !i.PR || i.Task != "Fix the pager.\nIt pages twice." {
 		t.Errorf("item 1 = %+v", i)
 	}
-	if i := p.Items[1]; i.PR || i.Base != "next" {
+	if i := p.Items[1]; i.PR || i.Base != "next" || i.Issue != "ENG-12" {
 		t.Errorf("item 2 = %+v", i)
 	}
 	if i := p.Items[2]; i.Target != ids["running"] || i.Task != "Make it running" {

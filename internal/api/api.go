@@ -22,7 +22,8 @@ import (
 )
 
 // Server answers for kamar: Tools are the user's own tools, as kamar mcp serves them; Data is kamar's data folder,
-// where the runs of tasks are logged; Web, when set, serves the interface.
+// where the runs of tasks are logged; Web, when set, serves the interface. Sources add kinds of things to attach to
+// a message for Strange, beyond pull requests, tasks and releases, such as branches and issues.
 type Server struct {
 	Store   *store.Store
 	Tools   *mcp.Server
@@ -30,6 +31,7 @@ type Server struct {
 	Data    string
 	Web     http.Handler
 	Hub     Hub
+	Sources map[string]Source
 
 	ctx   context.Context
 	turns sync.WaitGroup
@@ -116,6 +118,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/conversations/{id}", s.conversation)
 	paired("POST /api/conversations/{id}/messages", s.message)
 	paired("POST /api/conversations/{id}/stop", s.stop)
+	paired("POST /api/conversations/{id}/settings", s.settings)
+	paired("GET /api/context", s.candidates)
 	paired("POST /api/digests", s.digest)
 	paired("GET /api/proposals", s.proposals)
 	paired("POST /api/proposals/{id}/decide", s.decide)
@@ -213,7 +217,11 @@ func (s *Server) claimPairing(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
-	reply(w, http.StatusOK, map[string]any{"device": d.ID, "name": d.Name, "paired": d.Created})
+	out := map[string]any{"device": d.ID, "name": d.Name, "paired": d.Created}
+	if s.Strange != nil {
+		out["strange"] = map[string]string{"model": s.Strange.Config.Strange.Model, "effort": s.Strange.Config.Strange.Effort}
+	}
+	reply(w, http.StatusOK, out)
 }
 
 func (s *Server) unpair(w http.ResponseWriter, r *http.Request) {

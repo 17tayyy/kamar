@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -86,7 +88,7 @@ func newServeCmd() *cobra.Command {
 				}
 			}
 			exec := w.Exec
-			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(),
+			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			w.OnEvent = func(id string, e agent.Event) {
@@ -155,6 +157,29 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:7473", "where kamar's apps reach it: the API and the interface (empty: nowhere)")
 	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar.yaml's repositories and brief them (0: never)")
 	return cmd
+}
+
+// sources are the kinds of things the apps may attach to a message for Strange beyond what kamar keeps itself: the
+// branches of kamar.yaml's repositories, and their issues on GitHub and Linear when kamar has the keys to read them.
+func sources(cfg config.Config, data string) map[string]api.Source {
+	out := map[string]api.Source{"branch": &api.Branches{Repos: cfg.Repos, Data: data}}
+	if path, err := github.TokenFile(); err == nil {
+		if _, err := github.ReadToken(path); err == nil && len(cfg.Repos) > 0 {
+			out["issue"] = &api.GitHubIssues{Repos: cfg.Repos, Access: githubAccess()}
+		}
+	}
+	if path, err := linear.KeyFile(); err == nil {
+		if key, err := linear.ReadKey(path); err == nil {
+			var teams []string
+			for _, r := range cfg.Repos {
+				if r.Linear.Team != "" && !slices.Contains(teams, r.Linear.Team) {
+					teams = append(teams, r.Linear.Team)
+				}
+			}
+			out["linear"] = api.LinearIssues{Client: linear.Client{Key: key}, Teams: teams}
+		}
+	}
+	return out
 }
 
 // lockedWriter keeps the lines of agents that run at once from mixing.

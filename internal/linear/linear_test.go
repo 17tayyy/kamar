@@ -99,3 +99,22 @@ func TestErrorsSayWhatLinearSaid(t *testing.T) {
 		t.Errorf("a wrong key: %v", err)
 	}
 }
+
+func TestOpenIssues(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{"issues(": `{"data":{"issues":{"nodes":[
+		{"id":"u1","identifier":"ENG-1","title":"Fix the pager","description":"d","url":"u","team":{"key":"ENG"},"project":null,"state":{"name":"Todo"}}]}}}`})
+	issues, err := c.Open(context.Background(), []string{"ENG"}, "pager", 20)
+	if err != nil || len(issues) != 1 || issues[0].Identifier != "ENG-1" {
+		t.Fatalf("Open = %+v, %v", issues, err)
+	}
+	q := (*calls)[0]
+	if !strings.Contains(q.Query, "team: {key: {in: $teams}}") || !strings.Contains(q.Query, "title: {containsIgnoreCase: $term}") || q.Variables["term"] != "pager" {
+		t.Errorf("the query was %+v", q)
+	}
+	if _, err := c.Open(context.Background(), nil, "", 20); err != nil {
+		t.Fatal(err)
+	}
+	if q := (*calls)[1]; !strings.Contains(q.Query, "assignee: {isMe: {eq: true}}") || strings.Contains(q.Query, "$term") || strings.Contains(q.Query, "$teams") {
+		t.Errorf("without teams the query was %+v", q)
+	}
+}

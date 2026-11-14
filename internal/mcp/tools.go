@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -167,12 +168,13 @@ var tools = []tool{
 			"why": str("In a sentence or two, what this is for, as the user will read it on the card."),
 			"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "What to do, in order.",
 				"items": object([]string{"kind"}, map[string]any{
-					"kind": enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request.", store.ItemTask, store.ItemStop, store.ItemPublish),
-					"repo": str("For a task: " + repoArg + " It must be one of kamar.yaml's."),
-					"task": str("For a task: what to do."),
-					"base": str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
-					"pr":   boolean("For a task: open a draft pull request once it is done. Default true."),
-					"id":   str("For stop and publish: " + taskArg),
+					"kind":  enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request.", store.ItemTask, store.ItemStop, store.ItemPublish),
+					"repo":  str("For a task: " + repoArg + " It must be one of kamar.yaml's."),
+					"task":  str("For a task: what to do."),
+					"base":  str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
+					"pr":    boolean("For a task: open a draft pull request once it is done. Default true."),
+					"issue": str("For a task made from a Linear issue: its identifier, such as ENG-123, which links the task and its pull request to it."),
+					"id":    str("For stop and publish: " + taskArg),
 				})},
 		}),
 		Annotations: writes,
@@ -934,12 +936,13 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	var a struct {
 		Why   string `json:"why"`
 		Items []struct {
-			Kind string `json:"kind"`
-			Repo string `json:"repo"`
-			Task string `json:"task"`
-			Base string `json:"base"`
-			PR   *bool  `json:"pr"`
-			ID   string `json:"id"`
+			Kind  string `json:"kind"`
+			Repo  string `json:"repo"`
+			Task  string `json:"task"`
+			Base  string `json:"base"`
+			PR    *bool  `json:"pr"`
+			Issue string `json:"issue"`
+			ID    string `json:"id"`
 		} `json:"items"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -965,10 +968,13 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			if err != nil {
 				return nil, fmt.Errorf("item %d: %w", n, err)
 			}
+			if in.Issue != "" && !linearID.MatchString(in.Issue) {
+				return nil, fmt.Errorf("item %d: issue is a Linear identifier, such as ENG-123, not %q", n, in.Issue)
+			}
 			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, r.Source), Source: r.Source, Task: strings.TrimSpace(in.Task),
-				Base: in.Base, PR: in.PR == nil || *in.PR})
+				Base: in.Base, PR: in.PR == nil || *in.PR, Issue: in.Issue})
 		case store.ItemStop, store.ItemPublish:
-			if in.ID == "" || in.Repo != "" || in.Task != "" || in.Base != "" || in.PR != nil {
+			if in.ID == "" || in.Repo != "" || in.Task != "" || in.Base != "" || in.PR != nil || in.Issue != "" {
 				return nil, fmt.Errorf("item %d: %s takes only the id of a task", n, in.Kind)
 			}
 			t, err := s.Store.Get(in.ID)
@@ -994,6 +1000,8 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		"note": "kamar shows the user this proposal as a card once your reply ends; nothing runs until they approve it. " +
 			"Do not ask them to approve it in your reply, and do not propose it again."}, nil
 }
+
+var linearID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
 
 func alsoPR(t store.Task) string {
 	if t.PRURL != "" {

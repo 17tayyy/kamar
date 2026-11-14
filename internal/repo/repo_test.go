@@ -219,3 +219,25 @@ func TestTagsAndWhatTheyContain(t *testing.T) {
 		t.Error("Contains is wrong")
 	}
 }
+
+func TestBranchesAndWhatTheyHave(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	run(t, src, "git", "checkout", "--quiet", "-b", "retry-webhooks")
+	os.WriteFile(filepath.Join(src, "retry.go"), []byte("package x\n\nfunc Retry() {}\n"), 0o644)
+	run(t, src, "git", "add", ".")
+	run(t, src, "git", "commit", "--quiet", "-m", "Retry webhooks that time out")
+	run(t, src, "git", "checkout", "--quiet", "main")
+	branches, err := Branches(ctx, src, 10)
+	i := slices.IndexFunc(branches, func(b Branch) bool { return b.Name == "retry-webhooks" })
+	if err != nil || len(branches) != 2 || i < 0 || branches[i].Subject != "Retry webhooks that time out" || branches[i].When.IsZero() {
+		t.Fatalf("Branches = %+v, %v", branches, err)
+	}
+	commits, stat, err := BranchSummary(ctx, src, "main", "retry-webhooks", 10)
+	if err != nil || len(commits) != 1 || !strings.Contains(commits[0], "Retry webhooks that time out (t, ") || !strings.Contains(stat, "1 file changed, 3 insertions") {
+		t.Errorf("BranchSummary = %q, %q, %v", commits, stat, err)
+	}
+	if b := DefaultBranchOf(ctx, src); b != "main" {
+		t.Errorf("DefaultBranchOf = %q", b)
+	}
+}

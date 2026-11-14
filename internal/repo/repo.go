@@ -243,3 +243,72 @@ func gitEnv(ctx context.Context, dir string, env []string, args ...string) (stri
 	}
 	return strings.TrimSpace(out.String()), nil
 }
+
+// Branch is a branch of a repository with when its last commit was made and what it says.
+type Branch struct {
+	Name    string
+	When    time.Time
+	Subject string
+}
+
+// Branches returns a repository's branches, local and of its origin, the most recently committed to first.
+func Branches(ctx context.Context, dir string, limit int) ([]Branch, error) {
+	out, err := git(ctx, dir, "for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:iso-strict)%09%(subject)", "refs/heads", "refs/remotes/origin")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var branches []Branch
+	for _, line := range strings.Split(out, "\n") {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		name := strings.TrimPrefix(strings.TrimPrefix(parts[0], "refs/heads/"), "refs/remotes/origin/")
+		if name == "HEAD" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		when, _ := time.Parse(time.RFC3339, parts[1])
+		branches = append(branches, Branch{Name: name, When: when, Subject: parts[2]})
+		if len(branches) == limit {
+			break
+		}
+	}
+	return branches, nil
+}
+
+// BranchSummary is what a branch has beyond base: its commits, newest first and at most limit, and the size of its
+// change.
+func BranchSummary(ctx context.Context, dir, base, branch string, limit int) ([]string, string, error) {
+	ref := func(name string) string {
+		for _, r := range []string{"refs/remotes/origin/" + name, "refs/heads/" + name} {
+			if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", r); err == nil {
+				return r
+			}
+		}
+		return name
+	}
+	b, from := ref(branch), ref(base)
+	log, err := git(ctx, dir, "log", "--format=%h %s (%an, %ar)", fmt.Sprintf("-%d", limit), from+".."+b)
+	if err != nil {
+		return nil, "", err
+	}
+	stat, err := git(ctx, dir, "diff", "--shortstat", from+"..."+b)
+	if err != nil {
+		return nil, "", err
+	}
+	var commits []string
+	if log != "" {
+		commits = strings.Split(log, "\n")
+	}
+	return commits, stat, nil
+}
+
+// DefaultBranchOf is the branch a repository's origin points HEAD at, or main when it says none.
+func DefaultBranchOf(ctx context.Context, dir string) string {
+	if out, err := git(ctx, dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		return strings.TrimPrefix(out, "origin/")
+	}
+	return "main"
+}

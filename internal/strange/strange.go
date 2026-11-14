@@ -89,6 +89,9 @@ How you work:
 - Once you propose, do not repeat the tasks in your reply, since the card shows them: say in a line or two what ` +
 	`you proposed and what the user should weigh before approving.
 - Each task runs agents on the user's Claude plan: mind it when proposing many at once.
+- The user may attach pull requests, tasks, issues, branches or releases to a message; kamar gives what it knows of ` +
+	`each, and the message is about them. Asked to implement attached issues, propose one task per issue unless they ` +
+	`say otherwise, written from the issue, and for a Linear issue set the item's issue to its identifier.
 - Look before you answer: status for what is going on, what_happened for a period, get_task and get_pull for the ` +
 	`detail. Say so when kamar does not know something.
 
@@ -107,6 +110,15 @@ func (s *Strange) system() string {
 	return system + "\n- Answer in the language the user writes in."
 }
 
+// Attached is something the user points Strange at with a message: a pull request, a task, an issue, a branch or a
+// release, by its kind and reference, with its title and what kamar knows of it for Strange to read.
+type Attached struct {
+	Kind  string `json:"kind"`
+	Ref   string `json:"ref"`
+	Title string `json:"title"`
+	Text  string `json:"-"`
+}
+
 // Start begins a conversation.
 func (s *Strange) Start(title string) (store.Conversation, error) {
 	return s.Store.AddConversation(store.Conversation{Kind: store.Chat, Title: title})
@@ -122,7 +134,19 @@ func (s *Strange) Say(ctx context.Context, conversation, text string, onEvent fu
 	if strings.TrimSpace(text) == "" {
 		return Turn{Conversation: c}, errors.New("say something")
 	}
-	return s.turn(ctx, c, store.User, strings.TrimSpace(text), "", onEvent)
+	return s.turn(ctx, c, store.User, strings.TrimSpace(text), "", nil, onEvent)
+}
+
+// SayWith is Say with things the user attached to the message, so that Strange knows what they are talking about.
+func (s *Strange) SayWith(ctx context.Context, conversation, text string, attached []Attached, onEvent func(agent.Event)) (Turn, error) {
+	c, err := s.Store.GetConversation(conversation)
+	if err != nil {
+		return Turn{Conversation: c}, err
+	}
+	if strings.TrimSpace(text) == "" {
+		return Turn{Conversation: c}, errors.New("say something")
+	}
+	return s.turn(ctx, c, store.User, strings.TrimSpace(text), "", attached, onEvent)
 }
 
 // Digest has Strange write a digest of what kamar recorded since a time, in a conversation of its own that the user
@@ -169,15 +193,15 @@ func (s *Strange) WriteDigest(ctx context.Context, c store.Conversation, ask str
 		"are not enough, and if nothing happened, say so in a line. Propose work only if the user's ask says to.\n" +
 		"What kamar recorded from " + since.Local().Format(time.RFC3339) + " until now, as what_happened gives it:\n" + string(facts)
 	if ask = strings.TrimSpace(ask); ask != "" {
-		return s.turn(ctx, c, store.User, ask, extra, onEvent)
+		return s.turn(ctx, c, store.User, ask, extra, nil, onEvent)
 	}
 	everything := "A digest of everything since " + since.Local().Format("Mon 2 Jan 15:04") + ": first what needs the user " +
 		"(what waits for their merge or decision, and what is stuck and why), then what was done, and what reached production and why."
-	return s.turn(ctx, c, store.Kamar, everything, extra, onEvent)
+	return s.turn(ctx, c, store.Kamar, everything, extra, nil, onEvent)
 }
 
 // turn runs one turn of a conversation on what the user said or, when role is kamar's, on what kamar asks for them.
-func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, extra string, onEvent func(agent.Event)) (Turn, error) {
+func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, extra string, attached []Attached, onEvent func(agent.Event)) (Turn, error) {
 	t := Turn{Conversation: c}
 	if !s.take(c.ID) {
 		return t, ErrBusy
@@ -187,7 +211,12 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 	if err != nil {
 		return t, err
 	}
-	msg, err := s.Store.Say(c.ID, role, said)
+	m := store.Message{Role: role, Text: said}
+	if len(attached) > 0 {
+		m.Context, _ = json.Marshal(attached)
+		extra = strings.TrimSpace(extra + "\n" + attachedBlock(attached))
+	}
+	msg, err := s.Store.AddMessage(c.ID, m)
 	if err != nil {
 		return t, err
 	}
@@ -203,14 +232,15 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 		extra, said = strings.TrimSpace(extra+"\n"+said), ""
 	}
 	prompt := s.prompt(news, extra, said)
-	res, texts, used, err := s.run(ctx, c, msg.Seq, prompt, c.Session, onEvent)
-	if err == nil && res.IsError && res.Turns == 0 && c.Session != "" {
+	out, err := s.run(ctx, c, msg.Seq, prompt, c.Session, onEvent)
+	if err == nil && out.res.IsError && out.res.Turns == 0 && c.Session != "" {
 		history, herr := s.history(c.ID, msg.Seq)
 		if herr != nil {
 			return t, herr
 		}
-		res, texts, used, err = s.run(ctx, c, msg.Seq, s.prompt(news, history+extra, said), "", onEvent)
+		out, err = s.run(ctx, c, msg.Seq, s.prompt(news, history+extra, said), "", onEvent)
 	}
+	res, texts, used := out.res, out.texts, out.used
 	t.Result = res
 	if res.Usage.Status != "" {
 		_ = s.Store.SetUsage(res.Usage)
@@ -226,11 +256,11 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 		t.Reply = strings.TrimSpace(res.Text)
 	}
 	if t.Reply != "" {
-		var tools json.RawMessage
+		reply := store.Message{Role: store.Strange, Text: t.Reply, Model: out.model}
 		if len(used) > 0 {
-			tools, _ = json.Marshal(used)
+			reply.Tools, _ = json.Marshal(used)
 		}
-		if _, err := s.Store.SayWith(c.ID, store.Strange, t.Reply, tools); err != nil {
+		if _, err := s.Store.AddMessage(c.ID, reply); err != nil {
 			return t, err
 		}
 	}
@@ -255,38 +285,51 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 	return t, nil
 }
 
-// run runs one turn of Strange, its events logged in runs/strange/<conversation>/<seq>.jsonl, and returns its result,
-// what it said along the way and the tools it used.
-func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt, resume string, onEvent func(agent.Event)) (agent.Result, []string, []Used, error) {
+type ran struct {
+	res   agent.Result
+	texts []string
+	used  []Used
+	model string
+}
+
+// run runs one turn of Strange, its events logged in runs/strange/<conversation>/<seq>.jsonl, with the
+// conversation's model and effort or kamar.yaml's, and returns its result, what it said along the way, the tools it
+// used and the model that answered.
+func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt, resume string, onEvent func(agent.Event)) (ran, error) {
+	var out ran
 	if s.MCP == nil {
-		return agent.Result{}, nil, nil, errors.New("Strange has no way to reach kamar's tools")
+		return out, errors.New("Strange has no way to reach kamar's tools")
 	}
 	mcp, err := s.MCP(c.ID)
 	if err != nil {
-		return agent.Result{}, nil, nil, err
+		return out, err
 	}
 	dir := filepath.Join(s.Data, "strange")
 	path := filepath.Join(s.Data, "runs", "strange", c.ID, strconv.Itoa(seq)+".jsonl")
 	for _, d := range []string{dir, filepath.Dir(path)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			return agent.Result{}, nil, nil, err
+			return out, err
 		}
 	}
 	log, err := os.Create(path)
 	if err != nil {
-		return agent.Result{}, nil, nil, err
+		return out, err
 	}
 	defer log.Close()
-	var texts []string
-	var used []Used
 	runner := s.Runner
 	runner.OnEvent = func(e agent.Event) {
+		if e.Type == "system" && e.Subtype == "init" {
+			var init struct{ Model string }
+			if json.Unmarshal(e.Raw, &init) == nil {
+				out.model = init.Model
+			}
+		}
 		for _, p := range Parts(e) {
 			if p.Text != "" {
-				texts = append(texts, p.Text)
+				out.texts = append(out.texts, p.Text)
 			}
 			if p.Tool != "" {
-				used = append(used, Used{Tool: p.Tool, Input: p.Input})
+				out.used = append(out.used, Used{Tool: p.Tool, Input: p.Input})
 			}
 		}
 		if onEvent != nil {
@@ -295,10 +338,30 @@ func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt
 	}
 	ctx, cancel := context.WithTimeout(ctx, turnLimit)
 	defer cancel()
-	res, err := runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, System: s.system(), Allowed: []string{tools},
-		Model: s.Config.Strange.Model, Effort: s.Config.Strange.Effort, MaxTurns: maxTurns, Resume: resume, MCPConfig: mcp,
-		Settings: settings, Log: log})
-	return res, texts, used, err
+	model, effort := c.Model, c.Effort
+	if model == "" {
+		model = s.Config.Strange.Model
+	}
+	if effort == "" {
+		effort = s.Config.Strange.Effort
+	}
+	out.res, err = runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, System: s.system(), Allowed: []string{tools},
+		Model: model, Effort: effort, MaxTurns: maxTurns, Resume: resume, MCPConfig: mcp, Settings: settings, Log: log})
+	return out, err
+}
+
+// attachedBlock tells Strange what the user attached, with what kamar knows of each, cut short when long.
+func attachedBlock(attached []Attached) string {
+	var b strings.Builder
+	b.WriteString("The user attached these to their message, to say what it is about:\n")
+	for _, a := range attached {
+		text := a.Text
+		if len(text) > 8000 {
+			text = text[:8000] + "\n…"
+		}
+		fmt.Fprintf(&b, "<attached kind=%q ref=%q title=%q>\n%s\n</attached>\n", a.Kind, a.Ref, a.Title, strings.TrimSpace(text))
+	}
+	return b.String()
 }
 
 func (s *Strange) prompt(news []string, extra, said string) string {
@@ -446,7 +509,11 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item) (strin
 		if base == "" {
 			base = r.Base
 		}
-		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: it.Task, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal})
+		text := it.Task
+		if it.Issue != "" && !strings.Contains(text, it.Issue) {
+			text += "\n\nFixes " + it.Issue
+		}
+		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal})
 		if err != nil {
 			return "not queued: " + err.Error(), ""
 		}

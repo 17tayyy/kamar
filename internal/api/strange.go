@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,6 +22,8 @@ type conversationLine struct {
 	Kind    string    `json:"kind"`
 	Digest  string    `json:"digest,omitempty"`
 	Title   string    `json:"title"`
+	Model   string    `json:"model"`
+	Effort  string    `json:"effort"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	Waiting int       `json:"waiting"`
@@ -28,15 +31,20 @@ type conversationLine struct {
 }
 
 type messageView struct {
-	Seq   int       `json:"seq"`
-	Role  string    `json:"role"`
-	Text  string    `json:"text"`
-	At    time.Time `json:"at"`
-	Tools []part    `json:"tools,omitempty"`
+	Seq     int                `json:"seq"`
+	Role    string             `json:"role"`
+	Text    string             `json:"text"`
+	At      time.Time          `json:"at"`
+	Context []strange.Attached `json:"context,omitempty"`
+	Tools   []part             `json:"tools,omitempty"`
+	Model   string             `json:"model,omitempty"`
 }
 
 func messageOf(m store.Message) messageView {
-	v := messageView{Seq: m.Seq, Role: m.Role, Text: m.Text, At: m.At}
+	v := messageView{Seq: m.Seq, Role: m.Role, Text: m.Text, At: m.At, Model: m.Model}
+	if len(m.Context) > 0 {
+		_ = json.Unmarshal(m.Context, &v.Context)
+	}
 	var used []strange.Used
 	if len(m.Tools) > 0 && json.Unmarshal(m.Tools, &used) == nil {
 		for _, u := range used {
@@ -68,7 +76,8 @@ func proposalOf(p store.Proposal) proposalView {
 }
 
 func (s *Server) line(c store.Conversation, waiting []store.Proposal) conversationLine {
-	l := conversationLine{ID: c.ID, Kind: c.Kind, Digest: c.Digest, Title: c.Title, Created: c.Created, Updated: c.Updated, Busy: s.isBusy(c.ID)}
+	l := conversationLine{ID: c.ID, Kind: c.Kind, Digest: c.Digest, Title: c.Title, Model: c.Model, Effort: c.Effort, Created: c.Created, Updated: c.Updated,
+		Busy: s.isBusy(c.ID)}
 	for _, p := range waiting {
 		if p.Conversation == c.ID {
 			l.Waiting++
@@ -130,31 +139,90 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
+var (
+	models  = []string{"", "fable", "opus", "sonnet", "haiku"}
+	efforts = []string{"", "low", "medium", "high", "xhigh", "max"}
+)
+
+func checkModel(model, effort string) error {
+	if !slices.Contains(models, model) {
+		return fmt.Errorf("the model is one of %s, not %q", strings.Join(models[1:], ", "), model)
+	}
+	if !slices.Contains(efforts, effort) {
+		return fmt.Errorf("the effort is one of %s, not %q", strings.Join(efforts[1:], ", "), effort)
+	}
+	return nil
+}
+
 func (s *Server) startConversation(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text string `json:"text"`
+		Text    string `json:"text"`
+		Model   string `json:"model"`
+		Effort  string `json:"effort"`
+		Context []ref  `json:"context"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := checkModel(in.Model, in.Effort); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	attached, err := s.attach(r.Context(), in.Context)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
 	c, err := s.Strange.Start("")
+	if err == nil && (in.Model != "" || in.Effort != "") {
+		err = s.Store.SetModel(c.ID, in.Model, in.Effort)
+		c.Model, c.Effort = in.Model, in.Effort
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if text := strings.TrimSpace(in.Text); text != "" {
 		s.turn(c.ID, func(ctx context.Context, on func(agent.Event)) error {
-			_, err := s.Strange.Say(ctx, c.ID, text, on)
+			_, err := s.Strange.SayWith(ctx, c.ID, text, attached, on)
 			return err
 		})
 	}
 	reply(w, http.StatusCreated, s.line(c, nil))
 }
 
+// settings chooses the model and effort a conversation goes on with.
+func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Model  string `json:"model"`
+		Effort string `json:"effort"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := checkModel(in.Model, in.Effort); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, err := s.Store.GetConversation(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	if err := s.Store.SetModel(c.ID, in.Model, in.Effort); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	c.Model, c.Effort = in.Model, in.Effort
+	reply(w, http.StatusOK, s.line(c, nil))
+}
+
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text string `json:"text"`
+		Text    string `json:"text"`
+		Context []ref  `json:"context"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -170,8 +238,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("say something"))
 		return
 	}
+	attached, err := s.attach(r.Context(), in.Context)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
 	if !s.turn(c.ID, func(ctx context.Context, on func(agent.Event)) error {
-		_, err := s.Strange.Say(ctx, c.ID, text, on)
+		_, err := s.Strange.SayWith(ctx, c.ID, text, attached, on)
 		return err
 	}) {
 		fail(w, http.StatusConflict, strange.ErrBusy)

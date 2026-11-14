@@ -2,6 +2,7 @@ import { Bot, CircleCheck, CircleX, ExternalLink, GitPullRequest, Plus, Play, Sc
 import { useState, type ReactNode } from "react";
 import { api, useData, type Step, type TaskView } from "../api";
 import { useAgentParts } from "../agents";
+import { AskStrange } from "../components/AskStrange";
 import { Diffstat } from "../components/Diffstat";
 import { Session } from "../components/Session";
 import { StatusIcon, Tag, stateName } from "../components/Status";
@@ -150,7 +151,9 @@ export function Task({ id }: { id: string }) {
   const worked = task.started && task.ended ? t("session.worked", { time: lasted(task.started, task.ended) }) : undefined;
   return (
     <>
-      <Topbar crumbs={crumbs} back="/tasks" />
+      <Topbar crumbs={crumbs} back="/tasks">
+        <AskStrange items={[{ kind: "task", ref: task.id, title: task.task }]} />
+      </Topbar>
       <div className="scroll">
         <div className="detail">
           <div className="detail-main">

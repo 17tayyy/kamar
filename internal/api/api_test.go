@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -313,5 +315,101 @@ func TestClientsHearWhenSomethingChanges(t *testing.T) {
 	})
 	if step["task"] != "a1" || step["tool"] != "Read" || step["detail"] != "/x/main.go" {
 		t.Errorf("the agent's event = %+v", step)
+	}
+}
+
+type stubSource struct{}
+
+func (stubSource) List(_ context.Context, q string) ([]Candidate, error) {
+	if q == "fail" {
+		return nil, errors.New("linear is down")
+	}
+	return []Candidate{{Kind: "linear", Ref: "ENG-4", Title: "Pager skips"}}, nil
+}
+
+func (stubSource) Read(_ context.Context, ref string) (strange.Attached, error) {
+	return strange.Attached{Title: "Pager skips", Text: "Linear issue " + ref + ": the pager skips a page"}, nil
+}
+
+func TestAttachingThingsAndChoosingTheModel(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Sources = map[string]Source{"linear": stubSource{}}
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Fix the pager\nwith detail"})
+	k.s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1.2.0", At: time.Now()})
+
+	code, body := k.do("GET", "/api/context?kind=all", "")
+	var got struct {
+		Kinds  []string
+		Items  []Candidate
+		Errors map[string]string
+	}
+	json.Unmarshal([]byte(body), &got)
+	refs := map[string]bool{}
+	for _, c := range got.Items {
+		refs[c.Kind+":"+c.Ref] = true
+	}
+	if code != http.StatusOK || !refs["task:"+task.ID] || !refs["release:acme/api@v1.2.0"] || !refs["linear:ENG-4"] || strings.Join(got.Kinds, ",") != "pull,task,linear,release" {
+		t.Errorf("context = %d %s", code, body)
+	}
+	if _, body := k.do("GET", "/api/context?kind=task&q=pager", ""); !strings.Contains(body, `"title":"Fix the pager"`) {
+		t.Errorf("searching tasks = %s", body)
+	}
+	if _, body := k.do("GET", "/api/context?kind=task&q=nothing-like-it", ""); !strings.Contains(body, `"items":[]`) {
+		t.Errorf("a search that matches nothing = %s", body)
+	}
+	if _, body := k.do("GET", "/api/context?kind=linear&q=fail", ""); !strings.Contains(body, `"linear":"linear is down"`) {
+		t.Errorf("a source that fails = %s", body)
+	}
+
+	code, body = k.do("POST", "/api/conversations", `{"text":"How is this going?","model":"opus","effort":"high","context":[{"kind":"task","ref":"`+task.ID+`"},{"kind":"linear","ref":"ENG-4"}]}`)
+	var c conversationLine
+	json.Unmarshal([]byte(body), &c)
+	if code != http.StatusCreated || c.Model != "opus" || c.Effort != "high" {
+		t.Fatalf("start = %d %s", code, body)
+	}
+	k.s.turns.Wait()
+	_, body = k.do("GET", "/api/conversations/"+c.ID, "")
+	if !strings.Contains(body, `"context":[{"kind":"task","ref":"`+task.ID+`","title":"Fix the pager"},{"kind":"linear","ref":"ENG-4","title":"Pager skips"}]`) {
+		t.Errorf("the attached things were not kept: %s", body)
+	}
+	if code, body := k.do("POST", "/api/conversations", `{"text":"x","context":[{"kind":"email","ref":"x"}]}`); code != http.StatusBadRequest || !strings.Contains(body, "cannot attach") {
+		t.Errorf("attaching an unknown kind = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/conversations/"+c.ID+"/settings", `{"model":"haiku","effort":""}`); code != http.StatusOK || !strings.Contains(body, `"model":"haiku"`) {
+		t.Errorf("settings = %d %s", code, body)
+	}
+	if code, _ := k.do("POST", "/api/conversations/"+c.ID+"/settings", `{"model":"gpt"}`); code != http.StatusBadRequest {
+		t.Errorf("an unknown model = %d", code)
+	}
+	if conv, _ := k.s.Store.GetConversation(c.ID); conv.Model != "haiku" {
+		t.Errorf("the model was not kept: %+v", conv)
+	}
+}
+
+func TestBranchesToAttach(t *testing.T) {
+	src := t.TempDir()
+	git := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "--quiet", "--initial-branch=main")
+	git("commit", "--quiet", "--allow-empty", "-m", "init")
+	git("checkout", "--quiet", "-b", "retry")
+	os.WriteFile(filepath.Join(src, "retry.go"), []byte("package x\n"), 0o644)
+	git("add", ".")
+	git("commit", "--quiet", "-m", "Retry webhooks")
+	b := &Branches{Repos: []config.Repo{{Source: src, Base: "main"}}, Data: t.TempDir()}
+	list, err := b.List(context.Background(), "retry")
+	if err != nil || len(list) != 1 || list[0].Title != "retry" || !strings.HasSuffix(list[0].Ref, ":retry") {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	a, err := b.Read(context.Background(), list[0].Ref)
+	if err != nil || !strings.Contains(a.Text, "Retry webhooks") || !strings.Contains(a.Text, "compared with main") || !strings.Contains(a.Text, "1 file changed") {
+		t.Errorf("Read = %+v, %v", a, err)
 	}
 }

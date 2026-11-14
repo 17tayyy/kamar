@@ -1,0 +1,79 @@
+package github
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Issue is an issue of a repository: what it says, whose it is, its labels and where it stands.
+type Issue struct {
+	Number   int       `json:"number"`
+	Title    string    `json:"title"`
+	Body     string    `json:"body"`
+	Author   string    `json:"author"`
+	State    string    `json:"state"`
+	Labels   []string  `json:"labels,omitempty"`
+	URL      string    `json:"url"`
+	Comments int       `json:"comments"`
+	Updated  time.Time `json:"updated"`
+}
+
+type apiIssue struct {
+	Number   int    `json:"number"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	State    string `json:"state"`
+	HTMLURL  string `json:"html_url"`
+	Comments int    `json:"comments"`
+	User     struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	Labels []struct {
+		Name string `json:"name"`
+	} `json:"labels"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	PullRequest *struct{} `json:"pull_request"`
+}
+
+func (a apiIssue) issue() Issue {
+	i := Issue{Number: a.Number, Title: a.Title, Body: a.Body, Author: a.User.Login, State: a.State, URL: a.HTMLURL, Comments: a.Comments, Updated: a.UpdatedAt}
+	for _, l := range a.Labels {
+		i.Labels = append(i.Labels, l.Name)
+	}
+	return i
+}
+
+// Issues returns a repository's open issues, the most recently updated first, without its pull requests, which
+// GitHub lists as issues too.
+func (c Client) Issues(ctx context.Context, r Repo, limit int) ([]Issue, error) {
+	var page []apiIssue
+	status, body, err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/issues?state=open&sort=updated&per_page=%d", r.Owner, r.Name, min(limit, 100)), nil, &page)
+	if err != nil {
+		return nil, err
+	}
+	if status != 200 {
+		return nil, fmt.Errorf("github: listing the issues of %s: %d %s", r, status, strings.TrimSpace(body))
+	}
+	var out []Issue
+	for _, a := range page {
+		if a.PullRequest == nil {
+			out = append(out, a.issue())
+		}
+	}
+	return out, nil
+}
+
+// Issue reads one issue of a repository.
+func (c Client) Issue(ctx context.Context, r Repo, number int) (Issue, error) {
+	var a apiIssue
+	status, body, err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/issues/%d", r.Owner, r.Name, number), nil, &a)
+	if err != nil {
+		return Issue{}, err
+	}
+	if status != 200 {
+		return Issue{}, fmt.Errorf("github: reading %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
+	}
+	return a.issue(), nil
+}
