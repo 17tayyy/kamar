@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
@@ -14,9 +15,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/web"
 )
 
 func newServeCmd() *cobra.Command {
@@ -24,6 +30,7 @@ func newServeCmd() *cobra.Command {
 	var agents int
 	var pause5h, pauseWeek float64
 	var watchTime time.Duration
+	var listen string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the queued tasks, several at once",
@@ -31,7 +38,9 @@ func newServeCmd() *cobra.Command {
 			"open the draft pull requests of those that asked for one.\n\n" +
 			"Each run reports how much of the Claude plan is used; once the five-hour window or the week\n" +
 			"reach --pause-5h or --pause-week percent, no new task starts until that window starts over.\n" +
-			"The running ones finish. Ctrl-C stops the running agents, and their tasks are marked failed.",
+			"The running ones finish. Ctrl-C stops the running agents, and their tasks are marked failed.\n\n" +
+			"kamar's apps reach it at --listen: the desktop app, a phone or a browser, each paired once\n" +
+			"with kamar pair and the code it shows.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			k, err := open()
@@ -70,6 +79,20 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			w.Exec.OnFinish = st.Finished
+			var ln net.Listener
+			if listen != "" {
+				if ln, err = net.Listen("tcp", listen); err != nil {
+					return fmt.Errorf("--listen %s: %w", listen, err)
+				}
+			}
+			exec := w.Exec
+			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(),
+				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
+					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
+			w.OnEvent = func(id string, e agent.Event) {
+				show(out, "["+id+"]")(e)
+				apps.Agent(id, e)
+			}
 			if in != nil {
 				w.Intake, w.PollEvery = in, every
 				w.Exec.OnFinish = func(ctx context.Context, id string) {
@@ -94,6 +117,13 @@ func newServeCmd() *cobra.Command {
 			} else {
 				close(watched)
 			}
+			served := make(chan error, 1)
+			if ln != nil {
+				say(fmt.Sprintf("kamar's apps reach it at http://%s; pair one with kamar pair <code>", ln.Addr()))
+				go func() { served <- apps.ServeListener(ctx, ln) }()
+			} else {
+				served <- nil
+			}
 			digested := make(chan struct{})
 			if len(cfg.Digests) > 0 {
 				var names []string
@@ -112,6 +142,9 @@ func newServeCmd() *cobra.Command {
 			stop()
 			<-watched
 			<-digested
+			if serr := <-served; err == nil {
+				err = serr
+			}
 			return err
 		},
 	}
@@ -119,6 +152,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().IntVar(&agents, "agents", 2, "the most agents at once")
 	cmd.Flags().Float64Var(&pause5h, "pause-5h", 90, "stop taking tasks at this percent of the plan's five-hour window (0: never)")
 	cmd.Flags().Float64Var(&pauseWeek, "pause-week", 90, "stop taking tasks at this percent of the plan's week (0: never)")
+	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:7473", "where kamar's apps reach it: the API and the interface (empty: nowhere)")
 	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar.yaml's repositories and brief them (0: never)")
 	return cmd
 }

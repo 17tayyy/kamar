@@ -1,0 +1,373 @@
+// Package api serves kamar to its apps over HTTP: what it knows as JSON, what happens as it happens as server-sent
+// events, and the interface itself, to the devices the user paired at a terminal.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
+)
+
+// Server answers for kamar: Tools are the user's own tools, as kamar mcp serves them; Data is kamar's data folder,
+// where the runs of tasks are logged; Web, when set, serves the interface.
+type Server struct {
+	Store   *store.Store
+	Tools   *mcp.Server
+	Strange *strange.Strange
+	Data    string
+	Web     http.Handler
+	Hub     Hub
+
+	ctx   context.Context
+	turns sync.WaitGroup
+	mu    sync.Mutex
+	busy  map[string]bool
+}
+
+const cookie = "kamar_token"
+
+// Serve listens on addr until ctx ends, and tells the clients that listen for events whenever what they show
+// changes, whoever changed it.
+func (s *Server) Serve(ctx context.Context, addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return s.ServeListener(ctx, ln)
+}
+
+// ServeListener is Serve on a listener of the caller's.
+func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
+	s.ctx = ctx
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return ctx }}
+	go s.watch(ctx, 2*time.Second)
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shut)
+	}()
+	err := srv.Serve(ln)
+	s.turns.Wait()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// watch publishes a changed event whenever the store's version moves.
+func (s *Server) watch(ctx context.Context, every time.Duration) {
+	last, _ := s.Store.Version()
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if v, err := s.Store.Version(); err == nil && v != last {
+			last = v
+			s.Hub.Publish(Event{Type: "changed"})
+		}
+	}
+}
+
+// Handler routes the API, and everything else to the interface.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	open := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, guard(h)) }
+	paired := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, guard(s.paired(h))) }
+
+	open("POST /api/pair", s.startPairing)
+	open("GET /api/pair/{id}", s.claimPairing)
+	paired("GET /api/me", s.me)
+	paired("POST /api/unpair", s.unpair)
+	paired("GET /api/events", s.events)
+
+	paired("GET /api/status", s.tool("status", nil))
+	paired("GET /api/happened", s.tool("what_happened", query("since", "repo")))
+	paired("GET /api/tasks", s.tool("list_tasks", query("state", "repo", "limit")))
+	paired("POST /api/tasks", s.tool("add_task", body))
+	paired("GET /api/tasks/{id}", s.tool("get_task", path("id")))
+	paired("GET /api/tasks/{id}/log", s.taskLog)
+	paired("POST /api/tasks/{id}/cancel", s.tool("cancel_task", path("id")))
+	paired("POST /api/tasks/{id}/publish", s.tool("publish_task", path("id")))
+	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit")))
+	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
+	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit")))
+
+	paired("GET /api/conversations", s.conversations)
+	paired("POST /api/conversations", s.startConversation)
+	paired("GET /api/conversations/{id}", s.conversation)
+	paired("POST /api/conversations/{id}/messages", s.message)
+	paired("POST /api/digests", s.digest)
+	paired("GET /api/proposals", s.proposals)
+	paired("POST /api/proposals/{id}/decide", s.decide)
+
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		fail(w, http.StatusNotFound, errors.New("no such endpoint: "+r.Method+" "+r.URL.Path))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if s.Web == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.Web.ServeHTTP(w, r)
+	})
+	return mux
+}
+
+// guard refuses a request that changes something unless it comes as JSON from kamar's own pages, which a page of
+// another site cannot send without the browser asking kamar first.
+func guard(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+				fail(w, http.StatusUnsupportedMediaType, errors.New("send JSON, with Content-Type application/json"))
+				return
+			}
+			if o := r.Header.Get("Origin"); o != "" {
+				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+					fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
+					return
+				}
+			}
+		}
+		h(w, r)
+	})
+}
+
+// paired lets through the requests of a paired device, by the token in its cookie or its Authorization header.
+func (s *Server) paired(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if c, err := r.Cookie(cookie); err == nil && token == "" {
+			token = c.Value
+		}
+		if token == "" {
+			fail(w, http.StatusUnauthorized, errors.New("pair this device first"))
+			return
+		}
+		d, err := s.Store.DeviceByToken(token)
+		if err != nil {
+			fail(w, http.StatusUnauthorized, errors.New("this device is not paired: pair it again"))
+			return
+		}
+		h(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, d)))
+	}
+}
+
+type deviceKey struct{}
+
+func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = "a device"
+	}
+	p, err := s.Store.StartPairing(clip(name, 60))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"id": p.ID, "code": p.Code, "expires": p.Created.Add(store.PairingLife),
+		"approve": "kamar pair " + p.Code})
+}
+
+func (s *Server) claimPairing(w http.ResponseWriter, r *http.Request) {
+	token, err := s.Store.ClaimPairing(r.PathValue("id"))
+	switch {
+	case errors.Is(err, store.ErrPending):
+		reply(w, http.StatusAccepted, map[string]any{"state": "pending"})
+		return
+	case err != nil:
+		fail(w, http.StatusGone, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: token, Path: "/", MaxAge: 400 * 24 * 3600, HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
+	reply(w, http.StatusOK, map[string]any{"state": "paired", "token": token})
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	d := r.Context().Value(deviceKey{}).(store.Device)
+	reply(w, http.StatusOK, map[string]any{"device": d.ID, "name": d.Name, "paired": d.Created})
+}
+
+func (s *Server) unpair(w http.ResponseWriter, r *http.Request) {
+	d := r.Context().Value(deviceKey{}).(store.Device)
+	if err := s.Store.RemoveDevice(d.ID); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	reply(w, http.StatusOK, map[string]any{"state": "unpaired"})
+}
+
+// events streams what happens: changed when what clients show changed, agent for each step of a running agent,
+// strange for each step of Strange's turns, and turn when a turn starts or ends.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		fail(w, http.StatusInternalServerError, errors.New("this connection cannot stream"))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	events, stop := s.Hub.Subscribe()
+	defer stop()
+	fmt.Fprint(w, "retry: 3000\n\n")
+	send := func(e Event) bool {
+		data, err := json.Marshal(e)
+		if err != nil {
+			return true
+		}
+		_, err = fmt.Fprintf(w, "data: %s\n\n", data)
+		flusher.Flush()
+		return err == nil
+	}
+	if !send(Event{Type: "hello"}) {
+		return
+	}
+	beat := time.NewTicker(20 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case e := <-events:
+			if !send(e) {
+				return
+			}
+		case <-beat.C:
+			if _, err := fmt.Fprint(w, ": beat\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+// Agent publishes what a running agent of a task does.
+func (s *Server) Agent(task string, e agent.Event) {
+	for _, p := range parts(e) {
+		p.Task = task
+		s.Hub.Publish(Event{Type: "agent", Data: p})
+	}
+}
+
+// tool answers with what one of the user's tools gives back, its arguments taken from the request by args.
+func (s *Server) tool(name string, args func(*http.Request) (map[string]any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		in := map[string]any{}
+		if args != nil {
+			var err error
+			if in, err = args(r); err != nil {
+				fail(w, http.StatusBadRequest, err)
+				return
+			}
+		}
+		raw, err := json.Marshal(in)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		out, err := s.Tools.Call(r.Context(), name, raw)
+		switch {
+		case errors.Is(err, store.ErrNotFound) || errors.Is(err, mcp.ErrUnknownTool):
+			fail(w, http.StatusNotFound, err)
+		case err != nil:
+			fail(w, http.StatusBadRequest, err)
+		default:
+			reply(w, http.StatusOK, out)
+		}
+	}
+}
+
+// query takes a tool's arguments from the query string; limit and number are numbers.
+func query(names ...string) func(*http.Request) (map[string]any, error) {
+	return func(r *http.Request) (map[string]any, error) {
+		in := map[string]any{}
+		for _, n := range names {
+			v := r.URL.Query().Get(n)
+			if v == "" {
+				continue
+			}
+			if n == "limit" || n == "number" {
+				i, err := strconv.Atoi(v)
+				if err != nil {
+					return nil, fmt.Errorf("%s is a number, not %q", n, v)
+				}
+				in[n] = i
+				continue
+			}
+			in[n] = v
+		}
+		return in, nil
+	}
+}
+
+func path(name string) func(*http.Request) (map[string]any, error) {
+	return func(r *http.Request) (map[string]any, error) { return map[string]any{name: r.PathValue(name)}, nil }
+}
+
+func pull(r *http.Request) (map[string]any, error) {
+	n, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil {
+		return nil, fmt.Errorf("a pull request's number is a number, not %q", r.PathValue("number"))
+	}
+	return map[string]any{"repo": r.PathValue("owner") + "/" + r.PathValue("name"), "number": n}, nil
+}
+
+func body(r *http.Request) (map[string]any, error) {
+	in := map[string]any{}
+	return in, read(r, &in)
+}
+
+func read(r *http.Request, into any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	if err := dec.Decode(into); err != nil {
+		return fmt.Errorf("the request's JSON: %v", err)
+	}
+	return nil
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, err error) {
+	reply(w, status, map[string]string{"error": err.Error()})
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}

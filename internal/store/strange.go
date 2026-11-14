@@ -277,3 +277,19 @@ func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args .
 	}
 	return out, rows.Err()
 }
+
+// Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
+// releases and the plan's usage, whoever wrote them.
+func (s *Store) Version() (string, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT
+		(SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(MAX(started_at), '') || ':' ||
+			COALESCE(MAX(finished_at), '') || ':' || COALESCE(MAX(stop_asked), '') || ':' || COALESCE(SUM(pr_number), 0) FROM tasks) || '|' ||
+		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM conversations) || '|' ||
+		(SELECT COUNT(*) FROM messages) || '|' ||
+		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') FROM proposals) || '|' ||
+		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') || ':' || COALESCE(SUM(LENGTH(brief_sha)), 0) FROM pulls) || '|' ||
+		(SELECT COUNT(*) FROM releases) || '|' ||
+		(SELECT COALESCE(MAX(updated_at), '') FROM usage)`).Scan(&v)
+	return v, err
+}

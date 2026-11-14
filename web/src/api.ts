@@ -1,0 +1,304 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+export type TaskState = "queued" | "running" | "stopping" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
+
+export interface TaskLine {
+  id: string;
+  state: TaskState;
+  repo: string;
+  issue?: string;
+  task: string;
+  pr?: string;
+  created: string;
+  started?: string;
+  ended?: string;
+  why?: string;
+}
+
+export interface Finding {
+  file: string;
+  line?: number;
+  severity: string;
+  problem: string;
+  fix?: string;
+}
+
+export interface Round {
+  number: number;
+  agent_said?: string;
+  agent_stopped?: string;
+  turns: number;
+  committed_by_kamar?: boolean;
+  gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string }[];
+  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
+}
+
+export interface TaskView extends TaskLine {
+  source: string;
+  base?: string;
+  asked: string;
+  gates?: string[];
+  wants_pr: boolean;
+  rounds?: Round[];
+  commits?: string[];
+  changes?: string;
+  worktree?: string;
+}
+
+export interface Item {
+  kind: "task" | "stop" | "publish";
+  repo?: string;
+  task?: string;
+  base?: string;
+  pr?: boolean;
+  target?: string;
+  kept?: boolean;
+  outcome?: string;
+  task_id?: string;
+}
+
+export interface Proposal {
+  id: string;
+  conversation?: string;
+  why: string;
+  state?: "pending" | "approved" | "rejected";
+  items: Item[];
+  created: string;
+  decided?: string;
+}
+
+export interface BriefLine {
+  summary: string;
+  why: string;
+  high_risks?: string[];
+  beyond?: string;
+  mixed?: string;
+}
+
+export interface PullLine {
+  pull: string;
+  title: string;
+  author: string;
+  state: "open" | "draft" | "merged" | "closed";
+  created: string;
+  merged?: string;
+  url: string;
+  task?: string;
+  files: number;
+  overlaps_with?: number[];
+  brief_status: "fresh" | "stale" | "none" | "failed";
+  brief?: BriefLine;
+}
+
+export interface PullView extends Omit<PullLine, "brief"> {
+  body: string;
+  head: string;
+  base: string;
+  head_sha: string;
+  files_touched: { path: string; status: string; additions: number; deletions: number }[];
+  brief?: {
+    summary: string;
+    why: string;
+    changes?: { area: string; what: string }[];
+    decisions?: string[];
+    risks?: { level: string; what: string }[];
+    check?: string[];
+    beyond?: string;
+    mixed?: string;
+    read_commit: string;
+    error?: string;
+  };
+  released_in?: string;
+  released_at?: string;
+}
+
+export interface Release {
+  repo: string;
+  name: string;
+  at: string;
+  sha: string;
+  pulls: { number: number; title: string; author: string; task?: string; summary?: string; why?: string }[];
+}
+
+export interface Plan {
+  five_hour_used_percent: number;
+  five_hour_resets?: string;
+  week_used_percent: number;
+  week_resets?: string;
+  as_of: string;
+}
+
+export interface Status {
+  now: string;
+  running: TaskLine[];
+  queued: TaskLine[];
+  ended_last_day: TaskLine[];
+  proposals_waiting?: Proposal[];
+  pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };
+  latest_releases: { repo: string; name: string; at: string; pulls: number[] }[];
+  plan?: Plan;
+  repos: { repo: string; source: string; last_read_from_github?: string }[];
+}
+
+export interface ConversationLine {
+  id: string;
+  kind: "chat" | "digest";
+  digest?: string;
+  title: string;
+  created: string;
+  updated: string;
+  waiting: number;
+  busy: boolean;
+}
+
+export interface Message {
+  seq: number;
+  role: "user" | "strange" | "kamar";
+  text: string;
+  at: string;
+}
+
+export interface Conversation extends ConversationLine {
+  messages: Message[];
+  proposals: Proposal[];
+}
+
+export interface Part {
+  task?: string;
+  conversation?: string;
+  kind: "text" | "tool";
+  text?: string;
+  tool?: string;
+  detail?: string;
+}
+
+export interface Step {
+  name: string;
+  parts: Part[];
+}
+
+export interface LiveEvent {
+  type: "hello" | "changed" | "agent" | "strange" | "turn";
+  data?: any;
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch("/api" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(res.status, data.error || res.statusText);
+  }
+  return data as T;
+}
+
+type Listener = (e: LiveEvent) => void;
+
+// live keeps one stream of events for the whole page, and tells everyone who listens.
+const live = {
+  source: null as EventSource | null,
+  listeners: new Set<Listener>(),
+  connected: false,
+  watchers: new Set<() => void>(),
+  start() {
+    if (this.source) return;
+    const source = new EventSource("/api/events");
+    this.source = source;
+    source.onopen = () => this.set(true);
+    source.onerror = () => this.set(false);
+    source.onmessage = (m) => {
+      let e: LiveEvent;
+      try {
+        e = JSON.parse(m.data);
+      } catch {
+        return;
+      }
+      if (e.type === "hello") this.listeners.forEach((l) => l({ type: "changed" }));
+      this.listeners.forEach((l) => l(e));
+    };
+  },
+  stop() {
+    this.source?.close();
+    this.source = null;
+    this.set(false);
+  },
+  set(c: boolean) {
+    if (this.connected !== c) {
+      this.connected = c;
+      this.watchers.forEach((w) => w());
+    }
+  },
+};
+
+export function startLive() {
+  live.start();
+}
+
+export function stopLive() {
+  live.stop();
+}
+
+export function useLive(listener: Listener) {
+  const ref = useRef(listener);
+  ref.current = listener;
+  useEffect(() => {
+    const l: Listener = (e) => ref.current(e);
+    live.listeners.add(l);
+    return () => {
+      live.listeners.delete(l);
+    };
+  }, []);
+}
+
+export function useConnected(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      live.watchers.add(cb);
+      return () => live.watchers.delete(cb);
+    },
+    () => live.connected,
+  );
+}
+
+// useData fetches a path, and again whenever kamar says something changed.
+export function useData<T>(path: string | null): { data: T | undefined; error: string | undefined; reload: () => void } {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState<string>();
+  const current = useRef(path);
+  current.current = path;
+  const load = useCallback(() => {
+    if (!path) return;
+    api<T>(path)
+      .then((d) => {
+        if (current.current === path) {
+          setData(d);
+          setError(undefined);
+        }
+      })
+      .catch((e: Error) => {
+        if (current.current === path) setError(e.message);
+      });
+  }, [path]);
+  useEffect(() => {
+    setData(undefined);
+    setError(undefined);
+    load();
+  }, [load]);
+  const timer = useRef<number | undefined>(undefined);
+  useLive((e) => {
+    if (e.type !== "changed" && e.type !== "turn") return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(load, 150);
+  });
+  return { data, error, reload: load };
+}

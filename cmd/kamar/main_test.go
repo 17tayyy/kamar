@@ -272,3 +272,13 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Two tasks 
 		t.Errorf("digest = %v\n%s", err, out)
 	}
 }
+
+func TestPairingRunsOnlyAtATerminal(t *testing.T) {
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	if _, err := execute(t, "pair", "ABCD-EFGH"); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Errorf("pair without a terminal = %v", err)
+	}
+	if out, err := execute(t, "devices"); err != nil || !strings.Contains(out, "no devices paired") {
+		t.Errorf("devices = %v\n%s", err, out)
+	}
+}

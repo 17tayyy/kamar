@@ -120,16 +120,26 @@ func (s *Strange) Say(ctx context.Context, conversation, text string, onEvent fu
 // may go on with: the one named name in kamar.yaml, or one asked for now when name is empty. ask is what to tell, in
 // the user's words; empty, everything.
 func (s *Strange) Digest(ctx context.Context, name, ask string, since time.Time, onEvent func(agent.Event)) (Turn, error) {
-	now := s.clock()
+	c, err := s.NewDigest(name)
+	if err != nil {
+		return Turn{}, err
+	}
+	return s.WriteDigest(ctx, c, ask, since, onEvent)
+}
+
+// NewDigest starts the conversation of a digest, for WriteDigest to write.
+func (s *Strange) NewDigest(name string) (store.Conversation, error) {
 	title := "Digest"
 	if name != "" {
 		title += " " + name
 	}
-	title += ", " + now.Local().Format("Mon 2 Jan 15:04")
-	c, err := s.Store.AddConversation(store.Conversation{Kind: store.Digest, Digest: name, Title: title})
-	if err != nil {
-		return Turn{}, err
-	}
+	title += ", " + s.clock().Local().Format("Mon 2 Jan 15:04")
+	return s.Store.AddConversation(store.Conversation{Kind: store.Digest, Digest: name, Title: title})
+}
+
+// WriteDigest has Strange write the digest of a conversation NewDigest started.
+func (s *Strange) WriteDigest(ctx context.Context, c store.Conversation, ask string, since time.Time, onEvent func(agent.Event)) (Turn, error) {
+	name := c.Digest
 	var facts []byte
 	if s.Facts != nil {
 		f, err := s.Facts(ctx, since)

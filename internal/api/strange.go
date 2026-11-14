@@ -1,0 +1,280 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
+)
+
+type conversationLine struct {
+	ID      string    `json:"id"`
+	Kind    string    `json:"kind"`
+	Digest  string    `json:"digest,omitempty"`
+	Title   string    `json:"title"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	Waiting int       `json:"waiting"`
+	Busy    bool      `json:"busy"`
+}
+
+type messageView struct {
+	Seq  int       `json:"seq"`
+	Role string    `json:"role"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+type proposalView struct {
+	ID           string       `json:"id"`
+	Conversation string       `json:"conversation"`
+	Why          string       `json:"why"`
+	State        string       `json:"state"`
+	Items        []store.Item `json:"items"`
+	Created      time.Time    `json:"created"`
+	Decided      *time.Time   `json:"decided,omitempty"`
+}
+
+func proposalOf(p store.Proposal) proposalView {
+	v := proposalView{ID: p.ID, Conversation: p.Conversation, Why: p.Why, State: string(p.State), Items: p.Items, Created: p.Created}
+	if v.Items == nil {
+		v.Items = []store.Item{}
+	}
+	if !p.Decided.IsZero() {
+		v.Decided = &p.Decided
+	}
+	return v
+}
+
+func (s *Server) line(c store.Conversation, waiting []store.Proposal) conversationLine {
+	l := conversationLine{ID: c.ID, Kind: c.Kind, Digest: c.Digest, Title: c.Title, Created: c.Created, Updated: c.Updated, Busy: s.isBusy(c.ID)}
+	for _, p := range waiting {
+		if p.Conversation == c.ID {
+			l.Waiting++
+		}
+	}
+	return l
+}
+
+func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
+	convs, err := s.Store.Conversations(200)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	waiting, err := s.Store.Proposals("", true, 500)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := []conversationLine{}
+	for _, c := range convs {
+		out = append(out, s.line(c, waiting))
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
+	c, err := s.Store.GetConversation(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	msgs, err := s.Store.Messages(c.ID, 1000)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	ps, err := s.Store.Proposals(c.ID, false, 200)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	slices.Reverse(ps)
+	out := struct {
+		conversationLine
+		Messages  []messageView  `json:"messages"`
+		Proposals []proposalView `json:"proposals"`
+	}{conversationLine: s.line(c, ps), Messages: []messageView{}, Proposals: []proposalView{}}
+	out.Waiting = 0
+	for _, p := range ps {
+		if p.State == store.Pending {
+			out.Waiting++
+		}
+		out.Proposals = append(out.Proposals, proposalOf(p))
+	}
+	for _, m := range msgs {
+		out.Messages = append(out.Messages, messageView{Seq: m.Seq, Role: m.Role, Text: m.Text, At: m.At})
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (s *Server) startConversation(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, err := s.Strange.Start("")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if text := strings.TrimSpace(in.Text); text != "" {
+		s.turn(c.ID, func(ctx context.Context, on func(agent.Event)) error {
+			_, err := s.Strange.Say(ctx, c.ID, text, on)
+			return err
+		})
+	}
+	reply(w, http.StatusCreated, s.line(c, nil))
+}
+
+func (s *Server) message(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, err := s.Store.GetConversation(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		fail(w, http.StatusBadRequest, errors.New("say something"))
+		return
+	}
+	if !s.turn(c.ID, func(ctx context.Context, on func(agent.Event)) error {
+		_, err := s.Strange.Say(ctx, c.ID, text, on)
+		return err
+	}) {
+		fail(w, http.StatusConflict, strange.ErrBusy)
+		return
+	}
+	reply(w, http.StatusAccepted, map[string]any{"conversation": c.ID, "state": "answering"})
+}
+
+func (s *Server) digest(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Ask   string `json:"ask"`
+		Since string `json:"since"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	now := time.Now()
+	last, err := s.Store.LastDigest("")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	since := strange.Window(config.Digest{}, last, now)
+	if in.Since != "" {
+		if since, err = mcp.Since(in.Since, now); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	c, err := s.Strange.NewDigest("")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.turn(c.ID, func(ctx context.Context, on func(agent.Event)) error {
+		_, err := s.Strange.WriteDigest(ctx, c, in.Ask, since, on)
+		return err
+	})
+	reply(w, http.StatusCreated, s.line(c, nil))
+}
+
+// turn runs one of Strange's turns in a conversation in the background, publishing its steps as it goes; it does
+// not start one when another runs there.
+func (s *Server) turn(conversation string, run func(context.Context, func(agent.Event)) error) bool {
+	s.mu.Lock()
+	if s.busy == nil {
+		s.busy = map[string]bool{}
+	}
+	if s.busy[conversation] {
+		s.mu.Unlock()
+		return false
+	}
+	s.busy[conversation] = true
+	s.mu.Unlock()
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.Hub.Publish(Event{Type: "turn", Data: map[string]any{"conversation": conversation, "state": "started"}})
+	s.turns.Add(1)
+	go func() {
+		defer s.turns.Done()
+		err := run(ctx, func(e agent.Event) {
+			for _, p := range parts(e) {
+				p.Conversation = conversation
+				s.Hub.Publish(Event{Type: "strange", Data: p})
+			}
+		})
+		s.mu.Lock()
+		delete(s.busy, conversation)
+		s.mu.Unlock()
+		done := map[string]any{"conversation": conversation, "state": "done"}
+		if err != nil {
+			done["error"] = err.Error()
+		}
+		s.Hub.Publish(Event{Type: "turn", Data: done})
+	}()
+	return true
+}
+
+func (s *Server) isBusy(conversation string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.busy[conversation]
+}
+
+func (s *Server) proposals(w http.ResponseWriter, r *http.Request) {
+	ps, err := s.Store.Proposals("", r.URL.Query().Get("all") == "", 100)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := []proposalView{}
+	for _, p := range ps {
+		out = append(out, proposalOf(p))
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Keep []int `json:"keep"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	p, err := s.Strange.Decide(r.Context(), r.PathValue("id"), in.Keep)
+	switch {
+	case errors.Is(err, store.ErrDecided):
+		fail(w, http.StatusConflict, err)
+	case err != nil:
+		fail(w, http.StatusBadRequest, err)
+	default:
+		s.Hub.Publish(Event{Type: "changed"})
+		reply(w, http.StatusOK, proposalOf(p))
+	}
+}

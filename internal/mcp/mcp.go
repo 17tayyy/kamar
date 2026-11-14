@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"sync"
@@ -209,18 +210,27 @@ func (s *Server) tools() []tool {
 	return out
 }
 
-// call runs a tool and turns what it returns, or why it refused, into a tool result.
-func (s *Server) call(ctx context.Context, p params) map[string]any {
-	i := slices.IndexFunc(s.tools(), func(t tool) bool { return t.Name == p.Name })
+// ErrUnknownTool marks a tool this server does not offer.
+var ErrUnknownTool = errors.New("unknown tool")
+
+// Call runs one of this server's tools with its arguments as JSON, and returns what the tool gives back.
+func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (any, error) {
+	i := slices.IndexFunc(s.tools(), func(t tool) bool { return t.Name == name })
 	if i < 0 {
-		return failed("Unknown tool " + p.Name + ".")
+		return nil, fmt.Errorf("%w %s", ErrUnknownTool, name)
 	}
-	t := s.tools()[i]
-	args := p.Arguments
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage(`{}`)
 	}
-	out, err := t.run(ctx, s, args)
+	return s.tools()[i].run(ctx, s, args)
+}
+
+// call runs a tool and turns what it returns, or why it refused, into a tool result.
+func (s *Server) call(ctx context.Context, p params) map[string]any {
+	out, err := s.Call(ctx, p.Name, p.Arguments)
+	if errors.Is(err, ErrUnknownTool) {
+		return failed("Unknown tool " + p.Name + ".")
+	}
 	if err != nil {
 		return failed(err.Error())
 	}

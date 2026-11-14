@@ -96,3 +96,24 @@ func TestMessagesNeedTheirConversation(t *testing.T) {
 		t.Errorf("a message without a conversation: %v", err)
 	}
 }
+
+func TestTheVersionChangesWithWhatClientsShow(t *testing.T) {
+	s, _ := open(t)
+	v0, err := s.Version()
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Add(Task{Source: "/code/api", Text: "x"})
+	v1, _ := s.Version()
+	s.Start(task.ID)
+	v2, _ := s.Version()
+	c, _ := s.AddConversation(Conversation{})
+	s.Say(c.ID, User, "hi")
+	v3, _ := s.Version()
+	if v0 == v1 || v1 == v2 || v2 == v3 {
+		t.Errorf("versions = %q %q %q %q", v0, v1, v2, v3)
+	}
+	if again, _ := s.Version(); again != v3 {
+		t.Errorf("the version changed with nothing new: %q, %q", v3, again)
+	}
+}

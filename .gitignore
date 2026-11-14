@@ -1,2 +1,6 @@
 /kamar
 /dist/
+
+/internal/web/dist/
+/web/node_modules/
+/app/build/

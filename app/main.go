@@ -1,0 +1,200 @@
+// Command kamar-app is kamar's desktop app: a window on kamar serve's interface, which it reaches at the address it
+// keeps, and an icon in the tray that keeps it at hand.
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+//go:embed icon.png
+var icon []byte
+
+//go:embed connect.html
+var connectPage string
+
+const defaultServer = "http://127.0.0.1:7473"
+
+// settings are what the app keeps between runs: where kamar serve is.
+type settings struct {
+	Server string `json:"server"`
+}
+
+func settingsPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		dir = "."
+	}
+	return filepath.Join(dir, "Kamar", "app.json")
+}
+
+func load() settings {
+	s := settings{Server: defaultServer}
+	if data, err := os.ReadFile(settingsPath()); err == nil {
+		_ = json.Unmarshal(data, &s)
+	}
+	if s.Server == "" {
+		s.Server = defaultServer
+	}
+	return s
+}
+
+func (s settings) save() error {
+	if err := os.MkdirAll(filepath.Dir(settingsPath()), 0o700); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(s, "", "  ")
+	return os.WriteFile(settingsPath(), data, 0o600)
+}
+
+// reachable reports whether kamar serve answers at server: its API answers, paired or not.
+func reachable(server string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(server, "/")+"/api/me", nil)
+	if err != nil {
+		return err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("kamar serve does not answer at %s", server)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusUnauthorized {
+		return fmt.Errorf("%s answers, but not as kamar serve (%s)", server, res.Status)
+	}
+	return nil
+}
+
+func normalize(server string) (string, error) {
+	server = strings.TrimRight(strings.TrimSpace(server), "/")
+	if !strings.Contains(server, "://") {
+		server = "http://" + server
+	}
+	u, err := url.Parse(server)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", errors.New("write the address as http://host:port")
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+func appURL(server string) string { return server + "/?app=" + url.QueryEscape("Kamar desktop") }
+
+func main() {
+	s := load()
+	var window *application.WebviewWindow
+
+	shell := http.NewServeMux()
+	shell.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(strings.ReplaceAll(connectPage, "{{server}}", s.Server)))
+	})
+	shell.HandleFunc("POST /shell/connect", func(w http.ResponseWriter, r *http.Request) {
+		var in settings
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+		server, err := normalize(in.Server)
+		if err == nil {
+			err = reachable(server)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		s.Server = server
+		if err := s.save(); err != nil {
+			log.Print(err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"url": appURL(server)})
+	})
+
+	localData, err := os.UserCacheDir()
+	if err != nil {
+		localData = os.TempDir()
+	}
+	app := application.New(application.Options{
+		Name:        "Kamar",
+		Description: "Your software factory",
+		Icon:        icon,
+		Assets:      application.AssetOptions{Handler: shell, DisableLogging: true},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "dev.kamar.desktop",
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if window != nil {
+					window.Show()
+					window.Focus()
+				}
+			},
+		},
+		Windows: application.WindowsOptions{
+			WebviewUserDataPath:           filepath.Join(localData, "Kamar", "WebView2"),
+			DisableQuitOnLastWindowClosed: true,
+		},
+		Mac: application.MacOptions{ActivationPolicy: application.ActivationPolicyRegular},
+	})
+
+	start := "/"
+	if reachable(s.Server) == nil {
+		start = appURL(s.Server)
+	}
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "kamar",
+		Title:            "Kamar",
+		Width:            1320,
+		Height:           860,
+		MinWidth:         380,
+		MinHeight:        520,
+		URL:              start,
+		BackgroundColour: application.NewRGB(20, 20, 19),
+		InitialPosition:  application.WindowCentered,
+	})
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		window.Hide()
+		e.Cancel()
+	})
+
+	show := func() {
+		window.Show()
+		window.Focus()
+	}
+	tray := app.SystemTray.New()
+	tray.SetIcon(icon)
+	tray.SetTooltip("Kamar")
+	menu := app.NewMenu()
+	menu.Add("Open Kamar").OnClick(func(*application.Context) { show() })
+	menu.Add("Reload").OnClick(func(*application.Context) {
+		if reachable(s.Server) == nil {
+			window.SetURL(appURL(s.Server))
+		} else {
+			window.SetURL("/")
+		}
+		show()
+	})
+	menu.Add("Change server…").OnClick(func(*application.Context) {
+		window.SetURL("/")
+		show()
+	})
+	menu.AddSeparator()
+	menu.Add("Quit Kamar").OnClick(func(*application.Context) { app.Quit() })
+	tray.SetMenu(menu)
+	tray.OnClick(show)
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

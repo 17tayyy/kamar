@@ -7,9 +7,9 @@ work and proposes it; once you approve, a factory runs several Claude Code agent
 parallel, each in its own git worktree, and every piece of work ends in a draft pull
 request. You watch the agents work live and merge what you want.
 
-**Status:** early. The factory, the Linear intake, the pull request briefs, the MCP server
-and Strange with its digests work from the command line; the API and the desktop app are
-not built yet.
+**Status:** early. The factory, the Linear intake, the pull request briefs, the MCP server,
+Strange with its digests, the API and a first desktop app work; mobile is the same interface
+opened from the phone.
 
 ## Try it
 
@@ -73,6 +73,20 @@ digests:
     every: 24h
     ask: What reached production, and why.
 ```
+
+## The app
+
+`kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default
+(`--listen`): what needs you, Strange, the tasks as a list or a board with their live
+sessions, the pull requests with their briefs, and what reached production. Build kamar with
+it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
+
+- **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
+  with [Wails](https://wails.io). `make app` builds it for Windows.
+- **A browser or a phone**, at kamar serve's address. On a phone, add it to the home screen.
+
+Every device pairs once: it shows a code, and `kamar pair <code>` at a terminal of yours
+approves it. `kamar devices` lists them and `kamar devices rm <id>` unpairs one.
 
 ## How it is meant to work
 

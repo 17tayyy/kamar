@@ -1,0 +1,184 @@
+import { GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Sun, WifiOff } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
+import { takeAgentEvent } from "./agents";
+import { NewTask } from "./components/NewTask";
+import { Palette } from "./components/Palette";
+import { PlanMeters } from "./components/Plan";
+import { t } from "./i18n";
+import { Now } from "./pages/Now";
+import { Pair } from "./pages/Pair";
+import { Pull } from "./pages/Pull";
+import { Pulls } from "./pages/Pulls";
+import { Releases } from "./pages/Releases";
+import { DigestDialog, Strange } from "./pages/Strange";
+import { Task } from "./pages/Task";
+import { Tasks } from "./pages/Tasks";
+import { link, match, navigate, usePath } from "./router";
+
+const nav = [
+  { to: "/", key: "nav.now", icon: Sun, section: "", jump: "n" },
+  { to: "/strange", key: "nav.strange", icon: MessageCircle, section: "strange", jump: "s" },
+  { to: "/tasks", key: "nav.tasks", icon: LayoutGrid, section: "tasks", jump: "t" },
+  { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p" },
+  { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r" },
+] as const;
+
+function typing(e: KeyboardEvent): boolean {
+  const el = e.target as HTMLElement;
+  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+}
+
+function Shell() {
+  const path = usePath();
+  const connected = useConnected();
+  const { data: status } = useData<Status>("/status");
+  const [palette, setPalette] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [digest, setDigest] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const pendingG = useRef(0);
+  useLive(takeAgentEvent);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setOffline(!connected), connected ? 0 : 2500);
+    return () => window.clearTimeout(timer);
+  }, [connected]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((p) => !p);
+        return;
+      }
+      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || digest) return;
+      const k = e.key.toLowerCase();
+      if (Date.now() - pendingG.current < 900) {
+        pendingG.current = 0;
+        const to = nav.find((n) => n.jump === k);
+        if (to) navigate(to.to);
+        return;
+      }
+      if (k === "g") pendingG.current = Date.now();
+      else if (k === "c") {
+        e.preventDefault();
+        setAdding(true);
+      } else if (k === "/") {
+        e.preventDefault();
+        setPalette(true);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [palette, adding, digest]);
+
+  const section = path.split("?")[0].split("/")[1] || "";
+  const waiting = status?.proposals_waiting?.length || 0;
+  const needs = waiting + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);
+  const counts: Record<string, { n: number; hot: boolean }> = {
+    "": { n: needs, hot: needs > 0 },
+    strange: { n: waiting, hot: waiting > 0 },
+    tasks: { n: status?.running.length || 0, hot: false },
+    pulls: { n: status?.pending_merge.open || 0, hot: false },
+  };
+  const newTask = useCallback(() => setAdding(true), []);
+  const openDigest = useCallback(() => setDigest(true), []);
+
+  let page;
+  let m;
+  if ((m = match("/strange/:id", path))) page = <Strange id={m.id} onDigest={openDigest} />;
+  else if (match("/strange", path)) page = <Strange onDigest={openDigest} />;
+  else if ((m = match("/tasks/:id", path))) page = <Task id={m.id} key={m.id} />;
+  else if (match("/tasks", path)) page = <Tasks onNewTask={newTask} />;
+  else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;
+  else if (match("/pulls", path)) page = <Pulls />;
+  else if (match("/releases", path)) page = <Releases />;
+  else page = <Now onNewTask={newTask} />;
+
+  return (
+    <div className="app">
+      <aside className="side">
+        <div className="workspace">
+          <img src="/icon.svg" alt="" /> Kamar
+        </div>
+        <div className="side-tools">
+          <button className="search-btn" onClick={() => setPalette(true)}>
+            <Search size={14} /> {t("palette.search")}
+            <kbd>Ctrl K</kbd>
+          </button>
+          <button className="square-btn" onClick={newTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
+            <Plus size={15} />
+          </button>
+        </div>
+        {nav.map((n) => {
+          const c = counts[n.section];
+          return (
+            <a key={n.to} className={"nav" + (section === n.section ? " on" : "")} {...link(n.to)}>
+              <n.icon size={15} />
+              {t(n.key)}
+              {c && c.n > 0 && <span className={"num" + (c.hot ? " hot" : "")}>{c.n}</span>}
+            </a>
+          );
+        })}
+        <div className="side-foot">
+          {status?.plan && <div className="side-label" style={{ padding: "0 0 2px" }}>{t("plan.title")}</div>}
+          <PlanMeters plan={status?.plan} />
+        </div>
+      </aside>
+      <main className="main">
+        <div className="panel">{page}</div>
+      </main>
+      <nav className="tabbar">
+        {nav.map((n) => {
+          const c = counts[n.section];
+          return (
+            <a key={n.to} className={section === n.section ? "on" : ""} {...link(n.to)}>
+              <n.icon size={20} />
+              {t(n.key)}
+              {c?.hot && <span className="num">{c.n}</span>}
+            </a>
+          );
+        })}
+      </nav>
+      {offline && (
+        <div className="offline">
+          <WifiOff size={13} /> {t("live.off")}
+        </div>
+      )}
+      {palette && <Palette onClose={() => setPalette(false)} onNewTask={newTask} onDigest={openDigest} />}
+      {adding && <NewTask repos={status?.repos.map((r) => r.repo) || []} onClose={() => setAdding(false)} />}
+      {digest && <DigestDialog onClose={() => setDigest(false)} />}
+    </div>
+  );
+}
+
+export function App() {
+  const [state, setState] = useState<"checking" | "paired" | "unpaired" | "unreachable">("checking");
+  const check = useCallback(() => {
+    api("/me")
+      .then(() => {
+        startLive();
+        setState("paired");
+      })
+      .catch((e) => setState(e instanceof ApiError && e.status === 401 ? "unpaired" : "unreachable"));
+  }, []);
+  useEffect(check, [check]);
+
+  if (state === "checking") return null;
+  if (state === "unpaired") return <Pair onPaired={check} />;
+  if (state === "unreachable")
+    return (
+      <div className="pair">
+        <div className="pair-box">
+          <img src="/icon.svg" alt="" />
+          <h1>Kamar</h1>
+          <p>{t("pair.unreachable")}</p>
+          <button className="btn" onClick={check}>
+            {t("common.retry")}
+          </button>
+        </div>
+      </div>
+    );
+  return <Shell />;
+}
