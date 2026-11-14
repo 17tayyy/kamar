@@ -50,6 +50,15 @@ type Turn struct {
 // ErrBusy marks a conversation in which Strange is still answering.
 var ErrBusy = errors.New("Strange is still answering in this conversation")
 
+// ErrStopped marks a turn the user stopped.
+var ErrStopped = errors.New("stopped")
+
+// Used is a tool Strange used to answer, with what it asked of it.
+type Used struct {
+	Tool  string         `json:"tool"`
+	Input map[string]any `json:"input,omitempty"`
+}
+
 const (
 	maxTurns  = 40
 	turnLimit = 15 * time.Minute
@@ -194,13 +203,13 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 		extra, said = strings.TrimSpace(extra+"\n"+said), ""
 	}
 	prompt := s.prompt(news, extra, said)
-	res, texts, err := s.run(ctx, c, msg.Seq, prompt, c.Session, onEvent)
+	res, texts, used, err := s.run(ctx, c, msg.Seq, prompt, c.Session, onEvent)
 	if err == nil && res.IsError && res.Turns == 0 && c.Session != "" {
 		history, herr := s.history(c.ID, msg.Seq)
 		if herr != nil {
 			return t, herr
 		}
-		res, texts, err = s.run(ctx, c, msg.Seq, s.prompt(news, history+extra, said), "", onEvent)
+		res, texts, used, err = s.run(ctx, c, msg.Seq, s.prompt(news, history+extra, said), "", onEvent)
 	}
 	t.Result = res
 	if res.Usage.Status != "" {
@@ -217,7 +226,11 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 		t.Reply = strings.TrimSpace(res.Text)
 	}
 	if t.Reply != "" {
-		if _, err := s.Store.Say(c.ID, store.Strange, t.Reply); err != nil {
+		var tools json.RawMessage
+		if len(used) > 0 {
+			tools, _ = json.Marshal(used)
+		}
+		if _, err := s.Store.SayWith(c.ID, store.Strange, t.Reply, tools); err != nil {
 			return t, err
 		}
 	}
@@ -229,6 +242,9 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 		}
 	}
 	switch {
+	case err != nil && errors.Is(ctx.Err(), context.Canceled):
+		s.note(c.ID, "The user stopped this answer.")
+		return t, ErrStopped
 	case err != nil:
 		s.note(c.ID, "Strange did not answer: "+err.Error())
 		return t, fmt.Errorf("Strange did not answer: %w", err)
@@ -239,34 +255,38 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 	return t, nil
 }
 
-// run runs one turn of Strange, its events logged in runs/strange/<conversation>/<seq>.jsonl, and returns its result
-// and what it said along the way.
-func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt, resume string, onEvent func(agent.Event)) (agent.Result, []string, error) {
+// run runs one turn of Strange, its events logged in runs/strange/<conversation>/<seq>.jsonl, and returns its result,
+// what it said along the way and the tools it used.
+func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt, resume string, onEvent func(agent.Event)) (agent.Result, []string, []Used, error) {
 	if s.MCP == nil {
-		return agent.Result{}, nil, errors.New("Strange has no way to reach kamar's tools")
+		return agent.Result{}, nil, nil, errors.New("Strange has no way to reach kamar's tools")
 	}
 	mcp, err := s.MCP(c.ID)
 	if err != nil {
-		return agent.Result{}, nil, err
+		return agent.Result{}, nil, nil, err
 	}
 	dir := filepath.Join(s.Data, "strange")
 	path := filepath.Join(s.Data, "runs", "strange", c.ID, strconv.Itoa(seq)+".jsonl")
 	for _, d := range []string{dir, filepath.Dir(path)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			return agent.Result{}, nil, err
+			return agent.Result{}, nil, nil, err
 		}
 	}
 	log, err := os.Create(path)
 	if err != nil {
-		return agent.Result{}, nil, err
+		return agent.Result{}, nil, nil, err
 	}
 	defer log.Close()
 	var texts []string
+	var used []Used
 	runner := s.Runner
 	runner.OnEvent = func(e agent.Event) {
 		for _, p := range Parts(e) {
 			if p.Text != "" {
 				texts = append(texts, p.Text)
+			}
+			if p.Tool != "" {
+				used = append(used, Used{Tool: p.Tool, Input: p.Input})
 			}
 		}
 		if onEvent != nil {
@@ -278,7 +298,7 @@ func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt
 	res, err := runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, System: s.system(), Allowed: []string{tools},
 		Model: s.Config.Strange.Model, Effort: s.Config.Strange.Effort, MaxTurns: maxTurns, Resume: resume, MCPConfig: mcp,
 		Settings: settings, Log: log})
-	return res, texts, err
+	return res, texts, used, err
 }
 
 func (s *Strange) prompt(news []string, extra, said string) string {

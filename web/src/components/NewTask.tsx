@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { t } from "../i18n";
 import { navigate } from "../router";
+import { Keys } from "./Keys";
+import { toast } from "./Toast";
 
 // NewTask queues a task by hand, as the user: no proposal, since the user is the one asking.
 export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => void }) {
@@ -21,6 +23,7 @@ export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => vo
     setError(undefined);
     try {
       const added = await api<{ id: string }>("/tasks", { repo, task: text, pr, ...(base ? { base } : {}) });
+      toast(t("toast.taskQueued"), { sub: text.split("\n")[0] });
       onClose();
       navigate("/tasks/" + added.id);
     } catch (e) {
@@ -83,7 +86,7 @@ export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => vo
         )}
         <div className="dialog-foot">
           <span className="hint">
-            <kbd>Ctrl</kbd> <kbd>↵</kbd>
+            <Keys k={["Mod", "↵"]} /> {t("task.queue")}
           </span>
           <div className="right">
             <button className="btn quiet" onClick={onClose}>

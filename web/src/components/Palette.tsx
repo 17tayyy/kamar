@@ -97,7 +97,7 @@ export function Palette({ onClose, onNewTask, onDigest }: { onClose: () => void;
           <kbd>Esc</kbd>
         </div>
         <div className="palette-list" ref={list}>
-          {items.length === 0 && <div className="palette-group">{t("palette.nothing")}</div>}
+          {items.length === 0 && <div className="palette-group">{t("palette.nothing", { q })}</div>}
           {items.map((it, i) => {
             const head = it.group !== lastGroup ? it.group : "";
             lastGroup = it.group;
@@ -120,6 +120,21 @@ export function Palette({ onClose, onNewTask, onDigest }: { onClose: () => void;
               </div>
             );
           })}
+        </div>
+        <div className="palette-foot">
+          <span>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> {t("palette.move")}
+          </span>
+          <span>
+            <kbd>↵</kbd> {t("palette.open")}
+          </span>
+          <span>
+            <kbd>C</kbd> {t("task.new")}
+          </span>
+          <span>
+            <kbd>G</kbd> + <kbd>T</kbd> {t("palette.goTo")}
+          </span>
         </div>
       </div>
     </div>

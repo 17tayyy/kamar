@@ -34,8 +34,9 @@ const PairingLife = 10 * time.Minute
 // ErrPending marks a pairing the user has not approved yet.
 var ErrPending = errors.New("not approved yet")
 
-// codeLetters leave out the letters and digits that read alike.
-const codeLetters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+// codeLetters are consonants only, as RFC 8628 advises: no digits or vowels to misread, and no words spelled by
+// chance.
+const codeLetters = "BCDFGHJKLMNPQRSTVWXZ"
 
 // StartPairing records a device's request to be paired, by its name.
 func (s *Store) StartPairing(name string) (Pairing, error) {
@@ -54,23 +55,45 @@ func (s *Store) StartPairing(name string) (Pairing, error) {
 	return p, err
 }
 
-// ApprovePairing pairs the device that shows a code: it gets a device and a token, which it claims next.
-func (s *Store) ApprovePairing(given string) (Device, error) {
-	c := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(given), " ", ""))
+// WaitingPairing is the pairing that waits with a code, to show the user which device it is before they approve it.
+func (s *Store) WaitingPairing(given string) (Pairing, error) {
+	p, token, err := s.pairing(given)
+	switch {
+	case err != nil:
+		return p, err
+	case token != "":
+		return p, fmt.Errorf("the code %s was approved already", given)
+	case time.Since(p.Created) > PairingLife:
+		return p, fmt.Errorf("the code %s expired: ask the device for a new one", given)
+	}
+	return p, nil
+}
+
+func (s *Store) pairing(given string) (Pairing, string, error) {
+	c := strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(given)))
 	if len(c) == 8 {
 		c = c[:4] + "-" + c[4:]
 	}
 	var p Pairing
 	var created, token string
-	err := s.db.QueryRow(`SELECT id, name, created_at, token FROM pairings WHERE code = ?`, c).Scan(&p.ID, &p.Name, &created, &token)
+	err := s.db.QueryRow(`SELECT id, code, name, created_at, token FROM pairings WHERE code = ?`, c).Scan(&p.ID, &p.Code, &p.Name, &created, &token)
+	p.Created = parse(created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, "", fmt.Errorf("no device waits with the code %s", given)
+	}
+	return p, token, err
+}
+
+// ApprovePairing pairs the device that shows a code: it gets a device and a token, which it claims next.
+func (s *Store) ApprovePairing(given string) (Device, error) {
+	p, token, err := s.pairing(given)
+	created := p.Created
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return Device{}, fmt.Errorf("no device waits with the code %s", given)
 	case err != nil:
 		return Device{}, err
 	case token != "":
 		return Device{}, fmt.Errorf("the code %s was approved already", given)
-	case time.Since(parse(created)) > PairingLife:
+	case time.Since(created) > PairingLife:
 		return Device{}, fmt.Errorf("the code %s expired: ask the device for a new one", given)
 	}
 	token = "kamar_" + secret(32)

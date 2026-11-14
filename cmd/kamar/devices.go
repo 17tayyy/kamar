@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/mattn/go-isatty"
@@ -15,8 +17,8 @@ func newPairCmd() *cobra.Command {
 		Use:   "pair <code>",
 		Short: "Pair a device with kamar: the desktop app, a phone or a browser, by the code it shows",
 		Long: "Pair a device with kamar by the code it shows, so that it reaches kamar serve: it gets a token of its own,\n" +
-			"which kamar devices rm takes back. It runs only at a terminal of yours, not under an agent, so that no\n" +
-			"agent pairs itself.",
+			"which kamar devices rm takes back. It says which device asks and waits for your yes. It runs only at a\n" +
+			"terminal of yours, not under an agent, so that no agent pairs itself.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if os.Getenv("CLAUDECODE") != "" || !(isatty.IsTerminal(os.Stdin.Fd()) || isatty.IsCygwinTerminal(os.Stdin.Fd())) {
@@ -27,7 +29,17 @@ func newPairCmd() *cobra.Command {
 				return err
 			}
 			defer k.Close()
-			d, err := k.store.ApprovePairing(args[0])
+			p, err := k.store.WaitingPairing(args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "pair %q, which shows %s? [y/N] ", p.Name, p.Code)
+			answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+			if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" && a != "s" && a != "si" && a != "sí" {
+				fmt.Fprintln(cmd.OutOrStdout(), "not paired")
+				return nil
+			}
+			d, err := k.store.ApprovePairing(p.Code)
 			if err != nil {
 				return err
 			}

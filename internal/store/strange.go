@@ -34,12 +34,13 @@ const (
 )
 
 // Message is one turn of a conversation: the user's, Strange's, or a note of kamar's, such as what came of a
-// proposal.
+// proposal. Tools, for Strange's, are the tools it used to answer, as JSON.
 type Message struct {
-	Seq  int
-	Role string
-	Text string
-	At   time.Time
+	Seq   int
+	Role  string
+	Text  string
+	At    time.Time
+	Tools json.RawMessage
 }
 
 // ProposalState is where a proposal stands.
@@ -158,7 +159,12 @@ func (s *Store) LastDigest(name string) (time.Time, error) {
 
 // Say adds a message to the end of a conversation.
 func (s *Store) Say(conversation, role, text string) (Message, error) {
-	m := Message{Role: role, Text: text, At: time.Now().UTC().Truncate(time.Second)}
+	return s.SayWith(conversation, role, text, nil)
+}
+
+// SayWith adds a message to the end of a conversation with the tools used to write it.
+func (s *Store) SayWith(conversation, role, text string, tools json.RawMessage) (Message, error) {
+	m := Message{Role: role, Text: text, At: time.Now().UTC().Truncate(time.Second), Tools: tools}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return m, err
@@ -167,8 +173,8 @@ func (s *Store) Say(conversation, role, text string) (Message, error) {
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation = ?`, conversation).Scan(&m.Seq); err != nil {
 		return m, err
 	}
-	if _, err := tx.Exec(`INSERT INTO messages (conversation, seq, role, text, at) VALUES (?, ?, ?, ?, ?)`,
-		conversation, m.Seq, role, text, stamp(m.At)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO messages (conversation, seq, role, text, at, tools) VALUES (?, ?, ?, ?, ?, ?)`,
+		conversation, m.Seq, role, text, stamp(m.At), string(tools)); err != nil {
 		return m, err
 	}
 	if _, err := tx.Exec(`UPDATE conversations SET updated_at = ? WHERE id = ?`, stamp(m.At), conversation); err != nil {
@@ -179,12 +185,15 @@ func (s *Store) Say(conversation, role, text string) (Message, error) {
 
 // Messages returns the last messages of a conversation, in order.
 func (s *Store) Messages(conversation string, limit int) ([]Message, error) {
-	msgs, err := many(s.db, `SELECT seq, role, text, at FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
+	msgs, err := many(s.db, `SELECT seq, role, text, at, tools FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
 		func(row scanner) (Message, error) {
 			var m Message
-			var at string
-			err := row.Scan(&m.Seq, &m.Role, &m.Text, &at)
+			var at, tools string
+			err := row.Scan(&m.Seq, &m.Role, &m.Text, &at, &tools)
 			m.At = parse(at)
+			if tools != "" {
+				m.Tools = json.RawMessage(tools)
+			}
 			return m, err
 		}, conversation, limit)
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {

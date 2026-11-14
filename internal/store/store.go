@@ -155,7 +155,8 @@ CREATE TABLE pairings (
 	name       TEXT NOT NULL,
 	created_at TEXT NOT NULL,
 	token      TEXT NOT NULL DEFAULT ''
-);`}
+);`, `
+ALTER TABLE messages ADD COLUMN tools TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

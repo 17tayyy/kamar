@@ -1,7 +1,10 @@
-import { LayoutGrid, List, Plus } from "lucide-react";
+import { GitPullRequest, LayoutGrid, List, Plus } from "lucide-react";
 import { useState } from "react";
 import { useData, type Status, type TaskLine, type TaskState } from "../api";
-import { Label, StatusIcon } from "../components/Status";
+import { Empty } from "../components/Empty";
+import { Keys } from "../components/Keys";
+import { Skeleton } from "../components/Skeleton";
+import { StatusIcon, Tag } from "../components/Status";
 import { TaskRow } from "../components/TaskRow";
 import { Topbar } from "../components/Topbar";
 import { ago, shortRepo } from "../format";
@@ -18,7 +21,7 @@ const groups: { key: string; icon: TaskState; title: () => string; states: TaskS
 
 function Card({ task }: { task: TaskLine }) {
   return (
-    <a className="card" {...link("/tasks/" + task.id)}>
+    <a className="tcard" {...link("/tasks/" + task.id)}>
       <div className="top">
         <StatusIcon state={task.state} size={12} />
         <span>{task.id}</span>
@@ -26,9 +29,9 @@ function Card({ task }: { task: TaskLine }) {
       </div>
       <div className="t">{task.task}</div>
       <div className="bottom">
-        <span className="label">{shortRepo(task.repo)}</span>
-        {task.issue && <span className="label">{task.issue}</span>}
-        {task.pr && <Label color="green">PR</Label>}
+        <Tag>{shortRepo(task.repo)}</Tag>
+        {task.issue && <Tag>{task.issue}</Tag>}
+        {task.pr && <GitPullRequest size={13} color="var(--green)" />}
       </div>
     </a>
   );
@@ -54,7 +57,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
     try {
       localStorage.setItem("kamar.tasks.view", v);
     } catch {
-      /* the choice is only remembered where storage works */
+      /* remembered only where storage works */
     }
   }
 
@@ -80,59 +83,61 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           </button>
         </div>
         <button className="btn primary" onClick={onNewTask}>
-          <Plus size={14} /> <span className="desktop-only">{t("task.new")}</span>
+          <Plus size={14} /> <span className="desktop-only">{t("task.new")}</span> <span className="desktop-only"><Keys k={["C"]} /></span>
         </button>
       </Topbar>
       {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
-      {view === "board" ? (
-        <div className="scroll" style={{ overflow: "hidden" }}>
-          <div className="board">
-            {groups.map((g) => {
-              const in_ = shown.filter((x) => g.states.includes(x.state));
-              return (
-                <div className="column" key={g.key}>
-                  <div className="column-head">
-                    <StatusIcon state={g.icon} />
-                    {g.title()} <span className="n">{in_.length}</span>
+      {!tasks && !error && <Skeleton />}
+      {tasks && shown.length === 0 && (
+        <Empty kind="tasks" title={t("tasks.none")} desc={t("tasks.noneHint")}>
+          <button className="btn primary" onClick={onNewTask}>
+            <Plus size={14} /> {t("task.new")} <Keys k={["C"]} />
+          </button>
+        </Empty>
+      )}
+      {tasks && shown.length > 0 &&
+        (view === "board" ? (
+          <div className="scroll" style={{ overflow: "hidden" }}>
+            <div className="board">
+              {groups.map((g) => {
+                const in_ = shown.filter((x) => g.states.includes(x.state));
+                return (
+                  <div className="column" key={g.key}>
+                    <div className="column-head">
+                      <StatusIcon state={g.icon} />
+                      {g.title()} <span className="n">{in_.length}</span>
+                    </div>
+                    <div className="column-body">
+                      {in_.map((x) => (
+                        <Card key={x.id} task={x} />
+                      ))}
+                    </div>
                   </div>
-                  <div className="column-body">
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="scroll">
+            <div className="list">
+              {groups.map((g) => {
+                const in_ = shown.filter((x) => g.states.includes(x.state));
+                if (in_.length === 0) return null;
+                return (
+                  <div key={g.key}>
+                    <div className="group">
+                      <StatusIcon state={g.icon} />
+                      {g.title()} <span className="n">{in_.length}</span>
+                    </div>
                     {in_.map((x) => (
-                      <Card key={x.id} task={x} />
+                      <TaskRow key={x.id} task={x} live={g.key === "running"} />
                     ))}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : (
-        <div className="scroll">
-          {tasks && shown.length === 0 && (
-            <div className="blank">
-              <b>{t("tasks.none")}</b>
-              <span>{t("tasks.noneHint")}</span>
-              <button className="btn" onClick={onNewTask}>
-                <Plus size={14} /> {t("task.new")}
-              </button>
+                );
+              })}
             </div>
-          )}
-          {groups.map((g) => {
-            const in_ = shown.filter((x) => g.states.includes(x.state));
-            if (in_.length === 0) return null;
-            return (
-              <div key={g.key}>
-                <div className="group">
-                  <StatusIcon state={g.icon} />
-                  {g.title()} <span className="n">{in_.length}</span>
-                </div>
-                {in_.map((x) => (
-                  <TaskRow key={x.id} task={x} live={g.key === "running"} />
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      )}
+          </div>
+        ))}
     </>
   );
 }

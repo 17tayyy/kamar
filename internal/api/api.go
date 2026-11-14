@@ -34,7 +34,7 @@ type Server struct {
 	ctx   context.Context
 	turns sync.WaitGroup
 	mu    sync.Mutex
-	busy  map[string]bool
+	busy  map[string]context.CancelFunc
 }
 
 const cookie = "kamar_token"
@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/conversations", s.startConversation)
 	paired("GET /api/conversations/{id}", s.conversation)
 	paired("POST /api/conversations/{id}/messages", s.message)
+	paired("POST /api/conversations/{id}/stop", s.stop)
 	paired("POST /api/digests", s.digest)
 	paired("GET /api/proposals", s.proposals)
 	paired("POST /api/proposals/{id}/decide", s.decide)

@@ -1,35 +1,49 @@
 import { GitPullRequest, Square } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
-import { ago, shortRepo } from "../format";
+import { ago, clock, shortRepo } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
-import { StatusIcon } from "./Status";
+import { StatusIcon, Tag } from "./Status";
+import { toast } from "./Toast";
 
-// TaskRow is a task in a list: where it stands, what it asked for and, while it runs, what its agent does now.
-export function TaskRow({ task, live }: { task: TaskLine; live?: boolean }) {
+// useTick re-renders every second while on, for clocks that run.
+export function useTick(on: boolean) {
+  const [, set] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const timer = window.setInterval(() => set((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [on]);
+}
+
+// TaskRow is a task in a list: where it stands, what it asked for and, while it runs, what its agent does now and
+// for how long.
+export function TaskRow({ task, live, verb }: { task: TaskLine; live?: boolean; verb?: string }) {
   const parts = useAgentParts(task.id);
-  const last = live ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
-  const [stopping, setStopping] = useState(false);
   const running = task.state === "running";
+  const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
+  const [stopping, setStopping] = useState(false);
+  useTick(running && !!live);
   const why = task.state !== "done" && task.why;
+  const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
+  const tall = !!(second || why);
   return (
-    <a className={"row" + (last || why ? " tall" : "")} {...link("/tasks/" + task.id)}>
-      <span style={{ marginTop: last || why ? 2 : 0 }}>
+    <a className={"row" + (tall ? " tall" : "")} {...link("/tasks/" + task.id)}>
+      {verb && <span className="verb hot lead">{verb}</span>}
+      <span className="lead">
         <StatusIcon state={task.state} />
       </span>
-      <span className="id" style={{ marginTop: last || why ? 1 : 0 }}>
-        {task.id}
-      </span>
+      <span className="id">{task.id}</span>
       <div className="lines">
         <div className="title">{task.task}</div>
-        {last && (
-          <div className="activity">
-            <span>{last.kind === "tool" ? `${last.tool} ${last.detail || ""}` : last.text}</span>
+        {second && (
+          <div className="activity" key={second}>
+            <span>{second}</span>
           </div>
         )}
-        {!last && why && <div className="sub">{why}</div>}
+        {!second && why && <div className="sub">{why}</div>}
       </div>
       <div className="end">
         {running && (
@@ -39,16 +53,29 @@ export function TaskRow({ task, live }: { task: TaskLine; live?: boolean }) {
             onClick={async (e) => {
               e.preventDefault();
               setStopping(true);
-              await api(`/tasks/${task.id}/cancel`, {}).catch(() => setStopping(false));
+              try {
+                await api(`/tasks/${task.id}/cancel`, {});
+                toast(t("toast.stopping"), { sub: task.task });
+              } catch (err) {
+                setStopping(false);
+                toast((err as Error).message, { kind: "error" });
+              }
             }}
           >
             <Square size={11} /> {t("task.stop")}
           </button>
         )}
-        {task.issue && <span className="label">{task.issue}</span>}
-        <span className="label desktop-only">{shortRepo(task.repo)}</span>
+        {task.issue && <Tag>{task.issue}</Tag>}
+        <Tag>{shortRepo(task.repo)}</Tag>
         {task.pr && <GitPullRequest size={14} color="var(--green)" />}
-        <span className="date">{ago(task.ended || task.started || task.created)}</span>
+        {running && live ? (
+          <span className="working">
+            <span className="pulse" style={{ width: 5, height: 5, borderRadius: 3, background: "var(--yellow)" }} />
+            {clock(task.started)}
+          </span>
+        ) : (
+          <span className="date">{ago(task.ended || task.started || task.created)}</span>
+        )}
       </div>
     </a>
   );

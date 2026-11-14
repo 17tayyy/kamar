@@ -27,3 +27,27 @@ export function at(when?: string): string {
 export function shortRepo(repo: string): string {
   return repo.includes("/") ? repo.split("/").pop()! : repo;
 }
+
+// clock is how long since a time, as a running clock: 4:07, or 1:04:07 past an hour.
+export function clock(since?: string): string {
+  if (!since) return "";
+  const s = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+// lasted says how long something took, in words: 42 s, 6 min, 1 h 20 min.
+export function lasted(from?: string, to?: string): string {
+  if (!from || !to) return "";
+  const s = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+}
+
+// hoursSince is how many hours ago a time was.
+export function hoursSince(when?: string): number {
+  return when ? (Date.now() - new Date(when).getTime()) / 3600000 : 0;
+}

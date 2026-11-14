@@ -269,11 +269,21 @@ func TestTalkingWithStrangeAndDecidingThroughTheAPI(t *testing.T) {
 		t.Errorf("deciding twice = %d", code)
 	}
 
-	k.s.busy = map[string]bool{id: true}
+	if code, body := k.do("GET", "/api/conversations/"+id, ""); !strings.Contains(body, `"tools":[{"kind":"tool","tool":"status"}]`) {
+		t.Errorf("the tools Strange used were not kept: %d %s", code, body)
+	}
+	stopped := false
+	k.s.busy = map[string]context.CancelFunc{id: func() { stopped = true }}
 	if code, _ := k.do("POST", "/api/conversations/"+id+"/messages", `{"text":"And?"}`); code != http.StatusConflict {
 		t.Errorf("a message while Strange answers = %d", code)
 	}
+	if code, _ := k.do("POST", "/api/conversations/"+id+"/stop", `{}`); code != http.StatusAccepted || !stopped {
+		t.Errorf("stopping = %d, %v", code, stopped)
+	}
 	k.s.busy = nil
+	if code, _ := k.do("POST", "/api/conversations/"+id+"/stop", `{}`); code != http.StatusConflict {
+		t.Errorf("stopping when nothing runs = %d", code)
+	}
 	if code, body := k.do("POST", "/api/digests", `{"since":"7d"}`); code != http.StatusCreated || !strings.Contains(body, `"kind":"digest"`) {
 		t.Errorf("digest = %d %s", code, body)
 	}

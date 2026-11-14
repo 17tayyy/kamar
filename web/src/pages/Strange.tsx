@@ -1,16 +1,32 @@
-import { ArrowUp, Info, MessageCircle, Newspaper, SquarePen, Wrench, X } from "lucide-react";
+import { ArrowRight, ArrowUp, ChevronRight, Info, MessageCircle, Newspaper, SquarePen, Square, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, useData, useLive, type Conversation, type ConversationLine, type Part, type Proposal } from "../api";
+import { api, useData, useLive, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
 import { Markdown } from "../components/Markdown";
+import { Orbit, StrangeMark, type OrbitState } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
+import { useTick } from "../components/TaskRow";
+import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
-import { ago } from "../format";
-import { t } from "../i18n";
+import { ago, clock } from "../format";
+import { t, tn } from "../i18n";
 import { link, navigate } from "../router";
 
-function Composer({ disabled, onSend }: { disabled: boolean; onSend: (text: string) => void }) {
+// verb says what a tool of Strange's does, now or done: "Listing pull requests", "Listed pull requests".
+function verb(tool: string | undefined, done: boolean): string {
+  const key = ("tool." + tool + (done ? ".done" : ".doing")) as any;
+  const said = t(key);
+  return said === key ? (tool || "") : said;
+}
+
+function Composer({ busy, onSend, onStop, draft }: { busy: boolean; onSend: (text: string) => void; onStop?: () => void; draft?: string }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (draft) {
+      setText(draft);
+      ref.current?.focus();
+    }
+  }, [draft]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -19,7 +35,7 @@ function Composer({ disabled, onSend }: { disabled: boolean; onSend: (text: stri
   }, [text]);
   useEffect(() => ref.current?.focus(), []);
   function send() {
-    if (!text.trim() || disabled) return;
+    if (!text.trim() || busy) return;
     onSend(text.trim());
     setText("");
   }
@@ -30,20 +46,29 @@ function Composer({ disabled, onSend }: { disabled: boolean; onSend: (text: stri
           ref={ref}
           rows={1}
           value={text}
-          placeholder={t("strange.placeholder")}
+          enterKeyHint="send"
+          placeholder={busy ? t("strange.placeholderBusy") : t("strange.placeholder")}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
+            } else if (e.key === "Escape" && busy && onStop) {
+              onStop();
             }
           }}
         />
         <div className="composer-foot">
-          <span className="desktop-only">{t("strange.keys")}</span>
-          <button className="send" disabled={disabled || !text.trim()} onClick={send} aria-label={t("strange.send")}>
-            <ArrowUp size={15} />
-          </button>
+          <span className="desktop-only">{busy ? t("strange.keysBusy") : t("strange.keys")}</span>
+          {busy && onStop ? (
+            <button className="send stop" onClick={onStop} aria-label={t("strange.stop")}>
+              <Square size={11} fill="currentColor" />
+            </button>
+          ) : (
+            <button className="send" disabled={!text.trim()} onClick={send} aria-label={t("strange.send")}>
+              <ArrowUp size={15} />
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -102,7 +127,7 @@ export function DigestDialog({ onClose }: { onClose: () => void }) {
               {t("common.cancel")}
             </button>
             <button className="btn primary" disabled={busy} onClick={go}>
-              {t("strange.digestGo")}
+              <Newspaper size={13} /> {t("strange.digestGo")}
             </button>
           </div>
         </div>
@@ -113,6 +138,20 @@ export function DigestDialog({ onClose }: { onClose: () => void }) {
 
 function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
   const { data } = useData<ConversationLine[]>("/conversations");
+  const chats = (data || []).filter((c) => c.kind === "chat");
+  const digests = (data || []).filter((c) => c.kind === "digest");
+  const item = (c: ConversationLine) => (
+    <a key={c.id} className={"conv" + (c.id === id ? " on" : "")} {...link("/strange/" + c.id)}>
+      {c.busy ? <Orbit size={14} state="thinking" /> : c.kind === "digest" ? <Newspaper size={14} /> : <MessageCircle size={14} />}
+      <div className="lines">
+        <div className="t">{c.title || "…"}</div>
+        <div className="m">
+          <span>{ago(c.updated)}</span>
+          {c.waiting > 0 && <span className="waiting">· {tn("strange.waiting", c.waiting)}</span>}
+        </div>
+      </div>
+    </a>
+  );
   return (
     <div className="convs">
       <div className="topbar">
@@ -129,26 +168,17 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
         </div>
       </div>
       <div className="convs-list">
-        {data?.length === 0 && <div className="faint" style={{ padding: 10 }}>{t("strange.none")}</div>}
-        {data?.map((c) => (
-          <a key={c.id} className={"conv" + (c.id === id ? " on" : "")} {...link("/strange/" + c.id)}>
-            <div className="t">
-              {c.kind === "digest" ? <Newspaper size={13} className="faint" style={{ flex: "none" }} /> : <MessageCircle size={13} className="faint" style={{ flex: "none" }} />}
-              <span>{c.title || "…"}</span>
-            </div>
-            <div className="m" style={{ paddingLeft: 20 }}>
-              <span>{ago(c.updated)}</span>
-              {c.busy && <span className="pulse" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--accent)" }} />}
-              {c.waiting > 0 && <span className="waiting">· {t("strange.waiting", { n: c.waiting })}</span>}
-            </div>
-          </a>
-        ))}
+        {data?.length === 0 && <div className="conv-group">{t("strange.none")}</div>}
+        {chats.length > 0 && <div className="conv-group">{t("strange.chats")}</div>}
+        {chats.map(item)}
+        {digests.length > 0 && <div className="conv-group">{t("strange.digests")}</div>}
+        {digests.map(item)}
       </div>
     </div>
   );
 }
 
-type Entry = { kind: "message"; key: string; role: string; text: string } | { kind: "proposal"; key: string; proposal: Proposal };
+type Entry = { kind: "message"; key: string; role: string; text: string; tools?: Part[] } | { kind: "proposal"; key: string; proposal: Proposal };
 
 // forStrange are kamar's notes that only tell Strange what the user decided, which the cards already show.
 const forStrange = /^(The user (approved|rejected) your proposal|Your proposal )/;
@@ -159,7 +189,7 @@ function timeline(c: Conversation): Entry[] {
   const left = [...c.proposals];
   for (const m of c.messages) {
     if (m.role === "kamar" && forStrange.test(m.text)) continue;
-    out.push({ kind: "message", key: "m" + m.seq, role: m.role, text: m.text });
+    out.push({ kind: "message", key: "m" + m.seq, role: m.role, text: m.text, tools: (m as any).tools });
     if (m.role === "strange") {
       while (left.length && left[0].created <= m.at) {
         const p = left.shift()!;
@@ -171,44 +201,62 @@ function timeline(c: Conversation): Entry[] {
   return out;
 }
 
-function Avatar() {
+function Used({ tools }: { tools: Part[] }) {
+  const [open, setOpen] = useState(false);
+  const verbs = Array.from(new Set(tools.map((p) => verb(p.tool, true))));
+  const summary = verbs.slice(0, 2).join(", ") + (verbs.length > 2 ? "…" : "");
   return (
-    <div className="avatar">
-      <img src="/icon.svg" alt="" />
-    </div>
-  );
-}
-
-function Uses({ parts }: { parts: Part[] }) {
-  const tools = parts.filter((p) => p.kind === "tool");
-  if (!tools.length) return null;
-  return (
-    <div className="uses">
-      {tools.map((p, i) => (
-        <div className="use" key={i}>
-          <Wrench size={12} />
-          <span>
-            <b>{p.tool}</b> {p.detail}
-          </span>
+    <div className="used">
+      <button className={"used-sum" + (open ? " open" : "")} onClick={() => setOpen(!open)}>
+        <ChevronRight size={13} className="chev" />
+        {summary} · {tn("strange.calls", tools.length)}
+      </button>
+      {open && (
+        <div className="uses">
+          {tools.map((p, i) => (
+            <div className="use" key={i}>
+              <span>
+                <b>{verb(p.tool, true)}</b> <span className="detail">{p.detail}</span>
+              </span>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }
 
-function Live({ parts }: { parts: Part[] }) {
+function Live({ parts, since }: { parts: Part[]; since: string }) {
+  useTick(true);
+  const tools = parts.filter((p) => p.kind === "tool");
+  const texts = parts.filter((p) => p.kind === "text");
+  const last = parts[parts.length - 1];
+  const state: OrbitState = last?.kind === "tool" ? "tool" : "thinking";
+  const doing = last?.kind === "tool" ? verb(last.tool, false) : texts.length ? t("strange.writing") : t("strange.thinking");
   return (
     <div className="msg-strange">
-      <Avatar />
+      <StrangeMark state={state} />
       <div className="body">
-        <Uses parts={parts} />
-        {parts
-          .filter((p) => p.kind === "text")
-          .map((p, i) => (
-            <Markdown key={i} text={p.text || ""} />
-          ))}
-        <div className="thinking" style={{ marginTop: 6 }}>
-          <span className="pulse" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--accent)" }} /> {t("strange.thinking")}
+        {tools.length > 0 && (
+          <div className="uses" style={{ marginLeft: 0, marginBottom: 8 }}>
+            {tools.map((p, i) => (
+              <div className="use" key={i}>
+                <span>
+                  <b>{verb(p.tool, i < tools.length - 1 || last?.kind !== "tool")}</b> <span className="detail">{p.detail}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {texts.map((p, i) => (
+          <Markdown key={i} text={p.text || ""} />
+        ))}
+        <div className="status-row">
+          <span className="shimmer-text">{doing}…</span>
+          <span className="num">· {clock(since)}</span>
+          <span className="desktop-only">
+            · <kbd>Esc</kbd> {t("strange.toStop")}
+          </span>
         </div>
       </div>
     </div>
@@ -220,13 +268,18 @@ function Chat({ id }: { id: string }) {
   const [live, setLive] = useState<Part[]>([]);
   const [sent, setSent] = useState<string>();
   const [answering, setAnswering] = useState(false);
+  const [since, setSince] = useState(new Date().toISOString());
   const [failed, setFailed] = useState<string>();
+  const [draft, setDraft] = useState<string>();
   const scroll = useRef<HTMLDivElement>(null);
 
   useLive((e) => {
     if (e.data?.conversation !== id) return;
     if (e.type === "strange") setLive((l) => [...l, e.data as Part]);
-    if (e.type === "turn" && e.data.state === "started") setAnswering(true);
+    if (e.type === "turn" && e.data.state === "started") {
+      setAnswering(true);
+      setSince(new Date().toISOString());
+    }
     if (e.type === "turn" && e.data.state === "done") {
       setAnswering(false);
       if (e.data.error) setFailed(e.data.error);
@@ -250,12 +303,22 @@ function Chat({ id }: { id: string }) {
     setSent(text);
     setFailed(undefined);
     setAnswering(true);
+    setSince(new Date().toISOString());
     try {
       await api(`/conversations/${id}/messages`, { text });
     } catch (e) {
       setAnswering(false);
       setSent(undefined);
       setFailed((e as Error).message);
+    }
+  }
+
+  async function stop() {
+    try {
+      await api(`/conversations/${id}/stop`, {});
+      toast(t("toast.strangeStopped"), { kind: "info" });
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
     }
   }
 
@@ -270,36 +333,50 @@ function Chat({ id }: { id: string }) {
               <Fragment key={e.key}>
                 {e.kind === "proposal" ? (
                   <div style={{ paddingLeft: 36 }}>
-                    <ProposalCard proposal={e.proposal} onDecided={reload} />
+                    <ProposalCard proposal={e.proposal} onDecided={reload} onReply={() => setDraft(t("strange.aboutProposal"))} />
                   </div>
                 ) : e.role === "user" ? (
                   <div className="msg-user">{e.text}</div>
                 ) : e.role === "strange" ? (
                   <div className="msg-strange">
-                    <Avatar />
+                    <StrangeMark />
                     <div className="body">
+                      {e.tools && e.tools.length > 0 && <Used tools={e.tools} />}
                       <Markdown text={e.text} />
                     </div>
                   </div>
                 ) : (
                   <div className="msg-note">
                     <Info size={13} style={{ flex: "none" }} />
-                    <span>{e.text}</span>
+                    <span>{e.text === "The user stopped this answer." ? t("strange.stoppedNote") : e.text}</span>
                   </div>
                 )}
               </Fragment>
             ))}
           {sent && <div className="msg-user">{sent}</div>}
-          {busy && <Live parts={live} />}
+          {busy && <Live parts={live} since={since} />}
           {failed && <div className="error">{t("strange.error", { why: failed })}</div>}
         </div>
       </div>
-      <Composer disabled={busy} onSend={send} />
+      <Composer busy={busy} onSend={send} onStop={stop} draft={draft} />
     </div>
   );
 }
 
+// starters are first questions built from what is happening now, not generic prompts.
+function starters(s?: Status): string[] {
+  const out: string[] = [t("strange.s1")];
+  if (s?.pending_merge.open) out.push(t("strange.sMerge", { n: s.pending_merge.open }));
+  const stuck = s?.ended_last_day.find((x) => x.state === "needs_human");
+  if (stuck) out.push(t("strange.sStuck", { task: stuck.task }));
+  const rel = s?.latest_releases[0];
+  if (rel) out.push(t("strange.sRelease", { name: rel.name }));
+  if (out.length < 4) out.push(t("strange.s4"));
+  return out.slice(0, 4);
+}
+
 function Start() {
+  const { data: s } = useData<Status>("/status");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   async function start(text: string) {
@@ -312,26 +389,27 @@ function Start() {
       setBusy(false);
     }
   }
-  const suggestions = [t("strange.s1"), t("strange.s2"), t("strange.s3"), t("strange.s4")];
   return (
     <div className="chat">
       <Topbar crumbs={[{ to: "/strange", label: t("nav.strange") }, t("strange.new")]} back="/strange" />
       <div className="chat-scroll">
         <div className="chat-blank">
-          <img src="/icon.svg" alt="" />
+          <StrangeMark size={52} state={busy ? "thinking" : "idle"} />
           <h2>{t("strange.hello")}</h2>
           <p>{t("strange.empty")}</p>
-          <div className="suggestions">
-            {suggestions.map((s) => (
-              <button key={s} disabled={busy} onClick={() => start(s)}>
-                {s}
+          <div className="starters">
+            {starters(s).map((q) => (
+              <button key={q} disabled={busy} onClick={() => start(q)}>
+                <MessageCircle size={14} />
+                {q}
+                <ArrowRight size={13} className="arrow faint" />
               </button>
             ))}
           </div>
           {error && <div className="error" style={{ marginTop: 14 }}>{error}</div>}
         </div>
       </div>
-      <Composer disabled={busy} onSend={start} />
+      <Composer busy={busy} onSend={start} />
     </div>
   );
 }

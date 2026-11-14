@@ -2,16 +2,19 @@ import { Bot, CircleCheck, CircleX, ExternalLink, GitPullRequest, Plus, Play, Sc
 import { useState, type ReactNode } from "react";
 import { api, useData, type Step, type TaskView } from "../api";
 import { useAgentParts } from "../agents";
+import { Diffstat } from "../components/Diffstat";
 import { Session } from "../components/Session";
-import { Label, StatusIcon, stateName } from "../components/Status";
+import { StatusIcon, Tag, stateName } from "../components/Status";
+import { useTick } from "../components/TaskRow";
+import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
-import { ago, at } from "../format";
+import { ago, at, clock, lasted } from "../format";
 import { t } from "../i18n";
 
 function Event({ glyph, children, note }: { glyph: ReactNode; children: ReactNode; note?: ReactNode }) {
   return (
     <div className="event">
-      <div className="glyph">{glyph}</div>
+      <div className="glyph-cell">{glyph}</div>
       <div className="what">
         {children}
         {note}
@@ -20,43 +23,48 @@ function Event({ glyph, children, note }: { glyph: ReactNode; children: ReactNod
   );
 }
 
+const severity: Record<string, "red" | "orange" | undefined> = { blocker: "red", major: "orange" };
+
 function Activity({ task }: { task: TaskView }) {
   return (
     <div className="feed">
-      <Event glyph={<Plus size={14} />}>
-        {t("activity.created")} · <span className="faint">{ago(task.created)}</span>
+      <Event glyph={<Plus size={13} />}>
+        {t("activity.created")} · <span className="when">{ago(task.created)}</span>
       </Event>
       {task.started && (
-        <Event glyph={<Play size={13} />}>
-          {t("activity.started")} · <span className="faint">{ago(task.started)}</span>
+        <Event glyph={<Play size={12} />}>
+          {t("activity.started")} · <span className="when">{ago(task.started)}</span>
         </Event>
       )}
       {task.rounds?.map((r) => (
         <div key={r.number}>
-          <Event glyph={<Bot size={14} />} note={r.agent_said && <div className="note">{r.agent_said}</div>}>
+          <Event glyph={<Bot size={13} />} note={r.agent_said && <div className="note">{r.agent_said}</div>}>
             <b>{t("activity.agent")}</b> {r.agent_stopped ? t("task.agentStopped", { why: r.agent_stopped }) : t("activity.round", { n: r.number, turns: r.turns })}
             {r.committed_by_kamar && <span className="faint"> · {t("task.committedByKamar")}</span>}
           </Event>
           {r.gates?.map((g) => (
             <Event
               key={g.name}
-              glyph={g.passed ? <CircleCheck size={14} color="var(--green)" /> : <CircleX size={14} color="var(--red)" />}
+              glyph={g.passed ? <CircleCheck size={13} color="var(--green)" /> : <CircleX size={13} color="var(--red)" />}
               note={g.output && <div className="gate-output">{g.output}</div>}
             >
-              <b className="mono">{g.name}</b> {g.passed ? t("activity.gatePassed") : g.timed_out ? t("activity.gateTimedOut") : t("activity.gateFailed")}
+              <b className="mono" style={{ fontSize: 12 }}>
+                {g.name}
+              </b>{" "}
+              {g.passed ? t("activity.gatePassed") : g.timed_out ? t("activity.gateTimedOut") : t("activity.gateFailed")}
             </Event>
           ))}
           {r.review && (
             <Event
-              glyph={<ScanEye size={14} color={r.review.approved ? "var(--green)" : "var(--orange)"} />}
+              glyph={<ScanEye size={13} color={r.review.approved ? "var(--green)" : "var(--orange)"} />}
               note={
                 (r.review.summary || r.review.findings?.length || r.review.problem) && (
                   <div className="note" style={{ whiteSpace: "normal" }}>
                     {r.review.problem && <div style={{ color: "var(--red)" }}>{r.review.problem}</div>}
                     {r.review.summary && <div>{r.review.summary}</div>}
                     {r.review.findings?.map((f, i) => (
-                      <div key={i} style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                        <Label color={f.severity === "blocker" ? "red" : f.severity === "major" ? "orange" : undefined}>{f.severity}</Label>
+                      <div className="finding" key={i}>
+                        <Tag color={severity[f.severity]}>{t(("severity." + f.severity) as any)}</Tag>
                         <div>
                           <span className="mono faint">
                             {f.file}
@@ -77,7 +85,7 @@ function Activity({ task }: { task: TaskView }) {
       ))}
       {task.ended && (
         <Event glyph={<StatusIcon state={task.state} />} note={task.why && task.state !== "done" && <div className="note">{task.why}</div>}>
-          <b>{stateName(task.state)}</b> · <span className="faint">{ago(task.ended)}</span>
+          <b>{stateName(task.state)}</b> · <span className="when">{ago(task.ended)}</span>
           {task.pr && (
             <>
               {" · "}
@@ -101,20 +109,28 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function counts(changes?: string): [number, number] | undefined {
+  if (!changes) return undefined;
+  const add = /(\d+) insertion/.exec(changes);
+  const del = /(\d+) deletion/.exec(changes);
+  return [add ? +add[1] : 0, del ? +del[1] : 0];
+}
+
 export function Task({ id }: { id: string }) {
   const { data: task, error } = useData<TaskView>("/tasks/" + id);
   const { data: log } = useData<{ steps: Step[] }>("/tasks/" + id + "/log");
   const live = useAgentParts(task?.id || id);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string>();
+  const running = task?.state === "running" || task?.state === "stopping";
+  useTick(!!running);
 
   async function act(what: "cancel" | "publish") {
     setBusy(true);
-    setActionError(undefined);
     try {
       await api(`/tasks/${task!.id}/${what}`, {});
+      toast(what === "cancel" ? (task!.state === "running" ? t("toast.stopping") : t("toast.cancelled")) : t("toast.published"), { sub: task!.task });
     } catch (e) {
-      setActionError((e as Error).message);
+      toast((e as Error).message, { kind: "error" });
     } finally {
       setBusy(false);
     }
@@ -129,8 +145,9 @@ export function Task({ id }: { id: string }) {
       </>
     );
   if (!task) return <Topbar crumbs={crumbs} back="/tasks" />;
-  const running = task.state === "running" || task.state === "stopping";
   const steps = log?.steps || [];
+  const diff = counts(task.changes);
+  const worked = task.started && task.ended ? t("session.worked", { time: lasted(task.started, task.ended) }) : undefined;
   return (
     <>
       <Topbar crumbs={crumbs} back="/tasks" />
@@ -144,75 +161,88 @@ export function Task({ id }: { id: string }) {
               <Activity task={task} />
               <div className="block-title">
                 {t("task.session")} <span className="n">{steps.reduce((n, s) => n + s.parts.length, 0) || ""}</span>
+                {running && (
+                  <span className="right working">
+                    <span className="pulse" style={{ width: 5, height: 5, borderRadius: 3, background: "var(--yellow)" }} />
+                    {clock(task.started)}
+                  </span>
+                )}
               </div>
               <div className="boxed">
-                <Session steps={steps} live={running ? live : []} running={running} />
+                <Session steps={steps} live={running ? live : []} running={!!running} worked={worked} />
               </div>
             </div>
           </div>
           <aside className="props">
-            <h4>{t("task.properties")}</h4>
-            <Prop label={t("prop.status")}>
-              <StatusIcon state={task.state} /> {stateName(task.state)}
-            </Prop>
-            <Prop label={t("prop.repo")}>{task.repo}</Prop>
-            {task.issue && <Prop label={t("prop.issue")}>{task.issue}</Prop>}
-            <Prop label={t("prop.base")}>
-              {task.base ? <span className="mono">{task.base}</span> : <span className="faint">{t("task.baseHint")}</span>}
-            </Prop>
-            <Prop label={t("prop.pr")}>
-              {task.pr ? (
-                <a className="link inline" href={task.pr} target="_blank" rel="noreferrer">
-                  <GitPullRequest size={13} /> #{task.pr.split("/").pop()} <ExternalLink size={11} />
-                </a>
-              ) : (
-                <span className="faint">{task.wants_pr ? t("prop.prWhenDone") : t("prop.noPR")}</span>
-              )}
-            </Prop>
-            <Prop label={t("prop.created")}>{at(task.created)}</Prop>
-            {task.started && <Prop label={t("prop.started")}>{at(task.started)}</Prop>}
-            {task.ended && <Prop label={t("prop.ended")}>{at(task.ended)}</Prop>}
-            {task.gates && task.gates.length > 0 && (
-              <Prop label={t("task.gates")}>
-                <span className="mono" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  {task.gates.map((g) => (
-                    <span key={g}>{g}</span>
-                  ))}
-                </span>
+            {(task.state === "queued" || task.state === "running" || (task.state === "done" && !task.pr)) && (
+              <div className="block next">
+                <div className="label">{t("pull.next")}</div>
+                <div className="what">{task.state === "done" ? t("task.next.publish") : task.state === "running" ? t("task.next.running") : t("task.next.queued")}</div>
+                {task.state === "done" ? (
+                  <button className="btn primary" disabled={busy} onClick={() => act("publish")}>
+                    <Upload size={13} /> {t("task.publish")}
+                  </button>
+                ) : (
+                  <button className="btn danger" disabled={busy} onClick={() => act("cancel")}>
+                    <Square size={12} /> {task.state === "running" ? t("task.stop") : t("task.cancel")}
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="block">
+              <h4>{t("task.properties")}</h4>
+              <Prop label={t("prop.status")}>
+                <StatusIcon state={task.state} /> <span className="strong">{stateName(task.state)}</span>
               </Prop>
+              <Prop label={t("prop.repo")}>{task.repo}</Prop>
+              {task.issue && <Prop label={t("prop.issue")}>{task.issue}</Prop>}
+              <Prop label={t("prop.base")}>{task.base ? <span className="mono">{task.base}</span> : <span className="faint">{t("task.baseHint")}</span>}</Prop>
+              <Prop label={t("prop.pr")}>
+                {task.pr ? (
+                  <a className="link inline" href={task.pr} target="_blank" rel="noreferrer">
+                    <GitPullRequest size={13} /> #{task.pr.split("/").pop()} <ExternalLink size={11} />
+                  </a>
+                ) : (
+                  <span className="faint">{task.wants_pr ? t("prop.prWhenDone") : t("prop.noPR")}</span>
+                )}
+              </Prop>
+              {diff && (
+                <Prop label={t("prop.changes")}>
+                  <Diffstat add={diff[0]} del={diff[1]} />
+                </Prop>
+              )}
+              <Prop label={t("prop.created")}>{at(task.created)}</Prop>
+              {task.started && <Prop label={t("prop.started")}>{at(task.started)}</Prop>}
+              {task.ended && <Prop label={t("prop.ended")}>{at(task.ended)}</Prop>}
+            </div>
+            {task.gates && task.gates.length > 0 && (
+              <div className="block">
+                <h4>{t("task.gates")}</h4>
+                {task.gates.map((g) => (
+                  <div className="mono faint" key={g} style={{ padding: "3px 0" }}>
+                    {g}
+                  </div>
+                ))}
+              </div>
             )}
             {task.commits && task.commits.length > 0 && (
-              <Prop label={t("task.commits")}>
-                <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  {task.commits.map((c) => (
-                    <span key={c} className="mono" title={c}>
-                      {c.length > 40 ? c.slice(0, 39) + "…" : c}
-                    </span>
-                  ))}
-                  {task.changes && <span className="faint">{task.changes}</span>}
-                </span>
-              </Prop>
+              <div className="block">
+                <h4>{t("task.commits")}</h4>
+                {task.commits.map((c) => (
+                  <div key={c} className="mono" style={{ padding: "3px 0", color: "var(--text-2)" }} title={c}>
+                    {c.length > 44 ? c.slice(0, 43) + "…" : c}
+                  </div>
+                ))}
+              </div>
             )}
             {task.worktree && (
-              <Prop label={t("task.worktree")}>
-                <span className="mono faint" style={{ fontSize: 11 }}>
+              <div className="block">
+                <h4>{t("task.worktree")}</h4>
+                <div className="mono faint" style={{ fontSize: 11, overflowWrap: "anywhere" }}>
                   {task.worktree}
-                </span>
-              </Prop>
+                </div>
+              </div>
             )}
-            <div className="actions">
-              {(task.state === "queued" || task.state === "running") && (
-                <button className="btn danger" disabled={busy} onClick={() => act("cancel")}>
-                  <Square size={12} /> {task.state === "running" ? t("task.stop") : t("task.cancel")}
-                </button>
-              )}
-              {task.state === "done" && !task.pr && (
-                <button className="btn" disabled={busy} onClick={() => act("publish")}>
-                  <Upload size={13} /> {t("task.publish")}
-                </button>
-              )}
-              {actionError && <div className="error">{actionError}</div>}
-            </div>
           </aside>
         </div>
       </div>

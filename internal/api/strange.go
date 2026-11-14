@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -27,10 +28,22 @@ type conversationLine struct {
 }
 
 type messageView struct {
-	Seq  int       `json:"seq"`
-	Role string    `json:"role"`
-	Text string    `json:"text"`
-	At   time.Time `json:"at"`
+	Seq   int       `json:"seq"`
+	Role  string    `json:"role"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
+	Tools []part    `json:"tools,omitempty"`
+}
+
+func messageOf(m store.Message) messageView {
+	v := messageView{Seq: m.Seq, Role: m.Role, Text: m.Text, At: m.At}
+	var used []strange.Used
+	if len(m.Tools) > 0 && json.Unmarshal(m.Tools, &used) == nil {
+		for _, u := range used {
+			v.Tools = append(v.Tools, part{Kind: "tool", Tool: u.Tool, Detail: detail(u.Input)})
+		}
+	}
+	return v
 }
 
 type proposalView struct {
@@ -112,7 +125,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		out.Proposals = append(out.Proposals, proposalOf(p))
 	}
 	for _, m := range msgs {
-		out.Messages = append(out.Messages, messageView{Seq: m.Seq, Role: m.Role, Text: m.Text, At: m.At})
+		out.Messages = append(out.Messages, messageOf(m))
 	}
 	reply(w, http.StatusOK, out)
 }
@@ -204,20 +217,22 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request) {
 // turn runs one of Strange's turns in a conversation in the background, publishing its steps as it goes; it does
 // not start one when another runs there.
 func (s *Server) turn(conversation string, run func(context.Context, func(agent.Event)) error) bool {
+	base := s.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithCancel(base)
 	s.mu.Lock()
 	if s.busy == nil {
-		s.busy = map[string]bool{}
+		s.busy = map[string]context.CancelFunc{}
 	}
-	if s.busy[conversation] {
+	if s.busy[conversation] != nil {
 		s.mu.Unlock()
+		cancel()
 		return false
 	}
-	s.busy[conversation] = true
+	s.busy[conversation] = cancel
 	s.mu.Unlock()
-	ctx := s.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	s.Hub.Publish(Event{Type: "turn", Data: map[string]any{"conversation": conversation, "state": "started"}})
 	s.turns.Add(1)
 	go func() {
@@ -231,8 +246,12 @@ func (s *Server) turn(conversation string, run func(context.Context, func(agent.
 		s.mu.Lock()
 		delete(s.busy, conversation)
 		s.mu.Unlock()
+		cancel()
 		done := map[string]any{"conversation": conversation, "state": "done"}
-		if err != nil {
+		switch {
+		case errors.Is(err, strange.ErrStopped):
+			done["stopped"] = true
+		case err != nil:
 			done["error"] = err.Error()
 		}
 		s.Hub.Publish(Event{Type: "turn", Data: done})
@@ -243,7 +262,20 @@ func (s *Server) turn(conversation string, run func(context.Context, func(agent.
 func (s *Server) isBusy(conversation string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.busy[conversation]
+	return s.busy[conversation] != nil
+}
+
+// stop stops Strange's turn in a conversation, if one runs.
+func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cancel := s.busy[r.PathValue("id")]
+	s.mu.Unlock()
+	if cancel == nil {
+		fail(w, http.StatusConflict, errors.New("Strange is not answering in this conversation"))
+		return
+	}
+	cancel()
+	reply(w, http.StatusAccepted, map[string]any{"state": "stopping"})
 }
 
 func (s *Server) proposals(w http.ResponseWriter, r *http.Request) {

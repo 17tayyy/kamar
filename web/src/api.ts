@@ -85,6 +85,8 @@ export interface PullLine {
   url: string;
   task?: string;
   files: number;
+  additions: number;
+  deletions: number;
   overlaps_with?: number[];
   brief_status: "fresh" | "stale" | "none" | "failed";
   brief?: BriefLine;
@@ -156,6 +158,7 @@ export interface Message {
   role: "user" | "strange" | "kamar";
   text: string;
   at: string;
+  tools?: Part[];
 }
 
 export interface Conversation extends ConversationLine {

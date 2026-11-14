@@ -4,7 +4,9 @@ import { api, ApiError, startLive, useConnected, useData, useLive, type Status }
 import { takeAgentEvent } from "./agents";
 import { NewTask } from "./components/NewTask";
 import { Palette } from "./components/Palette";
-import { PlanMeters } from "./components/Plan";
+import { Keys } from "./components/Keys";
+import { PlanRings } from "./components/Plan";
+import { Toaster } from "./components/Toast";
 import { t } from "./i18n";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
@@ -17,11 +19,11 @@ import { Tasks } from "./pages/Tasks";
 import { link, match, navigate, usePath } from "./router";
 
 const nav = [
-  { to: "/", key: "nav.now", icon: Sun, section: "", jump: "n" },
-  { to: "/strange", key: "nav.strange", icon: MessageCircle, section: "strange", jump: "s" },
-  { to: "/tasks", key: "nav.tasks", icon: LayoutGrid, section: "tasks", jump: "t" },
-  { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p" },
-  { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r" },
+  { to: "/", key: "nav.now", icon: Sun, section: "", jump: "n", phone: true },
+  { to: "/strange", key: "nav.strange", icon: MessageCircle, section: "strange", jump: "s", phone: true },
+  { to: "/tasks", key: "nav.tasks", icon: LayoutGrid, section: "tasks", jump: "t", phone: true },
+  { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p", phone: true },
+  { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r", phone: false },
 ] as const;
 
 function typing(e: KeyboardEvent): boolean {
@@ -82,6 +84,9 @@ function Shell() {
     tasks: { n: status?.running.length || 0, hot: false },
     pulls: { n: status?.pending_merge.open || 0, hot: false },
   };
+  useEffect(() => {
+    document.title = needs > 0 ? `(${needs}) Kamar` : "Kamar";
+  }, [needs]);
   const newTask = useCallback(() => setAdding(true), []);
   const openDigest = useCallback(() => setDigest(true), []);
 
@@ -105,7 +110,7 @@ function Shell() {
         <div className="side-tools">
           <button className="search-btn" onClick={() => setPalette(true)}>
             <Search size={14} /> {t("palette.search")}
-            <kbd>Ctrl K</kbd>
+            <Keys k={["Mod", "K"]} />
           </button>
           <button className="square-btn" onClick={newTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
             <Plus size={15} />
@@ -117,30 +122,34 @@ function Shell() {
             <a key={n.to} className={"nav" + (section === n.section ? " on" : "")} {...link(n.to)}>
               <n.icon size={15} />
               {t(n.key)}
-              {c && c.n > 0 && <span className={"num" + (c.hot ? " hot" : "")}>{c.n}</span>}
+              {c && c.n > 0 && <span className={"count" + (c.hot ? " hot" : "")}>{c.n}</span>}
             </a>
           );
         })}
         <div className="side-foot">
-          {status?.plan && <div className="side-label" style={{ padding: "0 0 2px" }}>{t("plan.title")}</div>}
-          <PlanMeters plan={status?.plan} />
+          {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
+          <PlanRings plan={status?.plan} />
         </div>
       </aside>
       <main className="main">
         <div className="panel">{page}</div>
       </main>
       <nav className="tabbar">
-        {nav.map((n) => {
-          const c = counts[n.section];
-          return (
-            <a key={n.to} className={section === n.section ? "on" : ""} {...link(n.to)}>
-              <n.icon size={20} />
-              {t(n.key)}
-              {c?.hot && <span className="num">{c.n}</span>}
-            </a>
-          );
-        })}
+        {nav
+          .filter((n) => n.phone)
+          .map((n) => {
+            const c = counts[n.section];
+            const on = section === n.section || (n.section === "pulls" && section === "releases");
+            return (
+              <a key={n.to} className={on ? "on" : ""} {...link(n.to)}>
+                <n.icon size={22} strokeWidth={on ? 2.2 : 1.8} />
+                {t(n.key)}
+                {c?.hot && n.section === "" && <span className="count">{c.n}</span>}
+              </a>
+            );
+          })}
       </nav>
+      <Toaster />
       {offline && (
         <div className="offline">
           <WifiOff size={13} /> {t("live.off")}

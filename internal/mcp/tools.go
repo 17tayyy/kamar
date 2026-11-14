@@ -592,6 +592,8 @@ type pullLine struct {
 	URL         string     `json:"url"`
 	Task        string     `json:"task,omitempty"`
 	Files       int        `json:"files"`
+	Additions   int        `json:"additions"`
+	Deletions   int        `json:"deletions"`
 	Overlaps    []int      `json:"overlaps_with,omitempty"`
 	BriefStatus string     `json:"brief_status"`
 	Brief       *briefLine `json:"brief,omitempty"`
@@ -610,6 +612,10 @@ func pullLineOf(p store.Pull, overlaps map[string][]int) pullLine {
 		URL: p.Pull.URL, Task: p.TaskID, Files: len(p.Files), Overlaps: overlaps[key(p)], BriefStatus: briefStatus(p)}
 	if p.Pull.Merged != nil {
 		l.Merged = at(*p.Pull.Merged)
+	}
+	for _, f := range p.Files {
+		l.Additions += f.Additions
+		l.Deletions += f.Deletions
 	}
 	if b, ok := brief(p); ok && b.Error == "" {
 		l.Brief = &briefLine{Summary: b.Summary, Why: b.Why, Beyond: b.Beyond, Mixed: b.Mixed}

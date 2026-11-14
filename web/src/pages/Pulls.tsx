@@ -1,39 +1,44 @@
+import { Rocket } from "lucide-react";
 import { useState } from "react";
 import { useData, type PullLine } from "../api";
-import { BriefLabel, Label, PullIcon } from "../components/Status";
+import { Empty } from "../components/Empty";
+import { needsLook, PullRow } from "../components/PullRow";
+import { Skeleton } from "../components/Skeleton";
+import { PullIcon } from "../components/Status";
 import { Topbar } from "../components/Topbar";
-import { ago } from "../format";
-import { t, tn } from "../i18n";
+import { hoursSince } from "../format";
+import { t } from "../i18n";
 import { link, navigate, query } from "../router";
 
-const tabs = ["open", "merged", "closed", "all"] as const;
+const tabs = ["inbox", "open", "merged", "closed", "all"] as const;
+type Tab = (typeof tabs)[number];
 
-function Row({ p }: { p: PullLine }) {
-  return (
-    <a className="row tall" {...link("/pulls/" + p.pull.replace("#", "/"))}>
-      <span style={{ marginTop: 1 }}>
-        <PullIcon state={p.state} size={14} />
-      </span>
-      <span className="id">#{p.pull.split("#")[1]}</span>
-      <div className="lines">
-        <div className="title">{p.title}</div>
-        <div className="sub">{p.brief?.summary || t("pull.by", { author: p.author })}</div>
-      </div>
-      <div className="end">
-        {p.brief?.high_risks?.length ? <Label color="red">{tn("pulls.highRisks", p.brief.high_risks.length)}</Label> : null}
-        {p.overlaps_with?.length ? <Label color="orange">{t("pulls.overlaps", { list: p.overlaps_with.join(", #") })}</Label> : null}
-        <BriefLabel status={p.brief_status} />
-        <span className="label desktop-only">{p.author}</span>
-        <span className="date">{ago(p.merged || p.created)}</span>
-      </div>
-    </a>
-  );
+// inbox sorts pull requests by who has to act next: the user's merge first, then what asks for a closer look,
+// what agents are still working on, others' drafts, and what merged in the last three days.
+function inbox(pulls: PullLine[]) {
+  const open = pulls.filter((p) => p.state === "open" || p.state === "draft");
+  const look = open.filter(needsLook);
+  return [
+    { key: "merge", title: t("pulls.inbox.merge"), icon: "open" as const, items: open.filter((p) => p.state === "open" && !needsLook(p)) },
+    { key: "look", title: t("pulls.inbox.look"), icon: "open" as const, items: look },
+    { key: "agents", title: t("pulls.inbox.agents"), icon: "draft" as const, items: open.filter((p) => p.state === "draft" && p.task && !needsLook(p)) },
+    { key: "drafts", title: t("pulls.inbox.drafts"), icon: "draft" as const, items: open.filter((p) => p.state === "draft" && !p.task && !needsLook(p)) },
+    { key: "merged", title: t("pulls.inbox.merged"), icon: "merged" as const, items: pulls.filter((p) => p.state === "merged" && hoursSince(p.merged) < 72) },
+  ].filter((g) => g.items.length > 0);
 }
 
 export function Pulls() {
-  const [state, setState] = useState<(typeof tabs)[number]>((query("state") as any) || "open");
-  const { data, error } = useData<PullLine[]>("/pulls?limit=200&state=" + state);
-  const repos = Array.from(new Set((data || []).map((p) => p.pull.split("#")[0])));
+  const [tab, setTab] = useState<Tab>((query("state") as Tab) || "inbox");
+  const { data, error } = useData<PullLine[]>("/pulls?limit=200&state=" + (tab === "inbox" ? "all" : tab));
+  const groups =
+    tab === "inbox"
+      ? inbox(data || [])
+      : Array.from(new Set((data || []).map((p) => p.pull.split("#")[0]))).map((r) => ({
+          key: r,
+          title: r,
+          icon: undefined,
+          items: (data || []).filter((p) => p.pull.startsWith(r + "#")),
+        }));
   return (
     <>
       <Topbar crumbs={[t("nav.pulls")]}>
@@ -41,9 +46,9 @@ export function Pulls() {
           {tabs.map((s) => (
             <button
               key={s}
-              className={s === state ? "on" : ""}
+              className={(s === tab ? "on" : "") + (s !== "inbox" && s !== "open" ? " desktop-only" : "")}
               onClick={() => {
-                setState(s);
+                setTab(s);
                 navigate("/pulls?state=" + s, true);
               }}
             >
@@ -51,28 +56,29 @@ export function Pulls() {
             </button>
           ))}
         </div>
+        <a className="icon-btn mobile-only" {...link("/releases")} aria-label={t("nav.releases")}>
+          <Rocket size={16} />
+        </a>
       </Topbar>
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
-        {data?.length === 0 && (
-          <div className="blank">
-            <b>{t("pulls.none")}</b>
-            <span>{t("pulls.noneHint")}</span>
-          </div>
+        {!data && !error && <Skeleton />}
+        {data && groups.length === 0 && (
+          <Empty kind="pulls" title={tab === "inbox" ? t("pulls.cleared") : t("pulls.none")} desc={tab === "inbox" ? t("pulls.clearedHint") : t("pulls.noneHint")} />
         )}
-        {repos.map((r) => {
-          const in_ = (data || []).filter((p) => p.pull.startsWith(r + "#"));
-          return (
-            <div key={r}>
+        <div className="list">
+          {groups.map((g) => (
+            <div key={g.key}>
               <div className="group">
-                {r} <span className="n">{in_.length}</span>
+                {g.icon && <PullIcon state={g.icon} size={14} />}
+                {g.title} <span className="n">{g.items.length}</span>
               </div>
-              {in_.map((p) => (
-                <Row key={p.pull} p={p} />
+              {g.items.map((p) => (
+                <PullRow key={p.pull} p={p} />
               ))}
             </div>
-          );
-        })}
+          ))}
+        </div>
       </div>
     </>
   );

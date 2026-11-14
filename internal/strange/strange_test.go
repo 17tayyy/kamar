@@ -111,6 +111,9 @@ func TestAConversationGoesOnInItsSession(t *testing.T) {
 		t.Errorf("the second prompt lacks kamar's news:\n%s", p)
 	}
 	msgs, _ := s.Store.Messages(c.ID, 10)
+	if len(msgs) < 2 || string(msgs[1].Tools) != `[{"tool":"status"}]` {
+		t.Errorf("the tools of Strange's reply = %s", msgs[1].Tools)
+	}
 	var roles []string
 	for _, m := range msgs {
 		roles = append(roles, m.Role)

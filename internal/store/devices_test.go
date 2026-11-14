@@ -12,6 +12,14 @@ func TestPairingADevice(t *testing.T) {
 	if err != nil || len(p.ID) != 32 || len(p.Code) != 9 || p.Code[4] != '-' {
 		t.Fatalf("StartPairing = %+v, %v", p, err)
 	}
+	for _, r := range strings.ReplaceAll(p.Code, "-", "") {
+		if !strings.ContainsRune(codeLetters, r) {
+			t.Errorf("the code %s has %q, which is not a consonant", p.Code, r)
+		}
+	}
+	if w, err := s.WaitingPairing(strings.ToLower(p.Code)); err != nil || w.Name != "Desktop" || w.Code != p.Code {
+		t.Errorf("WaitingPairing = %+v, %v", w, err)
+	}
 	if _, err := s.ClaimPairing(p.ID); !errors.Is(err, ErrPending) {
 		t.Errorf("claiming before approval = %v", err)
 	}
@@ -24,6 +32,9 @@ func TestPairingADevice(t *testing.T) {
 	}
 	if _, err := s.ApprovePairing(p.Code); err == nil {
 		t.Error("a code was approved twice")
+	}
+	if _, err := s.WaitingPairing(p.Code); err == nil {
+		t.Error("an approved code still waits")
 	}
 	token, err := s.ClaimPairing(p.ID)
 	if err != nil || !strings.HasPrefix(token, "kamar_") {

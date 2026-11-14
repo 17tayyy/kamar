@@ -2,27 +2,37 @@ import type { Plan } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
 
-function Meter({ label, percent, resets }: { label: string; percent: number; resets?: string }) {
-  const level = percent >= 90 ? "full" : percent >= 70 ? "warn" : "";
+function Ring({ percent, label, resets }: { percent: number; label: string; resets?: string }) {
+  const c = 2 * Math.PI * 5;
+  const color = percent >= 90 ? "var(--red)" : percent >= 70 ? "var(--orange)" : "var(--text-2)";
   return (
-    <div className="meter" title={resets ? t("plan.resets", { when: ago(resets) }) : undefined}>
-      <div className="top">
-        <span>{label}</span>
-        <b>{percent}%</b>
-      </div>
-      <div className="bar">
-        <div className={"fill " + level} style={{ width: Math.max(2, Math.min(100, percent)) + "%" }} />
-      </div>
-    </div>
+    <span className="ring" title={resets ? `${label}: ${percent}% · ${t("plan.resets", { when: ago(resets) })}` : `${label}: ${percent}%`}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <circle cx="7" cy="7" r="5" fill="none" stroke="var(--active)" strokeWidth="2.2" />
+        <circle
+          cx="7"
+          cy="7"
+          r="5"
+          fill="none"
+          stroke={color}
+          strokeWidth="2.2"
+          strokeDasharray={`${(c * Math.min(100, percent)) / 100} ${c}`}
+          transform="rotate(-90 7 7)"
+          strokeLinecap="round"
+        />
+      </svg>
+      {label} <b>{percent}%</b>
+    </span>
   );
 }
 
-export function PlanMeters({ plan }: { plan?: Plan }) {
+// PlanRings are how much of the Claude plan is used: the five-hour window and the week, as small filling rings.
+export function PlanRings({ plan }: { plan?: Plan }) {
   if (!plan) return null;
   return (
-    <>
-      <Meter label={t("plan.fiveHour")} percent={plan.five_hour_used_percent} resets={plan.five_hour_resets} />
-      <Meter label={t("plan.week")} percent={plan.week_used_percent} resets={plan.week_resets} />
-    </>
+    <div className="plan">
+      <Ring label={t("plan.fiveHourShort")} percent={plan.five_hour_used_percent} resets={plan.five_hour_resets} />
+      <Ring label={t("plan.weekShort")} percent={plan.week_used_percent} resets={plan.week_resets} />
+    </div>
   );
 }
