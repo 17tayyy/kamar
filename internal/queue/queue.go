@@ -25,11 +25,19 @@ type Exec struct {
 	Factory   factory.Factory
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
 	OnFinish  func(ctx context.Context, id string)
+	stopEvery time.Duration
 }
 
+// ErrStopped is how a task ends when someone asks to stop it while it runs.
+var ErrStopped = errors.New("stopped on request")
+
 // Run runs a task the store has marked running, records how it ended, the plan's usage and its report, and opens
-// its pull request when it is done and wants one. A failure to publish stays on the task and is returned.
+// its pull request when it is done and wants one. A failure to publish stays on the task and is returned. When
+// someone asks the store to stop the task, its agent is stopped and the task ends cancelled, with ErrStopped.
 func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	go e.watchStop(ctx, t.ID, stop)
 	r, err := e.run(ctx, t, onEvent)
 	if e.OnFinish != nil {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -48,6 +56,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	state, failure := store.NotDone, r.Why
 	switch {
+	case errors.Is(context.Cause(ctx), ErrStopped):
+		state, failure, err = store.Cancelled, ErrStopped.Error(), ErrStopped
 	case err != nil:
 		state, failure = store.Failed, err.Error()
 	case r.Done():
@@ -72,6 +82,27 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		return r, fmt.Errorf("publishing: %w", err)
 	}
 	return r, nil
+}
+
+// watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it.
+func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCauseFunc) {
+	every := e.stopEvery
+	if every <= 0 {
+		every = 2 * time.Second
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if asked, err := e.Store.StopAsked(id); err == nil && asked {
+				stop(ErrStopped)
+				return
+			}
+		}
+	}
 }
 
 // Publish opens the pull request of a done task, or of one that needs a person, that has none yet, as when publishing
@@ -189,6 +220,8 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 	}
 	r, err := w.Exec.Run(ctx, t, onEvent)
 	switch {
+	case errors.Is(err, ErrStopped):
+		w.say("%s stopped on request", t.ID)
 	case err != nil:
 		w.say("%s failed: %v", t.ID, err)
 	case r.Done():

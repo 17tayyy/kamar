@@ -100,7 +100,7 @@ func newPublishCmd() *cobra.Command {
 func newCancelCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "cancel <id>",
-		Short: "Take a queued task out of the queue",
+		Short: "Take a queued task out of the queue, or stop a running one",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := open()
@@ -112,12 +112,13 @@ func newCancelCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ok, err := k.store.Cancel(t.ID)
+			stopping, err := k.store.Cancel(t.ID)
 			if err != nil {
 				return err
 			}
-			if !ok {
-				return fmt.Errorf("task %s is %s: only a queued task can be cancelled", t.ID, t.State)
+			if stopping {
+				fmt.Fprintf(cmd.OutOrStdout(), "stopping %s: the kamar that runs it stops its agent within seconds\n", t.ID)
+				return nil
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "cancelled %s\n", t.ID)
 			return nil
@@ -126,7 +127,11 @@ func newCancelCmd() *cobra.Command {
 }
 
 func describe(out io.Writer, t store.Task) {
-	fmt.Fprintf(out, "task %s: %s\n", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
+	state := strings.ReplaceAll(string(t.State), "_", " ")
+	if t.State == store.Running && !t.StopAsked.IsZero() {
+		state = "stopping"
+	}
+	fmt.Fprintf(out, "task %s: %s\n", t.ID, state)
 	base := t.Base
 	if base == "" {
 		base = "its default branch"

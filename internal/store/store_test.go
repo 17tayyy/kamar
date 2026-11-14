@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,11 +65,11 @@ func TestTasksGoThroughTheQueueInOrder(t *testing.T) {
 	}
 }
 
-func TestATaskIsCancelledOnlyWhileQueued(t *testing.T) {
+func TestCancellingTakesAQueuedTaskOutAndAsksARunningOneToStop(t *testing.T) {
 	s, _ := open(t)
 	queued, _ := s.Add(Task{Source: "a", Text: "x"})
-	if ok, err := s.Cancel(queued.ID); !ok || err != nil {
-		t.Fatalf("Cancel = %v, %v", ok, err)
+	if stopping, err := s.Cancel(queued.ID); stopping || err != nil {
+		t.Fatalf("Cancel = %v, %v", stopping, err)
 	}
 	if got, _ := s.Get(queued.ID); got.State != Cancelled {
 		t.Errorf("state = %s", got.State)
@@ -80,11 +81,26 @@ func TestATaskIsCancelledOnlyWhileQueued(t *testing.T) {
 	if err := s.Start(running.ID); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := s.Cancel(running.ID); ok {
-		t.Error("a running task was cancelled from the store")
+	if asked, _ := s.StopAsked(running.ID); asked {
+		t.Error("a stop was asked before anyone asked it")
 	}
-	if err := s.Start(running.ID); err == nil {
-		t.Error("a running task was started twice")
+	if stopping, err := s.Cancel(running.ID); !stopping || err != nil {
+		t.Fatalf("Cancel of a running task = %v, %v", stopping, err)
+	}
+	if asked, _ := s.StopAsked(running.ID); !asked {
+		t.Error("the stop was not asked")
+	}
+	if got, _ := s.Get(running.ID); got.State != Running || got.StopAsked.IsZero() {
+		t.Errorf("a running task asked to stop = %+v", got)
+	}
+	if err := s.Finish(running.ID, Cancelled, nil, "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Cancel(running.ID); err == nil || !strings.Contains(err.Error(), "is cancelled") {
+		t.Errorf("cancelling an ended task: %v", err)
+	}
+	if _, err := s.Cancel("nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("cancelling a missing task: %v", err)
 	}
 }
 

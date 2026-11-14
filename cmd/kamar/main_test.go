@@ -135,7 +135,7 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	if out, err := execute(t, "cancel", ids[1][:4]); err != nil || out != "cancelled "+ids[1]+"\n" {
 		t.Errorf("cancel = %q, %v", out, err)
 	}
-	if _, err := execute(t, "cancel", ids[1]); err == nil || !strings.Contains(err.Error(), "only a queued task") {
+	if _, err := execute(t, "cancel", ids[1]); err == nil || !strings.Contains(err.Error(), "only a queued or running task") {
 		t.Errorf("cancelling twice: %v", err)
 	}
 	out, _ := execute(t, "tasks")

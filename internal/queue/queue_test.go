@@ -118,6 +118,36 @@ func TestPublishingAgainNeedsNoAgent(t *testing.T) {
 	}
 }
 
+func TestARunningTaskStopsWhenAsked(t *testing.T) {
+	s, f := setup(t, "sleep 30")
+	e := Exec{Store: s, Factory: f, stopEvery: 20 * time.Millisecond}
+	e.Factory.Runner.Grace = 100 * time.Millisecond
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Take long"})
+	if err := s.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error)
+	go func() {
+		_, err := e.Run(context.Background(), task, nil)
+		ended <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if stopping, err := s.Cancel(task.ID); !stopping || err != nil {
+		t.Fatalf("Cancel = %v, %v", stopping, err)
+	}
+	select {
+	case err := <-ended:
+		if !errors.Is(err, ErrStopped) {
+			t.Errorf("Run = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the task did not stop")
+	}
+	if got, _ := s.Get(task.ID); got.State != store.Cancelled || got.Error != "stopped on request" {
+		t.Errorf("a stopped task = %s, %q", got.State, got.Error)
+	}
+}
+
 func TestTheWorkerKeepsToItsAgents(t *testing.T) {
 	marks := t.TempDir()
 	// Each agent marks its start, waits, notes how many are running, and marks its end.

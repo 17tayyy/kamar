@@ -32,24 +32,25 @@ const (
 	Cancelled  State = "cancelled"
 )
 
-// Task is one piece of work and what came of it: Issue is the Linear issue it comes from, if any, and Report the
-// factory's report once it ran, as JSON.
+// Task is one piece of work and what came of it: Issue is the Linear issue it comes from, if any, Report the
+// factory's report once it ran, as JSON, and StopAsked when someone asked to stop it while it ran.
 type Task struct {
-	ID       string
-	Issue    string
-	Source   string
-	Base     string
-	Text     string
-	Gates    []gates.Gate
-	WantsPR  bool
-	State    State
-	Report   json.RawMessage
-	PRNumber int
-	PRURL    string
-	Error    string
-	Created  time.Time
-	Started  time.Time
-	Finished time.Time
+	ID        string
+	Issue     string
+	Source    string
+	Base      string
+	Text      string
+	Gates     []gates.Gate
+	WantsPR   bool
+	State     State
+	Report    json.RawMessage
+	PRNumber  int
+	PRURL     string
+	Error     string
+	Created   time.Time
+	Started   time.Time
+	Finished  time.Time
+	StopAsked time.Time
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -108,7 +109,8 @@ CREATE TABLE releases (
 CREATE TABLE synced (
 	repo TEXT PRIMARY KEY,
 	at   TEXT NOT NULL
-);`}
+);`, `
+ALTER TABLE tasks ADD COLUMN stop_asked TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -206,14 +208,41 @@ func (s *Store) SetPR(id string, number int, url string) error {
 	return affected(res, err, ErrNotFound)
 }
 
-// Cancel takes a queued task out of the queue, and reports whether it was queued.
-func (s *Store) Cancel(id string) (bool, error) {
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state = ?`, Cancelled, stamp(time.Now()), id, Queued)
-	if err != nil {
+// Cancel takes a queued task out of the queue, or asks the kamar that runs a running one to stop it, and reports
+// whether the task is stopping rather than cancelled already. A task that has ended cannot be cancelled.
+func (s *Store) Cancel(id string) (stopping bool, err error) {
+	now := stamp(time.Now())
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state = ?`, Cancelled, now, id, Queued)
+	if n, err := rows(res, err); err != nil || n > 0 {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	res, err = s.db.Exec(`UPDATE tasks SET stop_asked = ? WHERE id = ? AND state = ?`, now, id, Running)
+	if n, err := rows(res, err); err != nil || n > 0 {
+		return n > 0, err
+	}
+	var state State
+	err = s.db.QueryRow(`SELECT state FROM tasks WHERE id = ?`, id).Scan(&state)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, fmt.Errorf("%w: %s", ErrNotFound, id)
+	case err != nil:
+		return false, err
+	}
+	return false, fmt.Errorf("task %s is %s: only a queued or running task can be cancelled", id, strings.ReplaceAll(string(state), "_", " "))
+}
+
+func rows(res sql.Result, err error) (int64, error) {
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// StopAsked reports whether someone asked to stop a task.
+func (s *Store) StopAsked(id string) (bool, error) {
+	var asked string
+	err := s.db.QueryRow(`SELECT stop_asked FROM tasks WHERE id = ?`, id).Scan(&asked)
+	return asked != "", err
 }
 
 // Abandon marks failed the tasks left running by a kamar that stopped without finishing them, those whose process
@@ -329,15 +358,15 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u, parse(at), nil
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked`
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
-	var g, report, created, started, finished string
+	var g, report, created, started, finished, stop string
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished); err != nil {
+		&created, &started, &finished, &stop); err != nil {
 		return t, err
 	}
 	if err := json.Unmarshal([]byte(g), &t.Gates); err != nil {
@@ -346,7 +375,7 @@ func scan(row scanner) (Task, error) {
 	if report != "" {
 		t.Report = json.RawMessage(report)
 	}
-	t.Created, t.Started, t.Finished = parse(created), parse(started), parse(finished)
+	t.Created, t.Started, t.Finished, t.StopAsked = parse(created), parse(started), parse(finished), parse(stop)
 	return t, nil
 }
 
