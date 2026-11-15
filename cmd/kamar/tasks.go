@@ -175,3 +175,32 @@ func age(t time.Time) string {
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
 }
+
+// newPauseCmd is kamar pause, which stops queued tasks from starting, or kamar resume, which lets them start again.
+func newPauseCmd(pause bool) *cobra.Command {
+	use, short := "resume", "Let queued tasks start again"
+	if pause {
+		use, short = "pause", "Stop queued tasks from starting; the running ones go on"
+	}
+	return &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			if err := k.store.SetPaused(pause); err != nil {
+				return err
+			}
+			if pause {
+				fmt.Fprintln(cmd.OutOrStdout(), "the queue is paused: kamar resume starts it again")
+			} else {
+				fmt.Fprintln(cmd.OutOrStdout(), "the queue goes on")
+			}
+			return nil
+		},
+	}
+}

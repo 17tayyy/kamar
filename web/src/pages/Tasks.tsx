@@ -1,6 +1,10 @@
-import { GitPullRequest, LayoutGrid, List, Plus } from "lucide-react";
+import { GitPullRequest, LayoutGrid, List, Plus, Square } from "lucide-react";
 import { useState } from "react";
-import { useData, type Status, type TaskLine, type TaskState } from "../api";
+import { api, useData, type Status, type TaskLine, type TaskState } from "../api";
+import { Orbit } from "../components/Orbit";
+import { SelectionBar, useSelection } from "../components/Selection";
+import { later } from "../components/Toast";
+import { askAbout } from "./Pulls";
 import { Empty } from "../components/Empty";
 import { Keys } from "../components/Keys";
 import { Skeleton } from "../components/Skeleton";
@@ -8,7 +12,7 @@ import { StatusIcon, Tag } from "../components/Status";
 import { TaskRow } from "../components/TaskRow";
 import { Topbar } from "../components/Topbar";
 import { ago, shortRepo } from "../format";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { link } from "../router";
 
 const groups: { key: string; icon: TaskState; title: () => string; states: TaskState[] }[] = [
@@ -52,6 +56,10 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const [view, setView] = useState(saved);
   const repos = Array.from(new Set([...(status?.repos.map((r) => r.repo) || []), ...(tasks?.map((x) => x.repo) || [])]));
   const shown = (tasks || []).filter((x) => !repo || x.repo === repo);
+  const listed = groups.flatMap((g) => shown.filter((x) => g.states.includes(x.state)));
+  const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
+  const picked = listed.filter((x) => sel.has(x.id));
+  const stoppable = picked.filter((x) => x.state === "queued" || x.state === "running");
   function choose(v: "list" | "board") {
     setView(v);
     try {
@@ -130,7 +138,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
                       {g.title()} <span className="n">{in_.length}</span>
                     </div>
                     {in_.map((x) => (
-                      <TaskRow key={x.id} task={x} live={g.key === "running"} />
+                      <TaskRow key={x.id} task={x} live={g.key === "running"} sel={sel} />
                     ))}
                   </div>
                 );
@@ -138,6 +146,23 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
             </div>
           </div>
         ))}
+      <SelectionBar sel={sel}>
+        <button className="btn" onClick={() => askAbout(picked.map((x) => ({ kind: "task", ref: x.id, title: x.task })))}>
+          <Orbit size={14} /> {t("strange.ask")}
+        </button>
+        {stoppable.length > 0 && (
+          <button
+            className="btn quiet danger"
+            onClick={() => {
+              const ids = stoppable.map((x) => x.id);
+              sel.clear();
+              later(tn("select.stopping", ids.length), () => Promise.all(ids.map((id) => api(`/tasks/${id}/cancel`, {}))));
+            }}
+          >
+            <Square size={11} /> {tn("select.stop", stoppable.length)}
+          </button>
+        )}
+      </SelectionBar>
     </>
   );
 }

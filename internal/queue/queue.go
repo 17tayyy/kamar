@@ -172,12 +172,24 @@ func (w *Worker) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	paused, polled := time.Time{}, time.Time{}
+	held := false
 	for ctx.Err() == nil {
 		if w.Intake != nil && time.Since(polled) >= w.pollEvery() {
 			polled = time.Now()
 			if _, err := w.Intake.Poll(ctx); err != nil && ctx.Err() == nil {
 				w.say("taking issues: %v", err)
 			}
+		}
+		if p, _, err := w.Exec.Store.Paused(); err == nil && p {
+			if !held {
+				w.say("the queue is paused: no task starts until it is resumed")
+				held = true
+			}
+			w.sleep(ctx, w.holdEvery())
+			continue
+		} else if held {
+			w.say("the queue goes on")
+			held = false
 		}
 		if until, why := w.paused(); !until.IsZero() {
 			if !until.Equal(paused) {
@@ -250,6 +262,10 @@ func (w *Worker) sleep(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-time.After(d):
 	}
+}
+
+func (w *Worker) holdEvery() time.Duration {
+	return min(w.every(), 2*time.Second)
 }
 
 func (w *Worker) pollEvery() time.Duration {

@@ -5,6 +5,7 @@ import { useAgentParts } from "../agents";
 import { ago, clock, shortRepo } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
+import { Pick, type Selection } from "./Selection";
 import { StatusIcon, Tag } from "./Status";
 import { toast } from "./Toast";
 
@@ -20,7 +21,7 @@ export function useTick(on: boolean) {
 
 // TaskRow is a task in a list: where it stands, what it asked for and, while it runs, what its agent does now and
 // for how long.
-export function TaskRow({ task, live, verb }: { task: TaskLine; live?: boolean; verb?: string }) {
+export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: boolean; verb?: string; sel?: Selection }) {
   const parts = useAgentParts(task.id);
   const running = task.state === "running";
   const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
@@ -30,11 +31,11 @@ export function TaskRow({ task, live, verb }: { task: TaskLine; live?: boolean; 
   const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
   const tall = !!(second || why);
   return (
-    <a className={"row" + (tall ? " tall" : "")} {...link("/tasks/" + task.id)}>
+    <a className={"row" + (tall ? " tall" : "") + (sel?.has(task.id) ? " selected" : "")} {...link("/tasks/" + task.id)}>
       {verb && <span className="verb hot lead">{verb}</span>}
-      <span className="lead">
+      <Pick id={task.id} sel={sel}>
         <StatusIcon state={task.state} />
-      </span>
+      </Pick>
       <span className="id">{task.id}</span>
       <div className="lines">
         <div className="title">{task.task}</div>

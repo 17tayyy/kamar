@@ -410,6 +410,23 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
 }
 
+// pause pauses the queue or resumes it: while paused, no queued task starts, and the running ones go on.
+func (s *Server) pause(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Paused bool `json:"paused"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.Store.SetPaused(in.Paused); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]bool{"paused": in.Paused})
+}
+
 type deviceView struct {
 	ID     string    `json:"id"`
 	Name   string    `json:"name"`

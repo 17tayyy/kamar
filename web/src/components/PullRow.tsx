@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { link } from "../router";
 import { Diffstat } from "./Diffstat";
 import { Avatar } from "./People";
+import { Pick, type Selection } from "./Selection";
 import { BriefGlyph, OverlapGlyph, PullIcon, RiskGlyph } from "./Status";
 
 export function highRisks(p: PullLine): number {
@@ -18,16 +19,16 @@ export function needsLook(p: PullLine): boolean {
 
 // PullRow is a pull request in a list: what it is, its brief in a line, what to mind, how big, whose and how old;
 // the age turns amber after a day waiting and red after three.
-export function PullRow({ p, verb }: { p: PullLine; verb?: string }) {
+export function PullRow({ p, verb, sel }: { p: PullLine; verb?: string; sel?: Selection }) {
   const waiting = p.state === "open" || p.state === "draft";
   const age = hoursSince(p.created);
   const late = waiting && age > 72 ? " late" : waiting && age > 24 ? " warn" : "";
   return (
-    <a className="row tall" {...link("/pulls/" + p.pull.replace("#", "/"))}>
+    <a className={"row tall" + (sel?.has(p.pull) ? " selected" : "")} {...link("/pulls/" + p.pull.replace("#", "/"))}>
       {verb && <span className="verb hot lead">{verb}</span>}
-      <span className="lead">
+      <Pick id={p.pull} sel={sel}>
         <PullIcon state={p.state} size={14} />
-      </span>
+      </Pick>
       <span className="id">#{p.pull.split("#")[1]}</span>
       <div className="lines">
         <div className="title">{p.title}</div>

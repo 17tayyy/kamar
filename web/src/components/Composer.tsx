@@ -99,7 +99,8 @@ function Picker({ chosen, onToggle, onClose }: { chosen: Attached[]; onToggle: (
         ))}
       </div>
       <div className="picker-list" ref={list}>
-        {data && items.length === 0 && <div className="picker-empty">{q ? t("palette.nothing", { q }) : t("ctx.none")}</div>}
+        {!data && <div className="picker-empty">{t("common.loading")}</div>}
+        {data && items.length === 0 && !data.errors?.[kind] && <div className="picker-empty">{q ? t("palette.nothing", { q }) : t("ctx.none")}</div>}
         {items.map((c, i) => {
           const head = kind === "all" && c.kind !== last ? c.kind : "";
           last = c.kind;
@@ -176,6 +177,10 @@ export function Composer({
   fallback,
   onModel,
   initial = [],
+  autoFocus = true,
+  below = false,
+  className = "",
+  placeholder,
 }: {
   busy: boolean;
   onSend: (text: string, attached: Attached[]) => void;
@@ -186,6 +191,10 @@ export function Composer({
   fallback?: string;
   onModel?: (model: string, effort: string) => void;
   initial?: Attached[];
+  autoFocus?: boolean;
+  below?: boolean;
+  className?: string;
+  placeholder?: string;
 }) {
   const [text, setText] = useState("");
   const [chosen, setChosen] = useState<Attached[]>(initial);
@@ -204,7 +213,9 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 220) + "px";
   }, [text]);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => {
+    if (autoFocus) ref.current?.focus();
+  }, [autoFocus]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
@@ -225,7 +236,7 @@ export function Composer({
   }
   const modelLabel = (model ? modelName(model) : t("model.default")) + (effort ? " · " + t(("effort." + effort) as any) : "");
   return (
-    <div className="composer">
+    <div className={"composer" + (below ? " below" : "") + (className ? " " + className : "")}>
       <div className="composer-box" ref={box}>
         {chosen.length > 0 && (
           <div className="chips">
@@ -239,7 +250,7 @@ export function Composer({
           rows={1}
           value={text}
           enterKeyHint="send"
-          placeholder={busy ? t("strange.placeholderBusy") : t("strange.placeholder")}
+          placeholder={busy ? t("strange.placeholderBusy") : placeholder || t("strange.placeholder")}
           onChange={(e) => {
             const v = e.target.value;
             if (v.endsWith("@") && (v.length === 1 || /\s@$/.test(v)) && v.length > text.length) {

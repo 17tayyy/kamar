@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -53,7 +54,10 @@ func (c Client) Issues(ctx context.Context, r Repo, limit int) ([]Issue, error) 
 	if err != nil {
 		return nil, err
 	}
-	if status != 200 {
+	switch {
+	case status == http.StatusForbidden || status == http.StatusNotFound:
+		return nil, fmt.Errorf("github: the token may not read the issues of %s: give it Issues, read only, under its Repository permissions", r)
+	case status != http.StatusOK:
 		return nil, fmt.Errorf("github: listing the issues of %s: %d %s", r, status, strings.TrimSpace(body))
 	}
 	var out []Issue

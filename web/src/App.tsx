@@ -6,6 +6,8 @@ import { NewTask } from "./components/NewTask";
 import { Palette } from "./components/Palette";
 import { Keys } from "./components/Keys";
 import { PlanRings } from "./components/Plan";
+import { QueueToggle, setPaused } from "./components/Queue";
+import { QuickAsk } from "./components/QuickAsk";
 import { Toaster } from "./components/Toast";
 import { t } from "./i18n";
 import { Now } from "./pages/Now";
@@ -39,6 +41,7 @@ function Shell() {
   const [palette, setPalette] = useState(false);
   const [adding, setAdding] = useState(false);
   const [digest, setDigest] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [offline, setOffline] = useState(false);
   const pendingG = useRef(0);
   useLive(takeAgentEvent);
@@ -55,12 +58,17 @@ function Shell() {
         setPalette((p) => !p);
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setAsking((a) => !a);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         navigate("/settings");
         return;
       }
-      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || digest) return;
+      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || digest || asking) return;
       const k = e.key.toLowerCase();
       if (Date.now() - pendingG.current < 900) {
         pendingG.current = 0;
@@ -79,7 +87,17 @@ function Shell() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette, adding, digest]);
+  }, [palette, adding, digest, asking]);
+
+  const paused = !!status?.queue_paused_since;
+  useEffect(() => {
+    // The desktop app's tray menu reaches the page through these.
+    (window as any).kamar = {
+      newTask: () => setAdding(true),
+      ask: () => setAsking(true),
+      togglePause: () => setPaused(!paused),
+    };
+  }, [paused]);
 
   const section = path.split("?")[0].split("/")[1] || "";
   const waiting = status?.proposals_waiting?.length || 0;
@@ -138,6 +156,7 @@ function Shell() {
             <SettingsIcon size={15} />
             {t("nav.settings")}
           </a>
+          <QueueToggle status={status} />
           {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
           <PlanRings plan={status?.plan} />
         </div>
@@ -166,7 +185,8 @@ function Shell() {
           <WifiOff size={13} /> {t("live.off")}
         </div>
       )}
-      {palette && <Palette onClose={() => setPalette(false)} onNewTask={newTask} onDigest={openDigest} />}
+      {palette && <Palette onClose={() => setPalette(false)} onNewTask={newTask} onDigest={openDigest} onAsk={() => setAsking(true)} paused={paused} />}
+      {asking && <QuickAsk onClose={() => setAsking(false)} />}
       {adding && <NewTask repos={status?.repos.map((r) => r.repo) || []} onClose={() => setAdding(false)} />}
       {digest && <DigestDialog onClose={() => setDigest(false)} />}
     </div>

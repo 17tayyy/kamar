@@ -1,4 +1,6 @@
 import { Rocket } from "lucide-react";
+import { Orbit } from "../components/Orbit";
+import { SelectionBar, useSelection } from "../components/Selection";
 import { useState } from "react";
 import { useData, type PullLine } from "../api";
 import { Empty } from "../components/Empty";
@@ -39,6 +41,8 @@ export function Pulls() {
           icon: undefined,
           items: (data || []).filter((p) => p.pull.startsWith(r + "#")),
         }));
+  const sel = useSelection(groups.flatMap((g) => g.items.map((p) => p.pull)));
+  const byID = new Map((data || []).map((p) => [p.pull, p]));
   return (
     <>
       <Topbar crumbs={[t("nav.pulls")]}>
@@ -74,12 +78,25 @@ export function Pulls() {
                 {g.title} <span className="n">{g.items.length}</span>
               </div>
               {g.items.map((p) => (
-                <PullRow key={p.pull} p={p} />
+                <PullRow key={p.pull} p={p} sel={sel} />
               ))}
             </div>
           ))}
         </div>
       </div>
+      <SelectionBar sel={sel}>
+        <button
+          className="btn"
+          onClick={() => askAbout(sel.ids.map((id) => ({ kind: "pull", ref: id, title: byID.get(id)?.title || id })))}
+        >
+          <Orbit size={14} /> {t("strange.ask")}
+        </button>
+      </SelectionBar>
     </>
   );
+}
+
+// askAbout opens a new conversation with Strange with these attached.
+export function askAbout(items: { kind: string; ref: string; title: string }[]) {
+  navigate("/strange/new?ctx=" + encodeURIComponent(JSON.stringify(items)));
 }

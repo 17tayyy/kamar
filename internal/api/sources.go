@@ -110,6 +110,7 @@ type GitHubIssues struct {
 type cached struct {
 	at     time.Time
 	issues []github.Issue
+	err    error
 }
 
 func (g *GitHubIssues) issues(ctx context.Context, r config.Repo) (github.Repo, github.Client, []github.Issue, error) {
@@ -121,19 +122,18 @@ func (g *GitHubIssues) issues(ctx context.Context, r config.Repo) (github.Repo, 
 	hit, ok := g.cache[r.Source]
 	g.mu.Unlock()
 	if ok && time.Since(hit.at) < time.Minute {
-		return gr, c, hit.issues, nil
+		return gr, c, hit.issues, hit.err
 	}
 	issues, err := c.Issues(ctx, gr, 60)
-	if err != nil {
-		return gr, c, nil, err
+	if ctx.Err() == nil {
+		g.mu.Lock()
+		if g.cache == nil {
+			g.cache = map[string]cached{}
+		}
+		g.cache[r.Source] = cached{at: time.Now(), issues: issues, err: err}
+		g.mu.Unlock()
 	}
-	g.mu.Lock()
-	if g.cache == nil {
-		g.cache = map[string]cached{}
-	}
-	g.cache[r.Source] = cached{at: time.Now(), issues: issues}
-	g.mu.Unlock()
-	return gr, c, issues, nil
+	return gr, c, issues, err
 }
 
 // Ready is whether there are issues to list: kamar has repositories and the token to read their issues.
@@ -142,10 +142,27 @@ func (g *GitHubIssues) Ready() bool {
 }
 
 func (g *GitHubIssues) List(ctx context.Context, q string) ([]Candidate, error) {
+	type read struct {
+		gr     github.Repo
+		issues []github.Issue
+		err    error
+	}
+	repos := g.Config.Get().Repos
+	got := make([]read, len(repos))
+	var wg sync.WaitGroup
+	for i, r := range repos {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			gr, _, issues, err := g.issues(ctx, r)
+			got[i] = read{gr, issues, err}
+		}()
+	}
+	wg.Wait()
 	var out []Candidate
 	var firstErr error
-	for _, r := range g.Config.Get().Repos {
-		gr, _, issues, err := g.issues(ctx, r)
+	for _, rd := range got {
+		gr, issues, err := rd.gr, rd.issues, rd.err
 		if err != nil {
 			firstErr = cmp(firstErr, err)
 			continue

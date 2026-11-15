@@ -314,6 +314,7 @@ func (s *Store) Version() (string, error) {
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') FROM proposals) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') || ':' || COALESCE(SUM(LENGTH(brief_sha)), 0) FROM pulls) || '|' ||
 		(SELECT COUNT(*) FROM releases) || '|' ||
-		(SELECT COALESCE(MAX(updated_at), '') FROM usage)`).Scan(&v)
+		(SELECT COALESCE(MAX(updated_at), '') FROM usage) || '|' ||
+		(SELECT COALESCE(MAX(updated_at), '') FROM flags)`).Scan(&v)
 	return v, err
 }

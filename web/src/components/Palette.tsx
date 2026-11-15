@@ -1,14 +1,15 @@
-import { CornerDownLeft, FolderPlus, GitPullRequest, LayoutGrid, MessageCircle, Newspaper, Plus, Rocket, Search, Settings, Sun } from "lucide-react";
+import { CornerDownLeft, FolderPlus, GitPullRequest, LayoutGrid, MessageCircle, Newspaper, Pause, Play, Plus, Rocket, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type ConversationLine, type PullLine, type TaskLine } from "../api";
 import { t } from "../i18n";
 import { navigate } from "../router";
+import { setPaused } from "./Queue";
 import { PullIcon, StatusIcon } from "./Status";
 
 type Item = { group: string; icon: ReactNode; label: string; keys?: string[]; run: () => void; text: string };
 
 // Palette finds anything in kamar and does anything there, by typing: Ctrl+K opens it.
-export function Palette({ onClose, onNewTask, onDigest }: { onClose: () => void; onNewTask: () => void; onDigest: () => void }) {
+export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClose: () => void; onNewTask: () => void; onDigest: () => void; onAsk: () => void; paused: boolean }) {
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const [tasks, setTasks] = useState<TaskLine[]>([]);
@@ -26,7 +27,8 @@ export function Palette({ onClose, onNewTask, onDigest }: { onClose: () => void;
   const items = useMemo<Item[]>(() => {
     const actions: Item[] = [
       { group: t("palette.actions"), icon: <Plus size={15} />, label: t("task.new"), keys: ["C"], run: onNewTask, text: "" },
-      { group: t("palette.actions"), icon: <MessageCircle size={15} />, label: t("strange.new"), run: go("/strange/new"), text: "" },
+      { group: t("palette.actions"), icon: <MessageCircle size={15} />, label: t("strange.ask"), keys: ["Mod", "J"], run: onAsk, text: "" },
+      { group: t("palette.actions"), icon: paused ? <Play size={15} /> : <Pause size={15} />, label: paused ? t("queue.resumeLong") : t("queue.pauseLong"), run: () => setPaused(!paused), text: "" },
       { group: t("palette.actions"), icon: <Newspaper size={15} />, label: t("strange.digest"), run: onDigest, text: "" },
       { group: t("palette.goTo"), icon: <Sun size={15} />, label: t("nav.now"), keys: ["G", "N"], run: go("/"), text: "" },
       { group: t("palette.goTo"), icon: <MessageCircle size={15} />, label: t("nav.strange"), keys: ["G", "S"], run: go("/strange"), text: "" },
@@ -56,7 +58,7 @@ export function Palette({ onClose, onNewTask, onDigest }: { onClose: () => void;
         .slice(0, 6),
     ];
     return found;
-  }, [q, tasks, pulls, convs, onNewTask, onDigest]);
+  }, [q, tasks, pulls, convs, onNewTask, onDigest, onAsk, paused]);
 
   useEffect(() => setAt(0), [q]);
   useEffect(() => {

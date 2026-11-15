@@ -129,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/proposals", s.proposals)
 	paired("POST /api/proposals/{id}/decide", s.decide)
 
+	paired("POST /api/queue", s.pause)
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/found", s.found)

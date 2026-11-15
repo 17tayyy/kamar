@@ -140,6 +140,7 @@ export interface Status {
   latest_releases: { repo: string; name: string; at: string; pulls: number[] }[];
   plan?: Plan;
   repos: { repo: string; source: string; last_read_from_github?: string }[];
+  queue_paused_since?: string;
 }
 
 export interface RepoSetting {

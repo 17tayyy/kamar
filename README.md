@@ -48,7 +48,9 @@ repos:
 ```
 
 - `kamar add` queues a task, `kamar tasks` and `kamar task <id>` show how they went, and
-  `kamar cancel <id>` takes one out of the queue or stops it while it runs.
+  `kamar cancel <id>` takes one out of the queue or stops it while it runs. `kamar pause`
+  keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
+  same from the sidebar.
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
   kamar's, each with a brief: what it does, why, its risks and what it does beyond what it
   was asked. `kamar pr owner/name#7` shows a brief whole, and `kamar releases` shows what

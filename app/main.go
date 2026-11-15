@@ -175,8 +175,21 @@ func main() {
 	tray := app.SystemTray.New()
 	tray.SetIcon(icon)
 	tray.SetTooltip("Kamar")
+	// page runs one of the hooks kamar's page leaves for the tray, on the page the window shows, if it is kamar's.
+	page := func(hook string, showing bool) func(*application.Context) {
+		return func(*application.Context) {
+			if showing {
+				show()
+			}
+			window.ExecJS("window.kamar && window.kamar." + hook + "()")
+		}
+	}
 	menu := app.NewMenu()
 	menu.Add("Open Kamar").OnClick(func(*application.Context) { show() })
+	menu.Add("New task…").OnClick(page("newTask", true))
+	menu.Add("Ask Strange…").OnClick(page("ask", true))
+	menu.Add("Pause or resume the queue").OnClick(page("togglePause", false))
+	menu.AddSeparator()
 	menu.Add("Reload").OnClick(func(*application.Context) {
 		if reachable(s.Server) == nil {
 			window.SetURL(appURL(s.Server))

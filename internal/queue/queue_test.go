@@ -229,6 +229,46 @@ func TestTheWorkerWaitsForThePlan(t *testing.T) {
 	}
 }
 
+func TestNoTaskStartsWhileTheQueueIsPaused(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	if err := s.SetPaused(true); err != nil {
+		t.Fatal(err)
+	}
+	if p, since, _ := s.Paused(); !p || since.IsZero() {
+		t.Fatalf("Paused = %v, %v", p, since)
+	}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
+	var mu sync.Mutex
+	var said []string
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond,
+		Say: func(line string) { mu.Lock(); said = append(said, line); mu.Unlock() }}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	time.Sleep(200 * time.Millisecond)
+	if got, _ := s.Get(task.ID); got.State != store.Queued {
+		t.Fatalf("a task was taken while the queue was paused: %s", got.State)
+	}
+	s.SetPaused(false)
+	for ctx.Err() == nil {
+		if got, _ := s.Get(task.ID); got.State == store.Done {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got, _ := s.Get(task.ID); got.State != store.Done {
+		t.Errorf("after resuming, the task is %s", got.State)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(said) < 2 || !strings.Contains(said[0], "paused") || said[1] != "the queue goes on" {
+		t.Errorf("the worker said: %q", said)
+	}
+}
+
 type countingIntake struct {
 	mu    sync.Mutex
 	polls int

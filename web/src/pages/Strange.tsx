@@ -386,7 +386,12 @@ function Start() {
           <h2>{t("strange.hello")}</h2>
           <p>{t("strange.empty")}</p>
           <div className="starters">
-            {(initial.length ? [t("strange.sCtxHow"), t("strange.sCtxLeft"), t("strange.sCtxDo")] : starters(s)).map((q) => (
+            {(initial.length > 1
+              ? [t("strange.sCtxHowN"), t("strange.sCtxLeftN"), t("strange.sCtxDoN")]
+              : initial.length
+                ? [t("strange.sCtxHow"), t("strange.sCtxLeft"), t("strange.sCtxDo")]
+                : starters(s)
+            ).map((q) => (
               <button key={q} disabled={busy} onClick={() => start(q, initial)}>
                 <MessageCircle size={14} />
                 {q}

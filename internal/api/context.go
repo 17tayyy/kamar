@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/repo"
@@ -57,29 +58,43 @@ func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 		Items  []Candidate       `json:"items"`
 		Errors map[string]string `json:"errors,omitempty"`
 	}{Kinds: []string{}, Items: []Candidate{}}
-	for _, k := range kinds {
-		if srcs[k] == nil || (kind != "" && kind != "all" && kind != k) {
-			if srcs[k] != nil {
-				out.Kinds = append(out.Kinds, k)
-			}
+	type listed struct {
+		items []Candidate
+		err   error
+	}
+	got := make([]listed, len(kinds))
+	var wg sync.WaitGroup
+	for i, k := range kinds {
+		if srcs[k] == nil {
 			continue
 		}
 		out.Kinds = append(out.Kinds, k)
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-		items, err := srcs[k].List(ctx, q)
-		cancel()
-		if err != nil {
+		if kind != "" && kind != "all" && kind != k {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+			defer cancel()
+			items, err := srcs[k].List(ctx, q)
+			got[i] = listed{items, err}
+		}()
+	}
+	wg.Wait()
+	limit := 60
+	if kind == "" || kind == "all" {
+		limit = 6
+	}
+	for i, k := range kinds {
+		if got[i].err != nil {
 			if out.Errors == nil {
 				out.Errors = map[string]string{}
 			}
-			out.Errors[k] = err.Error()
+			out.Errors[k] = got[i].err.Error()
 			continue
 		}
-		limit := 60
-		if kind == "" || kind == "all" {
-			limit = 6
-		}
-		out.Items = append(out.Items, items[:min(len(items), limit)]...)
+		out.Items = append(out.Items, got[i].items[:min(len(got[i].items), limit)]...)
 	}
 	reply(w, http.StatusOK, out)
 }

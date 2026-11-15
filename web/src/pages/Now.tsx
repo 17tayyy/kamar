@@ -1,50 +1,55 @@
-import { ArrowUp, Bot, CircleCheck, FolderGit2, GitPullRequest, Plus, Rocket, Settings, Sparkle } from "lucide-react";
+import { Bot, CircleCheck, FolderGit2, GitPullRequest, Pause, Plus, Rocket, Settings, Sparkle } from "lucide-react";
 import { useState } from "react";
-import { api, useData, type Status } from "../api";
+import { useData, type Attached, type Status } from "../api";
+import { Composer } from "../components/Composer";
 import { Keys } from "../components/Keys";
-import { StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
+import { setPaused } from "../components/Queue";
+import { startConversation } from "../components/QuickAsk";
 import { needsLook, PullRow } from "../components/PullRow";
 import { RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { TaskRow } from "../components/TaskRow";
+import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
-import { link, navigate } from "../router";
+import { link } from "../router";
 
 function greeting(): string {
   const h = new Date().getHours();
   return h < 6 ? t("home.night") : h < 13 ? t("home.morning") : h < 21 ? t("home.afternoon") : t("home.night");
 }
 
+type Me = { strange?: { model: string; effort: string } };
+
+// Ask starts a conversation with Strange from the home page, with whatever the user attaches and the model they pick.
 function Ask() {
-  const [text, setText] = useState("");
+  const { data: me } = useData<Me>("/me");
   const [busy, setBusy] = useState(false);
-  async function ask() {
-    if (!text.trim() || busy) return;
+  const [model, setModel] = useState({ model: "", effort: "" });
+  async function send(text: string, attached: Attached[]) {
     setBusy(true);
     try {
-      const c = await api<{ id: string }>("/conversations", { text });
-      navigate("/strange/" + c.id);
-    } catch {
+      await startConversation(text, attached, model);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
       setBusy(false);
     }
   }
   return (
-    <form
-      className="ask"
-      onSubmit={(e) => {
-        e.preventDefault();
-        ask();
-      }}
-    >
-      <StrangeMark size={26} state={busy ? "thinking" : "idle"} />
-      <input placeholder={t("now.ask")} value={text} onChange={(e) => setText(e.target.value)} />
-      <button className="send" disabled={busy || !text.trim()} aria-label={t("strange.send")}>
-        <ArrowUp size={15} />
-      </button>
-    </form>
+    <Composer
+      busy={busy}
+      onSend={send}
+      autoFocus={false}
+      below
+      className="home-ask"
+      placeholder={t("now.ask")}
+      model={model.model}
+      effort={model.effort}
+      fallback={me?.strange?.model}
+      onModel={(m, e) => setModel({ model: m, effort: e })}
+    />
   );
 }
 
@@ -72,10 +77,18 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
           <div className="summary">
             {!s ? (
               <span>&nbsp;</span>
-            ) : s.running.length + proposals.length + (waiting?.open || 0) === 0 ? (
+            ) : s.running.length + proposals.length + (waiting?.open || 0) === 0 && !s.queue_paused_since ? (
               <span>{t("home.quiet")}</span>
             ) : (
               <>
+                {s.queue_paused_since && (
+                  <span className="paused-note">
+                    <Pause size={13} /> {t("queue.paused")}
+                    <button className="link" onClick={() => setPaused(false)}>
+                      {t("queue.resume")}
+                    </button>
+                  </span>
+                )}
                 {s.running.length > 0 && (
                   <span>
                     <Bot size={14} className="faint" /> {tn("home.running", s.running.length)}
