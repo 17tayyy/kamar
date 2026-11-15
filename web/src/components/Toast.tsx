@@ -1,16 +1,16 @@
-import { Check, CircleAlert, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Check, CircleAlert, Undo2, X } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { t } from "../i18n";
 
-type Toast = { id: number; text: string; sub?: string; kind: "ok" | "error" | "info"; undo?: () => void; ms: number };
+type Toast = { id: number; text: string; sub?: string; kind: "ok" | "error" | "info"; undo?: () => void; open?: () => void; ms: number };
 
 let toasts: Toast[] = [];
 let next = 1;
 const watchers = new Set<() => void>();
 const emit = () => watchers.forEach((w) => w());
 
-export function toast(text: string, opts: { sub?: string; kind?: Toast["kind"]; undo?: () => void; ms?: number } = {}) {
-  const item: Toast = { id: next++, text, sub: opts.sub, kind: opts.kind || "ok", undo: opts.undo, ms: opts.ms ?? (opts.undo ? 6000 : 3500) };
+export function toast(text: string, opts: { sub?: string; kind?: Toast["kind"]; undo?: () => void; open?: () => void; ms?: number } = {}) {
+  const item: Toast = { id: next++, text, sub: opts.sub, kind: opts.kind || "ok", undo: opts.undo, open: opts.open, ms: opts.ms ?? (opts.undo ? 6000 : 3500) };
   toasts = [...toasts, item].slice(-3);
   emit();
   return item.id;
@@ -71,6 +71,17 @@ function Item({ item }: { item: Toast }) {
         {item.text}
         {item.sub && <div className="sub">{item.sub}</div>}
       </div>
+      {item.open && (
+        <button
+          className="btn quiet"
+          onClick={() => {
+            item.open!();
+            dismiss(item.id);
+          }}
+        >
+          {t("notify.open")} <ArrowUpRight size={13} />
+        </button>
+      )}
       {item.undo && (
         <button className="btn quiet" onClick={item.undo}>
           <Undo2 size={13} /> {t("common.undo")} <kbd>Z</kbd>

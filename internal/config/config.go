@@ -25,6 +25,7 @@ type Config struct {
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
 	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
 	Voice   Voice    `yaml:"voice,omitempty" json:"voice"`
+	Notify  Notify   `yaml:"notify,omitempty" json:"notify"`
 	// Projects holds what a project says beyond its repositories, which name it themselves.
 	Projects []Project `yaml:"projects,omitempty" json:"projects"`
 }
@@ -103,6 +104,28 @@ type Voice struct {
 	Language string `yaml:"language,omitempty" json:"language"`
 	Send     bool   `yaml:"send,omitempty" json:"send"`
 }
+
+// Notify is what kamar tells the user about with a notification, on the devices that take them: everything but
+// the kinds in Off. Contact is who the push services may write to about kamar's notifications; they ask every server
+// for one.
+type Notify struct {
+	Off     []string `yaml:"off,omitempty" json:"off"`
+	Contact string   `yaml:"contact,omitempty" json:"contact"`
+}
+
+// What kamar can notify about: tasks that finish, work Strange proposes, digests, and Strange's answers.
+const (
+	NotifyTasks     = "tasks"
+	NotifyProposals = "proposals"
+	NotifyDigests   = "digests"
+	NotifyReplies   = "replies"
+)
+
+// NotifyKinds are the kinds of notifications, in the order the apps show them.
+var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyDigests, NotifyReplies}
+
+// Wants says whether the user wants notifications of a kind.
+func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }
 
 // Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, and the language it answers
 // in when the user has not written in one, as with a digest nobody asked for in words.
@@ -252,6 +275,14 @@ func (c *Config) check() error {
 	if u := c.Voice.URL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		return fmt.Errorf("voice.url %q: give the address of a transcription endpoint, starting with http:// or https://", u)
 	}
+	for _, k := range c.Notify.Off {
+		if !slices.Contains(NotifyKinds, k) {
+			return fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(NotifyKinds, ", "))
+		}
+	}
+	if ct := c.Notify.Contact; ct != "" && !strings.HasPrefix(ct, "mailto:") && !strings.HasPrefix(ct, "https://") {
+		return fmt.Errorf("notify.contact %q: give a mailto: or https:// address", ct)
+	}
 	names := map[string]bool{}
 	for i, d := range c.Digests {
 		if err := d.check(); err != nil {
@@ -273,6 +304,7 @@ func (c Config) clone() Config {
 		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
 	}
 	c.Projects = slices.Clone(c.Projects)
+	c.Notify.Off = slices.Clone(c.Notify.Off)
 	c.Digests = slices.Clone(c.Digests)
 	for i := range c.Digests {
 		c.Digests[i].Days = slices.Clone(c.Digests[i].Days)

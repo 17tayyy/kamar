@@ -1,6 +1,7 @@
 import { GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
+import { notice, startNotices, type Notice } from "./notify";
 import { takeAgentEvent } from "./agents";
 import { NewTask } from "./components/NewTask";
 import { Palette } from "./components/Palette";
@@ -48,6 +49,8 @@ function Shell() {
   const [offline, setOffline] = useState(false);
   const pendingG = useRef(0);
   useLive(takeAgentEvent);
+  useLive((e) => e.type === "notify" && notice(e.data as Notice));
+  useEffect(startNotices, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setOffline(!connected), connected ? 0 : 2500);

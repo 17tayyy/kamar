@@ -3727,6 +3727,22 @@ span.lines {
   line-height: 1.45;
 }
 
+.set-sub {
+  margin: 18px 0 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+}
+
+.row .sub .red {
+  color: var(--red);
+}
+
+.row .sub.wrap {
+  white-space: normal;
+  line-height: 1.45;
+}
+
 .set-fields {
   padding: 0;
 }

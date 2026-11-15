@@ -101,6 +101,19 @@ it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
 Every device pairs once: it shows a code, and `kamar pair <code>` at a terminal of yours
 approves it. `kamar devices` lists them and `kamar devices rm <id>` unpairs one.
 
+Kamar notifies you when a task finishes, Strange proposes work, a digest comes out or Strange
+answers: turn it on per device in Settings, Notifications, and choose what about. A phone or a
+browser gets them even with kamar closed, through its push service (Apple's, Google's or
+Mozilla's), encrypted for that one device so the service cannot read them; the desktop app
+shows them while it runs. While you look at kamar on one device, the others keep quiet. On an
+iPhone, add kamar to the home screen first and turn notifications on from there.
+
+A phone needs kamar over HTTPS, for the home screen app, the microphone and notifications. The
+simplest way keeps kamar private to your own devices: [Tailscale](https://tailscale.com) on the
+machine kamar runs on and on the phone, then `tailscale serve --bg 7473` on that machine, and
+open the `https://<machine>.<tailnet>.ts.net` address it gives on the phone. kamar trusts what
+a proxy on its own machine says of the address the browser used, so it needs nothing else.
+
 ## How it is meant to work
 
 - **One Go program.** `kamar serve` runs the factory and the API on one SQLite database,

@@ -205,7 +205,12 @@ func TestTasksThroughTheAPI(t *testing.T) {
 // listen reads the events of the stream until want returns true, or fails after a while.
 func (k *kit) listen(want func(Event) bool) []Event {
 	k.t.Helper()
-	req, _ := http.NewRequest("GET", k.url+"/api/events", nil)
+	return k.listenAt("/api/events", want)
+}
+
+func (k *kit) listenAt(path string, want func(Event) bool) []Event {
+	k.t.Helper()
+	req, _ := http.NewRequest("GET", k.url+path, nil)
 	req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -601,5 +606,21 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 	json.Unmarshal([]byte(body), &v)
 	if code != 200 || len(v.Projects) != 2 || len(v.Projects[1].Repos) != 3 {
 		t.Errorf("moving a repository: %d %s", code, body)
+	}
+}
+
+func TestThroughAProxyOnThisMachine(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	const host = "box.tail1234.ts.net"
+	if code, body := k.do("POST", "/api/presence", `{"visible":true}`, "Origin", "https://"+host); code != 403 {
+		t.Errorf("from another site: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/presence", `{"visible":true}`, "Origin", "https://"+host, "X-Forwarded-Host", host,
+		"X-Forwarded-Proto", "https"); code != 200 {
+		t.Errorf("through tailscale serve: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/presence", `{"visible":true}`, "Origin", "https://evil.example", "X-Forwarded-Host", host); code != 403 {
+		t.Errorf("another site through the proxy: %d %s", code, body)
 	}
 }

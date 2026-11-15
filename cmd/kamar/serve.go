@@ -23,6 +23,7 @@ import (
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -98,8 +99,12 @@ func newServeCmd() *cobra.Command {
 				}
 			}
 			exec := w.Exec
+			pushKeys, err := push.LoadKeys(filepath.Join(k.data, "push.key"))
+			if err != nil {
+				say(fmt.Sprintf("kamar cannot send notifications: %v", err))
+			}
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
-				Config: cfg, Keys: keys(), Voice: local(),
+				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			w.OnEvent = func(id string, e agent.Event) {

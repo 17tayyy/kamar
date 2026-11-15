@@ -166,7 +166,18 @@ CREATE TABLE flags (
 	value TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );`, `
-ALTER TABLE conversations ADD COLUMN project TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE conversations ADD COLUMN project TEXT NOT NULL DEFAULT '';`, `
+CREATE TABLE subscriptions (
+	endpoint   TEXT PRIMARY KEY,
+	device     TEXT NOT NULL,
+	p256dh     TEXT NOT NULL,
+	auth       TEXT NOT NULL,
+	lang       TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	sent_at    TEXT NOT NULL DEFAULT '',
+	error      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX subscriptions_device ON subscriptions(device);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

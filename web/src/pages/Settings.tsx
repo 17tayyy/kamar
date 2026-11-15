@@ -1,12 +1,13 @@
-import { ChevronRight, Cloud, FolderGit2, KeyRound, Mic, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
+import { Bell, BellOff, BellRing, ChevronRight, Cloud, FolderGit2, KeyRound, Mic, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Digest, type KeyState, type ProjectSetting, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
+import { api, useData, type Device, type Digest, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
 import { RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
-import { locale, t, tn } from "../i18n";
+import { locale, t, tn, type Key } from "../i18n";
+import { disable, enable, subscription, support, whileOpen } from "../notify";
 
 const models = ["", "fable", "opus", "sonnet", "haiku"];
 const efforts = ["", "low", "medium", "high", "xhigh", "max"];
@@ -62,6 +63,7 @@ export function Settings() {
               <StrangeSection s={s} save={save} />
               <Digests s={s} save={save} />
               <VoiceSection s={s} save={save} />
+              <NotifySection s={s} save={save} />
               <LinearSection s={s} save={save} />
               <Keys s={s} save={save} />
               <Devices />
@@ -520,6 +522,132 @@ function VoiceSection({ s, save }: { s: SettingsData; save: Save }) {
   );
 }
 
+function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
+  const n = s.notify;
+  const { data: push, reload } = useData<PushState>("/push");
+  const [sub, setSub] = useState<PushSubscription | null>();
+  const [busy, setBusy] = useState(false);
+  const [contact, setContact] = useState(n.contact);
+  const [, redraw] = useState(0);
+  useEffect(() => setContact(n.contact), [n.contact]);
+  useEffect(() => {
+    subscription().then(setSub, () => setSub(null));
+  }, []);
+  const can = support();
+  const registered = sub ? push?.subscriptions.find((x) => x.endpoint === sub.endpoint) : undefined;
+  const mode = registered ? "push" : whileOpen() ? "open" : "off";
+  const blocked = "Notification" in window && Notification.permission === "denied";
+  const put = (next: Partial<SettingsData["notify"]>) => save("/settings", { notify: { off: n.off, contact: n.contact, ...next } });
+
+  async function act(f: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await f();
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+      setSub(await subscription().catch(() => null));
+      reload();
+      redraw((x) => x + 1);
+    }
+  }
+  const turnOn = () =>
+    act(async () => {
+      const got = await enable(push!.key!);
+      toast(got === "push" ? t("notify.enabledPush") : t("notify.enabledOpen"));
+    });
+  const turnOff = () =>
+    act(async () => {
+      await disable();
+      toast(t("notify.disabled"));
+    });
+  const test = () =>
+    act(async () => {
+      await api("/push/test", {});
+      toast(t("notify.tested"));
+    });
+
+  let title = t("notify.off");
+  let sub2: ReactNode = t("notify.offSub");
+  let actions: ReactNode = null;
+  if (!n.ready || push?.ready === false) sub2 = t("notify.noKeys");
+  else if (mode === "push" && registered) {
+    title = t("notify.onPush");
+    sub2 = registered.error ? (
+      <span className="red">{t("notify.failed", { why: registered.error })}</span>
+    ) : (
+      [t("notify.via", { service: registered.service }), registered.sent && t("notify.lastSent", { when: ago(registered.sent) })].filter(Boolean).join(" · ")
+    );
+    actions = (
+      <>
+        <button className="btn" disabled={busy} onClick={test}>
+          <BellRing size={14} /> {t("notify.test")}
+        </button>
+        <button className="btn quiet" disabled={busy} onClick={turnOff}>
+          {t("notify.disable")}
+        </button>
+      </>
+    );
+  } else if (mode === "open") {
+    title = t("notify.onOpen");
+    sub2 = t("notify.onOpenSub");
+    actions = (
+      <button className="btn quiet" disabled={busy} onClick={turnOff}>
+        {t("notify.disable")}
+      </button>
+    );
+  } else if (blocked) sub2 = t("notify.blocked");
+  else if (can === "install" || can === "insecure" || can === "none") sub2 = t(("notify." + can) as Key);
+  else
+    actions = (
+      <button className="btn primary" disabled={busy || !push?.key} onClick={turnOn}>
+        <Bell size={14} /> {t("notify.enable")}
+      </button>
+    );
+
+  return (
+    <Section title={t("notify.title")} desc={t("notify.desc")}>
+      <div className="boxed">
+        <div className="row tall">
+          {mode === "off" ? <BellOff size={15} className="lead faint" /> : <Bell size={15} className="lead" />}
+          <span className="lines">
+            <span className="title">
+              {title}
+              <span className="tag here">{t("notify.here")}</span>
+            </span>
+            <span className="sub wrap">{sub2}</span>
+          </span>
+          {actions && <span className="end">{actions}</span>}
+        </div>
+      </div>
+      <h3 className="set-sub">{t("notify.what")}</h3>
+      <div className="boxed set-fields">
+        {n.kinds.map((k) => (
+          <Field key={k} label={t(("notify.kind." + k) as Key)} desc={t(("notify.kind." + k + "Desc") as Key)}>
+            <input
+              type="checkbox"
+              className="check"
+              checked={!n.off.includes(k)}
+              onChange={(e) => put({ off: e.target.checked ? n.off.filter((x) => x !== k) : [...n.off, k] })}
+            />
+          </Field>
+        ))}
+        <Field label={t("notify.contact")} desc={t("notify.contactDesc", { fallback: n.default_contact })} wide>
+          <input
+            className="input mono"
+            value={contact}
+            placeholder={n.default_contact}
+            onChange={(e) => setContact(e.target.value)}
+            onBlur={() => contact !== n.contact && put({ contact })}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          />
+        </Field>
+      </div>
+    </Section>
+  );
+}
+
 function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
   const [label, setLabel] = useState(s.linear.label);
   useEffect(() => setLabel(s.linear.label), [s.linear.label]);
@@ -666,6 +794,11 @@ function Devices() {
                 <span className="title">
                   {d.name}
                   {d.this && <span className="tag here">{t("settings.thisDevice")}</span>}
+                  {d.notified && (
+                    <span className="faint" title={t("notify.takes")} aria-label={t("notify.takes")}>
+                      <Bell size={12} />
+                    </span>
+                  )}
                 </span>
                 <span className="sub">{t("settings.deviceWhen", { paired: ago(d.paired), seen: ago(d.seen && !d.seen.startsWith("0001") ? d.seen : d.paired) })}</span>
               </span>

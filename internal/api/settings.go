@@ -16,6 +16,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/voice"
@@ -61,7 +62,15 @@ type settingsView struct {
 	Digests  []config.Digest    `json:"digests"`
 	Voice    config.Voice       `json:"voice"`
 	Local    config.Voice       `json:"voice_local"`
+	Notify   notifyView         `json:"notify"`
 	Keys     map[string]keyView `json:"keys"`
+}
+
+type notifyView struct {
+	config.Notify
+	Kinds          []string `json:"kinds"`
+	DefaultContact string   `json:"default_contact"`
+	Ready          bool     `json:"ready"`
 }
 
 // whoCache keeps whose each key is for a while, so that opening the settings does not ask GitHub and Linear each time.
@@ -80,7 +89,11 @@ type whoSeen struct {
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange,
-		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{}}
+		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{},
+		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
+	if v.Notify.Off == nil {
+		v.Notify.Off = []string{}
+	}
 	if v.Digests == nil {
 		v.Digests = []config.Digest{}
 	}
@@ -219,6 +232,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Linear  *config.Linear   `json:"linear"`
 		Digests *[]config.Digest `json:"digests"`
 		Voice   *config.Voice    `json:"voice"`
+		Notify  *config.Notify   `json:"notify"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -241,6 +255,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		if in.Voice != nil {
 			c.Voice = config.Voice{URL: strings.TrimSpace(in.Voice.URL), Command: strings.TrimSpace(in.Voice.Command),
 				Language: strings.TrimSpace(in.Voice.Language), Send: in.Voice.Send}
+		}
+		if in.Notify != nil {
+			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact)}
 		}
 		if in.Digests != nil {
 			c.Digests = nil
@@ -563,6 +580,8 @@ type deviceView struct {
 	Paired time.Time `json:"paired"`
 	Seen   time.Time `json:"seen"`
 	This   bool      `json:"this"`
+	// Notified says whether the device takes notifications.
+	Notified bool `json:"notified"`
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
@@ -572,9 +591,18 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	subs, err := s.Store.Subscriptions("")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	notified := map[string]bool{}
+	for _, sub := range subs {
+		notified[sub.Device] = true
+	}
 	out := make([]deviceView, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, deviceView{ID: d.ID, Name: d.Name, Paired: d.Created, Seen: d.Seen, This: d.ID == me.ID})
+		out = append(out, deviceView{ID: d.ID, Name: d.Name, Paired: d.Created, Seen: d.Seen, This: d.ID == me.ID, Notified: notified[d.ID]})
 	}
 	reply(w, http.StatusOK, out)
 }

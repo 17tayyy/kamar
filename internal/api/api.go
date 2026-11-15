@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -25,7 +26,8 @@ import (
 // Server answers for kamar: Tools are the user's own tools, as kamar mcp serves them; Data is kamar's data folder,
 // where the runs of tasks are logged; Web, when set, serves the interface. Sources add kinds of things to attach to
 // a message for Strange, beyond pull requests, tasks and releases, such as branches and issues. Config is kamar.yaml,
-// which the apps change in their settings, and Keys the keys they may save, such as the GitHub token.
+// which the apps change in their settings, and Keys the keys they may save, such as the GitHub token. PushKeys,
+// when set, sign the notifications sent to the devices that take them, through PushClient or the default client.
 type Server struct {
 	Store   *store.Store
 	Tools   *mcp.Server
@@ -38,11 +40,15 @@ type Server struct {
 	Keys    map[string]Key
 	Voice   config.Voice
 
+	PushKeys   *push.Keys
+	PushClient *http.Client
+
 	ctx   context.Context
 	turns sync.WaitGroup
 	mu    sync.Mutex
 	busy  map[string]context.CancelFunc
 	whos  whoCache
+	news  news
 }
 
 const cookie = "kamar_token"
@@ -77,9 +83,11 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	return err
 }
 
-// watch publishes a changed event whenever the store's version moves.
+// watch publishes a changed event whenever the store's version moves, and tells the user what happened that they
+// would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
+	s.lookForNews(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -91,6 +99,7 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})
+			s.lookForNews(ctx)
 		}
 	}
 }
@@ -106,6 +115,11 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/me", s.me)
 	paired("POST /api/unpair", s.unpair)
 	paired("GET /api/events", s.events)
+	paired("POST /api/presence", s.presence)
+	paired("GET /api/push", s.pushState)
+	paired("POST /api/push/subscribe", s.subscribe)
+	paired("POST /api/push/unsubscribe", s.unsubscribe)
+	paired("POST /api/push/test", s.testPush)
 
 	paired("GET /api/status", s.tool("status", query("project")))
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project")))
@@ -165,11 +179,9 @@ func guard(h http.HandlerFunc) http.Handler {
 				fail(w, http.StatusUnsupportedMediaType, errors.New("send JSON, with Content-Type application/json"))
 				return
 			}
-			if o := r.Header.Get("Origin"); o != "" {
-				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
-					fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
-					return
-				}
+			if !fromHere(r) {
+				fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
+				return
 			}
 		}
 		h(w, r)
@@ -184,14 +196,41 @@ func guardAudio(h http.HandlerFunc) http.Handler {
 			fail(w, http.StatusUnsupportedMediaType, errors.New("send the recording as audio, such as audio/webm"))
 			return
 		}
-		if o := r.Header.Get("Origin"); o != "" {
-			if u, err := url.Parse(o); err != nil || u.Host != r.Host {
-				fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
-				return
-			}
+		if !fromHere(r) {
+			fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
+			return
 		}
 		h(w, r)
 	})
+}
+
+// fromHere says whether a request comes from kamar's own pages: it names no origin, or kamar's, as the browser
+// reached it, directly or through a proxy on this machine that serves kamar over HTTPS, such as tailscale serve.
+func fromHere(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	return u.Host == r.Host || (byProxy(r) && u.Host == r.Header.Get("X-Forwarded-Host"))
+}
+
+// byProxy says whether a request came through a proxy on this machine, which says for whom.
+func byProxy(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback() && r.Header.Get("X-Forwarded-Host") != ""
+}
+
+// overHTTPS says whether the browser reached kamar over HTTPS, directly or through a proxy on this machine.
+func overHTTPS(r *http.Request) bool {
+	return r.TLS != nil || (byProxy(r) && r.Header.Get("X-Forwarded-Proto") == "https")
 }
 
 // paired lets through the requests of a paired device, by the token in its cookie or its Authorization header.
@@ -248,7 +287,7 @@ func (s *Server) claimPairing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: token, Path: "/", MaxAge: 400 * 24 * 3600, HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
+		SameSite: http.SameSiteStrictMode, Secure: overHTTPS(r)})
 	reply(w, http.StatusOK, map[string]any{"state": "paired", "token": token})
 }
 
@@ -277,7 +316,8 @@ func (s *Server) unpair(w http.ResponseWriter, r *http.Request) {
 }
 
 // events streams what happens: changed when what clients show changed, agent for each step of a running agent,
-// strange for each step of Strange's turns, and turn when a turn starts or ends.
+// strange for each step of Strange's turns, turn when a turn starts or ends, and notify for what the user would want
+// to know, in the language the client asks for.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -289,8 +329,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	events, stop := s.Hub.Subscribe()
 	defer stop()
+	lang := r.URL.Query().Get("lang")
 	fmt.Fprint(w, "retry: 3000\n\n")
 	send := func(e Event) bool {
+		if t, ok := e.Data.(told); ok {
+			n := t.h.notice(lang)
+			n.Looking = t.looking
+			e.Data = n
+		}
 		data, err := json.Marshal(e)
 		if err != nil {
 			return true
@@ -415,6 +461,8 @@ func reply(w http.ResponseWriter, status int, v any) {
 func fail(w http.ResponseWriter, status int, err error) {
 	reply(w, status, map[string]string{"error": err.Error()})
 }
+
+func jsonBytes(v any) ([]byte, error) { return json.Marshal(v) }
 
 func clip(s string, n int) string {
 	if r := []rune(s); len(r) > n {

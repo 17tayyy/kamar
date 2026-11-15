@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { locale } from "./i18n";
 
 export type TaskState = "queued" | "running" | "stopping" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
 
@@ -189,6 +190,7 @@ export interface Settings {
   digests: Digest[];
   voice: VoiceSettings;
   voice_local: VoiceSettings;
+  notify: NotifySettings;
   keys: Record<string, KeyState>;
 }
 
@@ -214,6 +216,21 @@ export interface Device {
   paired: string;
   seen: string;
   this: boolean;
+  notified: boolean;
+}
+
+export interface NotifySettings {
+  off: string[];
+  contact: string;
+  kinds: string[];
+  default_contact: string;
+  ready: boolean;
+}
+
+export interface PushState {
+  ready: boolean;
+  key?: string;
+  subscriptions: { endpoint: string; service: string; created: string; sent?: string; error?: string }[];
 }
 
 export interface ConversationLine {
@@ -273,7 +290,7 @@ export interface Step {
 }
 
 export interface LiveEvent {
-  type: "hello" | "changed" | "agent" | "strange" | "turn";
+  type: "hello" | "changed" | "agent" | "strange" | "turn" | "notify";
   data?: any;
 }
 
@@ -307,7 +324,7 @@ const live = {
   watchers: new Set<() => void>(),
   start() {
     if (this.source) return;
-    const source = new EventSource("/api/events");
+    const source = new EventSource("/api/events?lang=" + encodeURIComponent(locale));
     this.source = source;
     source.onopen = () => this.set(true);
     source.onerror = () => this.set(false);

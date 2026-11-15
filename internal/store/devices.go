@@ -161,10 +161,14 @@ func (s *Store) Devices() ([]Device, error) {
 	})
 }
 
-// RemoveDevice unpairs a device: its token stops working.
+// RemoveDevice unpairs a device: its token stops working, and it gets no more notifications.
 func (s *Store) RemoveDevice(id string) error {
 	res, err := s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
-	return affected(res, err, fmt.Errorf("no such device: %s", id))
+	if err := affected(res, err, fmt.Errorf("no such device: %s", id)); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`DELETE FROM subscriptions WHERE device = ?`, id)
+	return err
 }
 
 func secret(n int) string {
