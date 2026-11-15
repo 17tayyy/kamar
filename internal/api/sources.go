@@ -19,11 +19,11 @@ import (
 	"github.com/17tayyy/kamar/internal/strange"
 )
 
-// Branches are the branches of kamar.yaml's repositories, read with git from the checkout a source names or from
-// kamar's own clone of it.
+// Branches are the branches of kamar's repositories, read with git from the checkout a source names or from kamar's
+// own clone of it.
 type Branches struct {
-	Repos []config.Repo
-	Data  string
+	Config *config.Live
+	Data   string
 }
 
 func (b *Branches) dir(r config.Repo) string {
@@ -43,7 +43,7 @@ func dirExists(dir string) bool {
 
 func (b *Branches) List(ctx context.Context, q string) ([]Candidate, error) {
 	var out []Candidate
-	for _, r := range b.Repos {
+	for _, r := range b.Config.Get().Repos {
 		dir := b.dir(r)
 		if dir == "" {
 			continue
@@ -69,11 +69,12 @@ func (b *Branches) Read(ctx context.Context, ref string) (strange.Attached, erro
 	if !ok {
 		return strange.Attached{}, errors.New("a branch is repo:branch")
 	}
-	i := slices.IndexFunc(b.Repos, func(r config.Repo) bool { return repo.Name(r.Source) == name })
-	if i < 0 || b.dir(b.Repos[i]) == "" {
+	repos := b.Config.Get().Repos
+	i := slices.IndexFunc(repos, func(r config.Repo) bool { return repo.Name(r.Source) == name })
+	if i < 0 || b.dir(repos[i]) == "" {
 		return strange.Attached{}, fmt.Errorf("kamar cannot read the branches of %s", name)
 	}
-	r, dir := b.Repos[i], b.dir(b.Repos[i])
+	r, dir := repos[i], b.dir(repos[i])
 	base := r.Base
 	if base == "" {
 		base = repo.DefaultBranchOf(ctx, dir)
@@ -95,11 +96,12 @@ func (b *Branches) Read(ctx context.Context, ref string) (strange.Attached, erro
 	return strange.Attached{Title: branch, Text: t.String()}, nil
 }
 
-// GitHubIssues are the open issues of kamar.yaml's repositories on GitHub, read with kamar's token and kept for a
-// minute, so that typing in the picker does not ask GitHub every time.
+// GitHubIssues are the open issues of kamar's repositories on GitHub, read with kamar's token and kept for a minute,
+// so that typing in the picker does not ask GitHub every time. Keyed says whether kamar has the token.
 type GitHubIssues struct {
-	Repos  []config.Repo
+	Config *config.Live
 	Access func(ctx context.Context, source string) (github.Repo, github.Client, error)
+	Keyed  func() bool
 
 	mu    sync.Mutex
 	cache map[string]cached
@@ -134,10 +136,15 @@ func (g *GitHubIssues) issues(ctx context.Context, r config.Repo) (github.Repo, 
 	return gr, c, issues, nil
 }
 
+// Ready is whether there are issues to list: kamar has repositories and the token to read their issues.
+func (g *GitHubIssues) Ready() bool {
+	return len(g.Config.Get().Repos) > 0 && (g.Keyed == nil || g.Keyed())
+}
+
 func (g *GitHubIssues) List(ctx context.Context, q string) ([]Candidate, error) {
 	var out []Candidate
 	var firstErr error
-	for _, r := range g.Repos {
+	for _, r := range g.Config.Get().Repos {
 		gr, _, issues, err := g.issues(ctx, r)
 		if err != nil {
 			firstErr = cmp(firstErr, err)
@@ -175,7 +182,7 @@ func (g *GitHubIssues) Read(ctx context.Context, ref string) (strange.Attached, 
 	if err != nil {
 		return strange.Attached{}, errors.New("an issue is owner/name#number")
 	}
-	for _, r := range g.Repos {
+	for _, r := range g.Config.Get().Repos {
 		gr, c, err := g.Access(ctx, r.Source)
 		if err != nil || !strings.EqualFold(gr.String(), name) {
 			continue
@@ -194,14 +201,36 @@ func (g *GitHubIssues) Read(ctx context.Context, ref string) (strange.Attached, 
 	return strange.Attached{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
 
-// LinearIssues are the open issues of the Linear teams in kamar.yaml, or the ones assigned to the user when none.
+// LinearIssues are the open issues of the Linear teams of kamar's repositories, or the ones assigned to the user when
+// none, read with the key Key gives.
 type LinearIssues struct {
-	Client linear.Client
-	Teams  []string
+	Config *config.Live
+	Key    func() (string, error)
+}
+
+// Ready is whether kamar has a Linear key to read issues with.
+func (l LinearIssues) Ready() bool {
+	_, err := l.Key()
+	return err == nil
+}
+
+func (l LinearIssues) client() (linear.Client, error) {
+	key, err := l.Key()
+	return linear.Client{Key: key}, err
 }
 
 func (l LinearIssues) List(ctx context.Context, q string) ([]Candidate, error) {
-	issues, err := l.Client.Open(ctx, l.Teams, q, 50)
+	c, err := l.client()
+	if err != nil {
+		return nil, err
+	}
+	var teams []string
+	for _, r := range l.Config.Get().Repos {
+		if t := r.Linear.Team; t != "" && !slices.Contains(teams, t) {
+			teams = append(teams, t)
+		}
+	}
+	issues, err := c.Open(ctx, teams, q, 50)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +246,11 @@ func (l LinearIssues) List(ctx context.Context, q string) ([]Candidate, error) {
 }
 
 func (l LinearIssues) Read(ctx context.Context, ref string) (strange.Attached, error) {
-	i, err := l.Client.Issue(ctx, ref)
+	c, err := l.client()
+	if err != nil {
+		return strange.Attached{}, err
+	}
+	i, err := c.Issue(ctx, ref)
 	if err != nil {
 		return strange.Attached{}, err
 	}

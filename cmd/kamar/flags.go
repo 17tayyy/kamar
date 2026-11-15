@@ -117,23 +117,23 @@ func (k *kamar) exec(f factory.Factory) queue.Exec {
 	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers()}
 }
 
-// githubAccess is how kamar reaches GitHub: its token, read once, and the repository each source stands for, which
-// the token is checked to reach and write to once a run.
+// githubAccess is how kamar reaches GitHub: its token, read each time so that one saved in the apps counts at once,
+// and the repository each source stands for, which each token is checked to reach and write to once a run.
 func githubAccess() watch.GitHub {
-	var once sync.Once
-	var token string
-	var tokenErr error
+	type pair struct {
+		token string
+		repo  github.Repo
+	}
 	var mu sync.Mutex
-	checked := map[github.Repo]bool{}
+	checked := map[pair]bool{}
 	return func(ctx context.Context, source string) (github.Repo, github.Client, error) {
-		once.Do(func() {
-			var path string
-			if path, tokenErr = github.TokenFile(); tokenErr == nil {
-				token, tokenErr = github.ReadToken(path)
-			}
-		})
-		if tokenErr != nil {
-			return github.Repo{}, github.Client{}, tokenErr
+		path, err := github.TokenFile()
+		if err != nil {
+			return github.Repo{}, github.Client{}, err
+		}
+		token, err := github.ReadToken(path)
+		if err != nil {
+			return github.Repo{}, github.Client{}, err
 		}
 		r, err := github.Upstream(ctx, source)
 		if err != nil {
@@ -142,11 +142,11 @@ func githubAccess() watch.GitHub {
 		c := github.Client{Token: token}
 		mu.Lock()
 		defer mu.Unlock()
-		if !checked[r] {
+		if !checked[pair{token, r}] {
 			if err := c.CheckAccess(ctx, r); err != nil {
 				return r, c, err
 			}
-			checked[r] = true
+			checked[pair{token, r}] = true
 		}
 		return r, c, nil
 	}

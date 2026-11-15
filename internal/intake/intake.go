@@ -21,7 +21,7 @@ import (
 type Linear struct {
 	Client linear.Client
 	Store  *store.Store
-	Config config.Config
+	Config *config.Live
 	Say    func(string)
 }
 
@@ -35,7 +35,7 @@ type Candidate struct {
 // Teams are the Linear teams of the configured repositories.
 func (l *Linear) Teams() []string {
 	var teams []string
-	for _, r := range l.Config.Repos {
+	for _, r := range l.Config.Get().Repos {
 		if t := r.Linear.Team; t != "" && !slices.Contains(teams, t) {
 			teams = append(teams, t)
 		}
@@ -49,7 +49,7 @@ func (l *Linear) Candidates(ctx context.Context) ([]Candidate, error) {
 	if len(teams) == 0 {
 		return nil, nil
 	}
-	issues, err := l.Client.Labeled(ctx, l.Config.Linear.Label, teams)
+	issues, err := l.Client.Labeled(ctx, l.Config.Get().Linear.Label, teams)
 	if err != nil {
 		return nil, err
 	}
@@ -191,18 +191,20 @@ func TaskText(i linear.Issue) string {
 
 // repoFor is the first configured repository of the issue's team whose project, when it names one, is the issue's.
 func (l *Linear) repoFor(i linear.Issue) *config.Repo {
-	for k, r := range l.Config.Repos {
+	repos := l.Config.Get().Repos
+	for k, r := range repos {
 		if strings.EqualFold(r.Linear.Team, i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project)) {
-			return &l.Config.Repos[k]
+			return &repos[k]
 		}
 	}
 	return nil
 }
 
 func (l *Linear) repoBySource(source string) *config.Repo {
-	for k, r := range l.Config.Repos {
+	repos := l.Config.Get().Repos
+	for k, r := range repos {
 		if r.Source == source {
-			return &l.Config.Repos[k]
+			return &repos[k]
 		}
 	}
 	return nil

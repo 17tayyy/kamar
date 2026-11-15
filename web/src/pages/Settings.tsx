@@ -1,0 +1,587 @@
+import { ChevronRight, Cloud, FolderGit2, KeyRound, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, useData, type Device, type Digest, type KeyState, type RepoSetting, type Settings as SettingsData } from "../api";
+import { RepoChooser } from "../components/RepoChooser";
+import { Skeleton } from "../components/Skeleton";
+import { later, toast } from "../components/Toast";
+import { Topbar } from "../components/Topbar";
+import { ago } from "../format";
+import { locale, t, tn } from "../i18n";
+
+const models = ["", "fable", "opus", "sonnet", "haiku"];
+const efforts = ["", "low", "medium", "high", "xhigh", "max"];
+const weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+function dayName(day: string): string {
+  const i = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(day);
+  return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(new Date(2024, 0, 7 + i));
+}
+
+function when(d: Digest): string {
+  if (d.every) return t("settings.digestEvery", { every: d.every });
+  if (!d.days?.length || d.days.length === 7) return t("settings.digestDaily", { at: d.at });
+  return t("settings.digestDays", { days: d.days.map(dayName).join(", "), at: d.at });
+}
+
+// Settings is everything kamar.yaml holds, changed from the app: the repositories, Strange, the digests, Linear and
+// the keys, and the devices paired with kamar.
+export function Settings() {
+  const { data, error } = useData<SettingsData>("/settings");
+  const [local, setLocal] = useState<SettingsData>();
+  useEffect(() => setLocal(undefined), [data]);
+  const s = local ?? data;
+
+  async function save(path: string, body: unknown, done?: string): Promise<boolean> {
+    try {
+      setLocal(await api<SettingsData>(path, body));
+      if (done) toast(done);
+      return true;
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+      return false;
+    }
+  }
+
+  return (
+    <>
+      <Topbar crumbs={[t("nav.settings")]} />
+      <div className="scroll">
+        <div className="settings">
+          <h1 className="set-title">{t("nav.settings")}</h1>
+          {error && <div className="error">{t("common.error", { why: error })}</div>}
+          {!s && !error && <Skeleton rows={6} />}
+          {s && (
+            <>
+              {s.problem && (
+                <div className="error" style={{ marginBottom: 20 }}>
+                  {t("settings.problem", { why: s.problem })}
+                </div>
+              )}
+              <Repos s={s} save={save} onAdded={setLocal} />
+              <StrangeSection s={s} save={save} />
+              <Digests s={s} save={save} />
+              <LinearSection s={s} save={save} />
+              <Keys s={s} save={save} />
+              <Devices />
+              <p className="set-file faint">{t("settings.file", { file: s.file })}</p>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+type Save = (path: string, body: unknown, done?: string) => Promise<boolean>;
+
+function Section({ title, desc, action, children }: { title: string; desc?: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="set-section">
+      <div className="set-head">
+        <div>
+          <h2>{title}</h2>
+          {desc && <p>{desc}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Field({ label, desc, children, wide }: { label: string; desc?: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className={"set-field" + (wide ? " wide" : "")}>
+      <div className="set-label">
+        <div>{label}</div>
+        {desc && <div className="faint">{desc}</div>}
+      </div>
+      <div className="set-control">{children}</div>
+    </div>
+  );
+}
+
+function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s: SettingsData) => void }) {
+  const [open, setOpen] = useState("");
+  const [adding, setAdding] = useState(false);
+  return (
+    <Section
+      title={t("settings.repos")}
+      desc={t("settings.reposDesc")}
+      action={
+        <button className="btn" onClick={() => setAdding(true)}>
+          <Plus size={14} /> {t("settings.addRepos")}
+        </button>
+      }
+    >
+      {s.repos.length === 0 ? (
+        <div className="boxed">
+          <RepoChooser compact onAdded={onAdded} />
+        </div>
+      ) : (
+        <div className="boxed">
+          {s.repos.map((r) => (
+            <div key={r.source} className={"set-repo" + (open === r.source ? " open" : "")}>
+              <button className="row hoverable set-repo-row" onClick={() => setOpen(open === r.source ? "" : r.source)}>
+                {r.local ? <FolderGit2 size={15} className="faint" /> : <Cloud size={15} className="faint" />}
+                <span className="lines">
+                  <span className="title">{r.name}</span>
+                  <span className="sub">
+                    {r.shown}
+                    {r.github && r.local && <span className="faint"> · {r.github}</span>}
+                  </span>
+                </span>
+                <span className="end">
+                  {r.missing && (
+                    <span className="tag warn">
+                      <TriangleAlert size={12} /> {t("settings.missing")}
+                    </span>
+                  )}
+                  {r.linear.team && <span className="tag">Linear {r.linear.team}</span>}
+                  <span className="tag">{r.gates.length ? tn("settings.gatesN", r.gates.length) : t("settings.noGates")}</span>
+                  <ChevronRight size={14} className="faint chev" />
+                </span>
+              </button>
+              {open === r.source && <RepoEditor r={r} save={save} onClose={() => setOpen("")} />}
+            </div>
+          ))}
+        </div>
+      )}
+      {adding && (
+        <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setAdding(false)} onKeyDown={(e) => e.key === "Escape" && setAdding(false)}>
+          <div className="dialog wide" role="dialog" aria-label={t("settings.addRepos")}>
+            <div className="dialog-head">
+              <span>{t("nav.settings")}</span>
+              <span className="faint">›</span>
+              <span style={{ color: "var(--text)" }}>{t("settings.addRepos")}</span>
+              <button className="icon-btn close" onClick={() => setAdding(false)} aria-label={t("common.close")}>
+                <X size={15} />
+              </button>
+            </div>
+            <RepoChooser
+              onAdded={(next) => {
+                onAdded(next);
+                setAdding(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function RepoEditor({ r, save, onClose }: { r: RepoSetting; save: Save; onClose: () => void }) {
+  const [base, setBase] = useState(r.base);
+  const [gates, setGates] = useState<string[]>(r.gates.length ? r.gates : []);
+  const [linear, setLinear] = useState(r.linear);
+  const [release, setRelease] = useState(r.release);
+  const [busy, setBusy] = useState(false);
+  const suggest = (r.suggest || []).filter((g) => !gates.includes(g));
+
+  async function submit() {
+    setBusy(true);
+    const ok = await save("/settings/repos/update", { source: r.source, base, gates, linear, release }, t("settings.saved"));
+    setBusy(false);
+    if (ok) onClose();
+  }
+  function remove() {
+    onClose();
+    later(t("settings.removing", { name: r.name }), () => save("/settings/repos/remove", { source: r.source }));
+  }
+
+  return (
+    <div className="repo-editor">
+      <Field label={t("settings.base")} desc={t("settings.baseDesc")}>
+        <input className="input" value={base} placeholder={r.branch || "main"} onChange={(e) => setBase(e.target.value)} />
+      </Field>
+      <Field label={t("settings.gates")} desc={t("settings.gatesDesc")} wide>
+        <div className="gates">
+          {gates.map((g, i) => (
+            <div className="gate" key={i}>
+              <input
+                className="input mono"
+                value={g}
+                placeholder="test=go test ./..."
+                onChange={(e) => setGates(gates.map((x, j) => (j === i ? e.target.value : x)))}
+              />
+              <button className="icon-btn" onClick={() => setGates(gates.filter((_, j) => j !== i))} aria-label={t("common.remove")}>
+                <X size={14} />
+              </button>
+            </div>
+          ))}
+          <div className="gate-add">
+            <button className="btn quiet" onClick={() => setGates([...gates, ""])}>
+              <Plus size={14} /> {t("settings.addGate")}
+            </button>
+            {suggest.map((g) => (
+              <button key={g} className="chip suggest" onClick={() => setGates([...gates, g])} title={t("settings.suggested")}>
+                <Plus size={12} /> <span className="mono">{g.replace(/^[\w-]+=/, "")}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </Field>
+      <Field label={t("settings.linear")} desc={t("settings.linearRepoDesc")} wide>
+        <div className="grid2">
+          <input className="input" placeholder={t("settings.team")} value={linear.team} onChange={(e) => setLinear({ ...linear, team: e.target.value })} />
+          <input className="input" placeholder={t("settings.project")} value={linear.project} onChange={(e) => setLinear({ ...linear, project: e.target.value })} />
+          <input className="input" placeholder={t("settings.started")} value={linear.started} onChange={(e) => setLinear({ ...linear, started: e.target.value })} />
+          <input className="input" placeholder={t("settings.review")} value={linear.review} onChange={(e) => setLinear({ ...linear, review: e.target.value })} />
+        </div>
+      </Field>
+      <Field label={t("settings.release")} desc={t("settings.releaseDesc")} wide>
+        <div className="grid2">
+          <input className="input mono" placeholder={t("settings.tags")} value={release.tags} onChange={(e) => setRelease({ ...release, tags: e.target.value })} />
+          <input className="input mono" placeholder={t("settings.releaseBranch")} value={release.branch} onChange={(e) => setRelease({ ...release, branch: e.target.value })} />
+        </div>
+      </Field>
+      <div className="repo-editor-foot">
+        <button className="btn quiet danger" onClick={remove}>
+          {t("settings.removeRepo")}
+        </button>
+        <div className="right">
+          <button className="btn quiet" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button className="btn primary" disabled={busy} onClick={submit}>
+            {t("settings.save")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StrangeSection({ s, save }: { s: SettingsData; save: Save }) {
+  const [language, setLanguage] = useState(s.strange.language);
+  useEffect(() => setLanguage(s.strange.language), [s.strange.language]);
+  const put = (change: Partial<SettingsData["strange"]>) => save("/settings", { strange: { ...s.strange, ...change } }, t("settings.saved"));
+  return (
+    <Section title="Strange" desc={t("settings.strangeDesc")}>
+      <div className="boxed set-fields">
+        <Field label={t("model.title")} desc={t("settings.modelDesc")} wide>
+          <div className="seg wrap">
+            {models.map((m) => (
+              <button key={m} className={s.strange.model === m ? "on" : ""} onClick={() => put({ model: m })} title={m ? t(("model." + m) as any) : t("model.defaultCode")}>
+                {m ? m[0].toUpperCase() + m.slice(1) : t("model.default")}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <Field label={t("model.effort")}>
+          <select className="select" value={s.strange.effort} onChange={(e) => put({ effort: e.target.value })}>
+            {efforts.map((x) => (
+              <option key={x} value={x}>
+                {t(("effort." + (x || "default")) as any)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={t("settings.language")} desc={t("settings.languageDesc")}>
+          <input
+            className="input"
+            value={language}
+            placeholder={t("settings.languageHint")}
+            onChange={(e) => setLanguage(e.target.value)}
+            onBlur={() => language !== s.strange.language && put({ language })}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          />
+        </Field>
+      </div>
+    </Section>
+  );
+}
+
+const blank: Digest = { name: "", ask: "", at: "09:00", days: ["mon", "tue", "wed", "thu", "fri"], every: "" };
+
+function Digests({ s, save }: { s: SettingsData; save: Save }) {
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  async function put(list: Digest[]) {
+    const ok = await save("/settings", { digests: list }, t("settings.saved"));
+    if (ok) setEditing(null);
+  }
+  return (
+    <Section
+      title={t("settings.digests")}
+      desc={t("settings.digestsDesc")}
+      action={
+        editing !== "new" && (
+          <button className="btn" onClick={() => setEditing("new")}>
+            <Plus size={14} /> {t("settings.addDigest")}
+          </button>
+        )
+      }
+    >
+      {(s.digests.length > 0 || editing === "new") && (
+        <div className="boxed">
+          {s.digests.map((d, i) =>
+            editing === i ? (
+              <DigestEditor
+                key={d.name}
+                d={d}
+                onCancel={() => setEditing(null)}
+                onSave={(nd) => put(s.digests.map((x, j) => (j === i ? nd : x)))}
+                onRemove={() => {
+                  setEditing(null);
+                  later(t("settings.removingDigest", { name: d.name }), () => save("/settings", { digests: s.digests.filter((_, j) => j !== i) }));
+                }}
+              />
+            ) : (
+              <button key={d.name} className="row hoverable tall set-digest" onClick={() => setEditing(i)}>
+                <span className="lines">
+                  <span className="title">{d.name}</span>
+                  <span className="sub">{d.ask || t("settings.digestAll")}</span>
+                </span>
+                <span className="end">
+                  <span className="tag">{when(d)}</span>
+                </span>
+              </button>
+            ),
+          )}
+          {editing === "new" && <DigestEditor d={blank} onCancel={() => setEditing(null)} onSave={(nd) => put([...s.digests, nd])} />}
+        </div>
+      )}
+      {s.digests.length === 0 && editing !== "new" && <div className="boxed calm faint">{t("settings.noDigests")}</div>}
+    </Section>
+  );
+}
+
+function DigestEditor({ d, onSave, onCancel, onRemove }: { d: Digest; onSave: (d: Digest) => void; onCancel: () => void; onRemove?: () => void }) {
+  const [v, setV] = useState<Digest>({ ...d, days: d.days || [] });
+  const timed = !v.every;
+  const days = v.days || [];
+  return (
+    <div className="repo-editor">
+      <Field label={t("settings.digestName")}>
+        <input className="input" value={v.name} placeholder={t("settings.digestNameHint")} onChange={(e) => setV({ ...v, name: e.target.value })} autoFocus />
+      </Field>
+      <Field label={t("settings.digestAsk")} desc={t("settings.digestAskDesc")} wide>
+        <textarea className="textarea" rows={2} value={v.ask} placeholder={t("settings.digestAll")} onChange={(e) => setV({ ...v, ask: e.target.value })} />
+      </Field>
+      <Field label={t("settings.digestWhen")} wide>
+        <div className="digest-when">
+          <div className="seg">
+            <button className={timed ? "on" : ""} onClick={() => setV({ ...v, every: "", at: v.at || "09:00" })}>
+              {t("settings.atTime")}
+            </button>
+            <button className={!timed ? "on" : ""} onClick={() => setV({ ...v, every: v.every || "4h", at: "", days: [] })}>
+              {t("settings.everyWhile")}
+            </button>
+          </div>
+          {timed ? (
+            <>
+              <input type="time" className="input time" value={v.at} onChange={(e) => setV({ ...v, at: e.target.value })} />
+              <div className="days">
+                {weekdays.map((w) => (
+                  <button
+                    key={w}
+                    className={"day" + (days.includes(w) ? " on" : "")}
+                    onClick={() => setV({ ...v, days: days.includes(w) ? days.filter((x) => x !== w) : [...days, w] })}
+                  >
+                    {dayName(w)}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <select className="select" value={v.every} onChange={(e) => setV({ ...v, every: e.target.value })}>
+              {["30m", "1h", "2h", "4h", "8h", "12h", "24h"].map((x) => (
+                <option key={x} value={x}>
+                  {t("settings.digestEvery", { every: x })}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </Field>
+      <div className="repo-editor-foot">
+        {onRemove && (
+          <button className="btn quiet danger" onClick={onRemove}>
+            {t("common.remove")}
+          </button>
+        )}
+        <div className="right">
+          <button className="btn quiet" onClick={onCancel}>
+            {t("common.cancel")}
+          </button>
+          <button className="btn primary" disabled={!v.name.trim()} onClick={() => onSave({ ...v, days: v.every ? [] : days })}>
+            {t("settings.save")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
+  const [label, setLabel] = useState(s.linear.label);
+  useEffect(() => setLabel(s.linear.label), [s.linear.label]);
+  const put = (change: Partial<SettingsData["linear"]>) => save("/settings", { linear: { ...s.linear, ...change } }, t("settings.saved"));
+  return (
+    <Section title="Linear" desc={t("settings.linearDesc")}>
+      <div className="boxed set-fields">
+        <Field label={t("settings.label")} desc={t("settings.labelDesc")}>
+          <input
+            className="input"
+            value={label}
+            placeholder="kamar"
+            onChange={(e) => setLabel(e.target.value)}
+            onBlur={() => label !== s.linear.label && put({ label })}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          />
+        </Field>
+        <Field label={t("settings.lookEvery")}>
+          <select className="select" value={s.linear.every} onChange={(e) => put({ every: e.target.value })}>
+            {["", "1m", "5m", "15m", "30m"].map((x) => (
+              <option key={x} value={x}>
+                {x ? t("settings.digestEvery", { every: x }) : t("settings.everyDefault")}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+    </Section>
+  );
+}
+
+const keyInfo: Record<string, { title: string; desc: string; url: string }> = {
+  github: { title: "GitHub", desc: "settings.githubDesc", url: "https://github.com/settings/personal-access-tokens/new" },
+  linear: { title: "Linear", desc: "settings.linearKeyDesc", url: "https://linear.app/settings/account/security" },
+};
+
+function Keys({ s, save }: { s: SettingsData; save: Save }) {
+  return (
+    <Section title={t("settings.keys")} desc={t("settings.keysDesc")}>
+      <div className="boxed">
+        {Object.keys(keyInfo).map((name) => (
+          <KeyRow key={name} name={name} k={s.keys[name] || { state: "missing" }} save={save} />
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+function KeyRow({ name, k, save }: { name: string; k: KeyState; save: Save }) {
+  const info = keyInfo[name];
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setBusy(true);
+    const ok = await save("/settings/keys", { name, key: value }, t("settings.keySaved", { name: info.title }));
+    setBusy(false);
+    if (ok) {
+      setEditing(false);
+      setValue("");
+    }
+  }
+  return (
+    <div className="key-row">
+      <div className="row tall">
+        <KeyRound size={15} className={"lead " + (k.state === "saved" ? "ok" : "faint")} />
+        <span className="lines">
+          <span className="title">{info.title}</span>
+          <span className="sub">
+            {k.state === "saved"
+              ? k.who
+                ? t("settings.keyWho", { who: k.who })
+                : t("settings.keyOk")
+              : k.state === "missing"
+                ? t(info.desc as any)
+                : k.problem}
+          </span>
+        </span>
+        <span className="end">
+          {k.state !== "saved" && k.state !== "missing" && (
+            <span className="tag warn">
+              <TriangleAlert size={12} /> {t("settings.keyProblem")}
+            </span>
+          )}
+          {!editing && (
+            <button className="btn" onClick={() => setEditing(true)}>
+              {k.state === "missing" ? t("settings.keyAdd") : t("settings.keyChange")}
+            </button>
+          )}
+          {!editing && k.state !== "missing" && (
+            <button
+              className="btn quiet"
+              onClick={() => later(t("settings.keyRemoving", { name: info.title }), () => save("/settings/keys", { name, remove: true }))}
+            >
+              {t("common.remove")}
+            </button>
+          )}
+        </span>
+      </div>
+      {editing && (
+        <form
+          className="key-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <input
+            className="input mono"
+            type="password"
+            autoComplete="off"
+            autoFocus
+            value={value}
+            placeholder={t("settings.keyPaste")}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <button className="btn primary" disabled={busy || !value.trim()}>
+            {busy ? t("settings.keyChecking") : t("settings.save")}
+          </button>
+          <button type="button" className="btn quiet" onClick={() => setEditing(false)}>
+            {t("common.cancel")}
+          </button>
+          <a className="link key-new" href={info.url} target="_blank" rel="noreferrer">
+            {t("settings.keyNew", { name: info.title })}
+          </a>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Devices() {
+  const { data, reload } = useData<Device[]>("/devices");
+  return (
+    <Section title={t("settings.devices")} desc={t("settings.devicesDesc")}>
+      <div className="boxed">
+        {!data && <Skeleton rows={2} />}
+        {data?.map((d) => {
+          const phone = /iphone|ipad|android|phone/i.test(d.name);
+          return (
+            <div className="row tall" key={d.id}>
+              {phone ? <Smartphone size={15} className="lead faint" /> : <Monitor size={15} className="lead faint" />}
+              <span className="lines">
+                <span className="title">
+                  {d.name}
+                  {d.this && <span className="tag here">{t("settings.thisDevice")}</span>}
+                </span>
+                <span className="sub">{t("settings.deviceWhen", { paired: ago(d.paired), seen: ago(d.seen && !d.seen.startsWith("0001") ? d.seen : d.paired) })}</span>
+              </span>
+              {!d.this && (
+                <span className="end">
+                  <button
+                    className="btn quiet"
+                    onClick={() =>
+                      later(t("settings.unpairing", { name: d.name }), async () => {
+                        await api("/devices/" + d.id + "/remove", {});
+                        reload();
+                      })
+                    }
+                  >
+                    {t("settings.unpair")}
+                  </button>
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}

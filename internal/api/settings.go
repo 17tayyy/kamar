@@ -1,0 +1,447 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Key is a key kamar keeps in its config folder, such as its GitHub token: the file it lives in, and Who, which
+// proves a key works by saying whose it is.
+type Key struct {
+	File func() (string, error)
+	Who  func(ctx context.Context, key string) (string, error)
+}
+
+type keyView struct {
+	State   string `json:"state"`
+	Who     string `json:"who,omitempty"`
+	Problem string `json:"problem,omitempty"`
+}
+
+type repoSetting struct {
+	config.Repo
+	Shown   string   `json:"shown"`
+	Name    string   `json:"name"`
+	GitHub  string   `json:"github,omitempty"`
+	Local   bool     `json:"local"`
+	Missing bool     `json:"missing,omitempty"`
+	Branch  string   `json:"branch,omitempty"`
+	Suggest []string `json:"suggest,omitempty"`
+}
+
+type settingsView struct {
+	File    string             `json:"file"`
+	Problem string             `json:"problem,omitempty"`
+	Repos   []repoSetting      `json:"repos"`
+	Strange config.Strange     `json:"strange"`
+	Linear  config.Linear      `json:"linear"`
+	Digests []config.Digest    `json:"digests"`
+	Keys    map[string]keyView `json:"keys"`
+}
+
+// whoCache keeps whose each key is for a while, so that opening the settings does not ask GitHub and Linear each time.
+type whoCache struct {
+	mu   sync.Mutex
+	seen map[string]whoSeen
+}
+
+type whoSeen struct {
+	stamp string
+	at    time.Time
+	who   string
+	err   error
+}
+
+func (s *Server) settingsNow(ctx context.Context) settingsView {
+	c := s.Config.Get()
+	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange,
+		Linear: c.Linear, Digests: c.Digests, Keys: map[string]keyView{}}
+	if v.Digests == nil {
+		v.Digests = []config.Digest{}
+	}
+	if err := s.Config.Err(); err != nil {
+		v.Problem = err.Error()
+	}
+	var wg sync.WaitGroup
+	for i, r := range c.Repos {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v.Repos[i] = describe(ctx, r)
+		}()
+	}
+	var mu sync.Mutex
+	for name, k := range s.Keys {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			kv := s.keyNow(ctx, name, k)
+			mu.Lock()
+			v.Keys[name] = kv
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return v
+}
+
+func describe(ctx context.Context, r config.Repo) repoSetting {
+	rs := repoSetting{Repo: r, Shown: shown(r.Source), Name: repo.Name(r.Source)}
+	if rs.Gates == nil {
+		rs.Gates = []string{}
+	}
+	if gr, ok := github.ParseRemote(r.Source); ok {
+		rs.GitHub = gr.String()
+		return rs
+	}
+	if !repo.IsCheckout(r.Source) {
+		rs.Missing = filepath.IsAbs(r.Source)
+		return rs
+	}
+	rs.Local = true
+	if gr, ok := github.ParseRemote(repo.Origin(r.Source)); ok {
+		rs.GitHub = gr.String()
+	}
+	c, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	rs.Branch = repo.DefaultBranchOf(c, r.Source)
+	for _, g := range repo.Gates(r.Source) {
+		if !slices.Contains(r.Gates, g) {
+			rs.Suggest = append(rs.Suggest, g)
+		}
+	}
+	return rs
+}
+
+// shown writes a path in the home folder from ~/.
+func shown(path string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+			return "~/" + filepath.ToSlash(rest)
+		}
+	}
+	return path
+}
+
+func (s *Server) keyNow(ctx context.Context, name string, k Key) keyView {
+	path, err := k.File()
+	if err != nil {
+		return keyView{State: "broken", Problem: err.Error()}
+	}
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return keyView{State: "missing"}
+	case err != nil:
+		return keyView{State: "broken", Problem: err.Error()}
+	case info.Mode().Perm()&0o077 != 0:
+		return keyView{State: "open", Problem: fmt.Sprintf("%s can be read by others: chmod 600 %s", shown(path), shown(path))}
+	}
+	key, err := config.ReadSecret(path, "")
+	if err != nil {
+		return keyView{State: "broken", Problem: err.Error()}
+	}
+	stamp := info.ModTime().String() + fmt.Sprint(info.Size())
+	s.whos.mu.Lock()
+	seen, ok := s.whos.seen[name]
+	s.whos.mu.Unlock()
+	if !ok || seen.stamp != stamp || time.Since(seen.at) > 10*time.Minute {
+		c, cancel := context.WithTimeout(ctx, 5*time.Second)
+		who, err := k.Who(c, key)
+		cancel()
+		seen = whoSeen{stamp: stamp, at: time.Now(), who: who, err: err}
+		if ctx.Err() == nil {
+			s.whos.mu.Lock()
+			if s.whos.seen == nil {
+				s.whos.seen = map[string]whoSeen{}
+			}
+			s.whos.seen[name] = seen
+			s.whos.mu.Unlock()
+		}
+	}
+	if seen.err != nil {
+		return keyView{State: "broken", Problem: seen.err.Error()}
+	}
+	return keyView{State: "saved", Who: seen.who}
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// changeSettings applies a change to the config, tells every app, and answers with the settings as they are now.
+func (s *Server) changeSettings(w http.ResponseWriter, r *http.Request, change func(*config.Config) error) {
+	if err := s.Config.Update(change); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Strange *config.Strange  `json:"strange"`
+		Linear  *config.Linear   `json:"linear"`
+		Digests *[]config.Digest `json:"digests"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if in.Strange != nil {
+		if err := checkModel(in.Strange.Model, in.Strange.Effort); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		in.Strange.Language = clip(strings.TrimSpace(in.Strange.Language), 40)
+	}
+	s.changeSettings(w, r, func(c *config.Config) error {
+		if in.Strange != nil {
+			c.Strange = *in.Strange
+		}
+		if in.Linear != nil {
+			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every)}
+		}
+		if in.Digests != nil {
+			c.Digests = nil
+			for _, d := range *in.Digests {
+				d.Name, d.Ask, d.At, d.Every = strings.TrimSpace(d.Name), strings.TrimSpace(d.Ask), strings.TrimSpace(d.At), strings.TrimSpace(d.Every)
+				c.Digests = append(c.Digests, d)
+			}
+		}
+		return nil
+	})
+}
+
+type foundView struct {
+	Source string     `json:"source"`
+	Shown  string     `json:"shown"`
+	Name   string     `json:"name"`
+	GitHub string     `json:"github,omitempty"`
+	Last   *time.Time `json:"last,omitempty"`
+	Added  bool       `json:"added"`
+}
+
+// found lists the git checkouts in the home folder of the machine kamar runs on, to add as repositories.
+func (s *Server) found(w http.ResponseWriter, r *http.Request) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	added := map[string]bool{}
+	for _, rp := range s.Config.Get().Repos {
+		added[rp.Source] = true
+	}
+	out := []foundView{}
+	for _, f := range repo.Find(ctx, home, 3) {
+		v := foundView{Source: f.Path, Shown: shown(f.Path), Name: filepath.Base(f.Path), Added: added[f.Path]}
+		if gr, ok := github.ParseRemote(f.Origin); ok {
+			v.GitHub = gr.String()
+		}
+		if !f.Last.IsZero() {
+			last := f.Last
+			v.Last = &last
+		}
+		out = append(out, v)
+	}
+	reply(w, http.StatusOK, map[string]any{"root": shown(home), "repos": out})
+}
+
+// source reads a repository the user typed or picked: a GitHub URL, or a checkout on this machine.
+func source(in string) (string, error) {
+	in = strings.TrimSpace(in)
+	if in == "" {
+		return "", errors.New("say which repository: a folder on this machine or a GitHub URL")
+	}
+	if gr, ok := github.ParseRemote(in); ok {
+		return gr.CloneURL(), nil
+	}
+	if strings.Contains(in, "://") || strings.HasPrefix(in, "git@") {
+		return "", fmt.Errorf("%s is not a GitHub repository: add the folder of its checkout instead", in)
+	}
+	if rest, ok := strings.CutPrefix(in, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		in = filepath.Join(home, rest)
+	}
+	if !filepath.IsAbs(in) {
+		return "", fmt.Errorf("%s: write the folder's full path, or start it with ~/", in)
+	}
+	in = filepath.Clean(in)
+	if !repo.IsCheckout(in) {
+		return "", fmt.Errorf("%s is not a git checkout", shown(in))
+	}
+	return in, nil
+}
+
+func (s *Server) addRepos(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Sources []string `json:"sources"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var sources []string
+	for _, raw := range in.Sources {
+		src, err := source(raw)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		sources = append(sources, src)
+	}
+	s.changeSettings(w, r, func(c *config.Config) error {
+		for _, src := range sources {
+			if !slices.ContainsFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == src }) {
+				c.Repos = append(c.Repos, config.Repo{Source: src})
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
+	var in config.Repo
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.changeSettings(w, r, func(c *config.Config) error {
+		i := slices.IndexFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == in.Source })
+		if i < 0 {
+			return fmt.Errorf("%s is not one of kamar's repositories", shown(in.Source))
+		}
+		var gates []string
+		for _, g := range in.Gates {
+			if g = strings.TrimSpace(g); g != "" {
+				gates = append(gates, g)
+			}
+		}
+		trim := strings.TrimSpace
+		c.Repos[i].Base = trim(in.Base)
+		c.Repos[i].Gates = gates
+		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
+			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}
+		c.Repos[i].Release = config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch)}
+		return nil
+	})
+}
+
+func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Source string `json:"source"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.changeSettings(w, r, func(c *config.Config) error {
+		i := slices.IndexFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == in.Source })
+		if i < 0 {
+			return fmt.Errorf("%s is not one of kamar's repositories", shown(in.Source))
+		}
+		c.Repos = slices.Delete(c.Repos, i, i+1)
+		return nil
+	})
+}
+
+// saveKey keeps a key once it proves to work, or forgets it. kamar never gives a key back.
+func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string `json:"name"`
+		Key    string `json:"key"`
+		Remove bool   `json:"remove"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	k, ok := s.Keys[in.Name]
+	if !ok {
+		fail(w, http.StatusNotFound, fmt.Errorf("kamar keeps no key named %q", in.Name))
+		return
+	}
+	path, err := k.File()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if in.Remove {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	} else {
+		key := strings.TrimSpace(in.Key)
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		_, err := k.Who(ctx, key)
+		cancel()
+		if err != nil {
+			fail(w, http.StatusBadRequest, fmt.Errorf("the key did not work: %v", err))
+			return
+		}
+		if err := config.WriteSecret(path, key); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+type deviceView struct {
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	Paired time.Time `json:"paired"`
+	Seen   time.Time `json:"seen"`
+	This   bool      `json:"this"`
+}
+
+func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
+	me := r.Context().Value(deviceKey{}).(store.Device)
+	ds, err := s.Store.Devices()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]deviceView, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, deviceView{ID: d.ID, Name: d.Name, Paired: d.Created, Seen: d.Seen, This: d.ID == me.ID})
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
+	me := r.Context().Value(deviceKey{}).(store.Device)
+	id := r.PathValue("id")
+	if id == me.ID {
+		fail(w, http.StatusBadRequest, errors.New("this is the device you are on: unpair it instead"))
+		return
+	}
+	if err := s.Store.RemoveDevice(id); err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"removed": id})
+}

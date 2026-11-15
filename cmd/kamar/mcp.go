@@ -26,7 +26,7 @@ Add it to Claude Code with:
   claude mcp add --scope user kamar -- kamar mcp`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := config.Load()
+			cfg, err := config.Open("")
 			if err != nil {
 				return err
 			}

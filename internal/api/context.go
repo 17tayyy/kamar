@@ -31,12 +31,18 @@ type Source interface {
 	Read(ctx context.Context, ref string) (strange.Attached, error)
 }
 
+// readier is a source that may have nothing to offer yet, such as issues before kamar has the key to read them.
+type readier interface{ Ready() bool }
+
 // kinds are the kinds of things to attach, in the order the picker shows them.
 var kinds = []string{"pull", "task", "issue", "linear", "branch", "release"}
 
 func (s *Server) sources() map[string]Source {
 	all := map[string]Source{"pull": pulls{s}, "task": tasks{s}, "release": releases{s}}
 	for k, src := range s.Sources {
+		if r, ok := src.(readier); ok && !r.Ready() {
+			continue
+		}
 		all[k] = src
 	}
 	return all

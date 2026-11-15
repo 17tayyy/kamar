@@ -1,4 +1,4 @@
-import { GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Sun, WifiOff } from "lucide-react";
+import { GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
 import { takeAgentEvent } from "./agents";
@@ -13,6 +13,7 @@ import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
 import { Pulls } from "./pages/Pulls";
 import { Releases } from "./pages/Releases";
+import { Settings } from "./pages/Settings";
 import { DigestDialog, Strange } from "./pages/Strange";
 import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
@@ -52,6 +53,11 @@ function Shell() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        navigate("/settings");
         return;
       }
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || digest) return;
@@ -99,6 +105,7 @@ function Shell() {
   else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;
   else if (match("/pulls", path)) page = <Pulls />;
   else if (match("/releases", path)) page = <Releases />;
+  else if (match("/settings", path)) page = <Settings />;
   else page = <Now onNewTask={newTask} />;
 
   return (
@@ -127,6 +134,10 @@ function Shell() {
           );
         })}
         <div className="side-foot">
+          <a className={"nav" + (section === "settings" ? " on" : "")} {...link("/settings")}>
+            <SettingsIcon size={15} />
+            {t("nav.settings")}
+          </a>
           {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
           <PlanRings plan={status?.plan} />
         </div>

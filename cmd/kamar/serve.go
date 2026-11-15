@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,11 +18,13 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 	"github.com/17tayyy/kamar/internal/web"
 )
 
@@ -56,11 +57,7 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
-			in, err := linearIntake(k.store, say)
-			if err != nil {
-				return err
-			}
-			every, err := pollEvery(in)
+			cfg, err := config.Open("")
 			if err != nil {
 				return err
 			}
@@ -72,15 +69,16 @@ func newServeCmd() *cobra.Command {
 				Say:     say,
 				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
 			}
-			cfg, err := config.Load()
-			if err != nil {
-				return err
-			}
 			st, err := k.strange(cfg, af.claude)
 			if err != nil {
 				return err
 			}
-			w.Exec.OnFinish = st.Finished
+			in := &liveLinear{store: k.store, cfg: cfg, say: say}
+			w.Intake, w.PollEvery = in, 30*time.Second
+			w.Exec.OnFinish = func(ctx context.Context, id string) {
+				in.Finished(ctx, id)
+				st.Finished(ctx, id)
+			}
 			var ln net.Listener
 			if listen != "" {
 				if ln, err = net.Listen("tcp", listen); err != nil {
@@ -89,29 +87,29 @@ func newServeCmd() *cobra.Command {
 			}
 			exec := w.Exec
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
+				Config: cfg, Keys: keys(),
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			w.OnEvent = func(id string, e agent.Event) {
 				show(out, "["+id+"]")(e)
 				apps.Agent(id, e)
 			}
-			if in != nil {
-				w.Intake, w.PollEvery = in, every
-				w.Exec.OnFinish = func(ctx context.Context, id string) {
-					in.Finished(ctx, id)
-					st.Finished(ctx, id)
-				}
-			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
-			if in != nil {
-				say(fmt.Sprintf("taking open issues labeled %q from Linear teams %v every %s", in.Config.Linear.Label, in.Teams(), every))
+			say(fmt.Sprintf("kamar's settings live in %s: the apps change them, and so can you by hand", cfg.Path()))
+			if teams := (&intake.Linear{Config: cfg}).Teams(); len(teams) > 0 {
+				if in.intake() == nil {
+					say(fmt.Sprintf("Linear teams %v take issues, but kamar has no Linear key to read them: save one in the app's Settings", teams))
+				} else {
+					say(fmt.Sprintf("taking open issues labeled %q from Linear teams %v", cfg.Get().Linear.Label, teams))
+				}
 			}
 			watched := make(chan struct{})
-			if wt, err := watcher(k, &af, say); err == nil && watchTime > 0 {
-				say(fmt.Sprintf("following the pull requests and releases of %d repositories every %s", len(wt.Config.Repos), watchTime))
+			if watchTime > 0 {
+				wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say}
+				say(fmt.Sprintf("following the pull requests and releases of kamar's repositories every %s", watchTime))
 				go func() {
 					defer close(watched)
 					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say)
@@ -126,20 +124,18 @@ func newServeCmd() *cobra.Command {
 			} else {
 				served <- nil
 			}
-			digested := make(chan struct{})
-			if len(cfg.Digests) > 0 {
+			if ds := cfg.Get().Digests; len(ds) > 0 {
 				var names []string
-				for _, d := range cfg.Digests {
+				for _, d := range ds {
 					names = append(names, d.Name)
 				}
-				say(fmt.Sprintf("writing kamar.yaml's digests when they come due: %s", strings.Join(names, ", ")))
-				go func() {
-					defer close(digested)
-					st.RunDigests(ctx, cfg.Digests, time.Minute, say)
-				}()
-			} else {
-				close(digested)
+				say(fmt.Sprintf("writing digests when they come due: %s", strings.Join(names, ", ")))
 			}
+			digested := make(chan struct{})
+			go func() {
+				defer close(digested)
+				st.RunDigests(ctx, time.Minute, say)
+			}()
 			err = w.Run(ctx)
 			stop()
 			<-watched
@@ -155,31 +151,46 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().Float64Var(&pause5h, "pause-5h", 90, "stop taking tasks at this percent of the plan's five-hour window (0: never)")
 	cmd.Flags().Float64Var(&pauseWeek, "pause-week", 90, "stop taking tasks at this percent of the plan's week (0: never)")
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:7473", "where kamar's apps reach it: the API and the interface (empty: nowhere)")
-	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar.yaml's repositories and brief them (0: never)")
+	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar's repositories and brief them (0: never)")
 	return cmd
 }
 
 // sources are the kinds of things the apps may attach to a message for Strange beyond what kamar keeps itself: the
-// branches of kamar.yaml's repositories, and their issues on GitHub and Linear when kamar has the keys to read them.
-func sources(cfg config.Config, data string) map[string]api.Source {
-	out := map[string]api.Source{"branch": &api.Branches{Repos: cfg.Repos, Data: data}}
-	if path, err := github.TokenFile(); err == nil {
-		if _, err := github.ReadToken(path); err == nil && len(cfg.Repos) > 0 {
-			out["issue"] = &api.GitHubIssues{Repos: cfg.Repos, Access: githubAccess()}
-		}
+// branches of kamar's repositories, and their issues on GitHub and Linear once kamar has the keys to read them.
+func sources(cfg *config.Live, data string) map[string]api.Source {
+	return map[string]api.Source{
+		"branch": &api.Branches{Config: cfg, Data: data},
+		"issue":  &api.GitHubIssues{Config: cfg, Access: githubAccess(), Keyed: func() bool { _, err := githubToken(); return err == nil }},
+		"linear": api.LinearIssues{Config: cfg, Key: linearKey},
 	}
-	if path, err := linear.KeyFile(); err == nil {
-		if key, err := linear.ReadKey(path); err == nil {
-			var teams []string
-			for _, r := range cfg.Repos {
-				if r.Linear.Team != "" && !slices.Contains(teams, r.Linear.Team) {
-					teams = append(teams, r.Linear.Team)
-				}
-			}
-			out["linear"] = api.LinearIssues{Client: linear.Client{Key: key}, Teams: teams}
-		}
+}
+
+func githubToken() (string, error) {
+	path, err := github.TokenFile()
+	if err != nil {
+		return "", err
 	}
-	return out
+	return github.ReadToken(path)
+}
+
+func linearKey() (string, error) {
+	path, err := linear.KeyFile()
+	if err != nil {
+		return "", err
+	}
+	return linear.ReadKey(path)
+}
+
+// keys are the keys the apps may save in kamar's config folder, each checked against its service first.
+func keys() map[string]api.Key {
+	return map[string]api.Key{
+		"github": {File: github.TokenFile, Who: func(ctx context.Context, key string) (string, error) {
+			return github.Client{Token: key}.User(ctx)
+		}},
+		"linear": {File: linear.KeyFile, Who: func(ctx context.Context, key string) (string, error) {
+			return linear.Client{Key: key}.Viewer(ctx)
+		}},
+	}
 }
 
 // lockedWriter keeps the lines of agents that run at once from mixing.

@@ -76,12 +76,12 @@ func setup(t *testing.T, issues ...string) (*Linear, *fakeLinear) {
 	}
 	t.Cleanup(func() { s.Close() })
 	f := &fakeLinear{issues: strings.Join(issues, ",")}
-	l := &Linear{Client: f.client(t), Store: s, Config: config.Config{
+	l := &Linear{Client: f.client(t), Store: s, Config: config.Fixed(config.Config{
 		Linear: config.Linear{Label: "Agent"},
 		Repos: []config.Repo{
 			{Source: "/code/api", Gates: []string{"test=go test ./..."}, Linear: config.LinearRepo{Team: "ENG", Project: "API", Started: "In Progress", Review: "In Review"}},
 			{Source: "/code/web", Linear: config.LinearRepo{Team: "WEB"}},
-		}}}
+		}})}
 	return l, f
 }
 

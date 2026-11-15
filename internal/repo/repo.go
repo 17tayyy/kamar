@@ -305,10 +305,19 @@ func BranchSummary(ctx context.Context, dir, base, branch string, limit int) ([]
 	return commits, stat, nil
 }
 
-// DefaultBranchOf is the branch a repository's origin points HEAD at, or main when it says none.
+// DefaultBranchOf is the branch a repository's origin points HEAD at; when it says none, main or master, whichever
+// the repository has, or the branch it is on.
 func DefaultBranchOf(ctx context.Context, dir string) string {
 	if out, err := git(ctx, dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
 		return strings.TrimPrefix(out, "origin/")
+	}
+	for _, b := range []string{"main", "master"} {
+		if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+b); err == nil {
+			return b
+		}
+	}
+	if out, err := git(ctx, dir, "branch", "--show-current"); err == nil && out != "" {
+		return out
 	}
 	return "main"
 }

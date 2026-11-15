@@ -178,9 +178,6 @@ func TestLinearSaysWhatIsMissing(t *testing.T) {
 	if _, err := execute(t, "linear"); err == nil || !strings.Contains(err.Error(), "linear-token") {
 		t.Errorf("without a key: %v", err)
 	}
-	if _, err := execute(t, "serve", "--author", "Ada <ada@example.com>"); err == nil || !strings.Contains(err.Error(), "linear-token") {
-		t.Errorf("serve without a key: %v", err)
-	}
 }
 
 func executeIn(t *testing.T, stdin string, args ...string) (string, error) {

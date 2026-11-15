@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"text/tabwriter"
 	"time"
@@ -56,7 +57,7 @@ func newLinearCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "Linear as %s, taking open issues labeled %q from %v\n", who, in.Config.Linear.Label, in.Teams())
+			fmt.Fprintf(out, "Linear as %s, taking open issues labeled %q from %v\n", who, in.Config.Get().Linear.Label, in.Teams())
 			cs, err := in.Candidates(cmd.Context())
 			if err != nil {
 				return err
@@ -112,7 +113,7 @@ func newLinearCmd() *cobra.Command {
 
 // linearIntake is how kamar takes issues from Linear, or nil when no repository in kamar.yaml takes any.
 func linearIntake(s *store.Store, say func(string)) (*intake.Linear, error) {
-	c, err := config.Load()
+	c, err := config.Open("")
 	if err != nil {
 		return nil, err
 	}
@@ -132,14 +133,46 @@ func linearIntake(s *store.Store, say func(string)) (*intake.Linear, error) {
 	return in, nil
 }
 
-// pollEvery is how often kamar serve looks at Linear: kamar.yaml's every, or two minutes.
-func pollEvery(in *intake.Linear) (time.Duration, error) {
-	if in == nil || in.Config.Linear.Every == "" {
-		return 2 * time.Minute, nil
+// liveLinear takes issues from Linear as kamar's settings say now, so that a key or a team added in the apps counts
+// without starting kamar serve again: once there is a key and a repository with a team, as often as linear.every
+// says, every two minutes when it says nothing.
+type liveLinear struct {
+	store *store.Store
+	cfg   *config.Live
+	say   func(string)
+	last  time.Time
+}
+
+func (l *liveLinear) intake() *intake.Linear {
+	path, err := linear.KeyFile()
+	if err != nil {
+		return nil
 	}
-	d, err := time.ParseDuration(in.Config.Linear.Every)
-	if err != nil || d < 30*time.Second {
-		return 0, fmt.Errorf("kamar.yaml: linear.every %q: give a duration of at least 30s, such as 2m", in.Config.Linear.Every)
+	key, err := linear.ReadKey(path)
+	if err != nil {
+		return nil
 	}
-	return d, nil
+	return &intake.Linear{Client: linear.Client{Key: key}, Store: l.store, Config: l.cfg, Say: l.say}
+}
+
+func (l *liveLinear) Poll(ctx context.Context) (int, error) {
+	every := 2 * time.Minute
+	if d, err := time.ParseDuration(l.cfg.Get().Linear.Every); err == nil {
+		every = d
+	}
+	if time.Since(l.last) < every {
+		return 0, nil
+	}
+	l.last = time.Now()
+	in := l.intake()
+	if in == nil || len(in.Teams()) == 0 {
+		return 0, nil
+	}
+	return in.Poll(ctx)
+}
+
+func (l *liveLinear) Finished(ctx context.Context, id string) {
+	if in := l.intake(); in != nil {
+		in.Finished(ctx, id)
+	}
 }

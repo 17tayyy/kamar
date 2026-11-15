@@ -103,3 +103,77 @@ func TestReadSecret(t *testing.T) {
 		t.Errorf("ReadSecret = %q, %v", s, err)
 	}
 }
+
+func TestLive(t *testing.T) {
+	t.Setenv("HOME", "/home/ada")
+	path := filepath.Join(t.TempDir(), "kamar", "kamar.yaml")
+	l, err := Open(path)
+	if err != nil || len(l.Get().Repos) != 0 || l.Get().Linear.Label != "kamar" {
+		t.Fatalf("a missing file: %+v, %v", l.Get(), err)
+	}
+	err = l.Update(func(c *Config) error {
+		c.Repos = append(c.Repos, Repo{Source: "~/code/api", Gates: []string{"go test ./..."}})
+		c.Strange.Model = "opus"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "source: ~/code/api") || strings.Contains(string(data), "label") || !strings.Contains(string(data), "model: opus") {
+		t.Errorf("kamar.yaml =\n%s", data)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Errorf("kamar.yaml is %v", info.Mode().Perm())
+	}
+	if c := l.Get(); len(c.Repos) != 1 || c.Repos[0].Source != "/home/ada/code/api" {
+		t.Errorf("after the update: %+v", c.Repos)
+	}
+
+	got := l.Get()
+	got.Repos[0].Gates[0] = "changed"
+	if l.Get().Repos[0].Gates[0] != "go test ./..." {
+		t.Error("changing what Get gave changed the config")
+	}
+
+	os.WriteFile(path, []byte("repos:\n  - source: /code/web\n  - source: /code/api\n"), 0o600)
+	if c := l.Get(); len(c.Repos) != 2 || c.Repos[0].Source != "/code/web" {
+		t.Errorf("a change by hand: %+v", c.Repos)
+	}
+	os.WriteFile(path, []byte("repos:\n  - source: /code/web\n    gate: [x]\n"), 0o600)
+	if c := l.Get(); len(c.Repos) != 2 || l.Err() == nil {
+		t.Errorf("a broken file: %+v, %v", c.Repos, l.Err())
+	}
+	if err := l.Update(func(c *Config) error { return nil }); err == nil || !strings.Contains(err.Error(), "by hand") {
+		t.Errorf("an update over a broken file: %v", err)
+	}
+	os.WriteFile(path, []byte("repos:\n  - source: /code/web\n"), 0o600)
+	err = l.Update(func(c *Config) error {
+		c.Repos = append(c.Repos, Repo{Source: "/code/web"})
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "twice") || len(l.Get().Repos) != 1 {
+		t.Errorf("a repo added twice: %v, %+v", err, l.Get().Repos)
+	}
+	if err := l.Update(func(c *Config) error { c.Linear.Every = "5s"; return nil }); err == nil {
+		t.Error("linear.every of 5s was taken")
+	}
+
+	f := Fixed(Config{Repos: []Repo{{Source: "~/x"}}})
+	if f.Path() != "" || f.Get().Repos[0].Source != "/home/ada/x" || f.Get().Linear.Label != "kamar" {
+		t.Errorf("Fixed: %+v", f.Get())
+	}
+}
+
+func TestWriteSecret(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kamar", "linear-token")
+	if err := WriteSecret(path, "lin_api_x y"); err == nil {
+		t.Error("a key with a space was taken")
+	}
+	if err := WriteSecret(path, "  lin_api_x\n"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := ReadSecret(path, ""); err != nil || s != "lin_api_x" {
+		t.Errorf("ReadSecret = %q, %v", s, err)
+	}
+}

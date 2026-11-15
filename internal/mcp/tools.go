@@ -127,7 +127,7 @@ var tools = []tool{
 			"not the conversation: what to change, why, and how to tell it is done. Only when the user asked for this " +
 			"work: each task runs agents on their Claude plan.",
 		InputSchema: object([]string{"repo", "task"}, map[string]any{
-			"repo": str(repoArg + " It must be one of kamar.yaml's."),
+			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true."},
@@ -169,7 +169,7 @@ var tools = []tool{
 			"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "What to do, in order.",
 				"items": object([]string{"kind"}, map[string]any{
 					"kind":  enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request.", store.ItemTask, store.ItemStop, store.ItemPublish),
-					"repo":  str("For a task: " + repoArg + " It must be one of kamar.yaml's."),
+					"repo":  str("For a task: " + repoArg + " It must be one of kamar's repositories."),
 					"task":  str("For a task: what to do."),
 					"base":  str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 					"pr":    boolean("For a task: open a draft pull request once it is done. Default true."),
@@ -389,7 +389,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		v.Plan = &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
 			Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read)}
 	}
-	for _, r := range s.Config.Repos {
+	for _, r := range s.Config.Get().Repos {
 		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source}
 		if synced, err := s.Store.Synced(rv.Repo); err == nil {
 			rv.Synced = at(synced)
@@ -1010,14 +1010,15 @@ func alsoPR(t store.Task) string {
 	return ""
 }
 
-// configured finds the repository of kamar.yaml a reference names.
+// configured finds the repository of kamar's a reference names.
 func (s *Server) configured(ctx context.Context, ref string) (config.Repo, error) {
-	if len(s.Config.Repos) == 0 {
-		return config.Repo{}, errors.New("kamar.yaml lists no repositories: the user has to add this one there first")
+	repos := s.Config.Get().Repos
+	if len(repos) == 0 {
+		return config.Repo{}, errors.New("kamar has no repositories yet: the user adds them in kamar's Settings")
 	}
 	var found []config.Repo
 	var names []string
-	for _, r := range s.Config.Repos {
+	for _, r := range repos {
 		name := s.repoOf(ctx, r.Source)
 		names = append(names, name)
 		if refers(ref, r.Source, name) {
@@ -1026,7 +1027,7 @@ func (s *Server) configured(ctx context.Context, ref string) (config.Repo, error
 	}
 	switch len(found) {
 	case 0:
-		return config.Repo{}, fmt.Errorf("%q is not one of kamar's repositories, which are %s; the user can add it to kamar.yaml", ref, strings.Join(names, ", "))
+		return config.Repo{}, fmt.Errorf("%q is not one of kamar's repositories, which are %s; the user can add it in kamar's Settings", ref, strings.Join(names, ", "))
 	case 1:
 		return found[0], nil
 	}

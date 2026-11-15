@@ -1,10 +1,11 @@
-import { ArrowUp, Bot, CircleCheck, GitPullRequest, Plus, Rocket, Sparkle } from "lucide-react";
+import { ArrowUp, Bot, CircleCheck, FolderGit2, GitPullRequest, Plus, Rocket, Settings, Sparkle } from "lucide-react";
 import { useState } from "react";
 import { api, useData, type Status } from "../api";
 import { Keys } from "../components/Keys";
 import { StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
 import { needsLook, PullRow } from "../components/PullRow";
+import { RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { TaskRow } from "../components/TaskRow";
 import { Topbar } from "../components/Topbar";
@@ -58,6 +59,9 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
   return (
     <>
       <Topbar crumbs={[t("nav.now")]}>
+        <a className="icon-btn mobile-only" {...link("/settings")} aria-label={t("nav.settings")}>
+          <Settings size={17} />
+        </a>
         <button className="btn" onClick={onNewTask}>
           <Plus size={14} /> <span className="desktop-only">{t("task.new")}</span> <span className="desktop-only"><Keys k={["C"]} /></span>
         </button>
@@ -91,6 +95,18 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
             )}
           </div>
           <Ask />
+          {s && s.repos.length === 0 && (
+            <div className="welcome">
+              <div className="welcome-head">
+                <FolderGit2 size={20} color="var(--accent)" style={{ flex: "none", marginTop: 1 }} />
+                <div>
+                  <h2>{t("welcome.title")}</h2>
+                  <p>{t("welcome.lead")}</p>
+                </div>
+              </div>
+              <RepoChooser compact />
+            </div>
+          )}
           {error && <div className="error">{t("common.error", { why: error })}</div>}
           {!s && !error && <Skeleton rows={5} />}
           {s && (

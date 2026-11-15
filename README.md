@@ -32,10 +32,13 @@ Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 (`chmod 600`): a fine-grained token with Contents and Pull requests set to read and
 write. Agents never see it. `kamar run --help` has the rest.
 
-For more than one task, list your repositories in `kamar.yaml` in the same folder and
-leave `kamar serve` running. It runs queued tasks a few agents at a time, waits when the
-Claude plan nears its limits, takes Linear issues that carry the `kamar` label, and
-follows every pull request and release of those repositories:
+For more than one task, leave `kamar serve` running and pick your repositories in the
+app: the first time, it lists the git checkouts in your home folder to choose from, and
+Settings changes them later, along with Strange, the digests, Linear and the keys. It
+runs queued tasks a few agents at a time, waits when the Claude plan nears its limits,
+takes Linear issues that carry the `kamar` label, and follows every pull request and
+release of those repositories. The app keeps all of it in `kamar.yaml` in the same
+folder, which you can also write by hand; kamar reads it again when it changes:
 
 ```yaml
 repos:

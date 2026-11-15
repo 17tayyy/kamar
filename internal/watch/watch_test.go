@@ -124,7 +124,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 	w.watcher = &Watcher{
 		Store:   w.store,
 		Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}},
-		Config:  config.Config{Repos: []config.Repo{{Source: w.src}}},
+		Config:  config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src}}}),
 		GitHub: func(context.Context, string) (github.Repo, github.Client, error) {
 			return github.Repo{Owner: "acme", Name: "api"}, github.Client{Token: "tok", API: api.URL}, nil
 		},

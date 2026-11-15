@@ -27,7 +27,7 @@ import (
 // digests; Publish, when set, opens a done task's pull request once the user approves it.
 type Strange struct {
 	Store   *store.Store
-	Config  config.Config
+	Config  *config.Live
 	Data    string
 	Runner  agent.Runner
 	MCP     func(conversation string) (string, error)
@@ -104,7 +104,7 @@ How you answer:
 	`last reply, such as what the user decided on your proposals and how the tasks they approved ended.`
 
 func (s *Strange) system() string {
-	if l := strings.TrimSpace(s.Config.Strange.Language); l != "" {
+	if l := strings.TrimSpace(s.Config.Get().Strange.Language); l != "" {
 		return system + "\n- Answer in " + l + ", unless the user writes in another language."
 	}
 	return system + "\n- Answer in the language the user writes in."
@@ -339,11 +339,12 @@ func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt
 	ctx, cancel := context.WithTimeout(ctx, turnLimit)
 	defer cancel()
 	model, effort := c.Model, c.Effort
+	defaults := s.Config.Get().Strange
 	if model == "" {
-		model = s.Config.Strange.Model
+		model = defaults.Model
 	}
 	if effort == "" {
-		effort = s.Config.Strange.Effort
+		effort = defaults.Effort
 	}
 	out.res, err = runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, System: s.system(), Allowed: []string{tools},
 		Model: model, Effort: effort, MaxTurns: maxTurns, Resume: resume, MCPConfig: mcp, Settings: settings, Log: log})
@@ -500,11 +501,12 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int) (store.Prop
 func (s *Strange) do(ctx context.Context, proposal string, it store.Item) (string, string) {
 	switch it.Kind {
 	case store.ItemTask:
-		i := slices.IndexFunc(s.Config.Repos, func(r config.Repo) bool { return r.Source == it.Source })
+		repos := s.Config.Get().Repos
+		i := slices.IndexFunc(repos, func(r config.Repo) bool { return r.Source == it.Source })
 		if i < 0 {
-			return "not queued: " + it.Repo + " is no longer in kamar.yaml", ""
+			return "not queued: " + it.Repo + " is no longer one of kamar's repositories", ""
 		}
-		r := s.Config.Repos[i]
+		r := repos[i]
 		base := it.Base
 		if base == "" {
 			base = r.Base

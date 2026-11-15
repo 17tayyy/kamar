@@ -48,7 +48,7 @@ func setup(t *testing.T) (*Strange, string) {
 		t.Fatal(err)
 	}
 	s := &Strange{Store: st, Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
-		Config: config.Config{Repos: []config.Repo{{Source: "/code/api", Base: "main", Gates: []string{"test=go test ./..."}}}},
+		Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api", Base: "main", Gates: []string{"test=go test ./..."}}}}),
 		MCP:    func(c string) (string, error) { return `{"mcpServers":{"kamar":{"args":["` + c + `"]}}}`, nil }}
 	return s, runs
 }
@@ -152,7 +152,7 @@ func TestAttachedThingsAndTheModelOfAConversation(t *testing.T) {
 	if string(msgs[0].Context) != `[{"kind":"pull","ref":"acme/api#7","title":"Retry webhooks"},{"kind":"linear","ref":"ENG-4","title":"Pager skips"}]` || msgs[1].Model != "claude-opus-5-5" {
 		t.Errorf("messages = %+v", msgs)
 	}
-	s.Config.Strange.Model = "opus"
+	s.Config.Update(func(c *config.Config) error { c.Strange.Model = "opus"; return nil })
 	d, _ := s.Start("")
 	s.Say(context.Background(), d.ID, "And here?", nil)
 	if args := read(t, runs, "args", 2); !strings.Contains(args, "--model\nopus\n") || strings.Contains(args, "--effort") {
@@ -225,7 +225,7 @@ func TestDecidingAProposal(t *testing.T) {
 	if err != nil || task.Proposal != p.ID || task.Base != "main" || !task.WantsPR || len(task.Gates) != 1 || task.Text != "Fix the pager" {
 		t.Errorf("the queued task = %+v, %v", task, err)
 	}
-	for i, want := range []string{"queued as task " + task.ID, "no longer in kamar.yaml", "stopping task " + running.ID, "opened https://github.com/acme/api/pull/3"} {
+	for i, want := range []string{"queued as task " + task.ID, "no longer one of kamar's repositories", "stopping task " + running.ID, "opened https://github.com/acme/api/pull/3"} {
 		if !strings.Contains(got.Items[i].Outcome, want) {
 			t.Errorf("item %d: %q, want %q", i+1, got.Items[i].Outcome, want)
 		}
@@ -281,7 +281,7 @@ func TestADigestTellsWhatHappened(t *testing.T) {
 		asked = from
 		return map[string]any{"tasks_ended": []string{"a1b2c3d4"}}, nil
 	}
-	s.Config.Strange.Language = "Spanish"
+	s.Config.Update(func(c *config.Config) error { c.Strange.Language = "Spanish"; return nil })
 	turn, err := s.Digest(context.Background(), "morning", "", since, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -380,8 +380,11 @@ func TestDigestsComeOnTheirOwn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	farOff := time.Now().Add(12 * time.Hour).Format("15:04")
-	s.RunDigests(ctx, []config.Digest{{Name: "pulse", Every: "15m"}, {Name: "far off", At: farOff}}, 50*time.Millisecond,
-		func(line string) { said = append(said, line) })
+	s.Config.Update(func(c *config.Config) error {
+		c.Digests = []config.Digest{{Name: "pulse", Every: "15m"}, {Name: "far off", At: farOff}}
+		return nil
+	})
+	s.RunDigests(ctx, 50*time.Millisecond, func(line string) { said = append(said, line) })
 	convs, _ := s.Store.Conversations(10)
 	if len(convs) != 1 || convs[0].Digest != "pulse" {
 		t.Fatalf("conversations = %+v", convs)

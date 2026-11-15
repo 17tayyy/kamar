@@ -121,7 +121,7 @@ func world(t *testing.T) (*Server, map[string]string) {
 	s.SetSynced("acme/api", now)
 
 	cfg := config.Config{Repos: []config.Repo{{Source: src, Base: "main", Gates: []string{"test=go test ./..."}}}}
-	return &Server{Store: s, Config: cfg, Version: "test"}, ids
+	return &Server{Store: s, Config: config.Fixed(cfg), Version: "test"}, ids
 }
 
 func TestTheHandshakeAndTheTools(t *testing.T) {

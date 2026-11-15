@@ -30,7 +30,7 @@ import (
 )
 
 // strange is Strange on this kamar: its tools are this binary's kamar mcp --strange, on the same data and config.
-func (k *kamar) strange(cfg config.Config, claude string) (*strange.Strange, error) {
+func (k *kamar) strange(cfg *config.Live, claude string) (*strange.Strange, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func (k *kamar) strange(cfg config.Config, claude string) (*strange.Strange, err
 }
 
 func openStrange(claude string) (*kamar, *strange.Strange, error) {
-	cfg, err := config.Load()
+	cfg, err := config.Open("")
 	if err != nil {
 		return nil, nil, err
 	}

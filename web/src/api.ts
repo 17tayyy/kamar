@@ -142,6 +142,62 @@ export interface Status {
   repos: { repo: string; source: string; last_read_from_github?: string }[];
 }
 
+export interface RepoSetting {
+  source: string;
+  shown: string;
+  name: string;
+  github?: string;
+  local: boolean;
+  missing?: boolean;
+  branch?: string;
+  suggest?: string[];
+  base: string;
+  gates: string[];
+  linear: { team: string; project: string; started: string; review: string };
+  release: { tags: string; branch: string };
+}
+
+export interface Digest {
+  name: string;
+  ask: string;
+  at: string;
+  days: string[] | null;
+  every: string;
+}
+
+export interface KeyState {
+  state: "missing" | "saved" | "open" | "broken";
+  who?: string;
+  problem?: string;
+}
+
+export interface Settings {
+  file: string;
+  problem?: string;
+  repos: RepoSetting[];
+  strange: { model: string; effort: string; language: string };
+  linear: { label: string; every: string };
+  digests: Digest[];
+  keys: Record<string, KeyState>;
+}
+
+export interface FoundRepo {
+  source: string;
+  shown: string;
+  name: string;
+  github?: string;
+  last?: string;
+  added: boolean;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  paired: string;
+  seen: string;
+  this: boolean;
+}
+
 export interface ConversationLine {
   id: string;
   kind: "chat" | "digest";

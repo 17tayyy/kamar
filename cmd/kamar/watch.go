@@ -60,12 +60,12 @@ func newWatchCmd() *cobra.Command {
 
 // watcher follows the repositories of kamar.yaml with kamar's GitHub token.
 func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error) {
-	c, err := config.Load()
+	c, err := config.Open("")
 	if err != nil {
 		return nil, err
 	}
-	if len(c.Repos) == 0 {
-		return nil, fmt.Errorf("kamar.yaml lists no repositories: kamar linear --help shows how to write it")
+	if len(c.Get().Repos) == 0 {
+		return nil, fmt.Errorf("kamar has no repositories yet: add them in the app's Settings, or in kamar.yaml as kamar linear --help shows")
 	}
 	f, err := af.factory(k.data, nil)
 	if err != nil {

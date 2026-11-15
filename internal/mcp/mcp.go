@@ -84,7 +84,7 @@ type response struct {
 // Conversation.
 type Server struct {
 	Store        *store.Store
-	Config       config.Config
+	Config       *config.Live
 	Publish      func(ctx context.Context, t store.Task) (github.Opened, error)
 	Version      string
 	Strange      bool

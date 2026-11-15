@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,9 +49,16 @@ func setup(t *testing.T) *kit {
 	if err := os.WriteFile(bin, []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{Repos: []config.Repo{{Source: "/code/api", Gates: []string{"go test ./..."}}}}
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "kamar", "kamar.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: "/code/api", Gates: []string{"go test ./..."}}}
+		return nil
+	})
 	data := t.TempDir()
-	s := &Server{Store: st, Data: data, Tools: &mcp.Server{Store: st, Config: cfg},
+	s := &Server{Store: st, Data: data, Config: cfg, Tools: &mcp.Server{Store: st, Config: cfg},
 		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin},
 			MCP: func(string) (string, error) { return `{"mcpServers":{}}`, nil }}}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -389,21 +397,14 @@ func TestAttachingThingsAndChoosingTheModel(t *testing.T) {
 
 func TestBranchesToAttach(t *testing.T) {
 	src := t.TempDir()
-	git := func(args ...string) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = src
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	git := gitIn(t, src)
 	git("init", "--quiet", "--initial-branch=main")
 	git("commit", "--quiet", "--allow-empty", "-m", "init")
 	git("checkout", "--quiet", "-b", "retry")
 	os.WriteFile(filepath.Join(src, "retry.go"), []byte("package x\n"), 0o644)
 	git("add", ".")
 	git("commit", "--quiet", "-m", "Retry webhooks")
-	b := &Branches{Repos: []config.Repo{{Source: src, Base: "main"}}, Data: t.TempDir()}
+	b := &Branches{Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main"}}}), Data: t.TempDir()}
 	list, err := b.List(context.Background(), "retry")
 	if err != nil || len(list) != 1 || list[0].Title != "retry" || !strings.HasSuffix(list[0].Ref, ":retry") {
 		t.Fatalf("List = %+v, %v", list, err)
@@ -411,5 +412,113 @@ func TestBranchesToAttach(t *testing.T) {
 	a, err := b.Read(context.Background(), list[0].Ref)
 	if err != nil || !strings.Contains(a.Text, "Retry webhooks") || !strings.Contains(a.Text, "compared with main") || !strings.Contains(a.Text, "1 file changed") {
 		t.Errorf("Read = %+v, %v", a, err)
+	}
+}
+
+func gitIn(t *testing.T, src string) func(args ...string) {
+	return func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+func TestSettingsThroughTheAPI(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	k := setup(t)
+	k.pair()
+	keyFile := filepath.Join(home, ".config", "kamar", "linear-token")
+	k.s.Keys = map[string]Key{"linear": {
+		File: func() (string, error) { return keyFile, nil },
+		Who: func(_ context.Context, key string) (string, error) {
+			if key != "lin_good" {
+				return "", errors.New("unauthorized")
+			}
+			return "Ada", nil
+		}}}
+
+	code, body := k.do("GET", "/api/settings", "")
+	var v settingsView
+	json.Unmarshal([]byte(body), &v)
+	if code != 200 || len(v.Repos) != 1 || !v.Repos[0].Missing || v.Keys["linear"].State != "missing" {
+		t.Fatalf("settings: %d %s", code, body)
+	}
+
+	api := filepath.Join(home, "code", "api")
+	os.MkdirAll(api, 0o755)
+	git := gitIn(t, api)
+	git("init", "--quiet", "--initial-branch=trunk")
+	git("commit", "--quiet", "--allow-empty", "-m", "init")
+	os.WriteFile(filepath.Join(api, "go.mod"), []byte("module x\n"), 0o644)
+	os.MkdirAll(filepath.Join(home, "notes"), 0o755)
+
+	code, body = k.do("GET", "/api/settings/found", "")
+	if code != 200 || !strings.Contains(body, `"shown":"~/code/api"`) || strings.Contains(body, "notes") {
+		t.Errorf("found: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/settings/repos", `{"sources":["~/notes"]}`); code != 400 || !strings.Contains(body, "not a git checkout") {
+		t.Errorf("adding a folder that is no checkout: %d %s", code, body)
+	}
+	code, body = k.do("POST", "/api/settings/repos", `{"sources":["~/code/api", "https://github.com/acme/web"]}`)
+	json.Unmarshal([]byte(body), &v)
+	if code != 200 || len(v.Repos) != 3 || v.Repos[1].Shown != "~/code/api" || !v.Repos[1].Local || v.Repos[1].Branch != "trunk" ||
+		!slices.Contains(v.Repos[1].Suggest, "test=go test ./...") || v.Repos[2].GitHub != "acme/web" {
+		t.Fatalf("adding: %d %s", code, body)
+	}
+	if got := k.s.Tools.Config.Get().Repos; len(got) != 3 {
+		t.Errorf("the tools still see %d repositories", len(got))
+	}
+	code, body = k.do("POST", "/api/settings/repos/update", `{"source":"`+api+`","base":" main ","gates":["test=go test ./...",""],"linear":{"team":"ENG"}}`)
+	json.Unmarshal([]byte(body), &v)
+	if code != 200 || v.Repos[1].Base != "main" || len(v.Repos[1].Gates) != 1 || v.Repos[1].Linear.Team != "ENG" || len(v.Repos[1].Suggest) != 1 {
+		t.Errorf("updating: %d %s", code, body)
+	}
+	yaml, _ := os.ReadFile(k.s.Config.Path())
+	if !strings.Contains(string(yaml), "source: ~/code/api") || !strings.Contains(string(yaml), "team: ENG") {
+		t.Errorf("kamar.yaml =\n%s", yaml)
+	}
+	if code, body = k.do("POST", "/api/settings/repos/remove", `{"source":"/code/api"}`); code != 200 || strings.Contains(body, `"source":"/code/api"`) {
+		t.Errorf("removing: %d %s", code, body)
+	}
+
+	if code, body = k.do("POST", "/api/settings", `{"strange":{"model":"gpt"}}`); code != 400 {
+		t.Errorf("a model kamar does not know: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/settings", `{"digests":[{"name":"pulse","every":"5m"}]}`); code != 400 || !strings.Contains(body, "15m") {
+		t.Errorf("a digest too often: %d %s", code, body)
+	}
+	code, body = k.do("POST", "/api/settings", `{"strange":{"model":"opus","effort":"high","language":"Spanish"},"digests":[{"name":"morning","at":"09:00","days":["mon"]}]}`)
+	json.Unmarshal([]byte(body), &v)
+	if code != 200 || v.Strange.Model != "opus" || len(v.Digests) != 1 || k.s.Strange.Config.Get().Strange.Language != "Spanish" {
+		t.Errorf("saving: %d %s", code, body)
+	}
+	if _, body = k.do("GET", "/api/me", ""); !strings.Contains(body, `"model":"opus"`) {
+		t.Errorf("me: %s", body)
+	}
+
+	if code, body = k.do("POST", "/api/settings/keys", `{"name":"linear","key":"lin_bad"}`); code != 400 || !strings.Contains(body, "did not work") {
+		t.Errorf("a key that does not work: %d %s", code, body)
+	}
+	if _, err := os.Stat(keyFile); err == nil {
+		t.Error("a key that does not work was kept")
+	}
+	code, body = k.do("POST", "/api/settings/keys", `{"name":"linear","key":"lin_good"}`)
+	if code != 200 || !strings.Contains(body, `"linear":{"state":"saved","who":"Ada"}`) || strings.Contains(body, "lin_good") {
+		t.Errorf("saving a key: %d %s", code, body)
+	}
+	if info, err := os.Stat(keyFile); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the key file: %v, %v", info, err)
+	}
+	if code, body = k.do("POST", "/api/settings/keys", `{"name":"linear","remove":true}`); code != 200 || !strings.Contains(body, `"linear":{"state":"missing"}`) {
+		t.Errorf("forgetting a key: %d %s", code, body)
+	}
+
+	code, body = k.do("GET", "/api/devices", "")
+	if code != 200 || !strings.Contains(body, `"this":true`) {
+		t.Errorf("devices: %d %s", code, body)
 	}
 }

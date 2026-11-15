@@ -27,7 +27,7 @@ type GitHub func(ctx context.Context, source string) (github.Repo, github.Client
 type Watcher struct {
 	Store   *store.Store
 	Factory factory.Factory
-	Config  config.Config
+	Config  *config.Live
 	GitHub  GitHub
 	Since   time.Duration
 	Say     func(string)
@@ -38,7 +38,7 @@ type Watcher struct {
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.
 func (w *Watcher) Sync(ctx context.Context) error {
 	var errs []error
-	for _, r := range w.Config.Repos {
+	for _, r := range w.Config.Get().Repos {
 		if err := w.sync(ctx, r); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", repo.Name(r.Source), err))
 		}
@@ -183,7 +183,7 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 	}
 	sources := map[string]config.Repo{}
 	clients := map[string]github.Client{}
-	for _, r := range w.Config.Repos {
+	for _, r := range w.Config.Get().Repos {
 		gr, c, err := w.GitHub(ctx, r.Source)
 		if err != nil {
 			continue

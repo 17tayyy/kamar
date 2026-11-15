@@ -66,9 +66,10 @@ func Window(d config.Digest, last, now time.Time) time.Time {
 	return from
 }
 
-// RunDigests writes the digests of kamar.yaml as they come due, until ctx ends, checking every minute. A digest that
-// fails is not tried again until its next time: its conversation says why.
-func (s *Strange) RunDigests(ctx context.Context, digests []config.Digest, every time.Duration, say func(string)) {
+// RunDigests writes the digests of kamar's settings as they come due, until ctx ends, checking every minute, so that
+// one added or changed while it runs counts at once. A digest that fails is not tried again until its next time: its
+// conversation says why.
+func (s *Strange) RunDigests(ctx context.Context, every time.Duration, say func(string)) {
 	if every <= 0 {
 		every = time.Minute
 	}
@@ -76,7 +77,7 @@ func (s *Strange) RunDigests(ctx context.Context, digests []config.Digest, every
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
-		for _, d := range digests {
+		for _, d := range s.Config.Get().Digests {
 			if ctx.Err() != nil {
 				return
 			}

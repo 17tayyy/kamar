@@ -19,28 +19,28 @@ import (
 // Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
 // digests it writes on its own.
 type Config struct {
-	Linear  Linear   `yaml:"linear"`
-	Repos   []Repo   `yaml:"repos"`
-	Strange Strange  `yaml:"strange"`
-	Digests []Digest `yaml:"digests"`
+	Linear  Linear   `yaml:"linear,omitempty" json:"linear"`
+	Repos   []Repo   `yaml:"repos,omitempty" json:"repos"`
+	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
+	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
 }
 
 // Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, and the language it answers
 // in when the user has not written in one, as with a digest nobody asked for in words.
 type Strange struct {
-	Model    string `yaml:"model"`
-	Effort   string `yaml:"effort"`
-	Language string `yaml:"language"`
+	Model    string `yaml:"model,omitempty" json:"model"`
+	Effort   string `yaml:"effort,omitempty" json:"effort"`
+	Language string `yaml:"language,omitempty" json:"language"`
 }
 
 // Digest is one that kamar serve has Strange write on its own: what to tell, in the user's words, and when, either
 // at a time of day on some days of the week, every day when Days is empty, or every so often.
 type Digest struct {
-	Name  string   `yaml:"name"`
-	Ask   string   `yaml:"ask"`
-	At    string   `yaml:"at"`
-	Days  []string `yaml:"days"`
-	Every string   `yaml:"every"`
+	Name  string   `yaml:"name,omitempty" json:"name"`
+	Ask   string   `yaml:"ask,omitempty" json:"ask"`
+	At    string   `yaml:"at,omitempty" json:"at"`
+	Days  []string `yaml:"days,omitempty" json:"days"`
+	Every string   `yaml:"every,omitempty" json:"every"`
 }
 
 // Weekdays are the names Days takes.
@@ -48,34 +48,34 @@ var Weekdays = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 
 // Linear is how kamar takes issues: the label that hands an issue to kamar, and how often it looks.
 type Linear struct {
-	Label string `yaml:"label"`
-	Every string `yaml:"every"`
+	Label string `yaml:"label,omitempty" json:"label"`
+	Every string `yaml:"every,omitempty" json:"every"`
 }
 
 // Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
 // gates that judge its tasks, and the Linear issues that are its tasks.
 type Repo struct {
-	Source  string     `yaml:"source"`
-	Base    string     `yaml:"base"`
-	Gates   []string   `yaml:"gates"`
-	Linear  LinearRepo `yaml:"linear"`
-	Release Release    `yaml:"release"`
+	Source  string     `yaml:"source,omitempty" json:"source"`
+	Base    string     `yaml:"base,omitempty" json:"base"`
+	Gates   []string   `yaml:"gates,omitempty" json:"gates"`
+	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
+	Release Release    `yaml:"release,omitempty" json:"release"`
 }
 
 // Release says how a repository reaches production: with a tag that matches Tags, "v*" when neither is set, or with
 // every merge into Branch.
 type Release struct {
-	Tags   string `yaml:"tags"`
-	Branch string `yaml:"branch"`
+	Tags   string `yaml:"tags,omitempty" json:"tags"`
+	Branch string `yaml:"branch,omitempty" json:"branch"`
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review
 // name the states an issue moves to when kamar takes it and when its pull request is open; empty, it stays where it is.
 type LinearRepo struct {
-	Team    string `yaml:"team"`
-	Project string `yaml:"project"`
-	Started string `yaml:"started"`
-	Review  string `yaml:"review"`
+	Team    string `yaml:"team,omitempty" json:"team"`
+	Project string `yaml:"project,omitempty" json:"project"`
+	Started string `yaml:"started,omitempty" json:"started"`
+	Review  string `yaml:"review,omitempty" json:"review"`
 }
 
 // Dir is kamar's config folder: kamar in the user's config folder.
@@ -111,32 +111,73 @@ func LoadFile(path string) (Config, error) {
 	if err := dec.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := c.normalize(); err != nil {
+		return c, err
+	}
+	if err := c.check(); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// normalize writes a source in the home folder as a full path, and gives the label its default.
+func (c *Config) normalize() error {
 	for i, r := range c.Repos {
-		if strings.TrimSpace(r.Source) == "" {
-			return c, fmt.Errorf("%s: repo %d has no source", path, i+1)
-		}
-		if rest, ok := strings.CutPrefix(r.Source, "~/"); ok {
+		c.Repos[i].Source = strings.TrimSpace(r.Source)
+		if rest, ok := strings.CutPrefix(c.Repos[i].Source, "~/"); ok {
 			home, err := os.UserHomeDir()
 			if err != nil {
-				return c, err
+				return err
 			}
 			c.Repos[i].Source = filepath.Join(home, rest)
 		}
 	}
-	if c.Linear.Label == "" {
+	if strings.TrimSpace(c.Linear.Label) == "" {
 		c.Linear.Label = "kamar"
+	}
+	return nil
+}
+
+// check says what makes a config one kamar cannot work with.
+func (c *Config) check() error {
+	seen := map[string]bool{}
+	for i, r := range c.Repos {
+		if r.Source == "" {
+			return fmt.Errorf("repo %d has no source", i+1)
+		}
+		if seen[r.Source] {
+			return fmt.Errorf("%s is listed twice", r.Source)
+		}
+		seen[r.Source] = true
+	}
+	if c.Linear.Every != "" {
+		if d, err := time.ParseDuration(c.Linear.Every); err != nil || d < 30*time.Second {
+			return fmt.Errorf("linear.every %q: give a duration of at least 30s, such as 2m", c.Linear.Every)
+		}
 	}
 	names := map[string]bool{}
 	for i, d := range c.Digests {
 		if err := d.check(); err != nil {
-			return c, fmt.Errorf("%s: digest %d: %w", path, i+1, err)
+			return fmt.Errorf("digest %d: %w", i+1, err)
 		}
 		if names[d.Name] {
-			return c, fmt.Errorf("%s: two digests are named %q", path, d.Name)
+			return fmt.Errorf("two digests are named %q", d.Name)
 		}
 		names[d.Name] = true
 	}
-	return c, nil
+	return nil
+}
+
+func (c Config) clone() Config {
+	c.Repos = slices.Clone(c.Repos)
+	for i := range c.Repos {
+		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
+	}
+	c.Digests = slices.Clone(c.Digests)
+	for i := range c.Digests {
+		c.Digests[i].Days = slices.Clone(c.Digests[i].Days)
+	}
+	return c
 }
 
 func (d Digest) check() error {

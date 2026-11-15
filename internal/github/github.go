@@ -118,6 +118,23 @@ func (c Client) CheckAccess(ctx context.Context, r Repo) error {
 	return nil
 }
 
+// User is the login of the account the token belongs to, which also proves the token works.
+func (c Client) User(ctx context.Context) (string, error) {
+	var user struct {
+		Login string `json:"login"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, "/user", nil, &user)
+	switch {
+	case err != nil:
+		return "", err
+	case status == http.StatusUnauthorized:
+		return "", errors.New("github: the token is not valid, or it expired")
+	case status != http.StatusOK:
+		return "", fmt.Errorf("github: %d %s", status, strings.TrimSpace(body))
+	}
+	return user.Login, nil
+}
+
 // OpenPR opens a pull request, or returns the open one the branch already has.
 func (c Client) OpenPR(ctx context.Context, r Repo, pr PR) (Opened, error) {
 	var opened Opened

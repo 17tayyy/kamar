@@ -1,4 +1,4 @@
-import { CornerDownLeft, GitPullRequest, LayoutGrid, MessageCircle, Newspaper, Plus, Rocket, Search, Sun } from "lucide-react";
+import { CornerDownLeft, FolderPlus, GitPullRequest, LayoutGrid, MessageCircle, Newspaper, Plus, Rocket, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type ConversationLine, type PullLine, type TaskLine } from "../api";
 import { t } from "../i18n";
@@ -33,6 +33,8 @@ export function Palette({ onClose, onNewTask, onDigest }: { onClose: () => void;
       { group: t("palette.goTo"), icon: <LayoutGrid size={15} />, label: t("nav.tasks"), keys: ["G", "T"], run: go("/tasks"), text: "" },
       { group: t("palette.goTo"), icon: <GitPullRequest size={15} />, label: t("nav.pulls"), keys: ["G", "P"], run: go("/pulls"), text: "" },
       { group: t("palette.goTo"), icon: <Rocket size={15} />, label: t("nav.releases"), keys: ["G", "R"], run: go("/releases"), text: "" },
+      { group: t("palette.goTo"), icon: <Settings size={15} />, label: t("nav.settings"), keys: ["Mod", ","], run: go("/settings"), text: "" },
+      { group: t("palette.actions"), icon: <FolderPlus size={15} />, label: t("settings.addRepos"), run: go("/settings"), text: "" },
     ];
     for (const a of actions) a.text = a.label.toLowerCase();
     if (!q.trim()) return actions;

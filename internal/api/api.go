@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -23,7 +24,8 @@ import (
 
 // Server answers for kamar: Tools are the user's own tools, as kamar mcp serves them; Data is kamar's data folder,
 // where the runs of tasks are logged; Web, when set, serves the interface. Sources add kinds of things to attach to
-// a message for Strange, beyond pull requests, tasks and releases, such as branches and issues.
+// a message for Strange, beyond pull requests, tasks and releases, such as branches and issues. Config is kamar.yaml,
+// which the apps change in their settings, and Keys the keys they may save, such as the GitHub token.
 type Server struct {
 	Store   *store.Store
 	Tools   *mcp.Server
@@ -32,11 +34,14 @@ type Server struct {
 	Web     http.Handler
 	Hub     Hub
 	Sources map[string]Source
+	Config  *config.Live
+	Keys    map[string]Key
 
 	ctx   context.Context
 	turns sync.WaitGroup
 	mu    sync.Mutex
 	busy  map[string]context.CancelFunc
+	whos  whoCache
 }
 
 const cookie = "kamar_token"
@@ -123,6 +128,16 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/digests", s.digest)
 	paired("GET /api/proposals", s.proposals)
 	paired("POST /api/proposals/{id}/decide", s.decide)
+
+	paired("GET /api/settings", s.getSettings)
+	paired("POST /api/settings", s.saveSettings)
+	paired("GET /api/settings/found", s.found)
+	paired("POST /api/settings/repos", s.addRepos)
+	paired("POST /api/settings/repos/update", s.updateRepo)
+	paired("POST /api/settings/repos/remove", s.removeRepo)
+	paired("POST /api/settings/keys", s.saveKey)
+	paired("GET /api/devices", s.devices)
+	paired("POST /api/devices/{id}/remove", s.removeDevice)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, errors.New("no such endpoint: "+r.Method+" "+r.URL.Path))
@@ -219,7 +234,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	out := map[string]any{"device": d.ID, "name": d.Name, "paired": d.Created}
 	if s.Strange != nil {
-		out["strange"] = map[string]string{"model": s.Strange.Config.Strange.Model, "effort": s.Strange.Config.Strange.Effort}
+		c := s.Strange.Config.Get().Strange
+		out["strange"] = map[string]string{"model": c.Model, "effort": c.Effort}
 	}
 	reply(w, http.StatusOK, out)
 }
