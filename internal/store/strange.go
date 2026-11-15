@@ -24,6 +24,7 @@ type Conversation struct {
 	Session string
 	Model   string
 	Effort  string
+	Project string
 	Created time.Time
 	Updated time.Time
 }
@@ -105,8 +106,8 @@ func (s *Store) AddConversation(c Conversation) (Conversation, error) {
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO conversations (id, kind, digest, title, session, model, effort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.ID, c.Kind, c.Digest, c.Title, c.Session, c.Model, c.Effort, stamp(c.Created), stamp(c.Updated))
+		_, err = s.db.Exec(`INSERT INTO conversations (id, kind, digest, title, session, model, effort, project, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ID, c.Kind, c.Digest, c.Title, c.Session, c.Model, c.Effort, c.Project, stamp(c.Created), stamp(c.Updated))
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -114,12 +115,12 @@ func (s *Store) AddConversation(c Conversation) (Conversation, error) {
 	return c, err
 }
 
-const conversationColumns = `id, kind, digest, title, session, model, effort, created_at, updated_at`
+const conversationColumns = `id, kind, digest, title, session, model, effort, project, created_at, updated_at`
 
 func scanConversation(row scanner) (Conversation, error) {
 	var c Conversation
 	var created, updated string
-	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &c.Model, &c.Effort, &created, &updated)
+	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &c.Model, &c.Effort, &c.Project, &created, &updated)
 	c.Created, c.Updated = parse(created), parse(updated)
 	return c, err
 }
@@ -142,6 +143,12 @@ func (s *Store) GetConversation(id string) (Conversation, error) {
 // Conversations returns the latest conversations, the most recently active first.
 func (s *Store) Conversations(limit int) ([]Conversation, error) {
 	return many(s.db, `SELECT `+conversationColumns+` FROM conversations ORDER BY updated_at DESC, rowid DESC LIMIT ?`, scanConversation, limit)
+}
+
+// RenameProject moves the conversations of a project to its new name.
+func (s *Store) RenameProject(from, to string) error {
+	_, err := s.db.Exec(`UPDATE conversations SET project = ? WHERE project = ?`, to, from)
+	return err
 }
 
 // SetSession keeps the Claude Code session a conversation goes on in.

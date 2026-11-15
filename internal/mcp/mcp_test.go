@@ -438,3 +438,46 @@ func TestWhatHappenedSinceATime(t *testing.T) {
 		}
 	}
 }
+
+func TestAProjectKeepsToItsRepositories(t *testing.T) {
+	s, _ := world(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{
+		{Source: src, Base: "main", Project: "Acme"},
+		{Source: "/code/web", Project: "Web"},
+	}})
+	var all statusView
+	callOK(t, s, "status", `{}`, &all)
+	if len(all.Running) != 1 || len(all.Repos) != 2 || all.Repos[0].Project != "Acme" {
+		t.Fatalf("without a project: %+v", all)
+	}
+	var asked statusView
+	callOK(t, s, "status", `{"project":"Web"}`, &asked)
+	if len(asked.Running) != 0 || len(asked.Repos) != 1 {
+		t.Errorf("status of the Web project: %+v", asked)
+	}
+	if text, failed := call(t, s, "list_tasks", `{"project":"Nope"}`); !failed || !strings.Contains(text, "Acme, Web") {
+		t.Errorf("a project kamar does not have: %s", text)
+	}
+	s.Project = "Web"
+	var web statusView
+	callOK(t, s, "status", `{}`, &web)
+	if len(web.Running)+len(web.Queued)+len(web.Ended) != 0 || web.Pending.Open != 0 || len(web.Releases) != 0 || len(web.Repos) != 1 {
+		t.Errorf("the Web project sees: %+v", web)
+	}
+	var tasks []taskLine
+	callOK(t, s, "list_tasks", `{}`, &tasks)
+	var pulls []pullLine
+	callOK(t, s, "list_pulls", `{"state":"all"}`, &pulls)
+	if len(tasks) != 0 || len(pulls) != 0 {
+		t.Errorf("the Web project lists tasks %+v and pulls %+v", tasks, pulls)
+	}
+	if text, failed := call(t, s, "add_task", `{"repo":"acme/api","task":"x"}`); !failed || !strings.Contains(text, "not one of") {
+		t.Errorf("queueing on another project's repository: %s", text)
+	}
+	s.Project = "Acme"
+	var acme statusView
+	callOK(t, s, "status", `{}`, &acme)
+	if len(acme.Running) != 1 || acme.Pending.Open != 2 || len(acme.Repos) != 1 {
+		t.Errorf("the Acme project sees: %+v", acme)
+	}
+}

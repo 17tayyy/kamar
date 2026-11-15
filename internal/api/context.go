@@ -24,12 +24,50 @@ type Candidate struct {
 	State string     `json:"state,omitempty"`
 	URL   string     `json:"url,omitempty"`
 	At    *time.Time `json:"at,omitempty"`
+	// source is the repository a candidate belongs to, when its reference does not say.
+	source string
+}
+
+// repoOf is the repository a candidate belongs to, as its reference names it, or its source; empty for none.
+func (c Candidate) repoOf() string {
+	switch c.Kind {
+	case "pull", "issue":
+		name, _, _ := strings.Cut(c.Ref, "#")
+		return name
+	case "branch":
+		name, _, _ := strings.Cut(c.Ref, ":")
+		return name
+	case "release":
+		name, _, _ := strings.Cut(c.Ref, "@")
+		return name
+	}
+	return c.source
 }
 
 // Source lists the things of one kind that can be attached, those that match q, and reads one for Strange.
 type Source interface {
 	List(ctx context.Context, q string) ([]Candidate, error)
 	Read(ctx context.Context, ref string) (strange.Attached, error)
+}
+
+// inProject says whether a candidate belongs to a project: one of its repositories, by source, name or owner/name,
+// or nothing in particular, such as a Linear issue. Without a project, everything does.
+func (s *Server) inProject(ctx context.Context, project string) func(Candidate) bool {
+	if project == "" || s.Config == nil {
+		return func(Candidate) bool { return true }
+	}
+	names := map[string]bool{}
+	for _, r := range s.Config.Get().ReposOf(project) {
+		names[strings.ToLower(r.Source)] = true
+		names[strings.ToLower(repo.Name(r.Source))] = true
+		if s.Tools != nil {
+			names[strings.ToLower(s.Tools.RepoOf(ctx, r.Source))] = true
+		}
+	}
+	return func(c Candidate) bool {
+		name := c.repoOf()
+		return name == "" || names[strings.ToLower(name)]
+	}
 }
 
 // readier is a source that may have nothing to offer yet, such as issues before kamar has the key to read them.
@@ -52,6 +90,7 @@ func (s *Server) sources() map[string]Source {
 // candidates lists what can be attached: of one kind, or a few of each with kind "all".
 func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 	kind, q := r.URL.Query().Get("kind"), strings.TrimSpace(r.URL.Query().Get("q"))
+	keep := s.inProject(r.Context(), r.URL.Query().Get("project"))
 	srcs := s.sources()
 	out := struct {
 		Kinds  []string          `json:"kinds"`
@@ -94,7 +133,13 @@ func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 			out.Errors[k] = got[i].err.Error()
 			continue
 		}
-		out.Items = append(out.Items, got[i].items[:min(len(got[i].items), limit)]...)
+		var items []Candidate
+		for _, c := range got[i].items {
+			if keep(c) {
+				items = append(items, c)
+			}
+		}
+		out.Items = append(out.Items, items[:min(len(items), limit)]...)
 	}
 	reply(w, http.StatusOK, out)
 }
@@ -204,7 +249,7 @@ func (t tasks) List(ctx context.Context, q string) ([]Candidate, error) {
 		title, _, _ := strings.Cut(strings.TrimSpace(x.Text), "\n")
 		if matches(q, x.ID, x.Text, x.Issue, x.Source) {
 			at := x.Created
-			out = append(out, Candidate{Kind: "task", Ref: x.ID, Title: clip(title, 120), Sub: x.ID + " · " + repo.Name(x.Source), State: string(x.State), At: &at})
+			out = append(out, Candidate{Kind: "task", Ref: x.ID, Title: clip(title, 120), Sub: x.ID + " · " + repo.Name(x.Source), State: string(x.State), At: &at, source: x.Source})
 		}
 	}
 	return out, nil

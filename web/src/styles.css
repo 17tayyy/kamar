@@ -4393,3 +4393,133 @@ a.row.selected:hover {
     display: none;
   }
 }
+
+/* Projects */
+
+.project-switch {
+  position: relative;
+  z-index: 40;
+  margin: 0 0 8px;
+}
+
+.project-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px 0 6px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: var(--w-medium);
+  text-align: left;
+  transition: background-color var(--d2) var(--ease);
+}
+
+.project-btn:hover,
+.project-btn.on {
+  background: var(--hover);
+  transition-duration: 0s;
+}
+
+.project-btn .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: var(--w-semi);
+}
+
+.project-mark.big {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.project-menu {
+  position: absolute;
+  left: 0;
+  right: -40px;
+  top: calc(100% + 4px);
+  z-index: 30;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--elev);
+  box-shadow: var(--shadow-pop);
+  animation: pop 140ms var(--ease-out);
+}
+
+.project-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.project-item:hover {
+  background: var(--hover);
+}
+
+.project-item .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-item .n {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.project-item svg {
+  color: var(--accent);
+}
+
+.project-sep {
+  height: var(--hair);
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.conv-project {
+  color: var(--text-3);
+}
+
+.in-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: 12.5px;
+}

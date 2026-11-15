@@ -1,6 +1,7 @@
 import { Rocket } from "lucide-react";
 import { Orbit } from "../components/Orbit";
 import { SelectionBar, useSelection } from "../components/Selection";
+import { scoped, useProject } from "../project";
 import { useState } from "react";
 import { useData, type PullLine } from "../api";
 import { Empty } from "../components/Empty";
@@ -31,7 +32,8 @@ function inbox(pulls: PullLine[]) {
 
 export function Pulls() {
   const [tab, setTab] = useState<Tab>((query("state") as Tab) || "inbox");
-  const { data, error } = useData<PullLine[]>("/pulls?limit=200&state=" + (tab === "inbox" ? "all" : tab));
+  const project = useProject();
+  const { data, error } = useData<PullLine[]>(scoped("/pulls?limit=200&state=" + (tab === "inbox" ? "all" : tab), project));
   const groups =
     tab === "inbox"
       ? inbox(data || [])

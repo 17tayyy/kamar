@@ -5,6 +5,7 @@ import { Skeleton } from "../components/Skeleton";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { locale, t, tn } from "../i18n";
+import { scoped, useProject } from "../project";
 import { link } from "../router";
 
 const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
@@ -13,8 +14,9 @@ const hour = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit
 // Releases is what reached production as a timeline, newest first, after what merged and still waits for a
 // release: a gap only kamar sees.
 export function Releases() {
-  const { data, error } = useData<Release[]>("/releases?limit=60");
-  const { data: merged } = useData<PullLine[]>("/pulls?state=merged&limit=200");
+  const project = useProject();
+  const { data, error } = useData<Release[]>(scoped("/releases?limit=60", project));
+  const { data: merged } = useData<PullLine[]>(scoped("/pulls?state=merged&limit=200", project));
   const released = new Set((data || []).flatMap((r) => r.pulls.map((n) => `${r.repo}#${n}`)));
   const latest = new Map<string, Release>();
   for (const r of data || []) if (!latest.has(r.repo)) latest.set(r.repo, r);

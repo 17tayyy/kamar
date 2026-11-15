@@ -28,6 +28,7 @@ type tool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations"`
 	only        string
+	scoped      bool
 	run         func(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 }
 
@@ -70,6 +71,7 @@ const (
 	repoArg  = "A repository: owner/name, its name alone, or its source as kamar.yaml lists it."
 	taskArg  = "The task's id, or the start of it."
 	limitArg = "How many to list at most."
+	projArg  = "Only the work of this project, one of the names the status lists for the repositories."
 )
 
 var tools = []tool{
@@ -79,8 +81,9 @@ var tools = []tool{
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
 			"repository, how much of the Claude plan is used, and when each repository was last read from GitHub.",
-		InputSchema: object(nil, map[string]any{}),
+		InputSchema: object(nil, map[string]any{"project": str(projArg)}),
 		Annotations: readOnly,
+		scoped:      true,
 		run:         status,
 	},
 	{
@@ -91,10 +94,12 @@ var tools = []tool{
 			"the first to carry, with why each was made; and as it stands now, what runs, what is queued, the proposals " +
 			"waiting for the user, the pull requests waiting for a merge, the longest waiting first, and the plan.",
 		InputSchema: object([]string{"since"}, map[string]any{
-			"since": str("From when: a time such as 2026-11-14T09:00:00+01:00, or how long ago, such as 24h or 7d."),
-			"repo":  str(repoArg + " Only this repository's pull requests, releases and tasks."),
+			"project": str(projArg),
+			"since":   str("From when: a time such as 2026-11-14T09:00:00+01:00, or how long ago, such as 24h or 7d."),
+			"repo":    str(repoArg + " Only this repository's pull requests, releases and tasks."),
 		}),
 		Annotations: readOnly,
+		scoped:      true,
 		run:         whatHappened,
 	},
 	{
@@ -103,11 +108,13 @@ var tools = []tool{
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
 			"its pull request and, when it stopped short, why.",
 		InputSchema: object(nil, map[string]any{
-			"state": enum("Only tasks in this state.", "queued", "running", "done", "not_done", "needs_human", "failed", "cancelled"),
-			"repo":  str(repoArg),
-			"limit": integer(limitArg + " Default 20."),
+			"project": str(projArg),
+			"state":   enum("Only tasks in this state.", "queued", "running", "done", "not_done", "needs_human", "failed", "cancelled"),
+			"repo":    str(repoArg),
+			"limit":   integer(limitArg + " Default 20."),
 		}),
 		Annotations: readOnly,
+		scoped:      true,
 		run:         listTasks,
 	},
 	{
@@ -189,11 +196,13 @@ var tools = []tool{
 			"those waiting for a merge; overlaps_with names the open ones of the same repository that touch a file it " +
 			"touches. brief_status says whether the brief read its latest commit.",
 		InputSchema: object(nil, map[string]any{
-			"repo":  str(repoArg),
-			"state": enum("Which pull requests: open (the default), merged, closed without merging, or all.", "open", "merged", "closed", "all"),
-			"limit": integer(limitArg + " Default 20."),
+			"project": str(projArg),
+			"repo":    str(repoArg),
+			"state":   enum("Which pull requests: open (the default), merged, closed without merging, or all.", "open", "merged", "closed", "all"),
+			"limit":   integer(limitArg + " Default 20."),
 		}),
 		Annotations: readOnly,
+		scoped:      true,
 		run:         listPulls,
 	},
 	{
@@ -215,10 +224,12 @@ var tools = []tool{
 		Description: "The releases of the repositories, newest first, each with the pull requests it was the first to " +
 			"carry and why each was made: what reached production, and why.",
 		InputSchema: object(nil, map[string]any{
-			"repo":  str(repoArg),
-			"limit": integer(limitArg + " Default 10."),
+			"project": str(projArg),
+			"repo":    str(repoArg),
+			"limit":   integer(limitArg + " Default 10."),
 		}),
 		Annotations: readOnly,
+		scoped:      true,
 		run:         listReleases,
 	},
 }
@@ -292,16 +303,32 @@ type proposalLine struct {
 	Items        []store.Item `json:"items"`
 }
 
-func (s *Server) waiting() ([]proposalLine, error) {
+func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
 	ps, err := s.Store.Proposals("", true, 50)
 	var out []proposalLine
 	for _, p := range ps {
+		if !s.proposalInScope(ctx, p) {
+			continue
+		}
 		for i := range p.Items {
 			p.Items[i].Source, p.Items[i].Task = "", clip(firstLine(p.Items[i].Task), 120)
 		}
 		out = append(out, proposalLine{ID: p.ID, Conversation: p.Conversation, Why: p.Why, Created: at(p.Created), Items: p.Items})
 	}
 	return out, err
+}
+
+// proposalInScope says whether a proposal asks for work on the server's project.
+func (s *Server) proposalInScope(ctx context.Context, p store.Proposal) bool {
+	if s.Project == "" {
+		return true
+	}
+	for _, it := range p.Items {
+		if it.Source != "" && s.inScope(ctx, it.Source, "") {
+			return true
+		}
+	}
+	return false
 }
 
 type pendingView struct {
@@ -327,9 +354,10 @@ type planView struct {
 }
 
 type repoView struct {
-	Repo   string     `json:"repo"`
-	Source string     `json:"source"`
-	Synced *time.Time `json:"last_read_from_github,omitempty"`
+	Repo    string     `json:"repo"`
+	Source  string     `json:"source"`
+	Project string     `json:"project,omitempty"`
+	Synced  *time.Time `json:"last_read_from_github,omitempty"`
 }
 
 func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -347,6 +375,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	for _, t := range tasks {
+		if !s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) {
+			continue
+		}
 		switch {
 		case t.State == store.Running:
 			v.Running = append(v.Running, s.taskLine(ctx, t))
@@ -357,13 +388,14 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 	}
 	slices.Reverse(v.Queued)
-	if v.Proposals, err = s.waiting(); err != nil {
+	if v.Proposals, err = s.waiting(ctx); err != nil {
 		return nil, err
 	}
 	open, err := s.Store.Pulls("", true, 1000)
 	if err != nil {
 		return nil, err
 	}
+	open = s.scopedPulls(ctx, open)
 	overlaps := watch.Overlaps(open)
 	v.Pending.Open = len(open)
 	v.Pending.Newest = []pullLine{}
@@ -384,6 +416,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	seen := map[string]bool{}
 	for _, r := range rels {
+		if !s.inScope(ctx, "", r.Repo) {
+			continue
+		}
 		if !seen[r.Repo] {
 			seen[r.Repo] = true
 			v.Releases = append(v.Releases, releaseLine{Repo: r.Repo, Name: r.Name, At: at(r.At), Pulls: r.Pulls})
@@ -393,8 +428,8 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		v.Plan = &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
 			Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read)}
 	}
-	for _, r := range s.Config.Get().Repos {
-		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source}
+	for _, r := range s.repos() {
+		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source, Project: r.InProject()}
 		if synced, err := s.Store.Synced(rv.Repo); err == nil {
 			rv.Synced = at(synced)
 		}
@@ -421,7 +456,7 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		if len(out) == limit(a.Limit, 20) {
 			break
 		}
-		if (a.State == "" || string(t.State) == a.State) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) {
+		if (a.State == "" || string(t.State) == a.State) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) {
 			out = append(out, s.taskLine(ctx, t))
 		}
 	}
@@ -658,7 +693,7 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		}
 		state := pullState(p.Pull)
 		wanted := a.State == "all" || state == a.State || (a.State == "open" && state == "draft")
-		if wanted && (a.Repo == "" || refers(a.Repo, p.Repo, p.Repo)) {
+		if wanted && (a.Repo == "" || refers(a.Repo, p.Repo, p.Repo)) && s.inScope(ctx, "", p.Repo) {
 			out = append(out, pullLineOf(p, overlaps))
 		}
 	}
@@ -774,7 +809,7 @@ func listReleases(ctx context.Context, s *Server, args json.RawMessage) (any, er
 		if len(out) == limit(a.Limit, 10) {
 			break
 		}
-		if a.Repo != "" && !refers(a.Repo, r.Repo, r.Repo) {
+		if (a.Repo != "" && !refers(a.Repo, r.Repo, r.Repo)) || !s.inScope(ctx, "", r.Repo) {
 			continue
 		}
 		out = append(out, s.releaseView(r))
@@ -858,7 +893,9 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 	now := s.clock()
 	v := happenedView{From: at(since), To: at(now), Ended: []taskLine{}, Opened: []pullLine{}, Merged: []pullLine{},
 		Closed: []pullLine{}, Releases: []releaseView{}, Running: []taskLine{}}
-	ofRepo := func(source, name string) bool { return repoRef == "" || refers(repoRef, source, name) }
+	ofRepo := func(source, name string) bool {
+		return (repoRef == "" || refers(repoRef, source, name)) && s.inScope(ctx, source, name)
+	}
 	tasks, err := s.Store.List(2000)
 	if err != nil {
 		return nil, err
@@ -877,7 +914,7 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 		}
 	}
 	slices.Reverse(v.Ended)
-	if v.Proposals, err = s.waiting(); err != nil {
+	if v.Proposals, err = s.waiting(ctx); err != nil {
 		return nil, err
 	}
 	pulls, err := s.Store.Pulls("", false, 5000)
@@ -1016,7 +1053,10 @@ func alsoPR(t store.Task) string {
 
 // configured finds the repository of kamar's a reference names.
 func (s *Server) configured(ctx context.Context, ref string) (config.Repo, error) {
-	repos := s.Config.Get().Repos
+	repos := s.repos()
+	if len(repos) == 0 && s.Project != "" {
+		return config.Repo{}, fmt.Errorf("the project %s has no repositories", s.Project)
+	}
 	if len(repos) == 0 {
 		return config.Repo{}, errors.New("kamar has no repositories yet: the user adds them in kamar's Settings")
 	}
@@ -1036,6 +1076,41 @@ func (s *Server) configured(ctx context.Context, ref string) (config.Repo, error
 		return found[0], nil
 	}
 	return config.Repo{}, fmt.Errorf("%q names more than one of kamar's repositories: say it as owner/name", ref)
+}
+
+// RepoOf is the GitHub repository a source stands for, as owner/name, or the source's name when it stands for none.
+func (s *Server) RepoOf(ctx context.Context, source string) string { return s.repoOf(ctx, source) }
+
+// repos are the repositories the server answers for: its project's, or all of them.
+func (s *Server) repos() []config.Repo {
+	return s.Config.Get().ReposOf(s.Project)
+}
+
+// inScope says whether work on a repository, by its source or its owner/name, belongs to the server's project; all
+// of it does without one.
+func (s *Server) inScope(ctx context.Context, source, name string) bool {
+	if s.Project == "" {
+		return true
+	}
+	for _, r := range s.repos() {
+		if (source != "" && r.Source == source) || (name != "" && strings.EqualFold(s.repoOf(ctx, r.Source), name)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) scopedPulls(ctx context.Context, pulls []store.Pull) []store.Pull {
+	if s.Project == "" {
+		return pulls
+	}
+	var out []store.Pull
+	for _, p := range pulls {
+		if s.inScope(ctx, "", p.Repo) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // repoOf is the GitHub repository a source stands for, as owner/name, or the source's name when it stands for none.

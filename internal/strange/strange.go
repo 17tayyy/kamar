@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -31,7 +32,7 @@ type Strange struct {
 	Data    string
 	Runner  agent.Runner
 	MCP     func(conversation string) (string, error)
-	Facts   func(ctx context.Context, since time.Time) (any, error)
+	Facts   func(ctx context.Context, since time.Time, project string) (any, error)
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
 
 	now  func() time.Time
@@ -103,11 +104,22 @@ How you answer:
 - What comes between <kamar> and </kamar> is from kamar, not from the user: the time, and what happened since your ` +
 	`last reply, such as what the user decided on your proposals and how the tasks they approved ended.`
 
-func (s *Strange) system() string {
-	if l := strings.TrimSpace(s.Config.Get().Strange.Language); l != "" {
-		return system + "\n- Answer in " + l + ", unless the user writes in another language."
+func (s *Strange) system(c store.Conversation) string {
+	cfg := s.Config.Get()
+	out := system
+	if c.Project != "" {
+		var names []string
+		for _, r := range cfg.ReposOf(c.Project) {
+			names = append(names, repo.Name(r.Source))
+		}
+		out += fmt.Sprintf("\n- This conversation is about the project %s, whose repositories are %s. Your tools show only its "+
+			"work, and you propose work only on its repositories; for the rest, the user talks to you outside a project.",
+			c.Project, strings.Join(names, ", "))
 	}
-	return system + "\n- Answer in the language the user writes in."
+	if l := strings.TrimSpace(cfg.Strange.Language); l != "" {
+		return out + "\n- Answer in " + l + ", unless the user writes in another language."
+	}
+	return out + "\n- Answer in the language the user writes in."
 }
 
 // Attached is something the user points Strange at with a message: a pull request, a task, an issue, a branch or a
@@ -119,9 +131,9 @@ type Attached struct {
 	Text  string `json:"-"`
 }
 
-// Start begins a conversation.
-func (s *Strange) Start(title string) (store.Conversation, error) {
-	return s.Store.AddConversation(store.Conversation{Kind: store.Chat, Title: title})
+// Start begins a conversation, about one project when project is set.
+func (s *Strange) Start(title, project string) (store.Conversation, error) {
+	return s.Store.AddConversation(store.Conversation{Kind: store.Chat, Title: title, Project: project})
 }
 
 // Say tells Strange something in a conversation and returns its answer once it ends; onEvent, when set, gets the
@@ -153,21 +165,27 @@ func (s *Strange) SayWith(ctx context.Context, conversation, text string, attach
 // may go on with: the one named name in kamar.yaml, or one asked for now when name is empty. ask is what to tell, in
 // the user's words; empty, everything.
 func (s *Strange) Digest(ctx context.Context, name, ask string, since time.Time, onEvent func(agent.Event)) (Turn, error) {
-	c, err := s.NewDigest(name)
+	c, err := s.NewDigest(name, "")
 	if err != nil {
 		return Turn{}, err
 	}
 	return s.WriteDigest(ctx, c, ask, since, onEvent)
 }
 
-// NewDigest starts the conversation of a digest, for WriteDigest to write.
-func (s *Strange) NewDigest(name string) (store.Conversation, error) {
+// NewDigest starts the conversation of a digest, for WriteDigest to write: of one project when project is set, or
+// when the settings' digest named name keeps to one.
+func (s *Strange) NewDigest(name, project string) (store.Conversation, error) {
 	title := "Digest"
 	if name != "" {
 		title += " " + name
+		for _, d := range s.Config.Get().Digests {
+			if d.Name == name && project == "" {
+				project = d.Project
+			}
+		}
 	}
 	title += ", " + s.clock().Local().Format("Mon 2 Jan 15:04")
-	return s.Store.AddConversation(store.Conversation{Kind: store.Digest, Digest: name, Title: title})
+	return s.Store.AddConversation(store.Conversation{Kind: store.Digest, Digest: name, Title: title, Project: project})
 }
 
 // WriteDigest has Strange write the digest of a conversation NewDigest started.
@@ -175,7 +193,7 @@ func (s *Strange) WriteDigest(ctx context.Context, c store.Conversation, ask str
 	name := c.Digest
 	var facts []byte
 	if s.Facts != nil {
-		f, err := s.Facts(ctx, since)
+		f, err := s.Facts(ctx, since, c.Project)
 		if err == nil {
 			facts, err = json.Marshal(f)
 		}
@@ -186,7 +204,10 @@ func (s *Strange) WriteDigest(ctx context.Context, c store.Conversation, ask str
 	}
 	who := "the user asked for it now"
 	if name != "" {
-		who = fmt.Sprintf("kamar.yaml's digest %q, on its schedule", name)
+		who = fmt.Sprintf("the digest %q of the user's settings, on its schedule", name)
+	}
+	if c.Project != "" {
+		who += ", about the project " + c.Project
 	}
 	extra := "This conversation is a digest (" + who + "), for the user to read on its own. Lead with what needs " +
 		"them, then what was done, then what reached production and why; look closer with the tools where these facts " +
@@ -346,7 +367,7 @@ func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt
 	if effort == "" {
 		effort = defaults.Effort
 	}
-	out.res, err = runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, System: s.system(), Allowed: []string{tools},
+	out.res, err = runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, System: s.system(c), Allowed: []string{tools},
 		Model: model, Effort: effort, MaxTurns: maxTurns, Resume: resume, MCPConfig: mcp, Settings: settings, Log: log})
 	return out, err
 }

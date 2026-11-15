@@ -57,7 +57,12 @@ func (k *kamar) strange(cfg *config.Live, claude string) (*strange.Strange, erro
 				"type": "stdio", "command": exe, "args": []string{"mcp", "--strange", "--conversation", conversation}, "env": env}}})
 			return string(b), err
 		},
-		Facts:   func(ctx context.Context, since time.Time) (any, error) { return facts.Happened(ctx, since, "") },
+		Facts: func(ctx context.Context, since time.Time, project string) (any, error) {
+			if project == "" {
+				return facts.Happened(ctx, since, "")
+			}
+			return (&mcp.Server{Store: k.store, Config: cfg, Version: release, Project: project}).Happened(ctx, since, "")
+		},
 		Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
 	}, nil
 }
@@ -105,7 +110,7 @@ ends the conversation; it stays to go on with.`,
 			if len(args) == 1 {
 				c, err = k.store.GetConversation(args[0])
 			} else {
-				c, err = s.Start("")
+				c, err = s.Start("", "")
 			}
 			if err != nil {
 				return err

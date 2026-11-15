@@ -62,6 +62,10 @@ repos:
   when you want work done, it proposes it, and kamar shows you a card to approve all of
   it, part or none. Nothing runs before you approve, there or later with `kamar approve`.
   `kamar strange ls` lists the conversations, and `kamar strange <id>` goes on with one.
+- Repositories group into projects, such as a product with its backend and its frontend; a new
+  one goes to the project named after the folder it lives in. Pick a project at the top of the
+  sidebar to see only its work, and Strange keeps to it in the conversations started there.
+  Each project can sign its commits with an author of its own.
 - You can talk to Strange: hold Space in the composer, or press the microphone. `kamar whisper`
   transcribes on your own machine with faster-whisper (on the GPU when there is one, brought by
   uv the first time), so your audio never leaves it; Settings, Voice, has a button that sets it

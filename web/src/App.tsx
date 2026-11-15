@@ -20,6 +20,8 @@ import { DigestDialog, Strange } from "./pages/Strange";
 import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
 import { link, match, navigate, usePath } from "./router";
+import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { scoped, useProject } from "./project";
 
 const nav = [
   { to: "/", key: "nav.now", icon: Sun, section: "", jump: "n", phone: true },
@@ -37,7 +39,8 @@ function typing(e: KeyboardEvent): boolean {
 function Shell() {
   const path = usePath();
   const connected = useConnected();
-  const { data: status } = useData<Status>("/status");
+  const project = useProject();
+  const { data: status } = useData<Status>(scoped("/status", project));
   const [palette, setPalette] = useState(false);
   const [adding, setAdding] = useState(false);
   const [digest, setDigest] = useState(false);
@@ -132,6 +135,7 @@ function Shell() {
         <div className="workspace">
           <img src="/icon.svg" alt="" /> Kamar
         </div>
+        <ProjectSwitcher />
         <div className="side-tools">
           <button className="search-btn" onClick={() => setPalette(true)}>
             <Search size={14} /> {t("palette.search")}

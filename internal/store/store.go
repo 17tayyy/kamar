@@ -165,7 +165,8 @@ CREATE TABLE flags (
 	name TEXT PRIMARY KEY,
 	value TEXT NOT NULL,
 	updated_at TEXT NOT NULL
-);`}
+);`, `
+ALTER TABLE conversations ADD COLUMN project TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

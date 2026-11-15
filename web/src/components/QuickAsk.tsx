@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useData, type Attached, type ConversationLine } from "../api";
 import { t } from "../i18n";
+import { currentProject } from "../project";
 import { navigate } from "../router";
 import { Composer } from "./Composer";
 import { StrangeMark } from "./Orbit";
@@ -29,6 +30,7 @@ export async function startConversation(text: string, attached: Attached[], mode
     model: model.model,
     effort: model.effort,
     context: attached.map((a) => ({ kind: a.kind, ref: a.ref })),
+    project: currentProject(),
   });
   navigate("/strange/" + c.id);
 }

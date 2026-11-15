@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -25,7 +26,9 @@ type Exec struct {
 	Factory   factory.Factory
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
 	OnFinish  func(ctx context.Context, id string)
-	stopEvery time.Duration
+	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
+	IdentityFor func(source string) (repo.Identity, bool)
+	stopEvery   time.Duration
 }
 
 // ErrStopped is how a task ends when someone asks to stop it while it runs.
@@ -48,7 +51,13 @@ func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 }
 
 func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
-	r, err := e.Factory.Run(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
+	f := e.Factory
+	if e.IdentityFor != nil {
+		if id, ok := e.IdentityFor(t.Source); ok {
+			f.Identity = id
+		}
+	}
+	r, err := f.Run(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
 	if u := r.Usage(); u.Status != "" {
 		if uerr := e.Store.SetUsage(u); uerr != nil {
 			return r, uerr

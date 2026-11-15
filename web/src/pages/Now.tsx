@@ -14,6 +14,7 @@ import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
+import { scoped, useProject } from "../project";
 import { link } from "../router";
 
 function greeting(): string {
@@ -54,7 +55,8 @@ function Ask() {
 }
 
 export function Now({ onNewTask }: { onNewTask: () => void }) {
-  const { data: s, error } = useData<Status>("/status");
+  const project = useProject();
+  const { data: s, error } = useData<Status>(scoped("/status", project));
   const proposals = s?.proposals_waiting || [];
   const needs = s?.ended_last_day.filter((x) => x.state === "needs_human") || [];
   const waiting = s?.pending_merge;

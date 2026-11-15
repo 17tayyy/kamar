@@ -24,6 +24,7 @@ type conversationLine struct {
 	Title   string    `json:"title"`
 	Model   string    `json:"model"`
 	Effort  string    `json:"effort"`
+	Project string    `json:"project,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	Waiting int       `json:"waiting"`
@@ -76,7 +77,7 @@ func proposalOf(p store.Proposal) proposalView {
 }
 
 func (s *Server) line(c store.Conversation, waiting []store.Proposal) conversationLine {
-	l := conversationLine{ID: c.ID, Kind: c.Kind, Digest: c.Digest, Title: c.Title, Model: c.Model, Effort: c.Effort, Created: c.Created, Updated: c.Updated,
+	l := conversationLine{ID: c.ID, Kind: c.Kind, Digest: c.Digest, Title: c.Title, Model: c.Model, Effort: c.Effort, Project: c.Project, Created: c.Created, Updated: c.Updated,
 		Busy: s.isBusy(c.ID)}
 	for _, p := range waiting {
 		if p.Conversation == c.ID {
@@ -160,6 +161,7 @@ func (s *Server) startConversation(w http.ResponseWriter, r *http.Request) {
 		Model   string `json:"model"`
 		Effort  string `json:"effort"`
 		Context []ref  `json:"context"`
+		Project string `json:"project"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -174,7 +176,11 @@ func (s *Server) startConversation(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	c, err := s.Strange.Start("")
+	if in.Project != "" && len(s.Strange.Config.Get().ReposOf(in.Project)) == 0 {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar has no project named %q", in.Project))
+		return
+	}
+	c, err := s.Strange.Start("", in.Project)
 	if err == nil && (in.Model != "" || in.Effort != "") {
 		err = s.Store.SetModel(c.ID, in.Model, in.Effort)
 		c.Model, c.Effort = in.Model, in.Effort
@@ -255,8 +261,9 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) digest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Ask   string `json:"ask"`
-		Since string `json:"since"`
+		Ask     string `json:"ask"`
+		Since   string `json:"since"`
+		Project string `json:"project"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -275,7 +282,7 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	c, err := s.Strange.NewDigest("")
+	c, err := s.Strange.NewDigest("", in.Project)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return

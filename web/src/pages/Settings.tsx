@@ -1,6 +1,6 @@
 import { ChevronRight, Cloud, FolderGit2, KeyRound, Mic, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Digest, type KeyState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
+import { api, useData, type Device, type Digest, type KeyState, type ProjectSetting, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
 import { RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
@@ -57,6 +57,7 @@ export function Settings() {
                   {t("settings.problem", { why: s.problem })}
                 </div>
               )}
+              <Projects s={s} save={save} />
               <Repos s={s} save={save} onAdded={setLocal} />
               <StrangeSection s={s} save={save} />
               <Digests s={s} save={save} />
@@ -102,6 +103,65 @@ function Field({ label, desc, children, wide }: { label: string; desc?: string; 
   );
 }
 
+function Projects({ s, save }: { s: SettingsData; save: Save }) {
+  const [open, setOpen] = useState("");
+  if (s.projects.length === 0) return null;
+  return (
+    <Section title={t("settings.projects")} desc={t("settings.projectsDesc")}>
+      <div className="boxed">
+        {s.projects.map((p) => (
+          <div key={p.name} className={"set-repo" + (open === p.name ? " open" : "")}>
+            <button className="row hoverable set-repo-row" onClick={() => setOpen(open === p.name ? "" : p.name)}>
+              <span className="project-mark big">{p.name[0].toUpperCase()}</span>
+              <span className="lines">
+                <span className="title">{p.name}</span>
+                <span className="sub">{p.repos.join(", ")}</span>
+              </span>
+              <span className="end">
+                {p.author && <span className="tag">{p.author.replace(/\s*<.*$/, "")}</span>}
+                <ChevronRight size={14} className="faint chev" />
+              </span>
+            </button>
+            {open === p.name && <ProjectEditor p={p} save={save} onClose={() => setOpen("")} />}
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+function ProjectEditor({ p, save, onClose }: { p: ProjectSetting; save: Save; onClose: () => void }) {
+  const [name, setName] = useState(p.name);
+  const [author, setAuthor] = useState(p.author);
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setBusy(true);
+    const ok = await save("/settings/projects", { name: p.name, rename: name.trim() === p.name ? "" : name.trim(), author }, t("settings.saved"));
+    setBusy(false);
+    if (ok) onClose();
+  }
+  return (
+    <div className="repo-editor">
+      <Field label={t("settings.projectName")}>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      </Field>
+      <Field label={t("settings.projectAuthor")} desc={t("settings.projectAuthorDesc")} wide>
+        <input className="input" value={author} placeholder={t("settings.projectAuthorHint")} onChange={(e) => setAuthor(e.target.value)} />
+      </Field>
+      <div className="repo-editor-foot">
+        <div className="right">
+          <button className="btn quiet" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button className="btn primary" disabled={busy || !name.trim()} onClick={submit}>
+            {t("settings.save")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s: SettingsData) => void }) {
   const [open, setOpen] = useState("");
   const [adding, setAdding] = useState(false);
@@ -143,7 +203,7 @@ function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s:
                   <ChevronRight size={14} className="faint chev" />
                 </span>
               </button>
-              {open === r.source && <RepoEditor r={r} save={save} onClose={() => setOpen("")} />}
+              {open === r.source && <RepoEditor r={r} projects={s.projects.map((p) => p.name)} save={save} onClose={() => setOpen("")} />}
             </div>
           ))}
         </div>
@@ -172,7 +232,8 @@ function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s:
   );
 }
 
-function RepoEditor({ r, save, onClose }: { r: RepoSetting; save: Save; onClose: () => void }) {
+function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: string[]; save: Save; onClose: () => void }) {
+  const [project, setProject] = useState(r.project);
   const [base, setBase] = useState(r.base);
   const [gates, setGates] = useState<string[]>(r.gates.length ? r.gates : []);
   const [linear, setLinear] = useState(r.linear);
@@ -182,7 +243,7 @@ function RepoEditor({ r, save, onClose }: { r: RepoSetting; save: Save; onClose:
 
   async function submit() {
     setBusy(true);
-    const ok = await save("/settings/repos/update", { source: r.source, base, gates, linear, release }, t("settings.saved"));
+    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, linear, release }, t("settings.saved"));
     setBusy(false);
     if (ok) onClose();
   }
@@ -193,6 +254,14 @@ function RepoEditor({ r, save, onClose }: { r: RepoSetting; save: Save; onClose:
 
   return (
     <div className="repo-editor">
+      <Field label={t("settings.repoProject")} desc={t("settings.repoProjectDesc")}>
+        <input className="input" list={"projects-" + r.name} value={project} onChange={(e) => setProject(e.target.value)} />
+        <datalist id={"projects-" + r.name}>
+          {projects.map((p) => (
+            <option key={p} value={p} />
+          ))}
+        </datalist>
+      </Field>
       <Field label={t("settings.base")} desc={t("settings.baseDesc")}>
         <input className="input" value={base} placeholder={r.branch || "main"} onChange={(e) => setBase(e.target.value)} />
       </Field>

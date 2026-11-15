@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/voice"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -64,6 +65,15 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			e := k.exec(f)
+			e.IdentityFor = func(source string) (repo.Identity, bool) {
+				c := cfg.Get()
+				p := c.ProjectNamed(c.ProjectOf(source))
+				if p.Author == "" {
+					return repo.Identity{}, false
+				}
+				id, err := identity(p.Author)
+				return id, err == nil
+			}
 			w := &queue.Worker{
 				Exec:    e,
 				Agents:  agents,

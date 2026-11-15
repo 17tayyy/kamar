@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +25,73 @@ type Config struct {
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
 	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
 	Voice   Voice    `yaml:"voice,omitempty" json:"voice"`
+	// Projects holds what a project says beyond its repositories, which name it themselves.
+	Projects []Project `yaml:"projects,omitempty" json:"projects"`
+}
+
+// Project is a group of repositories, such as a product with a backend and a frontend: kamar's apps show one at a
+// time, and Strange keeps to one in a conversation about it. Author, when set, is who the commits of its tasks are
+// by, as "Name <email>".
+type Project struct {
+	Name   string `yaml:"name" json:"name"`
+	Author string `yaml:"author,omitempty" json:"author"`
+}
+
+// InProject is the project a repository belongs to: the one it names, or one of its own, named after it.
+func (r Repo) InProject() string {
+	if r.Project != "" {
+		return r.Project
+	}
+	name := strings.TrimSuffix(filepath.Base(strings.TrimRight(r.Source, "/")), ".git")
+	if i := strings.LastIndexAny(name, ":"); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
+}
+
+// ProjectOf is the project of the repository at source, empty when kamar does not have it.
+func (c Config) ProjectOf(source string) string {
+	for _, r := range c.Repos {
+		if r.Source == source {
+			return r.InProject()
+		}
+	}
+	return ""
+}
+
+// ReposOf are the repositories of a project; all of them when project is empty.
+func (c Config) ReposOf(project string) []Repo {
+	if project == "" {
+		return c.Repos
+	}
+	var out []Repo
+	for _, r := range c.Repos {
+		if r.InProject() == project {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// ProjectNames are the projects of the repositories, in the order they first appear.
+func (c Config) ProjectNames() []string {
+	var out []string
+	for _, r := range c.Repos {
+		if p := r.InProject(); !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// ProjectNamed is what the config says of a project beyond its repositories.
+func (c Config) ProjectNamed(name string) Project {
+	for _, p := range c.Projects {
+		if p.Name == name {
+			return p
+		}
+	}
+	return Project{Name: name}
 }
 
 // Voice is how the apps turn speech into text for Strange: an OpenAI-compatible transcription endpoint at URL and,
@@ -52,6 +120,8 @@ type Digest struct {
 	At    string   `yaml:"at,omitempty" json:"at"`
 	Days  []string `yaml:"days,omitempty" json:"days"`
 	Every string   `yaml:"every,omitempty" json:"every"`
+	// Project, when set, keeps the digest to that project's repositories.
+	Project string `yaml:"project,omitempty" json:"project"`
 }
 
 // Weekdays are the names Days takes.
@@ -67,6 +137,7 @@ type Linear struct {
 // gates that judge its tasks, and the Linear issues that are its tasks.
 type Repo struct {
 	Source  string     `yaml:"source,omitempty" json:"source"`
+	Project string     `yaml:"project,omitempty" json:"project"`
 	Base    string     `yaml:"base,omitempty" json:"base"`
 	Gates   []string   `yaml:"gates,omitempty" json:"gates"`
 	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
@@ -161,6 +232,18 @@ func (c *Config) check() error {
 		}
 		seen[r.Source] = true
 	}
+	projects := map[string]bool{}
+	for i, p := range c.Projects {
+		switch {
+		case strings.TrimSpace(p.Name) == "":
+			return fmt.Errorf("project %d has no name", i+1)
+		case projects[p.Name]:
+			return fmt.Errorf("two projects are named %q", p.Name)
+		case p.Author != "" && !authorRE.MatchString(p.Author):
+			return fmt.Errorf("project %s: author %q: write it as \"Name <email>\"", p.Name, p.Author)
+		}
+		projects[p.Name] = true
+	}
 	if c.Linear.Every != "" {
 		if d, err := time.ParseDuration(c.Linear.Every); err != nil || d < 30*time.Second {
 			return fmt.Errorf("linear.every %q: give a duration of at least 30s, such as 2m", c.Linear.Every)
@@ -182,11 +265,14 @@ func (c *Config) check() error {
 	return nil
 }
 
+var authorRE = regexp.MustCompile(`^[^<>]+ <[^<>@\s]+@[^<>\s]+>$`)
+
 func (c Config) clone() Config {
 	c.Repos = slices.Clone(c.Repos)
 	for i := range c.Repos {
 		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
 	}
+	c.Projects = slices.Clone(c.Projects)
 	c.Digests = slices.Clone(c.Digests)
 	for i := range c.Digests {
 		c.Digests[i].Days = slices.Clone(c.Digests[i].Days)

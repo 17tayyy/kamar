@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,7 +82,7 @@ type response struct {
 
 // Server answers for kamar's store. Config names the repositories work may be queued for; Publish, when set, opens
 // a done task's pull request; Version is kamar's. For Strange, it cannot queue, stop or publish, only propose, in
-// Conversation.
+// Conversation. Project, when set, keeps everything it shows and every repository it takes to that project's.
 type Server struct {
 	Store        *store.Store
 	Config       *config.Live
@@ -89,6 +90,7 @@ type Server struct {
 	Version      string
 	Strange      bool
 	Conversation string
+	Project      string
 
 	now   func() time.Time
 	mu    sync.Mutex
@@ -222,7 +224,32 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage(`{}`)
 	}
-	return s.tools()[i].run(ctx, s, args)
+	t := s.tools()[i]
+	if t.scoped {
+		var in map[string]json.RawMessage
+		if json.Unmarshal(args, &in) == nil && in["project"] != nil {
+			var project string
+			if err := json.Unmarshal(in["project"], &project); err != nil {
+				return nil, errors.New("project is the name of one of kamar's projects")
+			}
+			delete(in, "project")
+			args, _ = json.Marshal(in)
+			if project != "" && s.Project == "" {
+				names := s.Config.Get().ProjectNames()
+				if !slices.Contains(names, project) {
+					return nil, fmt.Errorf("kamar has no project named %q; its projects are %s", project, strings.Join(names, ", "))
+				}
+				return t.run(ctx, s.scoped(project), args)
+			}
+		}
+	}
+	return t.run(ctx, s, args)
+}
+
+// scoped is the server for one project's work.
+func (s *Server) scoped(project string) *Server {
+	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Strange: s.Strange,
+		Conversation: s.Conversation, Project: project, now: s.now}
 }
 
 // call runs a tool and turns what it returns, or why it refused, into a tool result.

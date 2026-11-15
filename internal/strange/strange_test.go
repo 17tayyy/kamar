@@ -64,7 +64,7 @@ func read(t *testing.T, runs, name string, n int) string {
 
 func TestAConversationGoesOnInItsSession(t *testing.T) {
 	s, runs := setup(t)
-	c, err := s.Start("")
+	c, err := s.Start("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestAConversationGoesOnInItsSession(t *testing.T) {
 
 func TestAttachedThingsAndTheModelOfAConversation(t *testing.T) {
 	s, runs := setup(t)
-	c, _ := s.Start("")
+	c, _ := s.Start("", "")
 	s.Store.SetModel(c.ID, "sonnet", "low")
 	attached := []Attached{{Kind: "pull", Ref: "acme/api#7", Title: "Retry webhooks", Text: `{"pull":"acme/api#7","state":"open"}`},
 		{Kind: "linear", Ref: "ENG-4", Title: "Pager skips", Text: "ENG-4: the pager skips a page"}}
@@ -153,7 +153,7 @@ func TestAttachedThingsAndTheModelOfAConversation(t *testing.T) {
 		t.Errorf("messages = %+v", msgs)
 	}
 	s.Config.Update(func(c *config.Config) error { c.Strange.Model = "opus"; return nil })
-	d, _ := s.Start("")
+	d, _ := s.Start("", "")
 	s.Say(context.Background(), d.ID, "And here?", nil)
 	if args := read(t, runs, "args", 2); !strings.Contains(args, "--model\nopus\n") || strings.Contains(args, "--effort") {
 		t.Errorf("kamar.yaml's model was not used:\n%s", args)
@@ -162,7 +162,7 @@ func TestAttachedThingsAndTheModelOfAConversation(t *testing.T) {
 
 func TestAGoneSessionStartsAgainWithTheHistory(t *testing.T) {
 	s, runs := setup(t)
-	c, _ := s.Start("Pager")
+	c, _ := s.Start("Pager", "")
 	s.Store.Say(c.ID, store.User, "Fix the pager?")
 	s.Store.Say(c.ID, store.Strange, "Proposed it.")
 	s.Store.SetSession(c.ID, "gone")
@@ -184,7 +184,7 @@ func TestAGoneSessionStartsAgainWithTheHistory(t *testing.T) {
 
 func TestOneTurnAtATimeInAConversation(t *testing.T) {
 	s, _ := setup(t)
-	c, _ := s.Start("")
+	c, _ := s.Start("", "")
 	s.take(c.ID)
 	if _, err := s.Say(context.Background(), c.ID, "hi", nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("a second turn at once = %v", err)
@@ -193,7 +193,7 @@ func TestOneTurnAtATimeInAConversation(t *testing.T) {
 
 func TestDecidingAProposal(t *testing.T) {
 	s, _ := setup(t)
-	c, _ := s.Start("")
+	c, _ := s.Start("", "")
 	running, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Old run"})
 	s.Store.Start(running.ID)
 	done, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Done one"})
@@ -277,7 +277,7 @@ func TestADigestTellsWhatHappened(t *testing.T) {
 	s, runs := setup(t)
 	since := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
 	var asked time.Time
-	s.Facts = func(_ context.Context, from time.Time) (any, error) {
+	s.Facts = func(_ context.Context, from time.Time, _ string) (any, error) {
 		asked = from
 		return map[string]any{"tasks_ended": []string{"a1b2c3d4"}}, nil
 	}
@@ -291,7 +291,7 @@ func TestADigestTellsWhatHappened(t *testing.T) {
 		t.Errorf("conversation = %+v, facts from %v", c, asked)
 	}
 	p := read(t, runs, "prompt", 1)
-	for _, want := range []string{`{"tasks_ended":["a1b2c3d4"]}`, `kamar.yaml's digest "morning"`, "\nA digest of everything since "} {
+	for _, want := range []string{`{"tasks_ended":["a1b2c3d4"]}`, `the digest "morning" of the user's settings`, "\nA digest of everything since "} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the digest's prompt lacks %q:\n%s", want, p)
 		}
@@ -314,7 +314,7 @@ func TestADigestTellsWhatHappened(t *testing.T) {
 	if p := read(t, runs, "prompt", 2); !strings.HasSuffix(p, "</kamar>\n\nSolo producción, por favor") || !strings.Contains(p, "the user asked for it now") {
 		t.Errorf("a digest asked for in words:\n%s", p)
 	}
-	s.Facts = func(context.Context, time.Time) (any, error) { return nil, errors.New("the disk is gone") }
+	s.Facts = func(context.Context, time.Time, string) (any, error) { return nil, errors.New("the disk is gone") }
 	turn, err = s.Digest(context.Background(), "", "Only production, please", since, nil)
 	if err == nil || turn.Conversation.ID == "" {
 		t.Fatalf("a digest without facts = %+v, %v", turn, err)
@@ -368,7 +368,7 @@ func TestWhenADigestIsDue(t *testing.T) {
 
 func TestDigestsComeOnTheirOwn(t *testing.T) {
 	s, _ := setup(t)
-	s.Facts = func(context.Context, time.Time) (any, error) { return map[string]any{}, nil }
+	s.Facts = func(context.Context, time.Time, string) (any, error) { return map[string]any{}, nil }
 	var calls atomic.Int32
 	s.now = func() time.Time {
 		if calls.Add(1) == 1 {

@@ -139,12 +139,13 @@ export interface Status {
   pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };
   latest_releases: { repo: string; name: string; at: string; pulls: number[] }[];
   plan?: Plan;
-  repos: { repo: string; source: string; last_read_from_github?: string }[];
+  repos: { repo: string; source: string; project?: string; last_read_from_github?: string }[];
   queue_paused_since?: string;
 }
 
 export interface RepoSetting {
   source: string;
+  project: string;
   shown: string;
   name: string;
   github?: string;
@@ -172,9 +173,16 @@ export interface KeyState {
   problem?: string;
 }
 
+export interface ProjectSetting {
+  name: string;
+  author: string;
+  repos: string[];
+}
+
 export interface Settings {
   file: string;
   problem?: string;
+  projects: ProjectSetting[];
   repos: RepoSetting[];
   strange: { model: string; effort: string; language: string };
   linear: { label: string; every: string };
@@ -215,6 +223,7 @@ export interface ConversationLine {
   title: string;
   model: string;
   effort: string;
+  project?: string;
   created: string;
   updated: string;
   waiting: number;

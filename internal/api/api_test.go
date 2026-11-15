@@ -556,3 +556,50 @@ func TestTranscribingWhatTheUserSays(t *testing.T) {
 		t.Errorf("transcribing: %d %s", code, body)
 	}
 }
+
+func TestProjectsThroughTheAPI(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	k := setup(t)
+	k.pair()
+	for _, dir := range []string{"Intake/api", "Intake/web", "kamar"} {
+		os.MkdirAll(filepath.Join(home, dir), 0o755)
+		gitIn(t, filepath.Join(home, dir))("init", "--quiet")
+	}
+	code, body := k.do("POST", "/api/settings/repos", `{"sources":["~/Intake/api","~/Intake/web","~/kamar"]}`)
+	var v settingsView
+	json.Unmarshal([]byte(body), &v)
+	names := []string{}
+	for _, p := range v.Projects {
+		names = append(names, p.Name+":"+strings.Join(p.Repos, ","))
+	}
+	if code != 200 || strings.Join(names, " ") != "api:api Intake:api,web kamar:kamar" {
+		t.Fatalf("projects after adding: %d %v", code, names)
+	}
+	if code, body = k.do("POST", "/api/conversations", `{"text":"How is it going?","project":"Intake"}`); code != 201 {
+		t.Fatalf("a conversation in a project: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/conversations", `{"text":"x","project":"Nope"}`); code != 400 {
+		t.Errorf("a conversation in a project kamar does not have: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/settings/projects", `{"name":"Intake","author":"Ada"}`); code != 400 {
+		t.Errorf("an author without an email: %d %s", code, body)
+	}
+	code, body = k.do("POST", "/api/settings/projects", `{"name":"Intake","rename":"Work","author":"Ada Lovelace <ada@work.example>"}`)
+	json.Unmarshal([]byte(body), &v)
+	if code != 200 || v.Projects[1].Name != "Work" || v.Projects[1].Author != "Ada Lovelace <ada@work.example>" || len(v.Projects[1].Repos) != 2 {
+		t.Fatalf("renaming: %d %s", code, body)
+	}
+	convs, _ := k.s.Store.Conversations(10)
+	if len(convs) == 0 || convs[0].Project != "Work" {
+		t.Errorf("the conversation did not move: %+v", convs)
+	}
+	if code, body = k.do("POST", "/api/settings/projects", `{"name":"Work","rename":"kamar"}`); code != 400 {
+		t.Errorf("renaming onto another project: %d %s", code, body)
+	}
+	code, body = k.do("POST", "/api/settings/repos/update", `{"source":"`+filepath.Join(home, "kamar")+`","project":"Work"}`)
+	json.Unmarshal([]byte(body), &v)
+	if code != 200 || len(v.Projects) != 2 || len(v.Projects[1].Repos) != 3 {
+		t.Errorf("moving a repository: %d %s", code, body)
+	}
+}

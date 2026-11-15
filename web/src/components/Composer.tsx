@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { api, useData, type Attached, type Candidate } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
+import { currentProject, scoped } from "../project";
 import { Listening, useRecorder } from "./Voice";
 
 export const kindIcon: Record<string, (size?: number) => ReactNode> = {
@@ -49,7 +50,7 @@ function Picker({ chosen, onToggle, onClose }: { chosen: Attached[]; onToggle: (
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      api<{ kinds: string[]; items: Candidate[]; errors?: Record<string, string> }>(`/context?kind=${kind}&q=${encodeURIComponent(q)}`)
+      api<{ kinds: string[]; items: Candidate[]; errors?: Record<string, string> }>(scoped(`/context?kind=${kind}&q=${encodeURIComponent(q)}`, currentProject()))
         .then((d) => {
           setData(d);
           setAt(0);

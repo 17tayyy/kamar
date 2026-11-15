@@ -38,6 +38,13 @@ Add it to Claude Code with:
 			exec := k.exec(factory.Factory{})
 			s := &mcp.Server{Store: k.store, Config: cfg, Version: release, Strange: forStrange, Conversation: conversation,
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}
+			if conversation != "" {
+				c, err := k.store.GetConversation(conversation)
+				if err != nil {
+					return err
+				}
+				s.Project = c.Project
+			}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}

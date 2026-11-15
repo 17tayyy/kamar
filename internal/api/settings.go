@@ -45,16 +45,23 @@ type repoSetting struct {
 	Suggest []string `json:"suggest,omitempty"`
 }
 
+type projectView struct {
+	Name   string   `json:"name"`
+	Author string   `json:"author"`
+	Repos  []string `json:"repos"`
+}
+
 type settingsView struct {
-	File    string             `json:"file"`
-	Problem string             `json:"problem,omitempty"`
-	Repos   []repoSetting      `json:"repos"`
-	Strange config.Strange     `json:"strange"`
-	Linear  config.Linear      `json:"linear"`
-	Digests []config.Digest    `json:"digests"`
-	Voice   config.Voice       `json:"voice"`
-	Local   config.Voice       `json:"voice_local"`
-	Keys    map[string]keyView `json:"keys"`
+	File     string             `json:"file"`
+	Problem  string             `json:"problem,omitempty"`
+	Projects []projectView      `json:"projects"`
+	Repos    []repoSetting      `json:"repos"`
+	Strange  config.Strange     `json:"strange"`
+	Linear   config.Linear      `json:"linear"`
+	Digests  []config.Digest    `json:"digests"`
+	Voice    config.Voice       `json:"voice"`
+	Local    config.Voice       `json:"voice_local"`
+	Keys     map[string]keyView `json:"keys"`
 }
 
 // whoCache keeps whose each key is for a while, so that opening the settings does not ask GitHub and Linear each time.
@@ -76,6 +83,14 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{}}
 	if v.Digests == nil {
 		v.Digests = []config.Digest{}
+	}
+	v.Projects = []projectView{}
+	for _, name := range c.ProjectNames() {
+		pv := projectView{Name: name, Author: c.ProjectNamed(name).Author, Repos: []string{}}
+		for _, r := range c.ReposOf(name) {
+			pv.Repos = append(pv.Repos, repo.Name(r.Source))
+		}
+		v.Projects = append(v.Projects, pv)
 	}
 	if err := s.Config.Err(); err != nil {
 		v.Problem = err.Error()
@@ -105,6 +120,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 
 func describe(ctx context.Context, r config.Repo) repoSetting {
 	rs := repoSetting{Repo: r, Shown: shown(r.Source), Name: repo.Name(r.Source)}
+	rs.Project = r.InProject()
 	if rs.Gates == nil {
 		rs.Gates = []string{}
 	}
@@ -323,7 +339,7 @@ func (s *Server) addRepos(w http.ResponseWriter, r *http.Request) {
 	s.changeSettings(w, r, func(c *config.Config) error {
 		for _, src := range sources {
 			if !slices.ContainsFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == src }) {
-				c.Repos = append(c.Repos, config.Repo{Source: src})
+				c.Repos = append(c.Repos, config.Repo{Source: src, Project: defaultProject(src)})
 			}
 		}
 		return nil
@@ -348,6 +364,9 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		trim := strings.TrimSpace
+		if p := trim(in.Project); p != "" {
+			c.Repos[i].Project = p
+		}
 		c.Repos[i].Base = trim(in.Base)
 		c.Repos[i].Gates = gates
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
@@ -355,6 +374,84 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		c.Repos[i].Release = config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch)}
 		return nil
 	})
+}
+
+// defaultProject names the project of a new repository after the folder it lives in under the home folder, such as
+// Intake for ~/Intake/api, or after the repository itself, such as kamar for ~/kamar.
+func defaultProject(src string) string {
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(src) {
+		if rel, err := filepath.Rel(home, src); err == nil && !strings.HasPrefix(rel, "..") {
+			if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) > 1 {
+				return parts[0]
+			}
+		}
+	}
+	return repo.Name(src)
+}
+
+// saveProject renames a project, moving its repositories, digests and conversations, or sets who its commits are by.
+func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string  `json:"name"`
+		Rename string  `json:"rename"`
+		Author *string `json:"author"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	rename := strings.TrimSpace(in.Rename)
+	if !slices.Contains(s.Config.Get().ProjectNames(), in.Name) {
+		fail(w, http.StatusNotFound, fmt.Errorf("kamar has no project named %q", in.Name))
+		return
+	}
+	if rename != "" && rename != in.Name && slices.Contains(s.Config.Get().ProjectNames(), rename) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("there is a project named %q already: move its repositories one by one", rename))
+		return
+	}
+	err := s.Config.Update(func(c *config.Config) error {
+		name := in.Name
+		if rename != "" && rename != name {
+			for i, rp := range c.Repos {
+				if rp.InProject() == name {
+					c.Repos[i].Project = rename
+				}
+			}
+			for i := range c.Projects {
+				if c.Projects[i].Name == name {
+					c.Projects[i].Name = rename
+				}
+			}
+			for i := range c.Digests {
+				if c.Digests[i].Project == name {
+					c.Digests[i].Project = rename
+				}
+			}
+			name = rename
+		}
+		if in.Author != nil {
+			author := strings.TrimSpace(*in.Author)
+			i := slices.IndexFunc(c.Projects, func(p config.Project) bool { return p.Name == name })
+			switch {
+			case i < 0 && author != "":
+				c.Projects = append(c.Projects, config.Project{Name: name, Author: author})
+			case i >= 0 && author == "":
+				c.Projects = slices.Delete(c.Projects, i, i+1)
+			case i >= 0:
+				c.Projects[i].Author = author
+			}
+		}
+		return nil
+	})
+	if err == nil && rename != "" && rename != in.Name {
+		err = s.Store.RenameProject(in.Name, rename)
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
 }
 
 func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {

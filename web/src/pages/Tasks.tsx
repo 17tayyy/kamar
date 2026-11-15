@@ -4,6 +4,7 @@ import { api, useData, type Status, type TaskLine, type TaskState } from "../api
 import { Orbit } from "../components/Orbit";
 import { SelectionBar, useSelection } from "../components/Selection";
 import { later } from "../components/Toast";
+import { scoped, useProject } from "../project";
 import { askAbout } from "./Pulls";
 import { Empty } from "../components/Empty";
 import { Keys } from "../components/Keys";
@@ -50,8 +51,9 @@ function saved(): "list" | "board" {
 }
 
 export function Tasks({ onNewTask }: { onNewTask: () => void }) {
-  const { data: tasks, error } = useData<TaskLine[]>("/tasks?limit=300");
-  const { data: status } = useData<Status>("/status");
+  const project = useProject();
+  const { data: tasks, error } = useData<TaskLine[]>(scoped("/tasks?limit=300", project));
+  const { data: status } = useData<Status>(scoped("/status", project));
   const [repo, setRepo] = useState("");
   const [view, setView] = useState(saved);
   const repos = Array.from(new Set([...(status?.repos.map((r) => r.repo) || []), ...(tasks?.map((x) => x.repo) || [])]));

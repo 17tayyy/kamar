@@ -10,6 +10,7 @@ import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago, clock } from "../format";
 import { t, tn } from "../i18n";
+import { currentProject, scoped, useProject } from "../project";
 import { link, navigate, query } from "../router";
 
 type Me = { strange?: { model: string; effort: string } };
@@ -31,7 +32,7 @@ export function DigestDialog({ onClose }: { onClose: () => void }) {
   async function go() {
     setBusy(true);
     try {
-      const c = await api<ConversationLine>("/digests", { ask, since });
+      const c = await api<ConversationLine>("/digests", { ask, since, project: currentProject() });
       onClose();
       navigate("/strange/" + c.id);
     } catch (e) {
@@ -85,7 +86,9 @@ export function DigestDialog({ onClose }: { onClose: () => void }) {
 }
 
 function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
-  const { data } = useData<ConversationLine[]>("/conversations");
+  const project = useProject();
+  const { data: all } = useData<ConversationLine[]>("/conversations");
+  const data = all && (project ? all.filter((c) => c.project === project) : all);
   const chats = (data || []).filter((c) => c.kind === "chat");
   const digests = (data || []).filter((c) => c.kind === "digest");
   const item = (c: ConversationLine) => (
@@ -95,6 +98,7 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
         <div className="t">{c.title || "…"}</div>
         <div className="m">
           <span>{ago(c.updated)}</span>
+          {!project && c.project && <span className="conv-project">· {c.project}</span>}
           {c.waiting > 0 && <span className="waiting">· {tn("strange.waiting", c.waiting)}</span>}
         </div>
       </div>
@@ -361,7 +365,8 @@ function preset(): Attached[] {
 }
 
 function Start() {
-  const { data: s } = useData<Status>("/status");
+  const project = useProject();
+  const { data: s } = useData<Status>(scoped("/status", project));
   const { data: me } = useData<Me>("/me");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -370,7 +375,7 @@ function Start() {
   async function start(text: string, attached: Attached[] = []) {
     setBusy(true);
     try {
-      const c = await api<ConversationLine>("/conversations", { text, model: model.model, effort: model.effort, context: refs(attached) });
+      const c = await api<ConversationLine>("/conversations", { text, model: model.model, effort: model.effort, context: refs(attached), project });
       navigate("/strange/" + c.id, true);
     } catch (e) {
       setError((e as Error).message);
@@ -385,6 +390,12 @@ function Start() {
           <StrangeMark size={52} state={busy ? "thinking" : "idle"} />
           <h2>{t("strange.hello")}</h2>
           <p>{t("strange.empty")}</p>
+          {project && (
+            <div className="in-project">
+              <span className="project-mark">{project[0].toUpperCase()}</span>
+              {t("strange.inProject", { project })}
+            </div>
+          )}
           <div className="starters">
             {(initial.length > 1
               ? [t("strange.sCtxHowN"), t("strange.sCtxLeftN"), t("strange.sCtxDoN")]

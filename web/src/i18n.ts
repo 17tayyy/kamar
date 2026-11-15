@@ -494,6 +494,18 @@ const en = {
   "settings.voiceLanguageDesc": "A hint such as es. Empty: it tells by itself.",
   "settings.voiceSend": "Send when you finish",
   "settings.voiceSendDesc": "What you said goes to Strange at once, without pressing Enter.",
+  "project.all": "All projects",
+  "project.repos": "{n} repos",
+  "project.repos.one": "1 repo",
+  "strange.inProject": "In {project}: Strange looks only at its repositories",
+  "settings.projects": "Projects",
+  "settings.projectsDesc": "Repositories grouped as you work on them. Pick one at the top of the sidebar to see only its work; Strange keeps to it in the conversations you start there.",
+  "settings.projectName": "Name",
+  "settings.projectAuthor": "Commits by",
+  "settings.projectAuthorDesc": "Who the commits of its tasks are by, such as your work email. Empty: the one git has.",
+  "settings.projectAuthorHint": "Name <email>",
+  "settings.repoProject": "Project",
+  "settings.repoProjectDesc": "Write the name of another project to move it there, or a new one.",
 };
 
 type Key = keyof typeof en;
@@ -994,6 +1006,18 @@ const es: Record<Key, string> = {
   "settings.voiceLanguageDesc": "Una pista como es. Vacío: lo detecta solo.",
   "settings.voiceSend": "Enviar al terminar",
   "settings.voiceSendDesc": "Lo que dices le llega a Strange al momento, sin pulsar Intro.",
+  "project.all": "Todos los proyectos",
+  "project.repos": "{n} repos",
+  "project.repos.one": "1 repo",
+  "strange.inProject": "En {project}: Strange solo mira sus repositorios",
+  "settings.projects": "Proyectos",
+  "settings.projectsDesc": "Tus repositorios agrupados como trabajas en ellos. Elige uno arriba en la barra lateral para ver solo lo suyo; Strange se ciñe a él en las conversaciones que empieces ahí.",
+  "settings.projectName": "Nombre",
+  "settings.projectAuthor": "Commits a nombre de",
+  "settings.projectAuthorDesc": "Quién firma los commits de sus trabajos, por ejemplo tu correo del trabajo. Vacío: el que tiene git.",
+  "settings.projectAuthorHint": "Nombre <correo>",
+  "settings.repoProject": "Proyecto",
+  "settings.repoProjectDesc": "Escribe el nombre de otro proyecto para moverlo allí, o uno nuevo.",
 };
 
 export const locale = navigator.language || "en";
