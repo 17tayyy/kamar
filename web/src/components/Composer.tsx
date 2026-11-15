@@ -1,8 +1,9 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, GitBranch, GitPullRequest, ListTodo, Plus, Rocket, Search, Square, Ticket, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CircleDot, GitBranch, GitPullRequest, ListTodo, Mic, Plus, Rocket, Search, Square, Ticket, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Attached, type Candidate } from "../api";
+import { api, useData, type Attached, type Candidate } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
+import { Listening, useRecorder } from "./Voice";
 
 export const kindIcon: Record<string, (size?: number) => ReactNode> = {
   pull: (s = 13) => <GitPullRequest size={s} />,
@@ -226,11 +227,57 @@ export function Composer({
   }, [open]);
 
   function send() {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || rec.busy) return;
     onSend(text.trim(), chosen);
     setText("");
     setChosen([]);
   }
+
+  // Voice: holding Space, which the keyboard repeats while held and never while typing, or the microphone button,
+  // records what the user says; kamar writes it where the caret was, and sends it when the settings say so.
+  const { data: me } = useData<{ voice?: { ready: boolean; send: boolean } }>("/me");
+  const voiceOn = !!me?.voice?.ready;
+  const textNow = useRef(text);
+  textNow.current = text;
+  const chosenNow = useRef(chosen);
+  chosenNow.current = chosen;
+  const held = useRef(false);
+  const spaceAt = useRef<number | null>(null);
+  const insertAt = useRef<number | null>(null);
+  const rec = useRecorder((heard) => {
+    const prev = textNow.current;
+    const at = Math.min(insertAt.current ?? prev.length, prev.length);
+    const before = prev.slice(0, at);
+    const after = prev.slice(at);
+    const next = before + (before && !/\s$/.test(before) ? " " : "") + heard + (after && !/^\s/.test(after) ? " " : "") + after;
+    if (me?.voice?.send && !busy && next.trim().split(/\s+/).length >= 3) {
+      onSend(next.trim(), chosenNow.current);
+      setText("");
+      setChosen([]);
+      return;
+    }
+    setText(next);
+    const caret = (before + (before && !/\s$/.test(before) ? " " : "") + heard).length;
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(caret, caret);
+    });
+  });
+  function listen() {
+    if (rec.state === "recording" || rec.state === "starting") {
+      rec.stop();
+      return;
+    }
+    insertAt.current = ref.current?.selectionStart ?? textNow.current.length;
+    held.current = false;
+    rec.start();
+  }
+  useEffect(() => {
+    if (!rec.busy) return;
+    const onBlur = () => held.current && rec.stop();
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [rec.busy, rec]);
   function toggle(c: Candidate) {
     setChosen((list) => (list.some((x) => x.kind === c.kind && x.ref === c.ref) ? list.filter((x) => !(x.kind === c.kind && x.ref === c.ref)) : [...list, { kind: c.kind, ref: c.ref, title: c.title }]));
   }
@@ -260,7 +307,35 @@ export function Composer({
             }
             setText(v);
           }}
+          onKeyUp={(e) => {
+            if (e.key === " " && held.current) {
+              held.current = false;
+              rec.stop();
+            }
+          }}
           onKeyDown={(e) => {
+            if (voiceOn && e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              if (e.repeat) {
+                e.preventDefault();
+                if (!held.current && rec.state === "idle") {
+                  held.current = true;
+                  const at = spaceAt.current;
+                  if (at !== null && textNow.current[at] === " ") {
+                    setText(textNow.current.slice(0, at) + textNow.current.slice(at + 1));
+                    insertAt.current = at;
+                  } else insertAt.current = e.currentTarget.selectionStart;
+                  rec.start();
+                }
+                return;
+              }
+              spaceAt.current = e.currentTarget.selectionStart;
+            }
+            if (e.key === "Escape" && rec.busy) {
+              e.preventDefault();
+              held.current = false;
+              rec.cancel();
+              return;
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
@@ -271,6 +346,7 @@ export function Composer({
             }
           }}
         />
+        {rec.busy && rec.state !== "starting" && <Listening level={rec.level} since={rec.since} state={rec.state} held={held.current} />}
         <div className="composer-foot">
           <button className={"tool-btn" + (open === "picker" ? " on" : "")} onClick={() => setOpen(open === "picker" ? "" : "picker")} title={t("ctx.add") + " (@)"} aria-label={t("ctx.add")}>
             <Plus size={15} />
@@ -280,7 +356,18 @@ export function Composer({
               {modelLabel} <ChevronDown size={12} />
             </button>
           )}
-          <span className="desktop-only hint">{busy ? t("strange.keysBusy") : t("strange.keysCtx")}</span>
+          <span className="desktop-only hint">{busy ? t("strange.keysBusy") : t("strange.keysCtx") + (voiceOn ? " · " + t("voice.hint") : "")}</span>
+          {voiceOn && (
+            <button
+              className={"tool-btn mic" + (rec.state === "recording" ? " on" : "")}
+              onClick={listen}
+              disabled={rec.state === "transcribing"}
+              title={rec.state === "recording" ? t("voice.tapToEnd") : t("voice.start")}
+              aria-label={t("voice.start")}
+            >
+              <Mic size={15} />
+            </button>
+          )}
           {busy && onStop ? (
             <button className="send stop" onClick={onStop} aria-label={t("strange.stop")}>
               <Square size={11} fill="currentColor" />

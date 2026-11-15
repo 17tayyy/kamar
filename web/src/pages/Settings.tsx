@@ -1,6 +1,6 @@
-import { ChevronRight, Cloud, FolderGit2, KeyRound, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
+import { ChevronRight, Cloud, FolderGit2, KeyRound, Mic, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Digest, type KeyState, type RepoSetting, type Settings as SettingsData } from "../api";
+import { api, useData, type Device, type Digest, type KeyState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
 import { RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
@@ -60,6 +60,7 @@ export function Settings() {
               <Repos s={s} save={save} onAdded={setLocal} />
               <StrangeSection s={s} save={save} />
               <Digests s={s} save={save} />
+              <VoiceSection s={s} save={save} />
               <LinearSection s={s} save={save} />
               <Keys s={s} save={save} />
               <Devices />
@@ -411,6 +412,42 @@ function DigestEditor({ d, onSave, onCancel, onRemove }: { d: Digest; onSave: (d
         </div>
       </div>
     </div>
+  );
+}
+
+function VoiceSection({ s, save }: { s: SettingsData; save: Save }) {
+  const [v, setV] = useState<VoiceSettings>(s.voice);
+  useEffect(() => setV(s.voice), [s.voice]);
+  const put = (next: VoiceSettings) => save("/settings", { voice: next }, t("settings.saved"));
+  const blur = (key: keyof VoiceSettings) => () => v[key] !== s.voice[key] && put(v);
+  const enter = (e: React.KeyboardEvent<HTMLInputElement>) => e.key === "Enter" && e.currentTarget.blur();
+  return (
+    <Section
+      title={t("settings.voice")}
+      desc={t("settings.voiceDesc")}
+      action={
+        s.voice.url !== s.voice_local.url && (
+          <button className="btn" onClick={() => put({ ...s.voice_local, language: s.voice.language || locale.slice(0, 2).toLowerCase(), send: s.voice.send })}>
+            <Mic size={14} /> {t("settings.voiceLocal")}
+          </button>
+        )
+      }
+    >
+      <div className="boxed set-fields">
+        <Field label={t("settings.voiceUrl")} desc={t("settings.voiceUrlDesc")} wide>
+          <input className="input mono" value={v.url} placeholder={s.voice_local.url} onChange={(e) => setV({ ...v, url: e.target.value })} onBlur={blur("url")} onKeyDown={enter} />
+        </Field>
+        <Field label={t("settings.voiceCommand")} desc={t("settings.voiceCommandDesc")} wide>
+          <input className="input mono" value={v.command} onChange={(e) => setV({ ...v, command: e.target.value })} onBlur={blur("command")} onKeyDown={enter} />
+        </Field>
+        <Field label={t("settings.voiceLanguage")} desc={t("settings.voiceLanguageDesc")}>
+          <input className="input" value={v.language} placeholder="es" onChange={(e) => setV({ ...v, language: e.target.value })} onBlur={blur("language")} onKeyDown={enter} />
+        </Field>
+        <Field label={t("settings.voiceSend")} desc={t("settings.voiceSendDesc")}>
+          <input type="checkbox" className="check" checked={s.voice.send} onChange={(e) => put({ ...s.voice, send: e.target.checked })} />
+        </Field>
+      </div>
+    </Section>
   );
 }
 

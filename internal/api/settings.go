@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/voice"
 )
 
 // Key is a key kamar keeps in its config folder, such as its GitHub token: the file it lives in, and Who, which
@@ -50,6 +52,8 @@ type settingsView struct {
 	Strange config.Strange     `json:"strange"`
 	Linear  config.Linear      `json:"linear"`
 	Digests []config.Digest    `json:"digests"`
+	Voice   config.Voice       `json:"voice"`
+	Local   config.Voice       `json:"voice_local"`
 	Keys    map[string]keyView `json:"keys"`
 }
 
@@ -69,7 +73,7 @@ type whoSeen struct {
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange,
-		Linear: c.Linear, Digests: c.Digests, Keys: map[string]keyView{}}
+		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{}}
 	if v.Digests == nil {
 		v.Digests = []config.Digest{}
 	}
@@ -198,6 +202,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Strange *config.Strange  `json:"strange"`
 		Linear  *config.Linear   `json:"linear"`
 		Digests *[]config.Digest `json:"digests"`
+		Voice   *config.Voice    `json:"voice"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -216,6 +221,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Linear != nil {
 			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every)}
+		}
+		if in.Voice != nil {
+			c.Voice = config.Voice{URL: strings.TrimSpace(in.Voice.URL), Command: strings.TrimSpace(in.Voice.Command),
+				Language: strings.TrimSpace(in.Voice.Language), Send: in.Voice.Send}
 		}
 		if in.Digests != nil {
 			c.Digests = nil
@@ -408,6 +417,30 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// transcribe turns a recording into text with the transcription endpoint of the voice settings.
+func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
+	v := s.Config.Get().Voice
+	if v.URL == "" {
+		fail(w, http.StatusConflict, errors.New("voice is not set up: give a transcription endpoint in Settings"))
+		return
+	}
+	audio, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 25<<20))
+	if err != nil {
+		fail(w, http.StatusRequestEntityTooLarge, errors.New("a recording of up to 25 MB"))
+		return
+	}
+	if len(audio) == 0 {
+		fail(w, http.StatusBadRequest, errors.New("the recording is empty"))
+		return
+	}
+	text, err := voice.Transcribe(r.Context(), v.URL, audio, r.Header.Get("Content-Type"), v.Language)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"text": text})
 }
 
 // pause pauses the queue or resumes it: while paused, no queued task starts, and the running ones go on.

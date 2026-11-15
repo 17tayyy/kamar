@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,6 +25,7 @@ import (
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/voice"
 	"github.com/17tayyy/kamar/internal/watch"
 	"github.com/17tayyy/kamar/internal/web"
 )
@@ -87,7 +89,7 @@ func newServeCmd() *cobra.Command {
 			}
 			exec := w.Exec
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
-				Config: cfg, Keys: keys(),
+				Config: cfg, Keys: keys(), Voice: local(),
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			w.OnEvent = func(id string, e agent.Event) {
@@ -136,10 +138,22 @@ func newServeCmd() *cobra.Command {
 				defer close(digested)
 				st.RunDigests(ctx, time.Minute, say)
 			}()
+			voiced := make(chan struct{})
+			go func() {
+				defer close(voiced)
+				log, err := os.OpenFile(filepath.Join(k.data, "voice.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+				if err != nil {
+					say("voice: " + err.Error())
+					return
+				}
+				defer log.Close()
+				voice.Keep(ctx, cfg, log, say)
+			}()
 			err = w.Run(ctx)
 			stop()
 			<-watched
 			<-digested
+			<-voiced
 			if serr := <-served; err == nil {
 				err = serr
 			}
@@ -179,6 +193,12 @@ func linearKey() (string, error) {
 		return "", err
 	}
 	return linear.ReadKey(path)
+}
+
+// local is the voice setting that runs kamar's own transcription on this machine, for the apps to offer.
+func local() config.Voice {
+	url, command := localVoice()
+	return config.Voice{URL: url, Command: command}
 }
 
 // keys are the keys the apps may save in kamar's config folder, each checked against its service first.

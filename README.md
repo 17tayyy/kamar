@@ -62,6 +62,10 @@ repos:
   when you want work done, it proposes it, and kamar shows you a card to approve all of
   it, part or none. Nothing runs before you approve, there or later with `kamar approve`.
   `kamar strange ls` lists the conversations, and `kamar strange <id>` goes on with one.
+- You can talk to Strange: hold Space in the composer, or press the microphone. `kamar whisper`
+  transcribes on your own machine with faster-whisper (on the GPU when there is one, brought by
+  uv the first time), so your audio never leaves it; Settings, Voice, has a button that sets it
+  up, and `kamar serve` keeps it running. Any service with OpenAI's transcription API works too.
 - `kamar digest` has Strange tell what happened since the last digest, or what you ask,
   such as `kamar digest "what reached production this week, and why"`. `kamar serve`
   writes the digests you list in `kamar.yaml` on their own:

@@ -23,6 +23,17 @@ type Config struct {
 	Repos   []Repo   `yaml:"repos,omitempty" json:"repos"`
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
 	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
+	Voice   Voice    `yaml:"voice,omitempty" json:"voice"`
+}
+
+// Voice is how the apps turn speech into text for Strange: an OpenAI-compatible transcription endpoint at URL and,
+// when set, the shell command that serves it, which kamar serve keeps running. Language is a hint such as es, empty
+// to let the model tell; Send sends what was said as soon as it is written.
+type Voice struct {
+	URL      string `yaml:"url,omitempty" json:"url"`
+	Command  string `yaml:"command,omitempty" json:"command"`
+	Language string `yaml:"language,omitempty" json:"language"`
+	Send     bool   `yaml:"send,omitempty" json:"send"`
 }
 
 // Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, and the language it answers
@@ -154,6 +165,9 @@ func (c *Config) check() error {
 		if d, err := time.ParseDuration(c.Linear.Every); err != nil || d < 30*time.Second {
 			return fmt.Errorf("linear.every %q: give a duration of at least 30s, such as 2m", c.Linear.Every)
 		}
+	}
+	if u := c.Voice.URL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return fmt.Errorf("voice.url %q: give the address of a transcription endpoint, starting with http:// or https://", u)
 	}
 	names := map[string]bool{}
 	for i, d := range c.Digests {

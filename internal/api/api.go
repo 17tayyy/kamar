@@ -36,6 +36,7 @@ type Server struct {
 	Sources map[string]Source
 	Config  *config.Live
 	Keys    map[string]Key
+	Voice   config.Voice
 
 	ctx   context.Context
 	turns sync.WaitGroup
@@ -130,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/proposals/{id}/decide", s.decide)
 
 	paired("POST /api/queue", s.pause)
+	mux.Handle("POST /api/transcribe", guardAudio(s.paired(s.transcribe)))
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/found", s.found)
@@ -167,6 +169,24 @@ func guard(h http.HandlerFunc) http.Handler {
 					fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
 					return
 				}
+			}
+		}
+		h(w, r)
+	})
+}
+
+// guardAudio is guard for a recording: it takes audio, which a page of another site cannot send either without the
+// browser asking kamar first.
+func guardAudio(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "audio/") && !strings.HasPrefix(ct, "video/webm") {
+			fail(w, http.StatusUnsupportedMediaType, errors.New("send the recording as audio, such as audio/webm"))
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" {
+			if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+				fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
+				return
 			}
 		}
 		h(w, r)
@@ -237,6 +257,10 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if s.Strange != nil {
 		c := s.Strange.Config.Get().Strange
 		out["strange"] = map[string]string{"model": c.Model, "effort": c.Effort}
+	}
+	if s.Config != nil {
+		v := s.Config.Get().Voice
+		out["voice"] = map[string]any{"ready": v.URL != "", "send": v.Send}
 	}
 	reply(w, http.StatusOK, out)
 }

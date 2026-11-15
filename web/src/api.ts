@@ -179,7 +179,16 @@ export interface Settings {
   strange: { model: string; effort: string; language: string };
   linear: { label: string; every: string };
   digests: Digest[];
+  voice: VoiceSettings;
+  voice_local: VoiceSettings;
   keys: Record<string, KeyState>;
+}
+
+export interface VoiceSettings {
+  url: string;
+  command: string;
+  language: string;
+  send: boolean;
 }
 
 export interface FoundRepo {

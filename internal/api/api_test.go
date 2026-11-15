@@ -522,3 +522,37 @@ func TestSettingsThroughTheAPI(t *testing.T) {
 		t.Errorf("devices: %d %s", code, body)
 	}
 }
+
+func TestTranscribingWhatTheUserSays(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if code, body := k.do("POST", "/api/transcribe", "audio", "Content-Type", "audio/webm"); code != 409 || !strings.Contains(body, "not set up") {
+		t.Errorf("without voice settings: %d %s", code, body)
+	}
+	whisper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f, _, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		data, _ := io.ReadAll(f)
+		w.Write([]byte(`{"text":"heard ` + string(data) + ` in ` + r.FormValue("language") + `"}`))
+	}))
+	defer whisper.Close()
+	if code, body := k.do("POST", "/api/settings", `{"voice":{"url":"`+whisper.URL+`","language":"es","send":true}}`); code != 200 {
+		t.Fatalf("voice settings: %d %s", code, body)
+	}
+	if _, body := k.do("GET", "/api/me", ""); !strings.Contains(body, `"voice":{"ready":true,"send":true}`) {
+		t.Errorf("me: %s", body)
+	}
+	if code, body := k.do("POST", "/api/transcribe", "audio"); code != 415 {
+		t.Errorf("a recording sent as JSON: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/transcribe", "hola", "Content-Type", "audio/webm;codecs=opus", "Origin", "https://evil.example"); code != 403 {
+		t.Errorf("a recording from another site: %d %s", code, body)
+	}
+	code, body := k.do("POST", "/api/transcribe", "hola", "Content-Type", "audio/webm;codecs=opus")
+	if code != 200 || !strings.Contains(body, `"text":"heard hola in es"`) {
+		t.Errorf("transcribing: %d %s", code, body)
+	}
+}
