@@ -393,3 +393,28 @@ func TestDigestsComeOnTheirOwn(t *testing.T) {
 		t.Errorf("said = %q", said)
 	}
 }
+
+func TestStrangeKnowsTheUsersBrain(t *testing.T) {
+	s, _ := setup(t)
+	if got := s.system(store.Conversation{}); strings.Contains(got, "Your memory") {
+		t.Error("Strange was told of a brain that holds nothing")
+	}
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: "https://github.com/acme/api.git", Project: "acme"}}})
+	s.Store.PutBrain("me/MEMORY.md", []byte("- [commits](commits.md) — Commits in English\n"), "", "pc", "push")
+	s.Store.PutBrain("me/commits.md", []byte("---\nname: commits\ndescription: Commits in English\nkind: preference\nscope: global\n---\n\nAlways.\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/MEMORY.md", []byte("- [deploy](deploy.md) — How the API deploys\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/other/MEMORY.md", []byte("- [x](x.md) — Another project\n"), "", "pc", "push")
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+	got := s.system(store.Conversation{Project: "acme"})
+	for _, want := range []string{"Your memory is the user's brain", "Commits in English", "projects/api/MEMORY.md", "How the API deploys", "propose it as a note"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Strange's instructions lack %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Another project") {
+		t.Error("a conversation about one project got another's notes")
+	}
+	if outside := s.system(store.Conversation{}); strings.Contains(outside, "How the API deploys") || !strings.Contains(outside, "Commits in English") {
+		t.Errorf("outside a project: %s", outside)
+	}
+}

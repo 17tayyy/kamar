@@ -1,4 +1,4 @@
-import { ArrowRight, Check, CornerUpLeft, GitPullRequest, Square } from "lucide-react";
+import { Brain, ArrowRight, Check, CornerUpLeft, GitPullRequest, Square } from "lucide-react";
 import { useState } from "react";
 import { api, useData, type Proposal, type TaskLine } from "../api";
 import { ago } from "../format";
@@ -45,6 +45,20 @@ function Receipt({ id, outcome, tasks }: { id?: string; outcome?: string; tasks?
 
 // ProposalCard shows what Strange proposes; the user keeps the items they want and approves them, or turns it down,
 // with a few seconds to take that back.
+// NoteText is a note Strange proposes: what it is in a line, and the note whole, folded.
+function NoteText({ note, summary }: { note: string; summary: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="p-note" onClick={(e) => e.stopPropagation()}>
+      <div className="p-note-sum">{summary}</div>
+      <button className="link p-note-toggle" onClick={() => setOpen(!open)}>
+        {open ? t("proposal.noteHide") : t("proposal.noteShow")}
+      </button>
+      {open && <pre className="p-note-body">{note}</pre>}
+    </div>
+  );
+}
+
 export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Proposal; onDecided?: () => void; onReply?: () => void }) {
   const [keep, setKeep] = useState<number[]>(proposal.items.map((_, i) => i + 1));
   const [busy, setBusy] = useState(false);
@@ -112,6 +126,8 @@ export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Propo
                   <StatusIcon state="queued" />
                 ) : it.kind === "stop" ? (
                   <Square size={13} />
+                ) : it.kind === "note" ? (
+                  <Brain size={13} />
                 ) : (
                   <GitPullRequest size={13} />
                 )}
@@ -128,8 +144,14 @@ export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Propo
                   )}
                   {it.kind === "stop" && <span>{t("proposal.stop", { id: it.target || "" })}</span>}
                   {it.kind === "publish" && <span>{t("proposal.publish", { id: it.target || "" })}</span>}
+                  {it.kind === "note" && (
+                    <>
+                      <span>{it.path ? t("proposal.noteRewrite") : t("proposal.noteNew")}</span>
+                      <span className="meta">{it.path || (it.shelf === "me" ? t("memory.me") : it.shelf)}</span>
+                    </>
+                  )}
                 </div>
-                {it.task && <Text text={it.task} />}
+                {it.kind === "note" ? <NoteText note={it.note || ""} summary={it.task || ""} /> : it.task && <Text text={it.task} />}
                 {!open && !rejecting && (it.kept ? <Receipt id={it.task_id} outcome={it.outcome} tasks={tasks} /> : <div className="receipt faint">{t("proposal.dropped")}</div>)}
               </div>
             </div>

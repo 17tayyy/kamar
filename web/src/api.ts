@@ -61,7 +61,10 @@ export interface TaskView extends TaskLine {
 }
 
 export interface Item {
-  kind: "task" | "stop" | "publish";
+  kind: "task" | "stop" | "publish" | "note";
+  shelf?: string;
+  path?: string;
+  note?: string;
   repo?: string;
   task?: string;
   base?: string;

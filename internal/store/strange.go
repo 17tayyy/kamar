@@ -63,6 +63,8 @@ const (
 	ItemTask    = "task"
 	ItemStop    = "stop"
 	ItemPublish = "publish"
+	// ItemNote writes a note in the user's brain: a new one on a shelf, or over a note it names by its path.
+	ItemNote = "note"
 )
 
 // Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source,
@@ -80,6 +82,10 @@ type Item struct {
 	Kept    bool   `json:"kept,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	TaskID  string `json:"task_id,omitempty"`
+	// Shelf, Path and Note are a note's: the shelf of a new one, the path of one it rewrites, and the note whole.
+	Shelf string `json:"shelf,omitempty"`
+	Path  string `json:"path,omitempty"`
+	Note  string `json:"note,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it.

@@ -191,13 +191,16 @@ var tools = []tool{
 			"why": str("In a sentence or two, what this is for, as the user will read it on the card."),
 			"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "What to do, in order.",
 				"items": object([]string{"kind"}, map[string]any{
-					"kind":  enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request.", store.ItemTask, store.ItemStop, store.ItemPublish),
+					"kind":  enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request; note: write a note in the user's brain.", store.ItemTask, store.ItemStop, store.ItemPublish, store.ItemNote),
 					"repo":  str("For a task: " + repoArg + " It must be one of kamar's repositories."),
 					"task":  str("For a task: what to do."),
 					"base":  str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 					"pr":    boolean("For a task: open a draft pull request once it is done. Default true."),
 					"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as owner/name#123. Its pull request names the issue, which links them, and Linear's GitHub integration moves a Linear issue as the pull request goes."),
 					"id":    str("For stop and publish: " + taskArg),
+					"shelf": str("For a new note: its shelf, me for what holds everywhere, or a project's id, as search_notes names them."),
+					"path":  str("For a note that rewrites one: its path, as read_note gives it."),
+					"note":  str("For a note: the whole note, frontmatter and all, in the brain's format: " + noteFormat),
 				})},
 		}),
 		Annotations: writes,
@@ -1108,6 +1111,9 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			PR    *bool  `json:"pr"`
 			Issue string `json:"issue"`
 			ID    string `json:"id"`
+			Shelf string `json:"shelf"`
+			Path  string `json:"path"`
+			Note  string `json:"note"`
 		} `json:"items"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -1153,8 +1159,14 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 				return nil, fmt.Errorf("item %d: task %s is %s%s; only a done task without a pull request can be published", n, t.ID, t.State, alsoPR(t))
 			}
 			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, t.Source), Target: t.ID, Task: clip(firstLine(t.Text), 120)})
+		case store.ItemNote:
+			item, err := s.noteItem(in.Shelf, in.Path, in.Note)
+			if err != nil {
+				return nil, fmt.Errorf("item %d: %w", n, err)
+			}
+			items = append(items, item)
 		default:
-			return nil, fmt.Errorf("item %d: kind is task, stop or publish", n)
+			return nil, fmt.Errorf("item %d: kind is task, stop, publish or note", n)
 		}
 	}
 	p, err := s.Store.Propose(store.Proposal{Conversation: s.Conversation, Why: strings.TrimSpace(a.Why), Items: items})

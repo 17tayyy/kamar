@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/store"
@@ -370,4 +372,41 @@ func (b Brain) index(p, machine string, change func(string) string) error {
 		}
 	}
 	return errors.New("the index changed while kamar wrote it: try again")
+}
+
+// ShelvesOf are the shelves of the projects that repositories belong to, by owner/name, as the brain's remotes.yaml
+// maps them, each once and in the order of the repositories.
+func (b Brain) ShelvesOf(repos []string) []string {
+	f, err := b.Store.BrainFile("remotes.yaml")
+	if err != nil {
+		return nil
+	}
+	var remotes map[string]struct {
+		Project string `yaml:"project"`
+	}
+	if yaml.Unmarshal(f.Content, &remotes) != nil {
+		return nil
+	}
+	var out []string
+	for _, r := range repos {
+		for name, rm := range remotes {
+			if strings.EqualFold(name, r) && rm.Project != "" && !slices.Contains(out, rm.Project) {
+				out = append(out, rm.Project)
+			}
+		}
+	}
+	return out
+}
+
+// IndexOf is the index of a shelf, as it is now; empty when it has none.
+func (b Brain) IndexOf(shelf string) string {
+	folder, err := Folder(shelf)
+	if err != nil {
+		return ""
+	}
+	f, err := b.Store.BrainFile(folder + "/" + Index)
+	if err != nil {
+		return ""
+	}
+	return string(f.Content)
 }

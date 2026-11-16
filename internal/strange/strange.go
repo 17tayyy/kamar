@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -118,10 +119,56 @@ func (s *Strange) system(c store.Conversation) string {
 			"work, and you propose work only on its repositories; for the rest, the user talks to you outside a project.",
 			c.Project, strings.Join(names, ", "))
 	}
+	out += s.memory(c)
 	if l := strings.TrimSpace(cfg.Strange.Language); l != "" {
 		return out + "\n- Answer in " + l + ", unless the user writes in another language."
 	}
 	return out + "\n- Answer in the language the user writes in."
+}
+
+// memoryRules are how Strange uses the user's brain.
+const memoryRules = `
+
+Your memory is the user's brain: notes kamar keeps on what they prefer, what they decided and what each project taught.
+- What they prefer, in the index below, holds for all you write and propose, the tasks included.
+- Before you answer about a project or propose work on it, look up what the brain says with search_notes and read_note, ` +
+	`and follow it. When a note and the code or kamar disagree, they win and the note is out of date: say so.
+- When the user tells you something worth keeping beyond this conversation, such as a preference, a decision or how ` +
+	`something works, propose it as a note: an item of kind note, short, in the brain's format. Not what the code, git ` +
+	`or kamar already record, and not what only matters now.`
+
+// memory is what Strange knows of the user's brain from the start of a conversation: the rules, the index of the
+// notes that hold everywhere, and, in a project's conversation, the indexes of its shelves.
+func (s *Strange) memory(c store.Conversation) string {
+	b := memory.Brain{Store: s.Store}
+	shelves, err := b.Shelves()
+	if err != nil || len(shelves) <= 1 && shelves[0].Notes == 0 {
+		return ""
+	}
+	var ids []string
+	for _, sh := range shelves {
+		ids = append(ids, sh.ID)
+	}
+	out := memoryRules + "\n\nThe brain's shelves: " + strings.Join(ids, ", ") + "."
+	if me := strings.TrimSpace(b.IndexOf("me")); me != "" {
+		out += "\n\nThe notes that hold everywhere (me/MEMORY.md):\n" + clip(me, 8000)
+	}
+	if c.Project != "" {
+		var repos []string
+		for _, r := range s.Config.Get().ReposOf(c.Project) {
+			if gr, ok := github.ParseRemote(r.Source); ok {
+				repos = append(repos, gr.String())
+			} else if gr, err := github.Upstream(context.Background(), r.Source); err == nil {
+				repos = append(repos, gr.String())
+			}
+		}
+		for _, shelf := range b.ShelvesOf(repos) {
+			if index := strings.TrimSpace(b.IndexOf(shelf)); index != "" {
+				out += fmt.Sprintf("\n\nThe notes of the project's shelf %s (projects/%s/MEMORY.md):\n%s", shelf, shelf, clip(index, 8000))
+			}
+		}
+	}
+	return out
 }
 
 // Attached is something the user points Strange at with a message: a pull request, a task, an issue, a branch or a
@@ -576,6 +623,23 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			return "not published: " + err.Error(), ""
 		}
 		return "opened " + pr.URL, ""
+	case store.ItemNote:
+		b := memory.Brain{Store: s.Store}
+		if it.Path != "" {
+			f, err := s.Store.BrainFile(it.Path)
+			if err != nil {
+				return "not written: " + err.Error(), ""
+			}
+			if _, err := b.Save(it.Path, []byte(it.Note), f.Sha, "Strange"); err != nil {
+				return "not written: " + err.Error(), ""
+			}
+			return "rewrote the note " + it.Path, ""
+		}
+		p, err := b.Create(it.Shelf, []byte(it.Note), "Strange")
+		if err != nil {
+			return "not written: " + err.Error(), ""
+		}
+		return "wrote the note " + p, ""
 	}
 	return "not done: kamar does not know " + it.Kind, ""
 }
