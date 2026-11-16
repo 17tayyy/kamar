@@ -690,11 +690,17 @@ function VoiceSection({ s, save }: { s: SettingsData; save: Save }) {
     <Section title={t("settings.voice")} desc={t("settings.voiceDesc")}>
       <div className="boxed">
         <div className="row tall">
-          <Mic size={15} className={"lead " + (s.voice.url || by ? "ok" : "faint")} />
+          <Mic size={15} className={"lead " + (s.keys.deepgram?.state === "saved" || s.voice.url || by ? "ok" : "faint")} />
           <span className="lines">
             <span className="title">{t("voice.who")}</span>
             <span className="sub wrap">
-              {s.voice.url ? t("voice.byServer", { url: s.voice.url }) : by ? t("voice.byComputer", { name: by.name }) : t("voice.byNobody")}
+              {s.keys.deepgram?.state === "saved"
+                ? t("voice.byDeepgram")
+                : s.voice.url
+                  ? t("voice.byServer", { url: s.voice.url })
+                  : by
+                    ? t("voice.byComputer", { name: by.name })
+                    : t("voice.byNobody")}
             </span>
           </span>
         </div>
@@ -896,6 +902,7 @@ function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
 const keyInfo: Record<string, { title: string; desc: string; url: string }> = {
   github: { title: "GitHub", desc: "settings.githubDesc", url: "https://github.com/settings/personal-access-tokens/new" },
   linear: { title: "Linear", desc: "settings.linearKeyDesc", url: "https://linear.app/settings/account/security" },
+  deepgram: { title: "Deepgram", desc: "settings.deepgramDesc", url: "https://console.deepgram.com/" },
 };
 
 // infoOf describes a key: one of kamar's, or the GitHub token of one owner, named github:<owner>.
@@ -998,6 +1005,7 @@ function Keys({ s, save }: { s: SettingsData; save: Save }) {
       <div className="boxed">
         <GitHubConnect />
         <KeyRow name="linear" k={s.keys.linear || { state: "missing" }} save={save} />
+        <KeyRow name="deepgram" k={s.keys.deepgram || { state: "missing" }} save={save} />
       </div>
       {!anyToken && !tokens ? (
         <div className="boxed" style={{ marginTop: 10 }}>

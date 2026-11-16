@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/voice"
 )
 
 // With no transcription endpoint of its own, as on a server without a GPU, kamar has one of the user's computers
@@ -144,13 +145,42 @@ func (d *voiceDesk) forget(machine string) {
 	delete(d.asking, machine)
 }
 
-// voiceReady says whether kamar can transcribe now: with its own endpoint, or through one of the user's computers.
+// voiceReady says whether kamar can transcribe now: with Deepgram, with its own endpoint, or through one of the
+// user's computers.
 func (s *Server) voiceReady() bool {
 	if s.Config == nil {
 		return false
 	}
+	if _, ok := s.deepgram(); ok {
+		return true
+	}
 	v := s.Config.Get().Voice
 	return v.URL != "" || s.voices.ready(v.Without)
+}
+
+// spoken are the language codes Deepgram takes, by the names kamar gives the languages it writes in.
+var spoken = map[string]string{"español": "es", "english": "en", "català": "ca", "português": "pt", "français": "fr", "deutsch": "de", "italiano": "it"}
+
+// deepgram is Deepgram with kamar's key, listening for the language the voice settings say, or else the one kamar
+// writes in, if kamar has a key.
+func (s *Server) deepgram() (voice.Deepgram, bool) {
+	read := s.DeepgramKey
+	if read == nil {
+		read = voice.ReadDeepgramKey
+	}
+	key, err := read()
+	if err != nil || key == "" {
+		return voice.Deepgram{}, false
+	}
+	d := voice.Deepgram{Key: key, API: s.DeepgramAPI}
+	if s.Config != nil {
+		c := s.Config.Get()
+		d.Language = strings.ToLower(strings.TrimSpace(c.Voice.Language))
+		if d.Language == "" {
+			d.Language = spoken[strings.ToLower(strings.TrimSpace(c.Strange.Language))]
+		}
+	}
+	return d, true
 }
 
 // errNoVoice is how kamar says no computer that transcribes is on, for the apps to suggest the keyboard's dictation.

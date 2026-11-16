@@ -255,6 +255,9 @@ func keys() map[string]api.Key {
 		"linear": {File: linear.KeyFile, Who: func(ctx context.Context, key string) (string, error) {
 			return linear.Client{Key: key}.Viewer(ctx)
 		}},
+		"deepgram": {File: voice.DeepgramKeyFile, Who: func(ctx context.Context, key string) (string, error) {
+			return voice.Deepgram{Key: key}.Check(ctx)
+		}},
 	}
 }
 

@@ -729,7 +729,9 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var text string
-	if v.URL != "" {
+	if dg, ok := s.deepgram(); ok {
+		text, err = dg.Transcribe(r.Context(), audio, r.Header.Get("Content-Type"))
+	} else if v.URL != "" {
 		text, err = voice.Transcribe(r.Context(), v.URL, audio, r.Header.Get("Content-Type"), v.Language)
 	} else {
 		text, err = s.transcribeOnComputer(r.Context(), audio, r.Header.Get("Content-Type"), v.Language)

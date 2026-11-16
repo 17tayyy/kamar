@@ -62,6 +62,9 @@ type Server struct {
 	OnFinish func(ctx context.Context, id string)
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
+	// DeepgramKey reads kamar's Deepgram key, and DeepgramAPI is Deepgram's address, as tests set them.
+	DeepgramKey func() (string, error)
+	DeepgramAPI string
 	// Notes, when set, writes the notes of a release, as the factory does.
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
 

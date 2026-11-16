@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -42,7 +43,7 @@ func server(t *testing.T) (*api.Server, *store.Store, string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	s := &api.Server{Store: st, Data: t.TempDir()}
+	s := &api.Server{Store: st, Data: t.TempDir(), DeepgramKey: func() (string, error) { return "", errors.New("none") }}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	p, err := st.StartPairing("desk")

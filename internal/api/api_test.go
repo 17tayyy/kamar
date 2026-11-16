@@ -63,6 +63,7 @@ func setup(t *testing.T) *kit {
 	})
 	data := t.TempDir()
 	s := &Server{Store: st, Data: data, Config: cfg, Tools: &mcp.Server{Store: st, Config: cfg},
+		DeepgramKey: func() (string, error) { return "", errors.New("no deepgram key in tests") },
 		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin},
 			MCP: func(string) (string, error) { return `{"mcpServers":{}}`, nil }}}
 	ctx, cancel := context.WithCancel(context.Background())

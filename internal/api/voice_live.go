@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/voice"
 )
 
 // What the user says is written down as they say it: the app sends the recording in pieces while it records, the
@@ -28,6 +30,14 @@ type liveVoice struct {
 	touched time.Time
 	grew    chan struct{}
 	final   chan voiceResult
+	// stream, when kamar has a Deepgram key, is Deepgram writing the recording down, instead of a computer.
+	stream *voice.Stream
+}
+
+func (v *liveVoice) drop() {
+	if v.stream != nil {
+		v.stream.Close()
+	}
 }
 
 // liveQuiet is how long a recording may go without a piece or a word before kamar drops it, as when the app closed.
@@ -56,6 +66,7 @@ func (d *liveDesk) get(id string) (*liveVoice, bool) {
 		v.mu.Unlock()
 		if quiet {
 			delete(d.open, id)
+			v.drop()
 			return nil, false
 		}
 	}
@@ -72,6 +83,7 @@ func (d *liveDesk) add(v *liveVoice) {
 		o.mu.Lock()
 		if time.Since(o.touched) > liveQuiet {
 			delete(d.open, id)
+			o.drop()
 		}
 		o.mu.Unlock()
 	}
@@ -81,6 +93,9 @@ func (d *liveDesk) add(v *liveVoice) {
 func (d *liveDesk) drop(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if v, ok := d.open[id]; ok {
+		v.drop()
+	}
 	delete(d.open, id)
 }
 
@@ -111,11 +126,12 @@ func (s *Server) startLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.Config.Get().Voice
-	if v.URL != "" {
+	dg, deepgram := s.deepgram()
+	if v.URL != "" && !deepgram {
 		reply(w, http.StatusConflict, map[string]string{"error": "kamar transcribes whole recordings with its own endpoint", "code": "no_live"})
 		return
 	}
-	if !s.voices.ready(v.Without) {
+	if !deepgram && !s.voices.ready(v.Without) {
 		reply(w, http.StatusServiceUnavailable, map[string]string{"error": errNoVoice.Error(), "code": "voice_off"})
 		return
 	}
@@ -123,8 +139,24 @@ func (s *Server) startLive(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(b)
 	lv := &liveVoice{id: hex.EncodeToString(b), kind: in.Type, language: v.Language, touched: time.Now(), grew: make(chan struct{}),
 		final: make(chan voiceResult, 1)}
+	if deepgram {
+		base := s.ctx
+		if base == nil {
+			base = context.Background()
+		}
+		stream, err := dg.Stream(base, func(text string) {
+			s.Hub.Publish(Event{Type: "voice", Data: map[string]string{"session": lv.id, "text": text}})
+		})
+		if err != nil {
+			fail(w, http.StatusBadGateway, err)
+			return
+		}
+		lv.stream, lv.taken = stream, true
+	}
 	s.live.add(lv)
-	s.voices.poke()
+	if !deepgram {
+		s.voices.poke()
+	}
 	reply(w, http.StatusOK, map[string]any{"session": lv.id})
 }
 
@@ -149,6 +181,12 @@ func (s *Server) liveAudio(w http.ResponseWriter, r *http.Request) {
 	lv.audio = append(lv.audio, piece...)
 	lv.touched = time.Now()
 	lv.wake()
+	if lv.stream != nil {
+		if err := lv.stream.Send(r.Context(), piece); err != nil {
+			fail(w, http.StatusBadGateway, err)
+			return
+		}
+	}
 	reply(w, http.StatusOK, map[string]any{"size": len(lv.audio)})
 }
 
@@ -178,6 +216,15 @@ func (s *Server) endLive(w http.ResponseWriter, r *http.Request) {
 	defer s.live.drop(lv.id)
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
+	if lv.stream != nil {
+		text, err := lv.stream.Finish(ctx)
+		if err != nil {
+			fail(w, http.StatusBadGateway, err)
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"text": text})
+		return
+	}
 	select {
 	case res := <-lv.final:
 		if res.err != "" {

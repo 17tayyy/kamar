@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"html"
 	"io"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/config"
@@ -433,5 +436,88 @@ func TestAComputerTranscribesWhatTheUserSays(t *testing.T) {
 	}
 	if code, _ := post(page, "/api/transcribe", "audio"); code != 503 {
 		t.Errorf("a recording once voice is off that computer: %d", code)
+	}
+}
+
+func TestDeepgramWritesDownWhatIsSaidAsItIsSaid(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Config.Update(func(c *config.Config) error { c.Strange.Language = "español"; return nil })
+	got := make(chan string, 10)
+	var asked url.Values
+	dg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Token dg-key" {
+			http.Error(w, "no", 401)
+			return
+		}
+		asked = r.URL.Query()
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		heard := 0
+		for {
+			kind, data, err := c.Read(r.Context())
+			if err != nil {
+				return
+			}
+			if kind == websocket.MessageBinary {
+				heard += len(data)
+				got <- string(data)
+				c.Write(r.Context(), websocket.MessageText, []byte(fmt.Sprintf(`{"type":"Results","is_final":false,"channel":{"alternatives":[{"transcript":"hola %d"}]}}`, heard)))
+				continue
+			}
+			if strings.Contains(string(data), "Finalize") {
+				c.Write(r.Context(), websocket.MessageText, []byte(`{"type":"Results","is_final":true,"channel":{"alternatives":[{"transcript":"Hola, Strange."}]}}`))
+			}
+			if strings.Contains(string(data), "CloseStream") {
+				c.Close(websocket.StatusNormalClosure, "")
+				return
+			}
+		}
+	}))
+	defer dg.Close()
+	k.s.DeepgramKey = func() (string, error) { return "dg-key", nil }
+	k.s.DeepgramAPI = dg.URL
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+
+	if _, me := k.do("GET", "/api/me", ""); !strings.Contains(me, `"ready":true`) {
+		t.Errorf("with a Deepgram key and no computer, voice is not ready: %s", me)
+	}
+	_, body := k.do("POST", "/api/voice/live", `{"type":"audio/webm"}`)
+	var started struct{ Session string }
+	json.Unmarshal([]byte(body), &started)
+	if started.Session == "" {
+		t.Fatalf("starting with Deepgram: %s", body)
+	}
+	if asked.Get("model") != "nova-3" || asked.Get("language") != "es" || asked.Get("interim_results") != "true" || asked.Get("mip_opt_out") != "true" {
+		t.Errorf("Deepgram was asked %v", asked)
+	}
+	req, _ := http.NewRequest("POST", k.url+"/api/voice/live/"+started.Session+"/audio", strings.NewReader("abc"))
+	req.Header.Set("Content-Type", "audio/webm")
+	req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
+	res, err := k.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if piece := <-got; piece != "abc" {
+		t.Errorf("Deepgram got %q", piece)
+	}
+	deadline := time.After(5 * time.Second)
+	for partial := ""; partial != "hola 3"; {
+		select {
+		case e := <-events:
+			if e.Type == "voice" {
+				partial = e.Data.(map[string]string)["text"]
+			}
+		case <-deadline:
+			t.Fatal("nothing was written down while the user talked")
+		}
+	}
+	if code, body := k.do("POST", "/api/voice/live/"+started.Session+"/end", `{}`); code != 200 || !strings.Contains(body, `"text":"Hola, Strange."`) {
+		t.Errorf("what was said in the end: %d %s", code, body)
 	}
 }
