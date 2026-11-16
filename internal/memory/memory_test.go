@@ -86,7 +86,7 @@ func TestNotesKeepTheirShelfsIndexInStep(t *testing.T) {
 	versions, _ := b.Store.BrainVersions(p, 10)
 	var written int64
 	for _, v := range versions {
-		if v.Op == "edit" {
+		if strings.HasPrefix(v.Op, "edit:") {
 			written = v.Seq
 		}
 	}

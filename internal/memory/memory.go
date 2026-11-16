@@ -228,16 +228,12 @@ func (b Brain) Save(p string, content []byte, base, machine string) (string, err
 	if !IsNote(p) {
 		return "", fmt.Errorf("%s is not a note of the brain", p)
 	}
-	n, err := check(content)
-	if err != nil {
+	if _, err := check(content); err != nil {
 		return "", err
 	}
-	sha, err := b.Store.PutBrain(p, content, base, machine, "edit")
-	if err != nil {
-		return sha, err
-	}
-	if _, archived := ShelfOf(p); !archived {
-		err = b.index(p, machine, func(index string) string { return withIndexLine(index, path.Base(p), path.Base(p), n) })
+	sha, err := b.EditNote(machine, p, base, content, Checks{})
+	if errors.Is(err, ErrChanged) {
+		return sha, store.ErrConflict
 	}
 	return sha, err
 }
@@ -257,67 +253,36 @@ func (b Brain) Create(shelf string, content []byte, machine string) (string, err
 		return "", err
 	}
 	p := folder + "/" + stem + ".md"
-	if _, err := b.Store.BrainFile(p); err == nil {
-		return "", fmt.Errorf("%s already exists: edit it instead", p)
-	}
-	if _, err := b.Store.PutBrain(p, content, "", machine, "write"); err != nil {
+	sn, err := b.Snapshot()
+	if err != nil {
 		return "", err
 	}
-	return p, b.index(p, machine, func(index string) string { return withIndexEntry(index, path.Base(p), n) })
+	if _, taken := sn.Files[p]; taken {
+		return "", fmt.Errorf("%s already exists: edit it instead", p)
+	}
+	ws := []store.BrainWrite{{Path: p, Content: content}}
+	if w, ok := sn.index(folder, func(index string) string { return withIndexEntry(index, path.Base(p), n) }); ok {
+		ws = append(ws, w)
+	}
+	return p, b.commit(machine, store.NewOp("create"), ws)
 }
 
 // Archive moves a note to its shelf's archive, out of the index, or brings it back.
 func (b Brain) Archive(p string, archive bool, machine string) (string, error) {
-	f, err := b.Store.BrainFile(p)
-	if err != nil {
-		return "", err
-	}
-	shelf, archived := ShelfOf(p)
-	if !IsNote(p) || archived == archive {
+	if _, archived := ShelfOf(p); !IsNote(p) || archived == archive {
 		return p, nil
 	}
-	folder, err := Folder(shelf)
-	if err != nil {
-		return "", err
-	}
-	dest := folder + "/archive/" + path.Base(p)
-	if !archive {
-		dest = folder + "/" + path.Base(p)
-	}
-	if _, err := b.Store.BrainFile(dest); err == nil {
-		return "", fmt.Errorf("%s already exists", dest)
-	}
-	op := map[bool]string{true: "archive", false: "unarchive"}[archive]
-	if _, err := b.Store.PutBrain(dest, f.Content, "", machine, op); err != nil {
-		return "", err
-	}
-	if _, err := b.Store.PutBrain(p, nil, f.Sha, machine, op); err != nil {
-		return "", err
-	}
-	file := path.Base(p)
-	if archive {
-		return dest, b.index(dest, machine, func(index string) string { return withoutIndexEntry(index, file) })
-	}
-	n, err := note.Parse(f.Content)
-	if err != nil {
-		return dest, nil
-	}
-	return dest, b.index(dest, machine, func(index string) string { return withIndexEntry(index, file, n) })
+	dest, _, err := b.ArchiveNote(machine, p, !archive)
+	return dest, err
 }
 
 // Remove deletes a note and its line in the index; its versions stay, to bring it back.
 func (b Brain) Remove(p, machine string) error {
-	f, err := b.Store.BrainFile(p)
-	if err != nil {
-		return err
-	}
 	if !IsNote(p) {
 		return fmt.Errorf("%s is not a note of the brain", p)
 	}
-	if _, err := b.Store.PutBrain(p, nil, f.Sha, machine, "remove"); err != nil {
-		return err
-	}
-	return b.index(p, machine, func(index string) string { return withoutIndexEntry(index, path.Base(p)) })
+	_, err := b.DeleteNote(machine, p)
+	return err
 }
 
 // Restore makes an earlier version of a note its latest, as undoing what came after; a version that removed the
@@ -333,48 +298,10 @@ func (b Brain) Restore(seq int64, machine string) (string, error) {
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
-	var content []byte
-	if v.Sha != "" {
-		content = v.Content
+	if _, err := b.RestoreVersion(seq, now, machine); err != nil {
+		return "", err
 	}
-	sha, err := b.Store.PutBrain(v.Path, content, now, machine, "restore")
-	if err != nil || content == nil {
-		return sha, err
-	}
-	if n, err := note.Parse(content); err == nil {
-		if _, archived := ShelfOf(v.Path); !archived {
-			err = b.index(v.Path, machine, func(index string) string { return withIndexLine(index, path.Base(v.Path), path.Base(v.Path), n) })
-			return sha, err
-		}
-	}
-	return sha, nil
-}
-
-// index changes the index of the shelf of the note at p.
-func (b Brain) index(p, machine string, change func(string) string) error {
-	shelf, _ := ShelfOf(p)
-	folder, err := Folder(shelf)
-	if err != nil {
-		return err
-	}
-	ip := folder + "/" + Index
-	for range 3 {
-		old, base := "", ""
-		if f, err := b.Store.BrainFile(ip); err == nil {
-			old, base = string(f.Content), f.Sha
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		next := change(old)
-		if next == old {
-			return nil
-		}
-		_, err := b.Store.PutBrain(ip, []byte(next), base, machine, "index")
-		if !errors.Is(err, store.ErrConflict) {
-			return err
-		}
-	}
-	return errors.New("the index changed while kamar wrote it: try again")
+	return v.Sha, nil
 }
 
 // ShelvesOf are the shelves of the projects that repositories belong to, by owner/name, as the brain's remotes.yaml

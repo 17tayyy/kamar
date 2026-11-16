@@ -1,0 +1,738 @@
+package memory
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	memcheck "github.com/17tayyy/kamar/internal/memory/check"
+	"github.com/17tayyy/kamar/internal/memory/graph"
+	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/secrets"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// The note operations wong's server and dashboard had: each one writes the note and the indexes it touches as one
+// operation, which the history shows and undoes as one.
+
+// Reasons a note operation is refused; NoteError carries one with a message to show as it is.
+var (
+	ErrNoNote    = errors.New("no such note")
+	ErrInvalid   = errors.New("invalid note")
+	ErrTaken     = errors.New("path taken")
+	ErrChanged   = errors.New("changed meanwhile")
+	ErrSimilar   = errors.New("similar note exists")
+	ErrSecret    = errors.New("holds a secret")
+	ErrNotLatest = errors.New("a later change replaced it")
+)
+
+const keepSecretsOut = "Take it out: secrets do not belong in the brain, which kamar's server and every computer keep."
+
+// NoteError is a note operation refused for a reason the user or agent can act on.
+type NoteError struct {
+	Kind error
+	Msg  string
+}
+
+func (e *NoteError) Error() string { return e.Msg }
+func (e *NoteError) Unwrap() error { return e.Kind }
+
+func refuse(kind error, format string, args ...any) error {
+	return &NoteError{kind, fmt.Sprintf(format, args...)}
+}
+
+// Checks are what a write must pass besides a frontmatter that parses: agents get them, the user in the app does not.
+type Checks struct {
+	Tags, Links, Duplicates, Secrets bool
+}
+
+// Agent is every check, for writes made by agents.
+var Agent = Checks{Tags: true, Links: true, Duplicates: true, Secrets: true}
+
+// Snapshot is the brain at one moment, to find notes and change them.
+type Snapshot struct {
+	Files map[string]store.BrainFile
+	names map[string]string
+	graph *graph.Graph
+}
+
+// Snapshot reads the brain's files as they are now.
+func (b Brain) Snapshot() (*Snapshot, error) {
+	files, err := b.Store.BrainFiles()
+	if err != nil {
+		return nil, err
+	}
+	sn := &Snapshot{Files: map[string]store.BrainFile{}, names: map[string]string{}}
+	var archived []store.BrainFile
+	for _, f := range files {
+		sn.Files[f.Path] = f
+		if !IsNote(f.Path) {
+			continue
+		}
+		if _, arch := ShelfOf(f.Path); arch {
+			archived = append(archived, f)
+			continue
+		}
+		if n, err := note.Parse(f.Content); err == nil {
+			sn.names[n.Name] = f.Path
+		}
+		sn.names[strings.TrimSuffix(path.Base(f.Path), ".md")] = f.Path
+	}
+	for _, f := range archived {
+		names := []string{strings.TrimSuffix(path.Base(f.Path), ".md")}
+		if n, err := note.Parse(f.Content); err == nil {
+			names = append(names, n.Name)
+		}
+		for _, name := range names {
+			if _, taken := sn.names[name]; !taken {
+				sn.names[name] = f.Path
+			}
+		}
+	}
+	return sn, nil
+}
+
+// Graph sees the snapshot's notes as a graph of links, tags and sources.
+func (sn *Snapshot) Graph() *graph.Graph {
+	if sn.graph == nil {
+		var notes, archived []graph.Note
+		for _, p := range slices.Sorted(maps.Keys(sn.Files)) {
+			if !IsNote(p) {
+				continue
+			}
+			n, err := note.Parse(sn.Files[p].Content)
+			if err != nil {
+				continue
+			}
+			if _, arch := ShelfOf(p); arch {
+				archived = append(archived, graph.Note{Path: p, Note: n})
+			} else {
+				notes = append(notes, graph.Note{Path: p, Note: n})
+			}
+		}
+		sn.graph = graph.New(notes).WithArchive(archived)
+	}
+	return sn.graph
+}
+
+// Resolve finds a note by its path, its name or its file name.
+func (sn *Snapshot) Resolve(ref string) (string, bool) {
+	ref = strings.TrimSpace(ref)
+	for _, p := range []string{ref, ref + ".md"} {
+		if _, ok := sn.Files[p]; ok && IsNote(p) {
+			return p, true
+		}
+	}
+	p, ok := sn.names[ref]
+	return p, ok
+}
+
+// Note is a note's file and parsed form, refusing a missing note or one whose frontmatter does not parse.
+func (sn *Snapshot) Note(ref string) (store.BrainFile, *note.Note, error) {
+	p, ok := sn.Resolve(ref)
+	if !ok {
+		return store.BrainFile{}, nil, refuse(ErrNoNote, "There is no note %q in the brain.", ref)
+	}
+	f := sn.Files[p]
+	n, err := note.Parse(f.Content)
+	if err != nil {
+		return f, nil, refuse(ErrInvalid, "The frontmatter of %s does not parse (%v). Fix it first.", p, err)
+	}
+	return f, n, nil
+}
+
+// index is the write edit makes to a folder's index, or false when it makes none.
+func (sn *Snapshot) index(folder string, edit func(string) string) (store.BrainWrite, bool) {
+	cur := sn.Files[folder+"/"+Index]
+	text := edit(string(cur.Content))
+	if text == string(cur.Content) {
+		return store.BrainWrite{}, false
+	}
+	return store.BrainWrite{Path: folder + "/" + Index, Base: cur.Sha, Content: []byte(text)}, true
+}
+
+// guard applies the checks to a note about to be written over before, which is nil for a new note.
+func (sn *Snapshot) guard(checks Checks, n *note.Note, target string, before *note.Note) error {
+	g := sn.Graph()
+	if before == nil || n.Pending != before.Pending {
+		if err := note.CheckPending(n.Pending); err != nil {
+			return refuse(ErrInvalid, "%v.", err)
+		}
+	}
+	if before == nil || n.Visibility != before.Visibility {
+		if err := note.CheckVisibility(n.Visibility); err != nil {
+			return refuse(ErrInvalid, "%v.", err)
+		}
+		if n.Visibility == note.Local {
+			return refuse(ErrInvalid, "visibility: local keeps a note on the computer that saves it, and this one is saved on kamar's server, "+
+				"where every computer gets it. Leave visibility out here; a note that must stay on one computer is written on that computer.")
+		}
+	}
+	if checks.Tags {
+		var fresh, kept []string
+		for _, t := range n.Tags {
+			if before != nil && slices.Contains(before.Tags, t) {
+				kept = append(kept, t)
+				continue
+			}
+			norm, err := note.NormalizeTag(t)
+			if err != nil {
+				return refuse(ErrInvalid, "%v.", err)
+			}
+			if norm != t && before != nil {
+				return refuse(ErrInvalid, "Write the tag %q as %q.", t, norm)
+			}
+			if !slices.Contains(kept, norm) {
+				kept = append(kept, norm)
+				fresh = append(fresh, norm)
+			}
+		}
+		if _, err := g.CheckTags(fresh); err != nil {
+			return refuse(ErrInvalid, "%v. Tags in use: %s.", err, strings.Join(g.TagList(30), ", "))
+		}
+		n.Tags = kept
+	}
+	if checks.Links {
+		old := ""
+		if before != nil {
+			old = before.Description + "\n" + before.Body
+		}
+		added := *n
+		if before != nil {
+			added.Supersedes = slices.DeleteFunc(slices.Clone(n.Supersedes), func(s string) bool { return slices.Contains(before.Supersedes, s) })
+		}
+		if missing := append(g.Missing(n.Description+"\n"+n.Body, old), g.UnknownSupersedes(&added)...); len(missing) > 0 {
+			return refuse(ErrInvalid, "%s. Link only to notes that exist, by their name or file name; write the missing note first if it is needed.", strings.Join(missing, "; "))
+		}
+	}
+	if checks.Duplicates {
+		var same []string
+		for _, o := range g.Similar(graph.Note{Path: target, Note: n}) {
+			same = append(same, fmt.Sprintf("%s (%q: %s)", o.Path, o.Name, o.Description))
+		}
+		if len(same) > 0 {
+			return refuse(ErrSimilar, "This looks like the same subject as %s. Update that note instead, or set distinct if this one is a different subject.", strings.Join(same, "; "))
+		}
+	}
+	return nil
+}
+
+// secretsIn refuses a note with what looks like a secret in its fields, saying where without repeating it.
+func secretsIn(n *note.Note) error {
+	var where []string
+	for _, f := range []struct{ field, text string }{
+		{"name", n.Name}, {"description", n.Description}, {"tags", strings.Join(n.Tags, "\n")}, {"sources", strings.Join(n.Sources, "\n")},
+	} {
+		for _, s := range secrets.Scan([]byte(f.text)) {
+			where = append(where, fmt.Sprintf("its %s (%s)", f.field, s.Kind))
+		}
+	}
+	for _, s := range secrets.Scan([]byte(strings.TrimLeft(n.Body, "\n"))) {
+		where = append(where, fmt.Sprintf("line %d of its body (%s)", s.Line, s.Kind))
+	}
+	if len(where) == 0 {
+		return nil
+	}
+	return refuse(ErrSecret, "The note did not save: it holds what looks like a secret, in %s. %s", strings.Join(where, ", "), keepSecretsOut)
+}
+
+// commit writes the files as one operation.
+func (b Brain) commit(machine, op string, ws []store.BrainWrite) error {
+	conflicts, err := b.Store.ApplyBrain(ws, machine, op)
+	if err != nil {
+		return err
+	}
+	if len(conflicts) > 0 {
+		return refuse(ErrChanged, "%s changed since it was read, so nothing was saved. Read it again and redo the change.", conflicts[0])
+	}
+	return nil
+}
+
+// shelfFolder is the folder and scope of me or a project id.
+func shelfFolder(to string) (string, string, error) {
+	folder, err := Folder(to)
+	if err != nil {
+		return "", "", refuse(ErrInvalid, "%q is not a shelf: use me or a project id.", to)
+	}
+	if to == "me" {
+		return folder, "global", nil
+	}
+	return folder, "project:" + to, nil
+}
+
+func validSources(sources []string) error {
+	if bad := slices.IndexFunc(sources, func(s string) bool { return !memcheck.ValidSource(s) }); bad >= 0 {
+		return refuse(ErrInvalid, "Source %q not understood: use linear:<ID>, file:<repo>/<path>, commit:<repo>@<sha>, note:<name> or a URL.", sources[bad])
+	}
+	return nil
+}
+
+// CreateNote writes a new note on a shelf, me or a project id, and adds it to that shelf's index.
+func (b Brain) CreateNote(machine, to string, n *note.Note, checks Checks) (string, string, error) {
+	folder, scope, err := shelfFolder(to)
+	if err != nil {
+		return "", "", err
+	}
+	n.Name = strings.Join(strings.Fields(n.Name), " ")
+	n.Description = strings.Join(strings.Fields(n.Description), " ")
+	if n.Name == "" || strings.ContainsAny(n.Name, "[]|#") {
+		return "", "", refuse(ErrInvalid, "A note needs a name, without [ ] | or #, which links use.")
+	}
+	if n.Description == "" {
+		return "", "", refuse(ErrInvalid, "A note needs a one-line description.")
+	}
+	n.Scope = scope
+	stem, err := Stem(n.Name)
+	if err != nil {
+		return "", "", refuse(ErrInvalid, "The name needs at least one letter or digit to make a file name from.")
+	}
+	n.Alias(stem)
+	if err := validSources(n.Sources); err != nil {
+		return "", "", err
+	}
+	if checks.Secrets {
+		if err := secretsIn(n); err != nil {
+			return "", "", err
+		}
+	}
+	data, err := n.Marshal()
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := note.Parse(data); err != nil {
+		return "", "", refuse(ErrInvalid, "The note is not valid: %v.", err)
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", "", err
+	}
+	target := folder + "/" + stem + ".md"
+	if _, taken := sn.Files[target]; taken {
+		return "", "", refuse(ErrTaken, "There is already a note at %s: give this one another name, or edit that one.", target)
+	}
+	if err := sn.guard(checks, n, target, nil); err != nil {
+		return "", "", err
+	}
+	if data, err = n.Marshal(); err != nil {
+		return "", "", err
+	}
+	ws := []store.BrainWrite{{Path: target, Content: data}}
+	if w, ok := sn.index(folder, func(s string) string { return withIndexEntry(s, stem+".md", n) }); ok {
+		ws = append(ws, w)
+	}
+	op := store.NewOp("create")
+	return target, op, b.commit(machine, op, ws)
+}
+
+// EditNote replaces a note's file with data, unless it changed since base or the new file does not parse, and keeps
+// its line in the index in step with its name and description.
+func (b Brain) EditNote(machine, ref, base string, data []byte, checks Checks) (string, error) {
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", err
+	}
+	p, ok := sn.Resolve(ref)
+	if !ok {
+		return "", refuse(ErrNoNote, "There is no note %q in the brain.", ref)
+	}
+	n, err := note.Parse(data)
+	if err != nil {
+		return "", refuse(ErrInvalid, "The note did not save: %v. Fix the frontmatter and save again.", err)
+	}
+	if found := secrets.Scan(data); len(found) > 0 {
+		return "", refuse(ErrSecret, "%s did not save: it would hold what looks like a secret, at %s of the file. %s", p, secrets.List(found), keepSecretsOut)
+	}
+	before, err := note.Parse(sn.Files[p].Content)
+	if err != nil {
+		before = &note.Note{Body: string(sn.Files[p].Content)}
+	}
+	if err := sn.guard(checks, n, p, before); err != nil {
+		return "", err
+	}
+	if checks.Tags && !slices.Equal(n.Tags, before.Tags) {
+		if data, err = n.Marshal(); err != nil {
+			return "", err
+		}
+	}
+	ws := []store.BrainWrite{{Path: p, Base: base, Content: data}}
+	if _, arch := ShelfOf(p); !arch {
+		file := path.Base(p)
+		if w, ok := sn.index(path.Dir(p), func(s string) string { return withIndexLine(s, file, file, n) }); ok {
+			ws = append(ws, w)
+		}
+	}
+	return store.Sha(data), b.commit(machine, store.NewOp("edit"), ws)
+}
+
+// SetDescription changes a note's description, and its line in the index.
+func (b Brain) SetDescription(machine, ref, base, description string) (string, error) {
+	description = strings.Join(strings.Fields(description), " ")
+	if description == "" {
+		return "", refuse(ErrInvalid, "A note needs a one-line description.")
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", err
+	}
+	f, n, err := sn.Note(ref)
+	if err != nil {
+		return "", err
+	}
+	n.Description = description
+	data, err := n.Marshal()
+	if err != nil {
+		return "", err
+	}
+	return b.EditNote(machine, f.Path, base, data, Checks{})
+}
+
+// SetBody puts text in place of lines from up to to of a note's body, or after it when from is -1.
+func (b Brain) SetBody(machine, ref, base string, from, to int, text string) (string, error) {
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", err
+	}
+	f, n, err := sn.Note(ref)
+	if err != nil {
+		return "", err
+	}
+	body, fits := SpliceBody(n.Body, from, to, text)
+	if base != f.Sha || !fits {
+		return "", refuse(ErrChanged, "This note changed since you opened it, so your text was not saved.")
+	}
+	data := append([]byte(nil), f.Content[:len(f.Content)-len(n.Body)]...)
+	data = append(data, body...)
+	return b.EditNote(machine, f.Path, base, data, Checks{})
+}
+
+// RenameNote gives a note a new name and file name, rewriting its index line and the links to it in other notes.
+func (b Brain) RenameNote(machine, ref, name string) (string, string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || strings.ContainsAny(name, "[]|#") {
+		return "", "", refuse(ErrInvalid, "A note needs a name, without [ ] | or #, which links use.")
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", "", err
+	}
+	f, n, err := sn.Note(ref)
+	if err != nil {
+		return "", "", err
+	}
+	if name == n.Name {
+		return f.Path, "", nil
+	}
+	stem, err := Stem(name)
+	if err != nil {
+		return "", "", refuse(ErrInvalid, "The name needs at least one letter or digit to make a file name from.")
+	}
+	folder, file := path.Dir(f.Path), path.Base(f.Path)
+	target := folder + "/" + stem + ".md"
+	if _, taken := sn.Files[target]; taken && target != f.Path {
+		return "", "", refuse(ErrTaken, "There is already a note at %s. Pick another name.", target)
+	}
+	oldName, oldStem := n.Name, strings.TrimSuffix(file, ".md")
+	rename := func(m string) string {
+		at := note.WikiLinkRE.FindStringSubmatchIndex(m)
+		linked := strings.TrimSpace(m[at[2]:at[3]])
+		if p, ok := sn.Resolve(linked); !ok || p != f.Path {
+			return m
+		}
+		to := name
+		if linked == oldStem && linked != oldName {
+			to = stem
+		}
+		return m[:at[2]] + to + m[at[3]:]
+	}
+	relink := func(text string) string {
+		return note.OutsideCode(text, func(text string) string { return note.WikiLinkRE.ReplaceAllStringFunc(text, rename) })
+	}
+	n.Name, n.Description, n.Body = name, relink(n.Description), relink(n.Body)
+	n.Alias(stem)
+	data, err := n.Marshal()
+	if err != nil {
+		return "", "", err
+	}
+	ws := []store.BrainWrite{{Path: target, Content: data}}
+	if target == f.Path {
+		ws[0].Base = f.Sha
+	} else {
+		ws = append(ws, store.BrainWrite{Path: f.Path, Base: f.Sha})
+	}
+	if _, arch := ShelfOf(f.Path); !arch {
+		if w, ok := sn.index(folder, func(s string) string { return withIndexLine(s, file, stem+".md", n) }); ok {
+			ws = append(ws, w)
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(sn.Files)) {
+		o := sn.Files[p]
+		if !IsNote(p) || p == f.Path {
+			continue
+		}
+		if text := relink(string(o.Content)); text != string(o.Content) {
+			ws = append(ws, store.BrainWrite{Path: p, Base: o.Sha, Content: []byte(text)})
+		}
+	}
+	op := store.NewOp("rename")
+	return target, op, b.commit(machine, op, ws)
+}
+
+// MoveNote puts a note on another shelf, with that shelf's scope, and moves its index line along.
+func (b Brain) MoveNote(machine, ref, to string) (string, string, error) {
+	folder, scope, err := shelfFolder(to)
+	if err != nil {
+		return "", "", err
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", "", err
+	}
+	f, n, err := sn.Note(ref)
+	if err != nil {
+		return "", "", err
+	}
+	if _, arch := ShelfOf(f.Path); arch {
+		return "", "", refuse(ErrInvalid, "%s is archived: bring it back before you move it.", f.Path)
+	}
+	from, file := path.Dir(f.Path), path.Base(f.Path)
+	target := folder + "/" + file
+	if folder == from {
+		return "", "", refuse(ErrInvalid, "%s is already on that shelf.", f.Path)
+	}
+	if _, taken := sn.Files[target]; taken {
+		return "", "", refuse(ErrTaken, "There is already a note at %s. Rename one of them first.", target)
+	}
+	n.Scope = scope
+	data, err := n.Marshal()
+	if err != nil {
+		return "", "", err
+	}
+	ws := []store.BrainWrite{{Path: target, Content: data}, {Path: f.Path, Base: f.Sha}}
+	if w, ok := sn.index(from, func(s string) string { return withoutIndexEntry(s, file) }); ok {
+		ws = append(ws, w)
+	}
+	if w, ok := sn.index(folder, func(s string) string { return withIndexEntry(s, file, n) }); ok {
+		ws = append(ws, w)
+	}
+	op := store.NewOp("move")
+	return target, op, b.commit(machine, op, ws)
+}
+
+// ArchiveNote moves a note into its shelf's archive, or with back out of it, moving its index line along.
+func (b Brain) ArchiveNote(machine, ref string, back bool) (string, string, error) {
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", "", err
+	}
+	p, ok := sn.Resolve(ref)
+	if !ok {
+		return "", "", refuse(ErrNoNote, "There is no note %q in the brain.", ref)
+	}
+	f := sn.Files[p]
+	from, file := path.Dir(f.Path), path.Base(f.Path)
+	_, archived := ShelfOf(f.Path)
+	to, kind := from+"/archive", "archive"
+	switch {
+	case back && !archived:
+		return "", "", refuse(ErrInvalid, "%s is not archived.", f.Path)
+	case back:
+		to, kind = path.Dir(from), "unarchive"
+	case archived:
+		return "", "", refuse(ErrInvalid, "%s is already archived.", f.Path)
+	}
+	target := to + "/" + file
+	if _, taken := sn.Files[target]; taken {
+		return "", "", refuse(ErrTaken, "There is already a note at %s. Rename one of them first.", target)
+	}
+	ws := []store.BrainWrite{{Path: target, Content: f.Content}, {Path: f.Path, Base: f.Sha}}
+	if back {
+		if n, err := note.Parse(f.Content); err == nil {
+			if w, ok := sn.index(to, func(s string) string { return withIndexEntry(s, file, n) }); ok {
+				ws = append(ws, w)
+			}
+		}
+	} else if w, ok := sn.index(from, func(s string) string { return withoutIndexEntry(s, file) }); ok {
+		ws = append(ws, w)
+	}
+	op := store.NewOp(kind)
+	return target, op, b.commit(machine, op, ws)
+}
+
+// DeleteNote removes a note and its index line; both stay in the history.
+func (b Brain) DeleteNote(machine, ref string) (string, error) {
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", err
+	}
+	p, ok := sn.Resolve(ref)
+	if !ok {
+		return "", refuse(ErrNoNote, "There is no note %q in the brain.", ref)
+	}
+	f := sn.Files[p]
+	ws := []store.BrainWrite{{Path: p, Base: f.Sha}}
+	file := path.Base(p)
+	if _, arch := ShelfOf(p); !arch {
+		if w, ok := sn.index(path.Dir(p), func(s string) string { return withoutIndexEntry(s, file) }); ok {
+			ws = append(ws, w)
+		}
+	}
+	op := store.NewOp("delete")
+	return op, b.commit(machine, op, ws)
+}
+
+// VerifyNote adds sources to a note and marks it verified today, unless what the last check found on it is still
+// open.
+func (b Brain) VerifyNote(machine, ref string, sources, open []string, today time.Time) (string, error) {
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", err
+	}
+	f, n, err := sn.Note(ref)
+	if err != nil {
+		return "", err
+	}
+	if err := validSources(sources); err != nil {
+		return "", err
+	}
+	if found := secrets.Scan([]byte(strings.Join(sources, "\n"))); len(found) > 0 {
+		return "", refuse(ErrSecret, "Source %d holds what looks like a secret (%s), so %s was not verified. Cite it without the secret.", found[0].Line, found[0].Kind, f.Path)
+	}
+	if len(open) > 0 {
+		return "", refuse(ErrInvalid, "%s still has findings open, so it was not verified: %s. Fix them first.", f.Path, strings.Join(open, "; "))
+	}
+	for _, src := range sources {
+		if !slices.Contains(n.Sources, src) {
+			n.Sources = append(n.Sources, src)
+		}
+	}
+	n.Verified, _ = time.Parse(time.DateOnly, today.Format(time.DateOnly))
+	data, err := n.Marshal()
+	if err != nil {
+		return "", err
+	}
+	return store.Sha(data), b.commit(machine, store.NewOp("verify"), []store.BrainWrite{{Path: f.Path, Base: f.Sha, Content: data}})
+}
+
+// Changes are the versions one change wrote: its whole operation when it was one, or that version alone.
+func (b Brain) Changes(seq int64) ([]store.BrainChange, error) {
+	v, err := b.Store.BrainVersion(seq)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(v.Op, ":") {
+		return []store.BrainChange{v}, nil
+	}
+	return b.Store.BrainOp(v.Op)
+}
+
+// Latest says whether every version a change wrote is still its file's latest, so that it can be undone.
+func (b Brain) Latest(vs []store.BrainChange) bool {
+	for _, v := range vs {
+		if latest, err := b.Store.BrainLatest(v.Path); err != nil || latest != v.Seq {
+			return false
+		}
+	}
+	return true
+}
+
+// Undo reverts a change, its whole operation when it was one, as a new operation: each file goes back to the
+// version before it, or away when the change made it. A later change to any of them stops it.
+func (b Brain) Undo(seq int64, machine string) (string, error) {
+	vs, err := b.Changes(seq)
+	if err != nil {
+		return "", err
+	}
+	if !b.Latest(vs) {
+		return "", refuse(ErrNotLatest, "A later change replaced part of this, so it was not undone. Restore the versions you want from the history.")
+	}
+	var ws []store.BrainWrite
+	for _, v := range vs {
+		prev, ok, err := b.Store.BrainPrevious(v)
+		if err != nil {
+			return "", err
+		}
+		w := store.BrainWrite{Path: v.Path, Base: v.Sha}
+		if ok && prev.Sha != "" {
+			w.Content = prev.Content
+		}
+		ws = append(ws, w)
+	}
+	op := store.NewOp("undo")
+	if err := b.commit(machine, op, ws); err != nil {
+		if errors.Is(err, ErrChanged) {
+			return "", refuse(ErrNotLatest, "A later change replaced part of this, so it was not undone. Restore the versions you want from the history.")
+		}
+		return "", err
+	}
+	return op, nil
+}
+
+// RestoreVersion makes a past version of a file its current one, as a new change, unless the file changed since
+// base; a note brought back this way gets its line in the index again.
+func (b Brain) RestoreVersion(seq int64, base, machine string) (string, error) {
+	v, err := b.Store.BrainVersion(seq)
+	if err != nil {
+		return "", err
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", err
+	}
+	w := store.BrainWrite{Path: v.Path, Base: base}
+	if v.Sha != "" {
+		w.Content = v.Content
+	}
+	ws := []store.BrainWrite{w}
+	if _, arch := ShelfOf(v.Path); IsNote(v.Path) && !arch {
+		file := path.Base(v.Path)
+		if w.Content == nil {
+			if iw, ok := sn.index(path.Dir(v.Path), func(s string) string { return withoutIndexEntry(s, file) }); ok {
+				ws = append(ws, iw)
+			}
+		} else if n, err := note.Parse(w.Content); err == nil {
+			if iw, ok := sn.index(path.Dir(v.Path), func(s string) string { return withIndexLine(s, file, file, n) }); ok {
+				ws = append(ws, iw)
+			}
+		}
+	}
+	op := store.NewOp("restore")
+	if err := b.commit(machine, op, ws); err != nil {
+		return "", err
+	}
+	return op, nil
+}
+
+// SpliceBody puts text in place of lines from up to to of a body, or after its last line when from is -1.
+func SpliceBody(body string, from, to int, text string) (string, bool) {
+	text = strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	if from < 0 {
+		if strings.TrimSpace(text) == "" {
+			return body, true
+		}
+		if rest := strings.TrimRight(body, "\n"); strings.TrimSpace(rest) != "" {
+			return rest + "\n\n" + text + "\n", true
+		}
+		return strings.Repeat("\n", min(1, strings.Count(body, "\n"))) + text + "\n", true
+	}
+	lines := strings.Split(body, "\n")
+	if from > to || to > len(lines) {
+		return "", false
+	}
+	var repl []string
+	if strings.TrimSpace(text) != "" {
+		repl = strings.Split(text, "\n")
+	}
+	out := slices.Concat(lines[:from], repl, lines[to:])
+	if repl == nil && from > 0 && from < len(out) && strings.TrimSpace(out[from-1]) == "" && strings.TrimSpace(out[from]) == "" {
+		out = slices.Delete(out, from, from+1)
+	}
+	s := strings.Join(out, "\n")
+	if !strings.HasSuffix(s, "\n") {
+		s += "\n"
+	}
+	return s, true
+}

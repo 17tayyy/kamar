@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -75,41 +76,93 @@ func (s *Store) PutBrain(path string, content []byte, base, machine, op string) 
 		return "", err
 	}
 	defer tx.Rollback()
+	sha, conflict, err := putBrain(tx, BrainWrite{Path: path, Base: base, Content: content}, stamp(time.Now()), machine, op)
+	if err != nil {
+		return "", err
+	}
+	if conflict {
+		return sha, ErrConflict
+	}
+	return sha, tx.Commit()
+}
+
+// BrainWrite is a file an operation writes: Content nil removes it, and Base is the version the writer read.
+type BrainWrite struct {
+	Path    string
+	Base    string
+	Content []byte
+}
+
+// NewOp names an operation that writes several files at once, so that they show and undo as one: what it does,
+// and an id of its own.
+func NewOp(kind string) string {
+	raw := make([]byte, 6)
+	rand.Read(raw)
+	return kind + ":" + hex.EncodeToString(raw)
+}
+
+// ApplyBrain writes files as one operation, all of them or none: when any changed since its base, it writes
+// nothing and returns the paths that did.
+func (s *Store) ApplyBrain(writes []BrainWrite, machine, op string) ([]string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	at := stamp(time.Now())
+	var conflicts []string
+	for _, w := range writes {
+		_, conflict, err := putBrain(tx, w, at, machine, op)
+		if err != nil {
+			return nil, err
+		}
+		if conflict {
+			conflicts = append(conflicts, w.Path)
+		}
+	}
+	if len(conflicts) > 0 {
+		return conflicts, nil
+	}
+	return nil, tx.Commit()
+}
+
+// putBrain writes one file in tx, unless it is now a version other than the write's base: then it says so, with
+// the version it is.
+func putBrain(tx *sql.Tx, w BrainWrite, at, machine, op string) (string, bool, error) {
 	var now string
-	err = tx.QueryRow(`SELECT sha FROM brain_files WHERE path = ?`, path).Scan(&now)
+	err := tx.QueryRow(`SELECT sha FROM brain_files WHERE path = ?`, w.Path).Scan(&now)
 	if errors.Is(err, sql.ErrNoRows) {
 		now, err = "", nil
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	sha := ""
+	content, sha := w.Content, ""
 	if content != nil {
 		sha = Sha(content)
 	}
 	if now == sha {
-		return sha, nil
+		return sha, false, nil
 	}
-	if now != base {
-		return now, ErrConflict
+	if now != w.Base {
+		return now, true, nil
 	}
-	at := stamp(time.Now())
 	if content == nil {
-		_, err = tx.Exec(`DELETE FROM brain_files WHERE path = ?`, path)
+		_, err = tx.Exec(`DELETE FROM brain_files WHERE path = ?`, w.Path)
 		content = []byte{}
 	} else {
 		_, err = tx.Exec(`INSERT INTO brain_files (path, sha, content, updated_at, machine) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT(path) DO UPDATE SET sha = excluded.sha, content = excluded.content, updated_at = excluded.updated_at, machine = excluded.machine`,
-			path, sha, content, at, machine)
+			w.Path, sha, content, at, machine)
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO brain_history (path, sha, base, content, at, machine, op) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		path, sha, base, content, at, machine, op); err != nil {
-		return "", err
+		w.Path, sha, w.Base, content, at, machine, op); err != nil {
+		return "", false, err
 	}
-	return sha, tx.Commit()
+	return sha, false, nil
 }
 
 // BrainChanges are the versions made after since, oldest first, up to limit: the latest of each file, for a
@@ -135,6 +188,44 @@ func (s *Store) BrainVersion(seq int64) (BrainChange, error) {
 		return c, fmt.Errorf("%w: version %d", ErrNotFound, seq)
 	}
 	return c, err
+}
+
+// BrainLog is the brain's versions, newest first, older than before when it is not 0.
+func (s *Store) BrainLog(limit int, before int64) ([]BrainChange, error) {
+	if before <= 0 {
+		before = 1 << 62
+	}
+	return many(s.db, `SELECT seq, path, sha, base, content, at, machine, op FROM brain_history WHERE seq < ? ORDER BY seq DESC LIMIT ?`,
+		func(row scanner) (BrainChange, error) { return scanChange(row) }, before, limit)
+}
+
+// BrainSince is the brain's versions made after a moment, newest first.
+func (s *Store) BrainSince(after time.Time) ([]BrainChange, error) {
+	return many(s.db, `SELECT seq, path, sha, base, content, at, machine, op FROM brain_history WHERE at > ? ORDER BY seq DESC`,
+		func(row scanner) (BrainChange, error) { return scanChange(row) }, stamp(after))
+}
+
+// BrainOp is the versions an operation wrote, in order.
+func (s *Store) BrainOp(op string) ([]BrainChange, error) {
+	return many(s.db, `SELECT seq, path, sha, base, content, at, machine, op FROM brain_history WHERE op = ? ORDER BY seq`,
+		func(row scanner) (BrainChange, error) { return scanChange(row) }, op)
+}
+
+// BrainPrevious is the version of a file before v, if it had one.
+func (s *Store) BrainPrevious(v BrainChange) (BrainChange, bool, error) {
+	c, err := scanChange(s.db.QueryRow(`SELECT seq, path, sha, base, content, at, machine, op FROM brain_history
+		WHERE path = ? AND seq < ? ORDER BY seq DESC LIMIT 1`, v.Path, v.Seq))
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, false, nil
+	}
+	return c, err == nil, err
+}
+
+// BrainLatest is the number of the latest version of a file, whether it is there or was removed.
+func (s *Store) BrainLatest(path string) (int64, error) {
+	var seq sql.NullInt64
+	err := s.db.QueryRow(`SELECT MAX(seq) FROM brain_history WHERE path = ?`, path).Scan(&seq)
+	return seq.Int64, err
 }
 
 // BrainCursor is the number of the latest version of any file, where a computer that has all of them stands.
