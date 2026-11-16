@@ -61,6 +61,10 @@ export function useRecorder(onText: (text: string) => void) {
         const res = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": blob.type }, body: blob, credentials: "same-origin", redirect: "manual" });
         if (signedOut(res)) return;
         const data = await res.json().catch(() => ({}));
+        if (res.status === 503 && data.code === "voice_off") {
+          toast(t("voice.off"), { kind: "info", sub: t("voice.offSub") });
+          return;
+        }
         if (!res.ok) throw new Error(data.error || res.statusText);
         if (data.text) textRef.current(data.text);
         else toast(t("voice.nothing"), { kind: "info" });

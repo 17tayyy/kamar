@@ -560,8 +560,8 @@ func TestSettingsThroughTheAPI(t *testing.T) {
 func TestTranscribingWhatTheUserSays(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	if code, body := k.do("POST", "/api/transcribe", "audio", "Content-Type", "audio/webm"); code != 409 || !strings.Contains(body, "not set up") {
-		t.Errorf("without voice settings: %d %s", code, body)
+	if code, body := k.do("POST", "/api/transcribe", "audio", "Content-Type", "audio/webm"); code != 503 || !strings.Contains(body, `"code":"voice_off"`) {
+		t.Errorf("without voice settings nor a computer that transcribes: %d %s", code, body)
 	}
 	whisper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f, _, err := r.FormFile("file")

@@ -679,29 +679,27 @@ function DigestEditor({ d, onSave, onCancel, onRemove }: { d: Digest; onSave: (d
 
 function VoiceSection({ s, save }: { s: SettingsData; save: Save }) {
   const [v, setV] = useState<VoiceSettings>(s.voice);
+  const [own, setOwn] = useState(!!s.voice.url);
+  const { data: machines } = useData<Machine[]>("/machines");
   useEffect(() => setV(s.voice), [s.voice]);
   const put = (next: VoiceSettings) => save("/settings", { voice: next }, t("settings.saved"));
   const blur = (key: keyof VoiceSettings) => () => v[key] !== s.voice[key] && put(v);
   const enter = (e: React.KeyboardEvent<HTMLInputElement>) => e.key === "Enter" && e.currentTarget.blur();
+  const by = machines?.find((m) => m.voice);
   return (
-    <Section
-      title={t("settings.voice")}
-      desc={t("settings.voiceDesc")}
-      action={
-        s.voice.url !== s.voice_local.url && (
-          <button className="btn" onClick={() => put({ ...s.voice_local, language: s.voice.language || locale.slice(0, 2).toLowerCase(), send: s.voice.send })}>
-            <Mic size={14} /> {t("settings.voiceLocal")}
-          </button>
-        )
-      }
-    >
-      <div className="boxed set-fields">
-        <Field label={t("settings.voiceUrl")} desc={t("settings.voiceUrlDesc")} wide>
-          <input className="input mono" value={v.url} placeholder={s.voice_local.url} onChange={(e) => setV({ ...v, url: e.target.value })} onBlur={blur("url")} onKeyDown={enter} />
-        </Field>
-        <Field label={t("settings.voiceCommand")} desc={t("settings.voiceCommandDesc")} wide>
-          <input className="input mono" value={v.command} onChange={(e) => setV({ ...v, command: e.target.value })} onBlur={blur("command")} onKeyDown={enter} />
-        </Field>
+    <Section title={t("settings.voice")} desc={t("settings.voiceDesc")}>
+      <div className="boxed">
+        <div className="row tall">
+          <Mic size={15} className={"lead " + (s.voice.url || by ? "ok" : "faint")} />
+          <span className="lines">
+            <span className="title">{t("voice.who")}</span>
+            <span className="sub wrap">
+              {s.voice.url ? t("voice.byServer", { url: s.voice.url }) : by ? t("voice.byComputer", { name: by.name }) : t("voice.byNobody")}
+            </span>
+          </span>
+        </div>
+      </div>
+      <div className="boxed set-fields" style={{ marginTop: 10 }}>
         <Field label={t("settings.voiceLanguage")} desc={t("settings.voiceLanguageDesc")}>
           <input className="input" value={v.language} placeholder="es" onChange={(e) => setV({ ...v, language: e.target.value })} onBlur={blur("language")} onKeyDown={enter} />
         </Field>
@@ -709,6 +707,31 @@ function VoiceSection({ s, save }: { s: SettingsData; save: Save }) {
           <input type="checkbox" className="check" checked={s.voice.send} onChange={(e) => put({ ...s.voice, send: e.target.checked })} />
         </Field>
       </div>
+      {own ? (
+        <div className="boxed set-fields" style={{ marginTop: 10 }}>
+          <Field label={t("settings.voiceUrl")} desc={t("voice.advancedDesc")} wide>
+            <input className="input mono" value={v.url} placeholder={s.voice_local.url} onChange={(e) => setV({ ...v, url: e.target.value })} onBlur={blur("url")} onKeyDown={enter} />
+          </Field>
+          <Field label={t("settings.voiceCommand")} desc={t("settings.voiceCommandDesc")} wide>
+            <input className="input mono" value={v.command} onChange={(e) => setV({ ...v, command: e.target.value })} onBlur={blur("command")} onKeyDown={enter} />
+          </Field>
+        </div>
+      ) : (
+        <div className="boxed" style={{ marginTop: 10 }}>
+          <div className="row tall">
+            <Cloud size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("voice.advanced")}</span>
+              <span className="sub wrap">{t("voice.advancedDesc")}</span>
+            </span>
+            <span className="end">
+              <button className="btn quiet" onClick={() => setOwn(true)}>
+                {t("gh.show")}
+              </button>
+            </span>
+          </div>
+        </div>
+      )}
     </Section>
   );
 }
@@ -1291,8 +1314,23 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
                 {m.online ? t("where.on", { slots: m.slots }) : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
                 {m.running > 0 && " · " + tn("where.running", m.running)}
                 {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
+                {m.voice && " · " + t("where.voiceTag")}
               </span>
             </span>
+            {(m.voice || m.voice_off) && (
+              <span className="end">
+                <button
+                  className="btn quiet"
+                  onClick={() =>
+                    api("/machines/voice", { name: m.name, on: !!m.voice_off })
+                      .then(() => toast(t("settings.saved")))
+                      .catch((e: Error) => toast(e.message, { kind: "error" }))
+                  }
+                >
+                  {m.voice_off ? t("where.voiceOn") : t("where.voiceOff")}
+                </button>
+              </span>
+            )}
           </div>
         ))}
         {!desktop && (

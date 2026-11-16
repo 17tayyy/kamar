@@ -106,6 +106,9 @@ type Voice struct {
 	Command  string `yaml:"command,omitempty" json:"command"`
 	Language string `yaml:"language,omitempty" json:"language"`
 	Send     bool   `yaml:"send,omitempty" json:"send"`
+	// Without are the user's computers that do not transcribe for kamar, though they could. With no URL, kamar sends
+	// what the user says to one of the others that is on.
+	Without []string `yaml:"without,omitempty" json:"without"`
 }
 
 // Notify is what kamar tells the user about with a notification, on the devices that take them: everything but

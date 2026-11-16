@@ -126,6 +126,29 @@ func (c Client) Claim(ctx context.Context, machine string, slots int, running []
 	return out, err
 }
 
+// VoiceJob is a recording the server has this computer transcribe.
+type VoiceJob struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Language string `json:"language"`
+	Audio    []byte `json:"audio"`
+	// Off says the user took voice off this computer.
+	Off bool `json:"off"`
+}
+
+// ClaimVoice asks for a recording to transcribe as the computer called machine, waiting up to wait for one; a job
+// without an id is none.
+func (c Client) ClaimVoice(ctx context.Context, machine string, wait time.Duration) (VoiceJob, error) {
+	var out VoiceJob
+	err := c.post(ctx, "/api/worker/voice/claim", map[string]any{"machine": machine, "wait": int(wait.Seconds())}, &out)
+	return out, err
+}
+
+// VoiceDone sends what this computer heard in a recording, or why it could not.
+func (c Client) VoiceDone(ctx context.Context, id, text, failure string) error {
+	return c.post(ctx, "/api/worker/voice/"+url.PathEscape(id), map[string]string{"text": text, "error": failure}, nil)
+}
+
 // ShareAccess gives the server the Access service token this computer runs with, for it to hand to the next computer
 // the user connects from the desktop app.
 func (c Client) ShareAccess(ctx context.Context) error {

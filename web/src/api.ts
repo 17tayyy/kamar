@@ -26,6 +26,8 @@ export interface Machine {
   seen?: string;
   running: number;
   waiting: number;
+  voice?: boolean;
+  voice_off?: boolean;
 }
 
 export interface Finding {

@@ -719,10 +719,6 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
 // transcribe turns a recording into text with the transcription endpoint of the voice settings.
 func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 	v := s.Config.Get().Voice
-	if v.URL == "" {
-		fail(w, http.StatusConflict, errors.New("voice is not set up: give a transcription endpoint in Settings"))
-		return
-	}
 	audio, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 25<<20))
 	if err != nil {
 		fail(w, http.StatusRequestEntityTooLarge, errors.New("a recording of up to 25 MB"))
@@ -732,7 +728,16 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("the recording is empty"))
 		return
 	}
-	text, err := voice.Transcribe(r.Context(), v.URL, audio, r.Header.Get("Content-Type"), v.Language)
+	var text string
+	if v.URL != "" {
+		text, err = voice.Transcribe(r.Context(), v.URL, audio, r.Header.Get("Content-Type"), v.Language)
+	} else {
+		text, err = s.transcribeOnComputer(r.Context(), audio, r.Header.Get("Content-Type"), v.Language)
+	}
+	if errors.Is(err, errNoVoice) {
+		reply(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "code": "voice_off"})
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusBadGateway, err)
 		return

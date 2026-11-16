@@ -37,10 +37,21 @@ type Worker struct {
 	Version  string
 	Platform string
 	Update   func(ctx context.Context, version string) error
+	// Transcribe, when set, has this computer transcribe the recordings the server has for it, as it asks for them.
+	Transcribe func(ctx context.Context, audio []byte, contentType, language string) (string, error)
 }
 
 // Run works until ctx ends, then lets the running tasks stop, which records them as stopped, and returns.
 func (w *Worker) Run(ctx context.Context) error {
+	if w.Transcribe != nil {
+		var voiced sync.WaitGroup
+		voiced.Add(1)
+		go func() {
+			defer voiced.Done()
+			w.listen(ctx)
+		}()
+		defer voiced.Wait()
+	}
 	var mu sync.Mutex
 	running := map[string]context.CancelCauseFunc{}
 	var wg sync.WaitGroup
@@ -113,6 +124,36 @@ func (w *Worker) Run(ctx context.Context) error {
 func (w *Worker) outdated(c Claimed) bool {
 	return w.Update != nil && c.Version != "" && c.Version != "dev" && w.Version != "dev" && c.Version != w.Version &&
 		c.Platform == w.Platform
+}
+
+// listen transcribes the recordings the server has for this computer, one at a time, until ctx ends.
+func (w *Worker) listen(ctx context.Context) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		j, err := w.Client.ClaimVoice(ctx, w.Machine, w.wait())
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil || j.Off {
+			sleep(ctx, backoff)
+			backoff = min(backoff*2, time.Minute)
+			continue
+		}
+		backoff = time.Second
+		if j.ID == "" {
+			continue
+		}
+		text, err := w.Transcribe(ctx, j.Audio, j.Type, j.Language)
+		failure := ""
+		if err != nil {
+			failure = err.Error()
+		}
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		if err := w.Client.VoiceDone(dctx, j.ID, text, failure); err != nil {
+			w.say("sending a transcription: " + err.Error())
+		}
+		cancel()
+	}
 }
 
 func (w *Worker) run(ctx context.Context, t store.Task, author, token, language string) {

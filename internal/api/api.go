@@ -74,6 +74,7 @@ type Server struct {
 	github       flows
 	linearMine   mine
 	writingNotes writing
+	voices       voiceDesk
 }
 
 const cookie = "kamar_token"
@@ -177,6 +178,9 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/access", s.keepServiceToken)
 	paired("GET /api/worker/kamar", s.workerBinary)
 	paired("GET /api/worker/tasks/{id}/github", s.workGitHub)
+	paired("POST /api/worker/voice/claim", s.claimVoice)
+	paired("POST /api/worker/voice/{id}", s.voiceDone)
+	paired("POST /api/machines/voice", s.voiceOn)
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
@@ -411,7 +415,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Config != nil {
 		c := s.Config.Get()
-		out["voice"] = map[string]any{"ready": c.Voice.URL != "", "send": c.Voice.Send}
+		out["voice"] = map[string]any{"ready": s.voiceReady(), "send": c.Voice.Send}
 		out["machine"] = c.Machine
 	}
 	out["access"] = s.Access != nil
