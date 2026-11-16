@@ -370,7 +370,33 @@ func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, token string)
 		SameSite: http.SameSiteStrictMode, Secure: overHTTPS(r)})
 }
 
+// languages are the names kamar gives the languages its apps speak, for what it writes for the user.
+var languages = map[string]string{"es": "español", "en": "English", "ca": "català", "pt": "português", "fr": "français",
+	"de": "Deutsch", "it": "italiano"}
+
+// adoptLanguage has kamar write in the language of the apps, as their browser asks for it, when the user has not
+// picked one in the settings.
+func (s *Server) adoptLanguage(r *http.Request) {
+	if s.Config == nil || s.Config.Get().Strange.Language != "" {
+		return
+	}
+	tag, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
+	tag, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(tag)), ";")
+	code, _, _ := strings.Cut(tag, "-")
+	name, ok := languages[code]
+	if !ok {
+		return
+	}
+	_ = s.Config.Update(func(c *config.Config) error {
+		if c.Strange.Language == "" {
+			c.Strange.Language = name
+		}
+		return nil
+	})
+}
+
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	s.adoptLanguage(r)
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	out := map[string]any{"device": d.ID, "name": d.Name, "paired": d.Created}
 	if s.Strange != nil {

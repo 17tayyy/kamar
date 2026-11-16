@@ -36,9 +36,10 @@ type Client struct {
 // their project says, and running ones to stop.
 type Claimed struct {
 	Tasks []struct {
-		Task   store.Task `json:"task"`
-		Author string     `json:"author"`
-		GitHub string     `json:"github"`
+		Task     store.Task `json:"task"`
+		Author   string     `json:"author"`
+		GitHub   string     `json:"github"`
+		Language string     `json:"language"`
 	} `json:"tasks"`
 	Stop []string `json:"stop"`
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.

@@ -9,7 +9,7 @@ import { StatusIcon, Tag, stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
 import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
-import { ago, at, clock, lasted } from "../format";
+import { ago, at, clock, lasted, whyText } from "../format";
 import { t } from "../i18n";
 
 function Event({ glyph, children, note }: { glyph: ReactNode; children: ReactNode; note?: ReactNode }) {
@@ -85,7 +85,7 @@ function Activity({ task }: { task: TaskView }) {
         </div>
       ))}
       {task.ended && (
-        <Event glyph={<StatusIcon state={task.state} />} note={task.why && task.state !== "done" && <div className="note">{task.why}</div>}>
+        <Event glyph={<StatusIcon state={task.state} />} note={task.why && task.state !== "done" && <div className="note">{whyText(task.why)}</div>}>
           <b>{stateName(task.state)}</b> · <span className="when">{ago(task.ended)}</span>
           {task.pr && (
             <>

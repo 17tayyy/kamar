@@ -46,47 +46,68 @@ func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (gi
 		Title: title,
 		Head:  r.Worktree.Branch,
 		Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-		Body:  prBody(r, t),
+		Body:  prBody(r, t, f.language()),
 		Draft: true,
 	})
 }
 
-func prBody(r Report, t Task) string {
+// prWords are the words of the text kamar adds to a pull request, in one language.
+type prWords struct {
+	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
+}
+
+var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
+	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s."}
+
+var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
+	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s."}
+
+// wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
+func wordsFor(language string) prWords {
+	switch strings.ToLower(strings.TrimSpace(language)) {
+	case "es", "español", "espanol", "spanish", "castellano":
+		return spanish
+	}
+	return english
+}
+
+func prBody(r Report, t Task, language string) string {
+	w := wordsFor(language)
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(t.Text) + "\n")
 	last := r.Last()
 	if r.NeedsHuman {
-		b.WriteString("\n## Needs a human\n\n" + upper(r.Why) + ".\n")
+		b.WriteString("\n## " + w.needsHuman + "\n\n" + upper(r.Why) + ".\n")
 	}
 	if summary := strings.TrimSpace(last.Agent.Text); summary != "" {
-		b.WriteString("\n## What the agent says\n\n" + summary + "\n")
+		b.WriteString("\n## " + w.agentSays + "\n\n" + summary + "\n")
 	}
 	if v := last.Review; v != nil && v.Invalid == "" {
-		b.WriteString("\n## Review\n\n")
+		b.WriteString("\n## " + w.review + "\n\n")
 		if v.Summary != "" {
 			b.WriteString(v.Summary + "\n\n")
 		}
 		if len(v.Findings) > 0 {
 			b.WriteString(listFindings(v.Findings))
 		} else {
-			b.WriteString("No findings.\n")
+			b.WriteString(w.noFindings + "\n")
 		}
 	}
 	if len(last.Gates) > 0 {
-		b.WriteString("\n## Checks\n\n")
+		b.WriteString("\n## " + w.checks + "\n\n")
 		for _, g := range last.Gates {
-			state := "passed"
+			state := w.passed
 			if !g.OK {
-				state = "failed"
+				state = w.failed
 			}
 			fmt.Fprintf(&b, "- %s: `%s` %s\n", g.Gate.Name, g.Gate.Command, state)
 		}
 	}
-	rounds := "1 round"
+	rounds := w.round
 	if len(r.Rounds) != 1 {
-		rounds = fmt.Sprintf("%d rounds", len(r.Rounds))
+		rounds = fmt.Sprintf(w.rounds, len(r.Rounds))
 	}
-	fmt.Fprintf(&b, "\nkamar task %s, branch %s from %s, in %s.\n", r.ID, r.Worktree.Branch, strings.TrimPrefix(r.Worktree.Base, "origin/"), rounds)
+	fmt.Fprintf(&b, "\n"+w.footer+"\n", r.ID, r.Worktree.Branch, strings.TrimPrefix(r.Worktree.Base, "origin/"), rounds)
 	return b.String()
 }
 

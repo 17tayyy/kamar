@@ -2,7 +2,7 @@ import { Monitor, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
-import { ago, clock, shortRepo } from "../format";
+import { ago, clock, shortRepo, whyText } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
 import { Pick, type Selection } from "./Selection";
@@ -27,7 +27,7 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
   const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
   const [stopping, setStopping] = useState(false);
   useTick(running && !!live);
-  const why = task.state !== "done" && task.why;
+  const why = task.state !== "done" && whyText(task.why);
   const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
   const tall = !!(second || why);
   return (

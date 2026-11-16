@@ -90,7 +90,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		mu.Unlock()
 		for _, ct := range c.Tasks {
-			t, author, token := ct.Task, ct.Author, ct.GitHub
+			t, author, token, language := ct.Task, ct.Author, ct.GitHub, ct.Language
 			tctx, cancel := context.WithCancelCause(ctx)
 			mu.Lock()
 			running[t.ID] = cancel
@@ -99,7 +99,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			go func() {
 				defer wg.Done()
 				defer cancel(nil)
-				w.run(tctx, t, author, token)
+				w.run(tctx, t, author, token, language)
 				mu.Lock()
 				delete(running, t.ID)
 				mu.Unlock()
@@ -115,10 +115,13 @@ func (w *Worker) outdated(c Claimed) bool {
 		c.Platform == w.Platform
 }
 
-func (w *Worker) run(ctx context.Context, t store.Task, author, token string) {
+func (w *Worker) run(ctx context.Context, t store.Task, author, token, language string) {
 	w.say(t.ID + " started: " + firstLine(t.Text))
 	exec := w.Exec
 	exec.Record = Recorder{Client: w.Client}
+	if language != "" {
+		exec.Factory.Language = func() string { return language }
+	}
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.
 		fresh := func(ctx context.Context) string {

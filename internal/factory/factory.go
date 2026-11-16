@@ -50,6 +50,27 @@ type Factory struct {
 	// Token is the GitHub token to read a repository on GitHub with, by its source, read each time; nil or empty when
 	// there is none.
 	Token func(source string) string
+	// Language, when set, is the language kamar writes in for the user, such as español, read each time: what agents
+	// say when they finish, reviews, briefs and the text of pull requests. Code, comments and commits follow the
+	// repository, whatever its language.
+	Language func() string
+}
+
+func (f Factory) language() string {
+	if f.Language == nil {
+		return ""
+	}
+	return strings.TrimSpace(f.Language())
+}
+
+// writeIn is the line of a prompt that has an agent write what says in the user's language, or nothing when kamar
+// has none.
+func (f Factory) writeIn(format string) string {
+	l := f.language()
+	if l == "" {
+		return ""
+	}
+	return "\n" + fmt.Sprintf(format, l) + "\n"
 }
 
 func (f Factory) token(source string) string {
@@ -147,6 +168,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		if perr != nil {
 			return r, perr
 		}
+		prompt += f.writeIn("Write your final summary in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
 		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", n), agent.Spec{
 			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
 		}, r.Worktree)

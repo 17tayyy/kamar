@@ -69,6 +69,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Wo
 	if err != nil {
 		return Review{}, err
 	}
+	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema,

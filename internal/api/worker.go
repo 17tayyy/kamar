@@ -55,6 +55,8 @@ type ClaimedTask struct {
 	Task   store.Task `json:"task"`
 	Author string     `json:"author,omitempty"`
 	GitHub string     `json:"github,omitempty"`
+	// Language is the one kamar writes in for the user, which the computer's agents write their summaries in.
+	Language string `json:"language,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +109,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if s.Config != nil {
 				c := s.Config.Get()
 				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
+				ct.Language = c.Strange.Language
 			}
 			out.Tasks = append(out.Tasks, ct)
 			free--

@@ -75,6 +75,7 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			f.Language = func() string { return cfg.Get().Strange.Language }
 			e := k.exec(f)
 			e.IdentityFor = func(source string) (repo.Identity, bool) {
 				c := cfg.Get()

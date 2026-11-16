@@ -1,4 +1,4 @@
-import { locale } from "./i18n";
+import { locale, t } from "./i18n";
 
 const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 const day = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" });
@@ -50,4 +50,26 @@ export function lasted(from?: string, to?: string): string {
 // hoursSince is how many hours ago a time was.
 export function hoursSince(when?: string): number {
   return when ? (Date.now() - new Date(when).getTime()) / 3600000 : 0;
+}
+
+// whys are the reasons kamar gives, in English, why a task stopped short, and how the apps say each.
+const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^the agent left no changes$/, () => t("why.noChanges")],
+  [/^the agent stopped: (.+)$/, (m) => t("why.agentStopped", { what: m[1] })],
+  [/^the gates still fail after (\d+) rounds$/, (m) => t("why.gates", { n: m[1] })],
+  [/^the reviewer changed files, which kamar undid$/, () => t("why.reviewerChanged")],
+  [/^the reviewer gave no verdict: (.+)$/, (m) => t("why.noVerdict", { what: m[1] })],
+  [/^the reviewer still finds problems after (\d+) rounds$/, (m) => t("why.reviewer", { n: m[1] })],
+  [/^the computer running it stopped answering$/, () => t("why.computerGone")],
+  [/^stopped on request$/, () => t("why.stopped")],
+];
+
+// whyText is why a task stopped short, in the apps' language when kamar knows the reason.
+export function whyText(why?: string): string {
+  if (!why) return "";
+  for (const [re, say] of whys) {
+    const m = why.match(re);
+    if (m) return say(m);
+  }
+  return why;
 }

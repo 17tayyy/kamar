@@ -298,3 +298,17 @@ func TestKamarServesItselfToTheComputers(t *testing.T) {
 		t.Errorf("kamar's program: %d, %d bytes of %d, %v", res.StatusCode, len(data), len(want), res.Header)
 	}
 }
+
+func TestKamarWritesInTheAppsLanguage(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.do("GET", "/api/me", "", "Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+	if got := k.s.Config.Get().Strange.Language; got != "español" {
+		t.Errorf("the apps speak Spanish, and kamar writes in %q", got)
+	}
+	k.s.Config.Update(func(c *config.Config) error { c.Strange.Language = "English"; return nil })
+	k.do("GET", "/api/me", "", "Accept-Language", "es-ES")
+	if got := k.s.Config.Get().Strange.Language; got != "English" {
+		t.Errorf("the language the user picked became %q", got)
+	}
+}
