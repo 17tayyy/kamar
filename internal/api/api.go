@@ -46,6 +46,8 @@ type Server struct {
 
 	// Access, when set, lets through only what came through Cloudflare Access.
 	Access *access.Verifier
+	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
+	GitHubAPI string
 
 	ctx   context.Context
 	turns sync.WaitGroup

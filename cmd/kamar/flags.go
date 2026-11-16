@@ -90,6 +90,7 @@ func (f *agentFlags) factory(data string, onEvent func(agent.Event)) (factory.Fa
 		Limits:   factory.Limits{MaxTurns: f.maxTurns, Agent: f.agentTime, Gate: f.gateTime, Rounds: f.rounds},
 		Identity: id,
 		Review:   !f.noReview,
+		Token:    func() string { t, _ := githubToken(); return t },
 	}, nil
 }
 

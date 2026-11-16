@@ -33,8 +33,9 @@ Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 write. Agents never see it. `kamar run --help` has the rest.
 
 For more than one task, leave `kamar serve` running and pick your repositories in the
-app: the first time, it lists the git checkouts in your home folder to choose from, and
-Settings changes them later, along with Strange, the digests, Linear and the keys. It
+app: the first time, it lists the git checkouts in your home folder and the repositories
+your GitHub token reaches to choose from, so kamar can run on a server with none checked
+out, and Settings changes them later, along with Strange, the digests, Linear and the keys. It
 runs queued tasks a few agents at a time, waits when the Claude plan nears its limits,
 takes Linear issues that carry the `kamar` label, and follows every pull request and
 release of those repositories. The app keeps all of it in `kamar.yaml` in the same

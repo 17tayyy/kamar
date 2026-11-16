@@ -24,19 +24,26 @@ type Clone struct {
 
 const noPush = "DISABLED"
 
-// Sync clones source into dir the first time and fetches it every other, and keeps the clone unable to push.
-func Sync(ctx context.Context, source, dir string) (Clone, error) {
+// Sync clones source into dir the first time and fetches it every other, and keeps the clone unable to push. A
+// repository on GitHub is read with token, given to git through the environment, never kept in the clone.
+func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 	c := Clone{Dir: dir, Source: source}
+	var env []string
+	auth := []string{}
+	if token != "" && strings.HasPrefix(source, "https://github.com/") {
+		env = []string{"KAMAR_PUSH_TOKEN=" + token}
+		auth = []string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}
+	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 			return c, err
 		}
-		if _, err := git(ctx, "", "clone", "--quiet", "--no-local", source, dir); err != nil {
+		if _, err := gitEnv(ctx, "", env, append(auth, "clone", "--quiet", "--no-local", source, dir)...); err != nil {
 			return c, err
 		}
 	} else if err != nil {
 		return c, err
-	} else if _, err := git(ctx, dir, "fetch", "--quiet", "--prune", "origin"); err != nil {
+	} else if _, err := gitEnv(ctx, dir, env, append(auth, "fetch", "--quiet", "--prune", "origin")...); err != nil {
 		return c, err
 	}
 	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)

@@ -196,7 +196,7 @@ func (f Factory) readAt(ctx context.Context, dir string, pr PullRequest, name st
 	base := pr.BaseSHA
 	var err error
 	repo.Locked(dir, func() {
-		if clone, err = repo.Sync(ctx, pr.Source, dir); err != nil {
+		if clone, err = repo.Sync(ctx, pr.Source, dir, pr.Token); err != nil {
 			return
 		}
 		url := pr.FetchURL

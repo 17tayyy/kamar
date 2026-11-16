@@ -122,7 +122,7 @@ func (w *Watcher) releases(ctx context.Context, r config.Repo, gr github.Repo, t
 	var tags []repo.Tag
 	var clone repo.Clone
 	repo.Locked(dir, func() {
-		if clone, err = repo.Sync(ctx, r.Source, dir); err != nil {
+		if clone, err = repo.Sync(ctx, r.Source, dir, token); err != nil {
 			return
 		}
 		if err = clone.Fetch(ctx, w.fetchURL(gr), token, "+refs/tags/*:refs/tags/*"); err != nil {

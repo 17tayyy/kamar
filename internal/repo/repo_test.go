@@ -38,7 +38,7 @@ func TestACloneWorksOnItsOwnBranchAndCannotPush(t *testing.T) {
 	ctx := context.Background()
 	src := source(t)
 	data := t.TempDir()
-	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)))
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestAPullRequestIsReadInADetachedWorktree(t *testing.T) {
 	head := run(t, src, "git", "rev-parse", "HEAD")
 	run(t, src, "git", "update-ref", "refs/pull/7/head", head)
 	run(t, src, "git", "switch", "--quiet", "main")
-	c, err := Sync(ctx, src, filepath.Join(t.TempDir(), "api"))
+	c, err := Sync(ctx, src, filepath.Join(t.TempDir(), "api"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,11 +150,11 @@ func TestSyncFetchesWhatTheSourceGotSince(t *testing.T) {
 	ctx := context.Background()
 	src := source(t)
 	dir := filepath.Join(t.TempDir(), "api")
-	if _, err := Sync(ctx, src, dir); err != nil {
+	if _, err := Sync(ctx, src, dir, ""); err != nil {
 		t.Fatal(err)
 	}
 	run(t, src, "git", "commit", "--quiet", "--allow-empty", "-m", "later")
-	if _, err := Sync(ctx, src, dir); err != nil {
+	if _, err := Sync(ctx, src, dir, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := run(t, dir, "git", "log", "-1", "--format=%s", "origin/main"); got != "later" {
@@ -204,7 +204,7 @@ func TestTagsAndWhatTheyContain(t *testing.T) {
 	later := run(t, src, "git", "rev-parse", "HEAD")
 	run(t, src, "git", "tag", "-a", "v1.1.0", "-m", "release")
 	run(t, src, "git", "tag", "other")
-	c, err := Sync(ctx, src, filepath.Join(t.TempDir(), "api"))
+	c, err := Sync(ctx, src, filepath.Join(t.TempDir(), "api"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

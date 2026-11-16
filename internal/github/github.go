@@ -216,3 +216,46 @@ func (p Publisher) Push(ctx context.Context, w repo.Worktree) error {
 func (p Publisher) OpenPR(ctx context.Context, pr PR) (Opened, error) {
 	return p.Client.OpenPR(ctx, p.Repo, pr)
 }
+
+// Listed is a repository the token reaches, as the list of them says it.
+type Listed struct {
+	Repo    Repo
+	Private bool
+	Pushed  time.Time
+	About   string
+}
+
+// Repos lists the repositories the token reaches, its user's and those of the organizations and people who let it
+// in, the most recently pushed first, up to limit, leaving out the archived ones.
+func (c Client) Repos(ctx context.Context, limit int) ([]Listed, error) {
+	var out []Listed
+	for page := 1; len(out) < limit; page++ {
+		var batch []struct {
+			Name     string                 `json:"name"`
+			Owner    struct{ Login string } `json:"owner"`
+			Private  bool                   `json:"private"`
+			Archived bool                   `json:"archived"`
+			Pushed   time.Time              `json:"pushed_at"`
+			About    string                 `json:"description"`
+		}
+		path := fmt.Sprintf("/user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&direction=desc&per_page=100&page=%d", page)
+		status, body, err := c.call(ctx, http.MethodGet, path, nil, &batch)
+		switch {
+		case err != nil:
+			return nil, err
+		case status == http.StatusUnauthorized:
+			return nil, errors.New("github: the token is not valid, or it expired")
+		case status != http.StatusOK:
+			return nil, fmt.Errorf("github: listing the repositories: %d %s", status, strings.TrimSpace(body))
+		}
+		for _, r := range batch {
+			if !r.Archived && len(out) < limit {
+				out = append(out, Listed{Repo: Repo{Owner: r.Owner.Login, Name: r.Name}, Private: r.Private, Pushed: r.Pushed, About: r.About})
+			}
+		}
+		if len(batch) < 100 {
+			break
+		}
+	}
+	return out, nil
+}

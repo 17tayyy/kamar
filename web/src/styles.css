@@ -4739,3 +4739,7 @@ a.row.selected:hover {
     flex-basis: 100%;
   }
 }
+
+.chooser-note {
+  padding-top: 10px;
+}

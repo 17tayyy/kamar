@@ -216,9 +216,18 @@ export interface FoundRepo {
   source: string;
   shown: string;
   name: string;
+  kind: "folder" | "github";
   github?: string;
+  private?: boolean;
+  about?: string;
   last?: string;
   added: boolean;
+}
+
+export interface Found {
+  root: string;
+  repos: FoundRepo[];
+  github: { state: "ok" | "none" | "error"; problem?: string };
 }
 
 export interface Device {

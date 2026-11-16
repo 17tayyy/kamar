@@ -113,7 +113,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			v.Repos[i] = describe(ctx, r)
+			v.Repos[i] = describe(ctx, r, s.Data)
 		}()
 	}
 	var mu sync.Mutex
@@ -131,28 +131,33 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	return v
 }
 
-func describe(ctx context.Context, r config.Repo) repoSetting {
+// describe says what kamar knows of a repository for its settings: where it is, its default branch and the checks
+// its files suggest, read from its checkout or, for one on GitHub, from kamar's clone once kamar has made it.
+func describe(ctx context.Context, r config.Repo, data string) repoSetting {
 	rs := repoSetting{Repo: r, Shown: shown(r.Source), Name: repo.Name(r.Source)}
 	rs.Project = r.InProject()
 	if rs.Gates == nil {
 		rs.Gates = []string{}
 	}
+	dir := r.Source
 	if gr, ok := github.ParseRemote(r.Source); ok {
-		rs.GitHub = gr.String()
-		return rs
-	}
-	if !repo.IsCheckout(r.Source) {
+		rs.GitHub, rs.Shown = gr.String(), gr.String()
+		if dir = repo.CloneDir(data, r.Source); data == "" || !repo.IsCheckout(dir) {
+			return rs
+		}
+	} else if !repo.IsCheckout(r.Source) {
 		rs.Missing = filepath.IsAbs(r.Source)
 		return rs
-	}
-	rs.Local = true
-	if gr, ok := github.ParseRemote(repo.Origin(r.Source)); ok {
-		rs.GitHub = gr.String()
+	} else {
+		rs.Local = true
+		if gr, ok := github.ParseRemote(repo.Origin(r.Source)); ok {
+			rs.GitHub = gr.String()
+		}
 	}
 	c, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	rs.Branch = repo.DefaultBranchOf(c, r.Source)
-	for _, g := range repo.Gates(r.Source) {
+	rs.Branch = repo.DefaultBranchOf(c, dir)
+	for _, g := range repo.Gates(dir) {
 		if !slices.Contains(r.Gates, g) {
 			rs.Suggest = append(rs.Suggest, g)
 		}
@@ -271,15 +276,19 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 type foundView struct {
-	Source string     `json:"source"`
-	Shown  string     `json:"shown"`
-	Name   string     `json:"name"`
-	GitHub string     `json:"github,omitempty"`
-	Last   *time.Time `json:"last,omitempty"`
-	Added  bool       `json:"added"`
+	Source  string     `json:"source"`
+	Shown   string     `json:"shown"`
+	Name    string     `json:"name"`
+	Kind    string     `json:"kind"`
+	GitHub  string     `json:"github,omitempty"`
+	Private bool       `json:"private,omitempty"`
+	About   string     `json:"about,omitempty"`
+	Last    *time.Time `json:"last,omitempty"`
+	Added   bool       `json:"added"`
 }
 
-// found lists the git checkouts in the home folder of the machine kamar runs on, to add as repositories.
+// found lists what the user may add as repositories: the git checkouts in the home folder of the machine kamar runs
+// on, and the repositories on GitHub its token reaches that are not checked out there, such as on a server.
 func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -288,15 +297,22 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	added := map[string]bool{}
+	added, onGitHub := map[string]bool{}, map[string]bool{}
 	for _, rp := range s.Config.Get().Repos {
 		added[rp.Source] = true
+		if gr, ok := github.ParseRemote(rp.Source); ok {
+			onGitHub[gr.String()] = true
+		} else if gr, ok := github.ParseRemote(repo.Origin(rp.Source)); ok {
+			onGitHub[gr.String()] = true
+		}
 	}
 	out := []foundView{}
+	checkedOut := map[string]bool{}
 	for _, f := range repo.Find(ctx, home, 3) {
-		v := foundView{Source: f.Path, Shown: shown(f.Path), Name: filepath.Base(f.Path), Added: added[f.Path]}
+		v := foundView{Source: f.Path, Shown: shown(f.Path), Name: filepath.Base(f.Path), Kind: "folder", Added: added[f.Path]}
 		if gr, ok := github.ParseRemote(f.Origin); ok {
 			v.GitHub = gr.String()
+			checkedOut[v.GitHub] = true
 		}
 		if !f.Last.IsZero() {
 			last := f.Last
@@ -304,7 +320,42 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, v)
 	}
-	reply(w, http.StatusOK, map[string]any{"root": shown(home), "repos": out})
+	gh := map[string]string{"state": "none"}
+	if token := s.githubToken(); token != "" {
+		listed, err := github.Client{Token: token, API: s.GitHubAPI}.Repos(ctx, 300)
+		if err != nil {
+			gh = map[string]string{"state": "error", "problem": err.Error()}
+		} else {
+			gh["state"] = "ok"
+		}
+		for _, l := range listed {
+			name := l.Repo.String()
+			if checkedOut[name] {
+				continue
+			}
+			pushed := l.Pushed
+			out = append(out, foundView{Source: l.Repo.CloneURL(), Shown: name, Name: l.Repo.Name, Kind: "github", GitHub: name,
+				Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
+		}
+	}
+	reply(w, http.StatusOK, map[string]any{"root": shown(home), "repos": out, "github": gh})
+}
+
+// githubToken is the GitHub token saved for kamar, or empty when there is none.
+func (s *Server) githubToken() string {
+	k, ok := s.Keys["github"]
+	if !ok || k.File == nil {
+		return ""
+	}
+	path, err := k.File()
+	if err != nil {
+		return ""
+	}
+	token, err := github.ReadToken(path)
+	if err != nil {
+		return ""
+	}
+	return token
 }
 
 // source reads a repository the user typed or picked: a GitHub URL, or a checkout on this machine.
@@ -353,14 +404,39 @@ func (s *Server) addRepos(w http.ResponseWriter, r *http.Request) {
 		}
 		sources = append(sources, src)
 	}
+	login := ""
+	for _, src := range sources {
+		if _, ok := github.ParseRemote(src); ok {
+			if token := s.githubToken(); token != "" {
+				login, _ = github.Client{Token: token, API: s.GitHubAPI}.User(r.Context())
+			}
+			break
+		}
+	}
 	s.changeSettings(w, r, func(c *config.Config) error {
 		for _, src := range sources {
 			if !slices.ContainsFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == src }) {
-				c.Repos = append(c.Repos, config.Repo{Source: src, Project: defaultProject(src)})
+				c.Repos = append(c.Repos, config.Repo{Source: src, Project: projectFor(c, src, login)})
 			}
 		}
 		return nil
 	})
+}
+
+// projectFor is the project a new repository goes to: for one on GitHub, its own when it is the user's and its
+// owner's otherwise, as an organization's; for a checkout, the folder it is in under the home folder. A project of
+// that name with other capitals keeps its own.
+func projectFor(c *config.Config, src, login string) string {
+	name := defaultProject(src)
+	if gr, ok := github.ParseRemote(src); ok && login != "" && !strings.EqualFold(gr.Owner, login) {
+		name = gr.Owner
+	}
+	for _, rp := range c.Repos {
+		if p := rp.InProject(); strings.EqualFold(p, name) {
+			return p
+		}
+	}
+	return name
 }
 
 func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {

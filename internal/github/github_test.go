@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -129,5 +130,40 @@ func TestOpenPR(t *testing.T) {
 	}
 	if _, err := (Client{Token: "wrong", API: srv.URL}).OpenPR(context.Background(), Repo{"acme", "api"}, PR{}); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("a wrong token: %v", err)
+	}
+}
+
+func TestReposListsWhatTheTokenReaches(t *testing.T) {
+	var pages []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/user/repos" || r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		pages = append(pages, r.URL.Query().Get("page"))
+		if r.URL.Query().Get("page") == "1" {
+			var batch []string
+			for i := range 100 {
+				batch = append(batch, fmt.Sprintf(`{"name":"r%d","owner":{"login":"acme"},"private":%v,"archived":%v,"pushed_at":"2026-11-%02dT10:00:00Z"}`,
+					i, i%2 == 0, i == 1, 1+i%28))
+			}
+			w.Write([]byte("[" + strings.Join(batch, ",") + "]"))
+			return
+		}
+		w.Write([]byte(`[{"name":"last","owner":{"login":"me"},"description":"The last one","pushed_at":"2026-10-01T10:00:00Z"}]`))
+	}))
+	defer srv.Close()
+	got, err := Client{Token: "tok", API: srv.URL}.Repos(context.Background(), 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 100 || got[0].Repo.String() != "acme/r0" || !got[0].Private || got[1].Repo.Name != "r2" || got[99].About != "The last one" {
+		t.Errorf("repos = %d, first %+v, last %+v", len(got), got[0], got[len(got)-1])
+	}
+	if strings.Join(pages, ",") != "1,2" {
+		t.Errorf("pages = %v", pages)
+	}
+	if _, err := (Client{Token: "bad", API: srv.URL}).Repos(context.Background(), 10); err == nil || !strings.Contains(err.Error(), "not valid") {
+		t.Errorf("a bad token: %v", err)
 	}
 }

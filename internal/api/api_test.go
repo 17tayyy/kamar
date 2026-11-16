@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -680,5 +681,78 @@ func TestThroughACloudflareTunnel(t *testing.T) {
 		if res.StatusCode != 403 || !strings.Contains(string(body), "only through Cloudflare Access") {
 			t.Errorf("%s without Access: %d %s", path, res.StatusCode, body)
 		}
+	}
+}
+
+func TestChoosingRepositoriesOnGitHub(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	k := setup(t)
+	k.pair()
+	k.s.Config.Update(func(c *config.Config) error { c.Repos = nil; return nil })
+	if code, body := k.do("GET", "/api/settings/found", ""); code != 200 || !strings.Contains(body, `"github":{"state":"none"}`) {
+		t.Errorf("without a token: %d %s", code, body)
+	}
+
+	web := filepath.Join(home, "code", "web")
+	os.MkdirAll(web, 0o755)
+	git := gitIn(t, web)
+	git("init", "--quiet")
+	git("commit", "--quiet", "--allow-empty", "-m", "init")
+	git("remote", "add", "origin", "https://github.com/acme/web.git")
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			w.Write([]byte(`{"login":"Me"}`))
+		case "/user/repos":
+			w.Write([]byte(`[{"name":"web","owner":{"login":"acme"},"pushed_at":"2026-11-15T10:00:00Z"},
+				{"name":"api","owner":{"login":"acme"},"private":true,"description":"The API","pushed_at":"2026-11-14T10:00:00Z"},
+				{"name":"ardiq","owner":{"login":"me"},"pushed_at":"2026-11-13T10:00:00Z"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	tokenFile := filepath.Join(home, "github-token")
+	os.WriteFile(tokenFile, []byte("ghp_test\n"), 0o600)
+	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return tokenFile, nil },
+		Who: func(context.Context, string) (string, error) { return "Me", nil }}}
+	k.s.GitHubAPI = gh.URL
+
+	code, body := k.do("GET", "/api/settings/found", "")
+	var found struct {
+		Repos  []foundView       `json:"repos"`
+		GitHub map[string]string `json:"github"`
+	}
+	json.Unmarshal([]byte(body), &found)
+	if code != 200 || found.GitHub["state"] != "ok" || len(found.Repos) != 3 {
+		t.Fatalf("found: %d %s", code, body)
+	}
+	if r := found.Repos; r[0].Kind != "folder" || r[0].GitHub != "acme/web" || r[1].Kind != "github" || r[1].Source != "https://github.com/acme/api.git" ||
+		!r[1].Private || r[1].About != "The API" || r[2].Shown != "me/ardiq" {
+		t.Errorf("found: %+v", r)
+	}
+
+	code, body = k.do("POST", "/api/settings/repos", `{"sources":["https://github.com/acme/api.git","https://github.com/me/ardiq.git"]}`)
+	var v settingsView
+	json.Unmarshal([]byte(body), &v)
+	if code != 200 || len(v.Repos) != 2 || v.Repos[0].Project != "acme" || v.Repos[1].Project != "ardiq" || v.Repos[0].Shown != "acme/api" {
+		t.Fatalf("adding from GitHub: %d %s", code, body)
+	}
+	if _, body := k.do("GET", "/api/settings/found", ""); !strings.Contains(body, `"shown":"acme/api","name":"api","kind":"github","github":"acme/api","private":true,"about":"The API","last":"2026-11-14T10:00:00Z","added":true`) {
+		t.Errorf("found after adding: %s", body)
+	}
+
+	clone := repo.CloneDir(k.s.Data, "https://github.com/acme/api.git")
+	os.MkdirAll(clone, 0o755)
+	cg := gitIn(t, clone)
+	cg("init", "--quiet", "--initial-branch=develop")
+	os.WriteFile(filepath.Join(clone, "go.mod"), []byte("module x\n"), 0o644)
+	cg("add", ".")
+	cg("commit", "--quiet", "-m", "init")
+	_, body = k.do("GET", "/api/settings", "")
+	json.Unmarshal([]byte(body), &v)
+	if v.Repos[0].Branch != "develop" || !slices.Contains(v.Repos[0].Suggest, "test=go test ./...") || v.Repos[0].Local {
+		t.Errorf("a repository on GitHub once cloned: %+v", v.Repos[0])
 	}
 }
