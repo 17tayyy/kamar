@@ -38,6 +38,14 @@ type BrainCheck struct {
 	Findings []check.Finding     `json:"findings"`
 	Skipped  []string            `json:"skipped,omitempty"`
 	Fixes    map[string]BrainFix `json:"fixes,omitempty"`
+	// Fixed are the findings a check found and a later one no longer did, from the last two weeks.
+	Fixed []Fixed `json:"fixed,omitempty"`
+}
+
+// Fixed is a finding that went away, and when kamar saw it gone.
+type Fixed struct {
+	check.Finding
+	At time.Time `json:"at"`
 }
 
 // BrainFix is what came of having an agent look at a note: a fix proposed on a card, the note holding as it is, or
@@ -101,9 +109,23 @@ func (s *Strange) CheckBrain(ctx context.Context) (BrainCheck, error) {
 	}
 	prev := s.BrainChecked()
 	bc := BrainCheck{At: s.clock().UTC(), Notes: rep.Notes, Findings: rep.Findings, Skipped: rep.Skipped, Fixes: map[string]BrainFix{}}
+	still := map[string]bool{}
 	for _, f := range rep.Findings {
 		if fix, ok := prev.Fixes[f.Note]; ok {
 			bc.Fixes[f.Note] = fix
+		}
+		still[f.Note+"\x00"+f.Ref] = true
+	}
+	for _, f := range prev.Fixed {
+		if bc.At.Sub(f.At) < 14*24*time.Hour && !still[f.Note+"\x00"+f.Ref] {
+			bc.Fixed = append(bc.Fixed, f)
+		}
+	}
+	if !prev.At.IsZero() {
+		for _, f := range prev.Findings {
+			if !still[f.Note+"\x00"+f.Ref] && !slices.ContainsFunc(bc.Fixed, func(x Fixed) bool { return x.Note == f.Note && x.Ref == f.Ref }) {
+				bc.Fixed = append(bc.Fixed, Fixed{Finding: f, At: bc.At})
+			}
 		}
 	}
 	return bc, s.saveBrainCheck(bc)

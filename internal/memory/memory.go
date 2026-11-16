@@ -27,6 +27,9 @@ var (
 	stemRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	slugRE    = regexp.MustCompile(`[^a-z0-9._-]+`)
 	projectRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+
+	fenceRE    = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
+	listItemRE = regexp.MustCompile(`^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)`)
 )
 
 // Brain is the brain as kamar's store keeps it.
