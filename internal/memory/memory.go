@@ -220,6 +220,9 @@ func check(content []byte) (*note.Note, error) {
 	return n, nil
 }
 
+// Valid checks a note as the brain checks one before it keeps it, and returns it parsed.
+func Valid(content []byte) (*note.Note, error) { return check(content) }
+
 // Save writes a note over the version base, keeping its shelf's index in step with its name and description.
 func (b Brain) Save(p string, content []byte, base, machine string) (string, error) {
 	if !IsNote(p) {

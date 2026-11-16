@@ -4,6 +4,7 @@ import { api, useData } from "../api";
 import { Empty } from "../components/Empty";
 import { Markdown } from "../components/Markdown";
 import { Skeleton } from "../components/Skeleton";
+import { NoteFindings, UpkeepPanel, useFlagged } from "../components/Upkeep";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
@@ -108,6 +109,7 @@ function List({ shelf, shelves, note, archived }: { shelf: string; shelves?: She
   const [picking, setPicking] = useState(false);
   const { data: notes } = useData<NoteLine[]>(`/memory/notes?shelf=${encodeURIComponent(q ? "" : shelf)}&q=${encodeURIComponent(q)}${archived ? "&archived=1" : ""}`);
   const here = shelves?.find((s) => s.id === shelf);
+  const flagged = useFlagged();
   return (
     <div className="convs memory-list">
       <div className="topbar">
@@ -158,7 +160,10 @@ function List({ shelf, shelves, note, archived }: { shelf: string; shelves?: She
           <a key={n.path} className={"conv memory-note" + (n.path === note ? " on" : "")} {...link(memoryPath(n.shelf, n.path, n.archived))}>
             <span className={"kind-dot kind-" + n.kind} />
             <div className="lines">
-              <div className="t">{n.name}</div>
+              <div className="t">
+                {n.name}
+                {flagged.has(n.path) && <span className={"memory-flag" + (flagged.get(n.path) ? " stale" : "")} title={t("upkeep.title")} />}
+              </div>
               <div className="m memory-desc">
                 {q && n.shelf !== shelf && <span className="conv-project">{shelfName(n.shelf)} · </span>}
                 {n.description}
@@ -290,6 +295,7 @@ function NoteView({ path, onGone }: { path: string; onGone: () => void }) {
             <>
               <h1 className="memory-title">{n.name}</h1>
               {n.description && <p className="memory-lead">{n.description}</p>}
+              <NoteFindings path={path} />
               <div className="memory-meta">
                 <KindTag kind={n.kind} />
                 {(n.tags || []).map((tag) => (
@@ -380,8 +386,12 @@ export function Memory() {
       {note ? (
         <NoteView key={note} path={note} onGone={() => navigate(memoryPath(shelf), true)} />
       ) : (
-        <div className="memory-view memory-blank">
-          <Empty kind="talk" title={t("memory.title")} desc={t("memory.desc", { n: String(total), shelves: String(data?.shelves.length || 0) })} />
+        <div className="memory-view memory-home scroll">
+          <div className="memory-home-inner">
+            <h1 className="memory-title">{t("memory.title")}</h1>
+            <p className="memory-lead">{t("memory.desc", { n: String(total), shelves: String(data?.shelves.length || 0) })}</p>
+            <UpkeepPanel />
+          </div>
         </div>
       )}
     </div>

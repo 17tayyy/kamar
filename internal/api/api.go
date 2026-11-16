@@ -210,6 +210,9 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/memory/remove", s.removeNote)
 	paired("POST /api/memory/restore", s.restoreNote)
 	paired("GET /api/brain/changes", s.brainChanges)
+	paired("GET /api/brain/upkeep", s.brainUpkeep)
+	paired("POST /api/brain/check", s.checkBrain)
+	paired("POST /api/brain/fix", s.fixNote)
 	paired("POST /api/brain/push", s.brainPush)
 	paired("POST /api/issues/take", s.takeIssue)
 

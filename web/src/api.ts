@@ -234,6 +234,29 @@ export interface Settings {
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;
+  brain: { on: boolean; fixes_per_day: number };
+}
+
+// Upkeep is how the brain stood when kamar last checked its notes against what they cite.
+export interface Upkeep {
+  at?: string;
+  notes: number;
+  skipped?: string[];
+  items: UpkeepNote[];
+  fixes_left: number;
+  fixes_per_day: number;
+  off: boolean;
+}
+
+export interface UpkeepNote {
+  path: string;
+  name: string;
+  shelf: string;
+  stale: boolean;
+  findings: { severity: "stale" | "review"; ref: string; message: string; deploy?: boolean }[];
+  fix?: { at: string; outcome: "proposed" | "holds" | "unclear" | "failed"; proposal?: string; why?: string };
+  // waiting says the card with the note's fix still waits for the user.
+  waiting?: boolean;
 }
 
 export interface VoiceSettings {

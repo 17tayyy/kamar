@@ -70,6 +70,13 @@ type settingsView struct {
 	Machine string `json:"machine"`
 	// Learn says whether the agents of tasks say at the end what they learned.
 	Learn bool `json:"learn"`
+	// Brain is how kamar keeps the brain true: on its own unless off, with at most so many fixes a day.
+	Brain brainUpkeepView `json:"brain"`
+}
+
+type brainUpkeepView struct {
+	On          bool `json:"on"`
+	FixesPerDay int  `json:"fixes_per_day"`
 }
 
 type notifyView struct {
@@ -95,6 +102,7 @@ type whoSeen struct {
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(),
+		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
 		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{},
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
 	if v.Notify.Off == nil {
@@ -248,6 +256,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Notify  *config.Notify   `json:"notify"`
 		Machine *string          `json:"machine"`
 		Learn   *bool            `json:"learn"`
+		Brain   *brainUpkeepView `json:"brain"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -295,6 +304,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			if !*in.Learn {
 				c.Learn = in.Learn
 			}
+		}
+		if in.Brain != nil {
+			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: min(max(in.Brain.FixesPerDay, 0), 50)}
 		}
 		if in.Digests != nil {
 			c.Digests = nil

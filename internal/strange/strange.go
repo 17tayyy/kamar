@@ -35,10 +35,13 @@ type Strange struct {
 	MCP     func(conversation string) (string, error)
 	Facts   func(ctx context.Context, since time.Time, project string) (any, error)
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
+	// LinearKey, when set, is the key to read Linear with, for checking the notes that cite its issues.
+	LinearKey func() (string, error)
 
-	now  func() time.Time
-	mu   sync.Mutex
-	busy map[string]bool
+	now     func() time.Time
+	mu      sync.Mutex
+	busy    map[string]bool
+	brainMu sync.Mutex
 }
 
 // Turn is what came of one message: Strange's reply, the proposals it made, and how its run ended.
@@ -706,7 +709,14 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			if err != nil {
 				return "not written: " + err.Error(), ""
 			}
-			if _, err := b.Save(it.Path, []byte(it.Note), f.Sha, "Strange"); err != nil {
+			base := f.Sha
+			if it.Sha != "" {
+				if it.Sha != f.Sha {
+					return "not written: the note changed since this was proposed", ""
+				}
+				base = it.Sha
+			}
+			if _, err := b.Save(it.Path, []byte(it.Note), base, "Strange"); err != nil {
 				return "not written: " + err.Error(), ""
 			}
 			return "rewrote the note " + it.Path, ""

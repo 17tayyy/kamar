@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -361,4 +362,75 @@ func (c Client) Open(ctx context.Context, teams []string, term string, first int
 		issues = append(issues, n.issue())
 	}
 	return issues, nil
+}
+
+// TeamKeys lists the keys of the Linear teams the key reaches, such as ENG.
+func (c Client) TeamKeys(ctx context.Context) ([]string, error) {
+	var out struct {
+		Teams struct{ Nodes []struct{ Key string } }
+	}
+	if err := c.query(ctx, `query { teams(first: 250) { nodes { key } } }`, nil, &out); err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(out.Teams.Nodes))
+	for _, t := range out.Teams.Nodes {
+		keys = append(keys, t.Key)
+	}
+	return keys, nil
+}
+
+const closingsQuery = `query($team: String!, $numbers: [Float!]) {
+  issues(first: 250, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {in: $numbers}}) {
+    nodes { identifier completedAt canceledAt state { name type } }
+  }
+}`
+
+// Closing is where an issue stands, and when it was done or cancelled, if it was.
+type Closing struct {
+	Identifier string
+	State      string
+	Type       string
+	ClosedAt   time.Time
+}
+
+// Closings reads where the issues among ids such as ENG-76 stand, by identifier; ids Linear does not have are left out.
+func (c Client) Closings(ctx context.Context, ids []string) (map[string]Closing, error) {
+	byTeam := map[string][]int{}
+	for _, id := range ids {
+		team, number, _ := strings.Cut(id, "-")
+		n, err := strconv.Atoi(number)
+		if err != nil || team == "" {
+			return nil, fmt.Errorf("%q is not an issue's identifier", id)
+		}
+		byTeam[team] = append(byTeam[team], n)
+	}
+	out := map[string]Closing{}
+	for team, numbers := range byTeam {
+		for chunk := range slices.Chunk(numbers, 250) {
+			var got struct {
+				Issues struct {
+					Nodes []struct {
+						Identifier  string
+						CompletedAt *time.Time
+						CanceledAt  *time.Time
+						State       struct{ Name, Type string }
+					}
+				}
+			}
+			if err := c.query(ctx, closingsQuery, map[string]any{"team": team, "numbers": chunk}, &got); err != nil {
+				return nil, err
+			}
+			for _, n := range got.Issues.Nodes {
+				cl := Closing{Identifier: n.Identifier, State: n.State.Name, Type: n.State.Type}
+				switch {
+				case n.CompletedAt != nil:
+					cl.ClosedAt = *n.CompletedAt
+				case n.CanceledAt != nil:
+					cl.ClosedAt = *n.CanceledAt
+				}
+				out[n.Identifier] = cl
+			}
+		}
+	}
+	return out, nil
 }

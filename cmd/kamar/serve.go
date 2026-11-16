@@ -190,6 +190,12 @@ func newServeCmd() *cobra.Command {
 				defer close(digested)
 				st.RunDigests(ctx, time.Minute, say)
 			}()
+			st.LinearKey = linearKey
+			kept := make(chan struct{})
+			go func() {
+				defer close(kept)
+				st.KeepBrain(ctx, 30*time.Minute)
+			}()
 			voiced := make(chan struct{})
 			go func() {
 				defer close(voiced)
@@ -205,6 +211,7 @@ func newServeCmd() *cobra.Command {
 			stop()
 			<-watched
 			<-digested
+			<-kept
 			<-voiced
 			if serr := <-served; err == nil {
 				err = serr

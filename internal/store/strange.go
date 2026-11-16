@@ -86,10 +86,12 @@ type Item struct {
 	TaskID  string `json:"task_id,omitempty"`
 	// Assumed is what Strange filled in for a task that neither its issue nor the user said, for the user to check.
 	Assumed string `json:"assumed,omitempty"`
-	// Shelf, Path and Note are a note's: the shelf of a new one, the path of one it rewrites, and the note whole.
+	// Shelf, Path and Note are a note's: the shelf of a new one, the path of one it rewrites, and the note whole. Sha,
+	// when set, is the version of the note the rewrite starts from: it is not written over a later one.
 	Shelf string `json:"shelf,omitempty"`
 	Path  string `json:"path,omitempty"`
 	Note  string `json:"note,omitempty"`
+	Sha   string `json:"sha,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it.

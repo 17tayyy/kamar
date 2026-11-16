@@ -93,3 +93,23 @@ func TestTheComputerThatAskedGetsTheAnswer(t *testing.T) {
 		t.Errorf("the computer got %s", body)
 	}
 }
+
+func TestTheBrainsUpkeepAndItsSettings(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if code, body := k.do("GET", "/api/brain/upkeep", ""); code != http.StatusOK || !strings.Contains(body, `"items":[]`) || !strings.Contains(body, `"fixes_per_day":5`) {
+		t.Errorf("upkeep = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/brain/fix", `{"path":"me/none.md"}`); code != http.StatusNotFound {
+		t.Errorf("fixing a note with nothing wrong = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"fixes_per_day":2}`) {
+		t.Errorf("turning it off = %d %s", code, body)
+	}
+	if c := k.s.Config.Get().Brain; !c.Off || c.Fixes() != 0 {
+		t.Errorf("the setting = %+v", c)
+	}
+	if code, body := k.do("POST", "/api/brain/check", `{}`); code != http.StatusOK || !strings.Contains(body, `"off":true`) {
+		t.Errorf("checking now = %d %s", code, body)
+	}
+}
