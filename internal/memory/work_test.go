@@ -18,7 +18,7 @@ func put(t *testing.T, b Brain, path, name, kind, body string) {
 
 func TestAgentsGetWhatTheBrainSaysForTheirProject(t *testing.T) {
 	b := brain(t)
-	if got := b.ForWork([]string{"api"}); got != "" {
+	if got := b.ForWork([]string{"api"}, "api"); got != "" {
 		t.Errorf("an empty brain said %q", got)
 	}
 	put(t, b, "me/commits.md", "commits", "preference", "No trailers.")
@@ -28,7 +28,7 @@ func TestAgentsGetWhatTheBrainSaysForTheirProject(t *testing.T) {
 	put(t, b, "projects/api/roadmap.md", "roadmap", "project", "What comes next.")
 	put(t, b, "projects/api/archive/old.md", "old", "pitfall", "Gone.")
 	put(t, b, "projects/web/css.md", "css", "pitfall", "Another project.")
-	got := b.ForWork([]string{"api"})
+	got := b.ForWork([]string{"api"}, "api")
 	for _, want := range []string{"Never edit an applied migration.", "Deploys on tags.", "- commits: About commits"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q:\n%s", want, got)
@@ -42,11 +42,19 @@ func TestAgentsGetWhatTheBrainSaysForTheirProject(t *testing.T) {
 	if strings.Index(got, "migrations") > strings.Index(got, "deploy") {
 		t.Errorf("the pitfalls should come first:\n%s", got)
 	}
+	web := "---\nname: web-build\ndescription: About the web build\nkind: pitfall\nscope: project:api\nsources:\n  - file:web/vite.config.ts\n---\n\nWeb.\n"
+	mine := "---\nname: api-retry\ndescription: About retries\nkind: decision\nscope: project:api\nsources:\n  - file:api/retry.go\n---\n\nRetry.\n"
+	b.Store.PutBrain("projects/api/web-build.md", []byte(web), "", "pc", "push")
+	b.Store.PutBrain("projects/api/api-retry.md", []byte(mine), "", "pc", "push")
+	got = b.ForWork([]string{"api"}, "api")
+	if !(strings.Index(got, "api-retry") < strings.Index(got, "migrations") && strings.Index(got, "migrations") < strings.Index(got, "web-build")) {
+		t.Errorf("the notes about this repository's files should come first, and those about another's last:\n%s", got)
+	}
 
 	for i := range 40 {
 		put(t, b, fmt.Sprintf("projects/api/p%02d.md", i), fmt.Sprintf("p%02d", i), "pitfall", strings.Repeat("long ", 300))
 	}
-	if got := b.ForWork([]string{"api"}); len(got) > workBudget+2000 || !strings.Contains(got, "in a line each") {
+	if got := b.ForWork([]string{"api"}, "api"); len(got) > workBudget+200 || !strings.Contains(got, "in a line each") || !strings.Contains(got, "- commits: About commits") {
 		t.Errorf("the brain took %d bytes of the prompt", len(got))
 	}
 }

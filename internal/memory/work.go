@@ -14,18 +14,20 @@ import (
 // workBudget is about how much of an agent's prompt the brain takes, in bytes.
 const workBudget = 12000
 
-// ForWork is what the brain says for work on a repository whose project's shelves are these: the user's preferences
-// that hold everywhere, by name and description, and the pitfalls, preferences and decisions of the project's shelves
-// whole, the pitfalls first, as far as the budget goes and by name and description after. Empty when it says nothing.
-func (b Brain) ForWork(shelves []string) string {
+// ForWork is what the brain says for work on the repository named repo, whose project's shelves are these: the
+// user's preferences that hold everywhere, by name and description, and the pitfalls, preferences and decisions of
+// the project's shelves, whole as far as the budget goes and by name and description after. Those about the
+// repository's files come first, then those about no files, then those about the project's other repositories, and
+// within each the pitfalls first. Empty when it says nothing.
+func (b Brain) ForWork(shelves []string, repo string) string {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
 		return ""
 	}
 	order := map[note.Kind]int{"pitfall": 0, "preference": 1, "decision": 2}
 	type found struct {
-		path string
-		n    *note.Note
+		n     *note.Note
+		about int
 	}
 	var everywhere, project []found
 	for _, f := range files {
@@ -42,52 +44,95 @@ func (b Brain) ForWork(shelves []string) string {
 		}
 		switch {
 		case shelf == "me" && n.Kind == "preference":
-			everywhere = append(everywhere, found{f.Path, n})
+			everywhere = append(everywhere, found{n: n})
 		case slices.Contains(shelves, shelf):
-			project = append(project, found{f.Path, n})
+			project = append(project, found{n: n, about: aboutRepo(n, repo)})
 		}
 	}
 	if len(everywhere)+len(project) == 0 {
 		return ""
 	}
-	slices.SortStableFunc(project, func(a, b found) int { return order[a.n.Kind] - order[b.n.Kind] })
+	slices.SortStableFunc(project, func(a, b found) int {
+		if a.about != b.about {
+			return a.about - b.about
+		}
+		return order[a.n.Kind] - order[b.n.Kind]
+	})
+	slices.SortStableFunc(everywhere, func(a, b found) int { return forCode(b.n) - forCode(a.n) })
+	var prefs strings.Builder
+	if len(everywhere) > 0 {
+		prefs.WriteString("\nWhat the user prefers everywhere:\n")
+		for _, f := range everywhere {
+			line := fmt.Sprintf("- %s: %s\n", f.n.Name, clip(f.n.Description, 200))
+			if prefs.Len()+len(line) > workBudget/3 {
+				break
+			}
+			prefs.WriteString(line)
+		}
+	}
 	var out strings.Builder
 	out.WriteString("What the user's brain says for this work: notes kamar keeps on what the user prefers and what earlier work " +
 		"on this project learned. Follow them. When one disagrees with the code, the code wins: say so in your summary.\n")
+	room := workBudget - prefs.Len()
 	if len(project) > 0 {
 		out.WriteString("\nThe project's notes:\n")
-		var short []string
+		var short strings.Builder
 		for _, f := range project {
-			line := fmt.Sprintf("- %s (%s): %s", f.n.Name, f.n.Kind, f.n.Description)
-			if len(f.n.AppliesTo) > 0 {
-				line += " For " + strings.Join(f.n.AppliesTo, ", ") + "."
-			}
 			whole := "\n### " + f.n.Name + " (" + string(f.n.Kind) + ")\n" + f.n.Description + "\n"
 			if len(f.n.AppliesTo) > 0 {
 				whole += "It holds for " + strings.Join(f.n.AppliesTo, ", ") + ".\n"
 			}
 			whole += clip(strings.TrimSpace(f.n.Body), 1500) + "\n"
-			if out.Len()+len(whole) > workBudget*3/4 {
-				short = append(short, line)
+			if short.Len() == 0 && out.Len()+len(whole) <= room*3/4 {
+				out.WriteString(whole)
 				continue
 			}
-			out.WriteString(whole)
-		}
-		if len(short) > 0 {
-			out.WriteString("\nAnd, in a line each:\n" + strings.Join(short, "\n") + "\n")
-		}
-	}
-	if len(everywhere) > 0 {
-		out.WriteString("\nWhat the user prefers everywhere:\n")
-		for _, f := range everywhere {
-			line := fmt.Sprintf("- %s: %s\n", f.n.Name, f.n.Description)
-			if out.Len()+len(line) > workBudget {
+			line := fmt.Sprintf("- %s (%s): %s\n", f.n.Name, f.n.Kind, f.n.Description)
+			if out.Len()+short.Len()+len(line) > room {
 				break
 			}
-			out.WriteString(line)
+			short.WriteString(line)
+		}
+		if short.Len() > 0 {
+			out.WriteString("\nAnd, in a line each:\n" + short.String())
 		}
 	}
+	out.WriteString(prefs.String())
 	return out.String()
+}
+
+// forCode is 1 for a preference tagged as being about how code is written, and 0 for the rest.
+func forCode(n *note.Note) int {
+	for _, t := range n.Tags {
+		switch strings.SplitN(t, "/", 2)[0] {
+		case "conventions", "git", "tooling", "code", "testing", "test":
+			return 1
+		}
+	}
+	return 0
+}
+
+// aboutRepo says what a note is about: 0 for files of the repository named repo, 1 for no files, 2 for files of
+// other repositories only.
+func aboutRepo(n *note.Note, repo string) int {
+	if len(n.AppliesTo) > 0 {
+		return 0
+	}
+	files := 0
+	for _, src := range n.Sources {
+		rest, ok := strings.CutPrefix(src, "file:")
+		if !ok {
+			continue
+		}
+		files++
+		if name, _, _ := strings.Cut(rest, "/"); strings.EqualFold(name, repo) {
+			return 0
+		}
+	}
+	if files > 0 {
+		return 2
+	}
+	return 1
 }
 
 func clip(s string, n int) string {

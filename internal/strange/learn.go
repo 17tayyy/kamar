@@ -31,7 +31,7 @@ func (s *Strange) shelvesOf(ctx context.Context, sources ...string) []string {
 
 // NotesFor is what the user's brain says for a task: their preferences, and what its project's shelves say.
 func (s *Strange) NotesFor(ctx context.Context, t store.Task) string {
-	return memory.Brain{Store: s.Store}.ForWork(s.shelvesOf(ctx, t.Source))
+	return memory.Brain{Store: s.Store}.ForWork(s.shelvesOf(ctx, t.Source), repo.Name(t.Source))
 }
 
 // shelfFor is the shelf where what a task on a repository learned goes: its project's in the brain, or one named
