@@ -1,4 +1,4 @@
-import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, History, TriangleAlert, FileClock } from "lucide-react";
+import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Hand, History, TriangleAlert, FileClock } from "lucide-react";
 import type { PullLine, TaskState } from "../api";
 import { t } from "../i18n";
 
@@ -129,6 +129,12 @@ export function BriefGlyph({ status }: { status: PullLine["brief_status"] }) {
     return (
       <span className="glyph" title={title}>
         <History size={13} color="var(--yellow)" />
+      </span>
+    );
+  if (status === "ask")
+    return (
+      <span className="glyph" title={title}>
+        <Hand size={13} color="var(--text-3)" />
       </span>
     );
   return (

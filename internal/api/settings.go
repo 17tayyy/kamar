@@ -44,6 +44,8 @@ type repoSetting struct {
 	Missing bool     `json:"missing,omitempty"`
 	Branch  string   `json:"branch,omitempty"`
 	Suggest []string `json:"suggest,omitempty"`
+	// Visibility is "public" or "private" once kamar has read it from GitHub.
+	Visibility string `json:"visibility,omitempty"`
 }
 
 type projectView struct {
@@ -108,12 +110,14 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	if err := s.Config.Err(); err != nil {
 		v.Problem = err.Error()
 	}
+	seen, _ := s.Store.Visibilities()
 	var wg sync.WaitGroup
 	for i, r := range c.Repos {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			v.Repos[i] = describe(ctx, r, s.Data)
+			v.Repos[i].Visibility = seen[v.Repos[i].GitHub]
 		}()
 	}
 	var mu sync.Mutex
@@ -461,6 +465,7 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 			c.Repos[i].Project = p
 		}
 		c.Repos[i].Base = trim(in.Base)
+		c.Repos[i].Briefs = trim(in.Briefs)
 		c.Repos[i].Gates = gates
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}

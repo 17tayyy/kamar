@@ -4743,3 +4743,25 @@ a.row.selected:hover {
 .chooser-note {
   padding-top: 10px;
 }
+
+.ask-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.ask-brief .why {
+  flex: 1;
+  min-width: 220px;
+}
+
+.ask-brief + .verdict,
+.ask-brief + h3 {
+  margin-top: 12px;
+}

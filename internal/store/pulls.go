@@ -19,6 +19,45 @@ type Pull struct {
 	TaskID   string
 	Brief    json.RawMessage
 	BriefSHA string
+	// Asked is the commit the user asked kamar to brief, when they did.
+	Asked string
+}
+
+// AskedNow reports whether the user asked for a brief of the pull request's head as it is now.
+func (p Pull) AskedNow() bool { return p.Asked != "" && p.Asked == p.Pull.HeadSHA }
+
+// AskBrief records that the user wants the pull request briefed as its head is now.
+func (s *Store) AskBrief(repo string, number int) error {
+	res, err := s.db.Exec(`UPDATE pulls SET brief_asked = json_extract(pull, '$.head_sha') WHERE repo = ? AND number = ?`, repo, number)
+	return affected(res, err, fmt.Errorf("%w: %s#%d", ErrNotFound, repo, number))
+}
+
+// SetVisibility records whether a repository is public, where anyone may open a pull request, or private.
+func (s *Store) SetVisibility(repo string, public bool) error {
+	v := "private"
+	if public {
+		v = "public"
+	}
+	_, err := s.db.Exec(`INSERT INTO synced (repo, at, visibility) VALUES (?, '', ?) ON CONFLICT(repo) DO UPDATE SET visibility = excluded.visibility`, repo, v)
+	return err
+}
+
+// Visibilities says, by "owner/name", which repositories are "public" and which "private", as far as kamar knows.
+func (s *Store) Visibilities() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT repo, visibility FROM synced WHERE visibility != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var r, v string
+		if err := rows.Scan(&r, &v); err != nil {
+			return nil, err
+		}
+		out[r] = v
+	}
+	return out, rows.Err()
 }
 
 // Stale reports whether the pull request is open and its brief, if any, read another commit than its head.
@@ -138,12 +177,12 @@ func (s *Store) SetSynced(repo string, at time.Time) error {
 	return err
 }
 
-const pullColumns = `repo, pull, files, task_id, brief, brief_sha`
+const pullColumns = `repo, pull, files, task_id, brief, brief_sha, brief_asked`
 
 func scanPull(row scanner) (Pull, error) {
 	var p Pull
 	var pull, files, brief string
-	if err := row.Scan(&p.Repo, &pull, &files, &p.TaskID, &brief, &p.BriefSHA); err != nil {
+	if err := row.Scan(&p.Repo, &pull, &files, &p.TaskID, &brief, &p.BriefSHA, &p.Asked); err != nil {
 		return p, err
 	}
 	if err := json.Unmarshal([]byte(pull), &p.Pull); err != nil {

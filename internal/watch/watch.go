@@ -52,6 +52,11 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		return err
 	}
 	name := gr.String()
+	if public, err := client.Public(ctx, gr); err == nil {
+		if err := w.Store.SetVisibility(name, public); err != nil {
+			return err
+		}
+	}
 	last, err := w.Store.Synced(name)
 	if err != nil {
 		return err
@@ -174,7 +179,21 @@ func (w *Watcher) Wanting() ([]store.Pull, error) {
 	return out, nil
 }
 
-// BriefNext briefs up to n of the pull requests that need it, and returns how many it briefed. A brief after an
+// Automatic says whether kamar briefs a repository's pull requests on its own, by the repository's briefs setting
+// and its visibility: on its own when it is private, and only when asked when it is public, where anyone may open a
+// pull request, or when kamar does not know yet.
+func Automatic(briefs, visibility string) bool {
+	switch briefs {
+	case config.BriefsAuto:
+		return true
+	case config.BriefsAsk:
+		return false
+	}
+	return visibility == "private"
+}
+
+// BriefNext briefs up to n of the pull requests that need it, those of repositories briefed on their own and those
+// the user asked for, and returns how many it briefed. A brief after an
 // earlier one tells what changed since. A brief that fails is kept with its error, so the same commit is not tried
 // again, along with the earlier brief, which still tells what the pull request was.
 func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
@@ -191,13 +210,17 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		}
 		sources[gr.String()], clients[gr.String()] = r, c
 	}
+	seen, err := w.Store.Visibilities()
+	if err != nil {
+		return 0, err
+	}
 	done := 0
 	for _, p := range pulls {
 		if done == n || ctx.Err() != nil {
 			break
 		}
 		r, ok := sources[p.Repo]
-		if !ok {
+		if !ok || !(Automatic(r.Briefs, seen[p.Repo]) || p.AskedNow()) {
 			continue
 		}
 		gr, _ := github.ParseRemote("https://github.com/" + p.Repo)

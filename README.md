@@ -55,7 +55,9 @@ repos:
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
   kamar's, each with a brief: what it does, why, its risks by area of the code and what it
   does beyond what it was asked. When a pull request gets new commits, its next brief says
-  what they changed, which risks are new and which went away. `kamar pr owner/name#7` shows
+  what they changed, which risks are new and which went away. Kamar briefs a private
+  repository's pull requests on its own, and a public one's, where anyone can open one, only
+  when you ask on its page; each repository's settings change that. `kamar pr owner/name#7` shows
   a brief whole, and `kamar releases` shows what reached production and why.
 - `kamar mcp` gives Claude Code the same: what is going on, the tasks, the pull requests
   and their briefs, the releases, and work to queue, stop or publish. Add it once with

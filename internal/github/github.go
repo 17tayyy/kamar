@@ -259,3 +259,20 @@ func (c Client) Repos(ctx context.Context, limit int) ([]Listed, error) {
 	}
 	return out, nil
 }
+
+// Public reports whether a repository is public, where anyone may open a pull request; an organization's internal
+// repository is not.
+func (c Client) Public(ctx context.Context, r Repo) (bool, error) {
+	var repo struct {
+		Private    bool   `json:"private"`
+		Visibility string `json:"visibility"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, "/repos/"+r.String(), nil, &repo)
+	switch {
+	case err != nil:
+		return false, err
+	case status != http.StatusOK:
+		return false, fmt.Errorf("github: reading %s: %d %s", r, status, strings.TrimSpace(body))
+	}
+	return !repo.Private && (repo.Visibility == "" || repo.Visibility == "public"), nil
+}

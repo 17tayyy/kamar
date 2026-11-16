@@ -1,6 +1,6 @@
-import { ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitCompareArrows, History, ListChecks, Rocket, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useData, type PullLine, type PullView, type Risk } from "../api";
+import { api, useData, type PullLine, type PullView, type Risk } from "../api";
 import { Diffstat } from "../components/Diffstat";
 import { Markdown } from "../components/Markdown";
 import { AskStrange } from "../components/AskStrange";
@@ -10,6 +10,7 @@ import { Topbar } from "../components/Topbar";
 import { ago, at } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
+import { toast } from "../components/Toast";
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -161,6 +162,37 @@ function ZoneRow({ z }: { z: Zone }) {
   );
 }
 
+// AskBrief is what a pull request that kamar does not brief on its own shows, as one of a public repository: why, and
+// a button to have it briefed as it is now; once asked, that kamar is on it.
+function AskBrief({ p, path, stale }: { p: PullView; path: string; stale: boolean }) {
+  const [busy, setBusy] = useState(false);
+  if (p.brief_asked)
+    return (
+      <div className="ask-brief">
+        <LoaderCircle size={14} className="spin" /> <span>{t("pull.briefing")}</span>
+      </div>
+    );
+  async function ask() {
+    setBusy(true);
+    try {
+      await api(path + "/brief", {});
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="ask-brief">
+      <Hand size={14} />
+      <span className="why">{t(stale ? "pull.askStale" : "pull.askWhy")}</span>
+      <button className="btn" disabled={busy} onClick={ask}>
+        <Sparkles size={13} /> {t(stale ? "pull.askAgain" : "pull.askNow")}
+      </button>
+    </div>
+  );
+}
+
 export function Pull({ owner, name, number }: { owner: string; name: string; number: string }) {
   const { data: p, error } = useData<PullView>(`/pulls/${owner}/${name}/${number}`);
   const { data: open } = useData<PullLine[]>(p?.overlaps_with?.length ? "/pulls?state=open&limit=200" : null);
@@ -202,17 +234,21 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                   <History size={14} /> {t("pull.staleBanner", { sha: b.read_commit.slice(0, 7) })}
                 </div>
               )}
+              {(p.brief_status === "ask" || p.brief_asked) && <AskBrief p={p} path={`/pulls/${owner}/${name}/${number}`} stale={!!b} />}
               {p.brief_status === "failed" && b && (
                 <div className="banner">
                   <TriangleAlert size={14} /> {t("pull.failedBanner", { why: p.brief?.error || "", sha: b.read_commit.slice(0, 7) })}
                 </div>
               )}
               {!b ? (
-                <div className="verdict">
-                  <div className="lead faint" style={{ fontWeight: 500 }}>
-                    {p.brief?.error || t("pull.noBrief")}
+                p.brief_status !== "ask" &&
+                !p.brief_asked && (
+                  <div className="verdict">
+                    <div className="lead faint" style={{ fontWeight: 500 }}>
+                      {p.brief?.error || t("pull.noBrief")}
+                    </div>
                   </div>
-                </div>
+                )
               ) : (
                 <div className="verdict">
                   <div className="lead">

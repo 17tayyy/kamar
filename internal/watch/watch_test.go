@@ -53,6 +53,7 @@ type world struct {
 	watcher      *Watcher
 	prompts      string
 	taskID       string
+	public       bool
 }
 
 func newWorld(t *testing.T) *world {
@@ -96,6 +97,8 @@ func newWorld(t *testing.T) *world {
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/repos/acme/api":
+			fmt.Fprintf(rw, `{"private":%v,"visibility":%q}`, !w.public, map[bool]string{true: "public", false: "private"}[w.public])
 		case strings.HasSuffix(r.URL.Path, "/pulls"):
 			rw.Write([]byte("[" + strings.Join([]string{
 				pull(8, "open", "b8", w.head8, "null", "null"),
@@ -223,5 +226,43 @@ func TestBriefNextBriefsWhatNeedsIt(t *testing.T) {
 	if seven.BriefSHA != w.head7 || !strings.Contains(string(seven.Brief), `"summary":"It does a thing."`) ||
 		!strings.Contains(string(seven.Brief), `"sha":"`+second+`"`) || !strings.Contains(string(seven.Brief), `"error":"the briefer stopped`) {
 		t.Errorf("after a failing brief, #7 keeps %s at %s", seven.Brief, seven.BriefSHA)
+	}
+}
+
+func TestAPublicRepositoryIsBriefedOnlyWhenAsked(t *testing.T) {
+	w := newWorld(t)
+	w.public = true
+	ctx := context.Background()
+	if err := w.watcher.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := w.store.Visibilities(); seen["acme/api"] != "public" {
+		t.Fatalf("visibilities = %v", seen)
+	}
+	if n, err := w.watcher.BriefNext(ctx, 10); err != nil || n != 0 {
+		t.Fatalf("a public repository was briefed on its own: %d, %v", n, err)
+	}
+	if err := w.store.AskBrief("acme/api", 7); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.watcher.BriefNext(ctx, 10); err != nil || n != 1 {
+		t.Fatalf("briefing what was asked = %d, %v", n, err)
+	}
+	if seven, _ := w.store.GetPull("acme/api", 7); seven.Stale() || seven.Asked != w.head7 {
+		t.Errorf("#7 after asking = %+v", seven)
+	}
+
+	git(t, w.src, "switch", "--quiet", "b7")
+	w.head7 = commit(t, w.src, "more.go")
+	git(t, w.src, "update-ref", "refs/pull/7/head", w.head7)
+	git(t, w.src, "switch", "--quiet", "main")
+	w.watcher.Sync(ctx)
+	if n, _ := w.watcher.BriefNext(ctx, 10); n != 0 {
+		t.Errorf("new commits on a public pull request were briefed without being asked: %d", n)
+	}
+
+	w.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src, Briefs: config.BriefsAuto}}})
+	if n, _ := w.watcher.BriefNext(ctx, 10); n != 3 {
+		t.Errorf("with briefs: auto, briefed %d", n)
 	}
 }

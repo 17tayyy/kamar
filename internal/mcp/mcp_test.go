@@ -293,6 +293,13 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	s, ids := world(t)
 	var pulls []pullLine
 	callOK(t, s, "list_pulls", `{}`, &pulls)
+	for _, p := range pulls {
+		if p.Pull == "acme/api#8" && p.BriefStatus != "ask" {
+			t.Errorf("a pull request of a repository kamar does not know to be private: %+v", p)
+		}
+	}
+	s.Store.SetVisibility("acme/api", false)
+	callOK(t, s, "list_pulls", `{}`, &pulls)
 	if len(pulls) != 2 {
 		t.Fatalf("open pulls = %+v", pulls)
 	}

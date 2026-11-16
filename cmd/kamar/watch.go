@@ -76,7 +76,8 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 
 // watchEvery syncs and briefs every interval until ctx ends, briefing at most a few at a time and none while the plan
 // is at its limits.
-func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string)) {
+// watchEvery follows the pull requests every so often, and at once when woken, as when the user asks for a brief.
+func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string), wake <-chan struct{}) {
 	for {
 		if err := w.Sync(ctx); err != nil && ctx.Err() == nil {
 			say("watching: " + err.Error())
@@ -92,6 +93,7 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 		case <-ctx.Done():
 			return
 		case <-time.After(every):
+		case <-wake:
 		}
 	}
 }

@@ -240,12 +240,13 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
   const [gates, setGates] = useState<string[]>(r.gates.length ? r.gates : []);
   const [linear, setLinear] = useState(r.linear);
   const [release, setRelease] = useState(r.release);
+  const [briefs, setBriefs] = useState(r.briefs || "");
   const [busy, setBusy] = useState(false);
   const suggest = (r.suggest || []).filter((g) => !gates.includes(g));
 
   async function submit() {
     setBusy(true);
-    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, linear, release }, t("settings.saved"));
+    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, linear, release, briefs }, t("settings.saved"));
     setBusy(false);
     if (ok) onClose();
   }
@@ -300,6 +301,19 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
           <input className="input" placeholder={t("settings.project")} value={linear.project} onChange={(e) => setLinear({ ...linear, project: e.target.value })} />
           <input className="input" placeholder={t("settings.started")} value={linear.started} onChange={(e) => setLinear({ ...linear, started: e.target.value })} />
           <input className="input" placeholder={t("settings.review")} value={linear.review} onChange={(e) => setLinear({ ...linear, review: e.target.value })} />
+        </div>
+      </Field>
+      <Field
+        label={t("settings.briefs")}
+        desc={r.visibility === "public" ? t("settings.briefsPublic") : r.visibility === "private" ? t("settings.briefsPrivate") : t("settings.briefsUnknown")}
+        wide
+      >
+        <div className="seg wrap">
+          {(["", "auto", "ask"] as const).map((b) => (
+            <button key={b} className={briefs === b ? "on" : ""} onClick={() => setBriefs(b)}>
+              {t(("settings.briefs." + (b || "default")) as any)}
+            </button>
+          ))}
         </div>
       </Field>
       <Field label={t("settings.release")} desc={t("settings.releaseDesc")} wide>

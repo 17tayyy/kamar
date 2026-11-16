@@ -48,6 +48,8 @@ type Server struct {
 	Access *access.Verifier
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
+	// WakeWatcher, when set, has the watcher look at the pull requests now rather than on its next pass.
+	WakeWatcher func()
 
 	ctx   context.Context
 	turns sync.WaitGroup
@@ -141,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/tasks/{id}/publish", s.tool("publish_task", path("id")))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project")))
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
+	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 
 	paired("GET /api/conversations", s.conversations)
@@ -487,4 +490,27 @@ func clip(s string, n int) string {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// askBrief has kamar brief a pull request as its head is now, as the user asks for one that kamar does not brief on
+// its own, such as one of a public repository.
+func (s *Server) askBrief(w http.ResponseWriter, r *http.Request) {
+	number, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || number <= 0 {
+		fail(w, http.StatusBadRequest, errors.New("say which pull request by its number"))
+		return
+	}
+	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	if err := s.Store.AskBrief(repo, number); errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusNotFound, err)
+		return
+	} else if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if s.WakeWatcher != nil {
+		s.WakeWatcher()
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusAccepted, map[string]any{"asked": true})
 }

@@ -165,7 +165,17 @@ type Repo struct {
 	Gates   []string   `yaml:"gates,omitempty" json:"gates"`
 	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
 	Release Release    `yaml:"release,omitempty" json:"release"`
+	// Briefs says when kamar briefs the repository's pull requests: on its own (BriefsAuto), only when the user asks
+	// (BriefsAsk), or, left empty, on its own if the repository is private and when asked if it is public, where
+	// anyone can open a pull request.
+	Briefs string `yaml:"briefs,omitempty" json:"briefs"`
 }
+
+// The ways a repository's pull requests get briefed.
+const (
+	BriefsAuto = "auto"
+	BriefsAsk  = "ask"
+)
 
 // Release says how a repository reaches production: with a tag that matches Tags, "v*" when neither is set, or with
 // every merge into Branch.
@@ -249,6 +259,9 @@ func (c *Config) check() error {
 	for i, r := range c.Repos {
 		if r.Source == "" {
 			return fmt.Errorf("repo %d has no source", i+1)
+		}
+		if r.Briefs != "" && r.Briefs != BriefsAuto && r.Briefs != BriefsAsk {
+			return fmt.Errorf("%s: briefs %q: say auto, ask, or leave it out", r.Source, r.Briefs)
 		}
 		if seen[r.Source] {
 			return fmt.Errorf("%s is listed twice", r.Source)

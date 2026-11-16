@@ -142,9 +142,16 @@ func newServeCmd() *cobra.Command {
 			if watchTime > 0 {
 				wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say}
 				say(fmt.Sprintf("following the pull requests and releases of kamar's repositories every %s", watchTime))
+				wake := make(chan struct{}, 1)
+				apps.WakeWatcher = func() {
+					select {
+					case wake <- struct{}{}:
+					default:
+					}
+				}
 				go func() {
 					defer close(watched)
-					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say)
+					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake)
 				}()
 			} else {
 				close(watched)

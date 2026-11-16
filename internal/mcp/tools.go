@@ -399,18 +399,18 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	open = s.scopedPulls(ctx, open)
-	overlaps := watch.Overlaps(open)
+	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
 	v.Pending.Open = len(open)
 	v.Pending.Newest = []pullLine{}
 	for i, p := range open {
-		if briefStatus(p) != "fresh" {
+		if b.status(p) != "fresh" {
 			v.Pending.WithoutFreshBrief++
 		}
 		if len(overlaps[key(p)]) > 0 {
 			v.Pending.Overlapping++
 		}
 		if i < 10 {
-			v.Pending.Newest = append(v.Pending.Newest, pullLineOf(p, overlaps))
+			v.Pending.Newest = append(v.Pending.Newest, pullLineOf(p, overlaps, b))
 		}
 	}
 	rels, err := s.Store.Releases("", 1000)
@@ -640,6 +640,7 @@ type pullLine struct {
 	Deletions   int        `json:"deletions"`
 	Overlaps    []int      `json:"overlaps_with,omitempty"`
 	BriefStatus string     `json:"brief_status"`
+	BriefAsked  bool       `json:"brief_asked,omitempty"`
 	Brief       *briefLine `json:"brief,omitempty"`
 }
 
@@ -652,9 +653,10 @@ type briefLine struct {
 	Mixed     string   `json:"mixed,omitempty"`
 }
 
-func pullLineOf(p store.Pull, overlaps map[string][]int) pullLine {
+func pullLineOf(p store.Pull, overlaps map[string][]int, b briefing) pullLine {
 	l := pullLine{Pull: key(p), Title: p.Pull.Title, Author: p.Pull.Author, State: pullState(p.Pull), Created: at(p.Pull.Created),
-		URL: p.Pull.URL, Task: p.TaskID, Files: len(p.Files), Overlaps: overlaps[key(p)], BriefStatus: briefStatus(p)}
+		URL: p.Pull.URL, Task: p.TaskID, Files: len(p.Files), Overlaps: overlaps[key(p)], BriefStatus: b.status(p)}
+	l.BriefAsked = p.AskedNow() && l.BriefStatus != "fresh"
 	if p.Pull.Merged != nil {
 		l.Merged = at(*p.Pull.Merged)
 	}
@@ -692,7 +694,7 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
-	overlaps := watch.Overlaps(pulls)
+	overlaps, b := watch.Overlaps(pulls), s.briefing(ctx)
 	out := []pullLine{}
 	for _, p := range pulls {
 		if len(out) == limit(a.Limit, 20) {
@@ -701,7 +703,7 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		state := pullState(p.Pull)
 		wanted := a.State == "all" || state == a.State || (a.State == "open" && state == "draft")
 		if wanted && (a.Repo == "" || refers(a.Repo, p.Repo, p.Repo)) && s.inScope(ctx, "", p.Repo) {
-			out = append(out, pullLineOf(p, overlaps))
+			out = append(out, pullLineOf(p, overlaps, b))
 		}
 	}
 	return out, nil
@@ -764,7 +766,7 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return nil, fmt.Errorf("more than one repository has a pull request #%d: say which in repo", a.Number)
 	}
 	p := found[0]
-	v := pullView{pullLine: pullLineOf(p, watch.Overlaps(all)), Body: p.Pull.Body, Head: p.Pull.Head, Base: p.Pull.Base,
+	v := pullView{pullLine: pullLineOf(p, watch.Overlaps(all), s.briefing(ctx)), Body: p.Pull.Body, Head: p.Pull.Head, Base: p.Pull.Base,
 		HeadSHA: p.Pull.HeadSHA, Touched: p.Files}
 	if b, ok := brief(p); ok {
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
@@ -937,12 +939,12 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 			open = append(open, p)
 		}
 	}
-	overlaps := watch.Overlaps(open)
+	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
 	for _, p := range pulls {
 		if !ofRepo(p.Repo, p.Repo) {
 			continue
 		}
-		l := pullLineOf(p, overlaps)
+		l := pullLineOf(p, overlaps, b)
 		if !p.Pull.Created.Before(since) {
 			v.Opened = append(v.Opened, l)
 		}
@@ -953,7 +955,7 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 			v.Closed = append(v.Closed, l)
 		case p.Pull.Open():
 			v.Waiting.Open++
-			if briefStatus(p) != "fresh" {
+			if b.status(p) != "fresh" {
 				v.Waiting.WithoutFreshBrief++
 			}
 			if len(overlaps[key(p)]) > 0 {
@@ -1158,6 +1160,33 @@ func report(t store.Task) (factory.Report, bool) {
 func brief(p store.Pull) (factory.Brief, bool) {
 	var b factory.Brief
 	return b, len(p.Brief) > 0 && json.Unmarshal(p.Brief, &b) == nil
+}
+
+// briefing is what decides whether kamar briefs a pull request on its own: how each repository, by "owner/name",
+// is set to be briefed, and whether it is public.
+type briefing struct {
+	modes, seen map[string]string
+}
+
+func (s *Server) briefing(ctx context.Context) briefing {
+	b := briefing{modes: map[string]string{}}
+	for _, r := range s.Config.Get().Repos {
+		if name := s.repoOf(ctx, r.Source); name != "" {
+			b.modes[name] = r.Briefs
+		}
+	}
+	b.seen, _ = s.Store.Visibilities()
+	return b
+}
+
+// status is briefStatus, or "ask" for a pull request that wants a brief kamar does not write on its own, as one
+// of a public repository, until the user asks for it.
+func (b briefing) status(p store.Pull) string {
+	st := briefStatus(p)
+	if (st == "none" || st == "stale") && !p.AskedNow() && !watch.Automatic(b.modes[p.Repo], b.seen[p.Repo]) {
+		return "ask"
+	}
+	return st
 }
 
 func briefStatus(p store.Pull) string {

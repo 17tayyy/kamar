@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -754,5 +755,26 @@ func TestChoosingRepositoriesOnGitHub(t *testing.T) {
 	json.Unmarshal([]byte(body), &v)
 	if v.Repos[0].Branch != "develop" || !slices.Contains(v.Repos[0].Suggest, "test=go test ./...") || v.Repos[0].Local {
 		t.Errorf("a repository on GitHub once cloned: %+v", v.Repos[0])
+	}
+}
+
+func TestAskingForABrief(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	woken := 0
+	k.s.WakeWatcher = func() { woken++ }
+	k.s.Store.SavePull(store.Pull{Repo: "acme/web", Pull: github.Pull{Number: 4, Title: "Typo", State: "open", HeadSHA: "abc123"}})
+	k.s.Store.SetVisibility("acme/web", true)
+	if _, body := k.do("GET", "/api/pulls/acme/web/4", ""); !strings.Contains(body, `"brief_status":"ask"`) {
+		t.Errorf("a pull request of a public repository: %s", body)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/brief", "{}"); code != 202 || woken != 1 {
+		t.Fatalf("asking: %d %s, woken %d", code, body, woken)
+	}
+	if _, body := k.do("GET", "/api/pulls/acme/web/4", ""); !strings.Contains(body, `"brief_status":"none","brief_asked":true`) {
+		t.Errorf("once asked: %s", body)
+	}
+	if code, _ := k.do("POST", "/api/pulls/acme/web/9/brief", "{}"); code != 404 {
+		t.Errorf("a pull request kamar does not follow: %d", code)
 	}
 }

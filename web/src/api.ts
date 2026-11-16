@@ -90,7 +90,8 @@ export interface PullLine {
   additions: number;
   deletions: number;
   overlaps_with?: number[];
-  brief_status: "fresh" | "stale" | "none" | "failed";
+  brief_status: "fresh" | "stale" | "none" | "failed" | "ask";
+  brief_asked?: boolean;
   brief?: BriefLine;
 }
 
@@ -169,6 +170,8 @@ export interface RepoSetting {
   gates: string[];
   linear: { team: string; project: string; started: string; review: string };
   release: { tags: string; branch: string };
+  briefs: "" | "auto" | "ask";
+  visibility?: "public" | "private";
 }
 
 export interface Digest {
