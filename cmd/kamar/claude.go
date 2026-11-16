@@ -27,6 +27,7 @@ import (
 
 func newClaudeCmd() *cobra.Command {
 	var project, claude string
+	var remoteControl bool
 	cmd := &cobra.Command{
 		Use:   "claude",
 		Short: "Talk with Strange in Claude Code, in this terminal",
@@ -62,7 +63,7 @@ func newClaudeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			args, err := claudeArgs(exe, t)
+			args, err := claudeArgs(exe, t, remoteControl)
 			if err != nil {
 				return err
 			}
@@ -73,6 +74,7 @@ func newClaudeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&project, "project", "", "talk about one of kamar's projects only")
+	cmd.Flags().BoolVar(&remoteControl, "remote", false, "let you go on from claude.ai/code or the Claude app, with Claude Code's Remote Control")
 	cmd.Flags().StringVar(&claude, "claude", "", "the claude binary to run")
 	_ = cmd.Flags().MarkHidden("claude")
 	cmd.AddCommand(newClaudeBridgeCmd(), newClaudeNewsCmd())
@@ -81,7 +83,8 @@ func newClaudeCmd() *cobra.Command {
 
 // claudeArgs are Claude Code's arguments for a session with Strange: no tools but kamar's, all of them allowed, no
 // settings, MCP servers or memory of the user's own, and a hook that tells Strange what happened before each message.
-func claudeArgs(exe string, t remote.Terminal) ([]string, error) {
+// With remoteControl, the session can be followed and driven from claude.ai/code and the Claude app too.
+func claudeArgs(exe string, t remote.Terminal, remoteControl bool) ([]string, error) {
 	servers, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"kamar": map[string]any{
 		"type": "stdio", "command": exe, "args": []string{"claude", "bridge", t.Conversation}}}})
 	if err != nil {
@@ -98,6 +101,9 @@ func claudeArgs(exe string, t remote.Terminal) ([]string, error) {
 	args := []string{"--setting-sources", "project", "--strict-mcp-config", "--mcp-config", string(servers),
 		"--settings", string(settings), "--tools", "", "--allowedTools", "mcp__kamar", "--system-prompt", t.System,
 		"--name", "Strange"}
+	if remoteControl {
+		args = append(args, "--remote-control", "Strange")
+	}
 	if t.Model != "" {
 		args = append(args, "--model", t.Model)
 	}

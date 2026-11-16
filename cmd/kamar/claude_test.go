@@ -40,7 +40,7 @@ func TestTheBridgeAnswersEveryRequest(t *testing.T) {
 }
 
 func TestClaudeRunsAsStrange(t *testing.T) {
-	args, err := claudeArgs("/home/u/it's/kamar", remote.Terminal{Conversation: "c1", System: "You are Strange.", Model: "opus"})
+	args, err := claudeArgs("/home/u/it's/kamar", remote.Terminal{Conversation: "c1", System: "You are Strange.", Model: "opus"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +52,11 @@ func TestClaudeRunsAsStrange(t *testing.T) {
 		return args[i+1]
 	}
 	if flag("--tools") != "" || flag("--allowedTools") != "mcp__kamar" || flag("--system-prompt") != "You are Strange." ||
-		flag("--setting-sources") != "project" || flag("--model") != "opus" || !slices.Contains(args, "--strict-mcp-config") || slices.Contains(args, "--effort") {
+		flag("--setting-sources") != "project" || flag("--model") != "opus" || !slices.Contains(args, "--strict-mcp-config") || slices.Contains(args, "--effort") || slices.Contains(args, "--remote-control") {
 		t.Errorf("args: %q", args)
+	}
+	if rc, _ := claudeArgs("kamar", remote.Terminal{Conversation: "c1"}, true); !slices.Contains(rc, "--remote-control") {
+		t.Errorf("with Remote Control: %q", rc)
 	}
 	var servers struct {
 		MCPServers map[string]struct {
