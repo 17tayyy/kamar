@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/desktop"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
@@ -61,15 +62,18 @@ type Server struct {
 	OnFinish func(ctx context.Context, id string)
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
+	// Notes, when set, writes the notes of a release, as the factory does.
+	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
 
-	ctx        context.Context
-	turns      sync.WaitGroup
-	mu         sync.Mutex
-	busy       map[string]context.CancelFunc
-	whos       whoCache
-	news       news
-	github     flows
-	linearMine mine
+	ctx          context.Context
+	turns        sync.WaitGroup
+	mu           sync.Mutex
+	busy         map[string]context.CancelFunc
+	whos         whoCache
+	news         news
+	github       flows
+	linearMine   mine
+	writingNotes writing
 }
 
 const cookie = "kamar_token"
@@ -179,6 +183,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
+	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
+	paired("POST /api/releases/notes", s.writeNotes)
 	paired("GET /api/issues", s.listIssues)
 	paired("POST /api/issues/take", s.takeIssue)
 

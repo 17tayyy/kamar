@@ -120,6 +120,7 @@ func newServeCmd() *cobra.Command {
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart = w.Exec.OnFinish, w.Exec.OnStart
+			apps.Notes = f.ReleaseNotes
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {

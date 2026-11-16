@@ -16,6 +16,7 @@ import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
 import { Pulls } from "./pages/Pulls";
+import { Release } from "./pages/Release";
 import { Releases } from "./pages/Releases";
 import { Settings, SettingsNav } from "./pages/Settings";
 import { DigestDialog, Strange } from "./pages/Strange";
@@ -141,6 +142,7 @@ function Shell() {
   else if (match("/tasks", path)) page = <Tasks onNewTask={newTask} />;
   else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;
   else if (match("/pulls", path)) page = <Pulls />;
+  else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;

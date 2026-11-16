@@ -356,12 +356,12 @@ func TestStrangeProposesInsteadOfQueueing(t *testing.T) {
 	for args, want := range map[string]string{
 		`{"why":"","items":[{"kind":"task","repo":"api","task":"x"}]}`: "why",
 		`{"why":"w","items":[]}`: "at least one",
-		`{"why":"w","items":[{"kind":"task","repo":"web","task":"x"}]}`:                      "not one of kamar's",
-		`{"why":"w","items":[{"kind":"task","repo":"api","task":" "}]}`:                      "needs repo and task",
-		`{"why":"w","items":[{"kind":"stop","id":"` + ids["done"] + `"}]}`:                   "only a queued or running",
-		`{"why":"w","items":[{"kind":"publish","id":"` + ids["done"] + `"}]}`:                "pull/7",
-		`{"why":"w","items":[{"kind":"stop","id":"` + ids["running"] + `","task":"x"}]}`:     "only the id",
-		`{"why":"w","items":[{"kind":"merge","id":"x"}]}`:                                    "task, stop or publish",
+		`{"why":"w","items":[{"kind":"task","repo":"web","task":"x"}]}`:                    "not one of kamar's",
+		`{"why":"w","items":[{"kind":"task","repo":"api","task":" "}]}`:                    "needs repo and task",
+		`{"why":"w","items":[{"kind":"stop","id":"` + ids["done"] + `"}]}`:                 "only a queued or running",
+		`{"why":"w","items":[{"kind":"publish","id":"` + ids["done"] + `"}]}`:              "pull/7",
+		`{"why":"w","items":[{"kind":"stop","id":"` + ids["running"] + `","task":"x"}]}`:   "only the id",
+		`{"why":"w","items":[{"kind":"merge","id":"x"}]}`:                                  "task, stop or publish",
 		`{"why":"w","items":[{"kind":"task","repo":"api","task":"x","issue":"rm -rf /"}]}`: "Linear identifier",
 	} {
 		if text, failed := call(t, s, "propose", args); !failed || !strings.Contains(text, want) {

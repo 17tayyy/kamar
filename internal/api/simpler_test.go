@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -310,5 +313,58 @@ func TestKamarWritesInTheAppsLanguage(t *testing.T) {
 	k.do("GET", "/api/me", "", "Accept-Language", "es-ES")
 	if got := k.s.Config.Get().Strange.Language; got != "English" {
 		t.Errorf("the language the user picked became %q", got)
+	}
+}
+
+func TestAReleaseGetsNotesOfItsOwn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	st := k.s.Store
+	at := time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
+	st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "fix(widget): sign the identity", Author: "ada", Body: "It checks the signature."}})
+	st.SetBrief("acme/api", 7, "abc", json.RawMessage(`{"summary":"The widget only trusts signed data.","why":"An audit.","changes":[{"area":"widget","what":"checks the signature"}],"risks":[{"level":"high","what":"old widgets stop"}]}`))
+	st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 8, Title: "feat(reports): CSV", Author: "bo"}})
+	st.SaveRelease(store.Release{Repo: "acme/api", Name: "v1.0.0", At: at.Add(-48 * time.Hour)})
+	st.SaveRelease(store.Release{Repo: "acme/api", Name: "release/v1.1.0", At: at, Pulls: []int{7, 8}})
+	asked := make(chan factory.ReleaseInput, 1)
+	k.s.Notes = func(_ context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error) {
+		asked <- in
+		return factory.ReleaseNotes{Headline: "Safer widget, and CSV reports", Summary: "s", Groups: []factory.ReleaseGroup{{Title: "Security", Items: []string{"#7"}}}}, nil
+	}
+	path := "/api/releases/acme/api/" + url.PathEscape("release/v1.1.0")
+	code, body := k.do("GET", path, "")
+	if code != 200 || !strings.Contains(body, `"previous":"v1.0.0"`) || !strings.Contains(body, `"summary":"The widget only trusts signed data."`) ||
+		strings.Contains(body, `"notes"`) {
+		t.Fatalf("the release before its notes: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/releases/notes", `{"repo":"acme/api","name":"release/v1.1.0"}`); code != 200 || !strings.Contains(body, `"writing":true`) {
+		t.Fatalf("asking for the notes: %d %s", code, body)
+	}
+	in := <-asked
+	if len(in.Pulls) != 2 || in.Previous != "v1.0.0" || in.Pulls[0].Why != "An audit." || in.Pulls[0].Areas[0] != "widget: checks the signature" ||
+		in.Pulls[0].Risks[0] != "high: old widgets stop" || in.Pulls[1].Title != "feat(reports): CSV" {
+		t.Errorf("what the notes were written from: %+v", in)
+	}
+	var page struct {
+		Notes   *factory.ReleaseNotes
+		Writing bool
+	}
+	for i := 0; i < 100; i++ {
+		_, body = k.do("GET", path, "")
+		page.Notes = nil
+		json.Unmarshal([]byte(body), &page)
+		if page.Notes != nil && !page.Writing {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if page.Notes == nil || page.Notes.Headline != "Safer widget, and CSV reports" {
+		t.Errorf("the release once its notes are written: %s", body)
+	}
+	if _, body := k.do("POST", "/api/releases/notes", `{"repo":"acme/api","name":"release/v1.1.0"}`); !strings.Contains(body, `"writing":false`) {
+		t.Errorf("notes written already were written again: %s", body)
+	}
+	if code, _ := k.do("GET", "/api/releases/acme/api/v9", ""); code != 404 {
+		t.Errorf("a release that is not: %d", code)
 	}
 }

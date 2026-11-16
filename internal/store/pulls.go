@@ -124,6 +124,8 @@ type Release struct {
 	SHA   string
 	At    time.Time
 	Pulls []int
+	// Notes are what kamar wrote of the release as a whole, once the user asked; empty before.
+	Notes json.RawMessage
 }
 
 // SaveRelease keeps a release.
@@ -140,25 +142,48 @@ func (s *Store) SaveRelease(r Release) error {
 
 // Releases returns the releases of a repository, or of all when repo is empty, newest first.
 func (s *Store) Releases(repo string, limit int) ([]Release, error) {
-	rows, err := s.db.Query(`SELECT repo, name, sha, at, pulls FROM releases WHERE (? = '' OR repo = ?) ORDER BY at DESC, name DESC LIMIT ?`, repo, repo, limit)
+	rows, err := s.db.Query(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE (? = '' OR repo = ?) ORDER BY at DESC, name DESC LIMIT ?`, repo, repo, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Release
 	for rows.Next() {
-		var r Release
-		var at, pulls string
-		if err := rows.Scan(&r.Repo, &r.Name, &r.SHA, &at, &pulls); err != nil {
-			return nil, err
-		}
-		r.At = parse(at)
-		if err := json.Unmarshal([]byte(pulls), &r.Pulls); err != nil {
+		r, err := scanRelease(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// GetRelease returns one release of a repository, by its name.
+func (s *Store) GetRelease(repo, name string) (Release, error) {
+	r, err := scanRelease(s.db.QueryRow(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE repo = ? AND name = ?`, repo, name))
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, fmt.Errorf("%w: release %s of %s", ErrNotFound, name, repo)
+	}
+	return r, err
+}
+
+func scanRelease(row scanner) (Release, error) {
+	var r Release
+	var at, pulls, notes string
+	if err := row.Scan(&r.Repo, &r.Name, &r.SHA, &at, &pulls, &notes); err != nil {
+		return r, err
+	}
+	r.At = parse(at)
+	if notes != "" {
+		r.Notes = json.RawMessage(notes)
+	}
+	return r, json.Unmarshal([]byte(pulls), &r.Pulls)
+}
+
+// SetReleaseNotes keeps what kamar wrote of a release as a whole.
+func (s *Store) SetReleaseNotes(repo, name string, notes json.RawMessage) error {
+	res, err := s.db.Exec(`UPDATE releases SET notes = ? WHERE repo = ? AND name = ?`, string(notes), repo, name)
+	return affected(res, err, fmt.Errorf("%w: release %s of %s", ErrNotFound, name, repo))
 }
 
 // Synced is when kamar last read a repository's pull requests; zero before the first time.

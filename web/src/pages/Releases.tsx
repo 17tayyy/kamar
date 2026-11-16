@@ -7,6 +7,7 @@ import { ago } from "../format";
 import { locale, t, tn } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link } from "../router";
+import { releasePath } from "./Release";
 
 const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
 const hour = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
@@ -37,7 +38,7 @@ export function Releases() {
           <div className="timeline">
             <div className="prod-now">
               {[...latest.values()].map((r) => (
-                <div className="prod-repo" key={r.repo}>
+                <a className="prod-repo" key={r.repo} {...link(releasePath(r.repo, r.name))}>
                   <span className="faint prod-repo-name">{r.repo}</span>
                   <span className="prod-release">
                     <Rocket size={14} color="var(--purple)" />
@@ -46,7 +47,7 @@ export function Releases() {
                   <span className="faint">
                     {t("releases.inProduction")} {ago(r.at)}
                   </span>
-                </div>
+                </a>
               ))}
             </div>
             {pending.length > 0 && (
@@ -80,12 +81,14 @@ export function Releases() {
                 </div>
                 <div className={"tl-node" + (latest.get(r.repo) === r ? " current" : "")} />
                 <div className="tl-card">
-                  <div className="tl-head">
+                  <a className="tl-head linked" {...link(releasePath(r.repo, r.name))}>
                     <span className="name">{r.name}</span>
                     {many && <span className="faint">{r.repo}</span>}
                     <span className="faint tl-date">{day.format(new Date(r.at))}</span>
-                    <span className="faint tl-count">{tn("releases.pullsN", r.pulls.length)}</span>
-                  </div>
+                    <span className="tl-count tl-open">
+                      {tn("releases.pullsN", r.pulls.length)} · {t("release.open")} ›
+                    </span>
+                  </a>
                   {r.pulls.length === 0 && <div className="tl-pull faint">{t("releases.noPulls")}</div>}
                   {r.pulls.map((p) => (
                     <a className="tl-pull" key={p.number} {...link(`/pulls/${r.repo}/${p.number}`)}>
