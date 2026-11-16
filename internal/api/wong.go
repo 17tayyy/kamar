@@ -435,6 +435,7 @@ func (s *Server) wongChanges(w http.ResponseWriter, r *http.Request) {
 
 type changeFile struct {
 	Path    string            `json:"path"`
+	From    string            `json:"from,omitempty"`
 	Deleted bool              `json:"deleted,omitempty"`
 	Created bool              `json:"created,omitempty"`
 	Lines   []memory.DiffLine `json:"lines"`
@@ -474,11 +475,45 @@ func (s *Server) wongChange(w http.ResponseWriter, r *http.Request) {
 		}
 		files = append(files, changeFile{Path: v.Path, Deleted: v.Sha == "", Created: before == "" && v.Sha != "", Lines: memory.Diff(before, after)})
 	}
+	if kind, _, _ := strings.Cut(vs[0].Op, ":"); kind == "rename" || kind == "move" || kind == "archive" || kind == "unarchive" {
+		files = moved(s, vs, files)
+	}
 	out := map[string]any{"change": c, "files": files}
 	if f, err := s.Store.BrainFile(c.Path); err == nil {
 		out["base"] = f.Sha
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// moved shows a note an operation took from one path to another as one file, with what changed in it on the way.
+func moved(s *Server, vs []store.BrainChange, files []changeFile) []changeFile {
+	var gone, made *store.BrainChange
+	for i := range vs {
+		if !memory.IsNote(vs[i].Path) {
+			continue
+		}
+		if vs[i].Sha == "" && gone == nil {
+			gone = &vs[i]
+		} else if vs[i].Sha != "" && made == nil {
+			if prev, ok, _ := s.Store.BrainPrevious(vs[i]); !ok || prev.Sha == "" {
+				made = &vs[i]
+			}
+		}
+	}
+	if gone == nil || made == nil {
+		return files
+	}
+	before := ""
+	if prev, ok, _ := s.Store.BrainPrevious(*gone); ok {
+		before = string(prev.Content)
+	}
+	out := []changeFile{{Path: made.Path, From: gone.Path, Lines: memory.Diff(before, string(made.Content))}}
+	for _, f := range files {
+		if f.Path != made.Path && f.Path != gone.Path {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func boolOrder(b bool) int {

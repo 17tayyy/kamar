@@ -13,7 +13,7 @@ import { toast, Toaster } from "./components/Toast";
 import { startDesktop, updateDesktop } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
-import { Memory } from "./pages/Memory";
+import { Wong } from "./pages/wong/Wong";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
@@ -150,7 +150,7 @@ function Shell() {
   else if (match("/pulls", path)) page = <Pulls />;
   else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
-  else if (match("/memory", path)) page = <Memory />;
+  else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
   else page = <Now onNewTask={newTask} />;

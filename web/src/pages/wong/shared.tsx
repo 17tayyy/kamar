@@ -1,0 +1,233 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, changed } from "../../api";
+import { dismiss, toast } from "../../components/Toast";
+import { ago } from "../../format";
+import { t, type Key } from "../../i18n";
+import { link } from "../../router";
+
+// What wong's pages share: the shapes the server sends, and how a note, a change or a status reads.
+
+export interface WongFinding {
+  severity: string;
+  ref: string;
+  message: string;
+  deploy?: boolean;
+}
+
+export interface Change {
+  seq: number;
+  path: string;
+  name: string;
+  shelf: string;
+  action: string;
+  machine: string;
+  at: string;
+  plus?: number;
+  minus?: number;
+  also?: number;
+  latest: boolean;
+  deleted?: boolean;
+  count?: number;
+  machines?: string[];
+}
+
+export interface LibNote {
+  path: string;
+  shelf: string;
+  name: string;
+  description: string;
+  kind?: string;
+  tags?: string[];
+  verified?: string;
+  written: string;
+  archived?: boolean;
+  pending?: string;
+  local?: boolean;
+  error?: string;
+  links?: string[];
+  mentions?: string[];
+  superseded_by?: string[];
+  supersedes?: string[];
+  status?: "stale" | "review" | "verified";
+  findings?: WongFinding[];
+  changed?: Change;
+}
+
+export interface Library {
+  notes: LibNote[];
+  tags: { tag: string; n: number }[];
+  edition?: Change;
+  checked?: string;
+}
+
+export const kinds = ["preference", "project", "decision", "pitfall", "reference", "person", "client"] as const;
+
+export function shelfName(id: string) {
+  return id === "me" ? t("memory.me") : id;
+}
+
+export function kindName(kind?: string) {
+  if (!kind) return "";
+  const key = ("memory.kind." + kind) as Key;
+  const said = t(key);
+  return said === key ? kind : said;
+}
+
+export function KindTag({ kind }: { kind?: string }) {
+  if (!kind) return <span className="faint">{t("wong.empty")}</span>;
+  return <span className={"tag tint kind-" + (kinds.includes(kind as never) ? kind : "other")}>{kindName(kind)}</span>;
+}
+
+export function notePath(path: string) {
+  return "/memory?note=" + encodeURIComponent(path);
+}
+
+export function StatusPill({ status, n }: { status?: string; n?: number }) {
+  if (status === "stale")
+    return (
+      <span className="tag tint red">
+        {t("wong.stale")}
+        {n && n > 1 ? <span className="pill-n">{n}</span> : null}
+      </span>
+    );
+  if (status === "review")
+    return (
+      <span className="tag tint yellow">
+        {t("wong.review")}
+        {n && n > 1 ? <span className="pill-n">{n}</span> : null}
+      </span>
+    );
+  if (status === "verified") return <span className="tag tint green">{t("wong.verifiedPill")}</span>;
+  return null;
+}
+
+const actionColor: Record<string, string> = { created: "green", deleted: "red", undone: "", restored: "blue", verified: "green" };
+
+export function ActionPill({ action }: { action: string }) {
+  const key = ("wong.action." + action) as Key;
+  const said = t(key);
+  return <span className={"tag tint " + (actionColor[action] ?? "blue")}>{said === key ? action : said}</span>;
+}
+
+export function Delta({ plus, minus }: { plus?: number; minus?: number }) {
+  if (!plus && !minus) return null;
+  return (
+    <span className="wong-delta">
+      {plus ? <span className="plus">+{plus}</span> : null}
+      {minus ? <span className="minus">−{minus}</span> : null}
+    </span>
+  );
+}
+
+export function day(iso?: string) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+
+export function daysAgo(iso: string) {
+  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+}
+
+export function When({ at }: { at: string }) {
+  return <span title={new Date(at).toLocaleString()}>{ago(at)}</span>;
+}
+
+// asOf is when a note was last confirmed: verified, else last written.
+export function asOf(n: LibNote) {
+  return n.verified || n.written;
+}
+
+// linked turns the brain's [[name]] links into links to those notes.
+export function linked(body: string) {
+  return body.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, name: string, label?: string) => `[${label || name}](/memory?find=${encodeURIComponent(name.trim())})`);
+}
+
+// Source is where a note's claims come from: a file, a commit, an issue, another note, or a page.
+export function Source({ s }: { s: string }) {
+  if (/^https?:\/\//.test(s))
+    return (
+      <a className="chip link" href={s} target="_blank" rel="noreferrer">
+        {s.replace(/^https?:\/\//, "")}
+      </a>
+    );
+  const [kind, ...rest] = s.split(":");
+  const what = rest.join(":");
+  if (kind === "note")
+    return (
+      <a className="chip link" {...link("/memory?find=" + encodeURIComponent(what))}>
+        {what}
+      </a>
+    );
+  return (
+    <span className="chip">
+      <span className="faint">{kind}:</span>
+      {what}
+    </span>
+  );
+}
+
+// noteOp asks for an operation on a note and says it is done, with a way to undo it when the server gave one.
+export async function noteOp<T extends { op?: string; path?: string; sha?: string }>(op: string, body: object, done?: string, sub?: string): Promise<T> {
+  const out = await api<T>("/wong/notes/" + op, body);
+  changed();
+  if (done) {
+    const id: number = toast(done, {
+      sub,
+      undo: out.op
+        ? () => {
+            dismiss(id);
+            api("/wong/ops/" + encodeURIComponent(out.op!) + "/undo", {})
+              .then(() => {
+                changed();
+                toast(t("wong.undone"));
+              })
+              .catch((e) => toast((e as Error).message, { kind: "error" }));
+          }
+        : undefined,
+    });
+  }
+  return out;
+}
+
+// Menu is a button that opens a list of actions, and closes on a click outside it or Escape.
+export function Menu({ label, icon, children, align = "right" }: { label: string; icon: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <div className="wong-menu" ref={ref}>
+      <button className="btn quiet icon-only" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {icon}
+      </button>
+      {open && (
+        <div className={"wong-menu-pop " + align} role="menu">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Select({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; label: string }) {
+  return (
+    <select className="select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}

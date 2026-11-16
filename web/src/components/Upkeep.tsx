@@ -20,7 +20,7 @@ function skippedText(s: string): string {
 }
 
 // findingText says what the check found in the user's language, for the findings it knows; the rest as it wrote them.
-function findingText(m: string): string {
+export function findingText(m: string): string {
   let x: RegExpExecArray | null;
   if (m === "links to a note that does not exist") return t("upkeep.m.link");
   if (m === "not found in the project's repos") return t("upkeep.m.notFound");
@@ -51,7 +51,7 @@ function fixLine(n: UpkeepNote): string | undefined {
 }
 
 // useFix has an agent look at one note now.
-function useFix() {
+export function useFix() {
   const [fixing, setFixing] = useState<string>();
   async function fix(n: UpkeepNote) {
     setFixing(n.path);
