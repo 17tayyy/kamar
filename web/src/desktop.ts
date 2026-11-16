@@ -23,6 +23,12 @@ function read(): { version: string } | null {
 
 export const desktop = read();
 
+// The desktop app runs what it tells the page only once the page says it is ready, as Wails' own runtime does on the
+// app's pages; kamar's pages come from its server and lack that runtime, so the page says it itself.
+if (desktop) {
+  (window as unknown as { chrome?: { webview?: { postMessage(m: string): void } } }).chrome?.webview?.postMessage("wails:runtime:ready");
+}
+
 interface Webview {
   postMessage(message: string): void;
 }
@@ -113,14 +119,19 @@ export interface WorkerState {
 }
 
 // askWorker asks the desktop app for something about its kamar worker, and resolves with what it answers.
-export function askWorker(m: object): Promise<{ state: WorkerState; error?: string }> {
+export function askWorker(m: object, wait = 8000): Promise<{ state: WorkerState; error?: string }> {
   const wv = webview();
   if (!wv) return Promise.reject(new Error(t("app.noBridge")));
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const on = (e: Event) => {
       window.removeEventListener("kamar:worker", on);
+      window.clearTimeout(late);
       resolve((e as CustomEvent).detail);
     };
+    const late = window.setTimeout(() => {
+      window.removeEventListener("kamar:worker", on);
+      reject(new Error(t("app.noAnswer")));
+    }, wait);
     window.addEventListener("kamar:worker", on);
     wv.postMessage("kamar:worker:" + JSON.stringify(m));
   });

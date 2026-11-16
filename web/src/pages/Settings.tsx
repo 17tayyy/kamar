@@ -809,14 +809,16 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
   const [accessSecret, setAccessSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
-    askWorker({ action: "status" })
+    setError(undefined);
+    askWorker({ action: "status" }, 4000)
       .then((r) => {
         setState(r.state);
         setName((n) => n || r.state.machine || r.state.hostname);
       })
       .catch((e) => setError((e as Error).message));
-  }, []);
+  }, [asked]);
   async function enable() {
     setBusy(true);
     setError(undefined);
@@ -844,7 +846,25 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
       setBusy(false);
     }
   }
-  if (!state) return error ? <div className="error">{error}</div> : null;
+  if (!state)
+    return (
+      <div className="boxed this-computer">
+        <div className="row tall">
+          <Monitor size={15} className="lead faint" />
+          <span className="lines">
+            <span className="title">{t("where.this")}</span>
+            <span className="sub wrap">{error || t("where.thisAsking")}</span>
+          </span>
+          {error && (
+            <span className="end">
+              <button className="btn quiet" onClick={() => setAsked(asked + 1)}>
+                {t("common.retry")}
+              </button>
+            </span>
+          )}
+        </div>
+      </div>
+    );
   const online = machines?.find((m) => m.name === state.machine)?.online;
   return (
     <div className="boxed this-computer">
