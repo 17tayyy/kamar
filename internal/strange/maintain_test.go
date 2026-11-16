@@ -177,3 +177,38 @@ func readFile(t *testing.T, dir, name string) string {
 	}
 	return string(data)
 }
+
+func TestTheNotesCiteAClonesFilesByTheUsersFolderName(t *testing.T) {
+	s, state := keeper(t)
+	ctx := context.Background()
+	remotes, _ := s.Store.BrainFile("remotes.yaml")
+	if _, err := s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: acme\n  dir: backend\n"), remotes.Sha, "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.Store.BrainFile("projects/acme/old-file.md")
+	cites := strings.Replace(strings.ReplaceAll(oldNote, "api/old.go", "backend/old.go"), "  - file:backend/old.go\n", "  - file:backend/old.go\n  - file:backend/plan.md\n", 1)
+	if _, err := s.Store.PutBrain(f.Path, []byte(cites), f.Sha, "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	bc, err := s.CheckBrain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range bc.Findings {
+		got = append(got, string(x.Severity)+" "+x.Ref)
+	}
+	if strings.Join(got, ", ") != "stale backend/old.go, review backend/plan.md" {
+		t.Fatalf("the check found %v", got)
+	}
+
+	answer(t, state, map[string]string{"verdict": "unclear", "summary": "?"})
+	if _, err := s.Store.PutBrain("projects/acme/plan.md", []byte(strings.NewReplacer("old-file", "plan", "file:api/old.go", "file:backend/gone.md",
+		"The pager lives in api/old.go", "See backend/gone.md").Replace(oldNote)), "", "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	s.CheckBrain(ctx)
+	if _, looked, _ := s.FixBrain(ctx, 5, ""); looked != 1 {
+		t.Errorf("on its own, an agent looked at %d notes, not only the one that contradicts what it cites", looked)
+	}
+}

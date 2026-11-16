@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/check"
@@ -134,13 +135,31 @@ func (s *Strange) brainCopy() (string, error) {
 	return dir, os.MkdirAll(filepath.Join(dir, "me"), 0o700)
 }
 
-// brainRepos are kamar's clones of the user's repositories, by the brain's shelf of their project.
+// brainRepos are kamar's clones of the user's repositories, by the brain's shelf of their project. A clone goes by
+// the name of the folder the user keeps the repository in, which the notes cite its files by, when the brain knows it
+// and it is not the clone's: through a link of that name to the clone.
 func (s *Strange) brainRepos(ctx context.Context) map[string][]string {
 	out := map[string][]string{}
+	links := filepath.Join(s.Data, "brain-check-repos")
 	for _, r := range s.Config.Get().Repos {
 		clone := repo.CloneDir(s.Data, r.Source)
 		if !repo.IsCheckout(clone) {
 			continue
+		}
+		if gr := s.remoteName(ctx, r.Source); gr != "" {
+			if rm, ok := (memory.Brain{Store: s.Store}).RemoteOf(gr); ok && rm.Dir != "" && rm.Dir != filepath.Base(clone) && filepath.IsLocal(rm.Dir) &&
+				!strings.ContainsAny(rm.Dir, `/\`) {
+				link := filepath.Join(links, rm.Dir)
+				_ = os.MkdirAll(links, 0o700)
+				if target, err := os.Readlink(link); err != nil || target != clone {
+					_ = os.Remove(link)
+					if os.Symlink(clone, link) == nil {
+						clone = link
+					}
+				} else {
+					clone = link
+				}
+			}
 		}
 		for _, shelf := range s.shelvesOf(ctx, r.Source) {
 			if shelf != "me" && !slices.Contains(out[shelf], clone) {
@@ -149,6 +168,17 @@ func (s *Strange) brainRepos(ctx context.Context) map[string][]string {
 		}
 	}
 	return out
+}
+
+// remoteName is a repository's owner/name on GitHub, empty when kamar cannot tell.
+func (s *Strange) remoteName(ctx context.Context, source string) string {
+	if gr, ok := github.ParseRemote(source); ok {
+		return gr.String()
+	}
+	if gr, err := github.Upstream(ctx, source); err == nil {
+		return gr.String()
+	}
+	return ""
 }
 
 type linearTracker struct{ c linear.Client }
@@ -190,8 +220,9 @@ func (s *Strange) countFix() {
 var ErrNothingToFix = errors.New("nothing to fix")
 
 // FixBrain has an agent look at up to max of the notes the last check found wrong, or at the note at only, and
-// proposes on one card the fixes and the notes that hold as they are. Each look counts towards the fixes of the day;
-// without only, it skips the notes an agent already looked at as they are now. It returns the proposal, when it made
+// proposes on one card the fixes and the notes that hold as they are. Each look counts towards the fixes of the day.
+// Without only, it looks only at the notes that contradict what they cite, the ones that may be out of date waiting
+// for the user, and skips those an agent already looked at as they are now. It returns the proposal, when it made
 // one, and how many notes an agent looked at.
 func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Proposal, int, error) {
 	s.brainMu.Lock()
@@ -201,6 +232,7 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 		bc.Fixes = map[string]BrainFix{}
 	}
 	byNote := map[string][]check.Finding{}
+	stale := map[string]bool{}
 	var order []string
 	for _, f := range bc.Findings {
 		if f.Deploy() || only != "" && f.Note != only {
@@ -210,6 +242,7 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 			order = append(order, f.Note)
 		}
 		byNote[f.Note] = append(byNote[f.Note], f)
+		stale[f.Note] = stale[f.Note] || f.Severity == check.Stale
 	}
 	var items []store.Item
 	looked := 0
@@ -222,7 +255,7 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 			continue
 		}
 		key := fixKey(file.Sha, byNote[p])
-		if only == "" && (bc.Fixes[p].Key == key || file.Updated.After(bc.At)) {
+		if only == "" && (!stale[p] || bc.Fixes[p].Key == key || file.Updated.After(bc.At)) {
 			continue
 		}
 		looked++

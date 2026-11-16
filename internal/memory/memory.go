@@ -379,6 +379,31 @@ func (b Brain) index(p, machine string, change func(string) string) error {
 
 // ShelvesOf are the shelves of the projects that repositories belong to, by owner/name, as the brain's remotes.yaml
 // maps them, each once and in the order of the repositories.
+// Remote is a repository as the brain knows it: the shelf of its project, and the name of the folder the user keeps
+// it in, which its notes cite its files by.
+type Remote struct {
+	Project string `yaml:"project"`
+	Dir     string `yaml:"dir"`
+}
+
+// RemoteOf is what the brain knows of the repository owner/name.
+func (b Brain) RemoteOf(repo string) (Remote, bool) {
+	f, err := b.Store.BrainFile("remotes.yaml")
+	if err != nil {
+		return Remote{}, false
+	}
+	var remotes map[string]Remote
+	if yaml.Unmarshal(f.Content, &remotes) != nil {
+		return Remote{}, false
+	}
+	for name, rm := range remotes {
+		if strings.EqualFold(name, repo) {
+			return rm, true
+		}
+	}
+	return Remote{}, false
+}
+
 func (b Brain) ShelvesOf(repos []string) []string {
 	f, err := b.Store.BrainFile("remotes.yaml")
 	if err != nil {
