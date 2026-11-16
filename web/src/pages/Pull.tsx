@@ -1,6 +1,6 @@
-import { ExternalLink, FileCode2, GitCommitHorizontal, History, ListChecks, Rocket } from "lucide-react";
-import type { ReactNode } from "react";
-import { useData, type PullLine, type PullView } from "../api";
+import { ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitCompareArrows, History, ListChecks, Rocket, TriangleAlert } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useData, type PullLine, type PullView, type Risk } from "../api";
 import { Diffstat } from "../components/Diffstat";
 import { Markdown } from "../components/Markdown";
 import { AskStrange } from "../components/AskStrange";
@@ -46,28 +46,117 @@ function fileGroup(path: string): "code" | "tests" | "generated" {
   return "code";
 }
 
-function Files({ files }: { files: PullView["files_touched"] }) {
+type Touched = PullView["files_touched"][number];
+
+function File({ f }: { f: Touched | { path: string } }) {
+  const i = f.path.lastIndexOf("/");
+  return (
+    <div className="file">
+      <FileCode2 size={13} className="faint" />
+      <span className="path">
+        <span className="dir">{f.path.slice(0, i + 1)}</span>
+        {f.path.slice(i + 1)}
+      </span>
+      {"additions" in f && <Diffstat add={f.additions} del={f.deletions} />}
+    </div>
+  );
+}
+
+function Files({ files }: { files: Touched[] }) {
   const groups = (["code", "tests", "generated"] as const).map((g) => ({ g, items: files.filter((f) => fileGroup(f.path) === g) })).filter((x) => x.items.length);
   return (
     <div className="boxed files">
       {groups.map(({ g, items }) => (
         <div key={g}>
           {groups.length > 1 && <div className="sub-head">{t(("pull.files." + g) as any)}</div>}
-          {items.map((f) => {
-            const i = f.path.lastIndexOf("/");
-            return (
-              <div className="file" key={f.path}>
-                <FileCode2 size={13} className="faint" />
-                <span className="path">
-                  <span className="dir">{f.path.slice(0, i + 1)}</span>
-                  {f.path.slice(i + 1)}
-                </span>
-                <Diffstat add={f.additions} del={f.deletions} />
-              </div>
-            );
-          })}
+          {items.map((f) => (
+            <File f={f} key={f.path} />
+          ))}
         </div>
       ))}
+    </div>
+  );
+}
+
+const byLevel = (x: Risk, y: Risk) => (order[x.level] ?? 3) - (order[y.level] ?? 3);
+
+// Zone is one area of a change with what it does there, its risks and its files; the zone with no area holds the
+// risks of the change as a whole.
+interface Zone {
+  area: string;
+  what?: string;
+  risks: Risk[];
+  files: (Touched | { path: string })[];
+  adds: number;
+  dels: number;
+}
+
+function zonesOf(b: NonNullable<PullView["brief"]>, touched: Touched[]): Zone[] {
+  const byPath = new Map(touched.map((f) => [f.path, f]));
+  const zones: Zone[] = (b.changes || []).map((c) => {
+    const files = (c.files || []).map((path) => byPath.get(path) || { path });
+    const adds = files.reduce((n, f) => n + ("additions" in f ? f.additions : 0), 0);
+    const dels = files.reduce((n, f) => n + ("deletions" in f ? f.deletions : 0), 0);
+    return { area: c.area, what: c.what, risks: [], files, adds, dels };
+  });
+  const whole: Zone = { area: "", risks: [], files: [], adds: 0, dels: 0 };
+  for (const r of b.risks || []) (zones.find((z) => r.area && z.area === r.area) || whole).risks.push(r);
+  const worst = (z: Zone) => Math.min(3, ...z.risks.map((r) => order[r.level] ?? 3));
+  return (whole.risks.length ? [whole, ...zones] : zones)
+    .map((z) => ({ ...z, risks: [...z.risks].sort(byLevel) }))
+    .sort((x, y) => worst(x) - worst(y) || y.risks.length - x.risks.length || y.adds + y.dels - (x.adds + x.dels));
+}
+
+function plain(md: string) {
+  return md.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]/g, "");
+}
+
+function RiskRow({ r }: { r: Risk }) {
+  return (
+    <div className="risk">
+      <span className="level">
+        <RiskGlyph level={r.level} /> {t(("risk." + r.level) as any)}
+      </span>
+      <Markdown text={r.what} />
+      {r.new && <span className="tag tint blue new">{t("pull.new")}</span>}
+    </div>
+  );
+}
+
+function ZoneRow({ z }: { z: Zone }) {
+  const [open, setOpen] = useState(z.risks.length > 0);
+  const top = z.risks[0]?.level;
+  return (
+    <div className={"zone" + (open ? " open" : "")}>
+      <button className="zone-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <ChevronRight size={13} className="chev" />
+        <span className="zone-name">{z.area || t("pull.whole")}</span>
+        {!open && z.what && <span className="zone-what">{plain(z.what)}</span>}
+        <span className="zone-meta">
+          {z.risks.some((r) => r.new) && <span className="tag tint blue new">{t("pull.new")}</span>}
+          {top ? <RiskGlyph level={top} count={z.risks.length} title={tn("pull.zoneRisks", z.risks.length)} /> : <span className="faint">{t("pull.noRisks")}</span>}
+          {z.adds + z.dels > 0 && <Diffstat add={z.adds} del={z.dels} bar={false} />}
+        </span>
+      </button>
+      {open && (
+        <div className="zone-body">
+          {z.what && <Markdown text={z.what} />}
+          {z.risks.length > 0 && (
+            <div className="zone-risks">
+              {z.risks.map((r, i) => (
+                <RiskRow r={r} key={i} />
+              ))}
+            </div>
+          )}
+          {z.files.length > 0 && (
+            <div className="files zone-files">
+              {z.files.map((f) => (
+                <File f={f} key={f.path} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -85,9 +174,12 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
       </>
     );
   if (!p) return <Topbar crumbs={crumbs} back="/pulls" />;
-  const b = p.brief && !p.brief.error ? p.brief : undefined;
-  const risks = [...(b?.risks || [])].sort((x, y) => (order[x.level] ?? 3) - (order[y.level] ?? 3));
+  const b = p.brief?.summary ? p.brief : undefined;
+  const risks = [...(b?.risks || [])].sort(byLevel);
   const top = risks[0]?.level;
+  const zones = b ? zonesOf(b, p.files_touched) : [];
+  const fresh = risks.filter((r) => r.new).length;
+  const resolved = b?.resolved || [];
   const adds = p.files_touched.reduce((n, f) => n + f.additions, 0);
   const dels = p.files_touched.reduce((n, f) => n + f.deletions, 0);
   const waiting = p.state === "open" || p.state === "draft";
@@ -108,6 +200,11 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
               {p.brief_status === "stale" && b && (
                 <div className="banner">
                   <History size={14} /> {t("pull.staleBanner", { sha: b.read_commit.slice(0, 7) })}
+                </div>
+              )}
+              {p.brief_status === "failed" && b && (
+                <div className="banner">
+                  <TriangleAlert size={14} /> {t("pull.failedBanner", { why: p.brief?.error || "", sha: b.read_commit.slice(0, 7) })}
                 </div>
               )}
               {!b ? (
@@ -139,6 +236,23 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                       <Diffstat add={adds} del={dels} bar={false} />
                     </span>
                   </div>
+                  {b.compared_with && (
+                    <div className="since">
+                      <div className="since-head">
+                        <GitCompareArrows size={13} /> {t("pull.since", { sha: b.compared_with.slice(0, 7) })}
+                      </div>
+                      {b.since && <Markdown text={b.since} />}
+                      <div className="since-counts">
+                        {fresh > 0 && <span className="tag tint blue">{tn("pull.newRisks", fresh)}</span>}
+                        {resolved.length > 0 && (
+                          <span className="tag tint green">
+                            <CircleCheck size={12} /> {tn("pull.resolvedCount", resolved.length)}
+                          </span>
+                        )}
+                        {fresh === 0 && resolved.length === 0 && <span className="faint">{t("pull.sameRisks")}</span>}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
               {b && (
@@ -146,17 +260,37 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                   <h3>{t("pull.why")}</h3>
                   <Markdown text={b.why} />
                   <Items title={t("pull.check")} items={b.check} />
-                  {risks.length > 0 && (
+                  {zones.length > 0 && (
                     <>
                       <h3>
-                        {t("pull.risks")} <span className="n">{risks.length}</span>
+                        {t("pull.zones")} <span className="n">{tn("pull.zoneRisks", risks.length)}</span>
                       </h3>
-                      {risks.map((r, i) => (
-                        <div className="risk" key={i}>
+                      <div className="zones">
+                        {zones.map((z) => (
+                          <ZoneRow z={z} key={z.area || "-"} />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {resolved.length > 0 && b.compared_with && (
+                    <>
+                      <h3>
+                        {t("pull.resolved", { sha: b.compared_with.slice(0, 7) })} <span className="n">{resolved.length}</span>
+                      </h3>
+                      {resolved.map((r, i) => (
+                        <div className="risk resolved" key={i}>
                           <span className="level">
                             <RiskGlyph level={r.level} /> {t(("risk." + r.level) as any)}
                           </span>
-                          <Markdown text={r.what} />
+                          <div className="what">
+                            <Markdown text={r.what} />
+                            {r.how && (
+                              <div className="how">
+                                <CircleCheck size={13} />
+                                <Markdown text={r.how} />
+                              </div>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </>
@@ -172,18 +306,6 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                     <>
                       <h3>{t("pull.mixed")}</h3>
                       <Markdown text={b.mixed} />
-                    </>
-                  )}
-                  {b.changes && b.changes.length > 0 && (
-                    <>
-                      <h3>{t("pull.changes")}</h3>
-                      <ul>
-                        {b.changes.map((c, i) => (
-                          <li key={i}>
-                            <Markdown text={`**${c.area}**: ${c.what}`} />
-                          </li>
-                        ))}
-                      </ul>
                     </>
                   )}
                 </>

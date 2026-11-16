@@ -14,33 +14,50 @@ import (
 
 // Brief is what a person needs to know of a pull request to decide on merging it, or to understand it after: what
 // it does and why, by area, the choices nobody asked for, its risks, what to look at, and what it does beyond what it
-// was asked or mixes in. SHA is the commit it read, and Agent the run that wrote it.
+// was asked or mixes in. SHA is the commit it read, and Agent the run that wrote it. A brief that follows an earlier
+// one, Before, says what changed Since, which risks are new, and which of the earlier ones are Resolved.
 type Brief struct {
-	Summary   string        `json:"summary"`
-	Why       string        `json:"why"`
-	Changes   []BriefChange `json:"changes"`
-	Decisions []string      `json:"decisions"`
-	Risks     []BriefRisk   `json:"risks"`
-	Check     []string      `json:"check"`
-	Beyond    string        `json:"beyond"`
-	Mixed     string        `json:"mixed"`
-	SHA       string        `json:"sha"`
-	Agent     agent.Result  `json:"agent"`
-	Tampered  bool          `json:"tampered,omitempty"`
-	Error     string        `json:"error,omitempty"`
+	Summary   string          `json:"summary"`
+	Why       string          `json:"why"`
+	Changes   []BriefChange   `json:"changes"`
+	Decisions []string        `json:"decisions"`
+	Risks     []BriefRisk     `json:"risks"`
+	Check     []string        `json:"check"`
+	Beyond    string          `json:"beyond"`
+	Mixed     string          `json:"mixed"`
+	Before    string          `json:"before,omitempty"`
+	Since     string          `json:"since,omitempty"`
+	Resolved  []BriefResolved `json:"resolved,omitempty"`
+	SHA       string          `json:"sha"`
+	Agent     agent.Result    `json:"agent"`
+	Tampered  bool            `json:"tampered,omitempty"`
+	Error     string          `json:"error,omitempty"`
 }
 
-// BriefChange is what a change does in one area of the code.
+// BriefChange is what a change does in one area of the code, and the files it touches there.
 type BriefChange struct {
-	Area string `json:"area"`
-	What string `json:"what"`
+	Area  string   `json:"area"`
+	What  string   `json:"what"`
+	Files []string `json:"files,omitempty"`
 }
 
-// BriefRisk is something that could go wrong once a change is merged, high, medium or low.
+// BriefRisk is something that could go wrong once a change is merged, high, medium or low, in one of the areas of
+// the change or in none. New says the brief before did not have it.
 type BriefRisk struct {
 	Level string `json:"level"`
+	Area  string `json:"area,omitempty"`
 	What  string `json:"what"`
+	New   bool   `json:"new,omitempty"`
 }
+
+// BriefResolved is a risk of the brief before that the commits since took away, and how.
+type BriefResolved struct {
+	BriefRisk
+	How string `json:"how,omitempty"`
+}
+
+// Good reports whether the brief has something to read, though a later attempt may have failed.
+func (b Brief) Good() bool { return b.Summary != "" }
 
 // PullRequest is what the briefer reads of a pull request: where its commits are, what it says, and what kamar
 // knows of why it was made, such as its task, its issue and its review.
@@ -57,14 +74,29 @@ type PullRequest struct {
 	Base     string
 	BaseSHA  string
 	Context  string
+	Before   *Brief
 }
 
-const briefSchema = `{"type":"object","additionalProperties":false,"required":["summary","why","changes","decisions","risks","check","beyond","mixed"],"properties":{` +
+const briefSchema = `{"type":"object","additionalProperties":false,"required":["summary","why","changes","decisions","risks","check","beyond","mixed","since","gone"],"properties":{` +
 	`"summary":{"type":"string"},"why":{"type":"string"},` +
-	`"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["area","what"],"properties":{"area":{"type":"string"},"what":{"type":"string"}}}},` +
+	`"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["area","what","files"],"properties":{"area":{"type":"string"},"what":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}}}},` +
 	`"decisions":{"type":"array","items":{"type":"string"}},` +
-	`"risks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["level","what"],"properties":{"level":{"type":"string","enum":["high","medium","low"]},"what":{"type":"string"}}}},` +
-	`"check":{"type":"array","items":{"type":"string"}},"beyond":{"type":"string"},"mixed":{"type":"string"}}}`
+	`"risks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["level","area","what","before"],"properties":{"level":{"type":"string","enum":["high","medium","low"]},"area":{"type":"string"},"what":{"type":"string"},"before":{"type":"integer"}}}},` +
+	`"check":{"type":"array","items":{"type":"string"}},"beyond":{"type":"string"},"mixed":{"type":"string"},` +
+	`"since":{"type":"string"},` +
+	`"gone":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["risk","how"],"properties":{"risk":{"type":"integer"},"how":{"type":"string"}}}}}}`
+
+// answer is what the briefer answers beyond the brief itself: for each risk, the number of the earlier brief's risk
+// it carries on, and the earlier risks that are gone.
+type answer struct {
+	Risks []struct {
+		Before int `json:"before"`
+	} `json:"risks"`
+	Gone []struct {
+		Risk int    `json:"risk"`
+		How  string `json:"how"`
+	} `json:"gone"`
+}
 
 // Brief has an agent that only reads write a brief of a pull request, in a worktree of kamar's clone at the pull
 // request's head, made for it and removed after. Whatever the agent changes there is dropped with it.
@@ -76,7 +108,14 @@ func (f Factory) Brief(ctx context.Context, pr PullRequest) (Brief, error) {
 		return Brief{}, err
 	}
 	defer repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), w) })
-	prompt, err := briefPrompt(pr, base)
+	if pr.Before != nil && !pr.Before.Good() {
+		pr.Before = nil
+	}
+	since := ""
+	if pr.Before != nil && pr.Before.SHA != "" && clone.Has(ctx, pr.Before.SHA) {
+		since = pr.Before.SHA
+	}
+	prompt, err := briefPrompt(pr, base, since)
 	if err != nil {
 		return Brief{}, err
 	}
@@ -96,11 +135,57 @@ func (f Factory) Brief(ctx context.Context, pr PullRequest) (Brief, error) {
 	case len(b.Agent.Structured) == 0:
 		return b, fmt.Errorf("the briefer ended without a brief")
 	}
+	var a answer
 	if err := json.Unmarshal(b.Agent.Structured, &b); err != nil {
 		return b, fmt.Errorf("the briefer's brief: %w", err)
 	}
+	if err := json.Unmarshal(b.Agent.Structured, &a); err != nil {
+		return b, fmt.Errorf("the briefer's brief: %w", err)
+	}
 	b.SHA = pr.HeadSHA
+	b.tidy(pr.Before, a)
 	return b, nil
+}
+
+// tidy keeps each risk in an area the brief has, and, after an earlier brief, marks the risks it did not have and
+// lists those it had and this one does not, with how the briefer says they went away.
+func (b *Brief) tidy(before *Brief, a answer) {
+	areas := map[string]string{}
+	for _, c := range b.Changes {
+		areas[strings.ToLower(strings.TrimSpace(c.Area))] = c.Area
+	}
+	for i := range b.Risks {
+		b.Risks[i].Area = areas[strings.ToLower(strings.TrimSpace(b.Risks[i].Area))]
+		b.Risks[i].New = false
+	}
+	b.Since, b.Before, b.Resolved = strings.TrimSpace(b.Since), "", nil
+	if before == nil || !before.Good() {
+		b.Since = ""
+		return
+	}
+	b.Before = before.SHA
+	kept := map[int]bool{}
+	for i := range b.Risks {
+		n := 0
+		if i < len(a.Risks) {
+			n = a.Risks[i].Before
+		}
+		if n >= 1 && n <= len(before.Risks) {
+			kept[n] = true
+		} else {
+			b.Risks[i].New = true
+		}
+	}
+	how := map[int]string{}
+	for _, g := range a.Gone {
+		how[g.Risk] = strings.TrimSpace(g.How)
+	}
+	for i, r := range before.Risks {
+		if !kept[i+1] {
+			r.New = false
+			b.Resolved = append(b.Resolved, BriefResolved{BriefRisk: r, How: how[i+1]})
+		}
+	}
 }
 
 // readAt brings the pull request's head and base into the clone and makes a worktree at its head, under the clone's
@@ -135,7 +220,7 @@ func (f Factory) readAt(ctx context.Context, dir string, pr PullRequest, name st
 	return clone, w, base, err
 }
 
-var briefTemplate = template.Must(template.New("brief").Parse(`You are briefing a person on a pull request, so they know what they would merge, or understand it once merged. You only read: you change nothing.
+var briefTemplate = template.Must(template.New("brief").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }}).Parse(`You are briefing a person on a pull request, so they know what they would merge, or understand it once merged. You only read: you change nothing.
 
 Pull request #{{.Number}}, "{{.Title}}", by {{.Author}}, from {{.Head}} into {{.Base}}.
 
@@ -150,21 +235,35 @@ Read the change with git diff {{.BaseRev}}...HEAD and git log {{.BaseRev}}..HEAD
 Write for someone busy who has to decide whether to merge this:
 - summary: what the change does, in plain words, in two or three sentences.
 - why: the reason for it, from the description, the issue or what kamar knows. If nothing says why, say that: do not guess a reason.
-- changes: the change grouped by area of the code, each with what it does there.
+- changes: the change grouped by area of the code, each with what it does there and the files it touches there, as git names them.
 - decisions: choices the change makes that nobody asked for, such as a behaviour picked where the task left it open.
-- risks: what could go wrong once this is merged, each high, medium or low. None is a fine answer.
+- risks: what could go wrong once this is merged, each high, medium or low, with the area of changes it falls in, or empty when it is not one. None is a fine answer.
 - check: the few things a person should look at closely before merging.
 - beyond: what it does beyond what it was asked to do; empty when nothing.
 - mixed: unrelated changes it mixes into one pull request; empty when none.
 Be concrete and short: name the files, functions and behaviours. Give it as the structured answer.
-`))
+{{if .Before}}
+You briefed this pull request before, at {{.Before.SHA}}. That brief said:
+{{.Before.Summary}}
+{{if .Before.Risks}}Its risks, by number:
+{{range $i, $r := .Before.Risks}}{{inc $i}}. [{{$r.Level}}] {{$r.What}}
+{{end}}{{else}}It saw no risks.
+{{end}}{{if .Since}}Read what changed since with git diff {{.Since}}..HEAD and git log {{.Since}}..HEAD.{{else}}That commit is gone, as when the branch's history is rewritten, so tell what changed by comparing the change with that brief.{{end}}
+Brief the change as it is now, as above, and then:
+- since: what the commits after that brief changed, in a sentence or two.
+- before, on each risk: the number of the earlier risk it carries on, even if reworded; 0 when it is new.
+- gone: each earlier risk this change no longer has, by number, with how it went away.
+{{else}}
+This is the first brief of this pull request: give since empty, before 0 on each risk, and gone empty.
+{{end}}`))
 
-func briefPrompt(pr PullRequest, base string) (string, error) {
+func briefPrompt(pr PullRequest, base, since string) (string, error) {
 	var b strings.Builder
 	err := briefTemplate.Execute(&b, struct {
 		PullRequest
 		BaseRev string
-	}{pr, base})
+		Since   string
+	}{pr, base, since})
 	return b.String(), err
 }
 

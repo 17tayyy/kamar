@@ -68,3 +68,55 @@ func TestABriefWithoutAnAnswerFails(t *testing.T) {
 		t.Errorf("the briefer's worktree was left: %v", entries)
 	}
 }
+
+func TestABriefAfterAnotherSaysWhatChanged(t *testing.T) {
+	src, head, base := pullSource(t)
+	state := t.TempDir()
+	bin := writeScript(t, `cat > "`+state+`/prompt"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":3,"structured_output":{"summary":"Retries webhooks, tested.","why":"ENG-1.","changes":[{"area":"Webhooks","what":"retry","files":["retry.go"]}],"decisions":[],"risks":[{"level":"medium","area":"webhooks ","what":"Duplicates, still.","before":2},{"level":"low","area":"billing","what":"A new log line.","before":0},{"level":"low","area":"","what":"Made up.","before":9}],"check":[],"beyond":"","mixed":"","since":"Adds a test for the retries.","gone":[{"risk":1,"how":"The loop now stops after three tries."}]}}'`)
+	f := Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}}
+	before := &Brief{Summary: "Retries webhooks.", SHA: base, Risks: []BriefRisk{
+		{Level: "high", Area: "webhooks", What: "It may retry forever."}, {Level: "medium", What: "Duplicate events."}}}
+	pr := PullRequest{Source: src, FetchURL: src, Number: 7, Title: "Retry webhooks", HeadSHA: head, Base: "main", BaseSHA: base, Before: before}
+	b, err := f.Brief(context.Background(), pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Before != base || b.Since != "Adds a test for the retries." || b.Changes[0].Files[0] != "retry.go" {
+		t.Errorf("brief = %+v", b)
+	}
+	if r := b.Risks; r[0].Area != "Webhooks" || r[0].New || r[1].Area != "" || !r[1].New || !r[2].New {
+		t.Errorf("risks = %+v", r)
+	}
+	if len(b.Resolved) != 1 || b.Resolved[0].What != "It may retry forever." || b.Resolved[0].Level != "high" ||
+		b.Resolved[0].How != "The loop now stops after three tries." {
+		t.Errorf("resolved = %+v", b.Resolved)
+	}
+	prompt, _ := os.ReadFile(filepath.Join(state, "prompt"))
+	for _, want := range []string{"You briefed this pull request before, at " + base, "1. [high] It may retry forever.", "2. [medium] Duplicate events.",
+		"git diff " + base + "..HEAD"} {
+		if !strings.Contains(string(prompt), want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+
+	before.SHA = strings.Repeat("e", 40)
+	if _, err := f.Brief(context.Background(), pr); err != nil {
+		t.Fatal(err)
+	}
+	if prompt, _ := os.ReadFile(filepath.Join(state, "prompt")); !strings.Contains(string(prompt), "That commit is gone") || strings.Contains(string(prompt), "git diff "+before.SHA) {
+		t.Errorf("after a rewritten history, the prompt is:\n%s", prompt)
+	}
+
+	pr.Before = nil
+	b, err = f.Brief(context.Background(), pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Before != "" || b.Since != "" || len(b.Resolved) != 0 || b.Risks[1].New {
+		t.Errorf("a first brief = %+v", b)
+	}
+	if prompt, _ := os.ReadFile(filepath.Join(state, "prompt")); !strings.Contains(string(prompt), "This is the first brief") {
+		t.Errorf("a first brief was asked as:\n%s", prompt)
+	}
+}

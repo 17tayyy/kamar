@@ -1,6 +1,6 @@
 import type { PullLine } from "../api";
 import { ago, hoursSince } from "../format";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { link } from "../router";
 import { Diffstat } from "./Diffstat";
 import { Avatar } from "./People";
@@ -35,6 +35,11 @@ export function PullRow({ p, verb, sel }: { p: PullLine; verb?: string; sel?: Se
         <div className="sub">{p.brief?.summary || (p.brief_status === "none" ? t("pulls.brief.none") : p.pull)}</div>
       </div>
       <div className="end">
+        {!!p.brief?.new_risks && (
+          <span className="tag tint blue" title={tn("pull.newRisks", p.brief.new_risks)}>
+            {t("pull.new")}
+          </span>
+        )}
         {highRisks(p) > 0 && <RiskGlyph level="high" count={highRisks(p)} title={p.brief?.high_risks?.join("\n")} />}
         {p.overlaps_with?.length ? <OverlapGlyph with={p.overlaps_with} /> : null}
         <BriefGlyph status={p.brief_status} />

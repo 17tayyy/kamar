@@ -145,17 +145,28 @@ func listPull(out io.Writer, p store.Pull, overlap []int) {
 	switch {
 	case !ok:
 		fmt.Fprintln(out, "    no brief yet")
-	case b.Error != "":
+	case !b.Good():
 		fmt.Fprintln(out, "    the brief failed: "+b.Error)
 	default:
 		fmt.Fprintln(out, "    "+b.Summary)
 		if b.Why != "" {
 			fmt.Fprintln(out, "    why: "+b.Why)
 		}
+		fresh := 0
 		for _, r := range b.Risks {
 			if r.Level == "high" {
 				fmt.Fprintln(out, "    high risk: "+r.What)
 			}
+			if r.New {
+				fresh++
+			}
+		}
+		if fresh > 0 || len(b.Resolved) > 0 {
+			risks := "risks"
+			if fresh == 1 {
+				risks = "risk"
+			}
+			fmt.Fprintf(out, "    since the brief of %s: %d new %s, %d resolved\n", short(b.Before), fresh, risks, len(b.Resolved))
 		}
 		if b.Beyond != "" {
 			fmt.Fprintln(out, "    beyond what it was asked: "+b.Beyond)
@@ -253,15 +264,38 @@ func showPull(out io.Writer, p store.Pull, overlap []int) {
 		fmt.Fprintln(out, "\nno brief yet: kamar watch writes it")
 		return
 	}
-	if b.Error != "" {
+	if !b.Good() {
 		fmt.Fprintln(out, "\nthe brief failed: "+b.Error)
 		return
 	}
+	if b.Error != "" {
+		fmt.Fprintf(out, "\nthe brief of the latest commit failed: %s; this one read %s\n", b.Error, short(b.SHA))
+	}
 	fmt.Fprintln(out, "\n"+b.Summary)
 	fmt.Fprintln(out, "\nwhy: "+b.Why)
-	section(out, "changes", len(b.Changes), func(i int) string { return b.Changes[i].Area + ": " + b.Changes[i].What })
+	if b.Before != "" {
+		fmt.Fprintf(out, "\nsince the brief of %s: %s\n", short(b.Before), b.Since)
+	}
+	section(out, "changes", len(b.Changes), func(i int) string {
+		c := b.Changes[i]
+		line := c.Area + ": " + c.What
+		if len(c.Files) > 0 {
+			line += " (" + strings.Join(c.Files, ", ") + ")"
+		}
+		return line
+	})
 	section(out, "decided without being asked", len(b.Decisions), func(i int) string { return b.Decisions[i] })
-	section(out, "risks", len(b.Risks), func(i int) string { return "[" + b.Risks[i].Level + "] " + b.Risks[i].What })
+	section(out, "risks", len(b.Risks), func(i int) string { return riskLine(b.Risks[i]) })
+	if b.Before != "" {
+		section(out, "resolved since the brief of "+short(b.Before), len(b.Resolved), func(i int) string {
+			r := b.Resolved[i]
+			line := riskLine(r.BriefRisk)
+			if r.How != "" {
+				line += "\n    " + r.How
+			}
+			return line
+		})
+	}
 	section(out, "look closely at", len(b.Check), func(i int) string { return b.Check[i] })
 	if b.Beyond != "" {
 		fmt.Fprintln(out, "\nbeyond what it was asked: "+b.Beyond)
@@ -274,6 +308,17 @@ func showPull(out io.Writer, p store.Pull, overlap []int) {
 		note = "an older commit than its head"
 	}
 	fmt.Fprintf(out, "\n(brief of %s, %s)\n", short(b.SHA), note)
+}
+
+func riskLine(r factory.BriefRisk) string {
+	line := "[" + r.Level + "] "
+	if r.New {
+		line = "[" + r.Level + ", new] "
+	}
+	if r.Area != "" {
+		line += r.Area + ": "
+	}
+	return line + r.What
 }
 
 func section(out io.Writer, title string, n int, item func(int) string) {

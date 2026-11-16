@@ -192,7 +192,8 @@ var tools = []tool{
 		Name:  "list_pulls",
 		Title: "List pull requests",
 		Description: "The pull requests kamar follows, everyone's and not only kamar's, the most recently updated first, each with its brief " +
-			"in short: what it does, why, its high risks and what it does beyond what it was asked. The open ones are " +
+			"in short: what it does, why, its high risks, how many risks are new since its brief before, and what it does beyond " +
+			"what it was asked. The open ones are " +
 			"those waiting for a merge; overlaps_with names the open ones of the same repository that touch a file it " +
 			"touches. brief_status says whether the brief read its latest commit.",
 		InputSchema: object(nil, map[string]any{
@@ -208,9 +209,11 @@ var tools = []tool{
 	{
 		Name:  "get_pull",
 		Title: "Read a pull request and its brief",
-		Description: "A pull request whole with its brief: what it does and why, its changes by area, the choices it made " +
-			"that nobody asked for, its risks, what to look at before merging, what it does beyond what it was asked and " +
-			"what it mixes in; also the files it touches, the task kamar made it for, and the release that carried it.",
+		Description: "A pull request whole with its brief: what it does and why, its changes by area with their files, the " +
+			"choices it made that nobody asked for, its risks with the area each falls in, what to look at before merging, " +
+			"what it does beyond what it was asked and what it mixes in; also the files it touches, the task kamar made it " +
+			"for, and the release that carried it. A brief written after an earlier one, compared_with, says what changed " +
+			"since, marks its new risks and lists the earlier ones resolved.",
 		InputSchema: object([]string{"number"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -644,6 +647,7 @@ type briefLine struct {
 	Summary   string   `json:"summary"`
 	Why       string   `json:"why"`
 	HighRisks []string `json:"high_risks,omitempty"`
+	NewRisks  int      `json:"new_risks,omitempty"`
 	Beyond    string   `json:"beyond,omitempty"`
 	Mixed     string   `json:"mixed,omitempty"`
 }
@@ -663,6 +667,9 @@ func pullLineOf(p store.Pull, overlaps map[string][]int) pullLine {
 		for _, r := range b.Risks {
 			if r.Level == "high" {
 				l.Brief.HighRisks = append(l.Brief.HighRisks, r.What)
+			}
+			if r.New {
+				l.Brief.NewRisks++
 			}
 		}
 	}
@@ -713,16 +720,19 @@ type pullView struct {
 }
 
 type briefView struct {
-	Summary   string                `json:"summary"`
-	Why       string                `json:"why"`
-	Changes   []factory.BriefChange `json:"changes,omitempty"`
-	Decisions []string              `json:"decisions,omitempty"`
-	Risks     []factory.BriefRisk   `json:"risks,omitempty"`
-	Check     []string              `json:"check,omitempty"`
-	Beyond    string                `json:"beyond,omitempty"`
-	Mixed     string                `json:"mixed,omitempty"`
-	Read      string                `json:"read_commit"`
-	Error     string                `json:"error,omitempty"`
+	Summary   string                  `json:"summary"`
+	Why       string                  `json:"why"`
+	Changes   []factory.BriefChange   `json:"changes,omitempty"`
+	Decisions []string                `json:"decisions,omitempty"`
+	Risks     []factory.BriefRisk     `json:"risks,omitempty"`
+	Check     []string                `json:"check,omitempty"`
+	Beyond    string                  `json:"beyond,omitempty"`
+	Mixed     string                  `json:"mixed,omitempty"`
+	Before    string                  `json:"compared_with,omitempty"`
+	Since     string                  `json:"since,omitempty"`
+	Resolved  []factory.BriefResolved `json:"resolved,omitempty"`
+	Read      string                  `json:"read_commit"`
+	Error     string                  `json:"error,omitempty"`
 }
 
 func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -758,7 +768,7 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		HeadSHA: p.Pull.HeadSHA, Touched: p.Files}
 	if b, ok := brief(p); ok {
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
-			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Read: b.SHA, Error: b.Error}
+			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}
 	}
 	if p.Pull.Merged != nil {
 		rels, err := s.Store.Releases(p.Repo, 1000)

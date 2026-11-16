@@ -757,6 +757,11 @@ kbd {
   color: var(--accent);
 }
 
+.tag.blue {
+  background: color-mix(in oklch, var(--blue) 13%, transparent);
+  color: var(--blue);
+}
+
 .glyph {
   display: inline-flex;
   align-items: center;
@@ -4538,4 +4543,199 @@ a.row.selected:hover {
   background: var(--hover);
   color: var(--text-2);
   font-size: 12.5px;
+}
+
+/* Areas and risks of a brief */
+
+.since {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--hover);
+  font-size: 13px;
+}
+
+.since-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+}
+
+.since .md p {
+  margin: 0;
+}
+
+.since-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.zones {
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-card), var(--inset);
+}
+
+.zone + .zone {
+  border-top: var(--hair) solid var(--line);
+}
+
+.zone-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 13px;
+  transition: background-color var(--d2) var(--ease);
+}
+
+.zone-head:hover {
+  background: var(--hover);
+}
+
+.zone-head .chev {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--d2) var(--ease);
+}
+
+.zone.open .zone-head .chev {
+  transform: rotate(90deg);
+}
+
+.zone-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--w-semi);
+}
+
+.zone-what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.zone-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.zone-body {
+  padding: 0 14px 12px 33px;
+  font-size: 13px;
+}
+
+.zone-body > .md p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.zone-risks {
+  margin-top: 6px;
+}
+
+.risk > .md,
+.risk .what {
+  flex: 1;
+  min-width: 0;
+}
+
+.risk .new {
+  flex: none;
+}
+
+.risk.resolved .level,
+.risk.resolved .what > .md {
+  color: var(--text-3);
+}
+
+.risk.resolved .level .glyph {
+  opacity: 0.55;
+}
+
+.risk .how {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--text-2);
+}
+
+.risk .how svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--green);
+}
+
+.risk .how .md p {
+  margin: 0;
+}
+
+.zone-files {
+  margin: 6px -6px 0 -16px;
+}
+
+@media (max-width: 640px) {
+  .zone-what {
+    display: none;
+  }
+
+  .zone-name {
+    flex: 1;
+    max-width: none;
+  }
+
+  .zone-body {
+    padding-left: 14px;
+  }
+
+  .zone-files {
+    margin-left: -6px;
+  }
+}
+
+@media (max-width: 640px) {
+  .brief .risk {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+  }
+
+  .brief .risk .level {
+    width: auto;
+  }
+
+  .brief .risk .new {
+    order: 1;
+  }
+
+  .brief .risk > .md,
+  .brief .risk .what {
+    order: 2;
+    flex-basis: 100%;
+  }
 }

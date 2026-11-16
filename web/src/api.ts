@@ -72,6 +72,7 @@ export interface BriefLine {
   summary: string;
   why: string;
   high_risks?: string[];
+  new_risks?: number;
   beyond?: string;
   mixed?: string;
 }
@@ -93,6 +94,13 @@ export interface PullLine {
   brief?: BriefLine;
 }
 
+export interface Risk {
+  level: string;
+  area?: string;
+  what: string;
+  new?: boolean;
+}
+
 export interface PullView extends Omit<PullLine, "brief"> {
   body: string;
   head: string;
@@ -102,12 +110,15 @@ export interface PullView extends Omit<PullLine, "brief"> {
   brief?: {
     summary: string;
     why: string;
-    changes?: { area: string; what: string }[];
+    changes?: { area: string; what: string; files?: string[] }[];
     decisions?: string[];
-    risks?: { level: string; what: string }[];
+    risks?: Risk[];
     check?: string[];
     beyond?: string;
     mixed?: string;
+    compared_with?: string;
+    since?: string;
+    resolved?: (Risk & { how?: string })[];
     read_commit: string;
     error?: string;
   };

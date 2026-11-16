@@ -174,8 +174,9 @@ func (w *Watcher) Wanting() ([]store.Pull, error) {
 	return out, nil
 }
 
-// BriefNext briefs up to n of the pull requests that need it, and returns how many it briefed. A brief that fails is
-// kept with its error, so the same commit is not tried again.
+// BriefNext briefs up to n of the pull requests that need it, and returns how many it briefed. A brief after an
+// earlier one tells what changed since. A brief that fails is kept with its error, so the same commit is not tried
+// again, along with the earlier brief, which still tells what the pull request was.
 func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 	pulls, err := w.Wanting()
 	if err != nil {
@@ -200,15 +201,22 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 			continue
 		}
 		gr, _ := github.ParseRemote("https://github.com/" + p.Repo)
+		var before *factory.Brief
+		if old, ok := readBrief(p); ok && old.Good() {
+			before = &old
+		}
 		b, err := w.Factory.Brief(ctx, factory.PullRequest{
 			Source: r.Source, FetchURL: w.fetchURL(gr), Token: clients[p.Repo].Token, Number: p.Pull.Number,
 			Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author, Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA,
-			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p),
+			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before,
 		})
 		if ctx.Err() != nil {
 			return done, nil
 		}
 		if err != nil {
+			if before != nil {
+				b = *before
+			}
 			b.Error = err.Error()
 			w.say("%s#%d: %v", p.Repo, p.Pull.Number, err)
 		} else {
@@ -224,6 +232,11 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		done++
 	}
 	return done, nil
+}
+
+func readBrief(p store.Pull) (factory.Brief, bool) {
+	var b factory.Brief
+	return b, len(p.Brief) > 0 && json.Unmarshal(p.Brief, &b) == nil
 }
 
 // context is what kamar knows of why a pull request was made: the task it came from, what its agent said and what

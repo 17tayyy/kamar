@@ -116,6 +116,10 @@ func newWorld(t *testing.T) *world {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
 cat > "` + w.prompts + `/$(git rev-parse --short HEAD)"
+if [ -f "` + w.prompts + `/fail" ]; then
+  echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"b"}'
+  exit 0
+fi
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":2,"structured_output":{"summary":"It does a thing.","why":"Because.","changes":[],"decisions":[],"risks":[],"check":[],"beyond":"","mixed":""}}'
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -183,5 +187,41 @@ func TestBriefNextBriefsWhatNeedsIt(t *testing.T) {
 	}
 	if wanting, _ := w.watcher.Wanting(); len(wanting) != 0 {
 		t.Errorf("still wanting a brief: %+v", wanting)
+	}
+
+	first := w.head7
+	git(t, w.src, "switch", "--quiet", "b7")
+	w.head7 = commit(t, w.src, "retry_test.go")
+	git(t, w.src, "update-ref", "refs/pull/7/head", w.head7)
+	git(t, w.src, "switch", "--quiet", "main")
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.watcher.BriefNext(context.Background(), 10); err != nil || n != 1 {
+		t.Fatalf("briefing #7 again = %d, %v", n, err)
+	}
+	prompt, _ = os.ReadFile(filepath.Join(w.prompts, w.head7[:7]))
+	if !strings.Contains(string(prompt), "You briefed this pull request before, at "+first) || !strings.Contains(string(prompt), "git diff "+first+"..HEAD") {
+		t.Errorf("the second brief of #7 was asked as:\n%s", prompt)
+	}
+	seven, _ = w.store.GetPull("acme/api", 7)
+	if !strings.Contains(string(seven.Brief), `"before":"`+first+`"`) {
+		t.Errorf("the second brief of #7 does not say what it followed: %s", seven.Brief)
+	}
+
+	os.WriteFile(filepath.Join(w.prompts, "fail"), nil, 0o644)
+	git(t, w.src, "switch", "--quiet", "b7")
+	second := w.head7
+	w.head7 = commit(t, w.src, "retry_more.go")
+	git(t, w.src, "update-ref", "refs/pull/7/head", w.head7)
+	git(t, w.src, "switch", "--quiet", "main")
+	w.watcher.Sync(context.Background())
+	if n, err := w.watcher.BriefNext(context.Background(), 10); err != nil || n != 1 {
+		t.Fatalf("a failing brief of #7 = %d, %v", n, err)
+	}
+	seven, _ = w.store.GetPull("acme/api", 7)
+	if seven.BriefSHA != w.head7 || !strings.Contains(string(seven.Brief), `"summary":"It does a thing."`) ||
+		!strings.Contains(string(seven.Brief), `"sha":"`+second+`"`) || !strings.Contains(string(seven.Brief), `"error":"the briefer stopped`) {
+		t.Errorf("after a failing brief, #7 keeps %s at %s", seven.Brief, seven.BriefSHA)
 	}
 }
