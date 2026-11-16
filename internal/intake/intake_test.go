@@ -97,7 +97,7 @@ func TestPollTakesEachIssueOnce(t *testing.T) {
 		t.Errorf("the issues were asked as %+v", q.Variables)
 	}
 	task, ok, _ := l.Store.ForIssue("ENG-1")
-	if !ok || task.Source != "/code/api" || !task.WantsPR || task.State != store.Queued || len(task.Gates) != 1 || task.Gates[0].Name != "test" {
+	if !ok || task.Source != "/code/api" || !task.WantsPR || task.State != store.Backlog || len(task.Gates) != 1 || task.Gates[0].Name != "test" {
 		t.Fatalf("the task of ENG-1: %+v", task)
 	}
 	if task.Text != "Fix the pager\n\nIt is broken.\n\nFixes ENG-1" {
@@ -107,12 +107,11 @@ func TestPollTakesEachIssueOnce(t *testing.T) {
 		t.Error("an issue of a project no repository has was taken")
 	}
 	comments := f.of("commentCreate")
-	if len(comments) != 2 || comments[0].Variables["issue"] != "ENG-1" || !strings.Contains(comments[0].Variables["body"].(string), "kamar took this as task `"+task.ID+"`") {
+	if len(comments) != 2 || comments[0].Variables["issue"] != "ENG-1" || !strings.Contains(comments[0].Variables["body"].(string), "in its backlog as task `"+task.ID+"`") {
 		t.Errorf("comments = %+v", comments)
 	}
-	moves := f.of("issueUpdate")
-	if len(moves) != 1 || moves[0].Variables["issue"] != "ENG-1" || moves[0].Variables["state"] != "state-In Progress" {
-		t.Errorf("moves = %+v", moves)
+	if moves := f.of("issueUpdate"); len(moves) != 0 {
+		t.Errorf("an issue in kamar's backlog was moved to started: %+v", moves)
 	}
 	if n, err := l.Poll(context.Background()); err != nil || n != 0 {
 		t.Errorf("a second poll took %d, %v", n, err)
@@ -136,7 +135,7 @@ func TestFinishedTellsTheIssue(t *testing.T) {
 		}
 	}
 	moves := f.of("issueUpdate")
-	if len(moves) != 2 || moves[1].Variables["state"] != "state-In Review" {
+	if len(moves) != 1 || moves[0].Variables["state"] != "state-In Review" {
 		t.Errorf("moves = %+v", moves)
 	}
 }

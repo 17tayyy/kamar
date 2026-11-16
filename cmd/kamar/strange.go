@@ -255,7 +255,7 @@ func decide(ctx context.Context, s *strange.Strange, p store.Proposal, out io.Wr
 			fmt.Fprintln(out, later)
 			return
 		case valid:
-			decided, derr := s.Decide(ctx, p.ID, keep)
+			decided, derr := s.Decide(ctx, p.ID, keep, false)
 			if derr != nil {
 				fmt.Fprintln(out, "kamar:", derr)
 				return
@@ -432,11 +432,13 @@ func newProposalsCmd() *cobra.Command {
 }
 
 func newApproveCmd() *cobra.Command {
-	return &cobra.Command{
+	var start bool
+	cmd := &cobra.Command{
 		Use:   "approve <proposal> [item...]",
 		Short: "Approve a proposal of Strange's, whole or only the items given",
-		Long: "Approve a proposal of Strange's: all of it, or only the items numbered on its card. Its tasks are\n" +
-			"queued for kamar serve, and Strange hears of it in the conversation it proposed it in.",
+		Long: "Approve a proposal of Strange's: all of it, or only the items numbered on its card. Its tasks go to\n" +
+			"the backlog, where kamar start starts each, or are queued at once with --start; Strange hears of it in\n" +
+			"the conversation it proposed it in.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, s, err := openStrange("")
@@ -455,7 +457,7 @@ func newApproveCmd() *cobra.Command {
 			if !ok || len(keep) == 0 {
 				return fmt.Errorf("proposal %s has items 1 to %d", p.ID, len(p.Items))
 			}
-			decided, err := s.Decide(cmd.Context(), p.ID, keep)
+			decided, err := s.Decide(cmd.Context(), p.ID, keep, start)
 			if err != nil {
 				return err
 			}
@@ -463,6 +465,8 @@ func newApproveCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&start, "start", false, "start its tasks at once instead of leaving them in the backlog")
+	return cmd
 }
 
 func newRejectCmd() *cobra.Command {
@@ -476,7 +480,7 @@ func newRejectCmd() *cobra.Command {
 				return err
 			}
 			defer k.Close()
-			decided, err := s.Decide(cmd.Context(), args[0], nil)
+			decided, err := s.Decide(cmd.Context(), args[0], nil, false)
 			if err != nil {
 				return err
 			}

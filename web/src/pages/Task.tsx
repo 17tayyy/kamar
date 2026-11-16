@@ -177,6 +177,7 @@ export function Task({ id }: { id: string }) {
             </div>
           </div>
           <aside className="props">
+            {task.state === "backlog" && <StartTask task={task} />}
             {(task.state === "queued" || task.state === "running" || (task.state === "done" && !task.pr)) && (
               <div className="block next">
                 <div className="label">{t("pull.next")}</div>
@@ -272,6 +273,63 @@ function Where({ task }: { task: TaskView }) {
       <Monitor size={13} className="faint" /> <span className="strong">{task.machine}</span>
       {task.state === "queued" && m && !m.online && <span className="faint"> · {t("where.waitingFor", { name: task.machine })}</span>}
     </span>
+  );
+}
+
+// StartTask is the next step of a task in the backlog: start it, on kamar's server or on one of the user's computers,
+// or drop it.
+function StartTask({ task }: { task: TaskView }) {
+  const { data: machines } = useData<Machine[]>("/machines");
+  const { data: me } = useData<{ machine?: string }>("/me");
+  const [where, setWhere] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const machine = where ?? task.machine ?? me?.machine ?? "";
+  async function start() {
+    setBusy(true);
+    try {
+      await api(`/tasks/${task.id}/start`, { machine: machine || "server" });
+      toast(t("toast.started"), { sub: task.task });
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function drop() {
+    setBusy(true);
+    try {
+      await api(`/tasks/${task.id}/cancel`, {});
+      toast(t("toast.cancelled"), { sub: task.task });
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="block next">
+      <div className="label">{t("pull.next")}</div>
+      <div className="what">{t("task.next.backlog")}</div>
+      {machines && machines.length > 0 && (
+        <label className="pill start-where" title={t("where.title")}>
+          {machine ? <Monitor size={13} /> : <Cloud size={13} />}
+          <select value={machine} onChange={(e) => setWhere(e.target.value)}>
+            <option value="">{t("where.server")}</option>
+            {machines.map((m) => (
+              <option key={m.name} value={m.name}>
+                {m.online ? m.name : t("where.off", { name: m.name })}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <button className="btn primary" disabled={busy} onClick={start}>
+        <Play size={13} /> {t("task.start")}
+      </button>
+      <button className="btn quiet" disabled={busy} onClick={drop}>
+        {t("task.drop")}
+      </button>
+    </div>
   );
 }
 

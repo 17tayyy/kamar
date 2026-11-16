@@ -126,6 +126,39 @@ func newCancelCmd() *cobra.Command {
 	}
 }
 
+func newStartCmd() *cobra.Command {
+	var on string
+	cmd := &cobra.Command{
+		Use:   "start <id>",
+		Short: "Start a task of the backlog: queue it to run",
+		Long: "Start a task of the backlog: it is queued to run on kamar's server, or on the computer --on names, which\n" +
+			"runs it while it is on.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			t, err := k.store.Get(args[0])
+			if err != nil {
+				return err
+			}
+			if err := k.store.Begin(t.ID, on); err != nil {
+				return err
+			}
+			where := "kamar's server"
+			if on != "" {
+				where = on
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "started %s: queued to run on %s\n", t.ID, where)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&on, "on", "", "the computer to run it on (default: kamar's server)")
+	return cmd
+}
+
 func describe(out io.Writer, t store.Task) {
 	state := strings.ReplaceAll(string(t.State), "_", " ")
 	if t.State == store.Running && !t.StopAsked.IsZero() {

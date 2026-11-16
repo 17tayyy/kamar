@@ -473,7 +473,7 @@ func (s *Strange) clock() time.Time {
 
 // Decide settles a proposal as the user decided it: the items numbered in keep, counting from 1, run, and the rest
 // do not; with none kept, it is rejected. Strange hears of it in the proposal's conversation.
-func (s *Strange) Decide(ctx context.Context, id string, keep []int) (store.Proposal, error) {
+func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
 		return p, err
@@ -499,7 +499,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int) (store.Prop
 			dropped = append(dropped, strconv.Itoa(i+1))
 			continue
 		}
-		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it)
+		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
 		kept = append(kept, fmt.Sprintf("item %d: %s", i+1, it.Outcome))
 	}
 	if err := s.Store.SetItems(p.ID, p.Items); err != nil {
@@ -518,8 +518,9 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int) (store.Prop
 	return p, nil
 }
 
-// do carries out an approved item and says what came of it, with the task it queued.
-func (s *Strange) do(ctx context.Context, proposal string, it store.Item) (string, string) {
+// do carries out an approved item and says what came of it, with the task it made: in the backlog, or queued when
+// the user chose to start it.
+func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start bool) (string, string) {
 	switch it.Kind {
 	case store.ItemTask:
 		repos := s.Config.Get().Repos
@@ -536,12 +537,19 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item) (strin
 		if it.Issue != "" && !strings.Contains(text, it.Issue) {
 			text += "\n\nFixes " + it.Issue
 		}
-		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
-			Machine: s.Config.Get().Machine})
-		if err != nil {
-			return "not queued: " + err.Error(), ""
+		state := store.Backlog
+		if start {
+			state = store.Queued
 		}
-		return "queued as task " + t.ID, t.ID
+		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
+			Machine: s.Config.Get().Machine, State: state})
+		if err != nil {
+			return "not made: " + err.Error(), ""
+		}
+		if start {
+			return "queued as task " + t.ID, t.ID
+		}
+		return "put in the backlog as task " + t.ID + ", which the user starts when they want", t.ID
 	case store.ItemStop:
 		stopping, err := s.Store.Cancel(it.Target)
 		switch {

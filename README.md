@@ -48,8 +48,11 @@ repos:
     release: {tags: "v*"}         # or {branch: main}: what reaching production means
 ```
 
-- `kamar add` queues a task, `kamar tasks` and `kamar task <id>` show how they went, and
-  `kamar cancel <id>` takes one out of the queue or stops it while it runs. `kamar pause`
+- Nothing starts on its own. Tasks made in the app, approved from Strange or taken from Linear
+  wait in the backlog until you start each, from its page, on the server or one of your
+  computers; the app and Strange's card can also create and start at once. `kamar start <id>`
+  starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
+  they went, and `kamar cancel <id>` drops one or stops it while it runs. `kamar pause`
   keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
   same from the sidebar.
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and

@@ -20,6 +20,7 @@ const groups: { key: string; icon: TaskState; title: () => string; states: TaskS
   { key: "running", icon: "running", title: () => t("tasks.col.running"), states: ["running", "stopping"] },
   { key: "needs", icon: "needs_human", title: () => t("tasks.col.needs"), states: ["needs_human"] },
   { key: "queued", icon: "queued", title: () => t("tasks.col.queued"), states: ["queued"] },
+  { key: "backlog", icon: "backlog", title: () => t("tasks.col.backlog"), states: ["backlog"] },
   { key: "done", icon: "done", title: () => t("tasks.col.done"), states: ["done"] },
   { key: "stopped", icon: "cancelled", title: () => t("tasks.col.stopped"), states: ["not_done", "failed", "cancelled"] },
 ];
@@ -61,7 +62,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const listed = groups.flatMap((g) => shown.filter((x) => g.states.includes(x.state)));
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
   const picked = listed.filter((x) => sel.has(x.id));
-  const stoppable = picked.filter((x) => x.state === "queued" || x.state === "running");
+  const stoppable = picked.filter((x) => x.state === "backlog" || x.state === "queued" || x.state === "running");
   function choose(v: "list" | "board") {
     setView(v);
     try {

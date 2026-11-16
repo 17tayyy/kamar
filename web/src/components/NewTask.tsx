@@ -21,13 +21,13 @@ export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => vo
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => area.current?.focus(), []);
 
-  async function queue() {
+  async function queue(start: boolean) {
     if (!text.trim() || !repo || busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      const added = await api<{ id: string }>("/tasks", { repo, task: text, pr, machine: machine || "server", ...(base ? { base } : {}) });
-      toast(t("toast.taskQueued"), { sub: text.split("\n")[0] });
+      const added = await api<{ id: string }>("/tasks", { repo, task: text, pr, start, machine: machine || "server", ...(base ? { base } : {}) });
+      toast(start ? t("toast.taskQueued") : t("toast.taskBacklog"), { sub: text.split("\n")[0] });
       onClose();
       navigate("/tasks/" + added.id);
     } catch (e) {
@@ -59,7 +59,7 @@ export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => vo
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) queue();
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) queue(e.shiftKey);
                 }}
               />
             </div>
@@ -103,14 +103,17 @@ export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => vo
         )}
         <div className="dialog-foot">
           <span className="hint">
-            <Keys k={["Mod", "↵"]} /> {t("task.queue")}
+            <Keys k={["Mod", "↵"]} /> {t("task.create")}
           </span>
           <div className="right">
             <button className="btn quiet" onClick={onClose}>
               {t("common.cancel")}
             </button>
-            <button className="btn primary" disabled={busy || !text.trim() || !repo} onClick={queue}>
-              {t("task.queue")}
+            <button className="btn" disabled={busy || !text.trim() || !repo} onClick={() => queue(true)} title={t("task.createStartHint")}>
+              {t("task.createStart")}
+            </button>
+            <button className="btn primary" disabled={busy || !text.trim() || !repo} onClick={() => queue(false)}>
+              {t("task.create")}
             </button>
           </div>
         </div>

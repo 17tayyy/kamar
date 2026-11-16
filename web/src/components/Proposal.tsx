@@ -56,12 +56,14 @@ export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Propo
   const { data: tasks } = useData<TaskLine[]>(queued ? "/tasks?limit=300" : null);
   const allTasks = p.items.every((it) => it.kind === "task");
 
-  async function approve() {
+  const hasTasks = p.items.some((it, i) => it.kind === "task" && keep.includes(i + 1));
+
+  async function approve(start: boolean) {
     setBusy(true);
     try {
-      const d = await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep });
+      const d = await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep, start });
       setDecided(d);
-      toast(allTasks ? tn("toast.queued", keep.length) : t("toast.approved"), { sub: p.why });
+      toast(allTasks ? tn(start ? "toast.queued" : "toast.backlog", keep.length) : t("toast.approved"), { sub: p.why });
       onDecided?.();
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
@@ -145,7 +147,12 @@ export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Propo
           <button className="btn quiet" disabled={busy} onClick={reject}>
             {t("proposal.notNow")}
           </button>
-          <button className="btn primary" disabled={busy || keep.length === 0} onClick={approve}>
+          {hasTasks && (
+            <button className="btn" disabled={busy || keep.length === 0} onClick={() => approve(true)}>
+              {t("proposal.start")}
+            </button>
+          )}
+          <button className="btn primary" disabled={busy || keep.length === 0} onClick={() => approve(false)}>
             <Check size={13} />
             {allTasks ? tn("proposal.queue", keep.length) : tn("proposal.approveN", keep.length)}
           </button>

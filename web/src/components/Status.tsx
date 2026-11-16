@@ -7,6 +7,12 @@ import { t } from "../i18n";
 export function StatusIcon({ state, size = 14 }: { state: TaskState; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 14 14", className: "status-icon", "aria-label": stateName(state) };
   switch (state) {
+    case "backlog":
+      return (
+        <svg {...common}>
+          <circle cx="7" cy="7" r="5.6" fill="none" stroke="var(--text-3)" strokeWidth="1.5" strokeDasharray="2.2 2" />
+        </svg>
+      );
     case "queued":
       return (
         <svg {...common}>

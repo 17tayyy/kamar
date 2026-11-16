@@ -81,7 +81,7 @@ func (l *Linear) Poll(ctx context.Context) (int, error) {
 		if c.Repo == nil || c.Task != nil {
 			continue
 		}
-		t, err := l.Take(ctx, c.Issue, *c.Repo)
+		t, err := l.Take(ctx, c.Issue, *c.Repo, false)
 		if err != nil {
 			return taken, err
 		}
@@ -101,15 +101,24 @@ func (l *Linear) TakeByID(ctx context.Context, id string) (store.Task, error) {
 	if r == nil {
 		return store.Task{}, fmt.Errorf("no repository in kamar.yaml takes the issues of team %s, project %q", i.Team, i.Project)
 	}
-	return l.Take(ctx, i, *r)
+	return l.Take(ctx, i, *r, true)
 }
 
-// Take queues the task of an issue on a repository and tells the issue.
-func (l *Linear) Take(ctx context.Context, i linear.Issue, r config.Repo) (store.Task, error) {
+// Take makes the task of an issue on a repository and tells the issue: queued when start, as when the user names the
+// issue, or else in the backlog, where it waits for the user to start it.
+func (l *Linear) Take(ctx context.Context, i linear.Issue, r config.Repo, start bool) (store.Task, error) {
+	state := store.Backlog
+	if start {
+		state = store.Queued
+	}
 	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: TaskText(i), Gates: gates.Parse(r.Gates), WantsPR: true,
-		Machine: l.Config.Get().Machine})
+		Machine: l.Config.Get().Machine, State: state})
 	if err != nil {
 		return t, err
+	}
+	if !start {
+		l.tell(ctx, i.Identifier, fmt.Sprintf("kamar has this in its backlog as task `%s`: an agent works on it once it is started there.", t.ID))
+		return t, nil
 	}
 	l.tell(ctx, i.Identifier, fmt.Sprintf("kamar took this as task `%s`: an agent works on it, and a draft pull request will follow here.", t.ID))
 	if r.Linear.Started != "" {

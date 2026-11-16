@@ -373,13 +373,14 @@ func (s *Server) proposals(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Keep []int `json:"keep"`
+		Keep  []int `json:"keep"`
+		Start bool  `json:"start"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	p, err := s.Strange.Decide(r.Context(), r.PathValue("id"), in.Keep)
+	p, err := s.Strange.Decide(r.Context(), r.PathValue("id"), in.Keep, in.Start)
 	switch {
 	case errors.Is(err, store.ErrDecided):
 		fail(w, http.StatusConflict, err)

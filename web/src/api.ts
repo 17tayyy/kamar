@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { locale } from "./i18n";
 
-export type TaskState = "queued" | "running" | "stopping" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
+export type TaskState = "backlog" | "queued" | "running" | "stopping" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
 
 export interface TaskLine {
   id: string;
@@ -158,6 +158,7 @@ export interface Status {
   now: string;
   running: TaskLine[];
   queued: TaskLine[];
+  backlog: number;
   ended_last_day: TaskLine[];
   proposals_waiting?: Proposal[];
   pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };

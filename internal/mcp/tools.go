@@ -140,10 +140,24 @@ var tools = []tool{
 			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true."},
 			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers, which " +
 				"runs it when it is on. Default the one kamar's settings give."),
+			"start": map[string]any{"type": "boolean", "description": "Start it at once. Default false: it goes to the backlog, " +
+				"and the user starts it when they want, from the app or with start_task."},
 		}),
 		Annotations: writes,
 		only:        forSessions,
 		run:         addTask,
+	},
+	{
+		Name:        "start_task",
+		Title:       "Start a task of the backlog",
+		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. Only when the user asked to start it.",
+		InputSchema: object([]string{"id"}, map[string]any{
+			"id":      str(taskArg),
+			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers. Default the one kamar's settings give."),
+		}),
+		Annotations: writes,
+		only:        forSessions,
+		run:         startTask,
 	},
 	{
 		Name:  "cancel_task",
@@ -293,6 +307,7 @@ type statusView struct {
 	Now       time.Time      `json:"now"`
 	Running   []taskLine     `json:"running"`
 	Queued    []taskLine     `json:"queued"`
+	Backlog   int            `json:"backlog"`
 	Ended     []taskLine     `json:"ended_last_day"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
@@ -390,6 +405,8 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 			v.Running = append(v.Running, s.taskLine(ctx, t))
 		case t.State == store.Queued:
 			v.Queued = append(v.Queued, s.taskLine(ctx, t))
+		case t.State == store.Backlog:
+			v.Backlog++
 		case !t.Finished.IsZero() && now.Sub(t.Finished) < 24*time.Hour:
 			v.Ended = append(v.Ended, s.taskLine(ctx, t))
 		}
@@ -557,6 +574,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		Base    string  `json:"base"`
 		PR      *bool   `json:"pr"`
 		Machine *string `json:"machine"`
+		Start   bool    `json:"start"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -580,7 +598,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		base = r.Base
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: a.PR == nil || *a.PR, Machine: machine})
+		WantsPR: a.PR == nil || *a.PR, Machine: machine, State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
 	}
@@ -592,8 +610,39 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			}
 		}
 	}
+	if !a.Start {
+		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source),
+			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
+	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
 		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes"}, nil
+}
+
+func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID      string  `json:"id"`
+		Machine *string `json:"machine"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	machine := s.Config.Get().Machine
+	if a.Machine != nil {
+		if machine, err = s.Machine(*a.Machine); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.Store.Begin(t.ID, machine); err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes"}, nil
 }
 
 // Machine reads where a task is to run: "" or "server" for kamar's server, or the name of one of the user's

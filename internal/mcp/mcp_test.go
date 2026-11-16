@@ -242,7 +242,7 @@ func TestQueueingWorkOnlyForKamarsRepositories(t *testing.T) {
 		State       string
 		QueuedAhead int `json:"queued_ahead"`
 	}
-	callOK(t, s, "add_task", `{"repo":"api","task":"  Add a pager  "}`, &added)
+	callOK(t, s, "add_task", `{"repo":"api","task":"  Add a pager  ","start":true}`, &added)
 	task, err := s.Store.Get(added.ID)
 	if err != nil || task.Source != src || task.Base != "main" || task.Text != "Add a pager" || !task.WantsPR ||
 		len(task.Gates) != 1 || task.Gates[0].Command != "go test ./..." || added.QueuedAhead != 1 {

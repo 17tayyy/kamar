@@ -7,7 +7,7 @@ import { NewTask } from "./components/NewTask";
 import { Palette } from "./components/Palette";
 import { Keys } from "./components/Keys";
 import { PlanRings } from "./components/Plan";
-import { QueueToggle, setPaused } from "./components/Queue";
+import { Activity, setPaused } from "./components/Queue";
 import { QuickAsk } from "./components/QuickAsk";
 import { toast, Toaster } from "./components/Toast";
 import { startDesktop } from "./desktop";
@@ -166,7 +166,7 @@ function Shell() {
             <SettingsIcon size={15} />
             {t("nav.settings")}
           </a>
-          <QueueToggle status={status} />
+          <Activity status={status} />
           {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
           <PlanRings plan={status?.plan} />
         </div>

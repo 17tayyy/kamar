@@ -137,7 +137,7 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	if out, err := execute(t, "cancel", ids[1][:4]); err != nil || out != "cancelled "+ids[1]+"\n" {
 		t.Errorf("cancel = %q, %v", out, err)
 	}
-	if _, err := execute(t, "cancel", ids[1]); err == nil || !strings.Contains(err.Error(), "only a queued or running task") {
+	if _, err := execute(t, "cancel", ids[1]); err == nil || !strings.Contains(err.Error(), "only a task in the backlog, queued or running") {
 		t.Errorf("cancelling twice: %v", err)
 	}
 	out, _ := execute(t, "tasks")
@@ -237,13 +237,13 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Two tasks 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"you> What is going on?", "Two tasks run.", "Strange proposes " + first.ID, "items go from 1 to 2", "  1. queued as task ", "  2. dropped", "go on with: kamar strange " + conv} {
+	for _, want := range []string{"you> What is going on?", "Two tasks run.", "Strange proposes " + first.ID, "items go from 1 to 2", "  1. put in the backlog as task ", "  2. dropped", "go on with: kamar strange " + conv} {
 		if !strings.Contains(out, want) {
 			t.Errorf("going on with the conversation lacks %q:\n%s", want, out)
 		}
 	}
 	second, _ := st.Propose(store.Proposal{Conversation: conv, Why: "Again.", Items: items})
-	if out, err := execute(t, "approve", second.ID, "2"); err != nil || !strings.Contains(out, "  1. dropped\n  2. queued as task ") {
+	if out, err := execute(t, "approve", second.ID, "2", "--start"); err != nil || !strings.Contains(out, "  1. dropped\n  2. queued as task ") {
 		t.Errorf("approve = %v\n%s", err, out)
 	}
 	if out, err := execute(t, "approve", second.ID); err == nil {
@@ -259,6 +259,15 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Two tasks 
 	tasks, _ := st.List(10)
 	if len(tasks) != 2 || tasks[0].Proposal != second.ID || tasks[0].Base != "next" || tasks[1].Proposal != first.ID || !tasks[1].WantsPR {
 		t.Errorf("the approved tasks = %+v", tasks)
+	}
+	if tasks[0].State != store.Queued || tasks[1].State != store.Backlog {
+		t.Errorf("approved with --start and without: %s, %s", tasks[0].State, tasks[1].State)
+	}
+	if out, err := execute(t, "start", tasks[1].ID); err != nil || !strings.Contains(out, "started "+tasks[1].ID+": queued to run on kamar's server") {
+		t.Errorf("start = %v\n%s", err, out)
+	}
+	if _, err := execute(t, "start", tasks[1].ID); err == nil || !strings.Contains(err.Error(), "not in the backlog") {
+		t.Errorf("starting it twice: %v", err)
 	}
 
 	if _, err := execute(t, "digest", "--since", "yesterday", "--claude", bin); err == nil || !strings.Contains(err.Error(), "--since") {

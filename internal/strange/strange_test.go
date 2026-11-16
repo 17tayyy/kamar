@@ -211,10 +211,10 @@ func TestDecidingAProposal(t *testing.T) {
 		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager of ENG-9", Issue: "ENG-9"},
 		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Make retries safe", Issue: "ENG-10"},
 	}})
-	if _, err := s.Decide(context.Background(), p.ID, []int{1, 8}); err == nil || !strings.Contains(err.Error(), "items 1 to 7") {
+	if _, err := s.Decide(context.Background(), p.ID, []int{1, 8}, true); err == nil || !strings.Contains(err.Error(), "items 1 to 7") {
 		t.Errorf("deciding an item it has not: %v", err)
 	}
-	got, err := s.Decide(context.Background(), p.ID[:5], []int{1, 2, 3, 4, 6, 7})
+	got, err := s.Decide(context.Background(), p.ID[:5], []int{1, 2, 3, 4, 6, 7}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,11 +245,11 @@ func TestDecidingAProposal(t *testing.T) {
 	if kept, _ := s.Store.GetProposal(p.ID); !kept.Items[0].Kept || kept.Items[0].TaskID != task.ID {
 		t.Errorf("what came of the items was not kept: %+v", kept.Items)
 	}
-	if _, err := s.Decide(context.Background(), p.ID, nil); !errors.Is(err, store.ErrDecided) {
+	if _, err := s.Decide(context.Background(), p.ID, nil, true); !errors.Is(err, store.ErrDecided) {
 		t.Errorf("deciding twice = %v", err)
 	}
 	other, _ := s.Store.Propose(store.Proposal{Conversation: c.ID, Why: "w", Items: []store.Item{{Kind: store.ItemStop, Target: running.ID}}})
-	if got, err := s.Decide(context.Background(), other.ID, nil); err != nil || got.State != store.Rejected || got.Items[0].Kept {
+	if got, err := s.Decide(context.Background(), other.ID, nil, true); err != nil || got.State != store.Rejected || got.Items[0].Kept {
 		t.Errorf("rejecting = %+v, %v", got, err)
 	}
 	s.Store.Start(task.ID)

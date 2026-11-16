@@ -154,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/tasks/{id}", s.tool("get_task", path("id")))
 	paired("GET /api/tasks/{id}/log", s.taskLog)
 	paired("POST /api/tasks/{id}/cancel", s.tool("cancel_task", path("id")))
+	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
 	paired("POST /api/tasks/{id}/publish", s.tool("publish_task", path("id")))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project")))
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
@@ -481,6 +482,18 @@ func pull(r *http.Request) (map[string]any, error) {
 		return nil, fmt.Errorf("a pull request's number is a number, not %q", r.PathValue("number"))
 	}
 	return map[string]any{"repo": r.PathValue("owner") + "/" + r.PathValue("name"), "number": n}, nil
+}
+
+// pathAnd is a request's JSON body with the path's value of name added to it.
+func pathAnd(name string) func(*http.Request) (map[string]any, error) {
+	return func(r *http.Request) (map[string]any, error) {
+		in := map[string]any{}
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		in[name] = r.PathValue(name)
+		return in, nil
+	}
 }
 
 func body(r *http.Request) (map[string]any, error) {

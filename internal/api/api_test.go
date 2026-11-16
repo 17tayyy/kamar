@@ -167,7 +167,7 @@ func TestADevicePairsBeforeItReadsAnything(t *testing.T) {
 func TestTasksThroughTheAPI(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	code, body := k.do("POST", "/api/tasks", `{"repo":"api","task":"Fix the pager","pr":false}`)
+	code, body := k.do("POST", "/api/tasks", `{"repo":"api","task":"Fix the pager","pr":false,"start":true}`)
 	var added struct{ ID string }
 	json.Unmarshal([]byte(body), &added)
 	if code != http.StatusOK || added.ID == "" {
@@ -285,8 +285,29 @@ func TestTalkingWithStrangeAndDecidingThroughTheAPI(t *testing.T) {
 	if code, body := k.do("GET", "/api/proposals", ""); code != http.StatusOK || !strings.Contains(body, p.ID) {
 		t.Errorf("proposals = %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/proposals/"+p.ID+"/decide", `{"keep":[1]}`); code != http.StatusOK || !strings.Contains(body, `"state":"approved"`) || !strings.Contains(body, "queued as task") {
+	if code, body := k.do("POST", "/api/proposals/"+p.ID+"/decide", `{"keep":[1]}`); code != http.StatusOK || !strings.Contains(body, `"state":"approved"`) || !strings.Contains(body, "put in the backlog as task") {
 		t.Errorf("decide = %d %s", code, body)
+	}
+	var made struct {
+		Items []struct {
+			TaskID string `json:"task_id"`
+		}
+	}
+	_, decided := k.do("GET", "/api/proposals", "")
+	if i := strings.Index(decided, `"task_id":"`); i >= 0 {
+		json.Unmarshal([]byte(`{"items":[{"task_id":"`+decided[i+11:i+19]+`"}]}`), &made)
+	}
+	if len(made.Items) == 1 {
+		id := made.Items[0].TaskID
+		if task, _ := k.s.Store.Get(id); task.State != store.Backlog {
+			t.Errorf("an approved task is %s, not in the backlog", task.State)
+		}
+		if code, body := k.do("POST", "/api/tasks/"+id+"/start", `{}`); code != http.StatusOK || !strings.Contains(body, `"state":"queued"`) {
+			t.Errorf("starting it = %d %s", code, body)
+		}
+		if code, body := k.do("POST", "/api/tasks/"+id+"/start", `{}`); code == http.StatusOK {
+			t.Errorf("starting it twice = %d %s", code, body)
+		}
 	}
 	if code, _ := k.do("POST", "/api/proposals/"+p.ID+"/decide", `{"keep":[]}`); code != http.StatusConflict {
 		t.Errorf("deciding twice = %d", code)

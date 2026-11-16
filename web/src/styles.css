@@ -4147,7 +4147,7 @@ button.row {
 
 /* The queue */
 
-.queue-toggle {
+.activity {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4165,39 +4165,39 @@ button.row {
   transition: background-color var(--d2) var(--ease);
 }
 
-.queue-toggle:hover {
+.activity:hover {
   background: var(--hover);
   transition-duration: 0s;
 }
 
-.queue-toggle svg {
+.activity svg {
   flex: none;
   color: var(--text-3);
 }
 
-.queue-toggle .label {
+.activity .label {
   flex: 1;
 }
 
-.queue-toggle .act {
+.activity .act {
   color: var(--text-3);
   font-size: 11.5px;
   opacity: 0;
   transition: opacity var(--d2) var(--ease);
 }
 
-.queue-toggle:hover .act,
-.queue-toggle.paused .act {
+.activity:hover .act,
+.activity.paused .act {
   opacity: 1;
 }
 
-.queue-toggle.paused {
+.activity.paused {
   background: color-mix(in oklch, var(--yellow) 13%, transparent);
   color: var(--text);
 }
 
-.queue-toggle.paused svg,
-.queue-toggle.paused .act {
+.activity.paused svg,
+.activity.paused .act {
   color: var(--yellow);
 }
 
@@ -4781,4 +4781,44 @@ a.row.selected:hover {
 
 .row .title .dot.off {
   background: var(--text-4);
+}
+
+.next .start-where {
+  display: flex;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.next .start-where select {
+  flex: 1;
+}
+
+.next .btn + .btn {
+  margin-top: 6px;
+}
+
+.activity {
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.activity .pulse,
+.activity .idle {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-radius: 50%;
+}
+
+.activity .pulse {
+  background: var(--yellow);
+}
+
+.activity .idle {
+  background: var(--text-4);
+}
+
+.activity .act {
+  opacity: 1;
 }

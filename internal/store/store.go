@@ -23,6 +23,8 @@ import (
 type State string
 
 const (
+	// Backlog is a task nobody has started yet: it waits for the user to start it, and no agent takes it till then.
+	Backlog    State = "backlog"
 	Queued     State = "queued"
 	Running    State = "running"
 	Done       State = "done"
@@ -245,7 +247,10 @@ func (s *Store) Add(t Task) (Task, error) {
 	if err != nil {
 		return t, err
 	}
-	t.State, t.Created = Queued, time.Now().UTC().Truncate(time.Second)
+	if t.State != Backlog {
+		t.State = Queued
+	}
+	t.Created = time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		t.ID = newID()
 		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -318,6 +323,23 @@ func (s *Store) Mine(id, worker string) bool {
 	return err == nil && n == 1
 }
 
+// Begin starts a task of the backlog: it queues it to run where machine says, kamar's server when empty.
+func (s *Store) Begin(id, machine string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, machine = ? WHERE id = ? AND state = ?`, Queued, machine, id, Backlog)
+	if n, err := rows(res, err); err != nil || n > 0 {
+		return err
+	}
+	var state State
+	err = s.db.QueryRow(`SELECT state FROM tasks WHERE id = ?`, id).Scan(&state)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	case err != nil:
+		return err
+	}
+	return fmt.Errorf("task %s is %s already, not in the backlog", id, strings.ReplaceAll(string(state), "_", " "))
+}
+
 // Start marks a queued task running in this process, for one run at once by hand instead of from the queue.
 func (s *Store) Start(id string) error {
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, started_at = ?, pid = ? WHERE id = ? AND state = ?`,
@@ -342,7 +364,7 @@ func (s *Store) SetPR(id string, number int, url string) error {
 // whether the task is stopping rather than cancelled already. A task that has ended cannot be cancelled.
 func (s *Store) Cancel(id string) (stopping bool, err error) {
 	now := stamp(time.Now())
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state = ?`, Cancelled, now, id, Queued)
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state IN (?, ?)`, Cancelled, now, id, Queued, Backlog)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return false, err
 	}
@@ -358,7 +380,7 @@ func (s *Store) Cancel(id string) (stopping bool, err error) {
 	case err != nil:
 		return false, err
 	}
-	return false, fmt.Errorf("task %s is %s: only a queued or running task can be cancelled", id, strings.ReplaceAll(string(state), "_", " "))
+	return false, fmt.Errorf("task %s is %s: only a task in the backlog, queued or running can be cancelled", id, strings.ReplaceAll(string(state), "_", " "))
 }
 
 func rows(res sql.Result, err error) (int64, error) {
