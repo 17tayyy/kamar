@@ -76,6 +76,38 @@ func (wc workerConfig) client() remote.Client {
 	return remote.Client{Server: wc.Server, Token: wc.Token, AccessID: wc.AccessID, AccessSecret: wc.AccessSecret}
 }
 
+// keepBrain syncs this computer's copy of the brain with kamar's server every couple of minutes, while kamar worker
+// runs, when the computer has one, so that what Claude Code writes here reaches kamar and what changes there comes
+// down.
+func keepBrain(ctx context.Context, wc workerConfig, say func(string)) {
+	dir, err := brainDir()
+	if err != nil {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(dir, "me")); err != nil {
+		return
+	}
+	b := brainSync{client: wc.client(), dir: dir, say: func(line string) { say("brain: " + line) }}
+	for {
+		if st, err := loadBrainState(dir); err == nil {
+			sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			_, _, perr := b.pull(sctx, &st)
+			if perr == nil {
+				_, perr = b.push(sctx, &st)
+			}
+			cancel()
+			if err := st.save(dir); err == nil && perr != nil && ctx.Err() == nil {
+				say("brain: " + perr.Error())
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Minute):
+		}
+	}
+}
+
 // transcriber is kamar whisper on this computer, started only when a recording comes, or nil when this computer
 // does not transcribe.
 func (wc workerConfig) transcriber(say func(string)) *voice.Local {
@@ -164,6 +196,7 @@ func newWorkerCmd() *cobra.Command {
 				defer cancel()
 				_ = wc.client().ShareAccess(sctx)
 			}()
+			go keepBrain(ctx, wc, say)
 			return w.Run(ctx)
 		},
 	}
