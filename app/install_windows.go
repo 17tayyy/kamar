@@ -191,10 +191,10 @@ func hidden(line string) *exec.Cmd {
 	return cmd
 }
 
-// startDetached starts the program at path with args once this one has had time to quit, so that the single
-// instance lock is free for it.
+// startDetached starts the program at path with args once this one has had time to quit, about five seconds, so that
+// the single instance lock is free for it.
 func startDetached(path string, args ...string) error {
-	line := `ping -n 3 127.0.0.1 >nul & start "" "` + path + `"`
+	line := `ping -n 6 127.0.0.1 >nul & start "" "` + path + `"`
 	for _, a := range args {
 		line += " " + a
 	}

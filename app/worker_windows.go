@@ -169,12 +169,25 @@ func (w *worker) retry(after time.Duration) {
 // stop stops kamar worker, and keeps it stopped.
 func (w *worker) stop() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.want = false
 	if w.cmd != nil && w.cmd.Process != nil {
 		_ = w.cmd.Process.Kill()
 	}
-	_ = wslCommand(`pkill -f "$HOME/.local/bin/kamar worker"; pkill -f "kamar/[w]hisper.py"`).Run()
+	w.mu.Unlock()
+	kill := wslCommand(`pkill -f "$HOME/.local/bin/kamar worker"; pkill -f "kamar/[w]hisper.py"`)
+	if kill.Start() != nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = kill.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		_ = kill.Process.Kill()
+	}
 }
 
 // state is what the page shows of kamar worker here.

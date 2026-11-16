@@ -201,7 +201,7 @@ func main() {
 				log.Printf("update: whole and checked, putting it in place")
 				if err = applyUpdate(path, !window.IsVisible()); err == nil {
 					log.Printf("update: in place, starting over")
-					app.Quit()
+					quit(app, 3*time.Second)
 					return
 				}
 			}
@@ -297,7 +297,7 @@ func main() {
 		})
 	}
 	menu.AddSeparator()
-	menu.Add("Quit Kamar").OnClick(func(*application.Context) { app.Quit() })
+	menu.Add("Quit Kamar").OnClick(func(*application.Context) { quit(app, 5*time.Second) })
 	tray.SetMenu(menu)
 	tray.OnClick(show)
 
@@ -323,4 +323,14 @@ func keepLog() {
 		log.SetOutput(f)
 		log.Printf("Kamar %s starts", version)
 	}
+}
+
+// quit has the app quit, and leaves at once when that takes longer than within, so that a quit that hangs neither
+// leaves the window stuck nor keeps an update from starting.
+func quit(app *application.App, within time.Duration) {
+	time.AfterFunc(within, func() {
+		log.Printf("quitting took longer than %s: leaving now", within)
+		os.Exit(0)
+	})
+	app.Quit()
 }
