@@ -1,0 +1,10 @@
+--- a/pkg/application/webview_window_windows.go
++++ b/pkg/application/webview_window_windows.go
+@@ -3082,6 +3082,7 @@
+ 		w.parent.InitiateFrontendDropProcessing(filenames, webviewX, webviewY)
+ 		return
+ 	}
++	w.processMessage(message, sender, args)
+ }
+ 
+ func (w *windowsWebviewWindow) setMaximiseButtonEnabled(enabled bool) {

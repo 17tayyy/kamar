@@ -42,15 +42,27 @@ let updating = false;
 // updateDesktop has the desktop app this page runs in update itself when kamar's server carries another version of
 // it: the page downloads it with its own session, which the app's code could not pass through Cloudflare Access,
 // checks its SHA-256 and hands it to the app in pieces; the app checks it again, puts it in place and starts over.
-export async function updateDesktop() {
+export async function updateDesktop(asked?: unknown) {
+  const loud = asked !== undefined;
   const wv = webview();
-  if (!desktop || !wv || updating || desktop.version === "dev") return;
-  const info = await api<DesktopApp>("/app/windows").catch(() => null);
+  if (!desktop || updating || desktop.version === "dev") return;
+  if (!wv) {
+    if (loud) toast(t("app.noBridge"), { kind: "error" });
+    return;
+  }
+  const info = await api<DesktopApp>("/app/windows").catch((e: Error) => {
+    if (loud) toast(t("app.updateFailed"), { sub: e.message, kind: "error" });
+    return null;
+  });
   if (!info || info.version === desktop.version) return;
   updating = true;
   try {
     const res = await fetch("/api/app/windows/download", { credentials: "same-origin", redirect: "manual" });
-    if (signedOut(res) || !res.ok) return;
+    if (signedOut(res)) return;
+    if (!res.ok) {
+      toast(t("app.updateFailed"), { sub: res.statusText, kind: "error" });
+      return;
+    }
     const body = new Uint8Array(await res.arrayBuffer());
     const sum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", body)), (b) => b.toString(16).padStart(2, "0")).join("");
     if (sum !== info.sha256 || body.length !== info.size) {
@@ -65,6 +77,9 @@ export async function updateDesktop() {
       post({ kind: "chunk", seq, data: base64(body.subarray(at, at + piece)) });
     }
     post({ kind: "end" });
+    window.setTimeout(() => toast(t("app.updateStuck"), { kind: "error" }), 45000);
+  } catch (e) {
+    toast(t("app.updateFailed"), { sub: (e as Error).message, kind: "error" });
   } finally {
     updating = false;
   }
@@ -79,8 +94,8 @@ function base64(bytes: Uint8Array): string {
 // startDesktop looks for a new version of the desktop app now and every few hours, while the page runs inside it.
 export function startDesktop() {
   if (!desktop) return;
-  const t0 = window.setTimeout(updateDesktop, 5000);
-  const every = window.setInterval(updateDesktop, 6 * 60 * 60 * 1000);
+  const t0 = window.setTimeout(() => updateDesktop(), 5000);
+  const every = window.setInterval(() => updateDesktop(), 6 * 60 * 60 * 1000);
   return () => {
     window.clearTimeout(t0);
     window.clearInterval(every);

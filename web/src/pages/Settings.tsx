@@ -869,7 +869,7 @@ function DesktopSection() {
           </span>
           <span className="end">
             {behind ? (
-              <button className="btn" onClick={updateDesktop}>
+              <button className="btn" onClick={() => updateDesktop(true)}>
                 {t("app.updateNow")}
               </button>
             ) : (

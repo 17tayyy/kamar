@@ -50,6 +50,7 @@ func ensureInstalled() (handedOver bool, err error) {
 	if err := os.MkdirAll(installDir(), 0o755); err != nil {
 		return false, err
 	}
+	_ = hidden(fmt.Sprintf(`taskkill /F /IM Kamar.exe /FI "PID ne %d"`, os.Getpid())).Run()
 	if err := replaceWith(self); err != nil {
 		return false, err
 	}
