@@ -2,6 +2,7 @@ package strange
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -462,5 +463,51 @@ func TestStrangeTellsTimesWhereTheUserIs(t *testing.T) {
 	s.Config = config.Fixed(config.Config{Strange: config.Strange{Zone: "Europe/Madrid"}})
 	if got := s.prompt(nil, "", ""); !strings.Contains(got, "Now: Monday 2026-11-16 18:41 CET.") {
 		t.Errorf("Strange heard the time as %q", got)
+	}
+}
+
+func TestWhatATaskLearnedWaitsForTheUser(t *testing.T) {
+	s, _ := setup(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: "https://github.com/acme/api.git", Project: "acme"}},
+		Strange: config.Strange{Language: "español"}})
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/deploy.md", []byte("---\nname: deploy\ndescription: Deploys on tags\nkind: decision\nscope: project:api\n---\n\nTags.\n"), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: "https://github.com/acme/api.git", Text: "Retry webhooks"})
+	if notes := s.NotesFor(context.Background(), task); !strings.Contains(notes, "Deploys on tags") {
+		t.Errorf("the task's agents would not read the project's notes: %q", notes)
+	}
+	report := `{"Learned":[` +
+		`{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."},` +
+		`{"name":"deploy","description":"Deploys on tags","kind":"decision","body":"Again."},` +
+		`{"name":"no-mocks","description":"The user wants no mocks","kind":"preference","body":"Real services.","everywhere":true},` +
+		`{"name":"bad","description":"x","kind":"gossip","body":"y"}]}`
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	s.Learned(context.Background(), task.ID)
+	ps, _ := s.Store.Proposals("", true, 10)
+	if len(ps) != 1 {
+		t.Fatalf("proposals: %+v", ps)
+	}
+	p := ps[0]
+	if p.Conversation != "" || !strings.Contains(p.Why, "Lo que aprendió el trabajo "+task.ID) || len(p.Items) != 2 {
+		t.Fatalf("proposal: %+v", p)
+	}
+	if it := p.Items[0]; it.Kind != store.ItemNote || it.Shelf != "api" || !strings.Contains(it.Note, "scope: project:api") {
+		t.Errorf("first: %+v", it)
+	}
+	if it := p.Items[1]; it.Shelf != "me" || !strings.Contains(it.Note, "scope: global") {
+		t.Errorf("second: %+v", it)
+	}
+	if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.BrainFile("projects/api/retry-budget.md"); err != nil {
+		t.Errorf("the approved note is not in the brain: %v", err)
+	}
+
+	quiet, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Nothing learned"})
+	s.Store.Finish(quiet.ID, store.Done, json.RawMessage(`{"Learned":null}`), "")
+	s.Learned(context.Background(), quiet.ID)
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("a task that learned nothing proposed: %+v", ps)
 	}
 }

@@ -225,6 +225,7 @@ export interface Settings {
   notify: NotifySettings;
   keys: Record<string, KeyState>;
   machine: string;
+  learn: boolean;
 }
 
 export interface VoiceSettings {

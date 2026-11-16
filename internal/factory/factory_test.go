@@ -55,6 +55,11 @@ func newFake(t *testing.T) fake {
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
+if grep -q "The work is over" "$S/prompt-$n"; then
+	out=$(cat "$S/learned" 2>/dev/null || echo '{"notes":[]}')
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"learned","session_id":"impl-1","structured_output":'"$out"'}'
+	exit 0
+fi
 case " $* " in
 *" --json-schema "*)
 	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"

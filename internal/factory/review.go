@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"slices"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -68,6 +69,9 @@ func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Wo
 	prompt, err := reviewPrompt(w, t.Text, last, lastAt)
 	if err != nil {
 		return Review{}, err
+	}
+	if t.Notes != "" {
+		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's:\n" + strings.TrimSpace(t.Notes) + "\n"
 	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review

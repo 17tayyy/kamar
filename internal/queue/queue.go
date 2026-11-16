@@ -33,6 +33,8 @@ type Exec struct {
 	OnStart func(ctx context.Context, id string)
 	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
 	IdentityFor func(source string) (repo.Identity, bool)
+	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
+	NotesFor func(ctx context.Context, t store.Task) string
 	stopEvery   time.Duration
 }
 
@@ -85,7 +87,11 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 			f.Identity = id
 		}
 	}
-	r, err := f.Run(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
+	ft := factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
+	if e.NotesFor != nil {
+		ft.Notes = e.NotesFor(ctx, t)
+	}
+	r, err := f.Run(ctx, ft)
 	if u := r.Usage(); u.Status != "" {
 		if uerr := e.record().SetUsage(u); uerr != nil {
 			return r, uerr

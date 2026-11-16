@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 func TestStrangeInATerminal(t *testing.T) {
@@ -83,5 +86,35 @@ func TestKamarTakesTheUsersTimeZone(t *testing.T) {
 	k.do("GET", "/api/me", "", "X-Kamar-Zone", "America/Lima")
 	if z := k.s.Config.Get().Strange.Zone; z != "Europe/Madrid" {
 		t.Errorf("zone: %q", z)
+	}
+}
+
+func TestAComputerGetsWhatTheBrainSaysForItsTask(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.NotesFor = func(_ context.Context, task store.Task) string { return "BRAIN for " + task.Text }
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "x", Machine: "desk"})
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var got struct{ Token string }
+	json.Unmarshal([]byte(body), &got)
+	k.token = got.Token
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	if !strings.Contains(body, task.ID) || !strings.Contains(body, `"notes":"BRAIN for x"`) || !strings.Contains(body, `"learn":true`) {
+		t.Errorf("the computer got %s", body)
+	}
+}
+
+func TestTheUserTurnsLearningOff(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if _, body := k.do("GET", "/api/settings", ""); !strings.Contains(body, `"learn":true`) {
+		t.Errorf("learning should be on by default: %s", body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"learn":false}`); code != 200 || !strings.Contains(body, `"learn":false`) || k.s.Config.Get().Learns() {
+		t.Errorf("off: %d %s", code, body)
+	}
+	k.do("POST", "/api/settings", `{"learn":true}`)
+	if c := k.s.Config.Get(); c.Learn != nil || !c.Learns() {
+		t.Errorf("on again: %+v", c.Learn)
 	}
 }

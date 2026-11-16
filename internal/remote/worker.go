@@ -103,7 +103,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		mu.Unlock()
 		for _, ct := range c.Tasks {
-			t, author, token, language := ct.Task, ct.Author, ct.GitHub, ct.Language
+			t := ct.Task
 			tctx, cancel := context.WithCancelCause(ctx)
 			mu.Lock()
 			running[t.ID] = cancel
@@ -112,7 +112,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			go func() {
 				defer wg.Done()
 				defer cancel(nil)
-				w.run(tctx, t, author, token, language)
+				w.run(tctx, ct)
 				mu.Lock()
 				delete(running, t.ID)
 				mu.Unlock()
@@ -225,12 +225,17 @@ func (w *Worker) follow(ctx context.Context, j VoiceJob) {
 	}
 }
 
-func (w *Worker) run(ctx context.Context, t store.Task, author, token, language string) {
+func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
+	t, author, token, language := ct.Task, ct.Author, ct.GitHub, ct.Language
 	w.say(t.ID + " started: " + firstLine(t.Text))
 	exec := w.Exec
 	exec.Record = Recorder{Client: w.Client}
 	if language != "" {
 		exec.Factory.Language = func() string { return language }
+	}
+	exec.Factory.Learn = func() bool { return ct.Learn }
+	if ct.Notes != "" {
+		exec.NotesFor = func(context.Context, store.Task) string { return ct.Notes }
 	}
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.

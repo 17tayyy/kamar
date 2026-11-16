@@ -31,7 +31,13 @@ type Config struct {
 	// Machine is where new tasks run unless someone says otherwise: on kamar's server when empty, or on the user's
 	// computer of that name.
 	Machine string `yaml:"machine,omitempty" json:"machine"`
+	// Learn says whether the agent of a task says at the end what it learned, as notes for the user's brain that the
+	// user approves; it does unless this is false.
+	Learn *bool `yaml:"learn,omitempty" json:"learn"`
 }
+
+// Learns says whether the agents of tasks say at the end what they learned.
+func (c Config) Learns() bool { return c.Learn == nil || *c.Learn }
 
 // Project is a group of repositories, such as a product with a backend and a frontend: kamar's apps show one at a
 // time, and Strange keeps to one in a conversation about it. Author, when set, is who the commits of its tasks are

@@ -68,6 +68,8 @@ type settingsView struct {
 	Keys     map[string]keyView `json:"keys"`
 	// Machine is where new tasks run: "" for kamar's server, or one of the user's computers.
 	Machine string `json:"machine"`
+	// Learn says whether the agents of tasks say at the end what they learned.
+	Learn bool `json:"learn"`
 }
 
 type notifyView struct {
@@ -92,7 +94,7 @@ type whoSeen struct {
 
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
-	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine,
+	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(),
 		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{},
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
 	if v.Notify.Off == nil {
@@ -245,6 +247,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Voice   *config.Voice    `json:"voice"`
 		Notify  *config.Notify   `json:"notify"`
 		Machine *string          `json:"machine"`
+		Learn   *bool            `json:"learn"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -286,6 +289,12 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Machine != nil {
 			c.Machine = *in.Machine
+		}
+		if in.Learn != nil {
+			c.Learn = nil
+			if !*in.Learn {
+				c.Learn = in.Learn
+			}
 		}
 		if in.Digests != nil {
 			c.Digests = nil

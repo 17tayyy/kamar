@@ -174,15 +174,11 @@ func (s *Strange) memory(c store.Conversation) string {
 		out += "\n\nThe notes that hold everywhere (me/MEMORY.md):\n" + clip(me, 8000)
 	}
 	if c.Project != "" {
-		var repos []string
+		var sources []string
 		for _, r := range s.Config.Get().ReposOf(c.Project) {
-			if gr, ok := github.ParseRemote(r.Source); ok {
-				repos = append(repos, gr.String())
-			} else if gr, err := github.Upstream(context.Background(), r.Source); err == nil {
-				repos = append(repos, gr.String())
-			}
+			sources = append(sources, r.Source)
 		}
-		for _, shelf := range b.ShelvesOf(repos) {
+		for _, shelf := range s.shelvesOf(context.Background(), sources...) {
 			if index := strings.TrimSpace(b.IndexOf(shelf)); index != "" {
 				out += fmt.Sprintf("\n\nThe notes of the project's shelf %s (projects/%s/MEMORY.md):\n%s", shelf, shelf, clip(index, 8000))
 			}

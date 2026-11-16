@@ -58,6 +58,9 @@ type ClaimedTask struct {
 	GitHub string     `json:"github,omitempty"`
 	// Language is the one kamar writes in for the user, which the computer's agents write their summaries in.
 	Language string `json:"language,omitempty"`
+	// Notes is what the user's brain says for the task, and Learn whether its agent says at the end what it learned.
+	Notes string `json:"notes,omitempty"`
+	Learn bool   `json:"learn,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +114,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				c := s.Config.Get()
 				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
 				ct.Language = c.Strange.Language
+				ct.Learn = c.Learns()
+			}
+			if s.NotesFor != nil {
+				ct.Notes = s.NotesFor(r.Context(), t)
 			}
 			out.Tasks = append(out.Tasks, ct)
 			free--

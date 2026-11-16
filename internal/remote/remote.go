@@ -35,16 +35,23 @@ type Client struct {
 // Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
 // their project says, and running ones to stop.
 type Claimed struct {
-	Tasks []struct {
-		Task     store.Task `json:"task"`
-		Author   string     `json:"author"`
-		GitHub   string     `json:"github"`
-		Language string     `json:"language"`
-	} `json:"tasks"`
+	Tasks []ClaimedTask `json:"tasks"`
 	Stop []string `json:"stop"`
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
+}
+
+// ClaimedTask is a task the server hands this computer, with who its commits are by when its project says, the
+// GitHub token to work with, the language kamar writes in for the user, what the user's brain says for it, and
+// whether its agent says at the end what it learned.
+type ClaimedTask struct {
+	Task     store.Task `json:"task"`
+	Author   string     `json:"author"`
+	GitHub   string     `json:"github"`
+	Language string     `json:"language"`
+	Notes    string     `json:"notes"`
+	Learn    bool       `json:"learn"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.

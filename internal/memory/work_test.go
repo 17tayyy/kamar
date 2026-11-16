@@ -1,0 +1,79 @@
+package memory
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/memory/note"
+)
+
+func put(t *testing.T, b Brain, path, name, kind, body string) {
+	t.Helper()
+	content := fmt.Sprintf("---\nname: %s\ndescription: About %s\nkind: %s\nscope: global\n---\n\n%s\n", name, name, kind, body)
+	if _, err := b.Store.PutBrain(path, []byte(content), "", "pc", "push"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentsGetWhatTheBrainSaysForTheirProject(t *testing.T) {
+	b := brain(t)
+	if got := b.ForWork([]string{"api"}); got != "" {
+		t.Errorf("an empty brain said %q", got)
+	}
+	put(t, b, "me/commits.md", "commits", "preference", "No trailers.")
+	put(t, b, "me/blog.md", "blog", "decision", "Posts in their voice.")
+	put(t, b, "projects/api/deploy.md", "deploy", "decision", "Deploys on tags.")
+	put(t, b, "projects/api/migrations.md", "migrations", "pitfall", "Never edit an applied migration.")
+	put(t, b, "projects/api/roadmap.md", "roadmap", "project", "What comes next.")
+	put(t, b, "projects/api/archive/old.md", "old", "pitfall", "Gone.")
+	put(t, b, "projects/web/css.md", "css", "pitfall", "Another project.")
+	got := b.ForWork([]string{"api"})
+	for _, want := range []string{"Never edit an applied migration.", "Deploys on tags.", "- commits: About commits"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"What comes next", "Gone.", "Another project", "blog"} {
+		if strings.Contains(got, not) {
+			t.Errorf("has %q:\n%s", not, got)
+		}
+	}
+	if strings.Index(got, "migrations") > strings.Index(got, "deploy") {
+		t.Errorf("the pitfalls should come first:\n%s", got)
+	}
+
+	for i := range 40 {
+		put(t, b, fmt.Sprintf("projects/api/p%02d.md", i), fmt.Sprintf("p%02d", i), "pitfall", strings.Repeat("long ", 300))
+	}
+	if got := b.ForWork([]string{"api"}); len(got) > workBudget+2000 || !strings.Contains(got, "in a line each") {
+		t.Errorf("the brain took %d bytes of the prompt", len(got))
+	}
+}
+
+func TestALessonBecomesANote(t *testing.T) {
+	l := Lesson{Name: "Retry Budget", Description: "Retries share one budget", Kind: "pitfall", Body: "Do not add a retry loop.",
+		Tags: []string{"Retries", "retries"}, Sources: []string{"file:api/retry.go"}, AppliesTo: []string{"internal/retry/**"}}
+	shelf, content, err := l.Note("api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := note.Parse(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shelf != "api" || n.Name != "retry-budget" || n.Scope != "project:api" || n.Kind != "pitfall" || len(n.Tags) != 1 ||
+		n.Sources[0] != "file:api/retry.go" || n.AppliesTo[0] != "internal/retry/**" || !strings.Contains(n.Body, "Do not add a retry loop.") {
+		t.Errorf("shelf %s, note %+v\n%s", shelf, n, content)
+	}
+	l.Everywhere = true
+	if shelf, content, _ := l.Note("api"); shelf != "me" || !strings.Contains(string(content), "scope: global") {
+		t.Errorf("a lesson for everywhere went to %s:\n%s", shelf, content)
+	}
+	for _, bad := range []Lesson{{Name: "x", Description: "d", Kind: "gossip", Body: "b"}, {Name: "x", Kind: "pitfall", Body: "b"},
+		{Name: "x", Description: "d", Kind: "pitfall", Body: "export GITHUB_TOKEN=ghp_R8x2Kq9LmZ4vT7pW1nB6yH3cJ5dF0gA2sE8u"}} {
+		if _, _, err := bad.Note("api"); err == nil {
+			t.Errorf("kept %+v", bad)
+		}
+	}
+}

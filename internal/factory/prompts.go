@@ -57,8 +57,12 @@ Report only real problems, each with its file and line, what is wrong and what w
 How to write it: the summary in one or two sentences on the change as a whole. At most six findings, the ones that matter most first, folding together those that share a cause; each problem in one or two sentences that say what is wrong and what it breaks, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
-func implementPrompt(w repo.Worktree, task string) (string, error) {
-	return execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)})
+func implementPrompt(w repo.Worktree, task, notes string) (string, error) {
+	p, err := execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)})
+	if err != nil || notes == "" {
+		return p, err
+	}
+	return p + "\n" + strings.TrimSpace(notes) + "\n", nil
 }
 
 func fixPrompt(w repo.Worktree, feedback string) (string, error) {

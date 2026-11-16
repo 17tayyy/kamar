@@ -1314,6 +1314,11 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const command = "kamar worker connect " + location.origin;
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
+      <div className="boxed set-fields" style={{ marginBottom: 10 }}>
+        <Field label={t("settings.learn")} desc={t("settings.learnDesc")}>
+          <input type="checkbox" className="check" checked={s.learn} onChange={(e) => save("/settings", { learn: e.target.checked }, t("settings.saved"))} />
+        </Field>
+      </div>
       {desktop && <ThisComputer machines={data} />}
       {data && data.length > 0 && (
         <Field label={t("where.default")} desc={t("where.defaultDesc")} wide>

@@ -69,13 +69,20 @@ func TestAComputerRunsTheTasksMeantForIt(t *testing.T) {
 	git(t, src, "commit", "--quiet", "-m", "init")
 
 	bin := filepath.Join(t.TempDir(), "claude")
+	prompts := t.TempDir()
 	os.WriteFile(bin, []byte(`#!/bin/sh
-cat > /dev/null
+cat > "`+prompts+`/$$"
+if grep -q "The work is over" "`+prompts+`/$$"; then
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"s1","structured_output":{"notes":[{"name":"made","description":"made.txt is made here","kind":"pitfall","body":"Keep it."}]}}'
+	exit 0
+fi
 echo made here > made.txt
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing made.txt"}]},"session_id":"s1"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
 `), 0o755)
+	s.Config = config.Fixed(config.Config{})
+	s.NotesFor = func(context.Context, store.Task) string { return "BRAIN NOTES for the desk" }
 
 	server, _ := st.Add(store.Task{Source: src, Text: "Stay on the server"})
 	desk, _ := st.Add(store.Task{Source: src, Text: "Make a file\n\nOn the desk.", Machine: "desk"})
@@ -126,6 +133,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	}
 	if !strings.Contains(strings.Join(lines, "\n"), desk.ID+" started: Make a file") {
 		t.Errorf("the worker said %v", lines)
+	}
+	var said []string
+	files, _ := os.ReadDir(prompts)
+	for _, f := range files {
+		data, _ := os.ReadFile(filepath.Join(prompts, f.Name()))
+		said = append(said, string(data))
+	}
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "BRAIN NOTES for the desk") || !strings.Contains(all, "The work is over") {
+		t.Errorf("the desk's agent did not read the brain's notes or say what it learned:\n%s", all)
+	}
+	if !strings.Contains(string(got.Report), `"name":"made"`) {
+		t.Errorf("what the desk's agent learned did not reach the server: %s", got.Report)
 	}
 }
 

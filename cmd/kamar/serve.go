@@ -76,6 +76,7 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			f.Language = func() string { return cfg.Get().Strange.Language }
+			f.Learn = func() bool { return cfg.Get().Learns() }
 			e := k.exec(f)
 			e.IdentityFor = func(source string) (repo.Identity, bool) {
 				c := cfg.Get()
@@ -102,7 +103,9 @@ func newServeCmd() *cobra.Command {
 			w.Exec.OnFinish = func(ctx context.Context, id string) {
 				in.Finished(ctx, id)
 				st.Finished(ctx, id)
+				st.Learned(ctx, id)
 			}
+			w.Exec.NotesFor = st.NotesFor
 			w.Exec.OnStart = in.Started
 			var ln net.Listener
 			if listen != "" {
@@ -119,7 +122,7 @@ func newServeCmd() *cobra.Command {
 				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys, Version: release,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
-			apps.OnFinish, apps.OnStart = w.Exec.OnFinish, w.Exec.OnStart
+			apps.OnFinish, apps.OnStart, apps.NotesFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor
 			apps.Notes = f.ReleaseNotes
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()

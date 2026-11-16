@@ -13,6 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -25,6 +26,8 @@ type Task struct {
 	Text    string
 	Gates   []gates.Gate
 	OnEvent func(agent.Event)
+	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start.
+	Notes string
 }
 
 // Limits bound the work: turns and time for each agent run, time for each gate, and the rounds of implementing,
@@ -54,6 +57,9 @@ type Factory struct {
 	// say when they finish, reviews, briefs and the text of pull requests. Code, comments and commits follow the
 	// repository, whatever its language.
 	Language func() string
+	// Learn, when it says so, has the agent of a task that ended done or needing a person say at the end what it
+	// learned that is worth keeping, as notes for the user's brain, which the user approves before they are kept.
+	Learn func() bool
 }
 
 func (f Factory) language() string {
@@ -107,6 +113,10 @@ type Report struct {
 	DiffStat   string
 	NeedsHuman bool
 	Why        string
+	// Learned are the notes the agent proposes for the user's brain from what it learned, and Learn the run that
+	// asked it.
+	Learned []memory.Lesson `json:",omitempty"`
+	Learn   *agent.Result   `json:",omitempty"`
 }
 
 // Last is the last round, or a zero one before any.
@@ -127,6 +137,9 @@ func (r Report) Usage() agent.Usage {
 		if rd.Review != nil && rd.Review.Agent.Usage.Status != "" {
 			u = rd.Review.Agent.Usage
 		}
+	}
+	if r.Learn != nil && r.Learn.Usage.Status != "" {
+		u = r.Learn.Usage
 	}
 	return u
 }
@@ -161,7 +174,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	var reviewed *Review
 	for n := 1; n <= f.rounds(); n++ {
 		round := Round{Number: n}
-		prompt, perr := implementPrompt(r.Worktree, t.Text)
+		prompt, perr := implementPrompt(r.Worktree, t.Text, t.Notes)
 		if n > 1 {
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
@@ -234,6 +247,9 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	}
 	if r.DiffStat, err = r.Worktree.DiffStat(ctx); err != nil {
 		return r, err
+	}
+	if f.Learn != nil && f.Learn() && session != "" && ctx.Err() == nil && (r.Done() || r.NeedsHuman) {
+		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, r.Worktree)
 	}
 	return r, ctx.Err()
 }

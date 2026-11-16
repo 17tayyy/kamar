@@ -60,6 +60,8 @@ type Server struct {
 	Holding func() bool
 	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
 	OnFinish func(ctx context.Context, id string)
+	// NotesFor, when set, is what the user's brain says for a task, which a computer's agents read as the queue's do.
+	NotesFor func(ctx context.Context, t store.Task) string
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
 	// DeepgramKey reads kamar's Deepgram key, and DeepgramAPI is Deepgram's address, as tests set them.
