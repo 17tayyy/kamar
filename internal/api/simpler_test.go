@@ -120,6 +120,8 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		switch {
+		case r.Method == "POST" && r.URL.Path == "/app-manifests/c0de/conversions" && auth != "":
+			w.WriteHeader(401)
 		case r.Method == "POST" && r.URL.Path == "/app-manifests/c0de/conversions":
 			w.WriteHeader(201)
 			w.Write([]byte(`{"id":1,"slug":"kamar-1a2b3c","name":"Kamar 1a2b3c","client_id":"Iv1.app","client_secret":"cs","pem":"PEM",

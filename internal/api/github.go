@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -225,6 +226,9 @@ button{margin-top:8px;border:0;border-radius:8px;padding:9px 16px;background:var
 // githubPage is a page of kamar's on the way to or from GitHub: what to tell the user, and, when it goes on to GitHub,
 // the form it posts there.
 func githubPage(w http.ResponseWriter, r *http.Request, status int, message, action, manifest string) {
+	if status >= 500 {
+		log.Printf("connecting GitHub: %s", message)
+	}
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	nonce := hex.EncodeToString(b)
