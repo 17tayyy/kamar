@@ -531,3 +531,47 @@ func TestStrangeHearsWhatATaskAsks(t *testing.T) {
 		t.Error("Strange is not told to delegate only work that is ready, written whole")
 	}
 }
+
+// TestStrangeIsToldWhenItSaysItProposedWithoutACard: a reply that speaks of a card it never made gets a second run
+// in the same session, telling it so, and the reply is the one that proposed.
+func TestStrangeIsToldWhenItSaysItProposedWithoutACard(t *testing.T) {
+	s, runs := setup(t)
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+dir=` + runs + `
+n=$(( $(ls "$dir" | grep -c '^args') + 1 ))
+printf '%s\n' "$@" > "$dir/args.$n"
+cat > "$dir/prompt.$n"
+case " $* " in *" --resume sess-1 "*)
+	echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__kamar__propose","input":{}},{"type":"text","text":"Ahora sí: te he propuesto la tarea."}]}}'
+	echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"sess-1","result":"ok"}'
+	exit 0;;
+esac
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Te he propuesto una tarea; lo que supone sale en la tarjeta."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"session_id":"sess-1","result":"ok"}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.Runner.Binary = bin
+	c, _ := s.Start("", "")
+	turn, err := s.Say(context.Background(), c.ID, "Arregla el aviso de la sincronización", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn.Reply != "Ahora sí: te he propuesto la tarea." {
+		t.Errorf("the reply = %q", turn.Reply)
+	}
+	if p := read(t, runs, "prompt", 2); !strings.Contains(p, "you did not call propose") {
+		t.Errorf("Strange was told:\n%s", p)
+	}
+	if _, err := os.Stat(filepath.Join(s.Data, "runs", "strange", c.ID, "1.2.jsonl")); err != nil {
+		t.Errorf("the second run's log: %v", err)
+	}
+	if _, err := s.Say(context.Background(), c.ID, "¿Qué tal va?", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := os.ReadDir(runs); len(n) != 6 {
+		t.Errorf("a reply that proposed nothing and claimed nothing was run again: %d files", len(n))
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -84,6 +85,8 @@ How you work:
 - You never write code or change anything yourself, and you have no tools to. kamar's agents do the work.
 - When the user wants work done, a task stopped or a pull request opened, propose it with propose. {card} You hear ` +
 	`what they decided at the start of their next message.
+- Work reaches the user only as a card, through propose: never say you proposed something you did not put there ` +
+	`with propose in this reply.
 - Propose only what the user asked for or agreed to. You may suggest more in words.
 - Delegate only work that is ready for an agent. A task is ready when it says what to change, and where when you ` +
 	`know; why, the problem or the goal; when it is done, the behaviour to expect and how to check it, such as a test ` +
@@ -378,6 +381,17 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 		}
 		out, err = s.run(ctx, c, msg.Seq, s.prompt(news, history+extra, said), "", onEvent)
 	}
+	if err == nil && !out.res.IsError && out.res.SessionID != "" && claimsProposal(out.texts) && !slices.ContainsFunc(out.used, func(u Used) bool { return u.Tool == "propose" }) {
+		again, aerr := s.run(ctx, c, msg.Seq, s.prompt(nil, unproposed, ""), out.res.SessionID, onEvent)
+		if aerr == nil && !again.res.IsError {
+			if slices.ContainsFunc(again.used, func(u Used) bool { return u.Tool == "propose" }) {
+				out.texts = again.texts
+			} else {
+				out.texts = append(out.texts, again.texts...)
+			}
+			out.used, out.res = append(out.used, again.used...), again.res
+		}
+	}
 	res, texts, used := out.res, out.texts, out.used
 	t.Result = res
 	if res.Usage.Status != "" {
@@ -423,6 +437,22 @@ func (s *Strange) turn(ctx context.Context, c store.Conversation, role, said, ex
 	return t, nil
 }
 
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// unproposed is what kamar tells Strange when it says it proposed work it never put on a card.
+const unproposed = "Your reply says you proposed work, but you did not call propose, so no card reached the user and nothing will run. " +
+	"Call propose now with the task you described, written whole, then say in a line or two what you proposed. If you did not mean to propose yet, say so in a line instead."
+
+// claimsProposal says whether Strange's reply speaks of work it proposed, or of the card that shows it.
+func claimsProposal(texts []string) bool {
+	return proposalRE.MatchString(strings.Join(texts, "\n"))
+}
+
+var proposalRE = regexp.MustCompile(`(?i)\b(he|te he|os he|ya he|le he) propuesto\b|\btarjeta\b|\bI(?:'ve| have)? proposed\b|\b(?:the|on the|in the) card\b`)
+
 type ran struct {
 	res   agent.Result
 	texts []string
@@ -444,6 +474,9 @@ func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt
 	}
 	dir := filepath.Join(s.Data, "strange")
 	path := filepath.Join(s.Data, "runs", "strange", c.ID, strconv.Itoa(seq)+".jsonl")
+	for n := 2; exists(path); n++ {
+		path = filepath.Join(s.Data, "runs", "strange", c.ID, fmt.Sprintf("%d.%d.jsonl", seq, n))
+	}
 	for _, d := range []string{dir, filepath.Dir(path)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return out, err
