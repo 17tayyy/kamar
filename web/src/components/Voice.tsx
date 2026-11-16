@@ -184,38 +184,3 @@ export function useRecorder(onText: (text: string) => void, onPartial?: (text: s
 }
 
 // Listening shows that kamar hears the user: a meter of how loud, the time, and how to finish.
-export function Listening({ level, since, state, held }: { level: number; since: number; state: RecorderState; held: boolean }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => tick((n) => n + 1), 250);
-    return () => window.clearInterval(timer);
-  }, []);
-  const secs = since ? Math.floor((Date.now() - since) / 1000) : 0;
-  const bars = [0.55, 0.8, 1, 0.8, 0.55];
-  return (
-    <div className={"listening" + (state === "transcribing" ? " writing" : "")} aria-live="polite">
-      {state === "transcribing" ? (
-        <>
-          <span className="spinner" />
-          <span>{t("voice.writing")}</span>
-        </>
-      ) : (
-        <>
-          <span className="rec-dot" />
-          <span className="meter">
-            {bars.map((b, i) => (
-              <i key={i} style={{ transform: `scaleY(${0.18 + Math.min(1, level * b * 1.6) * 0.82})` }} />
-            ))}
-          </span>
-          <span>{held ? t("voice.release") : t("voice.tapToEnd")}</span>
-          <span className="time">
-            {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}
-          </span>
-          <span className="esc">
-            <kbd>Esc</kbd> {t("voice.cancel")}
-          </span>
-        </>
-      )}
-    </div>
-  );
-}

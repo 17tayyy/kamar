@@ -4,7 +4,7 @@ import { api, useData, type Attached, type Candidate } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
 import { currentProject, scoped } from "../project";
-import { Listening, useRecorder } from "./Voice";
+import { useRecorder } from "./Voice";
 
 export const kindIcon: Record<string, (size?: number) => ReactNode> = {
   pull: (s = 13) => <GitPullRequest size={s} />,
@@ -367,7 +367,6 @@ export function Composer({
             }
           }}
         />
-        {rec.busy && rec.state !== "starting" && <Listening level={rec.level} since={rec.since} state={rec.state} held={held.current} />}
         <div className="composer-foot">
           <button className={"tool-btn" + (open === "picker" ? " on" : "")} onClick={() => setOpen(open === "picker" ? "" : "picker")} title={t("ctx.add") + " (@)"} aria-label={t("ctx.add")}>
             <Plus size={15} />
@@ -380,13 +379,13 @@ export function Composer({
           <span className="desktop-only hint">{busy ? t("strange.keysBusy") : t("strange.keysCtx") + (voiceOn ? " · " + t("voice.hint") : "")}</span>
           {voiceOn && (
             <button
-              className={"tool-btn mic" + (rec.state === "recording" ? " on" : "")}
+              className={"tool-btn mic" + (rec.state === "recording" || rec.state === "starting" ? " on" : "") + (rec.state === "transcribing" ? " writing" : "")}
               onClick={listen}
               disabled={rec.state === "transcribing"}
-              title={rec.state === "recording" ? t("voice.tapToEnd") : t("voice.start")}
+              title={rec.state === "recording" ? t("voice.tapToEnd") : rec.state === "transcribing" ? t("voice.writing") : t("voice.start")}
               aria-label={t("voice.start")}
             >
-              <Mic size={15} />
+              {rec.state === "transcribing" ? <span className="mic-spin" /> : <Mic size={15} />}
             </button>
           )}
           {busy && onStop ? (
