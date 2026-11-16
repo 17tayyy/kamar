@@ -28,6 +28,9 @@ type Config struct {
 	Notify  Notify   `yaml:"notify,omitempty" json:"notify"`
 	// Projects holds what a project says beyond its repositories, which name it themselves.
 	Projects []Project `yaml:"projects,omitempty" json:"projects"`
+	// Machine is where new tasks run unless someone says otherwise: on kamar's server when empty, or on the user's
+	// computer of that name.
+	Machine string `yaml:"machine,omitempty" json:"machine"`
 }
 
 // Project is a group of repositories, such as a product with a backend and a frontend: kamar's apps show one at a

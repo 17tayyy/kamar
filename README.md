@@ -118,6 +118,20 @@ machine kamar runs on and on the phone, then `tailscale serve --bg 7473` on that
 open the `https://<machine>.<tailnet>.ts.net` address it gives on the phone. kamar trusts what
 a proxy on its own machine says of the address the browser used, so it needs nothing else.
 
+To reach kamar from anywhere without a VPN, run it on a server behind a Cloudflare tunnel with
+Cloudflare Access in front, and tell kamar which Access application that is:
+`kamar serve --access-team <team>.cloudflareaccess.com --access-aud <audience tag>`. kamar then
+checks the token Access signs for every request and answers nothing else, so it stays closed if
+the tunnel is ever left open; `--access-email` narrows it to you even if the Access policy lets
+in more, and `--access-service` lets in the service tokens of your computers.
+
+Your computers can run tasks too, with their own Claude, clones and GitHub token, while kamar's
+server keeps everything in sync and runs the rest. On each, `kamar worker connect
+https://kamar.example.com` asks to be paired, which you approve on the server with `kamar pair`,
+and `kamar worker` runs the tasks meant for that computer. Each task says where it runs, the
+server or one of your computers, and waits for that computer while it is off; Settings says
+where new tasks go.
+
 ## How it is meant to work
 
 - **One Go program.** `kamar serve` runs the factory and the API on one SQLite database,

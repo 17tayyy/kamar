@@ -1,0 +1,213 @@
+package remote
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Worker runs on the computer called Machine up to Slots of the tasks kamar's server has for it at once, with Exec,
+// whose factory keeps its clones, worktrees and runs here, and whose publisher opens pull requests with this
+// computer's own GitHub token. Identity, when set, reads who a task's commits are by when its project says.
+type Worker struct {
+	Client   Client
+	Machine  string
+	Slots    int
+	Exec     queue.Exec
+	Identity func(author string) (repo.Identity, bool)
+	Say      func(string)
+	// LogEvery is how often the logs of running tasks are sent; a second when zero.
+	LogEvery time.Duration
+	// Wait is how long each request for work waits for some; 25 seconds when zero.
+	Wait time.Duration
+}
+
+// Run works until ctx ends, then lets the running tasks stop, which records them as stopped, and returns.
+func (w *Worker) Run(ctx context.Context) error {
+	var mu sync.Mutex
+	running := map[string]context.CancelCauseFunc{}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	backoff, failing := time.Second, false
+	for ctx.Err() == nil {
+		mu.Lock()
+		ids := make([]string, 0, len(running))
+		for id := range running {
+			ids = append(ids, id)
+		}
+		mu.Unlock()
+		c, err := w.Client.Claim(ctx, w.Machine, w.Slots, ids, w.wait())
+		if ctx.Err() != nil {
+			break
+		}
+		if err != nil {
+			if !failing {
+				w.say("kamar's server cannot be reached: " + err.Error())
+				failing = true
+			}
+			sleep(ctx, backoff)
+			backoff = min(backoff*2, time.Minute)
+			continue
+		}
+		if failing {
+			w.say("kamar's server answers again")
+			failing = false
+		}
+		backoff = time.Second
+		mu.Lock()
+		for _, id := range c.Stop {
+			if cancel, ok := running[id]; ok {
+				cancel(queue.ErrStopped)
+			}
+		}
+		mu.Unlock()
+		for _, ct := range c.Tasks {
+			t, author := ct.Task, ct.Author
+			tctx, cancel := context.WithCancelCause(ctx)
+			mu.Lock()
+			running[t.ID] = cancel
+			mu.Unlock()
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer cancel(nil)
+				w.run(tctx, t, author)
+				mu.Lock()
+				delete(running, t.ID)
+				mu.Unlock()
+			}()
+		}
+	}
+	return nil
+}
+
+func (w *Worker) run(ctx context.Context, t store.Task, author string) {
+	w.say(t.ID + " started: " + firstLine(t.Text))
+	exec := w.Exec
+	exec.Record = Recorder{Client: w.Client}
+	if author != "" && w.Identity != nil {
+		if id, ok := w.Identity(author); ok {
+			exec.IdentityFor = func(string) (repo.Identity, bool) { return id, true }
+		}
+	}
+	done := make(chan struct{})
+	synced := make(chan struct{})
+	go func() {
+		defer close(synced)
+		w.syncLogs(context.WithoutCancel(ctx), t.ID, done)
+	}()
+	_, err := exec.Run(ctx, t, nil)
+	close(done)
+	<-synced
+	switch {
+	case errors.Is(err, queue.ErrStopped):
+		w.say(t.ID + " stopped")
+	case err != nil:
+		w.say(t.ID + " ended: " + err.Error())
+	default:
+		w.say(t.ID + " ended")
+	}
+}
+
+// syncLogs sends the server the logs of a task's runs as they grow, whole lines at a time, until done, and then what
+// is left of them.
+func (w *Worker) syncLogs(ctx context.Context, id string, done <-chan struct{}) {
+	sent := map[string]int64{}
+	dir := filepath.Join(w.Exec.Factory.Data, "runs", id)
+	every := w.LogEvery
+	if every <= 0 {
+		every = time.Second
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			w.sendLogs(ctx, id, dir, sent, true)
+			return
+		case <-tick.C:
+			w.sendLogs(ctx, id, dir, sent, false)
+		}
+	}
+}
+
+func (w *Worker) sendLogs(ctx context.Context, id, dir string, sent map[string]int64, all bool) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	for _, f := range files {
+		step := strings.TrimSuffix(filepath.Base(f), ".jsonl")
+		for range 2 {
+			data, err := readFrom(f, sent[step])
+			if err != nil || len(data) == 0 {
+				break
+			}
+			if !all {
+				i := bytes.LastIndexByte(data, '\n')
+				if i < 0 {
+					break
+				}
+				data = data[:i+1]
+			}
+			sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			size, err := w.Client.AppendLog(sctx, id, step, sent[step], data)
+			cancel()
+			if errors.Is(err, ErrOffset) {
+				sent[step] = size
+				continue
+			}
+			if err == nil {
+				sent[step] = size
+			}
+			break
+		}
+	}
+}
+
+func readFrom(path string, offset int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(f, 4<<20))
+}
+
+func (w *Worker) wait() time.Duration {
+	if w.Wait > 0 {
+		return w.Wait
+	}
+	return 25 * time.Second
+}
+
+func (w *Worker) say(line string) {
+	if w.Say != nil {
+		w.Say(line)
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if r := []rune(s); len(r) > 80 {
+		s = string(r[:80]) + "…"
+	}
+	return s
+}

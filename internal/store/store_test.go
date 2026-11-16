@@ -188,3 +188,58 @@ func TestUsageIsTheLatestKnown(t *testing.T) {
 		t.Errorf("Usage = %+v %v %v", u, at, err)
 	}
 }
+
+func TestTasksOnTheUsersComputers(t *testing.T) {
+	s, _ := open(t)
+	cloud, _ := s.Add(Task{Source: "/code/api", Text: "on the server"})
+	desk, _ := s.Add(Task{Source: "/code/api", Text: "on the desktop", Machine: "desktop"})
+	if got, ok, err := s.Claim(); err != nil || !ok || got.ID != cloud.ID {
+		t.Fatalf("the server claimed %+v, %v, %v", got, ok, err)
+	}
+	if _, ok, _ := s.Claim(); ok {
+		t.Fatal("the server claimed a task of the desktop")
+	}
+	if _, ok, _ := s.ClaimFor("laptop", "dev-laptop"); ok {
+		t.Fatal("the laptop claimed a task of the desktop")
+	}
+	got, ok, err := s.ClaimFor("desktop", "dev-desk")
+	if err != nil || !ok || got.ID != desk.ID || got.Worker != "dev-desk" || got.Lease.IsZero() || got.State != Running {
+		t.Fatalf("the desktop claimed %+v, %v, %v", got, ok, err)
+	}
+	if !s.Mine(desk.ID, "dev-desk") || s.Mine(desk.ID, "dev-laptop") {
+		t.Error("Mine does not tell who runs the task")
+	}
+	if stop, err := s.Renew("dev-desk", []string{desk.ID, "gone"}); err != nil || len(stop) != 1 || stop[0] != "gone" {
+		t.Errorf("Renew = %v, %v", stop, err)
+	}
+	s.Cancel(desk.ID)
+	if stop, _ := s.Renew("dev-desk", []string{desk.ID}); len(stop) != 1 {
+		t.Errorf("a task someone asked to stop was not given up: %v", stop)
+	}
+	if n, err := s.Abandon("kamar stopped", func(int) bool { return false }); err != nil || n != 1 {
+		t.Errorf("Abandon = %d, %v: it should only take the server's own task", n, err)
+	}
+	if n, err := s.Lapse(time.Hour, "gone quiet"); err != nil || n != 0 {
+		t.Errorf("Lapse took a task renewed a moment ago: %d, %v", n, err)
+	}
+	if n, err := s.Lapse(-time.Second, "gone quiet"); err != nil || n != 1 {
+		t.Errorf("Lapse = %d, %v", n, err)
+	}
+	if after, _ := s.Get(desk.ID); after.State != Failed || after.Error != "gone quiet" {
+		t.Errorf("after the desktop went quiet: %+v", after)
+	}
+
+	p, _ := s.StartPairing("desk")
+	d, _ := s.ApprovePairing(p.Code)
+	p2, _ := s.StartPairing("desk again")
+	d2, _ := s.ApprovePairing(p2.Code)
+	if err := s.SetMachine(d.ID, "desktop", 4); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMachine(d2.ID, "desktop", 2); err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ := s.Machines(); len(ms) != 1 || ms[0].Device != d2.ID || ms[0].Slots != 2 || !ms[0].Online(time.Now()) {
+		t.Errorf("machines = %+v", ms)
+	}
+}

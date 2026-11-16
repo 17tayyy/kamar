@@ -536,7 +536,8 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item) (strin
 		if it.Issue != "" && !strings.Contains(text, it.Issue) {
 			text += "\n\nFixes " + it.Issue
 		}
-		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal})
+		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
+			Machine: s.Config.Get().Machine})
 		if err != nil {
 			return "not queued: " + err.Error(), ""
 		}

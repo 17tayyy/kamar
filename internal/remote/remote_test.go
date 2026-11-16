@@ -1,0 +1,162 @@
+package remote
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// server is kamar's server with one paired device, the computer's, and its token.
+func server(t *testing.T) (*api.Server, *store.Store, string, string) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	s := &api.Server{Store: st, Data: t.TempDir()}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	p, err := st.StartPairing("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApprovePairing(p.Code); err != nil {
+		t.Fatal(err)
+	}
+	token, err := st.ClaimPairing(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, st, srv.URL, token
+}
+
+func TestAComputerRunsTheTasksMeantForIt(t *testing.T) {
+	s, st, url, token := server(t)
+	src := t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	os.WriteFile(filepath.Join(src, "README.md"), []byte("hi\n"), 0o644)
+	git(t, src, "add", ".")
+	git(t, src, "commit", "--quiet", "-m", "init")
+
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+cat > /dev/null
+echo made here > made.txt
+echo '{"type":"system","subtype":"init","session_id":"s1"}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing made.txt"}]},"session_id":"s1"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
+`), 0o755)
+
+	server, _ := st.Add(store.Task{Source: src, Text: "Stay on the server"})
+	desk, _ := st.Add(store.Task{Source: src, Text: "Make a file\n\nOn the desk.", Machine: "desk"})
+
+	var lines []string
+	w := &Worker{
+		Client:  Client{Server: url, Token: token},
+		Machine: "desk",
+		Slots:   2,
+		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
+			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+		Say:      func(l string) { lines = append(lines, l) },
+		LogEvery: 50 * time.Millisecond,
+		Wait:     time.Second,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	deadline := time.Now().Add(20 * time.Second)
+	var got store.Task
+	for time.Now().Before(deadline) {
+		got, _ = st.Get(desk.ID)
+		if got.State != store.Queued && got.State != store.Running {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	if got.State != store.Done || got.Worker == "" || len(got.Report) == 0 {
+		t.Fatalf("the desk's task = %+v\nworker said %v", got, lines)
+	}
+	if other, _ := st.Get(server.ID); other.State != store.Queued {
+		t.Errorf("the computer ran the server's task: %+v", other)
+	}
+	logs, _ := filepath.Glob(filepath.Join(s.Data, "runs", desk.ID, "*.jsonl"))
+	if len(logs) == 0 {
+		t.Fatalf("no log reached the server")
+	}
+	data, _ := os.ReadFile(logs[0])
+	if !strings.Contains(string(data), "Writing made.txt") || !strings.HasSuffix(string(data), "\n") {
+		t.Errorf("the server's log of the run:\n%s", data)
+	}
+	ms, _ := st.Machines()
+	if len(ms) != 1 || ms[0].Name != "desk" || ms[0].Slots != 2 {
+		t.Errorf("machines = %+v", ms)
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), desk.ID+" started: Make a file") {
+		t.Errorf("the worker said %v", lines)
+	}
+}
+
+func TestAComputerStopsWhatItIsAskedTo(t *testing.T) {
+	_, st, url, token := server(t)
+	src := t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte("#!/bin/sh\ncat > /dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\nexec sleep 30\n"), 0o755)
+	task, _ := st.Add(store.Task{Source: src, Text: "Take long", Machine: "desk"})
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
+		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin, Grace: 200 * time.Millisecond},
+			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+		LogEvery: 50 * time.Millisecond, Wait: time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	for i := 0; i < 200; i++ {
+		if got, _ := st.Get(task.ID); got.State == store.Running {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if _, err := st.Cancel(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	var got store.Task
+	for i := 0; i < 400; i++ {
+		if got, _ = st.Get(task.ID); got.State != store.Running {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got.State != store.Cancelled {
+		t.Errorf("after asking to stop it, the task is %s: %s", got.State, got.Error)
+	}
+	cancel()
+	<-done
+}

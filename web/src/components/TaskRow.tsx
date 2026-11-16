@@ -1,4 +1,4 @@
-import { GitPullRequest, Square } from "lucide-react";
+import { GitPullRequest, Monitor, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
@@ -68,6 +68,11 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
         )}
         {task.issue && <Tag>{task.issue}</Tag>}
         <Tag>{shortRepo(task.repo)}</Tag>
+        {task.machine && (
+          <Tag title={t("prop.machine") + ": " + task.machine}>
+            <Monitor size={11} /> {task.machine}
+          </Tag>
+        )}
         {task.pr && <GitPullRequest size={14} color="var(--green)" />}
         {running && live ? (
           <span className="working">

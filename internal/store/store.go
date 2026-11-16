@@ -53,6 +53,11 @@ type Task struct {
 	Finished  time.Time
 	StopAsked time.Time
 	Proposal  string
+	// Machine is where the task runs: on kamar's server when empty, or on the user's computer of that name.
+	Machine string
+	// Worker is the paired device that runs it on a computer, and Lease when that device last said it still does.
+	Worker string
+	Lease  time.Time
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -180,7 +185,13 @@ CREATE TABLE subscriptions (
 CREATE INDEX subscriptions_device ON subscriptions(device);`, `
 CREATE INDEX pairings_created ON pairings(created_at);`, `
 ALTER TABLE synced ADD COLUMN visibility TEXT NOT NULL DEFAULT '';
-ALTER TABLE pulls ADD COLUMN brief_asked TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE pulls ADD COLUMN brief_asked TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE tasks ADD COLUMN machine TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN worker TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN lease TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN machine TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN slots INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN worked_at TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -237,8 +248,8 @@ func (s *Store) Add(t Task) (Task, error) {
 	t.State, t.Created = Queued, time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		t.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal)
+		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -246,16 +257,65 @@ func (s *Store) Add(t Task) (Task, error) {
 	return t, err
 }
 
-// Claim takes the oldest queued task and marks it running in this process, or reports there is none.
+// Claim takes the oldest queued task that runs on kamar's server and marks it running in this process, or reports
+// there is none.
 func (s *Store) Claim() (Task, bool, error) {
 	row := s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = ? WHERE id =
-		(SELECT id FROM tasks WHERE state = ? ORDER BY created_at, rowid LIMIT 1) RETURNING `+columns,
+		(SELECT id FROM tasks WHERE state = ? AND machine = '' ORDER BY created_at, rowid LIMIT 1) RETURNING `+columns,
 		Running, stamp(time.Now()), os.Getpid(), Queued)
 	t, err := scan(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
 	}
 	return t, err == nil, err
+}
+
+// ClaimFor takes the oldest queued task that runs on the computer called machine and marks it running there, by the
+// paired device worker, or reports there is none.
+func (s *Store) ClaimFor(machine, worker string) (Task, bool, error) {
+	now := stamp(time.Now())
+	row := s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = 0, worker = ?, lease = ? WHERE id =
+		(SELECT id FROM tasks WHERE state = ? AND machine = ? AND machine != '' ORDER BY created_at, rowid LIMIT 1) RETURNING `+columns,
+		Running, now, worker, now, Queued, machine)
+	t, err := scan(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, false, nil
+	}
+	return t, err == nil, err
+}
+
+// Renew records that the device worker still runs the tasks of ids, and returns those of them it no longer has to:
+// the ones that ended, someone asked to stop, or another device runs.
+func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
+	now := stamp(time.Now())
+	for _, id := range ids {
+		res, err := s.db.Exec(`UPDATE tasks SET lease = ? WHERE id = ? AND worker = ? AND state = ?`, now, id, worker, Running)
+		n, err := rows(res, err)
+		if err != nil {
+			return nil, err
+		}
+		asked, _ := s.StopAsked(id)
+		if n == 0 || asked {
+			stop = append(stop, id)
+		}
+	}
+	return stop, nil
+}
+
+// Lapse marks failed the tasks running on a computer that has not said it still runs them for longer than after, as
+// when it was turned off, and returns how many.
+func (s *Store) Lapse(after time.Duration, why string) (int, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ? WHERE state = ? AND worker != '' AND lease < ?`,
+		Failed, why, stamp(time.Now()), Running, stamp(time.Now().Add(-after)))
+	n, err := rows(res, err)
+	return int(n), err
+}
+
+// Mine reports whether a running task is run by the device worker, so that only that device records how it goes.
+func (s *Store) Mine(id, worker string) bool {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM tasks WHERE id = ? AND worker = ? AND state = ?`, id, worker, Running).Scan(&n)
+	return err == nil && n == 1
 }
 
 // Start marks a queued task running in this process, for one run at once by hand instead of from the queue.
@@ -318,7 +378,7 @@ func (s *Store) StopAsked(id string) (bool, error) {
 // Abandon marks failed the tasks left running by a kamar that stopped without finishing them, those whose process
 // alive says is gone, and returns how many.
 func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
-	rows, err := s.db.Query(`SELECT id, pid FROM tasks WHERE state = ?`, Running)
+	rows, err := s.db.Query(`SELECT id, pid FROM tasks WHERE state = ? AND worker = ''`, Running)
 	if err != nil {
 		return 0, err
 	}
@@ -428,17 +488,18 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u, parse(at), nil
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease`
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
-	var g, report, created, started, finished, stop string
+	var g, report, created, started, finished, stop, lease string
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished, &stop, &t.Proposal); err != nil {
+		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease); err != nil {
 		return t, err
 	}
+	t.Lease = parse(lease)
 	if err := json.Unmarshal([]byte(g), &t.Gates); err != nil {
 		return t, err
 	}

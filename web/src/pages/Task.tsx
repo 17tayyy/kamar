@@ -1,6 +1,6 @@
-import { Bot, CircleCheck, CircleX, ExternalLink, GitPullRequest, Plus, Play, ScanEye, Square, Upload } from "lucide-react";
+import { Bot, CircleCheck, CircleX, Cloud, ExternalLink, GitPullRequest, Monitor, Plus, Play, ScanEye, Square, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api, useData, type Step, type TaskView } from "../api";
+import { api, useData, type Machine, type Step, type TaskView } from "../api";
 import { useAgentParts } from "../agents";
 import { AskStrange } from "../components/AskStrange";
 import { Diffstat } from "../components/Diffstat";
@@ -34,7 +34,7 @@ function Activity({ task }: { task: TaskView }) {
       </Event>
       {task.started && (
         <Event glyph={<Play size={12} />}>
-          {t("activity.started")} · <span className="when">{ago(task.started)}</span>
+          {task.machine ? t("activity.startedOn", { name: task.machine }) : t("activity.started")} · <span className="when">{ago(task.started)}</span>
         </Event>
       )}
       {task.rounds?.map((r) => (
@@ -198,6 +198,9 @@ export function Task({ id }: { id: string }) {
                 <StatusIcon state={task.state} /> <span className="strong">{stateName(task.state)}</span>
               </Prop>
               <Prop label={t("prop.repo")}>{task.repo}</Prop>
+              <Prop label={t("prop.machine")}>
+                <Where task={task} />
+              </Prop>
               {task.issue && <Prop label={t("prop.issue")}>{task.issue}</Prop>}
               <Prop label={t("prop.base")}>{task.base ? <span className="mono">{task.base}</span> : <span className="faint">{t("task.baseHint")}</span>}</Prop>
               <Prop label={t("prop.pr")}>
@@ -252,3 +255,23 @@ export function Task({ id }: { id: string }) {
     </>
   );
 }
+
+// Where says what runs a task: kamar's server, or one of the user's computers, and that a queued task waits for that
+// computer while it is off.
+function Where({ task }: { task: TaskView }) {
+  const { data: machines } = useData<Machine[]>(task.machine ? "/machines" : null);
+  if (!task.machine)
+    return (
+      <span className="inline">
+        <Cloud size={13} className="faint" /> {t("where.server")}
+      </span>
+    );
+  const m = machines?.find((x) => x.name === task.machine);
+  return (
+    <span className="inline">
+      <Monitor size={13} className="faint" /> <span className="strong">{task.machine}</span>
+      {task.state === "queued" && m && !m.online && <span className="faint"> · {t("where.waitingFor", { name: task.machine })}</span>}
+    </span>
+  );
+}
+

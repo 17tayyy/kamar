@@ -4765,3 +4765,20 @@ a.row.selected:hover {
 .ask-brief + h3 {
   margin-top: 12px;
 }
+
+.row .title .dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.row .title .dot.on {
+  background: var(--green);
+}
+
+.row .title .dot.off {
+  background: var(--text-4);
+}

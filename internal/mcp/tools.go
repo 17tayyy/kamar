@@ -138,6 +138,8 @@ var tools = []tool{
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true."},
+			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers, which " +
+				"runs it when it is on. Default the one kamar's settings give."),
 		}),
 		Annotations: writes,
 		only:        forSessions,
@@ -267,6 +269,8 @@ type taskLine struct {
 	Started *time.Time `json:"started,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
+	// Machine is the user's computer it runs on; empty for kamar's server.
+	Machine string `json:"machine,omitempty"`
 }
 
 func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
@@ -275,7 +279,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
-		PR: t.PRURL, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished)}
+		PR: t.PRURL, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine}
 	if t.State != store.Done {
 		l.Why = t.Error
 		if r, ok := report(t); ok && l.Why == "" {
@@ -548,16 +552,24 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 
 func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		Repo string `json:"repo"`
-		Task string `json:"task"`
-		Base string `json:"base"`
-		PR   *bool  `json:"pr"`
+		Repo    string  `json:"repo"`
+		Task    string  `json:"task"`
+		Base    string  `json:"base"`
+		PR      *bool   `json:"pr"`
+		Machine *string `json:"machine"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(a.Task) == "" {
 		return nil, errors.New("say what to do in task")
+	}
+	machine := s.Config.Get().Machine
+	if a.Machine != nil {
+		var err error
+		if machine, err = s.Machine(*a.Machine); err != nil {
+			return nil, err
+		}
 	}
 	r, err := s.configured(ctx, a.Repo)
 	if err != nil {
@@ -568,7 +580,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		base = r.Base
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: a.PR == nil || *a.PR})
+		WantsPR: a.PR == nil || *a.PR, Machine: machine})
 	if err != nil {
 		return nil, err
 	}
@@ -582,6 +594,30 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
 		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes"}, nil
+}
+
+// Machine reads where a task is to run: "" or "server" for kamar's server, or the name of one of the user's
+// computers that kamar knows.
+func (s *Server) Machine(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.EqualFold(name, "server") {
+		return "", nil
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, m := range ms {
+		if strings.EqualFold(m.Name, name) {
+			return m.Name, nil
+		}
+		names = append(names, m.Name)
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("kamar knows no computer named %q: none has connected yet, so tasks run on its server", name)
+	}
+	return "", fmt.Errorf("kamar knows no computer named %q; it knows %s", name, strings.Join(names, ", "))
 }
 
 func cancelTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

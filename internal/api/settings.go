@@ -66,6 +66,8 @@ type settingsView struct {
 	Local    config.Voice       `json:"voice_local"`
 	Notify   notifyView         `json:"notify"`
 	Keys     map[string]keyView `json:"keys"`
+	// Machine is where new tasks run: "" for kamar's server, or one of the user's computers.
+	Machine string `json:"machine"`
 }
 
 type notifyView struct {
@@ -90,7 +92,7 @@ type whoSeen struct {
 
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
-	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange,
+	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine,
 		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{},
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
 	if v.Notify.Off == nil {
@@ -242,10 +244,19 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Digests *[]config.Digest `json:"digests"`
 		Voice   *config.Voice    `json:"voice"`
 		Notify  *config.Notify   `json:"notify"`
+		Machine *string          `json:"machine"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
+	}
+	if in.Machine != nil {
+		m, err := s.Tools.Machine(*in.Machine)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		in.Machine = &m
 	}
 	if in.Strange != nil {
 		if err := checkModel(in.Strange.Model, in.Strange.Effort); err != nil {
@@ -267,6 +278,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Notify != nil {
 			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact)}
+		}
+		if in.Machine != nil {
+			c.Machine = *in.Machine
 		}
 		if in.Digests != nil {
 			c.Digests = nil

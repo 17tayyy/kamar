@@ -207,3 +207,47 @@ func hash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
+
+// Machine is one of the user's computers that runs tasks for kamar: its name, the paired device that is kamar there,
+// how many tasks it runs at once, and when it last asked for work.
+type Machine struct {
+	Name   string
+	Device string
+	Slots  int
+	Seen   time.Time
+}
+
+// Online reports whether the machine asked for work lately, as one that is on does every few seconds.
+func (m Machine) Online(now time.Time) bool { return now.Sub(m.Seen) < MachineGone }
+
+// MachineGone is how long a machine may go without asking for work before kamar takes it for off.
+const MachineGone = time.Minute
+
+// SetMachine records that the paired device is kamar on the computer called name, running up to slots tasks at once,
+// and that it just asked for work. A computer's name belongs to one device: another that took it gives it up.
+func (s *Store) SetMachine(device, name string, slots int) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE devices SET machine = '', slots = 0 WHERE machine = ? AND id != ?`, name, device); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`UPDATE devices SET machine = ?, slots = ?, worked_at = ? WHERE id = ?`, name, slots, stamp(time.Now()), device)
+	if err := affected(res, err, fmt.Errorf("no such device: %s", device)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Machines returns the user's computers that run tasks, by name.
+func (s *Store) Machines() ([]Machine, error) {
+	return many(s.db, `SELECT machine, id, slots, worked_at FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
+		var m Machine
+		var seen string
+		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen)
+		m.Seen = parse(seen)
+		return m, err
+	})
+}

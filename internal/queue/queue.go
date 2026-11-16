@@ -22,13 +22,32 @@ import (
 // publisher of the repository its source stands for. OnFinish, when set, hears of every task that ended, by its id,
 // once it is recorded and published.
 type Exec struct {
-	Store     *store.Store
+	Store *store.Store
+	// Record, when set, is where how a task goes is recorded instead of the store, as on a computer that runs a task
+	// for kamar's server.
+	Record    Record
 	Factory   factory.Factory
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
 	OnFinish  func(ctx context.Context, id string)
 	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
 	IdentityFor func(source string) (repo.Identity, bool)
 	stopEvery   time.Duration
+}
+
+// Record is where a task's run is recorded: its plan usage, how it ended, its pull request, and whether someone
+// asked to stop it. The store is one.
+type Record interface {
+	SetUsage(u agent.Usage) error
+	Finish(id string, state store.State, report json.RawMessage, failure string) error
+	SetPR(id string, number int, url string) error
+	StopAsked(id string) (bool, error)
+}
+
+func (e Exec) record() Record {
+	if e.Record != nil {
+		return e.Record
+	}
+	return e.Store
 }
 
 // ErrStopped is how a task ends when someone asks to stop it while it runs.
@@ -59,7 +78,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	r, err := f.Run(ctx, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent})
 	if u := r.Usage(); u.Status != "" {
-		if uerr := e.Store.SetUsage(u); uerr != nil {
+		if uerr := e.record().SetUsage(u); uerr != nil {
 			return r, uerr
 		}
 	}
@@ -78,14 +97,14 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if merr != nil {
 		return r, merr
 	}
-	if ferr := e.Store.Finish(t.ID, state, data, failure); ferr != nil {
+	if ferr := e.record().Finish(t.ID, state, data, failure); ferr != nil {
 		return r, ferr
 	}
 	if err != nil || !r.Publishable() || !t.WantsPR {
 		return r, err
 	}
 	if _, err := e.publish(ctx, t, r); err != nil {
-		if ferr := e.Store.Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
+		if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
 			return r, ferr
 		}
 		return r, fmt.Errorf("publishing: %w", err)
@@ -106,7 +125,7 @@ func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCause
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if asked, err := e.Store.StopAsked(id); err == nil && asked {
+			if asked, err := e.record().StopAsked(id); err == nil && asked {
 				stop(ErrStopped)
 				return
 			}
@@ -129,7 +148,7 @@ func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) 
 	}
 	pr, err := e.publish(ctx, t, r)
 	if err == nil {
-		err = e.Store.Finish(t.ID, t.State, t.Report, r.Why)
+		err = e.record().Finish(t.ID, t.State, t.Report, r.Why)
 	}
 	return pr, err
 }
@@ -146,7 +165,7 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 	if err != nil {
 		return pr, err
 	}
-	return pr, e.Store.SetPR(t.ID, pr.Number, pr.URL)
+	return pr, e.record().SetPR(t.ID, pr.Number, pr.URL)
 }
 
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.

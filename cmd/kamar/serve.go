@@ -41,7 +41,7 @@ func newServeCmd() *cobra.Command {
 	var watchTime time.Duration
 	var listen string
 	var accessTeam, accessAUD string
-	var accessEmails []string
+	var accessEmails, accessServices []string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the queued tasks, several at once",
@@ -117,9 +117,18 @@ func newServeCmd() *cobra.Command {
 				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
+			apps.OnFinish = w.Exec.OnFinish
+			apps.Holding = func() bool {
+				u, _, err := k.store.Usage()
+				if err != nil {
+					return false
+				}
+				until, _ := w.Pause.Wait(u, time.Now())
+				return !until.IsZero()
+			}
 			if accessTeam != "" {
 				apps.Access = &access.Verifier{Team: strings.TrimPrefix(strings.TrimSuffix(accessTeam, "/"), "https://"), AUD: accessAUD,
-					Emails: accessEmails}
+					Emails: accessEmails, Services: accessServices}
 				say(fmt.Sprintf("kamar answers only what Cloudflare Access lets through, for the team %s", apps.Access.Team))
 			}
 			w.OnEvent = func(id string, e agent.Event) {
@@ -205,6 +214,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&accessTeam, "access-team", "", "the Cloudflare Access team in front of kamar, such as acme.cloudflareaccess.com")
 	cmd.Flags().StringVar(&accessAUD, "access-aud", "", "the audience tag of kamar's application in Cloudflare Access")
 	cmd.Flags().StringSliceVar(&accessEmails, "access-email", nil, "let in only these people, by the email Access signed for them, even if its policy lets in more")
+	cmd.Flags().StringSliceVar(&accessServices, "access-service", nil, "with --access-email, also let in these Access service tokens, by client id, such as your computers'")
 	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar's repositories and brief them (0: never)")
 	return cmd
 }

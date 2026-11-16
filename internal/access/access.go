@@ -24,10 +24,13 @@ import (
 type Verifier struct {
 	Team string
 	AUD  string
-	// Emails, when set, are the only people let in, by the email Access signed, whatever its policy says.
-	Emails []string
-	Client *http.Client
-	Now    func() time.Time
+	// Emails, when set, are the only people let in, by the email Access signed, whatever its policy says; Services,
+	// the only service tokens, by their client id, such as those of the user's computers. With neither, Access's
+	// policy alone decides.
+	Emails   []string
+	Services []string
+	Client   *http.Client
+	Now      func() time.Time
 
 	mu      sync.Mutex
 	keys    map[string]*rsa.PublicKey
@@ -74,6 +77,8 @@ type claims struct {
 	Exp   int64    `json:"exp"`
 	Nbf   int64    `json:"nbf"`
 	Email string   `json:"email"`
+	// CommonName is a service token's client id, in the tokens Access signs for one.
+	CommonName string `json:"common_name"`
 }
 
 // audience is a token's aud, which may be one string or a list.
@@ -135,10 +140,17 @@ func (v *Verifier) Check(ctx context.Context, tok string) error {
 		return errors.New("the Access token expired")
 	case c.Nbf != 0 && now.Add(leeway).Before(time.Unix(c.Nbf, 0)):
 		return errors.New("the Access token is not valid yet")
-	case len(v.Emails) > 0 && !slices.ContainsFunc(v.Emails, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), c.Email) }):
+	case (len(v.Emails) > 0 || len(v.Services) > 0) && !v.lets(c):
 		return errors.New("the Access token is someone else's")
 	}
 	return nil
+}
+
+func (v *Verifier) lets(c claims) bool {
+	if c.Email != "" && slices.ContainsFunc(v.Emails, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), c.Email) }) {
+		return true
+	}
+	return c.CommonName != "" && slices.Contains(v.Services, c.CommonName)
 }
 
 func part(s string, into any) error {

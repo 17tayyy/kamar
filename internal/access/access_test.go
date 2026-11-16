@@ -131,7 +131,15 @@ func TestOnlyWhatAccessLetThroughReachesKamar(t *testing.T) {
 		!strings.Contains(body, "someone else's") {
 		t.Errorf("someone Access let in by a policy too wide: %d %s", code, body)
 	}
-	v.Emails = nil
+	service := with(func(c map[string]any) { delete(c, "email"); c["common_name"] = "client.access" })
+	if code, _ := ask(tm.sign("k1", nil, service), false); code != 403 {
+		t.Errorf("a service token not named: %d", code)
+	}
+	v.Services = []string{"client.access"}
+	if code, _ := ask(tm.sign("k1", nil, service), false); code != 200 {
+		t.Errorf("the user's computer, by its service token: %d", code)
+	}
+	v.Emails, v.Services = nil, nil
 
 	fetched := tm.fetches.Load()
 	tm.add(t, "k2")

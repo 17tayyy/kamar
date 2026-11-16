@@ -1,6 +1,6 @@
 import { Bell, BellOff, BellRing, ChevronRight, Cloud, FolderGit2, KeyRound, Mic, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Digest, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
+import { api, useData, type Device, type Digest, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
 import { RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
@@ -64,6 +64,7 @@ export function Settings() {
               <Digests s={s} save={save} />
               <VoiceSection s={s} save={save} />
               <NotifySection s={s} save={save} />
+              <Machines s={s} save={save} />
               <LinearSection s={s} save={save} />
               <Keys s={s} save={save} />
               <Devices />
@@ -790,6 +791,59 @@ function KeyRow({ name, k, save }: { name: string; k: KeyState; save: Save }) {
         </form>
       )}
     </div>
+  );
+}
+
+// Machines are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is
+// always on, or one of them, which runs them while it is on.
+function Machines({ s, save }: { s: SettingsData; save: Save }) {
+  const { data } = useData<Machine[]>("/machines");
+  const command = "kamar worker connect " + location.origin;
+  return (
+    <Section title={t("where.computers")} desc={t("where.computersDesc")}>
+      {data && data.length > 0 && (
+        <Field label={t("where.default")} desc={t("where.defaultDesc")} wide>
+          <div className="seg wrap">
+            <button className={s.machine === "" ? "on" : ""} onClick={() => save("/settings", { machine: "server" }, t("settings.saved"))}>
+              <Cloud size={13} /> {t("where.server")}
+            </button>
+            {data.map((m) => (
+              <button key={m.name} className={s.machine === m.name ? "on" : ""} onClick={() => save("/settings", { machine: m.name }, t("settings.saved"))}>
+                <Monitor size={13} /> {m.name}
+              </button>
+            ))}
+          </div>
+        </Field>
+      )}
+      <div className="boxed">
+        {!data && <Skeleton rows={1} />}
+        {data?.map((m) => (
+          <div className="row tall" key={m.name}>
+            <Monitor size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">
+                {m.name}
+                <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
+              </span>
+              <span className="sub">
+                {m.online ? t("where.on", { slots: m.slots }) : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
+                {m.running > 0 && " · " + tn("where.running", m.running)}
+                {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
+              </span>
+            </span>
+          </div>
+        ))}
+        <div className="row tall">
+          <Plus size={15} className="lead faint" />
+          <span className="lines">
+            <span className="title">{t("where.connect")}</span>
+            <span className="sub wrap">
+              {t("where.connectHow")} <code className="mono">{command}</code>
+            </span>
+          </span>
+        </div>
+      </div>
+    </Section>
   );
 }
 

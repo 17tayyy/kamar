@@ -50,6 +50,10 @@ type Server struct {
 	GitHubAPI string
 	// WakeWatcher, when set, has the watcher look at the pull requests now rather than on its next pass.
 	WakeWatcher func()
+	// Holding, when set, says whether the Claude plan is so used that no task may start, on a computer either.
+	Holding func() bool
+	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
+	OnFinish func(ctx context.Context, id string)
 
 	ctx   context.Context
 	turns sync.WaitGroup
@@ -99,6 +103,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
+	var lapsed time.Time
 	s.lookForNews(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -107,6 +112,12 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+		if time.Since(lapsed) > 30*time.Second {
+			lapsed = time.Now()
+			if n, err := s.Store.Lapse(machineQuiet, "the computer running it stopped answering"); err == nil && n > 0 {
+				s.Hub.Publish(Event{Type: "changed"})
+			}
 		}
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
@@ -144,6 +155,13 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project")))
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
+	paired("GET /api/machines", s.machines)
+	paired("POST /api/worker/claim", s.claimWork)
+	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
+	paired("POST /api/worker/usage", s.workUsage)
+	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
+	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
+	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 
 	paired("GET /api/conversations", s.conversations)
@@ -320,8 +338,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		out["strange"] = map[string]string{"model": c.Model, "effort": c.Effort}
 	}
 	if s.Config != nil {
-		v := s.Config.Get().Voice
-		out["voice"] = map[string]any{"ready": v.URL != "", "send": v.Send}
+		c := s.Config.Get()
+		out["voice"] = map[string]any{"ready": c.Voice.URL != "", "send": c.Voice.Send}
+		out["machine"] = c.Machine
 	}
 	reply(w, http.StatusOK, out)
 }

@@ -1,0 +1,229 @@
+// Package remote is kamar on one of the user's computers: it asks kamar's server for the tasks meant for that
+// computer, runs them there with its own clones and Claude, and tells the server how they go, logs included.
+package remote
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Client reaches kamar's server as a paired device, by its token, and through Cloudflare Access with a service
+// token when Access is in front of the server.
+type Client struct {
+	Server       string
+	Token        string
+	AccessID     string
+	AccessSecret string
+	HTTP         *http.Client
+}
+
+// Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
+// their project says, and running ones to stop.
+type Claimed struct {
+	Tasks []struct {
+		Task   store.Task `json:"task"`
+		Author string     `json:"author"`
+	} `json:"tasks"`
+	Stop []string `json:"stop"`
+}
+
+// ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.
+var ErrOffset = errors.New("the server's log is at another offset")
+
+func (c Client) client() *http.Client {
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 60 * time.Second}
+	}
+	h := *hc
+	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &h
+}
+
+func (c Client) do(ctx context.Context, method, path, ctype string, body []byte, out any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(c.Server, "/")+path, bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
+	}
+	if c.AccessID != "" {
+		req.Header.Set("CF-Access-Client-Id", c.AccessID)
+		req.Header.Set("CF-Access-Client-Secret", c.AccessSecret)
+	}
+	res, err := c.client().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	if err != nil {
+		return res.StatusCode, err
+	}
+	switch {
+	case res.StatusCode/100 == 3:
+		return res.StatusCode, errors.New("the server sent kamar to sign in, as Cloudflare Access does: give kamar worker connect a service token Access lets in")
+	case res.StatusCode/100 != 2:
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(data, &e) == nil && e.Error != "" {
+			return res.StatusCode, fmt.Errorf("the server: %s", e.Error)
+		}
+		return res.StatusCode, fmt.Errorf("the server answered %s", res.Status)
+	}
+	if out != nil && len(data) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			return res.StatusCode, fmt.Errorf("the server's answer: %w", err)
+		}
+	}
+	return res.StatusCode, nil
+}
+
+func (c Client) post(ctx context.Context, path string, in, out any) error {
+	_, err := c.postStatus(ctx, path, in, out)
+	return err
+}
+
+func (c Client) postStatus(ctx context.Context, path string, in, out any) (int, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return 0, err
+	}
+	return c.do(ctx, http.MethodPost, path, "application/json", body, out)
+}
+
+// Claim asks for work as the computer called machine, which runs up to slots tasks and is running those of running,
+// waiting up to wait for some.
+func (c Client) Claim(ctx context.Context, machine string, slots int, running []string, wait time.Duration) (Claimed, error) {
+	var out Claimed
+	if running == nil {
+		running = []string{}
+	}
+	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": machine, "slots": slots, "running": running, "wait": int(wait.Seconds())}, &out)
+	return out, err
+}
+
+// AppendLog sends what a run of a task wrote to its log since offset, and returns how long the server's copy is now.
+// When the server's copy is at another offset, it returns that one with ErrOffset.
+func (c Client) AppendLog(ctx context.Context, task, step string, offset int64, data []byte) (int64, error) {
+	var out struct {
+		Size int64 `json:"size"`
+	}
+	path := "/api/worker/tasks/" + url.PathEscape(task) + "/log?step=" + url.QueryEscape(step) + "&offset=" + strconv.FormatInt(offset, 10)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(c.Server, "/")+path, bytes.NewReader(data))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Content-Type", "application/x-ndjson")
+	if c.AccessID != "" {
+		req.Header.Set("CF-Access-Client-Id", c.AccessID)
+		req.Header.Set("CF-Access-Client-Secret", c.AccessSecret)
+	}
+	res, err := c.client().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out)
+	switch res.StatusCode {
+	case http.StatusOK:
+		return out.Size, nil
+	case http.StatusConflict:
+		return out.Size, ErrOffset
+	}
+	return 0, fmt.Errorf("sending the log of %s: the server answered %s", task, res.Status)
+}
+
+// Recorder records a task's run on kamar's server, as the store does for the server's own tasks. What says how a task
+// ended is tried again for a while when the server cannot be reached, so that a short outage loses nothing.
+type Recorder struct {
+	Client Client
+}
+
+func (r Recorder) SetUsage(u agent.Usage) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return r.Client.post(ctx, "/api/worker/usage", u, nil)
+}
+
+func (r Recorder) Finish(id string, state store.State, report json.RawMessage, failure string) error {
+	return r.retry(func(ctx context.Context) (int, error) {
+		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/finish",
+			map[string]any{"state": state, "report": report, "failure": failure}, nil)
+	})
+}
+
+func (r Recorder) SetPR(id string, number int, address string) error {
+	return r.retry(func(ctx context.Context) (int, error) {
+		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/pr", map[string]any{"number": number, "url": address}, nil)
+	})
+}
+
+func (r Recorder) StopAsked(id string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var out struct {
+		Stop bool `json:"stop"`
+	}
+	_, err := r.Client.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(id)+"/stop", "", nil, &out)
+	return out.Stop, err
+}
+
+// retry runs call until it works, for about two minutes, waiting longer each time, while the server cannot be
+// reached or fails; an answer that refuses the call is final.
+func (r Recorder) retry(call func(ctx context.Context) (int, error)) error {
+	wait := time.Second
+	var err error
+	for range 7 {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		var status int
+		status, err = call(ctx)
+		cancel()
+		if err == nil || (status != 0 && status < 500) {
+			return err
+		}
+		time.Sleep(wait)
+		wait *= 2
+	}
+	return err
+}
+
+// StartPairing asks the server to pair this computer, by name, and returns the pairing's id and the code the user
+// approves it with on the server.
+func (c Client) StartPairing(ctx context.Context, name string) (id, code string, err error) {
+	var out struct {
+		ID   string `json:"id"`
+		Code string `json:"code"`
+	}
+	err = c.post(ctx, "/api/pair", map[string]string{"name": name}, &out)
+	return out.ID, out.Code, err
+}
+
+// ClaimPairing returns the token of an approved pairing, or that it waits for the user's approval yet.
+func (c Client) ClaimPairing(ctx context.Context, id string) (token string, waiting bool, err error) {
+	var out struct {
+		State string `json:"state"`
+		Token string `json:"token"`
+	}
+	status, err := c.do(ctx, http.MethodGet, "/api/pair/"+url.PathEscape(id), "", nil, &out)
+	if err != nil {
+		return "", false, err
+	}
+	return out.Token, status == http.StatusAccepted, nil
+}

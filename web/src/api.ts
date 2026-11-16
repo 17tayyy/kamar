@@ -14,6 +14,17 @@ export interface TaskLine {
   started?: string;
   ended?: string;
   why?: string;
+  machine?: string;
+}
+
+// Machine is one of the user's computers that runs tasks for kamar.
+export interface Machine {
+  name: string;
+  slots: number;
+  online: boolean;
+  seen?: string;
+  running: number;
+  waiting: number;
 }
 
 export interface Finding {
@@ -206,6 +217,7 @@ export interface Settings {
   voice_local: VoiceSettings;
   notify: NotifySettings;
   keys: Record<string, KeyState>;
+  machine: string;
 }
 
 export interface VoiceSettings {

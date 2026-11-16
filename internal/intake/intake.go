@@ -106,7 +106,8 @@ func (l *Linear) TakeByID(ctx context.Context, id string) (store.Task, error) {
 
 // Take queues the task of an issue on a repository and tells the issue.
 func (l *Linear) Take(ctx context.Context, i linear.Issue, r config.Repo) (store.Task, error) {
-	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: TaskText(i), Gates: gates.Parse(r.Gates), WantsPR: true})
+	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: TaskText(i), Gates: gates.Parse(r.Gates), WantsPR: true,
+		Machine: l.Config.Get().Machine})
 	if err != nil {
 		return t, err
 	}
