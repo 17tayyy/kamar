@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -107,14 +108,22 @@ func (l *Linear) TakeByID(ctx context.Context, id string) (store.Task, error) {
 // Take makes the task of an issue on a repository and tells the issue: queued when start, as when the user names the
 // issue, or else in the backlog, where it waits for the user to start it.
 func (l *Linear) Take(ctx context.Context, i linear.Issue, r config.Repo, start bool) (store.Task, error) {
+	return l.TakeOn(ctx, i, r, start, l.Config.Get().Machine)
+}
+
+// TakeOn is Take, for the task to run on machine: kamar's server when empty, or one of the user's computers.
+func (l *Linear) TakeOn(ctx context.Context, i linear.Issue, r config.Repo, start bool, machine string) (store.Task, error) {
 	state := store.Backlog
 	if start {
 		state = store.Queued
 	}
 	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: TaskText(i), Gates: gates.Parse(r.Gates), WantsPR: true,
-		Machine: l.Config.Get().Machine, State: state})
+		Machine: machine, State: state})
 	if err != nil {
 		return t, err
+	}
+	if !l.handed(i) {
+		return t, nil
 	}
 	if !start {
 		l.tell(ctx, i.Identifier, fmt.Sprintf("kamar has this in its backlog as task `%s`: an agent works on it once it is started there.", t.ID))
@@ -129,11 +138,29 @@ func (l *Linear) Take(ctx context.Context, i linear.Issue, r config.Repo, start 
 	return t, nil
 }
 
+// handed says whether an issue was handed to kamar with the label, the only issues kamar writes on and moves: the
+// others, such as those the user picks in the app, it only links its pull request to.
+func (l *Linear) handed(i linear.Issue) bool {
+	label := l.Config.Get().Linear.Label
+	return label != "" && i.HasLabel(label)
+}
+
+// identifier is what a Linear issue is called, such as ENG-123.
+var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*-[0-9]+$`)
+
 // Finished tells the issue of a task that ended how it went, and moves it to the repository's review state when its
-// pull request is open. A task without an issue is left alone.
+// pull request is open, if the issue was handed to kamar. A task without a Linear issue is left alone.
 func (l *Linear) Finished(ctx context.Context, id string) {
 	t, err := l.Store.Get(id)
-	if err != nil || t.Issue == "" {
+	if err != nil || !identifier.MatchString(t.Issue) {
+		return
+	}
+	i, err := l.Client.Issue(ctx, t.Issue)
+	if err != nil {
+		l.say("%s: %v", t.Issue, err)
+		return
+	}
+	if !l.handed(i) {
 		return
 	}
 	var r factory.Report
@@ -198,6 +225,9 @@ func TaskText(i linear.Issue) string {
 	}
 	return text + "\n\nFixes " + i.Identifier
 }
+
+// RepoFor is the configured repository an issue's task goes to, if kamar.yaml says which.
+func (l *Linear) RepoFor(i linear.Issue) *config.Repo { return l.repoFor(i) }
 
 // repoFor is the first configured repository of the issue's team whose project, when it names one, is the issue's.
 func (l *Linear) repoFor(i linear.Issue) *config.Repo {

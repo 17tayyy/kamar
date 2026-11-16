@@ -10,15 +10,16 @@ import (
 
 // Issue is an issue of a repository: what it says, whose it is, its labels and where it stands.
 type Issue struct {
-	Number   int       `json:"number"`
-	Title    string    `json:"title"`
-	Body     string    `json:"body"`
-	Author   string    `json:"author"`
-	State    string    `json:"state"`
-	Labels   []string  `json:"labels,omitempty"`
-	URL      string    `json:"url"`
-	Comments int       `json:"comments"`
-	Updated  time.Time `json:"updated"`
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	Author    string    `json:"author"`
+	State     string    `json:"state"`
+	Labels    []string  `json:"labels,omitempty"`
+	Assignees []string  `json:"assignees,omitempty"`
+	URL       string    `json:"url"`
+	Comments  int       `json:"comments"`
+	Updated   time.Time `json:"updated"`
 }
 
 type apiIssue struct {
@@ -34,6 +35,9 @@ type apiIssue struct {
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
+	Assignees []struct {
+		Login string `json:"login"`
+	} `json:"assignees"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	PullRequest *struct{} `json:"pull_request"`
 }
@@ -42,6 +46,9 @@ func (a apiIssue) issue() Issue {
 	i := Issue{Number: a.Number, Title: a.Title, Body: a.Body, Author: a.User.Login, State: a.State, URL: a.HTMLURL, Comments: a.Comments, Updated: a.UpdatedAt}
 	for _, l := range a.Labels {
 		i.Labels = append(i.Labels, l.Name)
+	}
+	for _, u := range a.Assignees {
+		i.Assignees = append(i.Assignees, u.Login)
 	}
 	return i
 }

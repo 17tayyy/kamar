@@ -35,6 +35,24 @@ type Issue struct {
 	Team        string
 	Project     string
 	State       string
+	// StateType is the kind of state: backlog, unstarted, started, completed or canceled.
+	StateType string
+	Updated   time.Time
+	// Priority goes from 1, urgent, to 4, low; 0 is none.
+	Priority      int
+	PriorityLabel string
+	Assignee      string
+	Labels        []string
+}
+
+// HasLabel says whether the issue carries the label, whatever its case.
+func (i Issue) HasLabel(label string) bool {
+	for _, l := range i.Labels {
+		if strings.EqualFold(l, label) {
+			return true
+		}
+	}
+	return false
 }
 
 // KeyFile is where kamar keeps its Linear API key: linear-token in kamar's config folder.
@@ -62,25 +80,41 @@ func (c Client) Viewer(ctx context.Context) (string, error) {
 	return out.Viewer.Name, err
 }
 
+// issueFields are what kamar reads of each issue.
+const issueFields = "id identifier title description url updatedAt priority priorityLabel " +
+	"team { key } project { name } state { name type } assignee { name } labels(first: 20) { nodes { name } }"
+
 const issueQuery = `query($id: String!) {
-  issue(id: $id) { id identifier title description url team { key } project { name } state { name } }
+  issue(id: $id) { ` + issueFields + ` }
 }`
 
 type issueNode struct {
 	ID, Identifier, Title, URL string
 	Description                *string
+	UpdatedAt                  time.Time
+	Priority                   float64
+	PriorityLabel              string
 	Team                       struct{ Key string }
 	Project                    *struct{ Name string }
-	State                      struct{ Name string }
+	State                      struct{ Name, Type string }
+	Assignee                   *struct{ Name string }
+	Labels                     struct{ Nodes []struct{ Name string } }
 }
 
 func (n issueNode) issue() Issue {
-	i := Issue{ID: n.ID, Identifier: n.Identifier, Title: n.Title, URL: n.URL, Team: n.Team.Key, State: n.State.Name}
+	i := Issue{ID: n.ID, Identifier: n.Identifier, Title: n.Title, URL: n.URL, Team: n.Team.Key, State: n.State.Name, StateType: n.State.Type,
+		Updated: n.UpdatedAt, Priority: int(n.Priority), PriorityLabel: n.PriorityLabel}
 	if n.Description != nil {
 		i.Description = *n.Description
 	}
 	if n.Project != nil {
 		i.Project = n.Project.Name
+	}
+	if n.Assignee != nil {
+		i.Assignee = n.Assignee.Name
+	}
+	for _, l := range n.Labels.Nodes {
+		i.Labels = append(i.Labels, l.Name)
 	}
 	return i
 }
@@ -98,7 +132,7 @@ const labeledQuery = `query($label: String!, $teams: [String!]) {
     team: {key: {in: $teams}},
     state: {type: {nin: ["completed", "canceled", "duplicate"]}}
   }) {
-    nodes { id identifier title description url team { key } project { name } state { name } }
+    nodes { ` + issueFields + ` }
   }
 }`
 
@@ -231,7 +265,7 @@ func (c Client) Open(ctx context.Context, teams []string, term string, first int
 		params = append(params, "$term: String!")
 	}
 	query := "query(" + strings.Join(params, ", ") + ") {\n  issues(first: $first, orderBy: updatedAt, filter: {" + strings.Join(filter, ", ") +
-		"}) {\n    nodes { id identifier title description url team { key } project { name } state { name } }\n  }\n}"
+		"}) {\n    nodes { " + issueFields + " }\n  }\n}"
 	var out struct {
 		Issues struct{ Nodes []issueNode }
 	}

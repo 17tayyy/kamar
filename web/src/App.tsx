@@ -1,4 +1,4 @@
-import { GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
+import { CircleDot, GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
 import { notice, startNotices, type Notice } from "./notify";
@@ -12,6 +12,7 @@ import { QuickAsk } from "./components/QuickAsk";
 import { toast, Toaster } from "./components/Toast";
 import { startDesktop, updateDesktop } from "./desktop";
 import { t } from "./i18n";
+import { Issues } from "./pages/Issues";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
@@ -29,6 +30,7 @@ const nav = [
   { to: "/", key: "nav.now", icon: Sun, section: "", jump: "n", phone: true },
   { to: "/strange", key: "nav.strange", icon: MessageCircle, section: "strange", jump: "s", phone: true },
   { to: "/tasks", key: "nav.tasks", icon: LayoutGrid, section: "tasks", jump: "t", phone: true },
+  { to: "/issues", key: "nav.issues", icon: CircleDot, section: "issues", jump: "i", phone: true },
   { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p", phone: true },
   { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r", phone: false },
 ] as const;
@@ -142,6 +144,7 @@ function Shell() {
   else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;
   else if (match("/pulls", path)) page = <Pulls />;
   else if (match("/releases", path)) page = <Releases />;
+  else if (match("/issues", path)) page = <Issues />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
   else page = <Now onNewTask={newTask} />;

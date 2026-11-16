@@ -60,13 +60,14 @@ type Server struct {
 	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
 	OnFinish func(ctx context.Context, id string)
 
-	ctx   context.Context
-	turns sync.WaitGroup
-	mu    sync.Mutex
-	busy  map[string]context.CancelFunc
-	whos   whoCache
-	news   news
-	github flows
+	ctx        context.Context
+	turns      sync.WaitGroup
+	mu         sync.Mutex
+	busy       map[string]context.CancelFunc
+	whos       whoCache
+	news       news
+	github     flows
+	linearMine mine
 }
 
 const cookie = "kamar_token"
@@ -176,6 +177,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
+	paired("GET /api/issues", s.listIssues)
+	paired("POST /api/issues/take", s.takeIssue)
 
 	paired("GET /api/conversations", s.conversations)
 	paired("POST /api/conversations", s.startConversation)

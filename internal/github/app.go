@@ -427,7 +427,9 @@ func (c *installedCache) reaches(ctx context.Context, token, owner string) bool 
 func Accounts(ctx context.Context, token string) ([]string, error) { return installed.list(ctx, token) }
 
 // Reaches says whether kamar's app is installed on owner's account, as far as kamar knows.
-func Reaches(ctx context.Context, token, owner string) bool { return installed.reaches(ctx, token, owner) }
+func Reaches(ctx context.Context, token, owner string) bool {
+	return installed.reaches(ctx, token, owner)
+}
 
 // Forget has kamar look again at where its app is installed, as when the user just installed it somewhere.
 func Forget() { installed.forget() }

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type call struct {
@@ -45,14 +47,17 @@ func fakeLinear(t *testing.T, replies map[string]string) (Client, *[]call) {
 
 func TestLabeled(t *testing.T) {
 	c, calls := fakeLinear(t, map[string]string{"issues(": `{"data":{"issues":{"nodes":[
-		{"id":"u1","identifier":"ENG-1","title":"Fix the pager","description":"It skips a page.","url":"https://linear.app/acme/issue/ENG-1","team":{"key":"ENG"},"project":{"name":"API"},"state":{"name":"Todo"}},
+		{"id":"u1","identifier":"ENG-1","title":"Fix the pager","description":"It skips a page.","url":"https://linear.app/acme/issue/ENG-1","team":{"key":"ENG"},"project":{"name":"API"},"state":{"name":"Todo","type":"unstarted"},
+		 "updatedAt":"2026-11-16T10:00:00Z","priority":2,"priorityLabel":"High","assignee":{"name":"Ada"},"labels":{"nodes":[{"name":"Agent"}]}},
 		{"id":"u2","identifier":"ENG-2","title":"No words","description":null,"url":"u","team":{"key":"ENG"},"project":null,"state":{"name":"Backlog"}}]}}}`})
 	issues, err := c.Labeled(context.Background(), "Agent", []string{"ENG"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(issues) != 2 || issues[0] != (Issue{ID: "u1", Identifier: "ENG-1", Title: "Fix the pager", Description: "It skips a page.",
-		URL: "https://linear.app/acme/issue/ENG-1", Team: "ENG", Project: "API", State: "Todo"}) || issues[1].Project != "" || issues[1].Description != "" {
+	if len(issues) != 2 || !reflect.DeepEqual(issues[0], Issue{ID: "u1", Identifier: "ENG-1", Title: "Fix the pager", Description: "It skips a page.",
+		URL: "https://linear.app/acme/issue/ENG-1", Team: "ENG", Project: "API", State: "Todo", StateType: "unstarted",
+		Updated: time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC), Priority: 2, PriorityLabel: "High", Assignee: "Ada", Labels: []string{"Agent"}}) ||
+		!issues[0].HasLabel("agent") || issues[1].Project != "" || issues[1].Description != "" || issues[1].Assignee != "" {
 		t.Errorf("issues = %+v", issues)
 	}
 	q := (*calls)[0]

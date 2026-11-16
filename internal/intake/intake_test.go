@@ -38,6 +38,17 @@ func (f *fakeLinear) client(t *testing.T) linear.Client {
 		switch {
 		case strings.Contains(c.Query, "issues("):
 			w.Write([]byte(`{"data":{"issues":{"nodes":[` + f.issues + `]}}}`))
+		case strings.Contains(c.Query, "issue("):
+			var all []map[string]any
+			json.Unmarshal([]byte("["+f.issues+"]"), &all)
+			for _, i := range all {
+				if i["identifier"] == c.Variables["id"] {
+					one, _ := json.Marshal(map[string]any{"data": map[string]any{"issue": i}})
+					w.Write(one)
+					return
+				}
+			}
+			w.Write([]byte(`{"errors":[{"message":"Entity not found"}]}`))
 		case strings.Contains(c.Query, "commentCreate"):
 			w.Write([]byte(`{"data":{"commentCreate":{"success":true}}}`))
 		case strings.Contains(c.Query, "workflowStates"):
@@ -63,9 +74,19 @@ func (f *fakeLinear) of(key string) []call {
 	return out
 }
 
-func issue(id, team, project, title string) string {
+func issue(id, team, project, title string, labels ...string) string {
+	if labels == nil {
+		labels = []string{"Agent"}
+	}
+	nodes, _ := json.Marshal(func() []map[string]string {
+		out := []map[string]string{}
+		for _, l := range labels {
+			out = append(out, map[string]string{"name": l})
+		}
+		return out
+	}())
 	return `{"id":"u-` + id + `","identifier":"` + id + `","title":"` + title + `","description":"It is broken.","url":"https://linear.app/x/` + id +
-		`","team":{"key":"` + team + `"},"project":{"name":"` + project + `"},"state":{"name":"Todo"}}`
+		`","team":{"key":"` + team + `"},"project":{"name":"` + project + `"},"state":{"name":"Todo"},"labels":{"nodes":` + string(nodes) + `}}`
 }
 
 func setup(t *testing.T, issues ...string) (*Linear, *fakeLinear) {
@@ -162,5 +183,30 @@ func TestATaskWithoutAnIssueIsLeftAlone(t *testing.T) {
 	l.Finished(context.Background(), task.ID)
 	if len(f.of("commentCreate")) != 0 {
 		t.Error("a task without an issue commented on one")
+	}
+}
+
+func TestKamarIsQuietOnIssuesNotHandedToIt(t *testing.T) {
+	l, f := setup(t, issue("ENG-7", "ENG", "API", "Picked in the app", "Bug"))
+	i, err := l.Client.Issue(context.Background(), "ENG-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := l.Take(context.Background(), i, l.Config.Get().Repos[0], true)
+	if err != nil || task.Issue != "ENG-7" || task.State != store.Queued {
+		t.Fatalf("Take = %+v, %v", task, err)
+	}
+	l.Store.Start(task.ID)
+	l.Store.Finish(task.ID, store.Done, nil, "")
+	l.Store.SetPR(task.ID, 5, "https://github.com/acme/api/pull/5")
+	l.Finished(context.Background(), task.ID)
+	if c, m := f.of("commentCreate"), f.of("issueUpdate"); len(c) != 0 || len(m) != 0 {
+		t.Errorf("kamar wrote on an issue nobody handed it: %+v %+v", c, m)
+	}
+	gh, _ := l.Store.Add(store.Task{Source: "/code/api", Text: "x", Issue: "acme/api#12"})
+	before := len(f.of("issue("))
+	l.Finished(context.Background(), gh.ID)
+	if len(f.of("issue(")) != before {
+		t.Error("a GitHub issue was looked for in Linear")
 	}
 }

@@ -223,6 +223,8 @@ func (g *GitHubIssues) Read(ctx context.Context, ref string) (strange.Attached, 
 type LinearIssues struct {
 	Config *config.Live
 	Key    func() (string, error)
+	// URL is Linear's API, unless a test sets another.
+	URL string
 }
 
 // Ready is whether kamar has a Linear key to read issues with.
@@ -233,7 +235,7 @@ func (l LinearIssues) Ready() bool {
 
 func (l LinearIssues) client() (linear.Client, error) {
 	key, err := l.Key()
-	return linear.Client{Key: key}, err
+	return linear.Client{Key: key, URL: l.URL}, err
 }
 
 func (l LinearIssues) List(ctx context.Context, q string) ([]Candidate, error) {
