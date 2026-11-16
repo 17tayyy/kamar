@@ -1,0 +1,88 @@
+import { api, signedOut } from "./api";
+import { toast } from "./components/Toast";
+import { t } from "./i18n";
+
+// The desktop app opens kamar with ?app=Kamar desktop&v=<its version>. That is kept for the page's life, as the
+// router drops the query, so that the page can tell it runs inside the app and which version that is.
+const key = "kamar.desktop";
+
+function read(): { version: string } | null {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.get("app") === "Kamar desktop") {
+      const v = { version: q.get("v") || "dev" };
+      sessionStorage.setItem(key, JSON.stringify(v));
+      return v;
+    }
+    const kept = sessionStorage.getItem(key);
+    return kept ? JSON.parse(kept) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const desktop = read();
+
+interface Webview {
+  postMessage(message: string): void;
+}
+
+function webview(): Webview | undefined {
+  return (window as unknown as { chrome?: { webview?: Webview } }).chrome?.webview;
+}
+
+export interface DesktopApp {
+  version: string;
+  sha256: string;
+  size: number;
+}
+
+let updating = false;
+
+// updateDesktop has the desktop app this page runs in update itself when kamar's server carries another version of
+// it: the page downloads it with its own session, which the app's code could not pass through Cloudflare Access,
+// checks its SHA-256 and hands it to the app in pieces; the app checks it again, puts it in place and starts over.
+export async function updateDesktop() {
+  const wv = webview();
+  if (!desktop || !wv || updating || desktop.version === "dev") return;
+  const info = await api<DesktopApp>("/app/windows").catch(() => null);
+  if (!info || info.version === desktop.version) return;
+  updating = true;
+  try {
+    const res = await fetch("/api/app/windows/download", { credentials: "same-origin", redirect: "manual" });
+    if (signedOut(res) || !res.ok) return;
+    const body = new Uint8Array(await res.arrayBuffer());
+    const sum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", body)), (b) => b.toString(16).padStart(2, "0")).join("");
+    if (sum !== info.sha256 || body.length !== info.size) {
+      toast(t("app.updateBad"), { kind: "error" });
+      return;
+    }
+    toast(t("app.updating"), { sub: info.version, kind: "info" });
+    const post = (m: object) => wv.postMessage("kamar:update:" + JSON.stringify(m));
+    post({ kind: "begin", version: info.version, sha256: info.sha256, size: info.size });
+    const piece = 512 * 1024;
+    for (let at = 0, seq = 0; at < body.length; at += piece, seq++) {
+      post({ kind: "chunk", seq, data: base64(body.subarray(at, at + piece)) });
+    }
+    post({ kind: "end" });
+  } finally {
+    updating = false;
+  }
+}
+
+function base64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(s);
+}
+
+// startDesktop looks for a new version of the desktop app now and every few hours, while the page runs inside it.
+export function startDesktop() {
+  if (!desktop) return;
+  const t0 = window.setTimeout(updateDesktop, 5000);
+  const every = window.setInterval(updateDesktop, 6 * 60 * 60 * 1000);
+  return () => {
+    window.clearTimeout(t0);
+    window.clearInterval(every);
+  };
+}

@@ -4,6 +4,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/desktop"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
@@ -156,6 +159,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
 	paired("GET /api/machines", s.machines)
+	paired("GET /api/app/windows", s.desktopApp)
+	paired("GET /api/app/windows/download", s.downloadDesktopApp)
 	paired("POST /api/worker/claim", s.claimWork)
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
 	paired("POST /api/worker/usage", s.workUsage)
@@ -532,4 +537,29 @@ func (s *Server) askBrief(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusAccepted, map[string]any{"asked": true})
+}
+
+// desktopApp says which version of the desktop app for Windows this kamar carries, so that the app can tell it is
+// behind and update itself.
+func (s *Server) desktopApp(w http.ResponseWriter, r *http.Request) {
+	exe, v, ok := desktop.App()
+	if !ok {
+		fail(w, http.StatusNotFound, errors.New("this kamar was built without the desktop app"))
+		return
+	}
+	sum := sha256.Sum256(exe)
+	reply(w, http.StatusOK, map[string]any{"version": v, "sha256": hex.EncodeToString(sum[:]), "size": len(exe)})
+}
+
+func (s *Server) downloadDesktopApp(w http.ResponseWriter, r *http.Request) {
+	exe, _, ok := desktop.App()
+	if !ok {
+		fail(w, http.StatusNotFound, errors.New("this kamar was built without the desktop app"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
+	w.Header().Set("Content-Disposition", `attachment; filename="Kamar.exe"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(exe)))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(exe)
 }

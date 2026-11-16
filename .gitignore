@@ -4,3 +4,6 @@
 /internal/web/dist/
 /web/node_modules/
 /app/build/
+/internal/desktop/Kamar.exe
+/internal/desktop/version.txt
+/build/

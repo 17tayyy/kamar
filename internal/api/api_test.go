@@ -778,3 +778,15 @@ func TestAskingForABrief(t *testing.T) {
 		t.Errorf("a pull request kamar does not follow: %d", code)
 	}
 }
+
+func TestADesktopAppOnlyWhenBuiltWithIt(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if code, body := k.do("GET", "/api/app/windows", ""); code != 404 || !strings.Contains(body, "without the desktop app") {
+		t.Errorf("a kamar built without the app: %d %s", code, body)
+	}
+	k.token = ""
+	if code, _ := k.do("GET", "/api/app/windows/download", ""); code != 401 {
+		t.Errorf("an unpaired device downloading the app: %d", code)
+	}
+}

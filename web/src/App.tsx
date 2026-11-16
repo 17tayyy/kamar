@@ -9,7 +9,8 @@ import { Keys } from "./components/Keys";
 import { PlanRings } from "./components/Plan";
 import { QueueToggle, setPaused } from "./components/Queue";
 import { QuickAsk } from "./components/QuickAsk";
-import { Toaster } from "./components/Toast";
+import { toast, Toaster } from "./components/Toast";
+import { startDesktop } from "./desktop";
 import { t } from "./i18n";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
@@ -51,6 +52,7 @@ function Shell() {
   useLive(takeAgentEvent);
   useLive((e) => e.type === "notify" && notice(e.data as Notice));
   useEffect(startNotices, []);
+  useEffect(startDesktop, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setOffline(!connected), connected ? 0 : 2500);
@@ -102,6 +104,7 @@ function Shell() {
       newTask: () => setAdding(true),
       ask: () => setAsking(true),
       togglePause: () => setPaused(!paused),
+      updateFailed: (why: string) => toast(t("app.updateFailed"), { sub: why, kind: "error" }),
     };
   }, [paused]);
 

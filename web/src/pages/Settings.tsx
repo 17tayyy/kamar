@@ -8,6 +8,7 @@ import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
+import { desktop, updateDesktop, type DesktopApp } from "../desktop";
 
 const models = ["", "fable", "opus", "sonnet", "haiku"];
 const efforts = ["", "low", "medium", "high", "xhigh", "max"];
@@ -65,6 +66,7 @@ export function Settings() {
               <VoiceSection s={s} save={save} />
               <NotifySection s={s} save={save} />
               <Machines s={s} save={save} />
+              <DesktopSection />
               <LinearSection s={s} save={save} />
               <Keys s={s} save={save} />
               <Devices />
@@ -842,6 +844,44 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
             </span>
           </span>
         </div>
+      </div>
+    </Section>
+  );
+}
+
+// DesktopSection offers the desktop app for Windows that this kamar carries, and says whether the one this page runs
+// in is up to date; the app updates itself from here.
+function DesktopSection() {
+  const { data, error } = useData<DesktopApp>("/app/windows");
+  if (error && !data) return null;
+  const behind = desktop && data && desktop.version !== data.version && desktop.version !== "dev";
+  return (
+    <Section title={t("app.title")} desc={t("app.desc")}>
+      <div className="boxed">
+        <div className="row tall">
+          <Monitor size={15} className="lead faint" />
+          <span className="lines">
+            <span className="title">{t("app.windows")}</span>
+            <span className="sub wrap">
+              {data ? t("app.version", { version: data.version }) : ""}
+              {desktop && " · " + (behind ? t("app.behind", { version: desktop.version }) : t("app.current"))}
+            </span>
+          </span>
+          <span className="end">
+            {behind ? (
+              <button className="btn" onClick={updateDesktop}>
+                {t("app.updateNow")}
+              </button>
+            ) : (
+              !desktop && (
+                <a className="btn" href="/api/app/windows/download" download="Kamar.exe">
+                  {t("app.download")}
+                </a>
+              )
+            )}
+          </span>
+        </div>
+        {!desktop && <p className="set-sub faint">{t("app.installHint")}</p>}
       </div>
     </Section>
   );

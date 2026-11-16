@@ -125,6 +125,12 @@ checks the token Access signs for every request and answers nothing else, so it 
 the tunnel is ever left open; `--access-email` narrows it to you even if the Access policy lets
 in more, and `--access-service` lets in the service tokens of your computers.
 
+On Windows, Settings offers the desktop app for download. Opened once, it installs itself for
+you, without asking for an administrator: in the Start menu and among your apps, starting with
+Windows in the tray. It updates itself from kamar's server, which carries the latest one when built
+with `make server`; the page downloads it through Access and the app checks its SHA-256 before
+putting it in place.
+
 Your computers can run tasks too, with their own Claude, clones and GitHub token, while kamar's
 server keeps everything in sync and runs the rest. On each, `kamar worker connect
 https://kamar.example.com` asks to be paired, which you approve on the server with `kamar pair`,

@@ -13,9 +13,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/app/selfupdate"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -27,6 +29,9 @@ var icon []byte
 var connectPage string
 
 const defaultServer = "http://127.0.0.1:7473"
+
+// version is the app's version, set when it is built; kamar's server has the latest one.
+var version = "dev"
 
 // settings are what the app keeps between runs: where kamar serve is.
 type settings struct {
@@ -91,11 +96,32 @@ func normalize(server string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-func appURL(server string) string { return server + "/?app=" + url.QueryEscape("Kamar desktop") }
+func appURL(server string) string {
+	return server + "/?app=" + url.QueryEscape("Kamar desktop") + "&v=" + url.QueryEscape(version)
+}
 
 func main() {
+	args := map[string]bool{}
+	for _, a := range os.Args[1:] {
+		args[a] = true
+	}
+	if args["--uninstall"] {
+		if err := uninstall(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if !args["--portable"] {
+		if handed, err := ensureInstalled(); err != nil {
+			log.Print(err)
+		} else if handed {
+			return
+		}
+	}
 	s := load()
 	var window *application.WebviewWindow
+	var app *application.App
+	var updates selfupdate.Updater
 
 	shell := http.NewServeMux()
 	shell.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
@@ -127,11 +153,28 @@ func main() {
 	if err != nil {
 		localData = os.TempDir()
 	}
-	app := application.New(application.Options{
+	app = application.New(application.Options{
 		Name:        "Kamar",
 		Description: "Your software factory",
 		Icon:        icon,
 		Assets:      application.AssetOptions{Handler: shell, DisableLogging: true},
+		RawMessageHandler: func(_ application.Window, message string, origin *application.OriginInfo) {
+			rest, ok := strings.CutPrefix(message, "kamar:update:")
+			if !ok || origin == nil || !selfupdate.FromServer(origin.Origin, origin.TopOrigin, s.Server) {
+				return
+			}
+			path, err := updates.Take(rest, version)
+			if err == nil && path != "" {
+				if err = applyUpdate(path, !window.IsVisible()); err == nil {
+					app.Quit()
+					return
+				}
+			}
+			if err != nil && window != nil {
+				why, _ := json.Marshal(err.Error())
+				window.ExecJS("window.kamar && window.kamar.updateFailed && window.kamar.updateFailed(" + string(why) + ")")
+			}
+		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "dev.kamar.desktop",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
@@ -162,6 +205,7 @@ func main() {
 		URL:              start,
 		BackgroundColour: application.NewRGB(20, 20, 19),
 		InitialPosition:  application.WindowCentered,
+		Hidden:           args["--background"],
 	})
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		window.Hide()
@@ -202,6 +246,15 @@ func main() {
 		window.SetURL("/")
 		show()
 	})
+	if runtime.GOOS == "windows" {
+		menu.AddCheckbox("Start with Windows", autostartSet()).OnClick(func(ctx *application.Context) {
+			item := ctx.ClickedMenuItem()
+			if err := setAutostart(item.Checked()); err != nil {
+				log.Print(err)
+				item.SetChecked(autostartSet())
+			}
+		})
+	}
 	menu.AddSeparator()
 	menu.Add("Quit Kamar").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
