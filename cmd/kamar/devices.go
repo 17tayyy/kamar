@@ -73,7 +73,9 @@ func newDevicesCmd() *cobra.Command {
 			for _, d := range ds {
 				seen := "never"
 				if !d.Seen.IsZero() {
-					seen = age(d.Seen) + " ago"
+					if seen = age(d.Seen); seen != "now" {
+						seen += " ago"
+					}
 				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", d.ID, d.Name, d.Created.Local().Format("2006-01-02 15:04"), seen)
 			}
