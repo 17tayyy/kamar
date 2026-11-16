@@ -22,7 +22,7 @@ How to work:
 - Commit your work with git when it is done, with a message that says what changed and why. Do not push: kamar pushes the branch and opens the pull request.
 - Nobody will answer questions while you work. If something is unclear, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
 
-When you finish, reply with a short summary: what you changed, what you checked, and anything left open or decided on your own.
+When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed, how you checked it, and anything left open or decided on your own. No introduction, no repeating the task, no closing remarks.
 `))
 
 var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Branch}} needs another round.
@@ -30,7 +30,7 @@ var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Bra
 {{.Feedback}}
 Fix what needs fixing, run the checks that apply, and commit. The same rules as before hold: work only inside this directory, do not push, and do not weaken tests to make them pass. If you think a point is wrong, leave it and say why.
 
-When you finish, reply with a short summary of what you changed, and of anything you left and why.
+When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. No introduction and no closing remarks.
 `))
 
 var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
@@ -52,7 +52,9 @@ Judge the change against the task:
 
 The checks (build, lint, tests) already passed: do not run them again. What was already wrong before this change is not part of this review.
 
-Report only real problems, each with its file and line, what is wrong and what would fix it. A blocker or major finding is something that must change before this merges; a minor one would be nice but need not. No findings is a fine answer: do not make up problems to have something to say. Give your verdict as the structured answer.
+Report only real problems, each with its file and line, what is wrong and what would fix it. A blocker or major finding is something that must change before this merges; a minor one would be nice but need not. No findings is a fine answer: do not make up problems to have something to say.
+
+How to write it: the summary in one or two sentences on the change as a whole. At most six findings, the ones that matter most first, folding together those that share a cause; each problem in one or two sentences that say what is wrong and what it breaks, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
 func implementPrompt(w repo.Worktree, task string) (string, error) {

@@ -71,12 +71,12 @@ var releaseTemplate = template.Must(template.New("release").Parse(`These pull re
 {{end}}{{if .Areas}}Areas: {{range $i, $a := .Areas}}{{if $i}}; {{end}}{{$a}}{{end}}
 {{end}}{{if .Risks}}Risks: {{range $i, $r := .Risks}}{{if $i}}; {{end}}{{$r}}{{end}}
 {{end}}{{end}}
-Write notes on the release as a whole, for someone who wants to know what changed in production without reading each pull request:
-- headline: what this release is about, in one sentence.
-- summary: what changes for the product's users and for the team, in three to five sentences, in plain words.
-- groups: the changes grouped by theme, such as security, the panel or the AI agent, not one group per pull request; each with a short title and a few items, each a sentence, which may name pull requests as #123.
-- risks: what to watch in production now, each high, medium or low. None is a fine answer.
-Use only what is written above: do not guess what is not there. Give it as the structured answer.
+Write notes on the release as a whole, for someone who wants to know in a minute what changed in production, without reading each pull request:
+- headline: what this release is about, in at most 12 words.
+- summary: what changes for the product's users and for the team, in two or three sentences and at most 60 words.
+- groups: the changes by theme, as whoever uses the product would see them, such as security, the panel or the AI agent, never one group per pull request: two to five groups, each with a title of one to three words and one to four items. Each item is one sentence of at most 20 words that names its pull requests as #123. Fold dependency bumps and chores into one item, or leave them out when they change nothing for anyone.
+- risks: what is worth watching in production now, at most three, each one sentence, high, medium or low. None is a fine answer.
+How to write it: plain words and short sentences, the shortest text that says it. Say what changes for people, not how the code does it. Do not repeat the headline in the summary, nor the same change in two groups; no introductions and no closing remarks. Use only what is written above: do not guess what is not there. Give it as the structured answer.
 `))
 
 // ErrNoPulls is how ReleaseNotes says a release carries no pull requests to write of.

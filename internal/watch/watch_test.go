@@ -266,3 +266,27 @@ func TestAPublicRepositoryIsBriefedOnlyWhenAsked(t *testing.T) {
 		t.Errorf("with briefs: auto, briefed %d", n)
 	}
 }
+
+func TestKamarWritesTheNotesOfNewReleasesItself(t *testing.T) {
+	w := newWorld(t)
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.watcher.NotesNext(context.Background(), 5); err != nil || n != 0 {
+		t.Fatalf("notes before the release's pull requests were briefed: %d, %v", n, err)
+	}
+	if _, err := w.watcher.BriefNext(context.Background(), 10); err != nil {
+		t.Fatal(err)
+	}
+	n, err := w.watcher.NotesNext(context.Background(), 5)
+	if err != nil || n != 1 {
+		t.Fatalf("NotesNext = %d, %v", n, err)
+	}
+	rel, err := w.store.GetRelease("acme/api", "v1.1.0")
+	if err != nil || !strings.Contains(string(rel.Notes), `"written"`) {
+		t.Errorf("v1.1.0 = %+v, %v", rel, err)
+	}
+	if n, _ := w.watcher.NotesNext(context.Background(), 5); n != 0 {
+		t.Errorf("notes were written twice: %d", n)
+	}
+}

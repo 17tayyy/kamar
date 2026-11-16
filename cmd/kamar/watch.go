@@ -88,6 +88,9 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 				if _, err := w.BriefNext(ctx, 5); err != nil && ctx.Err() == nil {
 					say("briefing: " + err.Error())
 				}
+				if _, err := w.NotesNext(ctx, 2); err != nil && ctx.Err() == nil {
+					say("writing release notes: " + err.Error())
+				}
 			}
 		}
 		select {

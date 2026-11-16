@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // A release has a page of its own: what it changes as a whole, in notes kamar writes the first time the user opens
@@ -76,13 +76,12 @@ func (s *Server) releaseOf(repo, name string) (store.Release, string, error) {
 	if err != nil {
 		return r, "", err
 	}
-	previous := ""
 	for k, o := range all {
-		if o.Name == r.Name && k+1 < len(all) {
-			previous = all[k+1].Name
+		if o.Name == r.Name {
+			return r, watch.Previous(all[k+1:], repo), nil
 		}
 	}
-	return r, previous, nil
+	return r, "", nil
 }
 
 func (s *Server) release(w http.ResponseWriter, r *http.Request) {
@@ -153,24 +152,7 @@ func (s *Server) writeNotes(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]any{"writing": true})
 		return
 	}
-	input := factory.ReleaseInput{Repo: rel.Repo, Name: rel.Name, Previous: previous, At: rel.At}
-	for _, n := range rel.Pulls {
-		rp := factory.ReleasePull{Number: n}
-		if p, err := s.Store.GetPull(rel.Repo, n); err == nil {
-			rp.Title, rp.Author, rp.Body = p.Pull.Title, p.Pull.Author, p.Pull.Body
-			var b factory.Brief
-			if json.Unmarshal(p.Brief, &b) == nil && b.Good() {
-				rp.Summary, rp.Why = b.Summary, b.Why
-				for _, c := range b.Changes {
-					rp.Areas = append(rp.Areas, strings.TrimSpace(c.Area+": "+c.What))
-				}
-				for _, k := range b.Risks {
-					rp.Risks = append(rp.Risks, k.Level+": "+k.What)
-				}
-			}
-		}
-		input.Pulls = append(input.Pulls, rp)
-	}
+	input := watch.ReleaseInput(s.Store, rel, previous)
 	base := s.ctx
 	if base == nil {
 		base = context.Background()

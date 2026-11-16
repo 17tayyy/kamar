@@ -233,16 +233,16 @@ What kamar knows of why it was made:
 {{end}}
 Read the change with git diff {{.BaseRev}}...HEAD and git log {{.BaseRev}}..HEAD, and the code around it as you need.
 
-Write for someone busy who has to decide whether to merge this:
-- summary: what the change does, in plain words, in two or three sentences.
-- why: the reason for it, from the description, the issue or what kamar knows. If nothing says why, say that: do not guess a reason.
-- changes: the change grouped by area of the code, each with what it does there and the files it touches there, as git names them.
-- decisions: choices the change makes that nobody asked for, such as a behaviour picked where the task left it open.
-- risks: what could go wrong once this is merged, each high, medium or low, with the area of changes it falls in, or empty when it is not one. None is a fine answer.
-- check: the few things a person should look at closely before merging.
-- beyond: what it does beyond what it was asked to do; empty when nothing.
-- mixed: unrelated changes it mixes into one pull request; empty when none.
-Be concrete and short: name the files, functions and behaviours. Give it as the structured answer.
+Write for someone busy who has to decide whether to merge this, and reads it on a phone between two things:
+- summary: what changes, for whoever uses the product or the code, in one or two sentences and at most 40 words.
+- why: the reason for it, in one sentence, from the description, the issue or what kamar knows. If nothing says why, say just that: do not guess a reason.
+- changes: one item per area of the code, at most five, folding small ones together; each with what it does there in one sentence of at most 20 words, and the files it touches there, as git names them.
+- decisions: choices the change makes that nobody asked for and someone might disagree with, at most three, one sentence each; empty when none.
+- risks: what could really go wrong once this is merged, at most four, each one sentence that names what fails and when, with the area of changes it falls in, or empty when it is not one. High: it could break production, lose data or open a security hole; medium: a bug some users would hit; low: worth knowing. None is a fine answer.
+- check: what a person should look at closely before merging, at most three, each concrete: a file, a function or a case to try.
+- beyond: what it does beyond what it was asked to do, in one sentence; empty when nothing.
+- mixed: unrelated changes it mixes into one pull request, in one sentence; empty when none.
+How to write it: plain words and short sentences, the shortest text that says it. Say what changes and why it matters, not how the code does it, unless that is the point. Do not repeat the title, nor the same thing in two fields; no introductions such as "This pull request…" and no closing remarks. Name code, files and functions in backticks, only where it helps to find them. An empty field is better than a filled one with nothing to say. Give it as the structured answer.
 {{if .Before}}
 You briefed this pull request before, at {{.Before.SHA}}. That brief said:
 {{.Before.Summary}}
@@ -251,7 +251,7 @@ You briefed this pull request before, at {{.Before.SHA}}. That brief said:
 {{end}}{{else}}It saw no risks.
 {{end}}{{if .Since}}Read what changed since with git diff {{.Since}}..HEAD and git log {{.Since}}..HEAD.{{else}}That commit is gone, as when the branch's history is rewritten, so tell what changed by comparing the change with that brief.{{end}}
 Brief the change as it is now, as above, and then:
-- since: what the commits after that brief changed, in a sentence or two.
+- since: what the commits after that brief changed, in one sentence.
 - before, on each risk: the number of the earlier risk it carries on, even if reworded; 0 when it is new.
 - gone: each earlier risk this change no longer has, by number, with how it went away.
 {{else}}

@@ -268,6 +268,112 @@ func readBrief(p store.Pull) (factory.Brief, bool) {
 
 // context is what kamar knows of why a pull request was made: the task it came from, what its agent said and what
 // its reviewer found.
+// notesMonth is how far back kamar writes the notes of releases on its own, and notesEach how many of the latest
+// releases of each repository: older ones get theirs when the user opens them.
+const (
+	notesMonth = 30 * 24 * time.Hour
+	notesEach  = 3
+)
+
+// NotesNext writes the notes of up to n releases that have none, newest first: the latest few of each repository
+// briefed on its own, from the last month, once each pull request they carry has its brief, or an hour after they
+// went out. It returns how many it wrote.
+func (w *Watcher) NotesNext(ctx context.Context, n int) (int, error) {
+	seen, err := w.Store.Visibilities()
+	if err != nil {
+		return 0, err
+	}
+	repos := map[string]config.Repo{}
+	for _, r := range w.Config.Get().Repos {
+		if gr, _, err := w.GitHub(ctx, r.Source); err == nil {
+			repos[gr.String()] = r
+		}
+	}
+	rels, err := w.Store.Releases("", 1000)
+	if err != nil {
+		return 0, err
+	}
+	now := w.clock()
+	each := map[string]int{}
+	done := 0
+	for k, rel := range rels {
+		if done == n || ctx.Err() != nil {
+			break
+		}
+		r, ok := repos[rel.Repo]
+		if !ok || !Automatic(r.Briefs, seen[rel.Repo]) {
+			continue
+		}
+		each[rel.Repo]++
+		if each[rel.Repo] > notesEach || now.Sub(rel.At) > notesMonth || len(rel.Notes) > 0 || len(rel.Pulls) == 0 {
+			continue
+		}
+		if !w.briefed(rel) && now.Sub(rel.At) < time.Hour {
+			continue
+		}
+		notes, err := w.Factory.ReleaseNotes(ctx, ReleaseInput(w.Store, rel, Previous(rels[k+1:], rel.Repo)))
+		if ctx.Err() != nil {
+			return done, nil
+		}
+		if err != nil {
+			notes = factory.ReleaseNotes{Error: err.Error(), Written: now.UTC()}
+		}
+		data, err := json.Marshal(notes)
+		if err != nil {
+			return done, err
+		}
+		if err := w.Store.SetReleaseNotes(rel.Repo, rel.Name, data); err != nil {
+			return done, err
+		}
+		done++
+		w.say("wrote the notes of %s %s", rel.Repo, rel.Name)
+	}
+	return done, nil
+}
+
+// briefed says whether each pull request a release carries that kamar follows has its brief, or tried for one.
+func (w *Watcher) briefed(rel store.Release) bool {
+	for _, n := range rel.Pulls {
+		if p, err := w.Store.GetPull(rel.Repo, n); err == nil && len(p.Brief) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Previous is the name of the release of repo that came before, in releases older than it, newest first.
+func Previous(older []store.Release, repo string) string {
+	for _, o := range older {
+		if o.Repo == repo {
+			return o.Name
+		}
+	}
+	return ""
+}
+
+// ReleaseInput is what kamar knows of a release to write its notes: each pull request it carries, with its brief.
+func ReleaseInput(s *store.Store, rel store.Release, previous string) factory.ReleaseInput {
+	in := factory.ReleaseInput{Repo: rel.Repo, Name: rel.Name, Previous: previous, At: rel.At}
+	for _, n := range rel.Pulls {
+		rp := factory.ReleasePull{Number: n}
+		if p, err := s.GetPull(rel.Repo, n); err == nil {
+			rp.Title, rp.Author, rp.Body = p.Pull.Title, p.Pull.Author, p.Pull.Body
+			var b factory.Brief
+			if json.Unmarshal(p.Brief, &b) == nil && b.Good() {
+				rp.Summary, rp.Why = b.Summary, b.Why
+				for _, c := range b.Changes {
+					rp.Areas = append(rp.Areas, strings.TrimSpace(c.Area+": "+c.What))
+				}
+				for _, k := range b.Risks {
+					rp.Risks = append(rp.Risks, k.Level+": "+k.What)
+				}
+			}
+		}
+		in.Pulls = append(in.Pulls, rp)
+	}
+	return in
+}
+
 func (w *Watcher) context(p store.Pull) string {
 	if p.TaskID == "" {
 		return ""
