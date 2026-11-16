@@ -11,7 +11,7 @@ test:
 	go test ./...
 	cd web && pnpm run check
 
-VERSION ?= $(shell git describe --always --dirty)
+VERSION ?= $(shell git describe --always --dirty --exclude='*')
 
 # app makes the desktop app for Windows; it shows kamar serve's interface, so it needs no build of web/.
 app:
