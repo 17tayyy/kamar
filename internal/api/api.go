@@ -217,6 +217,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/wong/changes/{seq}/undo", s.undoChange)
 	paired("POST /api/wong/changes/{seq}/restore", s.restoreChange)
 	paired("POST /api/wong/notes/{op}", s.noteOp)
+	paired("POST /api/wong/ops/{op}/undo", s.undoOp)
 	paired("GET /api/wong/week", s.wongWeek)
 	paired("GET /api/wong/skills", s.wongSkills)
 	paired("GET /api/wong/skill", s.wongSkill)

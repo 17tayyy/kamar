@@ -520,6 +520,22 @@ func (s *Server) undoChange(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"op": op})
 }
 
+// undoOp undoes an operation the app just made, by the id it got back.
+func (s *Server) undoOp(w http.ResponseWriter, r *http.Request) {
+	vs, err := s.Store.BrainOp(r.PathValue("op"))
+	if err != nil || len(vs) == 0 {
+		fail(w, http.StatusNotFound, errors.New("no such change"))
+		return
+	}
+	op, err := s.brain().Undo(vs[0].Seq, writer(r))
+	if err != nil {
+		refused(w, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"op": op})
+}
+
 func (s *Server) restoreChange(w http.ResponseWriter, r *http.Request) {
 	seq, _ := strconv.ParseInt(r.PathValue("seq"), 10, 64)
 	var in struct {
