@@ -17,7 +17,7 @@ import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
 import { Pulls } from "./pages/Pulls";
 import { Releases } from "./pages/Releases";
-import { Settings } from "./pages/Settings";
+import { Settings, SettingsNav } from "./pages/Settings";
 import { DigestDialog, Strange } from "./pages/Strange";
 import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
@@ -49,6 +49,10 @@ function Shell() {
   const [asking, setAsking] = useState(false);
   const [offline, setOffline] = useState(false);
   const pendingG = useRef(0);
+  const section = path.split("?")[0].split("/")[1] || "";
+  // backTo is where the settings' sidebar goes back to: the page the user was on before them.
+  const backTo = useRef("/");
+  if (section !== "settings") backTo.current = path;
   useLive(takeAgentEvent);
   useLive((e) => e.type === "notify" && notice(e.data as Notice));
   useEffect(startNotices, []);
@@ -80,6 +84,10 @@ function Shell() {
         return;
       }
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || digest || asking) return;
+      if (e.key === "Escape" && location.pathname.startsWith("/settings") && !document.querySelector(".dialog, .overlay")) {
+        navigate(backTo.current);
+        return;
+      }
       const k = e.key.toLowerCase();
       if (Date.now() - pendingG.current < 900) {
         pendingG.current = 0;
@@ -111,7 +119,6 @@ function Shell() {
     };
   }, [paused]);
 
-  const section = path.split("?")[0].split("/")[1] || "";
   const waiting = status?.proposals_waiting?.length || 0;
   const needs = waiting + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);
   const counts: Record<string, { n: number; hot: boolean }> = {
@@ -135,41 +142,48 @@ function Shell() {
   else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;
   else if (match("/pulls", path)) page = <Pulls />;
   else if (match("/releases", path)) page = <Releases />;
+  else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
   else page = <Now onNewTask={newTask} />;
 
   return (
     <div className="app">
       <aside className="side">
-        <ProjectSwitcher />
-        <div className="side-tools">
-          <button className="search-btn" onClick={() => setPalette(true)}>
-            <Search size={14} /> {t("palette.search")}
-            <Keys k={["Mod", "K"]} />
-          </button>
-          <button className="square-btn" onClick={newTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
-            <Plus size={15} />
-          </button>
-        </div>
-        {nav.map((n) => {
-          const c = counts[n.section];
-          return (
-            <a key={n.to} className={"nav" + (section === n.section ? " on" : "")} {...link(n.to)}>
-              <n.icon size={15} />
-              {t(n.key)}
-              {c && c.n > 0 && <span className={"count" + (c.hot ? " hot" : "")}>{c.n}</span>}
-            </a>
-          );
-        })}
-        <div className="side-foot">
-          <a className={"nav" + (section === "settings" ? " on" : "")} {...link("/settings")}>
-            <SettingsIcon size={15} />
-            {t("nav.settings")}
-          </a>
-          <Activity status={status} />
-          {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
-          <PlanRings plan={status?.plan} />
-        </div>
+        {section === "settings" ? (
+          <SettingsNav page={match("/settings/:page", path)?.page} back={backTo.current} />
+        ) : (
+          <>
+            <ProjectSwitcher />
+            <div className="side-tools">
+              <button className="search-btn" onClick={() => setPalette(true)}>
+                <Search size={14} /> {t("palette.search")}
+                <Keys k={["Mod", "K"]} />
+              </button>
+              <button className="square-btn" onClick={newTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
+                <Plus size={15} />
+              </button>
+            </div>
+            {nav.map((n) => {
+              const c = counts[n.section];
+              return (
+                <a key={n.to} className={"nav" + (section === n.section ? " on" : "")} {...link(n.to)}>
+                  <n.icon size={15} />
+                  {t(n.key)}
+                  {c && c.n > 0 && <span className={"count" + (c.hot ? " hot" : "")}>{c.n}</span>}
+                </a>
+              );
+            })}
+            <div className="side-foot">
+              <a className={"nav" + (section === "settings" ? " on" : "")} {...link("/settings")}>
+                <SettingsIcon size={15} />
+                {t("nav.settings")}
+              </a>
+              <Activity status={status} />
+              {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
+              <PlanRings plan={status?.plan} />
+            </div>
+          </>
+        )}
       </aside>
       <main className="main">
         <div className="panel">{page}</div>

@@ -160,7 +160,7 @@ func (s *Server) callbackGitHub(w http.ResponseWriter, r *http.Request) {
 	}
 	github.Forget()
 	s.Hub.Publish(Event{Type: "changed"})
-	http.Redirect(w, r, "/settings?github=connected", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/keys?github=connected", http.StatusSeeOther)
 }
 
 // gitHubState is what the settings show of GitHub: whether kamar's app is registered and connected, as whom, and on

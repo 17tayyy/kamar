@@ -1,10 +1,31 @@
-import { Bell, BellOff, BellRing, ChevronRight, Cloud, FolderGit2, KeyRound, Mic, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
+import {
+  AppWindow,
+  Bell,
+  BellOff,
+  BellRing,
+  ChevronLeft,
+  ChevronRight,
+  CircleDot,
+  Cloud,
+  FolderGit2,
+  FolderKanban,
+  KeyRound,
+  MessageCircle,
+  Mic,
+  Monitor,
+  Newspaper,
+  Plus,
+  Smartphone,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, useData, type Device, type Digest, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
+import { link } from "../router";
 import { ago } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
@@ -27,11 +48,125 @@ function when(d: Digest): string {
 
 // Settings is everything kamar.yaml holds, changed from the app: the repositories, Strange, the digests, Linear and
 // the keys, and the devices paired with kamar.
-export function Settings() {
+// The settings come in pages, grouped, which a sidebar of their own lists in place of the app's, as Linear does; on
+// a phone, the settings are that list, and each page opens on its own.
+export const settingsPages: { group: Key; pages: { id: string; label: Key | "Strange" | "Linear"; icon: typeof Bell }[] }[] = [
+  {
+    group: "settings.groupWorkspace",
+    pages: [
+      { id: "projects", label: "settings.projects", icon: FolderKanban },
+      { id: "repos", label: "settings.repos", icon: FolderGit2 },
+    ],
+  },
+  {
+    group: "settings.groupAgents",
+    pages: [
+      { id: "strange", label: "Strange", icon: MessageCircle },
+      { id: "digests", label: "settings.digests", icon: Newspaper },
+      { id: "computers", label: "where.computers", icon: Monitor },
+    ],
+  },
+  {
+    group: "settings.groupConnections",
+    pages: [
+      { id: "keys", label: "settings.keys", icon: KeyRound },
+      { id: "linear", label: "Linear", icon: CircleDot },
+    ],
+  },
+  {
+    group: "settings.groupAccount",
+    pages: [
+      { id: "notifications", label: "notify.title", icon: Bell },
+      { id: "voice", label: "settings.voice", icon: Mic },
+      { id: "devices", label: "settings.devices", icon: Smartphone },
+      { id: "app", label: "app.title", icon: AppWindow },
+    ],
+  },
+];
+
+const allPages = settingsPages.flatMap((g) => g.pages);
+
+export function pageLabel(label: Key | "Strange" | "Linear"): string {
+  return label === "Strange" || label === "Linear" ? label : t(label);
+}
+
+// usePhone says whether the screen is a phone's, where the app shows a tab bar and no sidebar.
+export function usePhone(): boolean {
+  const query = "(max-width: 820px)";
+  const [phone, setPhone] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const mq = matchMedia(query);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
+// SettingsNav is the sidebar of the settings: back to where the user was, and the settings' pages.
+export function SettingsNav({ page, back }: { page?: string; back: string }) {
+  const current = allPages.some((p) => p.id === page) ? page : allPages[0].id;
+  return (
+    <>
+      <a className="project-btn head set-back" {...link(back)}>
+        <ChevronLeft size={16} />
+        <span>{t("nav.settings")}</span>
+      </a>
+      <div className="set-nav">
+        {settingsPages.map((g) => (
+          <div key={g.group}>
+            <div className="side-label">{t(g.group)}</div>
+            {g.pages.map((p) => (
+              <a key={p.id} className={"nav" + (current === p.id ? " on" : "")} {...link("/settings/" + p.id)}>
+                <p.icon size={15} />
+                {pageLabel(p.label)}
+              </a>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// SettingsMenu is the settings on a phone: their pages, to open one.
+function SettingsMenu() {
+  return (
+    <div className="set-menu">
+      {settingsPages.map((g) => (
+        <section key={g.group} className="set-section">
+          <div className="set-head">
+            <div>
+              <h2>{t(g.group)}</h2>
+            </div>
+          </div>
+          <div className="boxed">
+            {g.pages.map((p) => (
+              <a key={p.id} className="row tall" {...link("/settings/" + p.id)}>
+                <p.icon size={15} className="lead faint" />
+                <span className="lines">
+                  <span className="title">{pageLabel(p.label)}</span>
+                </span>
+                <span className="end">
+                  <ChevronRight size={15} className="faint" />
+                </span>
+              </a>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function Settings({ page }: { page?: string }) {
   const { data, error } = useData<SettingsData>("/settings");
   const [local, setLocal] = useState<SettingsData>();
+  const phone = usePhone();
   useEffect(() => setLocal(undefined), [data]);
   const s = local ?? data;
+  const known = allPages.find((p) => p.id === page);
+  const shown = known || (phone ? undefined : allPages[0]);
 
   async function save(path: string, body: unknown, done?: string): Promise<boolean> {
     try {
@@ -44,12 +179,61 @@ export function Settings() {
     }
   }
 
+  if (!shown)
+    return (
+      <>
+        <Topbar crumbs={[t("nav.settings")]} />
+        <div className="scroll">
+          <div className="settings">
+            <h1 className="set-title">{t("nav.settings")}</h1>
+            <SettingsMenu />
+          </div>
+        </div>
+      </>
+    );
+
+  let body: ReactNode = null;
+  if (s)
+    switch (shown.id) {
+      case "projects":
+        body = <Projects s={s} save={save} />;
+        break;
+      case "repos":
+        body = <Repos s={s} save={save} onAdded={setLocal} />;
+        break;
+      case "strange":
+        body = <StrangeSection s={s} save={save} />;
+        break;
+      case "digests":
+        body = <Digests s={s} save={save} />;
+        break;
+      case "computers":
+        body = <Machines s={s} save={save} />;
+        break;
+      case "keys":
+        body = <Keys s={s} save={save} />;
+        break;
+      case "linear":
+        body = <LinearSection s={s} save={save} />;
+        break;
+      case "notifications":
+        body = <NotifySection s={s} save={save} />;
+        break;
+      case "voice":
+        body = <VoiceSection s={s} save={save} />;
+        break;
+      case "devices":
+        body = <Devices />;
+        break;
+      case "app":
+        body = <DesktopSection />;
+        break;
+    }
   return (
     <>
-      <Topbar crumbs={[t("nav.settings")]} />
-      <div className="scroll">
-        <div className="settings">
-          <h1 className="set-title">{t("nav.settings")}</h1>
+      <Topbar crumbs={[{ to: "/settings", label: t("nav.settings") }, pageLabel(shown.label)]} back="/settings" />
+      <div className="scroll" key={shown.id}>
+        <div className="settings page">
           {error && <div className="error">{t("common.error", { why: error })}</div>}
           {!s && !error && <Skeleton rows={6} />}
           {s && (
@@ -59,18 +243,8 @@ export function Settings() {
                   {t("settings.problem", { why: s.problem })}
                 </div>
               )}
-              <Projects s={s} save={save} />
-              <Repos s={s} save={save} onAdded={setLocal} />
-              <StrangeSection s={s} save={save} />
-              <Digests s={s} save={save} />
-              <VoiceSection s={s} save={save} />
-              <NotifySection s={s} save={save} />
-              <Machines s={s} save={save} />
-              <DesktopSection />
-              <LinearSection s={s} save={save} />
-              <Keys s={s} save={save} />
-              <Devices />
-              <p className="set-file faint">{t("settings.file", { file: s.file })}</p>
+              {body}
+              {(shown.id === "projects" || shown.id === "repos") && <p className="set-file faint">{t("settings.file", { file: s.file })}</p>}
             </>
           )}
         </div>
