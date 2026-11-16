@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
@@ -38,6 +40,7 @@ func newServeCmd() *cobra.Command {
 	var pause5h, pauseWeek float64
 	var watchTime time.Duration
 	var listen string
+	var accessTeam, accessAUD string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the queued tasks, several at once",
@@ -47,9 +50,15 @@ func newServeCmd() *cobra.Command {
 			"reach --pause-5h or --pause-week percent, no new task starts until that window starts over.\n" +
 			"The running ones finish. Ctrl-C stops the running agents, and their tasks are marked failed.\n\n" +
 			"kamar's apps reach it at --listen: the desktop app, a phone or a browser, each paired once\n" +
-			"with kamar pair and the code it shows.",
+			"with kamar pair and the code it shows.\n\n" +
+			"Behind a Cloudflare tunnel, --access-team and --access-aud name its Access application, and\n" +
+			"kamar answers only the requests Access signed for it, so it stays closed if the tunnel is\n" +
+			"ever left open.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if (accessTeam == "") != (accessAUD == "") {
+				return errors.New("--access-team and --access-aud go together: the Access team's domain and the application's audience tag")
+			}
 			k, err := open()
 			if err != nil {
 				return err
@@ -107,6 +116,10 @@ func newServeCmd() *cobra.Command {
 				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
+			if accessTeam != "" {
+				apps.Access = &access.Verifier{Team: strings.TrimPrefix(strings.TrimSuffix(accessTeam, "/"), "https://"), AUD: accessAUD}
+				say(fmt.Sprintf("kamar answers only what Cloudflare Access lets through, for the team %s", apps.Access.Team))
+			}
 			w.OnEvent = func(id string, e agent.Event) {
 				show(out, "["+id+"]")(e)
 				apps.Agent(id, e)
@@ -180,6 +193,8 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().Float64Var(&pause5h, "pause-5h", 90, "stop taking tasks at this percent of the plan's five-hour window (0: never)")
 	cmd.Flags().Float64Var(&pauseWeek, "pause-week", 90, "stop taking tasks at this percent of the plan's week (0: never)")
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:7473", "where kamar's apps reach it: the API and the interface (empty: nowhere)")
+	cmd.Flags().StringVar(&accessTeam, "access-team", "", "the Cloudflare Access team in front of kamar, such as acme.cloudflareaccess.com")
+	cmd.Flags().StringVar(&accessAUD, "access-aud", "", "the audience tag of kamar's application in Cloudflare Access")
 	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar's repositories and brief them (0: never)")
 	return cmd
 }

@@ -1,0 +1,226 @@
+// Package access lets through only the requests that came through Cloudflare Access, by the token Access signs for
+// each one, so that kamar stays closed even if the tunnel in front of it is ever left open.
+package access
+
+import (
+	"context"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Verifier checks the tokens of one Access application: Team is the team's domain, such as
+// "acme.cloudflareaccess.com", and AUD the application's audience tag.
+type Verifier struct {
+	Team   string
+	AUD    string
+	Client *http.Client
+	Now    func() time.Time
+
+	mu      sync.Mutex
+	keys    map[string]*rsa.PublicKey
+	fetched time.Time
+}
+
+// leeway is how far the clocks of Cloudflare and of this machine may differ.
+const leeway = time.Minute
+
+// Header is where Access puts its token on every request it lets through.
+const Header = "Cf-Access-Jwt-Assertion"
+
+// Handler answers 403 to a request that Access did not let through, and hands the others to next.
+func (v *Verifier) Handler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := v.Check(r.Context(), token(r)); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "kamar answers only through Cloudflare Access: " + err.Error()})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func token(r *http.Request) string {
+	if t := r.Header.Get(Header); t != "" {
+		return t
+	}
+	if c, err := r.Cookie("CF_Authorization"); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+type header struct {
+	Alg string `json:"alg"`
+	Kid string `json:"kid"`
+}
+
+type claims struct {
+	Aud audience `json:"aud"`
+	Iss string   `json:"iss"`
+	Exp int64    `json:"exp"`
+	Nbf int64    `json:"nbf"`
+}
+
+// audience is a token's aud, which may be one string or a list.
+type audience []string
+
+func (a *audience) UnmarshalJSON(b []byte) error {
+	var one string
+	if json.Unmarshal(b, &one) == nil {
+		*a = audience{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return err
+	}
+	*a = many
+	return nil
+}
+
+// Check says why a token is not one Access signed for this application now, or nil when it is.
+func (v *Verifier) Check(ctx context.Context, tok string) error {
+	if tok == "" {
+		return errors.New("the request has no Access token")
+	}
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return errors.New("the Access token is malformed")
+	}
+	var h header
+	if err := part(parts[0], &h); err != nil {
+		return err
+	}
+	if h.Alg != "RS256" {
+		return fmt.Errorf("the Access token is signed with %q, not RS256", h.Alg)
+	}
+	key, err := v.key(ctx, h.Kid)
+	if err != nil {
+		return err
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return errors.New("the Access token's signature is malformed")
+	}
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, sum[:], sig); err != nil {
+		return errors.New("the Access token's signature is not Cloudflare's")
+	}
+	var c claims
+	if err := part(parts[1], &c); err != nil {
+		return err
+	}
+	now := v.now()
+	switch {
+	case !slices.Contains(c.Aud, v.AUD):
+		return errors.New("the Access token is for another application")
+	case c.Iss != "https://"+v.Team:
+		return errors.New("the Access token is from another team")
+	case c.Exp == 0 || now.After(time.Unix(c.Exp, 0).Add(leeway)):
+		return errors.New("the Access token expired")
+	case c.Nbf != 0 && now.Add(leeway).Before(time.Unix(c.Nbf, 0)):
+		return errors.New("the Access token is not valid yet")
+	}
+	return nil
+}
+
+func part(s string, into any) error {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return errors.New("the Access token is malformed")
+	}
+	if err := json.Unmarshal(b, into); err != nil {
+		return errors.New("the Access token is malformed")
+	}
+	return nil
+}
+
+func (v *Verifier) now() time.Time {
+	if v.Now != nil {
+		return v.Now()
+	}
+	return time.Now()
+}
+
+// key returns the team's public key by its id, fetching the team's keys when it does not have that one, at most
+// once a minute, since Cloudflare rotates them.
+func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if k, ok := v.keys[kid]; ok {
+		return k, nil
+	}
+	if !v.fetched.IsZero() && v.now().Sub(v.fetched) < time.Minute {
+		return nil, errors.New("the Access token is signed with a key the team does not have")
+	}
+	keys, err := v.fetch(ctx)
+	v.fetched = v.now()
+	if err != nil {
+		return nil, fmt.Errorf("could not read the team's Access keys: %w", err)
+	}
+	v.keys = keys
+	if k, ok := keys[kid]; ok {
+		return k, nil
+	}
+	return nil, errors.New("the Access token is signed with a key the team does not have")
+}
+
+func (v *Verifier) fetch(ctx context.Context) (map[string]*rsa.PublicKey, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+v.Team+"/cdn-cgi/access/certs", nil)
+	if err != nil {
+		return nil, err
+	}
+	client := v.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s answered %s", v.Team, res.Status)
+	}
+	var set struct {
+		Keys []struct {
+			Kid string `json:"kid"`
+			Kty string `json:"kty"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		} `json:"keys"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&set); err != nil {
+		return nil, err
+	}
+	keys := map[string]*rsa.PublicKey{}
+	for _, k := range set.Keys {
+		if k.Kty != "RSA" {
+			continue
+		}
+		n, err1 := base64.RawURLEncoding.DecodeString(k.N)
+		e, err2 := base64.RawURLEncoding.DecodeString(k.E)
+		if err1 != nil || err2 != nil || len(e) > 4 {
+			continue
+		}
+		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("it has no RSA keys")
+	}
+	return keys, nil
+}

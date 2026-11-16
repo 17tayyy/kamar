@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -79,7 +81,11 @@ func (k *kit) do(method, path, body string, headers ...string) (int, string) {
 		req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
 	}
 	for i := 0; i+1 < len(headers); i += 2 {
-		req.Header.Set(headers[i], headers[i+1])
+		if headers[i] == "Host" {
+			req.Host = headers[i+1]
+		} else {
+			req.Header.Set(headers[i], headers[i+1])
+		}
 	}
 	res, err := k.client.Do(req)
 	if err != nil {
@@ -622,5 +628,57 @@ func TestThroughAProxyOnThisMachine(t *testing.T) {
 	}
 	if code, body := k.do("POST", "/api/presence", `{"visible":true}`, "Origin", "https://evil.example", "X-Forwarded-Host", host); code != 403 {
 		t.Errorf("another site through the proxy: %d %s", code, body)
+	}
+}
+
+func TestThroughACloudflareTunnel(t *testing.T) {
+	k := setup(t)
+	const host = "kamar.example.org"
+	tunnel := []string{"Host", host, "X-Forwarded-Proto", "https", "Cf-Ray", "8f00-MAD"}
+	p, err := k.s.Store.StartPairing("phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.s.Store.ApprovePairing(p.Code); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest("GET", k.url+"/api/pair/"+p.ID, nil)
+	req.Host = host
+	req.Header.Set("X-Forwarded-Proto", "https")
+	res, err := k.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if c := res.Cookies(); len(c) != 1 || !c[0].Secure || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode {
+		t.Errorf("the device's cookie through the tunnel: %+v", c)
+	}
+	k.token = res.Cookies()[0].Value
+	if code, body := k.do("POST", "/api/presence", `{"visible":true}`, append([]string{"Origin", "https://" + host}, tunnel...)...); code != 200 {
+		t.Errorf("kamar's own page through the tunnel: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/presence", `{"visible":true}`, append([]string{"Origin", "https://evil.example"}, tunnel...)...); code != 403 {
+		t.Errorf("another site through the tunnel: %d %s", code, body)
+	}
+
+	k.s.Access = &access.Verifier{Team: "team.invalid", AUD: "aud"}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- k.s.ServeListener(ctx, ln) }()
+	defer func() { cancel(); <-done }()
+	for _, path := range []string{"/api/status", "/api/pair", "/", "/sw.js"} {
+		res, err := http.Get("http://" + ln.Addr().String() + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 403 || !strings.Contains(string(body), "only through Cloudflare Access") {
+			t.Errorf("%s without Access: %d %s", path, res.StatusCode, body)
+		}
 	}
 }

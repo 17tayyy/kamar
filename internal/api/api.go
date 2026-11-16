@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -43,6 +44,9 @@ type Server struct {
 	PushKeys   *push.Keys
 	PushClient *http.Client
 
+	// Access, when set, lets through only what came through Cloudflare Access.
+	Access *access.Verifier
+
 	ctx   context.Context
 	turns sync.WaitGroup
 	mu    sync.Mutex
@@ -66,7 +70,11 @@ func (s *Server) Serve(ctx context.Context, addr string) error {
 // ServeListener is Serve on a listener of the caller's.
 func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	s.ctx = ctx
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+	h := s.Handler()
+	if s.Access != nil {
+		h = s.Access.Handler(h)
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go s.watch(ctx, 2*time.Second)
 	go func() {
@@ -220,17 +228,22 @@ func fromHere(r *http.Request) bool {
 
 // byProxy says whether a request came through a proxy on this machine, which says for whom.
 func byProxy(r *http.Request) bool {
+	return fromLoopback(r) && r.Header.Get("X-Forwarded-Host") != ""
+}
+
+// overHTTPS says whether the browser reached kamar over HTTPS, directly or through a proxy on this machine, such as
+// tailscale serve or a Cloudflare tunnel.
+func overHTTPS(r *http.Request) bool {
+	return r.TLS != nil || (fromLoopback(r) && r.Header.Get("X-Forwarded-Proto") == "https")
+}
+
+func fromLoopback(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback() && r.Header.Get("X-Forwarded-Host") != ""
-}
-
-// overHTTPS says whether the browser reached kamar over HTTPS, directly or through a proxy on this machine.
-func overHTTPS(r *http.Request) bool {
-	return r.TLS != nil || (byProxy(r) && r.Header.Get("X-Forwarded-Proto") == "https")
+	return ip != nil && ip.IsLoopback()
 }
 
 // paired lets through the requests of a paired device, by the token in its cookie or its Authorization header.

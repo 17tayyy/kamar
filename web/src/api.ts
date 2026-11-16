@@ -311,13 +311,23 @@ export class ApiError extends Error {
   }
 }
 
+// signedOut reloads the page when Cloudflare Access, in front of kamar, wants the user to sign in again: kamar never
+// redirects its API, so a redirect can only be Access's, and the reload takes the user to its sign-in.
+export function signedOut(res: Response): boolean {
+  if (res.type !== "opaqueredirect") return false;
+  location.reload();
+  return true;
+}
+
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch("/api" + path, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
+    redirect: "manual",
   });
+  if (signedOut(res)) throw new ApiError(401, res.statusText);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new ApiError(res.status, data.error || res.statusText);
@@ -338,7 +348,13 @@ const live = {
     const source = new EventSource("/api/events?lang=" + encodeURIComponent(locale));
     this.source = source;
     source.onopen = () => this.set(true);
-    source.onerror = () => this.set(false);
+    source.onerror = () => {
+      this.set(false);
+      if (source.readyState === EventSource.CLOSED) {
+        this.source = null;
+        window.setTimeout(() => api("/me").then(() => this.start(), () => window.setTimeout(() => this.start(), 5000)), 1000);
+      }
+    };
     source.onmessage = (m) => {
       let e: LiveEvent;
       try {

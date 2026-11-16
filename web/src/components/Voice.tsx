@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { signedOut } from "../api";
 import { t } from "../i18n";
 import { toast } from "./Toast";
 
@@ -57,7 +58,8 @@ export function useRecorder(onText: (text: string) => void) {
       set("transcribing");
       const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
       try {
-        const res = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": blob.type }, body: blob, credentials: "same-origin" });
+        const res = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": blob.type }, body: blob, credentials: "same-origin", redirect: "manual" });
+        if (signedOut(res)) return;
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || res.statusText);
         if (data.text) textRef.current(data.text);
