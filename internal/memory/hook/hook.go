@@ -246,7 +246,7 @@ func saving(b *strings.Builder, env Env, shelf, scope string) {
 		"a repo's root (`app/billing/**`, `*.sql`) when it holds for every file there, `supersedes` with the names of the notes a "+
 		"newer decision replaces (they stay for their history), `pending: release` or "+
 		"`pending: main` when it leaves work for the next release or push to the main branch, and `visibility: local` when it must "+
-		"stay on this machine, never pushed to the server. Point to sources instead of copying their state.\n", note.KindNames, scope)
+		"stay on this machine, never sent to kamar's server. Point to sources instead of copying their state.\n", note.KindNames, scope)
 	if g, err := graph.Load(env.Brain); err == nil {
 		if tags := g.TagList(40); len(tags) > 0 {
 			fmt.Fprintf(b, "\nTags in use in the brain; reuse them when you tag a note, never a new spelling of one: %s.\n", strings.Join(tags, ", "))

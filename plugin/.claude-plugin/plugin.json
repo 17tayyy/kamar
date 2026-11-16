@@ -1,0 +1,9 @@
+{
+  "name": "kamar",
+  "description": "wong inside kamar: keeps Claude Code's memory in the brain and true to its sources. Syncs the brain with kamar's server, brings your global preferences and the project's outdated notes into each session, shows the notes on each file you touch and checks each note you write.",
+  "version": "1.0.0",
+  "author": {
+    "name": "17tayyy"
+  },
+  "repository": "https://github.com/17tayyy/kamar"
+}

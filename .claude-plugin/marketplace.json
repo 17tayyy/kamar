@@ -1,0 +1,14 @@
+{
+  "name": "kamar",
+  "owner": {
+    "name": "17tayyy"
+  },
+  "description": "kamar: coding agents on issues, and wong's brain for them.",
+  "plugins": [
+    {
+      "name": "kamar",
+      "source": "./plugin",
+      "description": "wong inside kamar: keeps Claude Code's memory in the brain, synced with kamar and true to its sources."
+    }
+  ]
+}
