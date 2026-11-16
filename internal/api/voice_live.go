@@ -218,6 +218,13 @@ func (s *Server) endLive(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if lv.stream != nil {
 		text, err := lv.stream.Finish(ctx)
+		// A format Deepgram cannot read as it streams, such as the one some phones record in, it reads whole.
+		if dg, ok := s.deepgram(); ok && text == "" && len(lv.audio) > 0 {
+			lv.mu.Lock()
+			audio := append([]byte(nil), lv.audio...)
+			lv.mu.Unlock()
+			text, err = dg.Transcribe(ctx, audio, lv.kind)
+		}
 		if err != nil {
 			fail(w, http.StatusBadGateway, err)
 			return
