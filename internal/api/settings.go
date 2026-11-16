@@ -264,6 +264,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Strange.Language = clip(strings.TrimSpace(in.Strange.Language), 40)
+		in.Strange.Zone = strings.TrimSpace(in.Strange.Zone)
+		if _, err := time.LoadLocation(in.Strange.Zone); err != nil {
+			fail(w, http.StatusBadRequest, fmt.Errorf("%q is not a time zone, such as Europe/Madrid", in.Strange.Zone))
+			return
+		}
 	}
 	s.changeSettings(w, r, func(c *config.Config) error {
 		if in.Strange != nil {

@@ -73,7 +73,7 @@ func (s *Strange) RunDigests(ctx context.Context, every time.Duration, say func(
 	if every <= 0 {
 		every = time.Minute
 	}
-	started := s.clock()
+	started := s.local()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -86,7 +86,7 @@ func (s *Strange) RunDigests(ctx context.Context, every time.Duration, say func(
 				say("digest " + d.Name + ": " + err.Error())
 				continue
 			}
-			now := s.clock()
+			now := s.local()
 			if !Due(d, last, started, now) {
 				continue
 			}

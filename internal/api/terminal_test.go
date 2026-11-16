@@ -71,3 +71,17 @@ func TestStrangeInATerminal(t *testing.T) {
 		t.Errorf("unpaired: %d", code)
 	}
 }
+
+func TestKamarTakesTheUsersTimeZone(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.do("GET", "/api/me", "", "X-Kamar-Zone", "Mars/Olympus")
+	if z := k.s.Config.Get().Strange.Zone; z != "" {
+		t.Errorf("a zone that does not exist was kept: %q", z)
+	}
+	k.do("GET", "/api/me", "", "X-Kamar-Zone", "Europe/Madrid")
+	k.do("GET", "/api/me", "", "X-Kamar-Zone", "America/Lima")
+	if z := k.s.Config.Get().Strange.Zone; z != "Europe/Madrid" {
+		t.Errorf("zone: %q", z)
+	}
+}

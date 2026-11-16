@@ -551,9 +551,30 @@ function StrangeSection({ s, save }: { s: SettingsData; save: Save }) {
             onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           />
         </Field>
+        <Field label={t("settings.zone")} desc={t("settings.zoneDesc")}>
+          <select className="select" value={s.strange.zone || ""} onChange={(e) => put({ zone: e.target.value })}>
+            <option value="">{t("settings.zoneServer")}</option>
+            {zones(s.strange.zone).map((z) => (
+              <option key={z} value={z}>
+                {z.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </Field>
       </div>
     </Section>
   );
+}
+
+// zones are the time zones the browser knows, with the one kamar has even when it does not.
+function zones(have?: string): string[] {
+  let all: string[] = [];
+  try {
+    all = (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf("timeZone");
+  } catch {
+    all = [];
+  }
+  return have && !all.includes(have) ? [have, ...all] : all;
 }
 
 const blank: Digest = { name: "", ask: "", at: "09:00", days: ["mon", "tue", "wed", "thu", "fri"], every: "" };

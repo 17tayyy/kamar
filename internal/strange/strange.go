@@ -285,7 +285,7 @@ func (s *Strange) NewDigest(name, project string) (store.Conversation, error) {
 			}
 		}
 	}
-	title += ", " + s.clock().Local().Format("Mon 2 Jan 15:04")
+	title += ", " + s.local().Format("Mon 2 Jan 15:04")
 	return s.Store.AddConversation(store.Conversation{Kind: store.Digest, Digest: name, Title: title, Project: project})
 }
 
@@ -491,7 +491,7 @@ func attachedBlock(attached []Attached) string {
 
 func (s *Strange) prompt(news []string, extra, said string) string {
 	var b strings.Builder
-	b.WriteString("<kamar>\nNow: " + s.clock().Local().Format("Monday 2006-01-02 15:04 MST") + ".\n")
+	b.WriteString("<kamar>\nNow: " + s.local().Format("Monday 2006-01-02 15:04 MST") + ".\n")
 	if len(news) > 0 {
 		b.WriteString("Since your last reply:\n")
 		for _, n := range news {
@@ -572,6 +572,19 @@ func (s *Strange) clock() time.Time {
 		return s.now()
 	}
 	return time.Now()
+}
+
+// local is the time now where the user is: in the time zone kamar.yaml names, or the server's.
+func (s *Strange) local() time.Time {
+	now := s.clock()
+	if s.Config != nil {
+		if z := s.Config.Get().Strange.Zone; z != "" {
+			if loc, err := time.LoadLocation(z); err == nil {
+				return now.In(loc)
+			}
+		}
+	}
+	return now.Local()
 }
 
 // Decide settles a proposal as the user decided it: the items numbered in keep, counting from 1, run, and the rest

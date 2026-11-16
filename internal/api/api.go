@@ -426,8 +426,26 @@ func (s *Server) adoptLanguage(r *http.Request) {
 	})
 }
 
+// adoptZone has kamar tell times in the time zone of the apps, as their browser says it, when the user has not set one.
+func (s *Server) adoptZone(r *http.Request) {
+	zone := r.Header.Get("X-Kamar-Zone")
+	if s.Config == nil || s.Config.Get().Strange.Zone != "" || zone == "" || zone == "UTC" || zone == "Local" {
+		return
+	}
+	if _, err := time.LoadLocation(zone); err != nil {
+		return
+	}
+	_ = s.Config.Update(func(c *config.Config) error {
+		if c.Strange.Zone == "" {
+			c.Strange.Zone = zone
+		}
+		return nil
+	})
+}
+
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	s.adoptLanguage(r)
+	s.adoptZone(r)
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	out := map[string]any{"device": d.ID, "name": d.Name, "paired": d.Created}
 	if s.Strange != nil {

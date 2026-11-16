@@ -133,12 +133,14 @@ var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyDigests, NotifyRe
 // Wants says whether the user wants notifications of a kind.
 func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }
 
-// Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, and the language it answers
-// in when the user has not written in one, as with a digest nobody asked for in words.
+// Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, the language it answers in
+// when the user has not written in one, as with a digest nobody asked for in words, and the user's time zone, such
+// as Europe/Madrid, which it tells times in and digests keep the hours of; the server's when empty.
 type Strange struct {
 	Model    string `yaml:"model,omitempty" json:"model"`
 	Effort   string `yaml:"effort,omitempty" json:"effort"`
 	Language string `yaml:"language,omitempty" json:"language"`
+	Zone     string `yaml:"zone,omitempty" json:"zone"`
 }
 
 // Digest is one that kamar serve has Strange write on its own: what to tell, in the user's words, and when, either

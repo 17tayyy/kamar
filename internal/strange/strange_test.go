@@ -455,3 +455,12 @@ func TestStrangeInATerminal(t *testing.T) {
 		t.Errorf("the next message: %s", again)
 	}
 }
+
+func TestStrangeTellsTimesWhereTheUserIs(t *testing.T) {
+	s, _ := setup(t)
+	s.now = func() time.Time { return time.Date(2026, 11, 16, 17, 41, 0, 0, time.UTC) }
+	s.Config = config.Fixed(config.Config{Strange: config.Strange{Zone: "Europe/Madrid"}})
+	if got := s.prompt(nil, "", ""); !strings.Contains(got, "Now: Monday 2026-11-16 18:41 CET.") {
+		t.Errorf("Strange heard the time as %q", got)
+	}
+}

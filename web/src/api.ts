@@ -217,7 +217,7 @@ export interface Settings {
   problem?: string;
   projects: ProjectSetting[];
   repos: RepoSetting[];
-  strange: { model: string; effort: string; language: string };
+  strange: { model: string; effort: string; language: string; zone?: string };
   linear: { label: string; every: string };
   digests: Digest[];
   voice: VoiceSettings;
@@ -351,10 +351,21 @@ export function signedOut(res: Response): boolean {
   return true;
 }
 
+// zone is the user's time zone, which kamar tells times in until they set another.
+const zone = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch {
+    return "";
+  }
+})();
+
 export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = zone ? { "X-Kamar-Zone": zone } : {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch("/api" + path, {
     method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     redirect: "manual",
