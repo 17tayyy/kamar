@@ -174,7 +174,7 @@ func (w *worker) stop() {
 	if w.cmd != nil && w.cmd.Process != nil {
 		_ = w.cmd.Process.Kill()
 	}
-	_ = wslCommand(`pkill -f "$HOME/.local/bin/kamar worker"; pkill -f "kamar/whisper.py"`).Run()
+	_ = wslCommand(`pkill -f "$HOME/.local/bin/kamar worker"; pkill -f "kamar/[w]hisper.py"`).Run()
 }
 
 // state is what the page shows of kamar worker here.
