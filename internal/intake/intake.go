@@ -147,36 +147,41 @@ func (l *Linear) issueOf(ctx context.Context, id string) (store.Task, linear.Iss
 	return t, i, true
 }
 
-// Started moves the Linear issue of a task that started to the state its repository names, or else to the team's
-// first state of work in progress, unless the issue is further on already. Only the tasks the user started start,
-// from the app, through Strange or with kamar, so the issue moves as the user's work does.
+// Started moves the Linear issue of a task that started to the state its repository names in kamar.yaml for work
+// in progress, unless the issue is further on already. Without one, kamar leaves the issue to Linear's own GitHub
+// integration, which moves it as the task's pull request goes, since the pull request names it.
 func (l *Linear) Started(ctx context.Context, id string) {
-	t, i, ok := l.issueOf(ctx, id)
-	if !ok || (i.StateType != "backlog" && i.StateType != "unstarted" && i.StateType != "triage") {
+	t, err := l.Store.Get(id)
+	if err != nil || !identifier.MatchString(t.Issue) {
 		return
 	}
-	name := ""
-	if r := l.repoBySource(t.Source); r != nil {
-		name = r.Linear.Started
+	r := l.repoBySource(t.Source)
+	if r == nil || r.Linear.Started == "" {
+		return
 	}
-	l.moveTo(ctx, i, name, func(s linear.State) bool { return s.Type == "started" })
+	i, err := l.Client.Issue(ctx, t.Issue)
+	if err != nil {
+		l.say("%s: %v", t.Issue, err)
+		return
+	}
+	if i.StateType == "backlog" || i.StateType == "unstarted" || i.StateType == "triage" {
+		l.moveTo(ctx, i, r.Linear.Started)
+	}
 }
 
-// moveTo moves an issue to its team's state of that name, or, with no name, to the first that pick takes, if any.
-func (l *Linear) moveTo(ctx context.Context, i linear.Issue, name string, pick func(linear.State) bool) {
+// moveTo moves an issue to its team's state of that name, unless it is there already.
+func (l *Linear) moveTo(ctx context.Context, i linear.Issue, name string) {
+	if strings.EqualFold(i.State, name) {
+		return
+	}
 	states, err := l.Client.States(ctx, i.Team)
 	if err != nil {
 		l.say("%s: %v", i.Identifier, err)
 		return
 	}
-	k := slices.IndexFunc(states, func(s linear.State) bool { return (name != "" && strings.EqualFold(s.Name, name)) || (name == "" && pick(s)) })
+	k := slices.IndexFunc(states, func(s linear.State) bool { return strings.EqualFold(s.Name, name) })
 	if k < 0 {
-		if name != "" {
-			l.say("%s: team %s has no state named %q", i.Identifier, i.Team, name)
-		}
-		return
-	}
-	if strings.EqualFold(states[k].Name, i.State) {
+		l.say("%s: team %s has no state named %q", i.Identifier, i.Team, name)
 		return
 	}
 	if err := l.Client.MoveTo(ctx, i.Identifier, states[k]); err != nil {
@@ -185,7 +190,7 @@ func (l *Linear) moveTo(ctx context.Context, i linear.Issue, name string, pick f
 }
 
 // handed says whether an issue was handed to kamar with the label, the only issues kamar comments on: the others,
-// such as those the user starts from the app, it only moves along and links to their pull requests.
+// such as those the user starts from the app, only get named by their pull requests.
 func (l *Linear) handed(i linear.Issue) bool {
 	label := l.Config.Get().Linear.Label
 	return label != "" && i.HasLabel(label)
@@ -194,9 +199,9 @@ func (l *Linear) handed(i linear.Issue) bool {
 // identifier is what a Linear issue is called, such as ENG-123.
 var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*-[0-9]+$`)
 
-// Finished links the pull request of a task that ended to its Linear issue and moves the issue to the state its
-// repository names for review, or else to the team's state of work in progress whose name says review, if it has
-// one. An issue handed to kamar with the label is told how the task went, too.
+// Finished tells an issue handed to kamar with the label how its task went, and moves the issue of a task whose pull
+// request opened to the state its repository names in kamar.yaml for review. Without one, Linear's own GitHub
+// integration moves it, as the pull request names it.
 func (l *Linear) Finished(ctx context.Context, id string) {
 	t, i, ok := l.issueOf(ctx, id)
 	if !ok {
@@ -209,20 +214,9 @@ func (l *Linear) Finished(ctx context.Context, id string) {
 		}
 		l.tell(ctx, t.Issue, Outcome(t, r))
 	}
-	if t.PRURL == "" {
-		return
+	if r := l.repoBySource(t.Source); t.PRURL != "" && r != nil && r.Linear.Review != "" && i.StateType != "completed" && i.StateType != "canceled" {
+		l.moveTo(ctx, i, r.Linear.Review)
 	}
-	if err := l.Client.Attach(ctx, i.Identifier, t.PRURL, fmt.Sprintf("Pull request #%d", t.PRNumber)); err != nil {
-		l.say("%s: %v", i.Identifier, err)
-	}
-	if i.StateType == "completed" || i.StateType == "canceled" {
-		return
-	}
-	name := ""
-	if r := l.repoBySource(t.Source); r != nil {
-		name = r.Linear.Review
-	}
-	l.moveTo(ctx, i, name, func(s linear.State) bool { return s.Type == "started" && strings.Contains(strings.ToLower(s.Name), "review") })
 }
 
 // Outcome is what kamar tells an issue when its task ends.

@@ -11,21 +11,21 @@ import { link } from "../router";
 const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
 const hour = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 
-// Releases is what reached production as a timeline, newest first, after what merged and still waits for a
-// release: a gap only kamar sees.
+// Releases is what reached production as a timeline, newest first: where each repository stands now, then what
+// merged since its latest release and still waits for the next, a gap only kamar sees, then each release.
 export function Releases() {
   const project = useProject();
   const { data, error } = useData<Release[]>(scoped("/releases?limit=60", project));
   const { data: merged } = useData<PullLine[]>(scoped("/pulls?state=merged&limit=200", project));
-  const released = new Set((data || []).flatMap((r) => r.pulls.map((n) => `${r.repo}#${n}`)));
+  const released = new Set((data || []).flatMap((r) => r.pulls.map((p) => `${r.repo}#${p.number}`)));
   const latest = new Map<string, Release>();
   for (const r of data || []) if (!latest.has(r.repo)) latest.set(r.repo, r);
-  const oldest = new Map<string, number>();
-  for (const r of data || []) oldest.set(r.repo, Math.min(oldest.get(r.repo) ?? Infinity, new Date(r.at).getTime()));
-  const pending = (merged || []).filter((p) => {
-    const repo = p.pull.split("#")[0];
-    return latest.has(repo) && !released.has(p.pull) && new Date(p.merged || 0).getTime() > (oldest.get(repo) || 0);
+  const waiting = (merged || []).filter((p) => {
+    const last = latest.get(p.pull.split("#")[0]);
+    return last && !released.has(p.pull) && new Date(p.merged || 0).getTime() > new Date(last.at).getTime();
   });
+  const pending = [...latest.keys()].map((repo) => ({ repo, pulls: waiting.filter((p) => p.pull.startsWith(repo + "#")) })).filter((g) => g.pulls.length > 0);
+  const many = latest.size > 1;
   return (
     <>
       <Topbar crumbs={[t("nav.releases")]} back="/pulls" />
@@ -35,12 +35,18 @@ export function Releases() {
         {data?.length === 0 && <Empty kind="shipped" title={t("releases.empty")} desc={t("releases.none")} />}
         {data && data.length > 0 && (
           <div className="timeline">
-            <div className="now-strip">
+            <div className="prod-now">
               {[...latest.values()].map((r) => (
-                <span className="chip" key={r.repo}>
-                  <Rocket size={14} color="var(--purple)" />
-                  {t("releases.inProduction")} <b className="mono" style={{ fontSize: 12.5 }}>{r.name}</b> · {r.repo} · {ago(r.at)}
-                </span>
+                <div className="prod-repo" key={r.repo}>
+                  <span className="faint prod-repo-name">{r.repo}</span>
+                  <span className="prod-release">
+                    <Rocket size={14} color="var(--purple)" />
+                    <b className="mono">{r.name}</b>
+                  </span>
+                  <span className="faint">
+                    {t("releases.inProduction")} {ago(r.at)}
+                  </span>
+                </div>
               ))}
             </div>
             {pending.length > 0 && (
@@ -50,13 +56,18 @@ export function Releases() {
                 <div className="tl-card pending">
                   <div className="tl-head">
                     <span style={{ fontWeight: 590 }}>{t("releases.pending")}</span>
-                    <span className="faint">{tn("releases.pullsN", pending.length)}</span>
+                    <span className="faint tl-count">{tn("releases.pullsN", waiting.length)}</span>
                   </div>
-                  {pending.map((p) => (
-                    <a className="tl-pull" key={p.pull} {...link("/pulls/" + p.pull.replace("#", "/"))}>
-                      <span className="faint num">#{p.pull.split("#")[1]}</span> <span style={{ fontWeight: 510 }}>{p.title}</span>
-                      {p.brief?.why && <div className="why">{p.brief.why}</div>}
-                    </a>
+                  {pending.map((g) => (
+                    <div key={g.repo}>
+                      {many && <div className="tl-repo faint">{g.repo}</div>}
+                      {g.pulls.map((p) => (
+                        <a className="tl-pull" key={p.pull} {...link("/pulls/" + p.pull.replace("#", "/"))}>
+                          <span className="faint num">#{p.pull.split("#")[1]}</span> <span className="tl-title">{p.title}</span>
+                          {p.brief?.why && <div className="why">{p.brief.why}</div>}
+                        </a>
+                      ))}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -71,15 +82,14 @@ export function Releases() {
                 <div className="tl-card">
                   <div className="tl-head">
                     <span className="name">{r.name}</span>
-                    <span className="faint">{r.repo}</span>
-                    <span className="faint" style={{ marginLeft: "auto", fontSize: 12 }}>
-                      {tn("releases.pullsN", r.pulls.length)}
-                    </span>
+                    {many && <span className="faint">{r.repo}</span>}
+                    <span className="faint tl-date">{day.format(new Date(r.at))}</span>
+                    <span className="faint tl-count">{tn("releases.pullsN", r.pulls.length)}</span>
                   </div>
                   {r.pulls.length === 0 && <div className="tl-pull faint">{t("releases.noPulls")}</div>}
                   {r.pulls.map((p) => (
                     <a className="tl-pull" key={p.number} {...link(`/pulls/${r.repo}/${p.number}`)}>
-                      <span className="faint num">#{p.number}</span> <span style={{ fontWeight: 510 }}>{p.title}</span> <span className="faint">· {p.author}</span>
+                      <span className="faint num">#{p.number}</span> <span className="tl-title">{p.title}</span> <span className="faint">· {p.author}</span>
                       {(p.why || p.summary) && <div className="why">{p.why || p.summary}</div>}
                     </a>
                   ))}

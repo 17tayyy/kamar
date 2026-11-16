@@ -244,25 +244,6 @@ func (c Client) MoveTo(ctx context.Context, issue string, state State) error {
 	return nil
 }
 
-const attachMutation = `mutation($issue: String!, $url: String!, $title: String) {
-  attachmentLinkURL(issueId: $issue, url: $url, title: $title) { success }
-}`
-
-// Attach links a page to an issue, such as the pull request of its task; linking the same page again changes
-// nothing.
-func (c Client) Attach(ctx context.Context, issue, url, title string) error {
-	var out struct {
-		AttachmentLinkURL struct{ Success bool }
-	}
-	if err := c.query(ctx, attachMutation, map[string]any{"issue": issue, "url": url, "title": title}, &out); err != nil {
-		return err
-	}
-	if !out.AttachmentLinkURL.Success {
-		return fmt.Errorf("linear: %s was not linked to %s", url, issue)
-	}
-	return nil
-}
-
 func (c Client) query(ctx context.Context, query string, vars map[string]any, out any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {

@@ -55,8 +55,6 @@ func (f *fakeLinear) client(t *testing.T) linear.Client {
 			w.Write([]byte(`{"data":{"workflowStates":{"nodes":[{"id":"state-Done","name":"Done","type":"completed","position":5},
 				{"id":"state-Backlog","name":"Backlog","type":"backlog","position":0},{"id":"state-Todo","name":"Todo","type":"unstarted","position":1},
 				{"id":"state-In Progress","name":"In Progress","type":"started","position":2},{"id":"state-In Review","name":"In Review","type":"started","position":3}]}}}`))
-		case strings.Contains(c.Query, "attachmentLinkURL"):
-			w.Write([]byte(`{"data":{"attachmentLinkURL":{"success":true}}}`))
 		case strings.Contains(c.Query, "issueUpdate"):
 			w.Write([]byte(`{"data":{"issueUpdate":{"success":true}}}`))
 		}
@@ -190,36 +188,38 @@ func TestATaskWithoutAnIssueIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestKamarMovesTheIssuesTheUserStarts(t *testing.T) {
+func TestKamarLeavesTheIssueToLinearUnlessTold(t *testing.T) {
 	l, f := setup(t, issue("ENG-7", "ENG", "Billing", "Picked in the app", "Bug"))
-	l.Config = config.Fixed(config.Config{Linear: config.Linear{Label: "Agent"}, Repos: []config.Repo{{Source: "/code/api", Linear: config.LinearRepo{Team: "ENG"}}}})
-	i, err := l.Client.Issue(context.Background(), "ENG-7")
-	if err != nil {
-		t.Fatal(err)
+	plain := config.Repo{Source: "/code/api", Linear: config.LinearRepo{Team: "ENG"}}
+	l.Config = config.Fixed(config.Config{Linear: config.Linear{Label: "Agent"}, Repos: []config.Repo{plain}})
+	run := func() store.Task {
+		t.Helper()
+		i, err := l.Client.Issue(context.Background(), "ENG-7")
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, err := l.Take(context.Background(), i, l.Config.Get().Repos[0], true)
+		if err != nil || task.Issue != "ENG-7" || task.State != store.Queued {
+			t.Fatalf("Take = %+v, %v", task, err)
+		}
+		l.Store.Start(task.ID)
+		l.Started(context.Background(), task.ID)
+		l.Store.Finish(task.ID, store.Done, nil, "")
+		l.Store.SetPR(task.ID, 5, "https://github.com/acme/api/pull/5")
+		l.Finished(context.Background(), task.ID)
+		return task
 	}
-	task, err := l.Take(context.Background(), i, l.Config.Get().Repos[0], true)
-	if err != nil || task.Issue != "ENG-7" || task.State != store.Queued {
-		t.Fatalf("Take = %+v, %v", task, err)
+	run()
+	if m, c := f.of("issueUpdate"), f.of("commentCreate"); len(m) != 0 || len(c) != 0 {
+		t.Errorf("kamar moved or wrote on an issue its pull request already names: %+v %+v", m, c)
 	}
-	if m := f.of("issueUpdate"); len(m) != 0 {
-		t.Errorf("the issue moved before its task started: %+v", m)
-	}
-	l.Store.Start(task.ID)
-	l.Started(context.Background(), task.ID)
+	told := plain
+	told.Linear.Started, told.Linear.Review = "In Progress", "In Review"
+	l.Config = config.Fixed(config.Config{Linear: config.Linear{Label: "Agent"}, Repos: []config.Repo{told}})
+	run()
 	moves := f.of("issueUpdate")
-	if len(moves) != 1 || moves[0].Variables["state"] != "state-In Progress" {
-		t.Fatalf("once its task started: %+v", moves)
-	}
-	l.Store.Finish(task.ID, store.Done, nil, "")
-	l.Store.SetPR(task.ID, 5, "https://github.com/acme/api/pull/5")
-	l.Finished(context.Background(), task.ID)
-	moves = f.of("issueUpdate")
-	links := f.of("attachmentLinkURL")
-	if len(moves) != 2 || moves[1].Variables["state"] != "state-In Review" || len(links) != 1 || links[0].Variables["url"] != "https://github.com/acme/api/pull/5" {
-		t.Errorf("once its pull request opened: moves %+v, links %+v", moves, links)
-	}
-	if c := f.of("commentCreate"); len(c) != 0 {
-		t.Errorf("kamar commented on an issue nobody handed it: %+v", c)
+	if len(moves) != 2 || moves[0].Variables["state"] != "state-In Progress" || moves[1].Variables["state"] != "state-In Review" {
+		t.Errorf("with the states kamar.yaml names: %+v", moves)
 	}
 	gh, _ := l.Store.Add(store.Task{Source: "/code/api", Text: "x", Issue: "acme/api#12"})
 	before := len(f.of("issue("))

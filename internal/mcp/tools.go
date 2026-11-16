@@ -196,7 +196,7 @@ var tools = []tool{
 					"task":  str("For a task: what to do."),
 					"base":  str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 					"pr":    boolean("For a task: open a draft pull request once it is done. Default true."),
-					"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as owner/name#123. It links the task and its pull request to the issue, and, for Linear, moves the issue as the task starts and its pull request opens."),
+					"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as owner/name#123. Its pull request names the issue, which links them, and Linear's GitHub integration moves a Linear issue as the pull request goes."),
 					"id":    str("For stop and publish: " + taskArg),
 				})},
 		}),
