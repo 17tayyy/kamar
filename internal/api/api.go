@@ -472,7 +472,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 		return err == nil
 	}
-	if !send(Event{Type: "hello"}) {
+	if !send(Event{Type: "hello", Data: map[string]string{"version": s.Version}}) {
 		return
 	}
 	beat := time.NewTicker(20 * time.Second)

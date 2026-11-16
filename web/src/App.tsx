@@ -11,6 +11,7 @@ import { Activity, setPaused } from "./components/Queue";
 import { QuickAsk } from "./components/QuickAsk";
 import { toast, Toaster } from "./components/Toast";
 import { startDesktop, updateDesktop } from "./desktop";
+import { catchUp } from "./version";
 import { t } from "./i18n";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
@@ -59,7 +60,10 @@ function Shell() {
   useEffect(startNotices, []);
   useEffect(startDesktop, []);
   useLive((e) => {
-    if (e.type === "hello") window.setTimeout(() => updateDesktop(), 3000);
+    if (e.type === "hello") {
+      window.setTimeout(() => updateDesktop(), 3000);
+      catchUp((e.data as { version?: string } | undefined)?.version);
+    }
   });
 
   useEffect(() => {

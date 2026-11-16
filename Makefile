@@ -7,7 +7,7 @@ build: web
 	go build -tags webui -ldflags "-X main.release=$(VERSION)" -o kamar ./cmd/kamar
 
 web:
-	cd web && pnpm install --frozen-lockfile && pnpm run build
+	cd web && pnpm install --frozen-lockfile && VITE_KAMAR_VERSION=$(VERSION) pnpm run build
 
 test:
 	go test ./...
