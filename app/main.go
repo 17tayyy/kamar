@@ -121,6 +121,7 @@ func main() {
 			return
 		}
 	}
+	keepLog()
 	s := load()
 	var window *application.WebviewWindow
 	var app *application.App
@@ -165,6 +166,9 @@ func main() {
 		OnShutdown: func() { hands.stop() },
 		RawMessageHandler: func(_ application.Window, message string, origin *application.OriginInfo) {
 			if origin == nil || !selfupdate.FromServer(origin.Origin, origin.TopOrigin, s.Server) {
+				if origin != nil && strings.HasPrefix(message, "kamar:") {
+					log.Printf("ignored a message from %s (top %s), not from %s", origin.Origin, origin.TopOrigin, s.Server)
+				}
 				return
 			}
 			if rest, ok := strings.CutPrefix(message, "kamar:worker:"); ok {
@@ -181,12 +185,20 @@ func main() {
 			if !ok {
 				return
 			}
+			if strings.Contains(rest, `"kind":"begin"`) {
+				log.Printf("update: from %s, which says %.200s", origin.Origin, rest)
+			}
 			path, err := updates.Take(rest, version)
 			if err == nil && path != "" {
+				log.Printf("update: whole and checked, putting it in place")
 				if err = applyUpdate(path, !window.IsVisible()); err == nil {
+					log.Printf("update: in place, starting over")
 					app.Quit()
 					return
 				}
+			}
+			if err != nil {
+				log.Printf("update: %v", err)
 			}
 			if err != nil && window != nil {
 				why, _ := json.Marshal(err.Error())
@@ -285,3 +297,23 @@ func main() {
 		log.Fatal(err)
 	}
 }
+
+// keepLog writes the app's log to Kamar.log in its data folder, so that what went wrong, as with an update, can be
+// read; it starts over once it grows past a megabyte.
+func keepLog() {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return
+	}
+	path := filepath.Join(dir, "Kamar", "Kamar.log")
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if info, err := os.Stat(path); err == nil && info.Size() > 1<<20 {
+		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	}
+	if f, err := os.OpenFile(path, flags, 0o600); err == nil {
+		log.SetOutput(f)
+		log.Printf("Kamar %s starts", version)
+	}
+}
+

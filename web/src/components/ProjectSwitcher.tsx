@@ -4,7 +4,8 @@ import { useData, type Status } from "../api";
 import { t, tn } from "../i18n";
 import { setProject, useProject } from "../project";
 
-// ProjectSwitcher picks the project the whole app shows, or all of them, at the top of the sidebar.
+// ProjectSwitcher heads the sidebar: Kamar's mark and the project the whole app shows, or all of them, which it picks
+// when there is more than one.
 export function ProjectSwitcher() {
   const project = useProject();
   const { data: all } = useData<Status>("/status");
@@ -33,17 +34,22 @@ export function ProjectSwitcher() {
     };
   }, [open]);
 
-  if (projects.length < 2) return null;
+  const several = projects.length > 1;
   const choose = (p: string) => {
     setProject(p);
     setOpen(false);
   };
   return (
     <div className="project-switch" ref={box}>
-      <button className={"project-btn" + (open ? " on" : "")} onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open}>
-        <span className="project-mark">{project ? project[0].toUpperCase() : <Layers size={12} />}</span>
-        <span className="name">{project || t("project.all")}</span>
-        <ChevronsUpDown size={13} className="faint" />
+      <button
+        className={"project-btn head" + (open ? " on" : "") + (several ? "" : " still")}
+        onClick={() => several && setOpen(!open)}
+        aria-haspopup={several ? "listbox" : undefined}
+        aria-expanded={several ? open : undefined}
+      >
+        {project ? <span className="project-mark">{project[0].toUpperCase()}</span> : <img className="project-mark brand" src="/icon.svg" alt="" />}
+        <span className="name">{project || (several ? t("project.all") : "Kamar")}</span>
+        {several && <ChevronsUpDown size={13} className="faint" />}
       </button>
       {open && (
         <div className="project-menu" role="listbox">

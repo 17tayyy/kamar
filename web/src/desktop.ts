@@ -91,11 +91,12 @@ function base64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-// startDesktop looks for a new version of the desktop app now and every few hours, while the page runs inside it.
+// startDesktop looks for a new version of the desktop app now and every half hour, while the page runs inside it;
+// the page also looks each time kamar's server comes back, as after it was updated.
 export function startDesktop() {
   if (!desktop) return;
   const t0 = window.setTimeout(() => updateDesktop(), 5000);
-  const every = window.setInterval(() => updateDesktop(), 6 * 60 * 60 * 1000);
+  const every = window.setInterval(() => updateDesktop(), 30 * 60 * 1000);
   return () => {
     window.clearTimeout(t0);
     window.clearInterval(every);

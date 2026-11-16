@@ -10,7 +10,7 @@ import { PlanRings } from "./components/Plan";
 import { Activity, setPaused } from "./components/Queue";
 import { QuickAsk } from "./components/QuickAsk";
 import { toast, Toaster } from "./components/Toast";
-import { startDesktop } from "./desktop";
+import { startDesktop, updateDesktop } from "./desktop";
 import { t } from "./i18n";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
@@ -53,6 +53,9 @@ function Shell() {
   useLive((e) => e.type === "notify" && notice(e.data as Notice));
   useEffect(startNotices, []);
   useEffect(startDesktop, []);
+  useLive((e) => {
+    if (e.type === "hello") window.setTimeout(() => updateDesktop(), 3000);
+  });
 
   useEffect(() => {
     const timer = window.setTimeout(() => setOffline(!connected), connected ? 0 : 2500);
@@ -138,9 +141,6 @@ function Shell() {
   return (
     <div className="app">
       <aside className="side">
-        <div className="workspace">
-          <img src="/icon.svg" alt="" /> Kamar
-        </div>
         <ProjectSwitcher />
         <div className="side-tools">
           <button className="search-btn" onClick={() => setPalette(true)}>
