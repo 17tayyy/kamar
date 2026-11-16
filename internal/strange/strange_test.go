@@ -418,3 +418,40 @@ func TestStrangeKnowsTheUsersBrain(t *testing.T) {
 		t.Errorf("outside a project: %s", outside)
 	}
 }
+
+func TestStrangeInATerminal(t *testing.T) {
+	s, _ := setup(t)
+	app := s.system(store.Conversation{Kind: store.Chat})
+	c, err := s.StartTerminal("PC", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	term := s.System(c)
+	for _, got := range []string{app, term} {
+		if strings.ContainsAny(got, "{}") {
+			t.Errorf("a part of Strange's instructions was left unfilled:\n%s", got)
+		}
+	}
+	if !strings.Contains(app, "conversations like this one") || !strings.Contains(app, "attach") {
+		t.Errorf("in the app: %s", app)
+	}
+	if !strings.Contains(term, "in a terminal of their computer") || !strings.Contains(term, "waits for them in kamar's app") || strings.Contains(term, "attach") {
+		t.Errorf("in a terminal: %s", term)
+	}
+
+	p, _ := s.Store.Propose(store.Proposal{Conversation: c.ID, Why: "w", Items: []store.Item{{Kind: store.ItemTask, Repo: "api", Task: "Fix it"}}})
+	s.note(c.ID, "Task t-1 (Fix it) is done.")
+	news, last, err := s.TerminalNews(c.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<kamar>", "Now: ", "Task t-1 (Fix it) is done.", "Your proposal " + p.ID + " still waits"} {
+		if !strings.Contains(news, want) {
+			t.Errorf("Strange did not hear %q: %s", want, news)
+		}
+	}
+	again, _, _ := s.TerminalNews(c.ID, last)
+	if strings.Contains(again, "is done") || !strings.Contains(again, "still waits") {
+		t.Errorf("the next message: %s", again)
+	}
+}

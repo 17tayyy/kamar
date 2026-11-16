@@ -61,7 +61,9 @@ func (l *Local) idle() time.Duration {
 	return 10 * time.Minute
 }
 
-func (l *Local) health() string { return strings.TrimSuffix(l.url(), "/v1/audio/transcriptions") + "/health" }
+func (l *Local) health() string {
+	return strings.TrimSuffix(l.url(), "/v1/audio/transcriptions") + "/health"
+}
 
 func (l *Local) healthy(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)

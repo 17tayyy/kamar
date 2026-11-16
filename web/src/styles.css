@@ -2486,6 +2486,25 @@ span.lines {
   margin-left: auto;
 }
 
+.in-claude {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-3);
+  font-size: 12.5px;
+  transition: color var(--d1) var(--ease), background var(--d1) var(--ease);
+}
+
+.in-claude:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 /* Markdown */
 
 .md {

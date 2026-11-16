@@ -8,10 +8,12 @@ import (
 	"time"
 )
 
-// A conversation is a chat with Strange or a digest Strange wrote.
+// A conversation is a chat with Strange, a digest Strange wrote, or a session of the user's with Strange in Claude
+// Code in a terminal of theirs, which kamar keeps only for its proposals and what came of them.
 const (
-	Chat   = "chat"
-	Digest = "digest"
+	Chat     = "chat"
+	Digest   = "digest"
+	Terminal = "terminal"
 )
 
 // Conversation is one of Strange's: its kind, the name of the digest that made it when it is one, its title, the

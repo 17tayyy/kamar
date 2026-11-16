@@ -91,6 +91,8 @@ type Server struct {
 	Strange      bool
 	Conversation string
 	Project      string
+	// Terminal says Strange talks with the user in Claude Code in a terminal, where its proposals wait in kamar's app.
+	Terminal bool
 
 	now   func() time.Time
 	mu    sync.Mutex
@@ -120,6 +122,20 @@ func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	return nil
+}
+
+// Handle answers one JSON-RPC message, as Serve does a line, for a client that sends them some other way, such as
+// over HTTP; it returns nil for a notification, which gets no answer.
+func (s *Server) Handle(ctx context.Context, message []byte) ([]byte, error) {
+	message = bytes.TrimSpace(message)
+	if len(message) == 0 {
+		return nil, errors.New("no message")
+	}
+	r, ok := s.handle(ctx, message)
+	if !ok {
+		return nil, nil
+	}
+	return json.Marshal(r)
 }
 
 // handle answers one message, and says whether it needs an answer: notifications get none.

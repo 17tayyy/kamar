@@ -163,7 +163,7 @@ func main() {
 		Description: "Your software factory",
 		Icon:        icon,
 		Assets:      application.AssetOptions{Handler: shell, DisableLogging: true},
-		OnShutdown: func() { hands.stop() },
+		OnShutdown:  func() { hands.stop() },
 		RawMessageHandler: func(_ application.Window, message string, origin *application.OriginInfo) {
 			if origin == nil || !selfupdate.FromServer(origin.Origin, origin.TopOrigin, s.Server) {
 				if origin != nil && strings.HasPrefix(message, "kamar:") {
@@ -179,6 +179,23 @@ func main() {
 				}
 				data, _ := json.Marshal(detail)
 				window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
+				return
+			}
+			if rest, ok := strings.CutPrefix(message, "kamar:claude:"); ok {
+				var in struct {
+					Project string `json:"project"`
+				}
+				err := json.Unmarshal([]byte(rest), &in)
+				if err == nil {
+					err = openStrange(in.Project)
+				}
+				detail := map[string]any{"opened": err == nil}
+				if err != nil {
+					log.Printf("opening Strange in a terminal: %v", err)
+					detail["error"] = err.Error()
+				}
+				data, _ := json.Marshal(detail)
+				window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:claude", {detail: ` + string(data) + `}))`)
 				return
 			}
 			if link, ok := strings.CutPrefix(message, "kamar:open:"); ok {
@@ -324,4 +341,3 @@ func keepLog() {
 		log.Printf("Kamar %s starts", version)
 	}
 }
-

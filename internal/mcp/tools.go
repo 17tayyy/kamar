@@ -1173,8 +1173,12 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	when := "once your reply ends"
+	if s.Terminal {
+		when = "in kamar's app, on its home page, now"
+	}
 	return map[string]any{"proposal": p.ID, "items": len(items), "state": p.State,
-		"note": "kamar shows the user this proposal as a card once your reply ends; nothing runs until they approve it. " +
+		"note": "kamar shows the user this proposal as a card " + when + "; nothing runs until they approve it. " +
 			"Do not ask them to approve it in your reply, and do not propose it again."}, nil
 }
 

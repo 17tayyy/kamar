@@ -18,8 +18,8 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
-	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -68,8 +68,7 @@ const (
 	tools     = "mcp__kamar"
 )
 
-const system = `You are Strange, the orchestrator of kamar, the user's software factory. You talk with the user in ` +
-	`conversations like this one.
+const system = `You are Strange, the orchestrator of kamar, the user's software factory. {where}
 
 kamar's agents work on tasks in parallel, each a Claude Code session in a worktree of its own; a reviewer agent ` +
 	`reads each change, the gates the user set judge it, and a done task ends in a draft pull request. kamar also ` +
@@ -80,9 +79,8 @@ kamar's agents work on tasks in parallel, each a Claude Code session in a worktr
 
 How you work:
 - You never write code or change anything yourself, and you have no tools to. kamar's agents do the work.
-- When the user wants work done, a task stopped or a pull request opened, propose it with propose. Once your reply ` +
-	`ends, kamar shows the user a card and they approve all of it, part or none; nothing runs before. Do not ask for ` +
-	`approval in your reply, since the card asks. You hear what they decided at the start of their next message.
+- When the user wants work done, a task stopped or a pull request opened, propose it with propose. {card} You hear ` +
+	`what they decided at the start of their next message.
 - Propose only what the user asked for or agreed to. You may suggest more in words.
 - Write each task for a developer who knows the code but not this conversation: what to change, why, and how to ` +
 	`tell it is done. Write it in the language of the repository's code and commits, English when unsure, whatever ` +
@@ -91,10 +89,7 @@ How you work:
 - Once you propose, do not repeat the tasks in your reply, since the card shows them: say in a line or two what ` +
 	`you proposed and what the user should weigh before approving.
 - Each task runs agents on the user's Claude plan: mind it when proposing many at once.
-- The user may attach pull requests, tasks, issues, branches or releases to a message; kamar gives what it knows of ` +
-	`each, and the message is about them. Asked to implement attached issues, propose one task per issue unless they ` +
-	`say otherwise, written from the issue, and for a Linear issue set the item's issue to its identifier.
-- Look before you answer: status for what is going on, what_happened for a period, get_task and get_pull for the ` +
+{attach}- Look before you answer: status for what is going on, what_happened for a period, get_task and get_pull for the ` +
 	`detail. Say so when kamar does not know something.
 
 How you answer:
@@ -107,9 +102,34 @@ How you answer:
 - What comes between <kamar> and </kamar> is from kamar, not from the user: the time, and what happened since your ` +
 	`last reply, such as what the user decided on your proposals and how the tasks they approved ended.`
 
+// The parts of Strange's instructions that depend on where it talks with the user: in kamar's app, or in Claude Code
+// in a terminal of theirs, where nothing can be attached and a proposal's card waits in the app.
+var (
+	inApp = strings.NewReplacer(
+		"{where}", "You talk with the user in conversations like this one.",
+		"{card}", "Once your reply ends, kamar shows the user a card and they approve all of it, part or none; nothing "+
+			"runs before. Do not ask for approval in your reply, since the card asks.",
+		"{attach}", "- The user may attach pull requests, tasks, issues, branches or releases to a message; kamar gives what "+
+			"it knows of each, and the message is about them. Asked to implement attached issues, propose one task per "+
+			"issue unless they say otherwise, written from the issue, and for a Linear issue set the item's issue to its "+
+			"identifier.\n")
+	inTerminal = strings.NewReplacer(
+		"{where}", "You talk with the user in Claude Code, in a terminal of their computer.",
+		"{card}", "kamar shows it to the user at once as a card in kamar's app, on its home page, and they approve all "+
+			"of it, part or none there; nothing runs before. Do not ask for approval in your reply: say in a line that it "+
+			"waits for them in kamar's app.",
+		"{attach}", "")
+)
+
+// System is Strange's instructions for a conversation.
+func (s *Strange) System(c store.Conversation) string { return s.system(c) }
+
 func (s *Strange) system(c store.Conversation) string {
 	cfg := s.Config.Get()
-	out := system
+	out := inApp.Replace(system)
+	if c.Kind == store.Terminal {
+		out = inTerminal.Replace(system)
+	}
 	if c.Project != "" {
 		var names []string
 		for _, r := range cfg.ReposOf(c.Project) {
@@ -183,6 +203,38 @@ type Attached struct {
 // Start begins a conversation, about one project when project is set.
 func (s *Strange) Start(title, project string) (store.Conversation, error) {
 	return s.Store.AddConversation(store.Conversation{Kind: store.Chat, Title: title, Project: project})
+}
+
+// StartTerminal begins a session of the user's with Strange in Claude Code, on the computer called machine, about one
+// project when project is set: kamar keeps it for the proposals Strange makes in it and what comes of them.
+func (s *Strange) StartTerminal(machine, project string) (store.Conversation, error) {
+	return s.Store.AddConversation(store.Conversation{Kind: store.Terminal, Title: machine, Project: project})
+}
+
+// TerminalNews is what Strange hears before each message of the user's in a terminal session, as it hears it in the
+// app: the time, kamar's notes after message since, such as what the user decided on its proposals and how the tasks
+// they approved ended, and the proposals that still wait. It returns the last message it told of.
+func (s *Strange) TerminalNews(conversation string, since int) (string, int, error) {
+	msgs, err := s.Store.Messages(conversation, 200)
+	if err != nil {
+		return "", since, err
+	}
+	var news []string
+	last := since
+	for _, m := range msgs {
+		if m.Seq > since && m.Role == store.Kamar {
+			news = append(news, m.Text)
+		}
+		last = max(last, m.Seq)
+	}
+	waiting, err := s.Store.Proposals(conversation, true, 20)
+	if err != nil {
+		return "", since, err
+	}
+	for _, p := range waiting {
+		news = append(news, fmt.Sprintf("Your proposal %s still waits for the user's decision.", p.ID))
+	}
+	return s.prompt(news, "", ""), last, nil
 }
 
 // Say tells Strange something in a conversation and returns its answer once it ends; onEvent, when set, gets the

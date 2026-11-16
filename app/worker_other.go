@@ -18,3 +18,4 @@ func writeWorkerConfig(string, string, string, int, string, string) error {
 func installKamar(string, string, string, string) error {
 	return errors.New("running tasks here is for Windows")
 }
+func openStrange(string) error { return errors.New("opening Strange in a terminal is for Windows") }

@@ -395,3 +395,37 @@ func (c Client) ClaimPairing(ctx context.Context, id string) (token string, wait
 	}
 	return out.Token, status == http.StatusAccepted, nil
 }
+
+// Terminal is a session of the user's with Strange in Claude Code on this computer: kamar's conversation for it, and
+// Strange's instructions, model and effort.
+type Terminal struct {
+	Conversation string `json:"conversation"`
+	System       string `json:"system"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort"`
+}
+
+// StartTerminal begins a session with Strange in Claude Code, about one project when project is set.
+func (c Client) StartTerminal(ctx context.Context, project string) (Terminal, error) {
+	var out Terminal
+	err := c.post(ctx, "/api/strange/terminal", map[string]string{"project": project}, &out)
+	return out, err
+}
+
+// TerminalMCP hands one message of the Model Context Protocol to Strange's tools for a session, and returns their
+// answer, or nil for a notification.
+func (c Client) TerminalMCP(ctx context.Context, conversation string, message []byte) ([]byte, error) {
+	var out json.RawMessage
+	_, err := c.do(ctx, http.MethodPost, "/api/strange/terminal/"+url.PathEscape(conversation)+"/mcp", "application/json", message, &out)
+	return out, err
+}
+
+// TerminalNews is what happened for Strange to hear in a session since message since, and the last message it tells of.
+func (c Client) TerminalNews(ctx context.Context, conversation string, since int) (string, int, error) {
+	var out struct {
+		Context string `json:"context"`
+		Seq     int    `json:"seq"`
+	}
+	_, err := c.do(ctx, http.MethodGet, "/api/strange/terminal/"+url.PathEscape(conversation)+"/news?since="+strconv.Itoa(since), "", nil, &out)
+	return out.Context, out.Seq, err
+}
