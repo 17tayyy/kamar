@@ -372,7 +372,7 @@ func (s *Strange) run(ctx context.Context, c store.Conversation, seq int, prompt
 		effort = defaults.Effort
 	}
 	out.res, err = runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, System: s.system(c), Allowed: []string{tools},
-		Model: model, Effort: effort, MaxTurns: maxTurns, Resume: resume, MCPConfig: mcp, Settings: settings, Log: log})
+		Model: model, Effort: effort, MaxTurns: maxTurns, Resume: resume, MCPConfig: mcp, Settings: settings, Log: log, Partial: true})
 	return out, err
 }
 
@@ -622,10 +622,27 @@ type Part struct {
 	Text  string
 	Tool  string
 	Input map[string]any
+	// Delta is a piece of text as it is written, before the message it belongs to is whole.
+	Delta string
 }
 
-// Parts are the blocks of an assistant event; none for other events.
+// Parts are the blocks of an assistant event, or the piece of text a stream event carries; none for other events.
 func Parts(e agent.Event) []Part {
+	if e.Type == "stream_event" {
+		var se struct {
+			Event struct {
+				Type  string `json:"type"`
+				Delta struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"delta"`
+			} `json:"event"`
+		}
+		if json.Unmarshal(e.Raw, &se) == nil && se.Event.Type == "content_block_delta" && se.Event.Delta.Type == "text_delta" && se.Event.Delta.Text != "" {
+			return []Part{{Delta: se.Event.Delta.Text}}
+		}
+		return nil
+	}
 	if e.Type != "assistant" {
 		return nil
 	}

@@ -49,7 +49,7 @@ func messageOf(m store.Message) messageView {
 	var used []strange.Used
 	if len(m.Tools) > 0 && json.Unmarshal(m.Tools, &used) == nil {
 		for _, u := range used {
-			v.Tools = append(v.Tools, part{Kind: "tool", Tool: u.Tool, Detail: detail(u.Input)})
+			v.Tools = append(v.Tools, toolPart(u.Tool, u.Input))
 		}
 	}
 	return v

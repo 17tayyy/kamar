@@ -317,10 +317,11 @@ export interface Conversation extends ConversationLine {
 export interface Part {
   task?: string;
   conversation?: string;
-  kind: "text" | "tool";
+  kind: "text" | "tool" | "delta";
   text?: string;
   tool?: string;
   detail?: string;
+  input?: Record<string, unknown>;
 }
 
 export interface Step {

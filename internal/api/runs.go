@@ -17,25 +17,53 @@ import (
 )
 
 // part is one step of what an agent or Strange does: what it says, or a tool it uses and on what.
+// A delta is a piece of text as it is written, which the apps show until the whole text comes.
 type part struct {
-	Task         string `json:"task,omitempty"`
-	Conversation string `json:"conversation,omitempty"`
-	Kind         string `json:"kind"`
-	Text         string `json:"text,omitempty"`
-	Tool         string `json:"tool,omitempty"`
-	Detail       string `json:"detail,omitempty"`
+	Task         string         `json:"task,omitempty"`
+	Conversation string         `json:"conversation,omitempty"`
+	Kind         string         `json:"kind"`
+	Text         string         `json:"text,omitempty"`
+	Tool         string         `json:"tool,omitempty"`
+	Detail       string         `json:"detail,omitempty"`
+	Input        map[string]any `json:"input,omitempty"`
 }
 
 func parts(e agent.Event) []part {
 	var out []part
 	for _, p := range strange.Parts(e) {
-		if p.Tool != "" {
-			out = append(out, part{Kind: "tool", Tool: p.Tool, Detail: detail(p.Input)})
-		} else {
+		switch {
+		case p.Delta != "":
+			out = append(out, part{Kind: "delta", Text: p.Delta})
+		case p.Tool != "":
+			out = append(out, toolPart(p.Tool, p.Input))
+		default:
 			out = append(out, part{Kind: "text", Text: p.Text})
 		}
 	}
 	return out
+}
+
+// toolPart is a tool an agent or Strange used, with what it worked on: in a line, and the short arguments it gave,
+// for the apps to name it.
+func toolPart(tool string, input map[string]any) part {
+	p := part{Kind: "tool", Tool: tool, Detail: detail(input)}
+	for k, v := range input {
+		switch val := v.(type) {
+		case string:
+			if len(val) <= 120 && k != "task" {
+				if p.Input == nil {
+					p.Input = map[string]any{}
+				}
+				p.Input[k] = val
+			}
+		case float64, bool:
+			if p.Input == nil {
+				p.Input = map[string]any{}
+			}
+			p.Input[k] = val
+		}
+	}
+	return p
 }
 
 // detail is what a tool works on, in a line: the command, the file, the pattern, or its arguments.

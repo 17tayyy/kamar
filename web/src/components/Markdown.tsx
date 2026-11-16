@@ -14,6 +14,11 @@ export function Markdown({ text }: { text: string }) {
             </a>
           ),
           img: ({ alt }) => <span>{alt}</span>,
+          table: ({ children }) => (
+            <div className="md-table">
+              <table>{children}</table>
+            </div>
+          ),
         }}
       >
         {text}

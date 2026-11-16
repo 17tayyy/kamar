@@ -1,14 +1,13 @@
-import { ArrowRight, ChevronRight, Info, MessageCircle, Newspaper, SquarePen, X } from "lucide-react";
+import { ArrowRight, Info, MessageCircle, Newspaper, SquarePen, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, useData, useLive, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
 import { Chip, Composer, modelName } from "../components/Composer";
-import { Markdown } from "../components/Markdown";
-import { Orbit, StrangeMark, type OrbitState } from "../components/Orbit";
+import { Orbit, StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
-import { useTick } from "../components/TaskRow";
+import { Answer, withPart, Working } from "../components/Turn";
 import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
-import { ago, clock } from "../format";
+import { ago } from "../format";
 import { t, tn } from "../i18n";
 import { currentProject, scoped, useProject } from "../project";
 import { link, navigate, query } from "../router";
@@ -16,13 +15,6 @@ import { link, navigate, query } from "../router";
 type Me = { strange?: { model: string; effort: string } };
 
 const refs = (attached: Attached[]) => attached.map((a) => ({ kind: a.kind, ref: a.ref }));
-
-// verb says what a tool of Strange's does, now or done: "Listing pull requests", "Listed pull requests".
-function verb(tool: string | undefined, done: boolean): string {
-  const key = ("tool." + tool + (done ? ".done" : ".doing")) as any;
-  const said = t(key);
-  return said === key ? (tool || "") : said;
-}
 
 export function DigestDialog({ onClose }: { onClose: () => void }) {
   const [ask, setAsk] = useState("");
@@ -155,69 +147,6 @@ function timeline(c: Conversation): Entry[] {
   return out;
 }
 
-function Used({ tools, model }: { tools: Part[]; model?: string }) {
-  const [open, setOpen] = useState(false);
-  const verbs = Array.from(new Set(tools.map((p) => verb(p.tool, true))));
-  const summary = verbs.slice(0, 2).join(", ") + (verbs.length > 2 ? "…" : "");
-  return (
-    <div className="used">
-      <button className={"used-sum" + (open ? " open" : "")} onClick={() => setOpen(!open)}>
-        <ChevronRight size={13} className="chev" />
-        {summary} · {tn("strange.calls", tools.length)}
-        {model && <span className="faint"> · {modelName(model)}</span>}
-      </button>
-      {open && (
-        <div className="uses">
-          {tools.map((p, i) => (
-            <div className="use" key={i}>
-              <span>
-                <b>{verb(p.tool, true)}</b> <span className="detail">{p.detail}</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Live({ parts, since }: { parts: Part[]; since: string }) {
-  useTick(true);
-  const tools = parts.filter((p) => p.kind === "tool");
-  const texts = parts.filter((p) => p.kind === "text");
-  const last = parts[parts.length - 1];
-  const state: OrbitState = last?.kind === "tool" ? "tool" : "thinking";
-  const doing = last?.kind === "tool" ? verb(last.tool, false) : texts.length ? t("strange.writing") : t("strange.thinking");
-  return (
-    <div className="msg-strange">
-      <StrangeMark state={state} />
-      <div className="body">
-        {tools.length > 0 && (
-          <div className="uses" style={{ marginLeft: 0, marginBottom: 8 }}>
-            {tools.map((p, i) => (
-              <div className="use" key={i}>
-                <span>
-                  <b>{verb(p.tool, i < tools.length - 1 || last?.kind !== "tool")}</b> <span className="detail">{p.detail}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        {texts.map((p, i) => (
-          <Markdown key={i} text={p.text || ""} />
-        ))}
-        <div className="status-row">
-          <span className="shimmer-text">{doing}…</span>
-          <span className="num">· {clock(since)}</span>
-          <span className="desktop-only">
-            · <kbd>Esc</kbd> {t("strange.toStop")}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Chat({ id }: { id: string }) {
   const { data: c, error, reload } = useData<Conversation>("/conversations/" + id);
   const { data: me } = useData<Me>("/me");
@@ -231,7 +160,7 @@ function Chat({ id }: { id: string }) {
 
   useLive((e) => {
     if (e.data?.conversation !== id) return;
-    if (e.type === "strange") setLive((l) => [...l, e.data as Part]);
+    if (e.type === "strange") setLive((l) => withPart(l, e.data as Part));
     if (e.type === "turn" && e.data.state === "started") {
       setAnswering(true);
       setSince(new Date().toISOString());
@@ -297,19 +226,11 @@ function Chat({ id }: { id: string }) {
             timeline(c).map((e) => (
               <Fragment key={e.key}>
                 {e.kind === "proposal" ? (
-                  <div style={{ paddingLeft: 36 }}>
-                    <ProposalCard proposal={e.proposal} onDecided={reload} onReply={() => setDraft(t("strange.aboutProposal"))} />
-                  </div>
+                  <ProposalCard proposal={e.proposal} onDecided={reload} onReply={() => setDraft(t("strange.aboutProposal"))} />
                 ) : e.role === "user" ? (
                   <UserMessage text={e.text} context={e.context} />
                 ) : e.role === "strange" ? (
-                  <div className="msg-strange">
-                    <StrangeMark />
-                    <div className="body">
-                      {e.tools && e.tools.length > 0 ? <Used tools={e.tools} model={e.model} /> : e.model && <div className="used-sum faint" style={{ padding: 0, marginBottom: 6 }}>{modelName(e.model)}</div>}
-                      <Markdown text={e.text} />
-                    </div>
-                  </div>
+                  <Answer text={e.text} tools={e.tools} model={e.model} modelLabel={e.model ? modelName(e.model) : undefined} />
                 ) : (
                   <div className="msg-note">
                     <Info size={13} style={{ flex: "none" }} />
@@ -319,7 +240,7 @@ function Chat({ id }: { id: string }) {
               </Fragment>
             ))}
           {sent && <UserMessage text={sent.text} context={sent.context} />}
-          {busy && <Live parts={live} since={since} />}
+          {busy && <Working parts={live} since={since} />}
           {failed && <div className="error">{t("strange.error", { why: failed })}</div>}
         </div>
       </div>
