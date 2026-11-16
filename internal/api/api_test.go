@@ -811,3 +811,35 @@ func TestADesktopAppOnlyWhenBuiltWithIt(t *testing.T) {
 		t.Errorf("an unpaired device downloading the app: %d", code)
 	}
 }
+
+func TestAPairedDeviceConnectsItsComputer(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if code, _ := k.do("POST", "/api/machines/connect", `{"name":"bad/name"}`); code != 400 {
+		t.Errorf("a name with a slash: %d", code)
+	}
+	code, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var got struct{ Token, Device string }
+	json.Unmarshal([]byte(body), &got)
+	if code != 200 || !strings.HasPrefix(got.Token, "kamar_") {
+		t.Fatalf("connecting: %d %s", code, body)
+	}
+	app := k.token
+	k.token = got.Token
+	if code, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":2}`); code != 200 {
+		t.Fatalf("the computer asking for work with its token: %d %s", code, body)
+	}
+	k.token = app
+	code, body = k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	json.Unmarshal([]byte(body), &got)
+	if code != 200 {
+		t.Fatal(body)
+	}
+	if devices, _ := k.s.Store.Devices(); len(devices) != 2 {
+		t.Errorf("connecting the computer again kept its old token: %+v", devices)
+	}
+	k.token = ""
+	if code, _ := k.do("POST", "/api/machines/connect", `{"name":"desk"}`); code != 401 {
+		t.Errorf("an unpaired device connecting a computer: %d", code)
+	}
+}

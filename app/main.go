@@ -33,9 +33,12 @@ const defaultServer = "http://127.0.0.1:7473"
 // version is the app's version, set when it is built; kamar's server has the latest one.
 var version = "dev"
 
-// settings are what the app keeps between runs: where kamar serve is.
+// settings are what the app keeps between runs: where kamar serve is, and whether this computer runs tasks for it,
+// under what name.
 type settings struct {
-	Server string `json:"server"`
+	Server  string `json:"server"`
+	Worker  bool   `json:"worker,omitempty"`
+	Machine string `json:"machine,omitempty"`
 }
 
 func settingsPath() string {
@@ -122,6 +125,7 @@ func main() {
 	var window *application.WebviewWindow
 	var app *application.App
 	var updates selfupdate.Updater
+	var hands worker
 
 	shell := http.NewServeMux()
 	shell.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
@@ -158,9 +162,23 @@ func main() {
 		Description: "Your software factory",
 		Icon:        icon,
 		Assets:      application.AssetOptions{Handler: shell, DisableLogging: true},
+		OnShutdown: func() { hands.stop() },
 		RawMessageHandler: func(_ application.Window, message string, origin *application.OriginInfo) {
+			if origin == nil || !selfupdate.FromServer(origin.Origin, origin.TopOrigin, s.Server) {
+				return
+			}
+			if rest, ok := strings.CutPrefix(message, "kamar:worker:"); ok {
+				state, err := handleWorker(rest, &s, &hands)
+				detail := map[string]any{"state": state}
+				if err != nil {
+					detail["error"] = err.Error()
+				}
+				data, _ := json.Marshal(detail)
+				window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
+				return
+			}
 			rest, ok := strings.CutPrefix(message, "kamar:update:")
-			if !ok || origin == nil || !selfupdate.FromServer(origin.Origin, origin.TopOrigin, s.Server) {
+			if !ok {
 				return
 			}
 			path, err := updates.Take(rest, version)
@@ -191,6 +209,9 @@ func main() {
 		Mac: application.MacOptions{ActivationPolicy: application.ActivationPolicyRegular},
 	})
 
+	if s.Worker {
+		go hands.start()
+	}
 	start := "/"
 	if reachable(s.Server) == nil {
 		start = appURL(s.Server)

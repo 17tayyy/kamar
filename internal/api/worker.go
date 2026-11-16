@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -325,3 +326,36 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, http.StatusOK, out)
 }
+
+// connectMachine pairs kamar on the computer of the device that asks, such as the desktop app, so that the computer
+// runs tasks without anyone pairing it at a terminal: the device that asks is paired already, and may do all the
+// computer's kamar will. It replaces the token of a computer of that name it paired before.
+func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if !machineName.MatchString(in.Name) {
+		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
+		return
+	}
+	worker, token, err := s.Store.PairWorker(in.Name + " (worker)")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if ms, err := s.Store.Machines(); err == nil {
+		for _, m := range ms {
+			if strings.EqualFold(m.Name, in.Name) && m.Device != worker.ID {
+				_ = s.Store.RemoveDevice(m.Device)
+			}
+		}
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"token": token, "device": worker.ID})
+}
+

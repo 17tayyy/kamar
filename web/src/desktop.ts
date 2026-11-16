@@ -101,3 +101,26 @@ export function startDesktop() {
     window.clearInterval(every);
   };
 }
+
+// WorkerState is what the desktop app says of the kamar worker it runs on its computer.
+export interface WorkerState {
+  enabled: boolean;
+  machine: string;
+  hostname: string;
+  running: boolean;
+  problem?: string;
+}
+
+// askWorker asks the desktop app for something about its kamar worker, and resolves with what it answers.
+export function askWorker(m: object): Promise<{ state: WorkerState; error?: string }> {
+  const wv = webview();
+  if (!wv) return Promise.reject(new Error(t("app.noBridge")));
+  return new Promise((resolve) => {
+    const on = (e: Event) => {
+      window.removeEventListener("kamar:worker", on);
+      resolve((e as CustomEvent).detail);
+    };
+    window.addEventListener("kamar:worker", on);
+    wv.postMessage("kamar:worker:" + JSON.stringify(m));
+  });
+}

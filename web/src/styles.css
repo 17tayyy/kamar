@@ -4822,3 +4822,17 @@ a.row.selected:hover {
 .activity .act {
   opacity: 1;
 }
+
+.this-computer {
+  margin-bottom: 12px;
+}
+
+.this-form {
+  padding: 0 14px 12px;
+}
+
+.this-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 10px;
+}

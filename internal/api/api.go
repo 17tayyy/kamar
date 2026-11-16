@@ -160,6 +160,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
 	paired("GET /api/machines", s.machines)
+	paired("POST /api/machines/connect", s.connectMachine)
 	paired("GET /api/app/windows", s.desktopApp)
 	paired("GET /api/app/windows/download", s.downloadDesktopApp)
 	paired("POST /api/worker/claim", s.claimWork)
@@ -348,6 +349,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		out["voice"] = map[string]any{"ready": c.Voice.URL != "", "send": c.Voice.Send}
 		out["machine"] = c.Machine
 	}
+	out["access"] = s.Access != nil
 	reply(w, http.StatusOK, out)
 }
 

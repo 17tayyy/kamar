@@ -8,7 +8,7 @@ import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
-import { desktop, updateDesktop, type DesktopApp } from "../desktop";
+import { askWorker, desktop, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
 
 const models = ["", "fable", "opus", "sonnet", "haiku"];
 const efforts = ["", "low", "medium", "high", "xhigh", "max"];
@@ -798,11 +798,114 @@ function KeyRow({ name, k, save }: { name: string; k: KeyState; save: Save }) {
 
 // Machines are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is
 // always on, or one of them, which runs them while it is on.
+// ThisComputer, in the desktop app, has the computer it runs on run tasks for kamar: kamar connects it, and the app
+// keeps kamar worker running in WSL. The Access service token's secret stays on the computer.
+function ThisComputer({ machines }: { machines?: Machine[] }) {
+  const { data: me } = useData<{ access?: boolean }>("/me");
+  const [state, setState] = useState<WorkerState>();
+  const [name, setName] = useState("");
+  const [slots, setSlots] = useState(3);
+  const [accessId, setAccessId] = useState("");
+  const [accessSecret, setAccessSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    askWorker({ action: "status" })
+      .then((r) => {
+        setState(r.state);
+        setName((n) => n || r.state.machine || r.state.hostname);
+      })
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  async function enable() {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const got = await api<{ token: string }>("/machines/connect", { name: name.trim() });
+      const r = await askWorker({ action: "enable", server: location.origin, token: got.token, machine: name.trim(), slots, accessId, accessSecret });
+      setState(r.state);
+      if (r.error) setError(r.error);
+      else {
+        setAccessSecret("");
+        toast(t("where.thisOn"), { sub: name.trim() });
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function disable() {
+    setBusy(true);
+    try {
+      const r = await askWorker({ action: "disable" });
+      setState(r.state);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!state) return error ? <div className="error">{error}</div> : null;
+  const online = machines?.find((m) => m.name === state.machine)?.online;
+  return (
+    <div className="boxed this-computer">
+      <div className="row tall">
+        <Monitor size={15} className="lead faint" />
+        <span className="lines">
+          <span className="title">
+            {t("where.this")}
+            {state.enabled && <span className={"dot " + (online ? "on" : "off")} aria-hidden="true" />}
+          </span>
+          <span className="sub wrap">
+            {state.enabled
+              ? online
+                ? t("where.thisWorking", { name: state.machine })
+                : state.problem || t("where.thisStarting", { name: state.machine })
+              : t("where.thisDesc")}
+          </span>
+        </span>
+        {state.enabled && (
+          <span className="end">
+            <button className="btn quiet" disabled={busy} onClick={disable}>
+              {t("where.thisOff")}
+            </button>
+          </span>
+        )}
+      </div>
+      {!state.enabled && (
+        <div className="this-form">
+          <Field label={t("where.thisName")} desc={t("where.thisNameDesc")}>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label={t("where.thisSlots")} desc={t("where.thisSlotsDesc")}>
+            <input className="input" type="number" min={1} max={16} value={slots} onChange={(e) => setSlots(Number(e.target.value) || 1)} />
+          </Field>
+          {me?.access && (
+            <Field label={t("where.thisAccess")} desc={t("where.thisAccessDesc")} wide>
+              <div className="grid2">
+                <input className="input mono" placeholder="Client ID" value={accessId} onChange={(e) => setAccessId(e.target.value)} />
+                <input className="input mono" type="password" placeholder="Client Secret" value={accessSecret} onChange={(e) => setAccessSecret(e.target.value)} />
+              </div>
+            </Field>
+          )}
+          {error && <div className="error">{error}</div>}
+          <div className="this-foot">
+            <button className="btn primary" disabled={busy || !name.trim() || (!!me?.access && (!accessId.trim() || !accessSecret.trim()))} onClick={enable}>
+              {t("where.thisOn")}
+            </button>
+          </div>
+        </div>
+      )}
+      {state.enabled && error && <div className="error" style={{ margin: "0 14px 12px" }}>{error}</div>}
+    </div>
+  );
+}
+
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
   const command = "kamar worker connect " + location.origin;
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
+      {desktop && <ThisComputer machines={data} />}
       {data && data.length > 0 && (
         <Field label={t("where.default")} desc={t("where.defaultDesc")} wide>
           <div className="seg wrap">
@@ -835,15 +938,17 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
             </span>
           </div>
         ))}
-        <div className="row tall">
-          <Plus size={15} className="lead faint" />
-          <span className="lines">
-            <span className="title">{t("where.connect")}</span>
-            <span className="sub wrap">
-              {t("where.connectHow")} <code className="mono">{command}</code>
+        {!desktop && (
+          <div className="row tall">
+            <Plus size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("where.connect")}</span>
+              <span className="sub wrap">
+                {t("where.connectHow")} <code className="mono">{command}</code>
+              </span>
             </span>
-          </span>
-        </div>
+          </div>
+        )}
       </div>
     </Section>
   );
