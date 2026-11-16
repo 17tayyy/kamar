@@ -181,23 +181,6 @@ func main() {
 				window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
 				return
 			}
-			if rest, ok := strings.CutPrefix(message, "kamar:claude:"); ok {
-				var in struct {
-					Project string `json:"project"`
-				}
-				err := json.Unmarshal([]byte(rest), &in)
-				if err == nil {
-					err = openStrange(in.Project)
-				}
-				detail := map[string]any{"opened": err == nil}
-				if err != nil {
-					log.Printf("opening Strange in a terminal: %v", err)
-					detail["error"] = err.Error()
-				}
-				data, _ := json.Marshal(detail)
-				window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:claude", {detail: ` + string(data) + `}))`)
-				return
-			}
 			if link, ok := strings.CutPrefix(message, "kamar:open:"); ok {
 				if u, err := url.Parse(link); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
 					if err := app.Browser.OpenURL(u.String()); err != nil {

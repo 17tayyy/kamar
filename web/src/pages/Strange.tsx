@@ -1,4 +1,4 @@
-import { ArrowRight, Info, MessageCircle, Newspaper, SquarePen, SquareTerminal, X } from "lucide-react";
+import { ArrowRight, Info, MessageCircle, Newspaper, SquarePen, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, useData, useLive, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
 import { Chip, Composer, modelName } from "../components/Composer";
@@ -7,7 +7,6 @@ import { ProposalCard } from "../components/Proposal";
 import { Answer, withPart, Working } from "../components/Turn";
 import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
-import { desktop, openClaude } from "../desktop";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
 import { currentProject, scoped, useProject } from "../project";
@@ -78,16 +77,6 @@ export function DigestDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-// inClaude opens Strange in Claude Code, in a terminal of the computer the desktop app runs on.
-async function inClaude() {
-  try {
-    await openClaude(currentProject());
-    toast(t("strange.claudeOpening"), { kind: "info" });
-  } catch (e) {
-    toast(t("strange.claudeFailed"), { sub: (e as Error).message, kind: "error" });
-  }
-}
-
 function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
   const project = useProject();
   const { data: all } = useData<ConversationLine[]>("/conversations");
@@ -114,11 +103,6 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
           <span className="here">{t("nav.strange")}</span>
         </div>
         <div className="right">
-          {desktop && (
-            <button className="icon-btn" onClick={inClaude} title={t("strange.claude")} aria-label={t("strange.claude")}>
-              <SquareTerminal size={15} />
-            </button>
-          )}
           <button className="icon-btn" onClick={onDigest} title={t("strange.digest")} aria-label={t("strange.digest")}>
             <Newspaper size={15} />
           </button>
@@ -347,12 +331,6 @@ function Start() {
               </button>
             ))}
           </div>
-          {desktop && (
-            <button className="in-claude" onClick={inClaude} title={t("strange.claudeHint")}>
-              <SquareTerminal size={14} />
-              {t("strange.claude")}
-            </button>
-          )}
           {error && <div className="error" style={{ marginTop: 14 }}>{error}</div>}
         </div>
       </div>

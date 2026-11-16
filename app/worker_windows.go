@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -183,29 +182,4 @@ func (w *worker) state() (running bool, problem string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.cmd != nil, w.problem
-}
-
-const newConsole = 0x00000010
-
-// projectName is a name of kamar's projects that a shell line can carry as it is.
-var projectName = regexp.MustCompile(`^[\p{L}\p{N} ._-]{0,80}$`)
-
-// openStrange opens a terminal on this computer with Claude Code in WSL as Strange, kamar claude, about one project
-// when project is set. The terminal stays open when kamar claude fails, for the user to read why.
-func openStrange(project string) error {
-	if !projectName.MatchString(project) {
-		return fmt.Errorf("%q is not a project of kamar's", project)
-	}
-	line := `"$HOME/.local/bin/kamar" claude`
-	if project != "" {
-		line += " --project '" + project + "'"
-	}
-	line += ` || { echo; read -r -p "Press Enter to close. "; }`
-	cmd := exec.Command("wsl.exe", "-e", "bash", "-lc", line)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: newConsole}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go cmd.Wait()
-	return nil
 }

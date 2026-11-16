@@ -161,25 +161,3 @@ export function askWorker(m: object, wait = 8000): Promise<{ state: WorkerState;
     wv.postMessage("kamar:worker:" + JSON.stringify(m));
   });
 }
-
-// openClaude has the desktop app open a terminal with Claude Code as Strange, kamar claude, on its computer, about
-// one project when project is set.
-export function openClaude(project: string, wait = 8000): Promise<void> {
-  const wv = webview();
-  if (!wv) return Promise.reject(new Error(t("app.noBridge")));
-  return new Promise((resolve, reject) => {
-    const on = (e: Event) => {
-      window.removeEventListener("kamar:claude", on);
-      window.clearTimeout(late);
-      const d = (e as CustomEvent).detail as { opened: boolean; error?: string };
-      if (d.opened) resolve();
-      else reject(new Error(d.error || t("app.noAnswer")));
-    };
-    const late = window.setTimeout(() => {
-      window.removeEventListener("kamar:claude", on);
-      reject(new Error(t("strange.claudeOld")));
-    }, wait);
-    window.addEventListener("kamar:claude", on);
-    wv.postMessage("kamar:claude:" + JSON.stringify({ project }));
-  });
-}
