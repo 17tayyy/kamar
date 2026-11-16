@@ -1,18 +1,17 @@
-import { Box, Cloud, ExternalLink, Monitor, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Box, Cloud, ExternalLink, Monitor, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { api, useData, type Machine, type TaskState } from "../api";
-import { Empty } from "../components/Empty";
-import { Keys } from "../components/Keys";
-import { Markdown } from "../components/Markdown";
-import { GitHubMark } from "../components/RepoChooser";
-import { Skeleton } from "../components/Skeleton";
-import { StatusIcon, stateName } from "../components/Status";
-import { toast } from "../components/Toast";
-import { Topbar } from "../components/Topbar";
-import { ago } from "../format";
+import { ago, shortRepo } from "../format";
 import { t } from "../i18n";
-import { scoped, useProject } from "../project";
-import { link, navigate, query } from "../router";
+import { navigate } from "../router";
+import { Keys } from "./Keys";
+import { Markdown } from "./Markdown";
+import { GitHubMark } from "./RepoChooser";
+import { Tag } from "./Status";
+import { toast } from "./Toast";
+
+// The issues the user might hand to kamar, from GitHub and Linear, wait in the tasks' backlog as cards of their own:
+// nothing runs until the user starts one, which makes it a task.
 
 export interface IssueLine {
   kind: "github" | "linear";
@@ -35,24 +34,21 @@ export interface IssueLine {
   handed?: boolean;
 }
 
-interface SourceState {
+export interface SourceState {
   state: "ok" | "none" | "error";
   problem?: string;
 }
 
-interface IssuesData {
+export interface IssuesData {
   issues: IssueLine[];
   github: SourceState;
   linear: SourceState;
   repos: string[];
 }
 
-const tabs = ["all", "linear", "github"] as const;
-type Tab = (typeof tabs)[number];
-
 // IssueIcon draws where an issue stands: GitHub's open ring, or Linear's state, from a dashed ring in the backlog to a
 // half-filled one once started.
-function IssueIcon({ issue }: { issue: IssueLine }) {
+export function IssueIcon({ issue }: { issue: IssueLine }) {
   const common = { width: 14, height: 14, viewBox: "0 0 14 14", className: "status-icon", "aria-label": issue.state };
   if (issue.kind === "github")
     return (
@@ -84,7 +80,7 @@ function IssueIcon({ issue }: { issue: IssueLine }) {
   }
 }
 
-function sourceName(kind: IssueLine["kind"]) {
+export function sourceName(kind: IssueLine["kind"]) {
   return kind === "github" ? "GitHub" : "Linear";
 }
 
@@ -94,120 +90,60 @@ function PriorityTag({ issue }: { issue: IssueLine }) {
   return <span className={"tag tint " + (issue.priority === 1 ? "red" : "orange")}>{issue.priority_label}</span>;
 }
 
-function IssueRow({ issue, onOpen }: { issue: IssueLine; onOpen: () => void }) {
+export function SourceMark({ kind }: { kind: IssueLine["kind"] }) {
+  return kind === "github" ? <GitHubMark /> : <span className="linear-mark">L</span>;
+}
+
+function shortRef(issue: IssueLine) {
+  return issue.kind === "github" ? "#" + issue.ref.split("#")[1] : issue.ref;
+}
+
+// IssueRow is an issue in the tasks' list, under the backlog.
+export function IssueRow({ issue, onOpen }: { issue: IssueLine; onOpen: () => void }) {
   const who = issue.assignee ? t("issues.assigned", { who: issue.assignee }) : issue.author ? t("issues.by", { who: issue.author }) : "";
   const sub = [issue.kind === "linear" ? issue.state : "", issue.project || "", (issue.labels || []).join(", "), who].filter(Boolean).join(" · ");
   return (
     <button className="row tall issue-row" onClick={onOpen}>
       <IssueIcon issue={issue} />
-      <span className="id">{issue.kind === "github" ? "#" + issue.ref.split("#")[1] : issue.ref}</span>
+      <span className="id">{shortRef(issue)}</span>
       <div className="lines">
         <div className="title">{issue.title}</div>
         {sub && <div className="sub">{sub}</div>}
       </div>
       <div className="end">
         <PriorityTag issue={issue} />
-        {issue.task && (
-          <span className="tag" title={t("issues.hasTask")}>
-            <StatusIcon state={issue.task.state} size={12} /> {stateName(issue.task.state)}
-          </span>
-        )}
+        <span className="tag issue-where">
+          <SourceMark kind={issue.kind} /> {issue.kind === "github" ? shortRepo(issue.where) : issue.where}
+        </span>
         <span className="date">{ago(issue.updated)}</span>
       </div>
     </button>
   );
 }
 
-export function Issues() {
-  const project = useProject();
-  const [tab, setTab] = useState<Tab>((query("source") as Tab) || "all");
-  const [filter, setFilter] = useState("");
-  const [open, setOpen] = useState<IssueLine>();
-  const { data, error } = useData<IssuesData>(scoped("/issues", project));
-  const shown = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    return (data?.issues || []).filter(
-      (i) =>
-        (tab === "all" || i.kind === tab) && (!q || [i.ref, i.title, i.where, i.project || "", ...(i.labels || [])].some((s) => s.toLowerCase().includes(q))),
-    );
-  }, [data, tab, filter]);
-  const groups = useMemo(() => {
-    const by = new Map<string, IssueLine[]>();
-    for (const i of shown) {
-      const key = i.kind + ":" + i.where;
-      by.set(key, [...(by.get(key) || []), i]);
-    }
-    return Array.from(by.entries()).map(([key, items]) => ({ key, kind: items[0].kind, where: items[0].where, items }));
-  }, [shown]);
-  const none = data && data.github.state === "none" && data.linear.state === "none";
-  const problems = data ? (["linear", "github"] as const).filter((k) => data[k].state === "error" || (data[k].state === "ok" && data[k].problem)) : [];
-
+// IssueCard is an issue on the tasks' board, in the backlog's column.
+export function IssueCard({ issue, onOpen }: { issue: IssueLine; onOpen: () => void }) {
   return (
-    <>
-      <Topbar crumbs={[t("nav.issues")]}>
-        <div className="seg">
-          {tabs.map((s) => (
-            <button
-              key={s}
-              className={s === tab ? "on" : ""}
-              onClick={() => {
-                setTab(s);
-                navigate("/issues" + (s === "all" ? "" : "?source=" + s), true);
-              }}
-            >
-              {s === "all" ? t("issues.all") : sourceName(s)}
-            </button>
-          ))}
-        </div>
-      </Topbar>
-      <div className="scroll">
-        {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
-        {!data && !error && <Skeleton />}
-        {none && (
-          <Empty kind="search" title={t("issues.connect")} desc={t("issues.connectHint")}>
-            <a className="btn" {...link("/settings/keys")}>
-              {t("issues.toKeys")}
-            </a>
-          </Empty>
-        )}
-        {data && !none && (
-          <>
-            <div className="issues-tools">
-              <label className="filter">
-                <Search size={14} className="faint" />
-                <input placeholder={t("issues.search")} value={filter} onChange={(e) => setFilter(e.target.value)} />
-              </label>
-            </div>
-            {problems.map((k) => (
-              <div key={k} className="error" style={{ margin: "6px 14px" }}>
-                {t("issues.failed", { source: sourceName(k), why: data[k].problem || "" })}
-              </div>
-            ))}
-            {groups.length === 0 && <Empty kind="calm" title={t("issues.none")} desc={t("issues.noneHint")} />}
-            <div className="list">
-              {groups.map((g) => (
-                <div key={g.key}>
-                  <div className="group">
-                    {g.kind === "github" ? <GitHubMark /> : <span className="linear-mark">L</span>}
-                    {g.where} <span className="n">{g.items.length}</span>
-                  </div>
-                  {g.items.map((i) => (
-                    <IssueRow key={i.ref} issue={i} onOpen={() => setOpen(i)} />
-                  ))}
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+    <button className="tcard issue-card" onClick={onOpen}>
+      <div className="top">
+        <IssueIcon issue={issue} />
+        <span>{shortRef(issue)}</span>
+        <span className="when">{ago(issue.updated)}</span>
       </div>
-      {open && data && <IssueDialog issue={open} repos={data.repos} onClose={() => setOpen(undefined)} />}
-    </>
+      <div className="t">{issue.title}</div>
+      <div className="bottom">
+        <Tag>
+          <SourceMark kind={issue.kind} /> {issue.kind === "github" ? shortRepo(issue.where) : issue.where}
+        </Tag>
+        <PriorityTag issue={issue} />
+      </div>
+    </button>
   );
 }
 
-// IssueDialog shows an issue and makes a task of it: on its repository or the one the user picks, there or on one of
-// their computers, started now or left in the backlog.
-function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos: string[]; onClose: () => void }) {
+// IssueDialog shows an issue and starts it: it makes a task of it, on its repository or the one the user picks, on
+// kamar's server or one of the user's computers.
+export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos: string[]; onClose: () => void }) {
   const [repo, setRepo] = useState(issue.repo || (repos.length === 1 ? repos[0] : ""));
   const { data: machines } = useData<Machine[]>("/machines");
   const { data: me } = useData<{ machine?: string }>("/me");
@@ -221,13 +157,13 @@ function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos: strin
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  async function take(start: boolean) {
+  async function start() {
     if (!repo || busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      const got = await api<{ id: string }>("/issues/take", { ref: issue.ref, repo, start, machine: machine || "server" });
-      toast(start ? t("toast.taskQueued") : t("toast.taskBacklog"), { sub: issue.title });
+      const got = await api<{ id: string }>("/issues/take", { ref: issue.ref, repo, start: true, machine: machine || "server" });
+      toast(t("toast.taskQueued"), { sub: issue.title });
       onClose();
       navigate("/tasks/" + got.id);
     } catch (e) {
@@ -240,10 +176,10 @@ function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos: strin
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog issue-dialog" role="dialog" aria-label={issue.title}>
         <div className="dialog-head">
-          {issue.kind === "github" ? <GitHubMark /> : <span className="linear-mark">L</span>}
+          <SourceMark kind={issue.kind} />
           <span>{issue.where}</span>
           <span className="faint">›</span>
-          <span style={{ color: "var(--text)" }}>{issue.kind === "github" ? "#" + issue.ref.split("#")[1] : issue.ref}</span>
+          <span style={{ color: "var(--text)" }}>{shortRef(issue)}</span>
           <button className="icon-btn close" onClick={onClose} aria-label={t("common.close")}>
             <X size={15} />
           </button>
@@ -265,12 +201,6 @@ function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos: strin
             </a>
           </div>
           <div className="issue-text">{issue.body ? <Markdown text={issue.body} /> : <p className="faint">{t("issues.noBody")}</p>}</div>
-          {issue.task && (
-            <a className="issue-task" {...link("/tasks/" + issue.task.id)} onClick={onClose}>
-              <StatusIcon state={issue.task.state} size={13} />
-              {t("issues.hasTask")} · {stateName(issue.task.state)}
-            </a>
-          )}
           <p className="faint issue-quiet">{issue.handed ? t("issues.handed") : t("issues.quiet")}</p>
         </div>
         <div className="dialog-props">
@@ -307,11 +237,11 @@ function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos: strin
             <Keys k={["Esc"]} /> {t("common.close")}
           </span>
           <div className="right">
-            <button className="btn" disabled={busy || !repo} onClick={() => take(true)} title={t("task.createStartHint")}>
-              {t("task.createStart")}
+            <button className="btn quiet" onClick={onClose}>
+              {t("common.cancel")}
             </button>
-            <button className="btn primary" disabled={busy || !repo} onClick={() => take(false)}>
-              {t("task.create")}
+            <button className="btn primary" disabled={busy || !repo} onClick={start}>
+              {t("issues.start")}
             </button>
           </div>
         </div>

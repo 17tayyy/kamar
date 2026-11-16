@@ -1,6 +1,7 @@
 import { GitPullRequest, LayoutGrid, List, Plus, Square } from "lucide-react";
 import { useState } from "react";
 import { api, useData, type Status, type TaskLine, type TaskState } from "../api";
+import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
 import { Orbit } from "../components/Orbit";
 import { SelectionBar, useSelection } from "../components/Selection";
 import { later } from "../components/Toast";
@@ -55,10 +56,15 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const project = useProject();
   const { data: tasks, error } = useData<TaskLine[]>(scoped("/tasks?limit=300", project));
   const { data: status } = useData<Status>(scoped("/status", project));
+  const { data: issueData } = useData<IssuesData>(scoped("/issues", project));
+  const [open, setOpen] = useState<IssueLine>();
   const [repo, setRepo] = useState("");
   const [view, setView] = useState(saved);
   const repos = Array.from(new Set([...(status?.repos.map((r) => r.repo) || []), ...(tasks?.map((x) => x.repo) || [])]));
   const shown = (tasks || []).filter((x) => !repo || x.repo === repo);
+  // The issues without a task wait in the backlog, after its tasks; one with a task shows as that task.
+  const issues = (issueData?.issues || []).filter((i) => !i.task && (!repo || i.repo === repo));
+  const problems = issueData ? (["linear", "github"] as const).filter((k) => issueData[k].state === "error") : [];
   const listed = groups.flatMap((g) => shown.filter((x) => g.states.includes(x.state)));
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
   const picked = listed.filter((x) => sel.has(x.id));
@@ -99,28 +105,37 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
       </Topbar>
       {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
       {!tasks && !error && <Skeleton />}
-      {tasks && shown.length === 0 && (
+      {problems.map((k) => (
+        <div key={k} className="error" style={{ margin: "10px 14px 0" }}>
+          {t("issues.failed", { source: sourceName(k), why: issueData?.[k].problem || "" })}
+        </div>
+      ))}
+      {tasks && shown.length === 0 && issues.length === 0 && (
         <Empty kind="tasks" title={t("tasks.none")} desc={t("tasks.noneHint")}>
           <button className="btn primary" onClick={onNewTask}>
             <Plus size={14} /> {t("task.new")} <Keys k={["C"]} />
           </button>
         </Empty>
       )}
-      {tasks && shown.length > 0 &&
+      {tasks && (shown.length > 0 || issues.length > 0) &&
         (view === "board" ? (
           <div className="scroll" style={{ overflow: "hidden" }}>
             <div className="board">
               {groups.map((g) => {
                 const in_ = shown.filter((x) => g.states.includes(x.state));
+                const waiting = g.key === "backlog" ? issues : [];
                 return (
                   <div className="column" key={g.key}>
                     <div className="column-head">
                       <StatusIcon state={g.icon} />
-                      {g.title()} <span className="n">{in_.length}</span>
+                      {g.title()} <span className="n">{in_.length + waiting.length}</span>
                     </div>
                     <div className="column-body">
                       {in_.map((x) => (
                         <Card key={x.id} task={x} />
+                      ))}
+                      {waiting.map((i) => (
+                        <IssueCard key={i.ref} issue={i} onOpen={() => setOpen(i)} />
                       ))}
                     </div>
                   </div>
@@ -133,15 +148,19 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
             <div className="list">
               {groups.map((g) => {
                 const in_ = shown.filter((x) => g.states.includes(x.state));
-                if (in_.length === 0) return null;
+                const waiting = g.key === "backlog" ? issues : [];
+                if (in_.length === 0 && waiting.length === 0) return null;
                 return (
                   <div key={g.key}>
                     <div className="group">
                       <StatusIcon state={g.icon} />
-                      {g.title()} <span className="n">{in_.length}</span>
+                      {g.title()} <span className="n">{in_.length + waiting.length}</span>
                     </div>
                     {in_.map((x) => (
                       <TaskRow key={x.id} task={x} live={g.key === "running"} sel={sel} />
+                    ))}
+                    {waiting.map((i) => (
+                      <IssueRow key={i.ref} issue={i} onOpen={() => setOpen(i)} />
                     ))}
                   </div>
                 );
@@ -149,6 +168,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
             </div>
           </div>
         ))}
+      {open && issueData && <IssueDialog issue={open} repos={issueData.repos} onClose={() => setOpen(undefined)} />}
       <SelectionBar sel={sel}>
         <button className="btn" onClick={() => askAbout(picked.map((x) => ({ kind: "task", ref: x.id, title: x.task })))}>
           <Orbit size={14} /> {t("strange.ask")}
