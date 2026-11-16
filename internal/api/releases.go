@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -24,7 +26,14 @@ type releasePullView struct {
 	Task    string `json:"task,omitempty"`
 }
 
+type releaseCommit struct {
+	SHA     string `json:"sha"`
+	Subject string `json:"subject"`
+	Author  string `json:"author"`
+}
+
 type releasePage struct {
+	Commits  []releaseCommit       `json:"commits,omitempty"`
 	Repo     string                `json:"repo"`
 	Name     string                `json:"name"`
 	SHA      string                `json:"sha"`
@@ -110,6 +119,11 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Pulls = append(page.Pulls, v)
 	}
+	if len(rel.Pulls) == 0 {
+		for _, c := range watch.ReleaseInput(r.Context(), s.Store, s.cloneOf(r.Context(), rel.Repo), rel, previous).Commits {
+			page.Commits = append(page.Commits, releaseCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author})
+		}
+	}
 	if len(rel.Notes) > 0 {
 		var n factory.ReleaseNotes
 		if json.Unmarshal(rel.Notes, &n) == nil {
@@ -117,6 +131,19 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, page)
+}
+
+// cloneOf is kamar's clone of one of its repositories, by the name the apps give it, or empty when it has none.
+func (s *Server) cloneOf(ctx context.Context, name string) string {
+	if s.Config == nil || s.Data == "" {
+		return ""
+	}
+	for _, rp := range s.Config.Get().Repos {
+		if strings.EqualFold(repoName(ctx, rp.Source), name) {
+			return repo.CloneDir(s.Data, rp.Source)
+		}
+	}
+	return ""
 }
 
 // writeNotes has kamar write the notes of a release, away from the request, which the page hears of once they are
@@ -152,7 +179,12 @@ func (s *Server) writeNotes(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]any{"writing": true})
 		return
 	}
-	input := watch.ReleaseInput(s.Store, rel, previous)
+	input := watch.ReleaseInput(context.WithoutCancel(r.Context()), s.Store, s.cloneOf(r.Context(), rel.Repo), rel, previous)
+	if len(input.Pulls) == 0 && len(input.Commits) == 0 {
+		s.writingNotes.done(key)
+		fail(w, http.StatusConflict, errors.New("kamar knows neither pull requests nor commits of this release"))
+		return
+	}
 	base := s.ctx
 	if base == nil {
 		base = context.Background()

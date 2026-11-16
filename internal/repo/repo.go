@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -128,6 +129,45 @@ func (c Clone) Tags(ctx context.Context, pattern string) ([]Tag, error) {
 		tags = append(tags, t)
 	}
 	return tags, nil
+}
+
+// Commit is a commit as the notes of a release read it.
+type Commit struct {
+	SHA     string
+	Author  string
+	Subject string
+	Body    string
+}
+
+// Commits lists the commits of to that from does not have, newest first and without merges, up to limit. With from
+// empty, it goes back to the tag before to, as git describe finds it, or to the start.
+func (c Clone) Commits(ctx context.Context, from, to string, limit int) ([]Commit, error) {
+	if from == "" {
+		if prev, err := git(ctx, c.Dir, "describe", "--tags", "--abbrev=0", to+"^"); err == nil {
+			from = prev
+		}
+	}
+	span := to
+	if from != "" {
+		span = from + ".." + to
+	}
+	out, err := git(ctx, c.Dir, "log", "--no-merges", "-n", strconv.Itoa(limit), "--format=%h%x1f%an%x1f%s%x1f%b%x1e", span, "--")
+	if err != nil {
+		return nil, err
+	}
+	var commits []Commit
+	for _, rec := range strings.Split(out, "\x1e") {
+		f := strings.SplitN(strings.TrimSpace(rec), "\x1f", 4)
+		if len(f) < 3 {
+			continue
+		}
+		cm := Commit{SHA: f[0], Author: f[1], Subject: f[2]}
+		if len(f) == 4 {
+			cm.Body = strings.TrimSpace(f[3])
+		}
+		commits = append(commits, cm)
+	}
+	return commits, nil
 }
 
 // Contains reports whether commit is in the history of rev.

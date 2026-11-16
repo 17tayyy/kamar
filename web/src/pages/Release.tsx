@@ -26,6 +26,7 @@ interface ReleaseData {
   at: string;
   previous?: string;
   pulls: { number: number; title: string; author: string; summary?: string; task?: string }[];
+  commits?: { sha: string; subject: string; author: string }[];
   notes?: ReleaseNotes;
   writing: boolean;
   language?: string;
@@ -53,8 +54,10 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
     }
   }
 
+  const commits = data?.commits || [];
+  const something = !!data && (data.pulls.length > 0 || commits.length > 0);
   useEffect(() => {
-    if (data && !data.notes && !data.writing && !asked.current && data.pulls.length > 0) {
+    if (data && !data.notes && !data.writing && !asked.current && something) {
       asked.current = true;
       write(false);
     }
@@ -82,13 +85,14 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
                 <b className="mono">{data.name}</b>
               </span>
               <span className="faint">
-                {data.repo} · {when.format(new Date(data.at))} · {tn("releases.pullsN", data.pulls.length)}
+                {data.repo} · {when.format(new Date(data.at))} ·{" "}
+                {data.pulls.length > 0 || commits.length === 0 ? tn("releases.pullsN", data.pulls.length) : tn("release.commitsN", commits.length)}
                 {data.previous && " · " + t("release.after", { previous: data.previous })}
               </span>
             </div>
 
-            {data.pulls.length === 0 && <p className="faint">{t("releases.noPulls")}</p>}
-            {data.pulls.length > 0 && (data.writing || (!notes && asked.current)) && (
+            {!something && <p className="faint">{t("releases.noPulls")}</p>}
+            {something && (data.writing || (!notes && asked.current)) && (
               <div className="release-notes">
                 <p className="faint release-writing">{t("release.writing")}</p>
                 <Skeleton rows={4} />
@@ -130,7 +134,7 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
                   </section>
                 )}
                 <p className="faint release-written">
-                  {t("release.written", { when: ago(notes.written) })}
+                  {t(data.pulls.length > 0 ? "release.written" : "release.writtenCommits", { when: ago(notes.written) })}
                   {stale && " · " + t("release.otherLanguage")}
                 </p>
               </div>
@@ -148,6 +152,22 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
                         {p.summary && <span className="sub wrap">{p.summary}</span>}
                       </span>
                       <span className="end faint">{p.author}</span>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+            {data.pulls.length === 0 && commits.length > 0 && (
+              <section className="release-pulls">
+                <h2>{t("release.commits")}</h2>
+                <div className="boxed">
+                  {commits.map((c) => (
+                    <a className="row" key={c.sha} href={`https://github.com/${data.repo}/commit/${c.sha}`} target="_blank" rel="noreferrer">
+                      <span className="id mono">{c.sha}</span>
+                      <span className="lines">
+                        <span className="title">{c.subject}</span>
+                      </span>
+                      <span className="end faint">{c.author}</span>
                     </a>
                   ))}
                 </div>

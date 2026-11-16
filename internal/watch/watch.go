@@ -277,7 +277,7 @@ const (
 
 // NotesNext writes the notes of up to n releases that have none, newest first: the latest few of each repository
 // briefed on its own, from the last month, once each pull request they carry has its brief, or an hour after they
-// went out. It returns how many it wrote.
+// went out; from their commits, when they carry no pull requests. It returns how many it wrote.
 func (w *Watcher) NotesNext(ctx context.Context, n int) (int, error) {
 	seen, err := w.Store.Visibilities()
 	if err != nil {
@@ -305,13 +305,17 @@ func (w *Watcher) NotesNext(ctx context.Context, n int) (int, error) {
 			continue
 		}
 		each[rel.Repo]++
-		if each[rel.Repo] > notesEach || now.Sub(rel.At) > notesMonth || len(rel.Notes) > 0 || len(rel.Pulls) == 0 {
+		if each[rel.Repo] > notesEach || now.Sub(rel.At) > notesMonth || len(rel.Notes) > 0 {
 			continue
 		}
 		if !w.briefed(rel) && now.Sub(rel.At) < time.Hour {
 			continue
 		}
-		notes, err := w.Factory.ReleaseNotes(ctx, ReleaseInput(w.Store, rel, Previous(rels[k+1:], rel.Repo)))
+		in := ReleaseInput(ctx, w.Store, repo.CloneDir(w.Factory.Data, r.Source), rel, Previous(rels[k+1:], rel.Repo))
+		if len(in.Pulls) == 0 && len(in.Commits) == 0 {
+			continue
+		}
+		notes, err := w.Factory.ReleaseNotes(ctx, in)
 		if ctx.Err() != nil {
 			return done, nil
 		}
@@ -351,9 +355,23 @@ func Previous(older []store.Release, repo string) string {
 	return ""
 }
 
-// ReleaseInput is what kamar knows of a release to write its notes: each pull request it carries, with its brief.
-func ReleaseInput(s *store.Store, rel store.Release, previous string) factory.ReleaseInput {
+// releaseCommits is how many of a release's commits its notes read, at most.
+const releaseCommits = 150
+
+// ReleaseInput is what kamar knows of a release to write its notes: each pull request it carries, with its brief,
+// or, when it carries none, its commits since the release before, read from kamar's clone at dir.
+func ReleaseInput(ctx context.Context, s *store.Store, dir string, rel store.Release, previous string) factory.ReleaseInput {
 	in := factory.ReleaseInput{Repo: rel.Repo, Name: rel.Name, Previous: previous, At: rel.At}
+	if len(rel.Pulls) == 0 && dir != "" {
+		to := rel.SHA
+		if to == "" {
+			to = rel.Name
+		}
+		repo.Locked(dir, func() {
+			in.Commits, _ = repo.Clone{Dir: dir}.Commits(ctx, previous, to, releaseCommits)
+		})
+		return in
+	}
 	for _, n := range rel.Pulls {
 		rp := factory.ReleasePull{Number: n}
 		if p, err := s.GetPull(rel.Repo, n); err == nil {

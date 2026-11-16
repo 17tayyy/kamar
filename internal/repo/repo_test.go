@@ -241,3 +241,23 @@ func TestBranchesAndWhatTheyHave(t *testing.T) {
 		t.Errorf("DefaultBranchOf = %q", b)
 	}
 }
+
+func TestTheCommitsBetweenTwoReleases(t *testing.T) {
+	dir := source(t)
+	run(t, dir, "git", "tag", "v1")
+	for _, m := range []string{"fix: the header", "feat: dark mode\n\nFor the night."} {
+		run(t, dir, "git", "commit", "--quiet", "--allow-empty", "-m", m)
+	}
+	run(t, dir, "git", "tag", "v2")
+	c := Clone{Dir: dir}
+	for _, from := range []string{"v1", ""} {
+		got, err := c.Commits(context.Background(), from, "v2", 50)
+		if err != nil || len(got) != 2 || got[0].Subject != "feat: dark mode" || got[0].Body != "For the night." || got[1].Subject != "fix: the header" ||
+			got[0].Author != "t" || got[0].SHA == "" {
+			t.Errorf("from %q: %+v, %v", from, got, err)
+		}
+	}
+	if first, _ := c.Commits(context.Background(), "", "v1", 50); len(first) != 1 || first[0].Subject != "init" {
+		t.Errorf("the first release: %+v", first)
+	}
+}

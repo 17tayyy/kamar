@@ -272,8 +272,15 @@ func TestKamarWritesTheNotesOfNewReleasesItself(t *testing.T) {
 	if err := w.watcher.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := w.watcher.NotesNext(context.Background(), 5); err != nil || n != 0 {
-		t.Fatalf("notes before the release's pull requests were briefed: %d, %v", n, err)
+	if n, err := w.watcher.NotesNext(context.Background(), 5); err != nil || n != 1 {
+		t.Fatalf("before the pull requests were briefed, only the release without any gets notes: %d, %v", n, err)
+	}
+	first, _ := w.store.GetRelease("acme/api", "v1.0.0")
+	if len(first.Notes) == 0 {
+		t.Error("the release without pull requests got no notes from its commits")
+	}
+	if v11, _ := w.store.GetRelease("acme/api", "v1.1.0"); len(v11.Notes) != 0 {
+		t.Error("a release got notes before its pull requests were briefed")
 	}
 	if _, err := w.watcher.BriefNext(context.Background(), 10); err != nil {
 		t.Fatal(err)

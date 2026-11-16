@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func TestAReleaseIsWrittenAsAWhole(t *testing.T) {
@@ -40,5 +41,24 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 	}
 	if _, err := f.ReleaseNotes(context.Background(), ReleaseInput{Repo: "acme/api", Name: "v2"}); err != ErrNoPulls {
 		t.Errorf("a release without pull requests: %v", err)
+	}
+}
+
+func TestAReleaseWithoutPullRequestsIsWrittenFromItsCommits(t *testing.T) {
+	dir := t.TempDir()
+	got := filepath.Join(dir, "prompt")
+	bin := filepath.Join(dir, "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+cat > `+got+`
+echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"r","num_turns":1,"structured_output":{"headline":"h","summary":"s","groups":[],"risks":[]}}'
+`), 0o755)
+	f := Factory{Runner: agent.Runner{Binary: bin}}
+	_, err := f.ReleaseNotes(context.Background(), ReleaseInput{Repo: "acme/web", Name: "v1.4.1", At: time.Now(),
+		Commits: []repo.Commit{{SHA: "abc1234", Author: "ana", Subject: "feat: pricing page", Body: "With the new plans."}}})
+	prompt, _ := os.ReadFile(got)
+	for _, want := range []string{"These commits went out together, with no pull requests", "abc1234 feat: pricing page (ana)", "With the new plans.", "with no commit ids"} {
+		if err != nil || !strings.Contains(string(prompt), want) {
+			t.Errorf("the prompt lacks %q (%v):\n%s", want, err, prompt)
+		}
 	}
 }

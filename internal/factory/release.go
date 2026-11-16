@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 // A release gets notes of its own: what it changes as a whole, written from what kamar knows of each pull request it
@@ -24,6 +25,9 @@ type ReleaseInput struct {
 	Previous string
 	At       time.Time
 	Pulls    []ReleasePull
+	// Commits are the release's commits, for a release that carries no pull requests, as when the repository takes
+	// its changes straight on its branch.
+	Commits []repo.Commit
 }
 
 // ReleasePull is a pull request of a release, with what its brief says, when it has one.
@@ -63,33 +67,40 @@ const releaseSchema = `{"type":"object","additionalProperties":false,"required":
 	`"risks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["level","what"],"properties":{` +
 	`"level":{"type":"string","enum":["high","medium","low"]},"what":{"type":"string"}}}}}}`
 
-var releaseTemplate = template.Must(template.New("release").Parse(`These pull requests went out together in release {{.Name}} of {{.Repo}}{{if .Previous}}, the one after {{.Previous}}{{end}}, on {{.At.Format "2006-01-02"}}. For each, what it is and what kamar's brief of it says:
+var releaseTemplate = template.Must(template.New("release").Parse(`{{if .Pulls}}These pull requests went out together{{else}}These commits went out together, with no pull requests,{{end}} in release {{.Name}} of {{.Repo}}{{if .Previous}}, the one after {{.Previous}}{{end}}, on {{.At.Format "2006-01-02"}}.{{if .Pulls}} For each, what it is and what kamar's brief of it says:
 {{range .Pulls}}
 #{{.Number}} "{{.Title}}", by {{.Author}}
 {{if .Summary}}{{.Summary}}{{else if .Body}}Its description: {{.Body}}{{else}}(nothing more is known of it){{end}}
 {{if .Why}}Why: {{.Why}}
 {{end}}{{if .Areas}}Areas: {{range $i, $a := .Areas}}{{if $i}}; {{end}}{{$a}}{{end}}
 {{end}}{{if .Risks}}Risks: {{range $i, $r := .Risks}}{{if $i}}; {{end}}{{$r}}{{end}}
+{{end}}{{end}}{{else}} Newest first, each with its message:
+{{range .Commits}}
+{{.SHA}} {{.Subject}} ({{.Author}}){{if .Body}}
+{{.Body}}{{end}}
 {{end}}{{end}}
-Write notes on the release as a whole, for someone who wants to know in a minute what changed in production, without reading each pull request:
+Write notes on the release as a whole, for someone who wants to know in a minute what changed in production, without reading each {{if .Pulls}}pull request{{else}}commit{{end}}:
 - headline: what this release is about, in at most 12 words.
 - summary: what changes for the product's users and for the team, in two or three sentences and at most 60 words.
-- groups: the changes by theme, as whoever uses the product would see them, such as security, the panel or the AI agent, never one group per pull request: two to five groups, each with a title of one to three words and one to four items. Each item is one sentence of at most 20 words that names its pull requests as #123. Fold dependency bumps and chores into one item, or leave them out when they change nothing for anyone.
+- groups: the changes by theme, as whoever uses the product would see them, such as security, the panel or the AI agent, never one group per {{if .Pulls}}pull request{{else}}commit{{end}}: two to five groups, each with a title of one to three words and one to four items. Each item is one sentence of at most 20 words{{if .Pulls}} that names its pull requests as #123{{else}}, with no commit ids{{end}}. Fold dependency bumps and chores into one item, or leave them out when they change nothing for anyone.
 - risks: what is worth watching in production now, at most three, each one sentence, high, medium or low. None is a fine answer.
 How to write it: plain words and short sentences, the shortest text that says it. Say what changes for people, not how the code does it. Do not repeat the headline in the summary, nor the same change in two groups; no introductions and no closing remarks. Use only what is written above: do not guess what is not there. Give it as the structured answer.
 `))
 
-// ErrNoPulls is how ReleaseNotes says a release carries no pull requests to write of.
-var ErrNoPulls = errors.New("the release carries no pull requests")
+// ErrNoPulls is how ReleaseNotes says a release carries neither pull requests nor commits to write of.
+var ErrNoPulls = errors.New("the release carries no pull requests nor commits")
 
 // ReleaseNotes writes the notes of a release from what kamar knows of its pull requests. The run reads no code and
 // has no tools: what it reads is written by the pull requests' authors and kamar's briefs.
 func (f Factory) ReleaseNotes(ctx context.Context, in ReleaseInput) (ReleaseNotes, error) {
-	if len(in.Pulls) == 0 {
+	if len(in.Pulls) == 0 && len(in.Commits) == 0 {
 		return ReleaseNotes{}, ErrNoPulls
 	}
 	for k := range in.Pulls {
 		in.Pulls[k].Body = clip(strings.TrimSpace(in.Pulls[k].Body), 1500)
+	}
+	for k := range in.Commits {
+		in.Commits[k].Body = clip(in.Commits[k].Body, 400)
 	}
 	var b strings.Builder
 	if err := releaseTemplate.Execute(&b, in); err != nil {
