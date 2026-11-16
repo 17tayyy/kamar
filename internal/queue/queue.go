@@ -29,6 +29,8 @@ type Exec struct {
 	Factory   factory.Factory
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
 	OnFinish  func(ctx context.Context, id string)
+	// OnStart, when set, hears of every task as it starts, by its id, away from the run.
+	OnStart func(ctx context.Context, id string)
 	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
 	IdentityFor func(source string) (repo.Identity, bool)
 	stopEvery   time.Duration
@@ -60,6 +62,13 @@ func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go e.watchStop(ctx, t.ID, stop)
+	if e.OnStart != nil {
+		go func() {
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			e.OnStart(sctx, t.ID)
+		}()
+	}
 	r, err := e.run(ctx, t, onEvent)
 	if e.OnFinish != nil {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)

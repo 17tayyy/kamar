@@ -59,6 +59,8 @@ type Server struct {
 	Holding func() bool
 	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
 	OnFinish func(ctx context.Context, id string)
+	// OnStart, when set, hears of each task a computer takes, as it starts there.
+	OnStart func(ctx context.Context, id string)
 
 	ctx        context.Context
 	turns      sync.WaitGroup

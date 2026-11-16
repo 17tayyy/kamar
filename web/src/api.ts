@@ -10,6 +10,7 @@ export interface TaskLine {
   issue?: string;
   task: string;
   pr?: string;
+  pr_state?: "open" | "draft" | "merged" | "closed";
   created: string;
   started?: string;
   ended?: string;

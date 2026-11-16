@@ -105,6 +105,7 @@ const en = {
   "tasks.col.running": "Running",
   "tasks.col.needs": "Needs you",
   "tasks.col.done": "Done",
+  "tasks.col.review": "In review",
   "tasks.col.stopped": "Stopped short",
   "tasks.empty": "Nothing here",
 
@@ -786,6 +787,7 @@ const es: Record<Key, string> = {
   "tasks.col.running": "En marcha",
   "tasks.col.needs": "Te necesitan",
   "tasks.col.done": "Hechos",
+  "tasks.col.review": "En revisión",
   "tasks.col.stopped": "Se quedaron a medias",
   "tasks.empty": "Nada aquí",
 

@@ -3,12 +3,14 @@ package linear
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -198,6 +200,65 @@ func (c Client) Move(ctx context.Context, issue, team, state string) error {
 	}
 	if !out.IssueUpdate.Success {
 		return fmt.Errorf("linear: %s did not move to %s", issue, state)
+	}
+	return nil
+}
+
+// State is one of a team's workflow states: its kind is backlog, unstarted, started, completed or canceled, and
+// Position orders them as the team's board does.
+type State struct {
+	ID       string
+	Name     string
+	Type     string
+	Position float64
+}
+
+const teamStatesQuery = `query($team: String!) {
+  workflowStates(filter: {team: {key: {eq: $team}}}) { nodes { id name type position } }
+}`
+
+// States are a team's workflow states, in the team's order.
+func (c Client) States(ctx context.Context, team string) ([]State, error) {
+	var out struct {
+		WorkflowStates struct{ Nodes []State }
+	}
+	if err := c.query(ctx, teamStatesQuery, map[string]any{"team": team}, &out); err != nil {
+		return nil, err
+	}
+	states := out.WorkflowStates.Nodes
+	slices.SortStableFunc(states, func(a, b State) int { return cmp.Compare(a.Position, b.Position) })
+	return states, nil
+}
+
+// MoveTo puts an issue in a state, by the state's id.
+func (c Client) MoveTo(ctx context.Context, issue string, state State) error {
+	var out struct {
+		IssueUpdate struct{ Success bool }
+	}
+	if err := c.query(ctx, moveMutation, map[string]any{"issue": issue, "state": state.ID}, &out); err != nil {
+		return err
+	}
+	if !out.IssueUpdate.Success {
+		return fmt.Errorf("linear: %s did not move to %s", issue, state.Name)
+	}
+	return nil
+}
+
+const attachMutation = `mutation($issue: String!, $url: String!, $title: String) {
+  attachmentLinkURL(issueId: $issue, url: $url, title: $title) { success }
+}`
+
+// Attach links a page to an issue, such as the pull request of its task; linking the same page again changes
+// nothing.
+func (c Client) Attach(ctx context.Context, issue, url, title string) error {
+	var out struct {
+		AttachmentLinkURL struct{ Success bool }
+	}
+	if err := c.query(ctx, attachMutation, map[string]any{"issue": issue, "url": url, "title": title}, &out); err != nil {
+		return err
+	}
+	if !out.AttachmentLinkURL.Success {
+		return fmt.Errorf("linear: %s was not linked to %s", url, issue)
 	}
 	return nil
 }

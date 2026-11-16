@@ -10,21 +10,38 @@ import { askAbout } from "./Pulls";
 import { Empty } from "../components/Empty";
 import { Keys } from "../components/Keys";
 import { Skeleton } from "../components/Skeleton";
-import { StatusIcon, Tag } from "../components/Status";
+import { PullIcon, StatusIcon, Tag } from "../components/Status";
 import { TaskRow } from "../components/TaskRow";
 import { Topbar } from "../components/Topbar";
 import { ago, shortRepo } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
 
-const groups: { key: string; icon: TaskState; title: () => string; states: TaskState[] }[] = [
-  { key: "running", icon: "running", title: () => t("tasks.col.running"), states: ["running", "stopping"] },
-  { key: "needs", icon: "needs_human", title: () => t("tasks.col.needs"), states: ["needs_human"] },
-  { key: "queued", icon: "queued", title: () => t("tasks.col.queued"), states: ["queued"] },
-  { key: "backlog", icon: "backlog", title: () => t("tasks.col.backlog"), states: ["backlog"] },
-  { key: "done", icon: "done", title: () => t("tasks.col.done"), states: ["done"] },
-  { key: "stopped", icon: "cancelled", title: () => t("tasks.col.stopped"), states: ["not_done", "failed", "cancelled"] },
+// The columns go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
+// review, done once merged, and what stopped short, last.
+const groups: { key: string; icon: TaskState | "review"; title: () => string; has: (x: TaskLine) => boolean }[] = [
+  { key: "backlog", icon: "backlog", title: () => t("tasks.col.backlog"), has: (x) => x.state === "backlog" },
+  { key: "queued", icon: "queued", title: () => t("tasks.col.queued"), has: (x) => x.state === "queued" },
+  { key: "running", icon: "running", title: () => t("tasks.col.running"), has: (x) => x.state === "running" || x.state === "stopping" },
+  { key: "needs", icon: "needs_human", title: () => t("tasks.col.needs"), has: (x) => x.state === "needs_human" },
+  { key: "review", icon: "review", title: () => t("tasks.col.review"), has: inReview },
+  { key: "done", icon: "done", title: () => t("tasks.col.done"), has: (x) => x.state === "done" && !inReview(x) && x.pr_state !== "closed" },
+  {
+    key: "stopped",
+    icon: "cancelled",
+    title: () => t("tasks.col.stopped"),
+    has: (x) => ["not_done", "failed", "cancelled"].includes(x.state) || (x.state === "done" && x.pr_state === "closed"),
+  },
 ];
+
+// inReview says whether a done task's pull request waits for a merge: open, a draft, or one kamar does not follow.
+function inReview(x: TaskLine): boolean {
+  return x.state === "done" && !!x.pr && x.pr_state !== "merged" && x.pr_state !== "closed";
+}
+
+function GroupIcon({ icon }: { icon: TaskState | "review" }) {
+  return icon === "review" ? <GitPullRequest size={14} color="var(--green)" /> : <StatusIcon state={icon} />;
+}
 
 function Card({ task }: { task: TaskLine }) {
   return (
@@ -38,7 +55,7 @@ function Card({ task }: { task: TaskLine }) {
       <div className="bottom">
         <Tag>{shortRepo(task.repo)}</Tag>
         {task.issue && <Tag>{task.issue}</Tag>}
-        {task.pr && <GitPullRequest size={13} color="var(--green)" />}
+        {task.pr && <PullIcon state={task.pr_state || "open"} size={13} />}
       </div>
     </a>
   );
@@ -65,7 +82,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   // The issues without a task wait in the backlog, after its tasks; one with a task shows as that task.
   const issues = (issueData?.issues || []).filter((i) => !i.task && (!repo || i.repo === repo));
   const problems = issueData ? (["linear", "github"] as const).filter((k) => issueData[k].state === "error") : [];
-  const listed = groups.flatMap((g) => shown.filter((x) => g.states.includes(x.state)));
+  const listed = groups.flatMap((g) => shown.filter(g.has));
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
   const picked = listed.filter((x) => sel.has(x.id));
   const stoppable = picked.filter((x) => x.state === "backlog" || x.state === "queued" || x.state === "running");
@@ -122,12 +139,12 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           <div className="scroll" style={{ overflow: "hidden" }}>
             <div className="board">
               {groups.map((g) => {
-                const in_ = shown.filter((x) => g.states.includes(x.state));
+                const in_ = shown.filter(g.has);
                 const waiting = g.key === "backlog" ? issues : [];
                 return (
                   <div className="column" key={g.key}>
                     <div className="column-head">
-                      <StatusIcon state={g.icon} />
+                      <GroupIcon icon={g.icon} />
                       {g.title()} <span className="n">{in_.length + waiting.length}</span>
                     </div>
                     <div className="column-body">
@@ -147,13 +164,13 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           <div className="scroll">
             <div className="list">
               {groups.map((g) => {
-                const in_ = shown.filter((x) => g.states.includes(x.state));
+                const in_ = shown.filter(g.has);
                 const waiting = g.key === "backlog" ? issues : [];
                 if (in_.length === 0 && waiting.length === 0) return null;
                 return (
                   <div key={g.key}>
                     <div className="group">
-                      <StatusIcon state={g.icon} />
+                      <GroupIcon icon={g.icon} />
                       {g.title()} <span className="n">{in_.length + waiting.length}</span>
                     </div>
                     {in_.map((x) => (

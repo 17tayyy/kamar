@@ -110,6 +110,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 			out.Tasks = append(out.Tasks, ct)
 			free--
+			if s.OnStart != nil {
+				go func(id string) {
+					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+					defer cancel()
+					s.OnStart(ctx, id)
+				}(t.ID)
+			}
 		}
 		if len(out.Tasks) > 0 || len(out.Stop) > 0 || !time.Now().Before(deadline) {
 			break

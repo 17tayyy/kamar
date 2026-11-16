@@ -52,7 +52,11 @@ func (f *fakeLinear) client(t *testing.T) linear.Client {
 		case strings.Contains(c.Query, "commentCreate"):
 			w.Write([]byte(`{"data":{"commentCreate":{"success":true}}}`))
 		case strings.Contains(c.Query, "workflowStates"):
-			w.Write([]byte(`{"data":{"workflowStates":{"nodes":[{"id":"state-` + c.Variables["name"].(string) + `","name":"x"}]}}}`))
+			w.Write([]byte(`{"data":{"workflowStates":{"nodes":[{"id":"state-Done","name":"Done","type":"completed","position":5},
+				{"id":"state-Backlog","name":"Backlog","type":"backlog","position":0},{"id":"state-Todo","name":"Todo","type":"unstarted","position":1},
+				{"id":"state-In Progress","name":"In Progress","type":"started","position":2},{"id":"state-In Review","name":"In Review","type":"started","position":3}]}}}`))
+		case strings.Contains(c.Query, "attachmentLinkURL"):
+			w.Write([]byte(`{"data":{"attachmentLinkURL":{"success":true}}}`))
 		case strings.Contains(c.Query, "issueUpdate"):
 			w.Write([]byte(`{"data":{"issueUpdate":{"success":true}}}`))
 		}
@@ -86,7 +90,7 @@ func issue(id, team, project, title string, labels ...string) string {
 		return out
 	}())
 	return `{"id":"u-` + id + `","identifier":"` + id + `","title":"` + title + `","description":"It is broken.","url":"https://linear.app/x/` + id +
-		`","team":{"key":"` + team + `"},"project":{"name":"` + project + `"},"state":{"name":"Todo"},"labels":{"nodes":` + string(nodes) + `}}`
+		`","team":{"key":"` + team + `"},"project":{"name":"` + project + `"},"state":{"name":"Todo","type":"unstarted"},"labels":{"nodes":` + string(nodes) + `}}`
 }
 
 func setup(t *testing.T, issues ...string) (*Linear, *fakeLinear) {
@@ -186,8 +190,9 @@ func TestATaskWithoutAnIssueIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestKamarIsQuietOnIssuesNotHandedToIt(t *testing.T) {
-	l, f := setup(t, issue("ENG-7", "ENG", "API", "Picked in the app", "Bug"))
+func TestKamarMovesTheIssuesTheUserStarts(t *testing.T) {
+	l, f := setup(t, issue("ENG-7", "ENG", "Billing", "Picked in the app", "Bug"))
+	l.Config = config.Fixed(config.Config{Linear: config.Linear{Label: "Agent"}, Repos: []config.Repo{{Source: "/code/api", Linear: config.LinearRepo{Team: "ENG"}}}})
 	i, err := l.Client.Issue(context.Background(), "ENG-7")
 	if err != nil {
 		t.Fatal(err)
@@ -196,15 +201,29 @@ func TestKamarIsQuietOnIssuesNotHandedToIt(t *testing.T) {
 	if err != nil || task.Issue != "ENG-7" || task.State != store.Queued {
 		t.Fatalf("Take = %+v, %v", task, err)
 	}
+	if m := f.of("issueUpdate"); len(m) != 0 {
+		t.Errorf("the issue moved before its task started: %+v", m)
+	}
 	l.Store.Start(task.ID)
+	l.Started(context.Background(), task.ID)
+	moves := f.of("issueUpdate")
+	if len(moves) != 1 || moves[0].Variables["state"] != "state-In Progress" {
+		t.Fatalf("once its task started: %+v", moves)
+	}
 	l.Store.Finish(task.ID, store.Done, nil, "")
 	l.Store.SetPR(task.ID, 5, "https://github.com/acme/api/pull/5")
 	l.Finished(context.Background(), task.ID)
-	if c, m := f.of("commentCreate"), f.of("issueUpdate"); len(c) != 0 || len(m) != 0 {
-		t.Errorf("kamar wrote on an issue nobody handed it: %+v %+v", c, m)
+	moves = f.of("issueUpdate")
+	links := f.of("attachmentLinkURL")
+	if len(moves) != 2 || moves[1].Variables["state"] != "state-In Review" || len(links) != 1 || links[0].Variables["url"] != "https://github.com/acme/api/pull/5" {
+		t.Errorf("once its pull request opened: moves %+v, links %+v", moves, links)
+	}
+	if c := f.of("commentCreate"); len(c) != 0 {
+		t.Errorf("kamar commented on an issue nobody handed it: %+v", c)
 	}
 	gh, _ := l.Store.Add(store.Task{Source: "/code/api", Text: "x", Issue: "acme/api#12"})
 	before := len(f.of("issue("))
+	l.Started(context.Background(), gh.ID)
 	l.Finished(context.Background(), gh.ID)
 	if len(f.of("issue(")) != before {
 		t.Error("a GitHub issue was looked for in Linear")

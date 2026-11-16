@@ -176,3 +176,9 @@ func (l *liveLinear) Finished(ctx context.Context, id string) {
 		in.Finished(ctx, id)
 	}
 }
+
+func (l *liveLinear) Started(ctx context.Context, id string) {
+	if in := l.intake(); in != nil {
+		in.Started(ctx, id)
+	}
+}

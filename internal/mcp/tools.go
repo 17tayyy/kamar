@@ -196,7 +196,7 @@ var tools = []tool{
 					"task":  str("For a task: what to do."),
 					"base":  str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 					"pr":    boolean("For a task: open a draft pull request once it is done. Default true."),
-					"issue": str("For a task made from a Linear issue: its identifier, such as ENG-123, which links the task and its pull request to it."),
+					"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as owner/name#123. It links the task and its pull request to the issue, and, for Linear, moves the issue as the task starts and its pull request opens."),
 					"id":    str("For stop and publish: " + taskArg),
 				})},
 		}),
@@ -273,12 +273,14 @@ func limit(n, def int) int {
 }
 
 type taskLine struct {
-	ID      string     `json:"id"`
-	State   string     `json:"state"`
-	Repo    string     `json:"repo"`
-	Issue   string     `json:"issue,omitempty"`
-	Task    string     `json:"task"`
-	PR      string     `json:"pr,omitempty"`
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Repo  string `json:"repo"`
+	Issue string `json:"issue,omitempty"`
+	Task  string `json:"task"`
+	PR    string `json:"pr,omitempty"`
+	// PRState is where its pull request stands, as kamar last read it: open, draft, merged or closed.
+	PRState string     `json:"pr_state,omitempty"`
 	Created *time.Time `json:"created"`
 	Started *time.Time `json:"started,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
@@ -300,7 +302,32 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 			l.Why = r.Why
 		}
 	}
+	l.PRState = s.prState(t)
 	return l
+}
+
+// prState is where a task's pull request stands, as the pull requests kamar follows say; empty when kamar does not
+// follow it.
+func (s *Server) prState(t store.Task) string {
+	if t.PRNumber == 0 {
+		return ""
+	}
+	gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
+	if !ok {
+		return ""
+	}
+	p, err := s.Store.GetPull(gr.String(), t.PRNumber)
+	switch {
+	case err != nil:
+		return ""
+	case p.Pull.Merged != nil:
+		return "merged"
+	case p.Pull.State == "closed":
+		return "closed"
+	case p.Pull.Draft:
+		return "draft"
+	}
+	return "open"
 }
 
 type statusView struct {
@@ -1106,8 +1133,8 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			if err != nil {
 				return nil, fmt.Errorf("item %d: %w", n, err)
 			}
-			if in.Issue != "" && !linearID.MatchString(in.Issue) {
-				return nil, fmt.Errorf("item %d: issue is a Linear identifier, such as ENG-123, not %q", n, in.Issue)
+			if in.Issue != "" && !issueRef.MatchString(in.Issue) {
+				return nil, fmt.Errorf("item %d: issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", n, in.Issue)
 			}
 			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, r.Source), Source: r.Source, Task: strings.TrimSpace(in.Task),
 				Base: in.Base, PR: in.PR == nil || *in.PR, Issue: in.Issue})
@@ -1139,7 +1166,8 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			"Do not ask them to approve it in your reply, and do not propose it again."}, nil
 }
 
-var linearID = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
+// issueRef is an issue a task may come from: in Linear, such as ENG-123, or on GitHub, such as acme/api#12.
+var issueRef = regexp.MustCompile(`^([A-Z][A-Z0-9]*-[0-9]+|[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}#[0-9]+)$`)
 
 func alsoPR(t store.Task) string {
 	if t.PRURL != "" {

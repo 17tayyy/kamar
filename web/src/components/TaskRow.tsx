@@ -1,4 +1,4 @@
-import { GitPullRequest, Monitor, Square } from "lucide-react";
+import { Monitor, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
@@ -6,7 +6,7 @@ import { ago, clock, shortRepo } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
 import { Pick, type Selection } from "./Selection";
-import { StatusIcon, Tag } from "./Status";
+import { PullIcon, StatusIcon, Tag } from "./Status";
 import { toast } from "./Toast";
 
 // useTick re-renders every second while on, for clocks that run.
@@ -73,7 +73,7 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
             <Monitor size={11} /> {task.machine}
           </Tag>
         )}
-        {task.pr && <GitPullRequest size={14} color="var(--green)" />}
+        {task.pr && <PullIcon state={task.pr_state || "open"} size={14} />}
         {running && live ? (
           <span className="working">
             <span className="pulse" style={{ width: 5, height: 5, borderRadius: 3, background: "var(--yellow)" }} />

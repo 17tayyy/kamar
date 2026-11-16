@@ -102,6 +102,7 @@ func newServeCmd() *cobra.Command {
 				in.Finished(ctx, id)
 				st.Finished(ctx, id)
 			}
+			w.Exec.OnStart = in.Started
 			var ln net.Listener
 			if listen != "" {
 				if ln, err = net.Listen("tcp", listen); err != nil {
@@ -117,7 +118,7 @@ func newServeCmd() *cobra.Command {
 				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys, Version: release,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
-			apps.OnFinish = w.Exec.OnFinish
+			apps.OnFinish, apps.OnStart = w.Exec.OnFinish, w.Exec.OnStart
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {
