@@ -123,3 +123,20 @@ func TestOpenIssues(t *testing.T) {
 		t.Errorf("without teams the query was %+v", q)
 	}
 }
+
+func TestCommentsComeOldestFirst(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"issue":{"comments":{"nodes":[
+			{"body":"third","createdAt":"2026-11-12T09:00:00Z","user":{"name":"Ada"}},
+			{"body":"first","createdAt":"2026-11-10T09:00:00Z","user":null},
+			{"body":"second","createdAt":"2026-11-11T09:00:00Z","user":{"name":"Bob"}}]}}}}`))
+	}))
+	defer srv.Close()
+	cs, err := Client{Key: "k", URL: srv.URL}.Comments(context.Background(), "ENG-1", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) != 2 || cs[0].Body != "second" || cs[0].Author != "Bob" || cs[1].Body != "third" {
+		t.Errorf("comments = %+v", cs)
+	}
+}

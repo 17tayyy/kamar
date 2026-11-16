@@ -84,6 +84,8 @@ type Item struct {
 	Kept    bool   `json:"kept,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	TaskID  string `json:"task_id,omitempty"`
+	// Assumed is what Strange filled in for a task that neither its issue nor the user said, for the user to check.
+	Assumed string `json:"assumed,omitempty"`
 	// Shelf, Path and Note are a note's: the shelf of a new one, the path of one it rewrites, and the note whole.
 	Shelf string `json:"shelf,omitempty"`
 	Path  string `json:"path,omitempty"`

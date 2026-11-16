@@ -212,8 +212,18 @@ func (g *GitHubIssues) Read(ctx context.Context, ref string) (strange.Attached, 
 		if len(i.Labels) > 0 {
 			labels = ", labels: " + strings.Join(i.Labels, ", ")
 		}
-		text := fmt.Sprintf("GitHub issue %s (%s, by %s%s, %d comments): %s\n%s\n\n%s", ref, i.State, i.Author, labels, i.Comments, i.Title, i.URL, strings.TrimSpace(i.Body))
-		return strange.Attached{Title: i.Title, Text: text}, nil
+		head := fmt.Sprintf("GitHub issue %s (%s, by %s%s, %d comments): %s\n%s", ref, i.State, i.Author, labels, i.Comments, i.Title, i.URL)
+		var said []comment
+		if i.Comments > 0 {
+			cs, err := c.IssueComments(ctx, gr, n, 30)
+			if err != nil {
+				said = append(said, comment{Body: "(kamar could not read the comments: " + err.Error() + ")"})
+			}
+			for _, x := range cs {
+				said = append(said, comment{Author: x.Author, Body: x.Body, At: x.At})
+			}
+		}
+		return strange.Attached{Title: i.Title, Text: discussion(head, i.Body, said)}, nil
 	}
 	return strange.Attached{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
@@ -273,10 +283,50 @@ func (l LinearIssues) Read(ctx context.Context, ref string) (strange.Attached, e
 	if err != nil {
 		return strange.Attached{}, err
 	}
-	text := fmt.Sprintf("Linear issue %s (%s, team %s", i.Identifier, i.State, i.Team)
+	head := fmt.Sprintf("Linear issue %s (%s, team %s", i.Identifier, i.State, i.Team)
 	if i.Project != "" {
-		text += ", project " + i.Project
+		head += ", project " + i.Project
 	}
-	text += fmt.Sprintf("): %s\n%s\n\n%s", i.Title, i.URL, strings.TrimSpace(i.Description))
-	return strange.Attached{Title: i.Title, Text: text}, nil
+	head += fmt.Sprintf("): %s\n%s", i.Title, i.URL)
+	var said []comment
+	cs, err := c.Comments(ctx, ref, 30)
+	if err != nil {
+		said = append(said, comment{Body: "(kamar could not read the comments: " + err.Error() + ")"})
+	}
+	for _, x := range cs {
+		said = append(said, comment{Author: x.Author, Body: x.Body, At: x.At})
+	}
+	return strange.Attached{Title: i.Title, Text: discussion(head, i.Description, said)}, nil
+}
+
+type comment struct {
+	Author string
+	Body   string
+	At     time.Time
+}
+
+// discussion is an issue as Strange reads it: what it says, then its comments, oldest first. When they are long, the
+// description is cut and the oldest comments are left out, since the latest say where the issue stands.
+func discussion(head, description string, comments []comment) string {
+	const room, roomForDescription = 7500, 3500
+	text := head + "\n\n" + clip(strings.TrimSpace(description), roomForDescription)
+	var kept []string
+	used := len(text)
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		line := "- " + strings.ReplaceAll(clip(strings.TrimSpace(c.Body), 1200), "\n", "\n  ")
+		if c.Author != "" {
+			line = fmt.Sprintf("- %s, %s: %s", c.Author, c.At.Format("2006-01-02"), strings.TrimPrefix(line, "- "))
+		}
+		if used+len(line) > room {
+			kept = append(kept, fmt.Sprintf("- (%d older comments left out)", i+1))
+			break
+		}
+		kept, used = append(kept, line), used+len(line)+1
+	}
+	if len(kept) == 0 {
+		return text
+	}
+	slices.Reverse(kept)
+	return text + "\n\nComments, oldest first:\n" + strings.Join(kept, "\n")
 }

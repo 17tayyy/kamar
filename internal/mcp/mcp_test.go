@@ -373,14 +373,14 @@ func TestStrangeProposesInsteadOfQueueing(t *testing.T) {
 		Items    int    `json:"items"`
 	}
 	callOK(t, s, "propose", `{"why":"The user wants the pager fixed and the old run stopped.","items":[`+
-		`{"kind":"task","repo":"acme/api","task":"Fix the pager.\nIt pages twice."},`+
+		`{"kind":"task","repo":"acme/api","task":"Fix the pager.\nIt pages twice.","assumed":"Que basta con una página por evento."},`+
 		`{"kind":"task","repo":"api","task":"Bump the logger","pr":false,"base":"next","issue":"ENG-12"},`+
 		`{"kind":"stop","id":"`+ids["running"][:5]+`"}]}`, &out)
 	p, err := s.Store.GetProposal(out.Proposal)
 	if err != nil || out.Items != 3 || p.Conversation != conv.ID || p.State != store.Pending {
 		t.Fatalf("proposal = %+v, %v", p, err)
 	}
-	if i := p.Items[0]; i.Repo != "acme/api" || i.Source != src || !i.PR || i.Task != "Fix the pager.\nIt pages twice." {
+	if i := p.Items[0]; i.Repo != "acme/api" || i.Source != src || !i.PR || i.Task != "Fix the pager.\nIt pages twice." || i.Assumed != "Que basta con una página por evento." {
 		t.Errorf("item 1 = %+v", i)
 	}
 	if i := p.Items[1]; i.PR || i.Base != "next" || i.Issue != "ENG-12" {

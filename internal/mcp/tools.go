@@ -200,16 +200,19 @@ var tools = []tool{
 		Title: "Propose work to the user",
 		Description: "Propose work for the user to approve: tasks for kamar's agents, or stopping or publishing tasks. " +
 			"kamar shows the user the proposal as a card, and they approve all of it, part or none; nothing runs " +
-			"until they do, and you hear what they decided in the conversation. Write each task for a developer who " +
-			"knows the code but not this conversation: what to change, why, and how to tell it is done. Propose only " +
-			"what the user asked for or agreed to.",
+			"until they do, and you hear what they decided in the conversation. Propose only tasks that are ready for an " +
+			"agent, written whole for a developer who knows the code but not this conversation: what it does, why, what " +
+			"to do, when it is done and how to check it, and what is out of scope or decided when that applies. Propose " +
+			"only what the user asked for or agreed to.",
 		InputSchema: object([]string{"why", "items"}, map[string]any{
 			"why": str("In a sentence or two, what this is for, as the user will read it on the card."),
 			"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "What to do, in order.",
 				"items": object([]string{"kind"}, map[string]any{
-					"kind":  enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request; note: write a note in the user's brain.", store.ItemTask, store.ItemStop, store.ItemPublish, store.ItemNote),
-					"repo":  str("For a task: " + repoArg + " It must be one of kamar's repositories."),
-					"task":  str("For a task: what to do."),
+					"kind": enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request; note: write a note in the user's brain.", store.ItemTask, store.ItemStop, store.ItemPublish, store.ItemNote),
+					"repo": str("For a task: " + repoArg + " It must be one of kamar's repositories."),
+					"task": str("For a task: what to do."),
+					"assumed": str("For a task: what you filled in that neither the issue nor the user said, in a line or two " +
+						"in the user's language, for them to check on the card before approving. Leave it out when you assumed nothing."),
 					"base":  str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 					"pr":    boolean("For a task: open a draft pull request once it is done. Default true."),
 					"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as owner/name#123. Its pull request names the issue, which links them, and Linear's GitHub integration moves a Linear issue as the pull request goes."),
@@ -1190,16 +1193,17 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	var a struct {
 		Why   string `json:"why"`
 		Items []struct {
-			Kind  string `json:"kind"`
-			Repo  string `json:"repo"`
-			Task  string `json:"task"`
-			Base  string `json:"base"`
-			PR    *bool  `json:"pr"`
-			Issue string `json:"issue"`
-			ID    string `json:"id"`
-			Shelf string `json:"shelf"`
-			Path  string `json:"path"`
-			Note  string `json:"note"`
+			Kind    string `json:"kind"`
+			Repo    string `json:"repo"`
+			Task    string `json:"task"`
+			Base    string `json:"base"`
+			PR      *bool  `json:"pr"`
+			Issue   string `json:"issue"`
+			ID      string `json:"id"`
+			Shelf   string `json:"shelf"`
+			Path    string `json:"path"`
+			Note    string `json:"note"`
+			Assumed string `json:"assumed"`
 		} `json:"items"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -1229,7 +1233,7 @@ func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 				return nil, fmt.Errorf("item %d: issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", n, in.Issue)
 			}
 			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, r.Source), Source: r.Source, Task: strings.TrimSpace(in.Task),
-				Base: in.Base, PR: in.PR == nil || *in.PR, Issue: in.Issue})
+				Base: in.Base, PR: in.PR == nil || *in.PR, Issue: in.Issue, Assumed: clip(strings.TrimSpace(in.Assumed), 1000)})
 		case store.ItemStop, store.ItemPublish:
 			if in.ID == "" || in.Repo != "" || in.Task != "" || in.Base != "" || in.PR != nil || in.Issue != "" {
 				return nil, fmt.Errorf("item %d: %s takes only the id of a task", n, in.Kind)

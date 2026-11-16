@@ -1,6 +1,6 @@
 import { Bot, CircleCheck, FolderGit2, GitPullRequest, MessageCircleQuestionMark, Pause, Plus, Rocket, Settings, Sparkle } from "lucide-react";
 import { useState } from "react";
-import { useData, type Attached, type Status } from "../api";
+import { useData, type Attached, type Proposal, type Status } from "../api";
 import { Composer } from "../components/Composer";
 import { AskCard } from "../components/GoOn";
 import { Keys } from "../components/Keys";
@@ -58,7 +58,9 @@ function Ask() {
 export function Now({ onNewTask }: { onNewTask: () => void }) {
   const project = useProject();
   const { data: s, error } = useData<Status>(scoped("/status", project));
-  const proposals = s?.proposals_waiting || [];
+  // The status says which proposals wait, in short; the cards show them whole.
+  const { data: whole } = useData<Proposal[]>("/proposals");
+  const proposals = (s?.proposals_waiting || []).map((p) => whole?.find((w) => w.id === p.id) || p);
   const asks = s?.waiting_for_user || [];
   const needs = s?.ended_last_day.filter((x) => x.state === "needs_human") || [];
   const waiting = s?.pending_merge;

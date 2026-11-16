@@ -78,6 +78,8 @@ export interface Item {
   kept?: boolean;
   outcome?: string;
   task_id?: string;
+  // assumed is what Strange filled in for a task that neither its issue nor the user said.
+  assumed?: string;
 }
 
 export interface Proposal {

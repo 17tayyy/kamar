@@ -152,6 +152,11 @@ export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Propo
                   )}
                 </div>
                 {it.kind === "note" ? <NoteText note={it.note || ""} summary={it.task || ""} /> : it.task && <Text text={it.task} />}
+                {it.assumed && (
+                  <div className="p-assumed">
+                    <b>{t("proposal.assumed")}</b> {it.assumed}
+                  </div>
+                )}
                 {!open && !rejecting && (it.kept ? <Receipt id={it.task_id} outcome={it.outcome} tasks={tasks} /> : <div className="receipt faint">{t("proposal.dropped")}</div>)}
               </div>
             </div>

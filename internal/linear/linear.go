@@ -128,6 +128,48 @@ func (c Client) Issue(ctx context.Context, id string) (Issue, error) {
 	return out.Issue.issue(), err
 }
 
+const commentsQuery = `query($id: String!) {
+  issue(id: $id) { comments(first: 100) { nodes { body createdAt user { name } } } }
+}`
+
+// Comment is what someone said on an issue, and when.
+type Comment struct {
+	Author string
+	Body   string
+	At     time.Time
+}
+
+// Comments reads the comments of an issue named by its id or identifier, oldest first: the latest limit of them.
+func (c Client) Comments(ctx context.Context, id string, limit int) ([]Comment, error) {
+	var out struct {
+		Issue struct {
+			Comments struct {
+				Nodes []struct {
+					Body      string
+					CreatedAt time.Time
+					User      *struct{ Name string }
+				}
+			}
+		}
+	}
+	if err := c.query(ctx, commentsQuery, map[string]any{"id": id}, &out); err != nil {
+		return nil, err
+	}
+	var cs []Comment
+	for _, n := range out.Issue.Comments.Nodes {
+		who := ""
+		if n.User != nil {
+			who = n.User.Name
+		}
+		cs = append(cs, Comment{Author: who, Body: n.Body, At: n.CreatedAt})
+	}
+	slices.SortStableFunc(cs, func(a, b Comment) int { return a.At.Compare(b.At) })
+	if len(cs) > limit {
+		cs = cs[len(cs)-limit:]
+	}
+	return cs, nil
+}
+
 const labeledQuery = `query($label: String!, $teams: [String!]) {
   issues(first: 100, filter: {
     labels: {some: {name: {eqIgnoreCase: $label}}},

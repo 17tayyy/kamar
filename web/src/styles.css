@@ -1889,6 +1889,18 @@ span.lines {
   color: var(--text-2);
 }
 
+.p-assumed {
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.p-assumed b {
+  color: var(--text-3);
+  font-weight: var(--w-semi);
+}
+
 .proposal-foot {
   display: flex;
   align-items: center;

@@ -88,3 +88,36 @@ func (c Client) Issue(ctx context.Context, r Repo, number int) (Issue, error) {
 	}
 	return a.issue(), nil
 }
+
+// Comment is what someone said on an issue, and when.
+type Comment struct {
+	Author string
+	Body   string
+	At     time.Time
+}
+
+// IssueComments reads the comments of an issue, oldest first: the latest limit of its first hundred.
+func (c Client) IssueComments(ctx context.Context, r Repo, number, limit int) ([]Comment, error) {
+	var page []struct {
+		Body      string    `json:"body"`
+		CreatedAt time.Time `json:"created_at"`
+		User      struct {
+			Login string `json:"login"`
+		} `json:"user"`
+	}
+	status, body, err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/issues/%d/comments?per_page=100", r.Owner, r.Name, number), nil, &page)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("github: reading the comments of %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
+	}
+	if len(page) > limit {
+		page = page[len(page)-limit:]
+	}
+	out := make([]Comment, 0, len(page))
+	for _, x := range page {
+		out = append(out, Comment{Author: x.User.Login, Body: x.Body, At: x.CreatedAt})
+	}
+	return out, nil
+}

@@ -527,4 +527,7 @@ func TestStrangeHearsWhatATaskAsks(t *testing.T) {
 	if !strings.Contains(s.System(c), "answer_task") {
 		t.Error("Strange is not told how to pass on the user's answer")
 	}
+	if sys := s.System(c); !strings.Contains(sys, "Delegate only work that is ready for an agent") || !strings.Contains(sys, "Done when") {
+		t.Error("Strange is not told to delegate only work that is ready, written whole")
+	}
 }
