@@ -5,12 +5,15 @@ package remote
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +41,9 @@ type Claimed struct {
 		GitHub string     `json:"github"`
 	} `json:"tasks"`
 	Stop []string `json:"stop"`
+	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
+	Version  string `json:"version"`
+	Platform string `json:"platform"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.
@@ -117,6 +123,64 @@ func (c Client) Claim(ctx context.Context, machine string, slots int, running []
 	}
 	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": machine, "slots": slots, "running": running, "wait": int(wait.Seconds())}, &out)
 	return out, err
+}
+
+// ShareAccess gives the server the Access service token this computer runs with, for it to hand to the next computer
+// the user connects from the desktop app.
+func (c Client) ShareAccess(ctx context.Context) error {
+	if c.AccessID == "" {
+		return nil
+	}
+	return c.post(ctx, "/api/worker/access", map[string]string{"id": c.AccessID, "secret": c.AccessSecret}, nil)
+}
+
+// GitHubToken is a fresh token for the repository of a task this computer runs.
+func (c Client) GitHubToken(ctx context.Context, task string) (string, error) {
+	var out struct {
+		Token string `json:"token"`
+	}
+	_, err := c.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(task)+"/github", "", nil, &out)
+	return out.Token, err
+}
+
+// Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.
+func (c Client) Download(ctx context.Context, path string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/kamar", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if c.AccessID != "" {
+		req.Header.Set("CF-Access-Client-Id", c.AccessID)
+		req.Header.Set("CF-Access-Client-Secret", c.AccessSecret)
+	}
+	hc := c.client()
+	hc.Timeout = 10 * time.Minute
+	res, err := hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("downloading kamar from the server: it answered %s", res.Status)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	_, err = io.Copy(io.MultiWriter(f, h), res.Body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && hex.EncodeToString(h.Sum(nil)) != res.Header.Get("X-Kamar-Sha256") {
+		err = errors.New("the kamar downloaded from the server is not the one it meant to send")
+	}
+	if err != nil {
+		os.Remove(path)
+		return "", err
+	}
+	return res.Header.Get("X-Kamar-Version"), nil
 }
 
 // AppendLog sends what a run of a task wrote to its log since offset, and returns how long the server's copy is now.

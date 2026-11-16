@@ -49,6 +49,8 @@ type Server struct {
 
 	// Access, when set, lets through only what came through Cloudflare Access.
 	Access *access.Verifier
+	// Version is this kamar's, which the user's computers run too: they update themselves to it.
+	Version string
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
 	// WakeWatcher, when set, has the watcher look at the pull requests now rather than on its next pass.
@@ -62,8 +64,9 @@ type Server struct {
 	turns sync.WaitGroup
 	mu    sync.Mutex
 	busy  map[string]context.CancelFunc
-	whos  whoCache
-	news  news
+	whos   whoCache
+	news   news
+	github flows
 }
 
 const cookie = "kamar_token"
@@ -164,6 +167,9 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/app/windows", s.desktopApp)
 	paired("GET /api/app/windows/download", s.downloadDesktopApp)
 	paired("POST /api/worker/claim", s.claimWork)
+	paired("POST /api/worker/access", s.keepServiceToken)
+	paired("GET /api/worker/kamar", s.workerBinary)
+	paired("GET /api/worker/tasks/{id}/github", s.workGitHub)
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
@@ -192,6 +198,12 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/repos/remove", s.removeRepo)
 	paired("POST /api/settings/projects", s.saveProject)
 	paired("POST /api/settings/keys", s.saveKey)
+	paired("GET /api/github", s.gitHubState)
+	paired("POST /api/github/connect", s.connectGitHub)
+	paired("POST /api/github/disconnect", s.disconnectGitHub)
+	mux.HandleFunc("GET /api/github/start", s.startGitHub)
+	mux.HandleFunc("GET /api/github/created", s.createdGitHub)
+	mux.HandleFunc("GET /api/github/callback", s.callbackGitHub)
 	paired("GET /api/devices", s.devices)
 	paired("POST /api/devices/{id}/remove", s.removeDevice)
 
@@ -310,6 +322,17 @@ func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "a device"
 	}
+	if id, ok := access.From(r.Context()); ok && id.Person() {
+		d, token, err := s.Store.AddDevice(clip(name, 60))
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		s.setDevice(w, r, token)
+		s.Hub.Publish(Event{Type: "changed"})
+		reply(w, http.StatusOK, map[string]any{"state": "paired", "token": token, "device": d.ID})
+		return
+	}
 	p, err := s.Store.StartPairing(clip(name, 60))
 	if errors.Is(err, store.ErrTooManyWaiting) {
 		fail(w, http.StatusTooManyRequests, err)
@@ -332,9 +355,14 @@ func (s *Server) claimPairing(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusGone, err)
 		return
 	}
+	s.setDevice(w, r, token)
+	reply(w, http.StatusOK, map[string]any{"state": "paired", "token": token})
+}
+
+// setDevice gives the browser that asks the token of the device it now is.
+func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: token, Path: "/", MaxAge: 400 * 24 * 3600, HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: overHTTPS(r)})
-	reply(w, http.StatusOK, map[string]any{"state": "paired", "token": token})
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
@@ -350,6 +378,10 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		out["machine"] = c.Machine
 	}
 	out["access"] = s.Access != nil
+	if s.Access != nil {
+		_, kept := readServiceToken()
+		out["accessKept"] = kept
+	}
 	reply(w, http.StatusOK, out)
 }
 

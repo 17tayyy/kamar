@@ -32,6 +32,11 @@ type Worker struct {
 	LogEvery time.Duration
 	// Wait is how long each request for work waits for some; 25 seconds when zero.
 	Wait time.Duration
+	// Version and Platform are this computer's kamar, and Update, when set, brings it to the server's version while
+	// no task runs; it returns only if that fails.
+	Version  string
+	Platform string
+	Update   func(ctx context.Context, version string) error
 }
 
 // Run works until ctx ends, then lets the running tasks stop, which records them as stopped, and returns.
@@ -41,6 +46,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	backoff, failing := time.Second, false
+	tried := map[string]bool{}
 	for ctx.Err() == nil {
 		mu.Lock()
 		ids := make([]string, 0, len(running))
@@ -66,6 +72,16 @@ func (w *Worker) Run(ctx context.Context) error {
 			failing = false
 		}
 		backoff = time.Second
+		mu.Lock()
+		idle := len(running) == 0 && len(c.Tasks) == 0
+		mu.Unlock()
+		if idle && w.outdated(c) && !tried[c.Version] {
+			tried[c.Version] = true
+			w.say("updating kamar here to the server's version, " + c.Version)
+			if err := w.Update(ctx, c.Version); err != nil {
+				w.say("kamar here could not update: " + err.Error())
+			}
+		}
 		mu.Lock()
 		for _, id := range c.Stop {
 			if cancel, ok := running[id]; ok {
@@ -93,18 +109,33 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
+// outdated says whether the server runs another kamar this computer could run instead of its own.
+func (w *Worker) outdated(c Claimed) bool {
+	return w.Update != nil && c.Version != "" && c.Version != "dev" && w.Version != "dev" && c.Version != w.Version &&
+		c.Platform == w.Platform
+}
+
 func (w *Worker) run(ctx context.Context, t store.Task, author, token string) {
 	w.say(t.ID + " started: " + firstLine(t.Text))
 	exec := w.Exec
 	exec.Record = Recorder{Client: w.Client}
 	if token != "" {
-		exec.Factory.Token = func(string) string { return token }
+		// The server's tokens may last less than the task, so each use asks for a fresh one.
+		fresh := func(ctx context.Context) string {
+			fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			if t, err := w.Client.GitHubToken(fctx, t.ID); err == nil && t != "" {
+				return t
+			}
+			return token
+		}
+		exec.Factory.Token = func(string) string { return fresh(ctx) }
 		exec.Publisher = func(ctx context.Context, source string) (factory.Publisher, error) {
 			r, err := github.Upstream(ctx, source)
 			if err != nil {
 				return nil, err
 			}
-			return github.Publisher{Repo: r, Client: github.Client{Token: token}}, nil
+			return github.Publisher{Repo: r, Client: github.Client{Token: fresh(ctx)}}, nil
 		}
 	}
 	if author != "" && w.Identity != nil {

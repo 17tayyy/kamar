@@ -114,7 +114,7 @@ func newServeCmd() *cobra.Command {
 				say(fmt.Sprintf("kamar cannot send notifications: %v", err))
 			}
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
-				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys,
+				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys, Version: release,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish = w.Exec.OnFinish
@@ -224,17 +224,9 @@ func newServeCmd() *cobra.Command {
 func sources(cfg *config.Live, data string) map[string]api.Source {
 	return map[string]api.Source{
 		"branch": &api.Branches{Config: cfg, Data: data},
-		"issue":  &api.GitHubIssues{Config: cfg, Access: githubAccess(), Keyed: func() bool { _, err := githubToken(); return err == nil }},
+		"issue":  &api.GitHubIssues{Config: cfg, Access: githubAccess(), Keyed: github.Connected},
 		"linear": api.LinearIssues{Config: cfg, Key: linearKey},
 	}
-}
-
-func githubToken() (string, error) {
-	path, err := github.TokenFile()
-	if err != nil {
-		return "", err
-	}
-	return github.ReadToken(path)
 }
 
 func linearKey() (string, error) {

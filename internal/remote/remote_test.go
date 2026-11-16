@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -159,4 +160,41 @@ func TestAComputerStopsWhatItIsAskedTo(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestAComputerRunsTheServersKamar(t *testing.T) {
+	s, _, url, token := server(t)
+	s.Version = "v2"
+	c := Client{Server: url, Token: token}
+	path := filepath.Join(t.TempDir(), "kamar")
+	version, err := c.Download(context.Background(), path)
+	self, _ := os.Executable()
+	want, _ := os.ReadFile(self)
+	got, _ := os.ReadFile(path)
+	if err != nil || version != "v2" || len(got) != len(want) {
+		t.Fatalf("downloading the server's kamar: %q, %d bytes of %d, %v", version, len(got), len(want), err)
+	}
+
+	asked := make(chan string, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &Worker{Client: c, Machine: "desk", Slots: 1, Wait: 100 * time.Millisecond,
+		Version: "v1", Platform: runtime.GOOS + "/" + runtime.GOARCH,
+		Update: func(_ context.Context, v string) error { asked <- v; cancel(); return nil }}
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case v := <-asked:
+		if v != "v2" {
+			t.Errorf("updated to %q", v)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the computer kept its own kamar")
+	}
+	<-done
+
+	w.Platform, w.Update = "darwin/arm64", func(context.Context, string) error { t.Error("updated to another platform's kamar"); return nil }
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel2()
+	w.Run(ctx2)
 }

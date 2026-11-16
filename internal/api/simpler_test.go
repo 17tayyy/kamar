@@ -1,0 +1,298 @@
+package api
+
+import (
+	"encoding/json"
+	"html"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/access"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// behindAccess serves the kit's kamar as Cloudflare Access would, letting in whoever *who says, if anyone.
+func (k *kit) behindAccess(who *access.Identity) {
+	k.t.Helper()
+	k.s.Access = &access.Verifier{}
+	h := k.s.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if *who != (access.Identity{}) {
+			r = r.WithContext(access.WithIdentity(r.Context(), *who))
+		}
+		h.ServeHTTP(w, r)
+	}))
+	k.t.Cleanup(srv.Close)
+	k.url, k.client = srv.URL, srv.Client()
+	k.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+}
+
+func TestThePersonAccessSignedInNeedsNoCode(t *testing.T) {
+	k := setup(t)
+	who := access.Identity{Email: "me@example.com"}
+	k.behindAccess(&who)
+	code, body := k.do("POST", "/api/pair", `{"name":"MacBook"}`)
+	var p struct{ State, Token, Code string }
+	json.Unmarshal([]byte(body), &p)
+	if code != 200 || p.State != "paired" || p.Token == "" || p.Code != "" {
+		t.Fatalf("pairing the person Access signed in: %d %s", code, body)
+	}
+	k.token = p.Token
+	if code, body := k.do("GET", "/api/me", ""); code != 200 || !strings.Contains(body, `"name":"MacBook"`) {
+		t.Errorf("the device it paired: %d %s", code, body)
+	}
+
+	k.token = ""
+	for _, who2 := range []access.Identity{{Service: "desk.access"}, {}} {
+		who = who2
+		code, body := k.do("POST", "/api/pair", `{"name":"x"}`)
+		p.State, p.Code = "", ""
+		json.Unmarshal([]byte(body), &p)
+		if code != 200 || p.State == "paired" || p.Code == "" {
+			t.Errorf("pairing as %+v went without a code: %d %s", who2, code, body)
+		}
+	}
+}
+
+func TestTheComputersServiceTokenIsPastedOnce(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	k := setup(t)
+	who := access.Identity{Email: "me@example.com"}
+	k.behindAccess(&who)
+	k.pair()
+	page := k.token
+	if _, body := k.do("GET", "/api/me", ""); !strings.Contains(body, `"accessKept":false`) {
+		t.Errorf("me before any computer ran: %s", body)
+	}
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var got struct {
+		Token        string
+		AccessID     string `json:"access_id"`
+		AccessSecret string `json:"access_secret"`
+	}
+	json.Unmarshal([]byte(body), &got)
+	if got.Token == "" || got.AccessID != "" {
+		t.Fatalf("the first computer: %s", body)
+	}
+
+	k.token, who = got.Token, access.Identity{Service: "desk.access"}
+	for why, give := range map[string][]string{
+		"another service token": {`{"id":"other.access","secret":"s3cret"}`},
+		"another secret":        {`{"id":"desk.access","secret":"guess"}`, "CF-Access-Client-Secret", "s3cret"},
+		"no secret":             {`{"id":"desk.access","secret":" "}`},
+	} {
+		if code, body := k.do("POST", "/api/worker/access", give[0], give[1:]...); code != 403 {
+			t.Errorf("%s: %d %s", why, code, body)
+		}
+	}
+	if code, body := k.do("POST", "/api/worker/access", `{"id":"desk.access","secret":"s3cret"}`, "CF-Access-Client-Secret", "s3cret"); code != 200 {
+		t.Fatalf("the computer giving its service token: %d %s", code, body)
+	}
+	if info, err := os.Stat(filepath.Join(home, "kamar", "access-service.json")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the kept service token: %v %v", info, err)
+	}
+	if _, body := k.do("POST", "/api/machines/connect", `{"name":"laptop"}`); strings.Contains(body, "s3cret") {
+		t.Errorf("a service token got the secret: %s", body)
+	}
+
+	k.token, who = page, access.Identity{Email: "me@example.com"}
+	if _, body := k.do("GET", "/api/me", ""); !strings.Contains(body, `"accessKept":true`) {
+		t.Errorf("me once a computer ran: %s", body)
+	}
+	_, body = k.do("POST", "/api/machines/connect", `{"name":"laptop"}`)
+	json.Unmarshal([]byte(body), &got)
+	if got.AccessID != "desk.access" || got.AccessSecret != "s3cret" {
+		t.Errorf("the next computer: %s", body)
+	}
+}
+
+// fakeGitHub is GitHub as kamar's app meets it: it registers the app, signs the user in, renews their token, and
+// lists where the app is installed.
+func fakeGitHub(t *testing.T) *httptest.Server {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/app-manifests/c0de/conversions":
+			w.WriteHeader(201)
+			w.Write([]byte(`{"id":1,"slug":"kamar-1a2b3c","name":"Kamar 1a2b3c","client_id":"Iv1.app","client_secret":"cs","pem":"PEM",
+				"html_url":"https://github.com/apps/kamar-1a2b3c","owner":{"login":"me"}}`))
+		case r.Method == "POST" && r.URL.Path == "/login/oauth/access_token":
+			r.ParseForm()
+			if r.Form.Get("client_id") != "Iv1.app" || r.Form.Get("client_secret") != "cs" {
+				w.Write([]byte(`{"error":"incorrect_client_credentials"}`))
+				return
+			}
+			switch {
+			case r.Form.Get("code") == "ok":
+				w.Write([]byte(`{"access_token":"ghu_1","expires_in":28800,"refresh_token":"ghr_1","refresh_token_expires_in":15897600}`))
+			case r.Form.Get("code") == "evil":
+				w.Write([]byte(`{"access_token":"ghu_evil","expires_in":28800,"refresh_token":"ghr_evil"}`))
+			case r.Form.Get("grant_type") == "refresh_token" && r.Form.Get("refresh_token") == "ghr_1":
+				w.Write([]byte(`{"access_token":"ghu_2","expires_in":28800,"refresh_token":"ghr_2","refresh_token_expires_in":15897600}`))
+			default:
+				w.Write([]byte(`{"error":"bad_refresh_token"}`))
+			}
+		case r.URL.Path == "/user" && auth == "Bearer ghu_evil":
+			w.Write([]byte(`{"login":"evil"}`))
+		case r.URL.Path == "/user" && strings.HasPrefix(auth, "Bearer ghu_"):
+			w.Write([]byte(`{"login":"me"}`))
+		case r.URL.Path == "/user/installations" && strings.HasPrefix(auth, "Bearer ghu_"):
+			w.Write([]byte(`{"total_count":2,"installations":[{"id":7,"account":{"login":"me"}},{"id":8,"account":{"login":"Intake"}}]}`))
+		case r.URL.Path == "/user/installations/8/repositories" && strings.HasPrefix(auth, "Bearer ghu_"):
+			w.Write([]byte(`{"total_count":1,"repositories":[{"name":"api","owner":{"login":"Intake"},"private":true}]}`))
+		case strings.HasPrefix(r.URL.Path, "/user/installations/") && strings.HasPrefix(auth, "Bearer ghu_"):
+			w.Write([]byte(`{"total_count":0,"repositories":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(gh.Close)
+	was := github.Endpoints
+	github.Endpoints.API, github.Endpoints.Web = gh.URL, gh.URL
+	t.Cleanup(func() { github.Endpoints = was; github.Forget() })
+	github.Forget()
+	return gh
+}
+
+func TestGitHubConnectsWithoutAToken(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	gh := fakeGitHub(t)
+	k := setup(t)
+	k.s.GitHubAPI = gh.URL
+	k.s.Config.Update(func(c *config.Config) error { c.Repos = nil; return nil })
+	nobody := access.Identity{}
+	k.behindAccess(&nobody)
+	k.pair()
+	if _, body := k.do("GET", "/api/github", ""); !strings.Contains(body, `"connected":false`) {
+		t.Errorf("before connecting: %s", body)
+	}
+	if code, _ := k.do("POST", "/api/github/connect", `{"origin":"https://evil.example"}`); code != 400 {
+		t.Errorf("connecting for another address: %d", code)
+	}
+	start := func() string {
+		t.Helper()
+		_, body := k.do("POST", "/api/github/connect", `{"origin":"`+k.url+`"}`)
+		var got struct{ URL string }
+		json.Unmarshal([]byte(body), &got)
+		if !strings.HasPrefix(got.URL, k.url+"/api/github/start?state=") {
+			t.Fatalf("connecting: %s", body)
+		}
+		return got.URL
+	}
+	page := start()
+	state := strings.TrimPrefix(page, k.url+"/api/github/start?state=")
+
+	k.token = ""
+	code, body := k.do("GET", strings.TrimPrefix(page, k.url), "")
+	form := html.UnescapeString(body)
+	if code != 200 || !strings.Contains(form, `action="`+gh.URL+`/settings/apps/new?state=`+state+`"`) ||
+		!strings.Contains(form, `"redirect_url":"`+k.url+`/api/github/created"`) || !strings.Contains(form, `"callback_urls":["`+k.url+`/api/github/callback"]`) ||
+		!strings.Contains(form, `"request_oauth_on_install":true`) || !strings.Contains(form, `"contents":"write"`) {
+		t.Fatalf("the page on the way to GitHub: %d %s", code, form)
+	}
+	if code, _ := k.do("GET", "/api/github/start?state=guess", ""); code != 410 {
+		t.Errorf("a made-up state: %d", code)
+	}
+	if code, _ := k.do("GET", "/api/github/created?code=c0de&state=guess", ""); code != 410 {
+		t.Errorf("registering with a made-up state: %d", code)
+	}
+	req, _ := http.NewRequest("GET", k.url+"/api/github/created?code=c0de&state="+state, nil)
+	res, err := k.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 303 || res.Header.Get("Location") != gh.URL+"/apps/kamar-1a2b3c/installations/new" {
+		t.Fatalf("once GitHub registered the app: %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	if info, err := os.Stat(filepath.Join(home, ".config", "kamar", "github-app.json")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the app's keys: %v %v", info, err)
+	}
+
+	if code, body := k.do("GET", "/api/github/callback?code=evil", ""); code != 502 || !strings.Contains(body, "evil") {
+		t.Errorf("signed in to GitHub as someone else: %d %s", code, body)
+	}
+	if _, ok := github.ReadUser(); ok {
+		t.Fatal("kamar kept a token of someone else's")
+	}
+	req, _ = http.NewRequest("GET", k.url+"/api/github/callback?code=ok&installation_id=8&setup_action=install", nil)
+	if res, err = k.client.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings?github=connected" {
+		t.Fatalf("once the user installed it: %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+
+	k.pair()
+	if _, body := k.do("GET", "/api/github", ""); !strings.Contains(body, `"connected":true`) || !strings.Contains(body, `"login":"me"`) ||
+		!strings.Contains(body, `"accounts":["me","Intake"]`) {
+		t.Errorf("once connected: %s", body)
+	}
+	if next := start(); next == page {
+		t.Error("two connections shared a state")
+	} else if code, _ := k.do("GET", strings.TrimPrefix(next, k.url), ""); code != 303 {
+		t.Errorf("adding an organization once the app is registered: %d", code)
+	}
+	if _, body := k.do("GET", "/api/settings/found", ""); !strings.Contains(body, `"shown":"Intake/api"`) {
+		t.Errorf("the repositories the app reaches: %s", body)
+	}
+
+	task, _ := k.s.Store.Add(store.Task{Source: "https://github.com/Intake/api.git", Text: "x", Machine: "desk"})
+	page2 := k.token
+	_, body = k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var desk struct{ Token string }
+	json.Unmarshal([]byte(body), &desk)
+	k.token = desk.Token
+	if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, `"github":"ghu_1"`) {
+		t.Errorf("the computer's task: %s", body)
+	}
+	if _, body := k.do("GET", "/api/worker/tasks/"+task.ID+"/github", ""); !strings.Contains(body, `"token":"ghu_1"`) {
+		t.Errorf("a fresh token for the task: %s", body)
+	}
+
+	u, _ := github.ReadUser()
+	u.Expires = time.Now().Add(10 * time.Minute)
+	github.SaveUser(u)
+	if _, body := k.do("GET", "/api/worker/tasks/"+task.ID+"/github", ""); !strings.Contains(body, `"token":"ghu_2"`) {
+		t.Errorf("a token near its end was not renewed: %s", body)
+	}
+	if u, _ := github.ReadUser(); u.Refresh != "ghr_2" || time.Until(u.Expires) < 7*time.Hour {
+		t.Errorf("the renewed token kept: %+v", u)
+	}
+
+	k.token = page2
+	k.do("POST", "/api/github/disconnect", `{}`)
+	if _, body := k.do("GET", "/api/github", ""); !strings.Contains(body, `"connected":false`) || !strings.Contains(body, `"app":true`) {
+		t.Errorf("once disconnected: %s", body)
+	}
+}
+
+func TestKamarServesItselfToTheComputers(t *testing.T) {
+	k := setup(t)
+	k.s.Version = "v9"
+	k.pair()
+	req, _ := http.NewRequest("GET", k.url+"/api/worker/kamar", nil)
+	req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
+	res, err := k.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	self, _ := os.Executable()
+	want, _ := os.ReadFile(self)
+	if res.StatusCode != 200 || len(data) != len(want) || res.Header.Get("X-Kamar-Version") != "v9" || len(res.Header.Get("X-Kamar-Sha256")) != 64 {
+		t.Errorf("kamar's program: %d, %d bytes of %d, %v", res.StatusCode, len(data), len(want), res.Header)
+	}
+}

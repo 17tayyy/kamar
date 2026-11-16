@@ -252,10 +252,9 @@ func (s *Store) Machines() ([]Machine, error) {
 	})
 }
 
-// PairWorker pairs, at once, kamar on one of the user's computers, as a paired device asks for its own computer: it
-// adds a device by name and returns its token. Only a paired device may ask, and it may already do all the device it
-// adds can.
-func (s *Store) PairWorker(name string) (Device, string, error) {
+// AddDevice pairs a device at once, without a code: kamar on one of the user's computers, which a paired device asks
+// for, or a browser of the person Cloudflare Access signed in. It adds the device by name and returns its token.
+func (s *Store) AddDevice(name string) (Device, string, error) {
 	token := "kamar_" + secret(32)
 	d := Device{ID: newID(), Name: name, Created: time.Now().UTC().Truncate(time.Second)}
 	_, err := s.db.Exec(`INSERT INTO devices (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)`, d.ID, d.Name, hash(token), stamp(d.Created))

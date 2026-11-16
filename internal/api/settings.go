@@ -360,6 +360,32 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 				Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
 		}
 	}
+	if token, err := github.AppToken(ctx); err == nil {
+		list, err := github.Client{Token: token, API: s.GitHubAPI}.Installations(ctx)
+		if err != nil && gh["state"] != "ok" {
+			gh = map[string]string{"state": "error", "problem": err.Error()}
+		}
+		for _, i := range list {
+			listed, err := github.Client{Token: token, API: s.GitHubAPI}.InstalledRepos(ctx, i.ID, 300)
+			if err != nil {
+				if gh["state"] != "ok" {
+					gh = map[string]string{"state": "error", "problem": err.Error()}
+				}
+				continue
+			}
+			gh = map[string]string{"state": "ok"}
+			for _, l := range listed {
+				name := l.Repo.String()
+				if checkedOut[name] || listedOnce[name] {
+					continue
+				}
+				listedOnce[name] = true
+				pushed := l.Pushed
+				out = append(out, foundView{Source: l.Repo.CloneURL(), Shown: name, Name: l.Repo.Name, Kind: "github", GitHub: name,
+					Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
+			}
+		}
+	}
 	reply(w, http.StatusOK, map[string]any{"root": shown(home), "repos": out, "github": gh})
 }
 

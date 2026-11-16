@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,11 +14,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -38,6 +44,9 @@ const machineQuiet = 2 * time.Minute
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
+	// Version and Platform are this kamar's, for a computer that runs it too to update itself.
+	Version  string `json:"version,omitempty"`
+	Platform string `json:"platform,omitempty"`
 }
 
 // ClaimedTask is a task a computer is to run, with the GitHub token for its repository, which the computer borrows to
@@ -78,7 +87,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop}
+	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, Version: s.Version, Platform: platform}
 	if out.Stop == nil {
 		out.Stop = []string{}
 	}
@@ -347,7 +356,7 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
 		return
 	}
-	worker, token, err := s.Store.PairWorker(in.Name + " (worker)")
+	worker, token, err := s.Store.AddDevice(in.Name + " (worker)")
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -360,17 +369,173 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, map[string]any{"token": token, "device": worker.ID})
+	out := map[string]any{"token": token, "device": worker.ID}
+	if id, ok := access.From(r.Context()); ok && id.Person() {
+		if st, ok := readServiceToken(); ok {
+			out["access_id"], out["access_secret"] = st.ID, st.Secret
+		}
+	}
+	reply(w, http.StatusOK, out)
 }
 
-// tokenFor is the GitHub token for the repository at source: its owner's, when kamar keeps one, or kamar's own.
-func (s *Server) tokenFor(ctx context.Context, source string) string {
-	r, err := github.Upstream(ctx, source)
+// serviceToken is the Cloudflare Access service token of the user's computers. kamar keeps it once one of them runs
+// with it, to hand it to the next computer the user connects from the desktop app, who then need not paste it again.
+type serviceToken struct {
+	ID     string `json:"id"`
+	Secret string `json:"secret"`
+}
+
+func serviceTokenFile() (string, error) {
+	dir, err := config.Dir()
 	if err != nil {
-		return s.githubToken()
+		return "", err
 	}
-	if t := s.readKey("github:" + strings.ToLower(r.Owner)); t != "" {
+	return filepath.Join(dir, "access-service.json"), nil
+}
+
+func readServiceToken() (serviceToken, bool) {
+	var st serviceToken
+	path, err := serviceTokenFile()
+	if err != nil {
+		return st, false
+	}
+	raw, err := github.ReadToken(path)
+	if err != nil || json.Unmarshal([]byte(raw), &st) != nil || st.ID == "" || st.Secret == "" {
+		return serviceToken{}, false
+	}
+	return st, true
+}
+
+// keepServiceToken keeps the service token a computer runs with, when Access let that computer in with it.
+func (s *Server) keepServiceToken(w http.ResponseWriter, r *http.Request) {
+	var in serviceToken
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	in.ID, in.Secret = strings.TrimSpace(in.ID), strings.TrimSpace(in.Secret)
+	id, ok := access.From(r.Context())
+	if s.Access == nil || !ok || id.Service == "" || id.Service != in.ID || in.Secret == "" {
+		fail(w, http.StatusForbidden, errors.New("only a computer Access let in with this service token may give it"))
+		return
+	}
+	if sent := r.Header.Get("CF-Access-Client-Secret"); sent != "" && sent != in.Secret {
+		fail(w, http.StatusForbidden, errors.New("this is not the service token Access let this computer in with"))
+		return
+	}
+	if have, ok := readServiceToken(); ok && have == in {
+		reply(w, http.StatusOK, map[string]any{"kept": true})
+		return
+	}
+	path, err := serviceTokenFile()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	data, _ := json.Marshal(in)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := writePrivate(path, data); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"kept": true})
+}
+
+// writePrivate writes a file only its owner may read, whole or not at all.
+func writePrivate(path string, data []byte) error {
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// platform is what this kamar runs on, as GOOS/GOARCH.
+const platform = runtime.GOOS + "/" + runtime.GOARCH
+
+var self struct {
+	once sync.Once
+	path string
+	sum  string
+	err  error
+}
+
+// workerBinary gives a computer this kamar's own program, for it to run the same one: kamar on Linux serves it to
+// kamar in WSL, which then needs no updating by hand.
+func (s *Server) workerBinary(w http.ResponseWriter, r *http.Request) {
+	self.once.Do(func() {
+		if self.path, self.err = os.Executable(); self.err != nil {
+			return
+		}
+		f, err := os.Open(self.path)
+		if err != nil {
+			self.err = err
+			return
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			self.err = err
+			return
+		}
+		self.sum = hex.EncodeToString(h.Sum(nil))
+	})
+	if self.err != nil {
+		fail(w, http.StatusInternalServerError, self.err)
+		return
+	}
+	f, err := os.Open(self.path)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Kamar-Version", s.Version)
+	w.Header().Set("X-Kamar-Platform", platform)
+	w.Header().Set("X-Kamar-Sha256", self.sum)
+	_, _ = io.Copy(w, f)
+}
+
+// workGitHub is a fresh GitHub token for the repository of a task the computer that asks runs, which it asks for
+// each time it reaches GitHub, since kamar's own tokens last hours, not as long as a task may take.
+func (s *Server) workGitHub(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"token": s.tokenFor(r.Context(), t.Source)})
+}
+
+// tokenFor is the GitHub token for the repository at source: its owner's, when kamar keeps one; the one that acts as
+// the user through kamar's app, when the app is installed on the owner's account; or kamar's own token.
+func (s *Server) tokenFor(ctx context.Context, source string) string {
+	owner := ""
+	if r, err := github.Upstream(ctx, source); err == nil {
+		owner = r.Owner
+		if t := s.readKey("github:" + strings.ToLower(owner)); t != "" {
+			return t
+		}
+	}
+	app, err := github.AppToken(ctx)
+	if err == nil && owner != "" && github.Reaches(ctx, app, owner) {
+		return app
+	}
+	if t := s.githubToken(); t != "" {
 		return t
 	}
-	return s.githubToken()
+	return app
 }

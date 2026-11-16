@@ -228,8 +228,12 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		if old, ok := readBrief(p); ok && old.Good() {
 			before = &old
 		}
+		token := clients[p.Repo].Token
+		if _, c, err := w.GitHub(ctx, r.Source); err == nil {
+			token = c.Token
+		}
 		b, err := w.Factory.Brief(ctx, factory.PullRequest{
-			Source: r.Source, FetchURL: w.fetchURL(gr), Token: clients[p.Repo].Token, Number: p.Pull.Number,
+			Source: r.Source, FetchURL: w.fetchURL(gr), Token: token, Number: p.Pull.Number,
 			Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author, Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA,
 			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before,
 		})

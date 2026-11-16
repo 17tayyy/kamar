@@ -181,6 +181,14 @@ func main() {
 				window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
 				return
 			}
+			if link, ok := strings.CutPrefix(message, "kamar:open:"); ok {
+				if u, err := url.Parse(link); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+					if err := app.Browser.OpenURL(u.String()); err != nil {
+						log.Printf("opening %s: %v", u.Redacted(), err)
+					}
+				}
+				return
+			}
 			rest, ok := strings.CutPrefix(message, "kamar:update:")
 			if !ok {
 				return

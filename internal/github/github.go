@@ -84,18 +84,49 @@ func TokenFileFor(owner string) (string, error) {
 	return filepath.Join(dir, "github-token-"+strings.ToLower(owner)), nil
 }
 
-// TokenFor reads the token for the repositories of owner: the owner's own when kamar keeps one, or kamar's token.
+// TokenFor is the token for the repositories of owner: the owner's own when kamar keeps one; the one that acts as
+// the user through kamar's app, when the app is installed on owner's account; or kamar's own token. Ask for it each
+// time: the app's lasts hours.
 func TokenFor(owner string) (string, error) {
 	if path, err := TokenFileFor(owner); err == nil {
 		if _, err := os.Stat(path); err == nil {
 			return ReadToken(path)
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	app, appErr := AppToken(ctx)
+	if appErr == nil && installed.reaches(ctx, app, owner) {
+		return app, nil
+	}
 	path, err := TokenFile()
 	if err != nil {
 		return "", err
 	}
-	return ReadToken(path)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if appErr == nil {
+			return app, nil
+		}
+		return "", appErr
+	}
+	token, err := ReadToken(path)
+	if err != nil && appErr == nil {
+		return app, nil
+	}
+	return token, err
+}
+
+// Connected says whether kamar reaches GitHub at all: through its app, or with a token of the user's.
+func Connected() bool {
+	if _, ok := ReadUser(); ok {
+		return true
+	}
+	if path, err := TokenFile(); err == nil {
+		if _, err := ReadToken(path); err == nil {
+			return true
+		}
+	}
+	return len(Owners()) > 0
 }
 
 // Owners lists the owners kamar keeps a token of their own for, in lower case.

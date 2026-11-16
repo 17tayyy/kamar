@@ -35,7 +35,8 @@ function left(expires?: string): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-// Pair asks kamar for a code, shows it, and waits for the user to approve it at a terminal; then it enters.
+// Pair asks kamar for a code, shows it, and waits for the user to approve it at a terminal; then it enters. Behind
+// Cloudflare Access, kamar knows the user already and pairs the device at once.
 export function Pair({ onPaired }: { onPaired: () => void }) {
   const [pairing, setPairing] = useState<{ id: string; code: string; approve: string; expires: string }>();
   const [error, setError] = useState<string>();
@@ -49,7 +50,13 @@ export function Pair({ onPaired }: { onPaired: () => void }) {
     setExpired(false);
     setCopied(false);
     try {
-      setPairing(await api("/pair", { name: deviceName() }));
+      const p = await api<{ state?: string; id: string; code: string; approve: string; expires: string }>("/pair", { name: deviceName() });
+      if (p.state === "paired") {
+        setDone(true);
+        window.setTimeout(onPaired, 600);
+        return;
+      }
+      setPairing(p);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t("pair.unreachable"));
     }

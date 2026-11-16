@@ -53,7 +53,11 @@ func handleWorker(raw string, s *settings, w *worker) (workerState, error) {
 			err = errors.New("the server gave no token for this computer")
 		default:
 			slots := min(max(m.Slots, 1), 16)
-			if err = writeWorkerConfig(s.Server, m.Token, m.Machine, slots, strings.TrimSpace(m.AccessID), strings.TrimSpace(m.AccessSecret)); err == nil {
+			id, secret := strings.TrimSpace(m.AccessID), strings.TrimSpace(m.AccessSecret)
+			if err = writeWorkerConfig(s.Server, m.Token, m.Machine, slots, id, secret); err == nil {
+				err = installKamar(s.Server, m.Token, id, secret)
+			}
+			if err == nil {
 				s.Worker, s.Machine = true, m.Machine
 				err = s.save()
 				go w.start()

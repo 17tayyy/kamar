@@ -98,7 +98,7 @@ func TestRunWithPRChecksTheTokenBeforeTheAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := execute(t, "run", "--repo", src, "--task", "x", "--claude", bin, "--author", "Ada <ada@example.com>", "--pr")
-	if err == nil || !strings.Contains(err.Error(), "github-token") {
+	if err == nil || !strings.Contains(err.Error(), "connect GitHub") {
 		t.Errorf("a run with --pr and no token: %v", err)
 	}
 	if _, err := os.Stat(ran); err == nil {

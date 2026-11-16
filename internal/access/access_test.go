@@ -153,3 +153,32 @@ func TestOnlyWhatAccessLetThroughReachesKamar(t *testing.T) {
 		t.Errorf("after Cloudflare rotated its keys: %d %s", code, body)
 	}
 }
+
+func TestKamarKnowsWhomAccessLetIn(t *testing.T) {
+	tm := newTeam(t)
+	now := time.Unix(1_800_000_000, 0)
+	v := &Verifier{Team: tm.domain(), AUD: "aud-kamar", Client: tm.srv.Client(), Now: func() time.Time { return now },
+		Emails: []string{"me@example.com"}, Services: []string{"client.access"}}
+	var got Identity
+	var known bool
+	kamar := v.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got, known = From(r.Context()) }))
+	ask := func(claims map[string]any) {
+		got, known = Identity{}, false
+		claims["aud"], claims["iss"], claims["exp"] = "aud-kamar", tm.srv.URL, now.Add(time.Hour).Unix()
+		r := httptest.NewRequest("GET", "/api/me", nil)
+		r.Header.Set(Header, tm.sign("k1", nil, claims))
+		kamar.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	ask(map[string]any{"email": "me@example.com"})
+	if !known || !got.Person() || got.Email != "me@example.com" {
+		t.Errorf("the user: %+v %v", got, known)
+	}
+	ask(map[string]any{"common_name": "client.access"})
+	if !known || got.Person() || got.Service != "client.access" {
+		t.Errorf("the user's computer: %+v %v", got, known)
+	}
+	ask(map[string]any{"email": "stranger@example.com", "common_name": "client.access"})
+	if got.Person() {
+		t.Errorf("a service token that names someone not let in passed for a person: %+v", got)
+	}
+}

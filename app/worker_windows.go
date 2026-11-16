@@ -33,7 +33,45 @@ func workerReady() string {
 	if err := wslCommand(`test -x "$HOME/.local/bin/kamar"`).Run(); err != nil {
 		return "kamar is not installed in WSL, at ~/.local/bin/kamar"
 	}
+	if err := wslCommand(`command -v claude >/dev/null`).Run(); err != nil {
+		return "Claude Code is not installed in WSL: install it there and sign in with claude"
+	}
 	return ""
+}
+
+// installScript downloads the server's kamar into WSL, checked against the sum the server gives, reading curl's
+// settings, which hold the tokens, from its input rather than from its arguments, which others on the machine see.
+const installScript = `set -e
+[ "$(uname -m)" = x86_64 ] || { echo "WSL here runs on $(uname -m): install kamar there yourself"; exit 1; }
+mkdir -p "$HOME/.local/bin"
+tmp="$HOME/.local/bin/.kamar.new"
+head=$(mktemp)
+trap 'rm -f "$head" "$tmp"' EXIT
+curl -fsSL -K - -D "$head" -o "$tmp" "$1"
+want=$(grep -i '^x-kamar-sha256:' "$head" | tr -d '\r' | awk '{print $2}')
+got=$(sha256sum "$tmp" | awk '{print $1}')
+[ -n "$want" ] && [ "$want" = "$got" ] || { echo "the kamar downloaded is not the one the server meant to send"; exit 1; }
+chmod 755 "$tmp"
+mv "$tmp" "$HOME/.local/bin/kamar"`
+
+// installKamar puts the server's kamar in WSL when it is not there, so that a new computer needs nothing by hand
+// but Claude Code.
+func installKamar(server, token, accessID, accessSecret string) error {
+	if wslCommand(`test -x "$HOME/.local/bin/kamar"`).Run() == nil {
+		return nil
+	}
+	var conf bytes.Buffer
+	fmt.Fprintf(&conf, "header = %s\n", strconv.Quote("Authorization: Bearer "+token))
+	if accessID != "" {
+		fmt.Fprintf(&conf, "header = %s\nheader = %s\n", strconv.Quote("CF-Access-Client-Id: "+accessID), strconv.Quote("CF-Access-Client-Secret: "+accessSecret))
+	}
+	cmd := exec.Command("wsl.exe", "-e", "bash", "-c", installScript, "kamar-install", strings.TrimSuffix(server, "/")+"/api/worker/kamar")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: noWindow}
+	cmd.Stdin = &conf
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("installing kamar in WSL: %v %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // writeWorkerConfig writes kamar worker's settings in WSL, readable only by the user: the server, this computer's

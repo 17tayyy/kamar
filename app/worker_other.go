@@ -15,3 +15,6 @@ func workerReady() string               { return "running tasks here is for Wind
 func writeWorkerConfig(string, string, string, int, string, string) error {
 	return errors.New("running tasks here is for Windows")
 }
+func installKamar(string, string, string, string) error {
+	return errors.New("running tasks here is for Windows")
+}

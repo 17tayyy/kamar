@@ -37,6 +37,31 @@ function webview(): Webview | undefined {
   return (window as unknown as { chrome?: { webview?: Webview } }).chrome?.webview;
 }
 
+// openOutside opens a page of another site in the user's browser: from the desktop app, which keeps its window for
+// kamar, through the app; elsewhere in a new tab.
+export function openOutside(url: string) {
+  const wv = webview();
+  if (desktop && wv) wv.postMessage("kamar:open:" + url);
+  else window.open(url, "_blank", "noopener");
+}
+
+// In the desktop app, links to other sites, and those meant for a new tab, open in the user's browser.
+if (desktop) {
+  document.addEventListener(
+    "click",
+    (e) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.hasAttribute("download")) return;
+      const u = new URL(a.href, location.href);
+      if ((u.protocol === "https:" || u.protocol === "http:") && (u.origin !== location.origin || a.target === "_blank")) {
+        e.preventDefault();
+        openOutside(u.href);
+      }
+    },
+    true,
+  );
+}
+
 export interface DesktopApp {
   version: string;
   sha256: string;

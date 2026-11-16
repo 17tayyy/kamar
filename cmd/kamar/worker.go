@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -101,6 +102,7 @@ func newWorkerCmd() *cobra.Command {
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
+				Version: release, Platform: runtime.GOOS + "/" + runtime.GOARCH, Update: selfUpdate(wc.client()),
 				Exec: queue.Exec{Factory: f, Publisher: publishers()},
 				Identity: func(author string) (repo.Identity, bool) {
 					id, err := identity(author)
@@ -111,6 +113,11 @@ func newWorkerCmd() *cobra.Command {
 			defer stop()
 			say(fmt.Sprintf("running here, as %q, the tasks kamar's server at %s has for this computer, up to %d at once; Ctrl-C stops it",
 				wc.Machine, wc.Server, slots))
+			go func() {
+				sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				_ = wc.client().ShareAccess(sctx)
+			}()
 			return w.Run(ctx)
 		},
 	}

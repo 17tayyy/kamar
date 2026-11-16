@@ -43,16 +43,40 @@ const leeway = time.Minute
 // Header is where Access puts its token on every request it lets through.
 const Header = "Cf-Access-Jwt-Assertion"
 
-// Handler answers 403 to a request that Access did not let through, and hands the others to next.
+// Identity is who Access let in: a person, by the email Access signed, or a service token, by its client id.
+type Identity struct {
+	Email   string
+	Service string
+}
+
+// Person says whether a person signed in, rather than a service token.
+func (i Identity) Person() bool { return i.Email != "" }
+
+type identityKey struct{}
+
+// WithIdentity is ctx saying Access let in id, as Handler says it for each request.
+func WithIdentity(ctx context.Context, id Identity) context.Context {
+	return context.WithValue(ctx, identityKey{}, id)
+}
+
+// From is who Access let in for the request ctx belongs to, when Access stands in front of kamar.
+func From(ctx context.Context) (Identity, bool) {
+	id, ok := ctx.Value(identityKey{}).(Identity)
+	return id, ok
+}
+
+// Handler answers 403 to a request that Access did not let through, and hands the others to next, saying who Access
+// let in.
 func (v *Verifier) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := v.Check(r.Context(), token(r)); err != nil {
+		id, err := v.Verify(r.Context(), token(r))
+		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "kamar answers only through Cloudflare Access: " + err.Error()})
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), id)))
 	})
 }
 
@@ -100,57 +124,68 @@ func (a *audience) UnmarshalJSON(b []byte) error {
 
 // Check says why a token is not one Access signed for this application now, or nil when it is.
 func (v *Verifier) Check(ctx context.Context, tok string) error {
+	_, err := v.Verify(ctx, tok)
+	return err
+}
+
+// Verify is who a token Access signed for this application says Access let in, or why it is not such a token.
+func (v *Verifier) Verify(ctx context.Context, tok string) (Identity, error) {
 	if tok == "" {
-		return errors.New("the request has no Access token")
+		return Identity{}, errors.New("the request has no Access token")
 	}
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
-		return errors.New("the Access token is malformed")
+		return Identity{}, errors.New("the Access token is malformed")
 	}
 	var h header
 	if err := part(parts[0], &h); err != nil {
-		return err
+		return Identity{}, err
 	}
 	if h.Alg != "RS256" {
-		return fmt.Errorf("the Access token is signed with %q, not RS256", h.Alg)
+		return Identity{}, fmt.Errorf("the Access token is signed with %q, not RS256", h.Alg)
 	}
 	key, err := v.key(ctx, h.Kid)
 	if err != nil {
-		return err
+		return Identity{}, err
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return errors.New("the Access token's signature is malformed")
+		return Identity{}, errors.New("the Access token's signature is malformed")
 	}
 	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, sum[:], sig); err != nil {
-		return errors.New("the Access token's signature is not Cloudflare's")
+		return Identity{}, errors.New("the Access token's signature is not Cloudflare's")
 	}
 	var c claims
 	if err := part(parts[1], &c); err != nil {
-		return err
+		return Identity{}, err
 	}
 	now := v.now()
 	switch {
 	case !slices.Contains(c.Aud, v.AUD):
-		return errors.New("the Access token is for another application")
+		return Identity{}, errors.New("the Access token is for another application")
 	case c.Iss != "https://"+v.Team:
-		return errors.New("the Access token is from another team")
+		return Identity{}, errors.New("the Access token is from another team")
 	case c.Exp == 0 || now.After(time.Unix(c.Exp, 0).Add(leeway)):
-		return errors.New("the Access token expired")
+		return Identity{}, errors.New("the Access token expired")
 	case c.Nbf != 0 && now.Add(leeway).Before(time.Unix(c.Nbf, 0)):
-		return errors.New("the Access token is not valid yet")
+		return Identity{}, errors.New("the Access token is not valid yet")
 	case (len(v.Emails) > 0 || len(v.Services) > 0) && !v.lets(c):
-		return errors.New("the Access token is someone else's")
+		return Identity{}, errors.New("the Access token is someone else's")
 	}
-	return nil
+	id := Identity{Service: c.CommonName}
+	if len(v.Emails) == 0 || v.letsEmail(c.Email) {
+		id.Email = c.Email
+	}
+	return id, nil
 }
 
 func (v *Verifier) lets(c claims) bool {
-	if c.Email != "" && slices.ContainsFunc(v.Emails, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), c.Email) }) {
-		return true
-	}
-	return c.CommonName != "" && slices.Contains(v.Services, c.CommonName)
+	return v.letsEmail(c.Email) || (c.CommonName != "" && slices.Contains(v.Services, c.CommonName))
+}
+
+func (v *Verifier) letsEmail(email string) bool {
+	return email != "" && slices.ContainsFunc(v.Emails, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), email) })
 }
 
 func part(s string, into any) error {

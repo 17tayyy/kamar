@@ -1,14 +1,14 @@
 import { Bell, BellOff, BellRing, ChevronRight, Cloud, FolderGit2, KeyRound, Mic, Monitor, Plus, Smartphone, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, useData, type Device, type Digest, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
-import { RepoChooser } from "../components/RepoChooser";
+import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
-import { askWorker, desktop, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
+import { askWorker, desktop, openOutside, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
 
 const models = ["", "fable", "opus", "sonnet", "haiku"];
 const efforts = ["", "low", "medium", "high", "xhigh", "max"];
@@ -708,66 +708,168 @@ function infoOf(name: string) {
   return keyInfo[name];
 }
 
+interface GitHubState {
+  app: boolean;
+  connected: boolean;
+  login?: string;
+  accounts?: string[] | null;
+  problem?: string;
+}
+
+// GitHubConnect connects GitHub without a token: kamar registers an app of the user's own on GitHub, which they
+// install on their account and organizations in the browser, and it acts as them through it.
+function GitHubConnect() {
+  const { data } = useData<GitHubState>("/github");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get("github") === "connected") {
+      toast(t("gh.done"));
+      q.delete("github");
+      history.replaceState(history.state, "", location.pathname + (q.size ? "?" + q : ""));
+    }
+  }, []);
+  async function connect() {
+    setBusy(true);
+    try {
+      const r = await api<{ url: string }>("/github/connect", { origin: location.origin });
+      if (desktop) {
+        openOutside(r.url);
+        toast(t("gh.opened"), { sub: t("gh.openedSub") });
+      } else location.assign(r.url);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const accounts = data?.accounts || [];
+  return (
+    <div className="row tall">
+      <span className="lead">
+        <GitHubMark />
+      </span>
+      <span className="lines">
+        <span className="title">GitHub</span>
+        <span className="sub wrap">
+          {!data
+            ? "…"
+            : data.connected
+              ? t("gh.connected", { login: data.login || "" }) +
+                " · " +
+                (accounts.length ? t("gh.on", { accounts: accounts.join(", ") }) : t("gh.nowhere")) +
+                (data.problem ? " · " + data.problem : "")
+              : t("gh.desc")}
+        </span>
+      </span>
+      <span className="end">
+        {data?.problem && (
+          <span className="tag warn">
+            <TriangleAlert size={12} /> {t("settings.keyProblem")}
+          </span>
+        )}
+        {data && !data.connected && (
+          <button className="btn primary" disabled={busy} onClick={connect}>
+            {t("gh.connect")}
+          </button>
+        )}
+        {data?.connected && (
+          <>
+            <button className="btn" disabled={busy} onClick={connect}>
+              {data.problem ? t("gh.again") : t("gh.add")}
+            </button>
+            <button className="btn quiet" onClick={() => later(t("gh.disconnecting"), () => api("/github/disconnect", {}).then(() => true))}>
+              {t("gh.disconnect")}
+            </button>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function Keys({ s, save }: { s: SettingsData; save: Save }) {
   const owners = Object.keys(s.keys)
     .filter((n) => n.startsWith("github:"))
     .sort();
   const [adding, setAdding] = useState(false);
   const [owner, setOwner] = useState("");
+  const anyToken = owners.length > 0 || (s.keys.github && s.keys.github.state !== "missing");
+  const [tokens, setTokens] = useState(false);
   return (
     <Section title={t("settings.keys")} desc={t("settings.keysDesc")}>
       <div className="boxed">
-        <KeyRow name="github" k={s.keys.github || { state: "missing" }} save={save} />
-        {owners.map((name) => (
-          <KeyRow key={name} name={name} k={s.keys[name]} save={save} />
-        ))}
-        {adding ? (
-          <div className="key-row">
-            <div className="row tall">
-              <KeyRound size={15} className="lead faint" />
-              <span className="lines">
-                <span className="title">{t("settings.githubOwnerAdd")}</span>
-                <span className="sub wrap">{t("settings.githubOwnerHint")}</span>
-              </span>
-            </div>
-            <div className="key-form">
-              <input className="input" autoFocus placeholder={t("settings.githubOwner")} value={owner} onChange={(e) => setOwner(e.target.value.trim())} />
-              <button type="button" className="btn quiet" onClick={() => setAdding(false)}>
-                {t("common.cancel")}
-              </button>
-            </div>
-            {/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) && (
-              <KeyRow
-                name={"github:" + owner.toLowerCase()}
-                k={{ state: "missing" }}
-                save={async (path, body, done) => {
-                  const ok = await save(path, body, done);
-                  if (ok) {
-                    setAdding(false);
-                    setOwner("");
-                  }
-                  return ok;
-                }}
-                open
-              />
-            )}
-          </div>
-        ) : (
-          <div className="row tall">
-            <Plus size={15} className="lead faint" />
-            <span className="lines">
-              <span className="title">{t("settings.githubOwnerAdd")}</span>
-              <span className="sub wrap">{t("settings.githubOwnerWhy")}</span>
-            </span>
-            <span className="end">
-              <button className="btn" onClick={() => setAdding(true)}>
-                {t("settings.keyAdd")}
-              </button>
-            </span>
-          </div>
-        )}
+        <GitHubConnect />
         <KeyRow name="linear" k={s.keys.linear || { state: "missing" }} save={save} />
       </div>
+      {!anyToken && !tokens ? (
+        <div className="boxed" style={{ marginTop: 10 }}>
+          <div className="row tall">
+            <KeyRound size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("gh.tokens")}</span>
+              <span className="sub wrap">{t("gh.tokensDesc")}</span>
+            </span>
+            <span className="end">
+              <button className="btn quiet" onClick={() => setTokens(true)}>
+                {t("gh.show")}
+              </button>
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="boxed" style={{ marginTop: 10 }}>
+          <KeyRow name="github" k={s.keys.github || { state: "missing" }} save={save} />
+          {owners.map((name) => (
+            <KeyRow key={name} name={name} k={s.keys[name]} save={save} />
+          ))}
+          {adding ? (
+            <div className="key-row">
+              <div className="row tall">
+                <KeyRound size={15} className="lead faint" />
+                <span className="lines">
+                  <span className="title">{t("settings.githubOwnerAdd")}</span>
+                  <span className="sub wrap">{t("settings.githubOwnerHint")}</span>
+                </span>
+              </div>
+              <div className="key-form">
+                <input className="input" autoFocus placeholder={t("settings.githubOwner")} value={owner} onChange={(e) => setOwner(e.target.value.trim())} />
+                <button type="button" className="btn quiet" onClick={() => setAdding(false)}>
+                  {t("common.cancel")}
+                </button>
+              </div>
+              {/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) && (
+                <KeyRow
+                  name={"github:" + owner.toLowerCase()}
+                  k={{ state: "missing" }}
+                  save={async (path, body, done) => {
+                    const ok = await save(path, body, done);
+                    if (ok) {
+                      setAdding(false);
+                      setOwner("");
+                    }
+                    return ok;
+                  }}
+                  open
+                />
+              )}
+            </div>
+          ) : (
+            <div className="row tall">
+              <Plus size={15} className="lead faint" />
+              <span className="lines">
+                <span className="title">{t("settings.githubOwnerAdd")}</span>
+                <span className="sub wrap">{t("settings.githubOwnerWhy")}</span>
+              </span>
+              <span className="end">
+                <button className="btn" onClick={() => setAdding(true)}>
+                  {t("settings.keyAdd")}
+                </button>
+              </span>
+            </div>
+          )}
+        </div>
+      )}
     </Section>
   );
 }
@@ -860,7 +962,7 @@ function KeyRow({ name, k, save, open }: { name: string; k: KeyState; save: Save
 // ThisComputer, in the desktop app, has the computer it runs on run tasks for kamar: kamar connects it, and the app
 // keeps kamar worker running in WSL. The Access service token's secret stays on the computer.
 function ThisComputer({ machines }: { machines?: Machine[] }) {
-  const { data: me } = useData<{ access?: boolean }>("/me");
+  const { data: me } = useData<{ access?: boolean; accessKept?: boolean }>("/me");
   const [state, setState] = useState<WorkerState>();
   const [name, setName] = useState("");
   const [slots, setSlots] = useState(3);
@@ -882,8 +984,10 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
     setBusy(true);
     setError(undefined);
     try {
-      const got = await api<{ token: string }>("/machines/connect", { name: name.trim() });
-      const r = await askWorker({ action: "enable", server: location.origin, token: got.token, machine: name.trim(), slots, accessId, accessSecret });
+      const got = await api<{ token: string; access_id?: string; access_secret?: string }>("/machines/connect", { name: name.trim() });
+      const id = accessId.trim() || got.access_id || "";
+      const secret = accessSecret.trim() || got.access_secret || "";
+      const r = await askWorker({ action: "enable", server: location.origin, token: got.token, machine: name.trim(), slots, accessId: id, accessSecret: secret });
       setState(r.state);
       if (r.error) setError(r.error);
       else {
@@ -958,7 +1062,7 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
           <Field label={t("where.thisSlots")} desc={t("where.thisSlotsDesc")}>
             <input className="input" type="number" min={1} max={16} value={slots} onChange={(e) => setSlots(Number(e.target.value) || 1)} />
           </Field>
-          {me?.access && (
+          {me?.access && !me.accessKept && (
             <Field label={t("where.thisAccess")} desc={t("where.thisAccessDesc")} wide>
               <div className="grid2">
                 <input className="input mono" placeholder="Client ID" value={accessId} onChange={(e) => setAccessId(e.target.value)} />
@@ -968,7 +1072,7 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
           )}
           {error && <div className="error">{error}</div>}
           <div className="this-foot">
-            <button className="btn primary" disabled={busy || !name.trim() || (!!me?.access && (!accessId.trim() || !accessSecret.trim()))} onClick={enable}>
+            <button className="btn primary" disabled={busy || !name.trim() || (!!me?.access && !me.accessKept && (!accessId.trim() || !accessSecret.trim()))} onClick={enable}>
               {t("where.thisOn")}
             </button>
           </div>
