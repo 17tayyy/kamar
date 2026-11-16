@@ -34,8 +34,8 @@ type Exec struct {
 	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
 	IdentityFor func(source string) (repo.Identity, bool)
 	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
-	NotesFor func(ctx context.Context, t store.Task) string
-	stopEvery   time.Duration
+	NotesFor  func(ctx context.Context, t store.Task) string
+	stopEvery time.Duration
 }
 
 // Record is where a task's run is recorded: its plan usage, how it ended, its pull request, and whether someone

@@ -36,7 +36,7 @@ type Client struct {
 // their project says, and running ones to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
-	Stop []string `json:"stop"`
+	Stop  []string      `json:"stop"`
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
