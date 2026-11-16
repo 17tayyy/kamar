@@ -1,7 +1,9 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	pathpkg "path"
 	"strconv"
@@ -213,12 +215,11 @@ type brainResult struct {
 // brainPush takes what a computer changed in its copy of the brain, each file over the version it last had; a file
 // that changed here since comes back as a conflict, for the computer to keep both.
 func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 	var in struct {
 		Uploads []brainUpload `json:"uploads"`
 	}
-	if err := read(r, &in); err != nil {
-		fail(w, http.StatusBadRequest, err)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, fmt.Errorf("the request's JSON: %v", err))
 		return
 	}
 	results := []brainResult{}

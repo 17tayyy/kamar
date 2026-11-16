@@ -245,8 +245,15 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 			uploads = append(uploads, remote.BrainUpload{Path: rel, Base: sha, Removed: true})
 		}
 	}
-	for start := 0; start < len(uploads); start += 100 {
-		batch := uploads[start:min(start+100, len(uploads))]
+	// Uploads go in batches of up to 100 files and about 4 MB, well within what the server takes at once.
+	for start := 0; start < len(uploads); {
+		end, size := start, 0
+		for end < len(uploads) && end-start < 100 && (end == start || size+len(uploads[end].Content) < 4<<20) {
+			size += len(uploads[end].Content)
+			end++
+		}
+		batch := uploads[start:end]
+		start = end
 		results, err := b.client.BrainPush(ctx, batch)
 		if err != nil {
 			return sent, err
