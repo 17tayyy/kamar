@@ -11,14 +11,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
 // Worker runs on the computer called Machine up to Slots of the tasks kamar's server has for it at once, with Exec,
-// whose factory keeps its clones, worktrees and runs here, and whose publisher opens pull requests with this
-// computer's own GitHub token. Identity, when set, reads who a task's commits are by when its project says.
+// whose factory keeps its clones, worktrees and runs here; it borrows the GitHub token the server gives with each task
+// to clone, push and open its pull request, or uses this computer's own when the server gives none. Identity, when set, reads who a task's commits are by when its project says.
 type Worker struct {
 	Client   Client
 	Machine  string
@@ -72,7 +74,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		mu.Unlock()
 		for _, ct := range c.Tasks {
-			t, author := ct.Task, ct.Author
+			t, author, token := ct.Task, ct.Author, ct.GitHub
 			tctx, cancel := context.WithCancelCause(ctx)
 			mu.Lock()
 			running[t.ID] = cancel
@@ -81,7 +83,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			go func() {
 				defer wg.Done()
 				defer cancel(nil)
-				w.run(tctx, t, author)
+				w.run(tctx, t, author, token)
 				mu.Lock()
 				delete(running, t.ID)
 				mu.Unlock()
@@ -91,10 +93,20 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
-func (w *Worker) run(ctx context.Context, t store.Task, author string) {
+func (w *Worker) run(ctx context.Context, t store.Task, author, token string) {
 	w.say(t.ID + " started: " + firstLine(t.Text))
 	exec := w.Exec
 	exec.Record = Recorder{Client: w.Client}
+	if token != "" {
+		exec.Factory.Token = func(string) string { return token }
+		exec.Publisher = func(ctx context.Context, source string) (factory.Publisher, error) {
+			r, err := github.Upstream(ctx, source)
+			if err != nil {
+				return nil, err
+			}
+			return github.Publisher{Repo: r, Client: github.Client{Token: token}}, nil
+		}
+	}
 	if author != "" && w.Identity != nil {
 		if id, ok := w.Identity(author); ok {
 			exec.IdentityFor = func(string) (repo.Identity, bool) { return id, true }

@@ -843,3 +843,62 @@ func TestAPairedDeviceConnectsItsComputer(t *testing.T) {
 		t.Errorf("an unpaired device connecting a computer: %d", code)
 	}
 }
+
+func TestATokenForEachOwner(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	k := setup(t)
+	k.pair()
+	k.s.Config.Update(func(c *config.Config) error { c.Repos = nil; return nil })
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/user":
+			w.Write([]byte(`{"login":"me"}`))
+		case r.URL.Path == "/user/repos" && r.Header.Get("Authorization") == "Bearer ghp_mine":
+			w.Write([]byte(`[{"name":"ardiq","owner":{"login":"me"}}]`))
+		case r.URL.Path == "/user/repos" && r.Header.Get("Authorization") == "Bearer ghp_work":
+			w.Write([]byte(`[{"name":"api","owner":{"login":"Intake"},"private":true},{"name":"ardiq","owner":{"login":"me"}}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	mine, _ := github.TokenFile()
+	os.MkdirAll(filepath.Dir(mine), 0o700)
+	os.WriteFile(mine, []byte("ghp_mine\n"), 0o600)
+	k.s.Keys = map[string]Key{"github": {File: github.TokenFile, Who: func(_ context.Context, key string) (string, error) {
+		if !strings.HasPrefix(key, "ghp_") {
+			return "", errors.New("bad")
+		}
+		return "me", nil
+	}}}
+	k.s.GitHubAPI = gh.URL
+
+	if code, body := k.do("POST", "/api/settings/keys", `{"name":"github:../etc","key":"ghp_work"}`); code != 404 {
+		t.Errorf("a key for an owner that is not one: %d %s", code, body)
+	}
+	code, body := k.do("POST", "/api/settings/keys", `{"name":"github:Intake","key":"ghp_work"}`)
+	if code != 200 || !strings.Contains(body, `"github:intake":{"state":"saved","who":"me"}`) {
+		t.Fatalf("saving Intake's token: %d %s", code, body)
+	}
+	_, body = k.do("GET", "/api/settings/found", "")
+	if strings.Count(body, `"shown":"me/ardiq"`) != 1 || !strings.Contains(body, `"shown":"Intake/api"`) {
+		t.Errorf("found with two tokens: %s", body)
+	}
+	k.do("POST", "/api/settings/repos", `{"sources":["https://github.com/Intake/api.git"]}`)
+	task, _ := k.s.Store.Add(store.Task{Source: "https://github.com/Intake/api.git", Text: "x", Machine: "desk"})
+	app := k.token
+	_, body = k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var got struct{ Token string }
+	json.Unmarshal([]byte(body), &got)
+	k.token = got.Token
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	if !strings.Contains(body, task.ID) || !strings.Contains(body, `"github":"ghp_work"`) {
+		t.Errorf("the computer got %s", body)
+	}
+	k.token = app
+	if code, body := k.do("POST", "/api/settings/keys", `{"name":"github:intake","remove":true}`); code != 200 || strings.Contains(body, "github:intake") {
+		t.Errorf("removing Intake's token: %d %s", code, body)
+	}
+}

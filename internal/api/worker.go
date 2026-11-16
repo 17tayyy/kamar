@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -38,10 +40,12 @@ type Claimed struct {
 	Stop  []string      `json:"stop"`
 }
 
-// ClaimedTask is a task a computer is to run.
+// ClaimedTask is a task a computer is to run, with the GitHub token for its repository, which the computer borrows to
+// clone it, push its branch and open its pull request.
 type ClaimedTask struct {
 	Task   store.Task `json:"task"`
 	Author string     `json:"author,omitempty"`
+	GitHub string     `json:"github,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +94,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
-			ct := ClaimedTask{Task: t}
+			ct := ClaimedTask{Task: t, GitHub: s.tokenFor(r.Context(), t.Source)}
 			if s.Config != nil {
 				c := s.Config.Get()
 				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
@@ -359,3 +363,14 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"token": token, "device": worker.ID})
 }
 
+// tokenFor is the GitHub token for the repository at source: its owner's, when kamar keeps one, or kamar's own.
+func (s *Server) tokenFor(ctx context.Context, source string) string {
+	r, err := github.Upstream(ctx, source)
+	if err != nil {
+		return s.githubToken()
+	}
+	if t := s.readKey("github:" + strings.ToLower(r.Owner)); t != "" {
+		return t
+	}
+	return s.githubToken()
+}

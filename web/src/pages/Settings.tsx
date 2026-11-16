@@ -701,21 +701,80 @@ const keyInfo: Record<string, { title: string; desc: string; url: string }> = {
   linear: { title: "Linear", desc: "settings.linearKeyDesc", url: "https://linear.app/settings/account/security" },
 };
 
+// infoOf describes a key: one of kamar's, or the GitHub token of one owner, named github:<owner>.
+function infoOf(name: string) {
+  const owner = name.startsWith("github:") ? name.slice(7) : "";
+  if (owner) return { title: "GitHub · " + owner, desc: "settings.githubOwnerDesc", url: keyInfo.github.url };
+  return keyInfo[name];
+}
+
 function Keys({ s, save }: { s: SettingsData; save: Save }) {
+  const owners = Object.keys(s.keys)
+    .filter((n) => n.startsWith("github:"))
+    .sort();
+  const [adding, setAdding] = useState(false);
+  const [owner, setOwner] = useState("");
   return (
     <Section title={t("settings.keys")} desc={t("settings.keysDesc")}>
       <div className="boxed">
-        {Object.keys(keyInfo).map((name) => (
-          <KeyRow key={name} name={name} k={s.keys[name] || { state: "missing" }} save={save} />
+        <KeyRow name="github" k={s.keys.github || { state: "missing" }} save={save} />
+        {owners.map((name) => (
+          <KeyRow key={name} name={name} k={s.keys[name]} save={save} />
         ))}
+        {adding ? (
+          <div className="key-row">
+            <div className="row tall">
+              <KeyRound size={15} className="lead faint" />
+              <span className="lines">
+                <span className="title">{t("settings.githubOwnerAdd")}</span>
+                <span className="sub wrap">{t("settings.githubOwnerHint")}</span>
+              </span>
+            </div>
+            <div className="key-form">
+              <input className="input" autoFocus placeholder={t("settings.githubOwner")} value={owner} onChange={(e) => setOwner(e.target.value.trim())} />
+              <button type="button" className="btn quiet" onClick={() => setAdding(false)}>
+                {t("common.cancel")}
+              </button>
+            </div>
+            {/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) && (
+              <KeyRow
+                name={"github:" + owner.toLowerCase()}
+                k={{ state: "missing" }}
+                save={async (path, body, done) => {
+                  const ok = await save(path, body, done);
+                  if (ok) {
+                    setAdding(false);
+                    setOwner("");
+                  }
+                  return ok;
+                }}
+                open
+              />
+            )}
+          </div>
+        ) : (
+          <div className="row tall">
+            <Plus size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("settings.githubOwnerAdd")}</span>
+              <span className="sub wrap">{t("settings.githubOwnerWhy")}</span>
+            </span>
+            <span className="end">
+              <button className="btn" onClick={() => setAdding(true)}>
+                {t("settings.keyAdd")}
+              </button>
+            </span>
+          </div>
+        )}
+        <KeyRow name="linear" k={s.keys.linear || { state: "missing" }} save={save} />
       </div>
     </Section>
   );
 }
 
-function KeyRow({ name, k, save }: { name: string; k: KeyState; save: Save }) {
-  const info = keyInfo[name];
-  const [editing, setEditing] = useState(false);
+function KeyRow({ name, k, save, open }: { name: string; k: KeyState; save: Save; open?: boolean }) {
+  const info = infoOf(name);
+  const [editing, setEditing] = useState(!!open);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit() {

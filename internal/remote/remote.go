@@ -35,6 +35,7 @@ type Claimed struct {
 	Tasks []struct {
 		Task   store.Task `json:"task"`
 		Author string     `json:"author"`
+		GitHub string     `json:"github"`
 	} `json:"tasks"`
 	Stop []string `json:"stop"`
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -65,6 +66,52 @@ func TokenFile() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "github-token"), nil
+}
+
+// ownerName is what an owner on GitHub may be called, a user or an organization.
+var ownerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+
+// TokenFileFor is where kamar keeps the token for the repositories of one owner on GitHub, such as an organization
+// a fine-grained token of the user's own does not reach: github-token-<owner> in kamar's config folder.
+func TokenFileFor(owner string) (string, error) {
+	if !ownerName.MatchString(owner) {
+		return "", fmt.Errorf("%q is not an owner on GitHub", owner)
+	}
+	dir, err := config.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "github-token-"+strings.ToLower(owner)), nil
+}
+
+// TokenFor reads the token for the repositories of owner: the owner's own when kamar keeps one, or kamar's token.
+func TokenFor(owner string) (string, error) {
+	if path, err := TokenFileFor(owner); err == nil {
+		if _, err := os.Stat(path); err == nil {
+			return ReadToken(path)
+		}
+	}
+	path, err := TokenFile()
+	if err != nil {
+		return "", err
+	}
+	return ReadToken(path)
+}
+
+// Owners lists the owners kamar keeps a token of their own for, in lower case.
+func Owners() []string {
+	dir, err := config.Dir()
+	if err != nil {
+		return nil
+	}
+	entries, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range entries {
+		if owner, ok := strings.CutPrefix(e.Name(), "github-token-"); ok && ownerName.MatchString(owner) && !e.IsDir() {
+			out = append(out, owner)
+		}
+	}
+	return out
 }
 
 // ReadToken reads the token from path, refusing a file others can read.

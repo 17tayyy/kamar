@@ -90,7 +90,14 @@ func (f *agentFlags) factory(data string, onEvent func(agent.Event)) (factory.Fa
 		Limits:   factory.Limits{MaxTurns: f.maxTurns, Agent: f.agentTime, Gate: f.gateTime, Rounds: f.rounds},
 		Identity: id,
 		Review:   !f.noReview,
-		Token:    func() string { t, _ := githubToken(); return t },
+		Token: func(source string) string {
+			r, ok := github.ParseRemote(source)
+			if !ok {
+				return ""
+			}
+			t, _ := github.TokenFor(r.Owner)
+			return t
+		},
 	}, nil
 }
 
@@ -128,17 +135,13 @@ func githubAccess() watch.GitHub {
 	var mu sync.Mutex
 	checked := map[pair]bool{}
 	return func(ctx context.Context, source string) (github.Repo, github.Client, error) {
-		path, err := github.TokenFile()
-		if err != nil {
-			return github.Repo{}, github.Client{}, err
-		}
-		token, err := github.ReadToken(path)
-		if err != nil {
-			return github.Repo{}, github.Client{}, err
-		}
-		r, err := github.Upstream(ctx, source)
+		r, uerr := github.Upstream(ctx, source)
+		token, err := github.TokenFor(r.Owner)
 		if err != nil {
 			return r, github.Client{}, err
+		}
+		if uerr != nil {
+			return r, github.Client{}, uerr
 		}
 		c := github.Client{Token: token}
 		mu.Lock()

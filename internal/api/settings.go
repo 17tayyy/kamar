@@ -123,7 +123,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		}()
 	}
 	var mu sync.Mutex
-	for name, k := range s.Keys {
+	for name, k := range s.allKeys() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -339,18 +339,22 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	gh := map[string]string{"state": "none"}
-	if token := s.githubToken(); token != "" {
+	listedOnce := map[string]bool{}
+	for _, token := range s.githubTokens() {
 		listed, err := github.Client{Token: token, API: s.GitHubAPI}.Repos(ctx, 300)
 		if err != nil {
-			gh = map[string]string{"state": "error", "problem": err.Error()}
+			if gh["state"] != "ok" {
+				gh = map[string]string{"state": "error", "problem": err.Error()}
+			}
 		} else {
-			gh["state"] = "ok"
+			gh = map[string]string{"state": "ok"}
 		}
 		for _, l := range listed {
 			name := l.Repo.String()
-			if checkedOut[name] {
+			if checkedOut[name] || listedOnce[name] {
 				continue
 			}
+			listedOnce[name] = true
 			pushed := l.Pushed
 			out = append(out, foundView{Source: l.Repo.CloneURL(), Shown: name, Name: l.Repo.Name, Kind: "github", GitHub: name,
 				Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
@@ -359,9 +363,64 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"root": shown(home), "repos": out, "github": gh})
 }
 
+// allKeys are the keys kamar keeps: its own, and a GitHub token for each owner it keeps one for, named github:<owner>,
+// as for an organization the user's own token does not reach.
+func (s *Server) allKeys() map[string]Key {
+	out := map[string]Key{}
+	for name, k := range s.Keys {
+		out[name] = k
+	}
+	if _, ok := s.Keys["github"]; ok {
+		for _, owner := range github.Owners() {
+			if k, ok := s.ownerKey(owner); ok {
+				out["github:"+owner] = k
+			}
+		}
+	}
+	return out
+}
+
+// ownerKey is the key of the GitHub token for one owner's repositories, checked as kamar's own token is.
+func (s *Server) ownerKey(owner string) (Key, bool) {
+	gh, ok := s.Keys["github"]
+	if !ok {
+		return Key{}, false
+	}
+	if _, err := github.TokenFileFor(owner); err != nil {
+		return Key{}, false
+	}
+	return Key{File: func() (string, error) { return github.TokenFileFor(owner) }, Who: gh.Who}, true
+}
+
 // githubToken is the GitHub token saved for kamar, or empty when there is none.
 func (s *Server) githubToken() string {
-	k, ok := s.Keys["github"]
+	return s.readKey("github")
+}
+
+// githubTokens are the GitHub tokens kamar keeps, its own first.
+func (s *Server) githubTokens() []string {
+	var out []string
+	for _, name := range append([]string{"github"}, ownerKeyNames(s.allKeys())...) {
+		if t := s.readKey(name); t != "" && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func ownerKeyNames(keys map[string]Key) []string {
+	var out []string
+	for name := range keys {
+		if strings.HasPrefix(name, "github:") {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (s *Server) readKey(name string) string {
+	k, ok := s.allKeys()[name]
 	if !ok || k.File == nil {
 		return ""
 	}
@@ -595,7 +654,10 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	k, ok := s.Keys[in.Name]
+	k, ok := s.allKeys()[in.Name]
+	if owner, isOwner := strings.CutPrefix(in.Name, "github:"); !ok && isOwner {
+		k, ok = s.ownerKey(owner)
+	}
 	if !ok {
 		fail(w, http.StatusNotFound, fmt.Errorf("kamar keeps no key named %q", in.Name))
 		return

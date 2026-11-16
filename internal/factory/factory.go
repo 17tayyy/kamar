@@ -47,15 +47,16 @@ type Factory struct {
 	Limits   Limits
 	Identity repo.Identity
 	Review   bool
-	// Token is the GitHub token to read repositories on GitHub with, read each time; nil or empty when there is none.
-	Token func() string
+	// Token is the GitHub token to read a repository on GitHub with, by its source, read each time; nil or empty when
+	// there is none.
+	Token func(source string) string
 }
 
-func (f Factory) token() string {
+func (f Factory) token(source string) string {
 	if f.Token == nil {
 		return ""
 	}
-	return f.Token()
+	return f.Token(source)
 }
 
 // agentSettings are the Claude Code settings every agent runs with: no auto memory, since what an agent learns goes
@@ -257,7 +258,7 @@ func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree
 	var err error
 	repo.Locked(dir, func() {
 		var clone repo.Clone
-		if clone, err = repo.Sync(ctx, t.Source, dir, f.token()); err != nil {
+		if clone, err = repo.Sync(ctx, t.Source, dir, f.token(t.Source)); err != nil {
 			return
 		}
 		base := t.Base
