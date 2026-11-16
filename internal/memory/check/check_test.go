@@ -574,3 +574,12 @@ func TestRunFindsASupersededNoteThatIsGone(t *testing.T) {
 		t.Errorf("findings = %v", got)
 	}
 }
+
+func TestAtARefAFolderIsFoundByItsFiles(t *testing.T) {
+	r := &repo{dir: "/x/api", atRef: true, tracked: []string{"app/operator/service.py", "README.md"}}
+	for path, want := range map[string]bool{"api/app/operator/": true, "app/operator": true, "app/other/": false, "README.md": true, "app/op": false} {
+		if got := r.has(path); got != want {
+			t.Errorf("has(%q) = %v", path, got)
+		}
+	}
+}

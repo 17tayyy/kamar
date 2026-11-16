@@ -119,7 +119,8 @@ func (r *repo) has(path string) bool {
 		return true
 	}
 	if r.atRef {
-		return false
+		dir := strings.TrimSuffix(rel, "/") + "/"
+		return slices.ContainsFunc(r.tracked, func(p string) bool { return strings.HasPrefix(p, dir) })
 	}
 	_, err := os.Stat(filepath.Join(r.dir, rel))
 	return err == nil
