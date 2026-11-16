@@ -82,8 +82,18 @@ func (d *voiceDesk) drop(j *voiceJob) {
 	delete(d.taken, j.id)
 }
 
-// claim gives the computer called machine the next recording, waiting up to wait for one.
-func (d *voiceDesk) claim(ctx context.Context, machine string, wait time.Duration) *voiceJob {
+// poke wakes the computers waiting for recordings, as when a live one starts.
+func (d *voiceDesk) poke() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.init()
+	close(d.wake)
+	d.wake = make(chan struct{})
+}
+
+// claim gives the computer called machine the next recording, a whole one or one under way, waiting up to wait for
+// one.
+func (d *voiceDesk) claim(ctx context.Context, machine string, wait time.Duration, live *liveDesk) (*voiceJob, *liveVoice) {
 	deadline := time.After(wait)
 	for {
 		d.mu.Lock()
@@ -94,18 +104,21 @@ func (d *voiceDesk) claim(ctx context.Context, machine string, wait time.Duratio
 			d.queue = d.queue[1:]
 			d.taken[j.id] = j
 			d.mu.Unlock()
-			return j
+			return j, nil
 		}
 		wake := d.wake
 		d.mu.Unlock()
+		if lv := live.next(); lv != nil {
+			return nil, lv
+		}
 		select {
 		case <-ctx.Done():
-			return nil
+			return nil, nil
 		case <-deadline:
 			d.mu.Lock()
 			d.asking[machine] = time.Now()
 			d.mu.Unlock()
-			return nil
+			return nil, nil
 		case <-wake:
 		}
 	}
@@ -192,12 +205,18 @@ func (s *Server) claimVoice(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]any{"off": true})
 		return
 	}
-	j := s.voices.claim(r.Context(), in.Machine, wait)
-	if j == nil {
+	j, lv := s.voices.claim(r.Context(), in.Machine, wait, &s.live)
+	switch {
+	case j != nil:
+		reply(w, http.StatusOK, map[string]any{"id": j.id, "type": j.kind, "language": j.language, "audio": j.audio})
+	case lv != nil:
+		lv.mu.Lock()
+		defer lv.mu.Unlock()
+		reply(w, http.StatusOK, map[string]any{"live": lv.id, "type": lv.kind, "language": lv.language, "audio": lv.audio,
+			"have": len(lv.audio), "ended": lv.ended})
+	default:
 		reply(w, http.StatusOK, map[string]any{})
-		return
 	}
-	reply(w, http.StatusOK, map[string]any{"id": j.id, "type": j.kind, "language": j.language, "audio": j.audio})
 }
 
 // voiceDone takes what a computer heard in a recording, or why it could not.

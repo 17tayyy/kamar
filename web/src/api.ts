@@ -329,7 +329,7 @@ export interface Step {
 }
 
 export interface LiveEvent {
-  type: "hello" | "changed" | "agent" | "strange" | "turn" | "notify";
+  type: "hello" | "changed" | "agent" | "strange" | "turn" | "notify" | "voice";
   data?: any;
 }
 

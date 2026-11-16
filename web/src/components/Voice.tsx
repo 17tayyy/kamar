@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { signedOut } from "../api";
+import { signedOut, useLive } from "../api";
 import { t } from "../i18n";
 import { toast } from "./Toast";
 
@@ -8,8 +8,10 @@ export type RecorderState = "idle" | "starting" | "recording" | "transcribing";
 const formats = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 
 // useRecorder records from the microphone and has kamar write down what was said: start, then stop to transcribe it,
-// or cancel to drop it. level is how loud it hears, from 0 to 1, for the meter.
-export function useRecorder(onText: (text: string) => void) {
+// or cancel to drop it. level is how loud it hears, from 0 to 1, for the meter. When one of the user's computers
+// transcribes, the recording goes to it in pieces as it is made, and onPartial hears what was said so far as it
+// changes, null once it is dropped; onText hears what was said in the end.
+export function useRecorder(onText: (text: string) => void, onPartial?: (text: string | null) => void) {
   const [state, setState] = useState<RecorderState>("idle");
   const [level, setLevel] = useState(0);
   const [since, setSince] = useState(0);
@@ -17,10 +19,18 @@ export function useRecorder(onText: (text: string) => void) {
   const stateRef = useRef<RecorderState>("idle");
   const textRef = useRef(onText);
   textRef.current = onText;
+  const partialRef = useRef(onPartial);
+  partialRef.current = onPartial;
+  const session = useRef<string | null>(null);
   const set = (s: RecorderState) => {
     stateRef.current = s;
     setState(s);
   };
+  useLive((e) => {
+    if (e.type !== "voice" || stateRef.current === "idle") return;
+    const d = e.data as { session?: string; text?: string };
+    if (d.session && d.session === session.current && typeof d.text === "string") partialRef.current?.(d.text);
+  });
 
   function release() {
     const l = live.current;
@@ -31,6 +41,28 @@ export function useRecorder(onText: (text: string) => void) {
     setLevel(0);
   }
   useEffect(() => release, []);
+
+  function said(text: string | undefined) {
+    if (text) textRef.current(text);
+    else {
+      partialRef.current?.(null);
+      toast(t("voice.nothing"), { kind: "info" });
+    }
+  }
+
+  // whole sends the recording in one piece, as when nobody writes it down as it goes.
+  async function whole(blob: Blob) {
+    const res = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": blob.type }, body: blob, credentials: "same-origin", redirect: "manual" });
+    if (signedOut(res)) return;
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 503 && data.code === "voice_off") {
+      partialRef.current?.(null);
+      toast(t("voice.off"), { kind: "info", sub: t("voice.offSub") });
+      return;
+    }
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    said(data.text);
+  }
 
   async function start() {
     if (stateRef.current !== "idle") return;
@@ -45,32 +77,70 @@ export function useRecorder(onText: (text: string) => void) {
     }
     const mimeType = formats.find((f) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(f));
     const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    const kind = rec.mimeType || mimeType || "audio/webm";
+    // The recording starts at once; its pieces wait for the session, which the server opens meanwhile.
+    const opened: Promise<string | null> = fetch("/api/voice/live", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: kind }),
+      credentials: "same-origin",
+      redirect: "manual",
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 503 && data.code === "voice_off") {
+          toast(t("voice.off"), { kind: "info", sub: t("voice.offSub") });
+          cancel();
+          return null;
+        }
+        return res.ok && data.session ? (data.session as string) : null;
+      })
+      .catch(() => null);
+    opened.then((id) => (session.current = id));
+    let uploads: Promise<unknown> = Promise.resolve();
     const chunks: Blob[] = [];
     const began = Date.now();
-    rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
+    rec.ondataavailable = (e) => {
+      if (e.data.size === 0) return;
+      chunks.push(e.data);
+      const piece = e.data;
+      uploads = uploads.then(async () => {
+        const id = await opened;
+        if (id) await fetch(`/api/voice/live/${id}/audio`, { method: "POST", headers: { "Content-Type": kind }, body: piece, credentials: "same-origin" }).catch(() => {});
+      });
+    };
     rec.onstop = async () => {
       const cancelled = live.current.cancelled;
       release();
+      const id = await opened;
+      const end = (body: object) =>
+        fetch(`/api/voice/live/${id}/end`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin" });
       if (cancelled || Date.now() - began < 400 || chunks.length === 0) {
+        if (id) end({ cancel: true }).catch(() => {});
+        session.current = null;
+        partialRef.current?.(null);
         set("idle");
         return;
       }
       set("transcribing");
-      const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
       try {
-        const res = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": blob.type }, body: blob, credentials: "same-origin", redirect: "manual" });
-        if (signedOut(res)) return;
-        const data = await res.json().catch(() => ({}));
-        if (res.status === 503 && data.code === "voice_off") {
-          toast(t("voice.off"), { kind: "info", sub: t("voice.offSub") });
-          return;
+        let done = false;
+        if (id) {
+          await uploads;
+          const res = await end({}).catch(() => null);
+          if (res && signedOut(res)) return;
+          const data = res ? await res.json().catch(() => ({})) : {};
+          if (res?.ok) {
+            said(data.text);
+            done = true;
+          }
         }
-        if (!res.ok) throw new Error(data.error || res.statusText);
-        if (data.text) textRef.current(data.text);
-        else toast(t("voice.nothing"), { kind: "info" });
+        if (!done) await whole(new Blob(chunks, { type: kind }));
       } catch (e) {
+        partialRef.current?.(null);
         toast((e as Error).message, { kind: "error" });
       } finally {
+        session.current = null;
         set("idle");
       }
     };
@@ -93,7 +163,7 @@ export function useRecorder(onText: (text: string) => void) {
     } catch {
       /* the meter is a nicety */
     }
-    rec.start();
+    rec.start(1000);
     setSince(began);
     set("recording");
     if (live.current.stopWanted) rec.stop();

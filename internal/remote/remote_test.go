@@ -2,6 +2,10 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -13,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -197,4 +202,65 @@ func TestAComputerRunsTheServersKamar(t *testing.T) {
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel2()
 	w.Run(ctx2)
+}
+
+func TestAComputerWritesDownWhatIsSaidAsItIsSaid(t *testing.T) {
+	s, _, url, token := server(t)
+	s.Config = config.Fixed(config.Config{})
+	events, stop := s.Hub.Subscribe()
+	defer stop()
+	c := Client{Server: url, Token: token}
+	w := &Worker{Client: c, Machine: "desk", Slots: 1, Wait: time.Second, LiveEvery: 50 * time.Millisecond,
+		Transcribe: func(_ context.Context, audio []byte, kind, _ string) (string, error) {
+			return fmt.Sprintf("heard %d bytes of %s", len(audio), kind), nil
+		}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+
+	call := func(path, ctype, body string) (int, string) {
+		req, _ := http.NewRequest("POST", url+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", ctype)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		data, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(data)
+	}
+	var session struct{ Session string }
+	for i := 0; i < 100 && session.Session == ""; i++ {
+		_, body := call("/api/voice/live", "application/json", `{"type":"audio/webm"}`)
+		json.Unmarshal([]byte(body), &session)
+		time.Sleep(30 * time.Millisecond)
+	}
+	if session.Session == "" {
+		t.Fatal("no recording could start with a computer that transcribes")
+	}
+	call("/api/voice/live/"+session.Session+"/audio", "audio/webm", "1234")
+	var partial string
+	deadline := time.After(5 * time.Second)
+	for partial == "" {
+		select {
+		case e := <-events:
+			if e.Type == "voice" {
+				partial = e.Data.(map[string]string)["text"]
+			}
+		case <-deadline:
+			t.Fatal("nothing was written down while the user talked")
+		}
+	}
+	if partial != "heard 4 bytes of audio/webm" {
+		t.Errorf("what was said so far: %q", partial)
+	}
+	call("/api/voice/live/"+session.Session+"/audio", "audio/webm", "5678")
+	code, body := call("/api/voice/live/"+session.Session+"/end", "application/json", `{}`)
+	if code != 200 || !strings.Contains(body, `"text":"heard 8 bytes of audio/webm"`) {
+		t.Errorf("what was said in the end: %d %s", code, body)
+	}
+	if code, _ := call("/api/voice/live/"+session.Session+"/audio", "audio/webm", "9"); code != 410 {
+		t.Errorf("a piece of a recording that ended: %d", code)
+	}
 }

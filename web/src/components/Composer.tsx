@@ -245,25 +245,45 @@ export function Composer({
   const held = useRef(false);
   const spaceAt = useRef<number | null>(null);
   const insertAt = useRef<number | null>(null);
-  const rec = useRecorder((heard) => {
-    const prev = textNow.current;
+  // What was said goes where the caret was, into the text as it was when the user started talking: while they talk,
+  // what was said so far, which changes as kamar hears more, and in the end what was said.
+  const before = useRef<string | null>(null);
+  function place(heard: string) {
+    if (before.current === null) before.current = textNow.current;
+    const prev = before.current;
     const at = Math.min(insertAt.current ?? prev.length, prev.length);
-    const before = prev.slice(0, at);
-    const after = prev.slice(at);
-    const next = before + (before && !/\s$/.test(before) ? " " : "") + heard + (after && !/^\s/.test(after) ? " " : "") + after;
-    if (me?.voice?.send && !busy && next.trim().split(/\s+/).length >= 3) {
-      onSend(next.trim(), chosenNow.current);
-      setText("");
-      setChosen([]);
-      return;
-    }
-    setText(next);
-    const caret = (before + (before && !/\s$/.test(before) ? " " : "") + heard).length;
-    requestAnimationFrame(() => {
-      ref.current?.focus();
-      ref.current?.setSelectionRange(caret, caret);
-    });
-  });
+    const head = prev.slice(0, at);
+    const tail = prev.slice(at);
+    const lead = head + (head && !/\s$/.test(head) ? " " : "") + heard;
+    return { next: lead + (tail && !/^\s/.test(tail) ? " " : "") + tail, caret: lead.length };
+  }
+  const rec = useRecorder(
+    (heard) => {
+      const { next, caret } = place(heard);
+      before.current = null;
+      if (me?.voice?.send && !busy && next.trim().split(/\s+/).length >= 3) {
+        onSend(next.trim(), chosenNow.current);
+        setText("");
+        setChosen([]);
+        return;
+      }
+      setText(next);
+      requestAnimationFrame(() => {
+        ref.current?.focus();
+        ref.current?.setSelectionRange(caret, caret);
+      });
+    },
+    (heard) => {
+      if (heard === null) {
+        if (before.current !== null) setText(before.current);
+        before.current = null;
+        return;
+      }
+      const { next, caret } = place(heard);
+      setText(next);
+      requestAnimationFrame(() => ref.current?.setSelectionRange(caret, caret));
+    },
+  );
   function listen() {
     if (rec.state === "recording" || rec.state === "starting") {
       rec.stop();

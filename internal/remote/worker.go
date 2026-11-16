@@ -39,6 +39,8 @@ type Worker struct {
 	Update   func(ctx context.Context, version string) error
 	// Transcribe, when set, has this computer transcribe the recordings the server has for it, as it asks for them.
 	Transcribe func(ctx context.Context, audio []byte, contentType, language string) (string, error)
+	// LiveEvery is how often, at most, a recording under way is written down again; 700ms when zero.
+	LiveEvery time.Duration
 }
 
 // Run works until ctx ends, then lets the running tasks stop, which records them as stopped, and returns.
@@ -140,6 +142,10 @@ func (w *Worker) listen(ctx context.Context) {
 			continue
 		}
 		backoff = time.Second
+		if j.Live != "" {
+			w.follow(ctx, j)
+			continue
+		}
 		if j.ID == "" {
 			continue
 		}
@@ -153,6 +159,69 @@ func (w *Worker) listen(ctx context.Context) {
 			w.say("sending a transcription: " + err.Error())
 		}
 		cancel()
+	}
+}
+
+// follow writes down a recording as it comes: each time more of it came, and at most every so often, all that was
+// said so far, for the apps to show; once it ends, all of it, for the text to keep.
+func (w *Worker) follow(ctx context.Context, j VoiceJob) {
+	audio, have, ended := j.Audio, j.Have, j.Ended
+	every := w.LiveEvery
+	if every <= 0 {
+		every = 700 * time.Millisecond
+	}
+	written, last, said := 0, time.Time{}, ""
+	send := func(text string, final bool, failure string) error {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return w.Client.LiveText(sctx, j.Live, text, final, failure)
+	}
+	// take asks for what came beyond have, waiting up to wait, and says whether the recording is still there.
+	take := func(wait time.Duration) bool {
+		p, err := w.Client.LiveNext(ctx, j.Live, have, wait)
+		if errors.Is(err, ErrGone) {
+			return false
+		}
+		if err != nil {
+			sleep(ctx, time.Second)
+			return true
+		}
+		if p.Have > have {
+			audio, have = append(audio, p.Audio...), p.Have
+		}
+		ended = p.Ended
+		return true
+	}
+	for ctx.Err() == nil {
+		if ended {
+			text, err := w.Transcribe(ctx, audio, j.Type, j.Language)
+			failure := ""
+			if err != nil {
+				failure = err.Error()
+			}
+			_ = send(text, true, failure)
+			return
+		}
+		if len(audio) > written {
+			if d := every - time.Since(last); d > 0 {
+				sleep(ctx, d)
+				if !take(0) {
+					return
+				}
+				continue
+			}
+			written, last = len(audio), time.Now()
+			if text, err := w.Transcribe(ctx, audio, j.Type, j.Language); err == nil && text != said {
+				said = text
+				if errors.Is(send(text, false, ""), ErrGone) {
+					return
+				}
+			}
+			continue
+		}
+		if !take(5 * time.Second) {
+			return
+		}
 	}
 }
 

@@ -132,8 +132,42 @@ type VoiceJob struct {
 	Type     string `json:"type"`
 	Language string `json:"language"`
 	Audio    []byte `json:"audio"`
+	// Live, for a recording under way, is its id: Audio is what came of it so far, Have how long that is, and
+	// Ended whether it is over.
+	Live  string `json:"live"`
+	Have  int    `json:"have"`
+	Ended bool   `json:"ended"`
 	// Off says the user took voice off this computer.
 	Off bool `json:"off"`
+}
+
+// LivePiece is what came of a recording under way beyond what this computer had.
+type LivePiece struct {
+	Audio []byte `json:"audio"`
+	Have  int    `json:"have"`
+	Ended bool   `json:"ended"`
+}
+
+// ErrGone is how the client says the server dropped what it asked about.
+var ErrGone = errors.New("the server dropped it")
+
+// LiveNext asks for what came of a recording under way beyond have, waiting up to wait for more.
+func (c Client) LiveNext(ctx context.Context, id string, have int, wait time.Duration) (LivePiece, error) {
+	var out LivePiece
+	status, err := c.postStatus(ctx, "/api/worker/voice/live/"+url.PathEscape(id)+"/next", map[string]any{"have": have, "wait": int(wait.Seconds())}, &out)
+	if status == http.StatusGone {
+		return out, ErrGone
+	}
+	return out, err
+}
+
+// LiveText sends what this computer wrote down of a recording so far, or of all of it once it ended.
+func (c Client) LiveText(ctx context.Context, id, text string, final bool, failure string) error {
+	status, err := c.postStatus(ctx, "/api/worker/voice/live/"+url.PathEscape(id)+"/text", map[string]any{"text": text, "final": final, "error": failure}, nil)
+	if status == http.StatusGone {
+		return ErrGone
+	}
+	return err
 }
 
 // ClaimVoice asks for a recording to transcribe as the computer called machine, waiting up to wait for one; a job

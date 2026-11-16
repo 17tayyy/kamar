@@ -75,6 +75,7 @@ type Server struct {
 	linearMine   mine
 	writingNotes writing
 	voices       voiceDesk
+	live         liveDesk
 }
 
 const cookie = "kamar_token"
@@ -179,6 +180,11 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/worker/kamar", s.workerBinary)
 	paired("GET /api/worker/tasks/{id}/github", s.workGitHub)
 	paired("POST /api/worker/voice/claim", s.claimVoice)
+	paired("POST /api/worker/voice/live/{id}/next", s.liveNext)
+	paired("POST /api/worker/voice/live/{id}/text", s.liveText)
+	paired("POST /api/voice/live", s.startLive)
+	mux.Handle("POST /api/voice/live/{id}/audio", guardAudio(s.paired(s.liveAudio)))
+	paired("POST /api/voice/live/{id}/end", s.endLive)
 	paired("POST /api/worker/voice/{id}", s.voiceDone)
 	paired("POST /api/machines/voice", s.voiceOn)
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
