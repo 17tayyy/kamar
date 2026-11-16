@@ -235,6 +235,29 @@ func (c Client) BrainPush(ctx context.Context, uploads []BrainUpload) ([]BrainRe
 	return out.Results, err
 }
 
+// Upkeep is what kamar's server found in the brain when it last checked it against its clones, Linear and the other
+// notes: each note it found wrong, with its findings.
+type Upkeep struct {
+	Items []struct {
+		Path     string `json:"path"`
+		Findings []struct {
+			Severity string `json:"severity"`
+			Ref      string `json:"ref"`
+			Message  string `json:"message"`
+			Deploy   bool   `json:"deploy"`
+		} `json:"findings"`
+		// Waiting says a fix of the note drafted by kamar waits for the user's approval.
+		Waiting bool `json:"waiting"`
+	} `json:"items"`
+}
+
+// BrainUpkeep asks what the server found when it last checked the brain.
+func (c Client) BrainUpkeep(ctx context.Context) (Upkeep, error) {
+	var out Upkeep
+	_, err := c.do(ctx, http.MethodGet, "/api/brain/upkeep", "", nil, &out)
+	return out, err
+}
+
 // ShareAccess gives the server the Access service token this computer runs with, for it to hand to the next computer
 // the user connects from the desktop app.
 func (c Client) ShareAccess(ctx context.Context) error {

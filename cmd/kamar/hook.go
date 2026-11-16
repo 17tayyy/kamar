@@ -1,0 +1,205 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/memory/check"
+	"github.com/17tayyy/kamar/internal/memory/hook"
+	"github.com/17tayyy/kamar/internal/memory/repos"
+)
+
+// brainFlag gives a command of the brain, and the ones under it, the folder it works on.
+func brainFlag(cmd *cobra.Command, dir *string) {
+	def, _ := brainDir()
+	cmd.PersistentFlags().StringVar(dir, "brain", def, "the brain folder (or WONG_BRAIN)")
+}
+
+func newHookCmd(home string, brain *string) *cobra.Command {
+	var agent string
+	var detached bool
+	cmd := &cobra.Command{
+		Use:   "hook session-start|session-end|pre-tool-use|post-tool-use",
+		Short: "Answer the hooks of Claude Code, Codex, Cursor and OpenCode with what the brain holds for them",
+		Long: "Answer the hooks of Claude Code, Codex, Cursor and OpenCode with what the brain holds for them.\n\n" +
+			"session-start  syncs the brain with kamar's server and tells the agent its memory: the\n" +
+			"               project's notes, the global preferences, the notes that leave work for a\n" +
+			"               deploy that happened and the ones kamar or its server found outdated.\n" +
+			"pre-tool-use   shows the notes that cite or apply to the file the agent is about to read\n" +
+			"               or change, pitfalls first.\n" +
+			"post-tool-use  says what a note the agent just wrote lacks for kamar to check and sync it.\n" +
+			"session-end    records the skills, commits the brain if it is a git repo and syncs it.\n\n" +
+			"kamar's plugin for Claude Code (plugin/ in kamar's repository) installs them.",
+		Args:      cobra.ExactArgs(1),
+		ValidArgs: []string{"session-start", "session-end", "pre-tool-use", "post-tool-use"},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !slices.Contains([]string{"session-start", "session-end", "pre-tool-use", "post-tool-use"}, args[0]) {
+				return fmt.Errorf("unknown hook %q", args[0])
+			}
+			if !slices.Contains([]hook.Agent{hook.Claude, hook.Codex, hook.Cursor, hook.OpenCode}, hook.Agent(agent)) {
+				return fmt.Errorf("unknown agent %q: claude, codex, cursor or opencode", agent)
+			}
+			warn := cmd.ErrOrStderr()
+			raw, err := io.ReadAll(cmd.InOrStdin())
+			if err != nil {
+				fmt.Fprintln(warn, "kamar hook: reading the hook input:", err)
+				return nil
+			}
+			if args[0] == "session-end" && hook.Agent(agent) != hook.Claude && !detached {
+				if err := detach(raw, "hook", "session-end", "--agent", agent, "--detached", "--brain", *brain); err != nil {
+					fmt.Fprintln(warn, "kamar hook:", err)
+				}
+				return nil
+			}
+			in, err := hook.ReadInput(raw)
+			if err != nil {
+				fmt.Fprintln(warn, "kamar hook:", err)
+				return nil
+			}
+			if in.CursorVersion != "" && hook.Agent(agent) == hook.Claude {
+				fmt.Fprint(cmd.OutOrStdout(), "{}")
+				return nil
+			}
+			env := hook.Env{Agent: hook.Agent(agent), Brain: *brain, Home: home}
+			if env.Repos, _, err = repos.LoadDefault(); err != nil {
+				fmt.Fprintln(warn, "kamar hook:", err)
+				return nil
+			}
+			switch args[0] {
+			case "pre-tool-use":
+				fmt.Fprint(cmd.OutOrStdout(), hook.FileNotes(in, env))
+				return nil
+			case "post-tool-use":
+				fmt.Fprint(cmd.OutOrStdout(), hook.NoteWritten(in, env))
+				return nil
+			}
+			if t := linearTracker(); t != nil {
+				env.Tracker = t
+			}
+			if srv := serverOf(*brain); srv != nil {
+				env.Server = srv
+			}
+			if args[0] == "session-start" {
+				fmt.Fprint(cmd.OutOrStdout(), hook.SessionStart(cmd.Context(), in, env))
+				return nil
+			}
+			if err := hook.SessionEnd(cmd.Context(), in, env); err != nil {
+				fmt.Fprintln(warn, "kamar hook:", err)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&agent, "agent", string(hook.Claude), "the agent that runs the hook: claude, codex, cursor or opencode")
+	cmd.Flags().BoolVar(&detached, "detached", false, "")
+	cmd.Flags().MarkHidden("detached")
+	brainFlag(cmd, brain)
+	return cmd
+}
+
+// hookServer is kamar's server as the hooks and kamar check reach it, with this computer's connection.
+type hookServer struct {
+	sync brainSync
+	// wait is how long a sync waits for another one of the same brain, such as kamar worker's, to finish.
+	wait time.Duration
+}
+
+// serverOf is kamar's server for a brain folder, or nil when this computer is not connected to one.
+func serverOf(brain string) *hookServer {
+	wc, err := loadWorker()
+	if err != nil || wc.Server == "" {
+		return nil
+	}
+	c := wc.client()
+	return &hookServer{sync: brainSync{client: c, dir: brain, say: func(line string) { fmt.Fprintln(os.Stderr, "kamar:", line) }}, wait: 10 * time.Second}
+}
+
+func (h *hookServer) Pull(ctx context.Context) (conflicts []string, aside string, err error) {
+	aside, _ = conflictsDir()
+	err = h.locked(ctx, func(st *brainState) error {
+		_, conflicts, err = h.sync.pull(ctx, st)
+		return err
+	})
+	return conflicts, aside, err
+}
+
+func (h *hookServer) Push(ctx context.Context) error {
+	return h.locked(ctx, func(st *brainState) error {
+		_, err := h.sync.push(ctx, st)
+		return err
+	})
+}
+
+// locked runs a step of the sync while no other sync of the same brain runs, and saves where it left the state.
+func (h *hookServer) locked(ctx context.Context, step func(*brainState) error) error {
+	if _, err := os.Stat(h.sync.dir); err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	unlock, err := lockBrain(ctx, h.sync.dir, h.wait)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, err := loadBrainState(h.sync.dir)
+	if err != nil {
+		return err
+	}
+	err = step(&st)
+	return errors.Join(err, st.save(h.sync.dir))
+}
+
+// Findings are what kamar's server found wrong in a project's notes and in me/ when it last checked the brain, or
+// in every note without a project.
+func (h *hookServer) Findings(ctx context.Context, project string) ([]check.Finding, []string, error) {
+	up, err := h.sync.client.BrainUpkeep(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var found []check.Finding
+	var waiting []string
+	for _, n := range up.Items {
+		if project != "" && !strings.HasPrefix(n.Path, "projects/"+project+"/") && !strings.HasPrefix(n.Path, "me/") {
+			continue
+		}
+		if n.Waiting {
+			waiting = append(waiting, n.Path)
+		}
+		for _, f := range n.Findings {
+			found = append(found, check.Finding{Note: n.Path, Severity: check.Severity(f.Severity), Ref: f.Ref, Message: f.Message})
+		}
+	}
+	return found, waiting, nil
+}
+
+// detach runs kamar again with args and input on its stdin, in a session of its own, and returns without waiting for it.
+func detach(input []byte, args ...string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	child := exec.Command(self, args...)
+	child.Stdin = r
+	child.SysProcAttr = detachedAttr()
+	err = child.Start()
+	r.Close()
+	if err != nil {
+		w.Close()
+		return err
+	}
+	_, err = w.Write(input)
+	return errors.Join(err, w.Close(), child.Process.Release())
+}

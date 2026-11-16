@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/remote"
@@ -75,6 +76,51 @@ func loadBrainState(brain string) (brainState, error) {
 	return st, nil
 }
 
+// lockBrain keeps two syncs of a brain folder, such as a session's hook and kamar worker's, from running at once: it
+// waits up to wait for the other one, and takes over the lock of a sync that died.
+func lockBrain(ctx context.Context, brain string, wait time.Duration) (unlock func(), err error) {
+	p, err := statePath(brain)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return nil, err
+	}
+	lock := p + ".lock"
+	deadline := time.Now().Add(wait)
+	for {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lock) }, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > 6*time.Minute {
+			os.Remove(lock)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("another sync of the brain is running")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// conflictsDir is where a sync keeps the server's copy of a file that also changed here.
+func conflictsDir() (string, error) {
+	dir, err := brainStateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "brain-conflicts"), nil
+}
+
 func (st brainState) save(brain string) error {
 	p, err := statePath(brain)
 	if err != nil {
@@ -94,16 +140,7 @@ func (st brainState) save(brain string) error {
 	return os.Rename(tmp, p)
 }
 
-// syncedFile says whether a file of the brain travels to kamar's server: the shelves, the skills and the map of
-// repositories to projects, without anything of the computer's own.
-func syncedFile(rel string) bool {
-	for _, part := range strings.Split(rel, "/") {
-		if strings.HasPrefix(part, ".") {
-			return false
-		}
-	}
-	return strings.HasPrefix(rel, "me/") || strings.HasPrefix(rel, "projects/") || strings.HasPrefix(rel, "skills/") || rel == "remotes.yaml"
-}
+func syncedFile(rel string) bool { return memory.Synced(rel) }
 
 func brainDir() (string, error) {
 	if dir := os.Getenv("WONG_BRAIN"); dir != "" {
@@ -123,7 +160,7 @@ type brainSync struct {
 }
 
 // pull brings down what changed on the server since the state's cursor.
-func (b brainSync) pull(ctx context.Context, st *brainState) (applied, conflicts int, err error) {
+func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, conflicts []string, err error) {
 	for {
 		page, err := b.client.BrainChanges(ctx, st.Cursor)
 		if err != nil {
@@ -166,7 +203,7 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied, conflicts
 				applied++
 			default:
 				// Both changed it: this computer's copy wins, and kamar's stays aside here and in its history.
-				conflicts++
+				conflicts = append(conflicts, c.Path)
 				if err := b.keepAside(c.Path, c.Content); err != nil {
 					return applied, conflicts, err
 				}
@@ -187,11 +224,11 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied, conflicts
 
 // keepAside keeps kamar's copy of a file that also changed here, next to the state, for the user to compare.
 func (b brainSync) keepAside(rel string, content []byte) error {
-	dir, err := brainStateDir()
+	dir, err := conflictsDir()
 	if err != nil {
 		return err
 	}
-	p := filepath.Join(dir, "brain-conflicts", filepath.FromSlash(rel)+"."+strconv.FormatInt(time.Now().Unix(), 10))
+	p := filepath.Join(dir, filepath.FromSlash(rel)+"."+strconv.FormatInt(time.Now().Unix(), 10))
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
@@ -306,12 +343,17 @@ func newBrainCmd() *cobra.Command {
 			out := cmd.OutOrStdout()
 			say := func(line string) { fmt.Fprintln(out, line) }
 			b := brainSync{client: wc.client(), dir: dir, say: say}
+			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
+			defer cancel()
+			unlock, err := lockBrain(ctx, dir, time.Minute)
+			if err != nil {
+				return err
+			}
+			defer unlock()
 			st, err := loadBrainState(dir)
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
-			defer cancel()
 			applied, conflicts, err := b.pull(ctx, &st)
 			if serr := st.save(dir); err == nil {
 				err = serr
@@ -326,11 +368,11 @@ func newBrainCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !quiet || applied+sent+conflicts > 0 {
+			if !quiet || applied+sent+len(conflicts) > 0 {
 				var parts []string
 				parts = append(parts, fmt.Sprintf("%d down", applied), fmt.Sprintf("%d up", sent))
-				if conflicts > 0 {
-					parts = append(parts, fmt.Sprintf("%d changed on both sides", conflicts))
+				if len(conflicts) > 0 {
+					parts = append(parts, fmt.Sprintf("%d changed on both sides", len(conflicts)))
 				}
 				fmt.Fprintf(out, "brain synced with %s: %s\n", wc.Server, strings.Join(parts, ", "))
 			}

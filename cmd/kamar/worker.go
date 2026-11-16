@@ -89,16 +89,19 @@ func keepBrain(ctx context.Context, wc workerConfig, say func(string)) {
 	}
 	b := brainSync{client: wc.client(), dir: dir, say: func(line string) { say("brain: " + line) }}
 	for {
-		if st, err := loadBrainState(dir); err == nil {
-			sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			_, _, perr := b.pull(sctx, &st)
-			if perr == nil {
-				_, perr = b.push(sctx, &st)
+		if unlock, err := lockBrain(ctx, dir, 10*time.Second); err == nil {
+			if st, err := loadBrainState(dir); err == nil {
+				sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+				_, _, perr := b.pull(sctx, &st)
+				if perr == nil {
+					_, perr = b.push(sctx, &st)
+				}
+				cancel()
+				if err := st.save(dir); err == nil && perr != nil && ctx.Err() == nil {
+					say("brain: " + perr.Error())
+				}
 			}
-			cancel()
-			if err := st.save(dir); err == nil && perr != nil && ctx.Err() == nil {
-				say("brain: " + perr.Error())
-			}
+			unlock()
 		}
 		select {
 		case <-ctx.Done():
