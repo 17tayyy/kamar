@@ -41,6 +41,9 @@ type Spec struct {
 	Schema       string
 	Env          []string
 	Log          io.Writer
+	// Untrusted says the run reads code kamar did not write nor the user chose, such as someone's pull request: the
+	// project's own Claude Code settings, which that code carries, are not loaded, so its hooks and env never run.
+	Untrusted bool
 }
 
 // Result is how a run ended, as its last event says.
@@ -178,7 +181,11 @@ func (r Runner) grace() time.Duration {
 }
 
 func (s Spec) args() []string {
-	a := []string{"-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--strict-mcp-config",
+	sources := "project"
+	if s.Untrusted {
+		sources = "user"
+	}
+	a := []string{"-p", "--output-format", "stream-json", "--verbose", "--setting-sources", sources, "--strict-mcp-config",
 		"--permission-mode", "dontAsk", "--tools", strings.Join(s.Tools, ",")}
 	if len(s.Allowed) > 0 {
 		a = append(a, "--allowedTools", strings.Join(s.Allowed, ","))

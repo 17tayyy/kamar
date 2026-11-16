@@ -38,10 +38,23 @@ var ErrPending = errors.New("not approved yet")
 // chance.
 const codeLetters = "BCDFGHJKLMNPQRSTVWXZ"
 
+// MaxWaiting is how many devices may wait to be paired at once, so that nobody fills kamar's database with them.
+const MaxWaiting = 10
+
+// ErrTooManyWaiting is StartPairing's answer when MaxWaiting devices already wait.
+var ErrTooManyWaiting = errors.New("too many devices are waiting to be paired: try again in a few minutes")
+
 // StartPairing records a device's request to be paired, by its name.
 func (s *Store) StartPairing(name string) (Pairing, error) {
 	if _, err := s.db.Exec(`DELETE FROM pairings WHERE created_at < ?`, stamp(time.Now().Add(-PairingLife))); err != nil {
 		return Pairing{}, err
+	}
+	var waiting int
+	if err := s.db.QueryRow(`SELECT count(*) FROM pairings WHERE token = ''`).Scan(&waiting); err != nil {
+		return Pairing{}, err
+	}
+	if waiting >= MaxWaiting {
+		return Pairing{}, ErrTooManyWaiting
 	}
 	p := Pairing{Name: name, Created: time.Now().UTC().Truncate(time.Second)}
 	var err error

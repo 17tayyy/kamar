@@ -283,7 +283,10 @@ func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) {
 		name = "a device"
 	}
 	p, err := s.Store.StartPairing(clip(name, 60))
-	if err != nil {
+	if errors.Is(err, store.ErrTooManyWaiting) {
+		fail(w, http.StatusTooManyRequests, err)
+		return
+	} else if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

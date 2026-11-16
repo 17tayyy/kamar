@@ -123,6 +123,16 @@ func TestOnlyWhatAccessLetThroughReachesKamar(t *testing.T) {
 		}
 	}
 
+	v.Emails = []string{"Someone@Example.com"}
+	if code, _ := ask(tm.sign("k1", nil, good), false); code != 200 {
+		t.Errorf("the one person let in: %d", code)
+	}
+	if code, body := ask(tm.sign("k1", nil, with(func(c map[string]any) { c["email"] = "other@example.com" })), false); code != 403 ||
+		!strings.Contains(body, "someone else's") {
+		t.Errorf("someone Access let in by a policy too wide: %d %s", code, body)
+	}
+	v.Emails = nil
+
 	fetched := tm.fetches.Load()
 	tm.add(t, "k2")
 	rotated := tm.sign("k2", nil, good)

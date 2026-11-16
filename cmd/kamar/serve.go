@@ -41,6 +41,7 @@ func newServeCmd() *cobra.Command {
 	var watchTime time.Duration
 	var listen string
 	var accessTeam, accessAUD string
+	var accessEmails []string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the queued tasks, several at once",
@@ -53,7 +54,7 @@ func newServeCmd() *cobra.Command {
 			"with kamar pair and the code it shows.\n\n" +
 			"Behind a Cloudflare tunnel, --access-team and --access-aud name its Access application, and\n" +
 			"kamar answers only the requests Access signed for it, so it stays closed if the tunnel is\n" +
-			"ever left open.",
+			"ever left open; --access-email narrows it to you, should the Access policy let in more.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if (accessTeam == "") != (accessAUD == "") {
@@ -117,7 +118,8 @@ func newServeCmd() *cobra.Command {
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			if accessTeam != "" {
-				apps.Access = &access.Verifier{Team: strings.TrimPrefix(strings.TrimSuffix(accessTeam, "/"), "https://"), AUD: accessAUD}
+				apps.Access = &access.Verifier{Team: strings.TrimPrefix(strings.TrimSuffix(accessTeam, "/"), "https://"), AUD: accessAUD,
+					Emails: accessEmails}
 				say(fmt.Sprintf("kamar answers only what Cloudflare Access lets through, for the team %s", apps.Access.Team))
 			}
 			w.OnEvent = func(id string, e agent.Event) {
@@ -195,6 +197,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:7473", "where kamar's apps reach it: the API and the interface (empty: nowhere)")
 	cmd.Flags().StringVar(&accessTeam, "access-team", "", "the Cloudflare Access team in front of kamar, such as acme.cloudflareaccess.com")
 	cmd.Flags().StringVar(&accessAUD, "access-aud", "", "the audience tag of kamar's application in Cloudflare Access")
+	cmd.Flags().StringSliceVar(&accessEmails, "access-email", nil, "let in only these people, by the email Access signed for them, even if its policy lets in more")
 	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar's repositories and brief them (0: never)")
 	return cmd
 }

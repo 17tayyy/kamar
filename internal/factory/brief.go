@@ -121,7 +121,7 @@ func (f Factory) Brief(ctx context.Context, pr PullRequest) (Brief, error) {
 	}
 	b := Brief{SHA: pr.HeadSHA}
 	b.Agent, _, err = f.run(ctx, Task{}, name, "brief", agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: noPush, Schema: briefSchema,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: briefSchema, Untrusted: true,
 	}, w)
 	if err != nil {
 		return b, err

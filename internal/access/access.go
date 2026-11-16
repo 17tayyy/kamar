@@ -22,8 +22,10 @@ import (
 // Verifier checks the tokens of one Access application: Team is the team's domain, such as
 // "acme.cloudflareaccess.com", and AUD the application's audience tag.
 type Verifier struct {
-	Team   string
-	AUD    string
+	Team string
+	AUD  string
+	// Emails, when set, are the only people let in, by the email Access signed, whatever its policy says.
+	Emails []string
 	Client *http.Client
 	Now    func() time.Time
 
@@ -67,10 +69,11 @@ type header struct {
 }
 
 type claims struct {
-	Aud audience `json:"aud"`
-	Iss string   `json:"iss"`
-	Exp int64    `json:"exp"`
-	Nbf int64    `json:"nbf"`
+	Aud   audience `json:"aud"`
+	Iss   string   `json:"iss"`
+	Exp   int64    `json:"exp"`
+	Nbf   int64    `json:"nbf"`
+	Email string   `json:"email"`
 }
 
 // audience is a token's aud, which may be one string or a list.
@@ -132,6 +135,8 @@ func (v *Verifier) Check(ctx context.Context, tok string) error {
 		return errors.New("the Access token expired")
 	case c.Nbf != 0 && now.Add(leeway).Before(time.Unix(c.Nbf, 0)):
 		return errors.New("the Access token is not valid yet")
+	case len(v.Emails) > 0 && !slices.ContainsFunc(v.Emails, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), c.Email) }):
+		return errors.New("the Access token is someone else's")
 	}
 	return nil
 }

@@ -48,8 +48,10 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 	if files, _ := os.ReadFile(filepath.Join(state, "files")); !strings.Contains(string(files), "retry.go") {
 		t.Errorf("the briefer did not run at the pull request's head: %s", files)
 	}
-	if args, _ := os.ReadFile(filepath.Join(state, "args")); !strings.Contains(string(args), "--json-schema") || strings.Contains(string(args), "Edit") {
-		t.Errorf("the briefer ran with:\n%s", args)
+	if args, _ := os.ReadFile(filepath.Join(state, "args")); !strings.Contains(string(args), "--json-schema") || strings.Contains(string(args), "Edit") ||
+		!strings.Contains(string(args), "--setting-sources\nuser\n") || !strings.Contains(string(args), `"disableAllHooks":true`) ||
+		strings.Contains(string(args), "Bash(find") || strings.Contains(string(args), "Bash(rg") || !strings.Contains(string(args), "Bash(* --output*)") {
+		t.Errorf("the briefer ran with the pull request's own settings, or tools that run commands:\n%s", args)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(f.Data, "worktrees")); len(entries) != 0 {
 		t.Errorf("the briefer's worktree was left: %v", entries)

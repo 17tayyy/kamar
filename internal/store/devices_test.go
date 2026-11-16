@@ -65,3 +65,24 @@ func TestPairingADevice(t *testing.T) {
 		t.Error("the token is kept as it is")
 	}
 }
+
+func TestOnlyAFewDevicesWaitToBePairedAtOnce(t *testing.T) {
+	s, _ := open(t)
+	var last Pairing
+	for i := range MaxWaiting {
+		p, err := s.StartPairing("device")
+		if err != nil {
+			t.Fatalf("pairing %d: %v", i, err)
+		}
+		last = p
+	}
+	if _, err := s.StartPairing("one more"); !errors.Is(err, ErrTooManyWaiting) {
+		t.Fatalf("one more than MaxWaiting: %v", err)
+	}
+	if _, err := s.ApprovePairing(last.Code); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartPairing("one more"); err != nil {
+		t.Errorf("after one was approved: %v", err)
+	}
+}

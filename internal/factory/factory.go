@@ -62,6 +62,9 @@ func (f Factory) token() string {
 // through kamar, and no attribution in commits and pull requests.
 const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
 
+// untrustedSettings are agentSettings for a run on code nobody vouched for: no hooks at all, not even the user's.
+const untrustedSettings = `{"autoMemoryEnabled":false,"disableAllHooks":true,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
+
 // Round is one pass of the work: the agent's run, the commit kamar made with what it left, the gates and the review.
 type Round struct {
 	Number      int
@@ -230,6 +233,9 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		runner.OnEvent = t.OnEvent
 	}
 	s.Dir, s.Log, s.Settings, s.Env = w.Dir, log, agentSettings, f.Identity.Env()
+	if s.Untrusted {
+		s.Settings = untrustedSettings
+	}
 	s.Model, s.Effort, s.MaxTurns = f.Model, f.Effort, f.maxTurns()
 	res, err := runner.Run(actx, s)
 	return res, path, err

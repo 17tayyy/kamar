@@ -48,10 +48,13 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"problem":{"type":"string"},"fix":{"type":"string"}}}}}}`
 
 var (
-	reviewTools   = []string{"Read", "Bash"}
+	reviewTools = []string{"Read", "Bash"}
+	// reviewAllowed leaves out find and rg, whose -exec and --pre run any command, and readDenied keeps git from
+	// writing files with --output.
 	reviewAllowed = []string{"Read", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git status *)",
-		"Bash(git blame *)", "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(grep *)", "Bash(rg *)",
-		"Bash(find *)", "Bash(wc *)"}
+		"Bash(git blame *)", "Bash(git ls-files *)", "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)",
+		"Bash(grep *)", "Bash(wc *)"}
+	readDenied = append([]string{"Bash(* --output*)", "Bash(*--ext-diff*)"}, noPush...)
 )
 
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
@@ -68,7 +71,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Wo
 	}
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: noPush, Schema: reviewSchema,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema,
 	}, w)
 	if after, herr := w.Head(ctx); herr == nil {
 		dirty, derr := w.Dirty(ctx)

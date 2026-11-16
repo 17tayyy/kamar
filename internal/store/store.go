@@ -177,7 +177,8 @@ CREATE TABLE subscriptions (
 	sent_at    TEXT NOT NULL DEFAULT '',
 	error      TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX subscriptions_device ON subscriptions(device);`}
+CREATE INDEX subscriptions_device ON subscriptions(device);`, `
+CREATE INDEX pairings_created ON pairings(created_at);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
