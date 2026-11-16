@@ -1,0 +1,260 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	pathpkg "path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/secrets"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// The brain's routes: its shelves and notes for the app, and its files for the user's computers, which keep a copy
+// that Claude Code reads, and sync it.
+
+func (s *Server) brain() memory.Brain { return memory.Brain{Store: s.Store} }
+
+// writer is who writes to the brain: the name of the device that asks.
+func writer(r *http.Request) string {
+	if d, ok := r.Context().Value(deviceKey{}).(store.Device); ok {
+		return d.Name
+	}
+	return "kamar"
+}
+
+func (s *Server) memoryShelves(w http.ResponseWriter, r *http.Request) {
+	shelves, err := s.brain().Shelves()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"shelves": shelves})
+}
+
+func (s *Server) memoryNotes(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	notes, err := s.brain().Notes(q.Get("shelf"), q.Get("archived") == "1", q.Get("q"))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, notes)
+}
+
+type versionView struct {
+	Seq     int64     `json:"seq"`
+	At      time.Time `json:"at"`
+	Machine string    `json:"machine"`
+	Op      string    `json:"op"`
+	Removed bool      `json:"removed,omitempty"`
+}
+
+func (s *Server) memoryNote(w http.ResponseWriter, r *http.Request) {
+	d, err := s.brain().Read(r.URL.Query().Get("path"))
+	if errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusNotFound, err)
+		return
+	} else if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	versions := []versionView{}
+	for _, v := range d.Versions {
+		versions = append(versions, versionView{Seq: v.Seq, At: v.At, Machine: v.Machine, Op: v.Op, Removed: v.Sha == ""})
+	}
+	reply(w, http.StatusOK, map[string]any{"note": d, "versions": versions})
+}
+
+// saveNote writes a note: over the version it read, or, given a shelf and no path, as a new note there.
+func (s *Server) saveNote(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path    string `json:"path"`
+		Shelf   string `json:"shelf"`
+		Content string `json:"content"`
+		Base    string `json:"base"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var p, sha string
+	var err error
+	if in.Path == "" {
+		p, err = s.brain().Create(in.Shelf, []byte(in.Content), writer(r))
+	} else {
+		p = in.Path
+		sha, err = s.brain().Save(in.Path, []byte(in.Content), in.Base, writer(r))
+	}
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		fail(w, http.StatusConflict, errors.New("the note changed since you opened it: open it again"))
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"path": p, "sha": sha})
+}
+
+func (s *Server) archiveNote(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path     string `json:"path"`
+		Archived bool   `json:"archived"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	p, err := s.brain().Archive(in.Path, in.Archived, writer(r))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"path": p})
+}
+
+func (s *Server) removeNote(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path string `json:"path"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.brain().Remove(in.Path, writer(r)); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"removed": in.Path})
+}
+
+func (s *Server) restoreNote(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Seq int64 `json:"seq"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := s.brain().Restore(in.Seq, writer(r)); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"restored": in.Seq})
+}
+
+// synced says whether a path of the brain travels between kamar and the user's computers: the shelves, the skills
+// and the map of repositories to projects. A computer's own state, and the Linear token wong kept, stay on it.
+func synced(p string) bool {
+	if p == "" || strings.Contains(p, "..") || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || pathpkg.Clean(p) != p {
+		return false
+	}
+	switch {
+	case strings.HasPrefix(p, "me/"), strings.HasPrefix(p, "projects/"), strings.HasPrefix(p, "skills/"):
+		return true
+	case p == "remotes.yaml":
+		return true
+	}
+	return false
+}
+
+type brainChangeView struct {
+	Seq     int64  `json:"seq"`
+	Path    string `json:"path"`
+	Sha     string `json:"sha"`
+	Content []byte `json:"content,omitempty"`
+}
+
+// brainChanges gives a computer the latest version of each file changed after since, a page at a time.
+func (s *Server) brainChanges(w http.ResponseWriter, r *http.Request) {
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	const page = 500
+	changes, err := s.Store.BrainChanges(since, page)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := []brainChangeView{}
+	cursor := since
+	for _, c := range changes {
+		out = append(out, brainChangeView{Seq: c.Seq, Path: c.Path, Sha: c.Sha, Content: c.Content})
+		cursor = c.Seq
+	}
+	if len(changes) < page {
+		if c, err := s.Store.BrainCursor(); err == nil && c > cursor {
+			cursor = c
+		}
+	}
+	reply(w, http.StatusOK, map[string]any{"cursor": cursor, "more": len(changes) == page, "changes": out})
+}
+
+type brainUpload struct {
+	Path    string `json:"path"`
+	Base    string `json:"base"`
+	Content []byte `json:"content"`
+	Removed bool   `json:"removed"`
+}
+
+type brainResult struct {
+	Path     string `json:"path"`
+	Sha      string `json:"sha,omitempty"`
+	Conflict bool   `json:"conflict,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// brainPush takes what a computer changed in its copy of the brain, each file over the version it last had; a file
+// that changed here since comes back as a conflict, for the computer to keep both.
+func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+	var in struct {
+		Uploads []brainUpload `json:"uploads"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	results := []brainResult{}
+	changed := false
+	for _, u := range in.Uploads {
+		res := brainResult{Path: u.Path}
+		var content []byte
+		if !u.Removed {
+			content = u.Content
+			if content == nil {
+				content = []byte{}
+			}
+		}
+		switch {
+		case !synced(u.Path):
+			res.Error = "kamar keeps no file at " + u.Path
+		case len(content) > 1<<20:
+			res.Error = "a file of up to 1 MB"
+		case len(secrets.Scan(content)) > 0:
+			res.Error = "it holds what looks like a secret: " + secrets.List(secrets.Scan(content))
+		default:
+			op := map[bool]string{true: "remove", false: "push"}[u.Removed]
+			sha, err := s.Store.PutBrain(u.Path, content, u.Base, writer(r), op)
+			switch {
+			case errors.Is(err, store.ErrConflict):
+				res.Conflict, res.Sha = true, sha
+			case err != nil:
+				res.Error = err.Error()
+			default:
+				res.Sha, changed = sha, true
+			}
+		}
+		results = append(results, res)
+	}
+	if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
+	reply(w, http.StatusOK, map[string]any{"results": results})
+}

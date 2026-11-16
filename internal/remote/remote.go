@@ -183,6 +183,51 @@ func (c Client) VoiceDone(ctx context.Context, id, text, failure string) error {
 	return c.post(ctx, "/api/worker/voice/"+url.PathEscape(id), map[string]string{"text": text, "error": failure}, nil)
 }
 
+// BrainPage is a page of the brain's changes on the server: the latest version of each file changed after the
+// cursor asked for, where the computer stands once it has them, and whether more follow.
+type BrainPage struct {
+	Cursor  int64 `json:"cursor"`
+	More    bool  `json:"more"`
+	Changes []struct {
+		Seq     int64  `json:"seq"`
+		Path    string `json:"path"`
+		Sha     string `json:"sha"`
+		Content []byte `json:"content"`
+	} `json:"changes"`
+}
+
+// BrainUpload is a file of the brain this computer changed, over the version it last had of it.
+type BrainUpload struct {
+	Path    string `json:"path"`
+	Base    string `json:"base"`
+	Content []byte `json:"content,omitempty"`
+	Removed bool   `json:"removed,omitempty"`
+}
+
+// BrainResult is how the server took an upload: its new version, or that it changed there too, or why not.
+type BrainResult struct {
+	Path     string `json:"path"`
+	Sha      string `json:"sha"`
+	Conflict bool   `json:"conflict"`
+	Error    string `json:"error"`
+}
+
+// BrainChanges asks for the brain's changes after since.
+func (c Client) BrainChanges(ctx context.Context, since int64) (BrainPage, error) {
+	var out BrainPage
+	_, err := c.do(ctx, http.MethodGet, "/api/brain/changes?since="+strconv.FormatInt(since, 10), "", nil, &out)
+	return out, err
+}
+
+// BrainPush sends what this computer changed in its copy of the brain.
+func (c Client) BrainPush(ctx context.Context, uploads []BrainUpload) ([]BrainResult, error) {
+	var out struct {
+		Results []BrainResult `json:"results"`
+	}
+	err := c.post(ctx, "/api/brain/push", map[string]any{"uploads": uploads}, &out)
+	return out.Results, err
+}
+
 // ShareAccess gives the server the Access service token this computer runs with, for it to hand to the next computer
 // the user connects from the desktop app.
 func (c Client) ShareAccess(ctx context.Context) error {

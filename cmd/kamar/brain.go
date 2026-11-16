@@ -1,0 +1,337 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/secrets"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// This computer keeps a copy of the brain as files, which Claude Code reads, and syncs it with kamar's server: what
+// changed there comes down, what changed here goes up, and when both changed a file, the server's copy is kept
+// aside for the user to look at.
+
+// brainState is what this computer last synced of a brain folder: where it stands in the server's changes, and the
+// version of each file both sides had.
+type brainState struct {
+	Cursor int64             `json:"cursor"`
+	Files  map[string]string `json:"files"`
+}
+
+func brainStateDir() (string, error) {
+	dir := os.Getenv("XDG_STATE_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(dir, "kamar"), nil
+}
+
+// statePath is where the state of one brain folder lives, outside it, so that nothing else syncs it.
+func statePath(brain string) (string, error) {
+	dir, err := brainStateDir()
+	if err != nil {
+		return "", err
+	}
+	name := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(strings.Trim(brain, "/"))
+	return filepath.Join(dir, "brain-"+name+".json"), nil
+}
+
+func loadBrainState(brain string) (brainState, error) {
+	st := brainState{Files: map[string]string{}}
+	p, err := statePath(brain)
+	if err != nil {
+		return st, err
+	}
+	data, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal(data, &st); err != nil {
+		return st, fmt.Errorf("%s: %w", p, err)
+	}
+	if st.Files == nil {
+		st.Files = map[string]string{}
+	}
+	return st, nil
+}
+
+func (st brainState) save(brain string) error {
+	p, err := statePath(brain)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(st, "", " ")
+	if err != nil {
+		return err
+	}
+	tmp := p + ".new"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// syncedFile says whether a file of the brain travels to kamar's server: the shelves, the skills and the map of
+// repositories to projects, without anything of the computer's own.
+func syncedFile(rel string) bool {
+	for _, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") {
+			return false
+		}
+	}
+	return strings.HasPrefix(rel, "me/") || strings.HasPrefix(rel, "projects/") || strings.HasPrefix(rel, "skills/") || rel == "remotes.yaml"
+}
+
+func brainDir() (string, error) {
+	if dir := os.Getenv("WONG_BRAIN"); dir != "" {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".wong"), nil
+}
+
+type brainSync struct {
+	client remote.Client
+	dir    string
+	say    func(string)
+}
+
+// pull brings down what changed on the server since the state's cursor.
+func (b brainSync) pull(ctx context.Context, st *brainState) (applied, conflicts int, err error) {
+	for {
+		page, err := b.client.BrainChanges(ctx, st.Cursor)
+		if err != nil {
+			return applied, conflicts, err
+		}
+		for _, c := range page.Changes {
+			if !syncedFile(c.Path) {
+				continue
+			}
+			full := filepath.Join(b.dir, filepath.FromSlash(c.Path))
+			local, rerr := os.ReadFile(full)
+			here := ""
+			if rerr == nil {
+				here = store.Sha(local)
+			} else if !errors.Is(rerr, fs.ErrNotExist) {
+				return applied, conflicts, rerr
+			}
+			known := st.Files[c.Path]
+			switch {
+			case here == c.Sha && c.Sha == "":
+				delete(st.Files, c.Path)
+			case here == c.Sha:
+				st.Files[c.Path] = c.Sha
+			case c.Sha == known:
+			case here == known:
+				if c.Sha == "" {
+					if err := os.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						return applied, conflicts, err
+					}
+					delete(st.Files, c.Path)
+				} else {
+					if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+						return applied, conflicts, err
+					}
+					if err := os.WriteFile(full, c.Content, 0o644); err != nil {
+						return applied, conflicts, err
+					}
+					st.Files[c.Path] = c.Sha
+				}
+				applied++
+			default:
+				// Both changed it: this computer's copy wins, and kamar's stays aside here and in its history.
+				conflicts++
+				if err := b.keepAside(c.Path, c.Content); err != nil {
+					return applied, conflicts, err
+				}
+				if c.Sha == "" {
+					delete(st.Files, c.Path)
+				} else {
+					st.Files[c.Path] = c.Sha
+				}
+				b.say(fmt.Sprintf("%s changed here and on kamar: this copy stays, and kamar's is kept aside", c.Path))
+			}
+		}
+		st.Cursor = page.Cursor
+		if !page.More {
+			return applied, conflicts, nil
+		}
+	}
+}
+
+// keepAside keeps kamar's copy of a file that also changed here, next to the state, for the user to compare.
+func (b brainSync) keepAside(rel string, content []byte) error {
+	dir, err := brainStateDir()
+	if err != nil {
+		return err
+	}
+	p := filepath.Join(dir, "brain-conflicts", filepath.FromSlash(rel)+"."+strconv.FormatInt(time.Now().Unix(), 10))
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, content, 0o600)
+}
+
+// push sends up what changed here since the last sync: new and changed files over the version both last had, and
+// files gone here as removed. Notes kept local, and files that look like they hold a secret, stay here.
+func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err error) {
+	var uploads []remote.BrainUpload
+	seen := map[string]bool{}
+	err = filepath.WalkDir(b.dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(b.dir, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel != "." && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !syncedFile(rel) {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		seen[rel] = true
+		if local, _ := note.KeptLocal(data); local {
+			return nil
+		}
+		sha := store.Sha(data)
+		if sha == st.Files[rel] {
+			return nil
+		}
+		if found := secrets.Scan(data); len(found) > 0 {
+			b.say(fmt.Sprintf("%s stays here: it holds what looks like a secret (%s)", rel, secrets.List(found)))
+			return nil
+		}
+		uploads = append(uploads, remote.BrainUpload{Path: rel, Base: st.Files[rel], Content: data})
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	for rel, sha := range st.Files {
+		if !seen[rel] && sha != "" && syncedFile(rel) {
+			uploads = append(uploads, remote.BrainUpload{Path: rel, Base: sha, Removed: true})
+		}
+	}
+	for start := 0; start < len(uploads); start += 100 {
+		batch := uploads[start:min(start+100, len(uploads))]
+		results, err := b.client.BrainPush(ctx, batch)
+		if err != nil {
+			return sent, err
+		}
+		for i, res := range results {
+			switch {
+			case res.Error != "":
+				b.say(fmt.Sprintf("%s: %s", res.Path, res.Error))
+			case res.Conflict:
+				b.say(fmt.Sprintf("%s changed on kamar too: the next sync keeps both", res.Path))
+			case batch[i].Removed:
+				delete(st.Files, res.Path)
+				sent++
+			default:
+				st.Files[res.Path] = res.Sha
+				sent++
+			}
+		}
+	}
+	return sent, nil
+}
+
+func newBrainCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "brain",
+		Short: "Keep this computer's copy of the brain in step with kamar's server",
+	}
+	var dir string
+	var quiet bool
+	sync := &cobra.Command{
+		Use:   "sync",
+		Short: "Bring down what changed in the brain on kamar, and send up what changed here",
+		Long: "Bring down what changed in the brain on kamar's server, and send up what changed in this computer's\n" +
+			"copy, a folder of notes Claude Code reads (~/.wong, or WONG_BRAIN, or --dir). A file that changed on\n" +
+			"both sides stays as it is here and goes up, and kamar's copy is kept aside in kamar's state folder, and\n" +
+			"in kamar's history of the file. It reaches the\n" +
+			"server as kamar worker does, with this computer's connection.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if dir == "" {
+				var err error
+				if dir, err = brainDir(); err != nil {
+					return err
+				}
+			}
+			wc, err := loadWorker()
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			say := func(line string) { fmt.Fprintln(out, line) }
+			b := brainSync{client: wc.client(), dir: dir, say: say}
+			st, err := loadBrainState(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
+			defer cancel()
+			applied, conflicts, err := b.pull(ctx, &st)
+			if serr := st.save(dir); err == nil {
+				err = serr
+			}
+			if err != nil {
+				return err
+			}
+			sent, err := b.push(ctx, &st)
+			if serr := st.save(dir); err == nil {
+				err = serr
+			}
+			if err != nil {
+				return err
+			}
+			if !quiet || applied+sent+conflicts > 0 {
+				var parts []string
+				parts = append(parts, fmt.Sprintf("%d down", applied), fmt.Sprintf("%d up", sent))
+				if conflicts > 0 {
+					parts = append(parts, fmt.Sprintf("%d changed on both sides", conflicts))
+				}
+				fmt.Fprintf(out, "brain synced with %s: %s\n", wc.Server, strings.Join(parts, ", "))
+			}
+			return nil
+		},
+	}
+	sync.Flags().StringVar(&dir, "dir", "", "the brain folder (default: WONG_BRAIN, or ~/.wong)")
+	sync.Flags().BoolVar(&quiet, "quiet", false, "say nothing when nothing changed")
+	cmd.AddCommand(sync)
+	return cmd
+}
