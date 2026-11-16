@@ -109,7 +109,7 @@ var tools = []tool{
 			"its pull request and, when it stopped short, why.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
-			"state":   enum("Only tasks in this state.", "queued", "running", "done", "not_done", "needs_human", "failed", "cancelled"),
+			"state":   enum("Only tasks in this state.", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
 			"repo":    str(repoArg),
 			"limit":   integer(limitArg + " Default 20."),
 		}),
@@ -120,8 +120,9 @@ var tools = []tool{
 	{
 		Name:  "get_task",
 		Title: "Read a task",
-		Description: "A task whole: what it asked for, each round of its agent with what the agent said, the gates and " +
-			"the reviewer's verdict and findings, its commits, its pull request and, when it stopped short, why.",
+		Description: "A task whole: what it asked for, each round of its agent with what the agent said, what the user told " +
+			"it and what it asked the user, the gates and the reviewer's verdict and findings, its commits, its pull request " +
+			"and, when it stopped short, why. A task in the state waiting has a question for the user.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
 		Annotations: readOnly,
 		run:         getTask,
@@ -168,6 +169,21 @@ var tools = []tool{
 		Annotations: stops,
 		only:        forSessions,
 		run:         cancelTask,
+	},
+	{
+		Name:  "answer_task",
+		Title: "Answer a task, or tell it how to go on",
+		Description: "Pass the user's words to the agent of a task: the answer to the question it asked, for a task " +
+			"waiting for the user, whose question status and get_task give; or how to go on, for one that needed a " +
+			"person, was not done, failed or was stopped. The same agent goes on where it was, in its worktree and its " +
+			"session, where the task ran before. Only the user's own words, when they ask you to pass them on: never " +
+			"answer for the user, even when you think you know what they would say.",
+		InputSchema: object([]string{"id", "answer"}, map[string]any{
+			"id":     str(taskArg),
+			"answer": str("What the user says to the task's agent, in their words."),
+		}),
+		Annotations: writes,
+		run:         answerTask,
 	},
 	{
 		Name:  "publish_task",
@@ -290,6 +306,8 @@ type taskLine struct {
 	Why     string     `json:"why,omitempty"`
 	// Machine is the user's computer it runs on; empty for kamar's server.
 	Machine string `json:"machine,omitempty"`
+	// Question is what the agent of a task in the state waiting asks the user.
+	Question string `json:"question,omitempty"`
 }
 
 func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
@@ -303,6 +321,11 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Why = t.Error
 		if r, ok := report(t); ok && l.Why == "" {
 			l.Why = r.Why
+		}
+	}
+	if t.State == store.Waiting {
+		if r, ok := report(t); ok {
+			l.Question = r.Question
 		}
 	}
 	l.PRState = s.prState(t)
@@ -337,6 +360,7 @@ type statusView struct {
 	Now       time.Time      `json:"now"`
 	Running   []taskLine     `json:"running"`
 	Queued    []taskLine     `json:"queued"`
+	Waiting   []taskLine     `json:"waiting_for_user"`
 	Backlog   int            `json:"backlog"`
 	Ended     []taskLine     `json:"ended_last_day"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
@@ -417,7 +441,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	now := s.clock()
-	v := statusView{Now: now.Local().Truncate(time.Second), Running: []taskLine{}, Queued: []taskLine{}, Ended: []taskLine{},
+	v := statusView{Now: now.Local().Truncate(time.Second), Running: []taskLine{}, Queued: []taskLine{}, Waiting: []taskLine{}, Ended: []taskLine{},
 		Releases: []releaseLine{}, Repos: []repoView{}}
 	if paused, since, err := s.Store.Paused(); err == nil && paused {
 		v.Paused = at(since)
@@ -437,6 +461,8 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 			v.Queued = append(v.Queued, s.taskLine(ctx, t))
 		case t.State == store.Backlog:
 			v.Backlog++
+		case t.State == store.Waiting:
+			v.Waiting = append(v.Waiting, s.taskLine(ctx, t))
 		case !t.Finished.IsZero() && now.Sub(t.Finished) < 24*time.Hour:
 			v.Ended = append(v.Ended, s.taskLine(ctx, t))
 		}
@@ -528,6 +554,8 @@ type taskView struct {
 	Commits  []string    `json:"commits,omitempty"`
 	Changes  string      `json:"changes,omitempty"`
 	Worktree string      `json:"worktree,omitempty"`
+	// CanGoOn says whether answer_task can have its agent go on.
+	CanGoOn bool `json:"can_go_on,omitempty"`
 }
 
 type roundView struct {
@@ -538,6 +566,9 @@ type roundView struct {
 	CommittedByKamar bool        `json:"committed_by_kamar,omitempty"`
 	Gates            []gateView  `json:"gates,omitempty"`
 	Review           *reviewView `json:"review,omitempty"`
+	// UserSaid is what the user told the agent that started the round, and AgentAsked what it asked the user at its end.
+	UserSaid   string `json:"user_said,omitempty"`
+	AgentAsked string `json:"agent_asked,omitempty"`
 }
 
 type gateView struct {
@@ -574,8 +605,10 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree = r.Commits, r.DiffStat, r.Worktree.Dir
+	v.CanGoOn = canGoOn(t, r) == nil
 	for _, rd := range r.Rounds {
-		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy}
+		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
+			UserSaid: rd.Told, AgentAsked: rd.Asked}
 		if rd.Agent.IsError {
 			rv.AgentStopped = rd.Agent.Subtype
 		}
@@ -718,6 +751,59 @@ func cancelTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return map[string]any{"id": t.ID, "state": "stopping", "note": "the kamar that runs it stops its agent within seconds"}, nil
 	}
 	return map[string]any{"id": t.ID, "state": store.Cancelled}, nil
+}
+
+func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID     string `json:"id"`
+		Answer string `json:"answer"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	a.Answer = strings.TrimSpace(a.Answer)
+	switch {
+	case a.Answer == "":
+		return nil, errors.New("say in answer what to tell the task's agent")
+	case len(a.Answer) > 8000:
+		return nil, errors.New("the answer is too long: keep it under 8000 characters")
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	r, _ := report(t)
+	if err := canGoOn(t, r); err != nil {
+		return nil, err
+	}
+	if err := s.Store.Answer(t.ID, a.Answer); err != nil {
+		return nil, err
+	}
+	where := "kamar's server"
+	if t.Machine != "" {
+		where = t.Machine + ", when it is on"
+	}
+	return map[string]any{"id": t.ID, "state": store.Queued, "machine": t.Machine,
+		"note": "its agent goes on where it was, on " + where + "; get_task " + t.ID + " says how it goes"}, nil
+}
+
+// canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
+// short, and its agent left a session and a worktree.
+func canGoOn(t store.Task, r factory.Report) error {
+	switch t.State {
+	case store.Waiting, store.NeedsHuman, store.NotDone, store.Failed, store.Cancelled:
+	case store.Done:
+		return fmt.Errorf("task %s is done: more work on it is a new task", t.ID)
+	default:
+		return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
+	}
+	if r.Worktree.Dir == "" || !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }) {
+		return fmt.Errorf("task %s has no agent to go on: it never got to work, so a new task is the way", t.ID)
+	}
+	return nil
 }
 
 func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

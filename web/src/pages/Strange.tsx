@@ -268,6 +268,8 @@ function UserMessage({ text, context }: { text: string; context?: Attached[] }) 
 function starters(s?: Status): string[] {
   const out: string[] = [t("strange.s1")];
   if (s?.pending_merge.open) out.push(t("strange.sMerge", { n: s.pending_merge.open }));
+  const asking = s?.waiting_for_user?.[0];
+  if (asking) out.push(t("strange.sAsks", { task: asking.task }));
   const stuck = s?.ended_last_day.find((x) => x.state === "needs_human");
   if (stuck) out.push(t("strange.sStuck", { task: stuck.task }));
   const rel = s?.latest_releases[0];

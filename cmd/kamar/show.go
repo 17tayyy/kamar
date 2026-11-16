@@ -135,6 +135,8 @@ func report(out io.Writer, r factory.Report) {
 	}
 	switch {
 	case len(r.Rounds) == 0:
+	case r.Question != "":
+		fmt.Fprintln(out, "asks the user: "+r.Question)
 	case r.Done():
 		fmt.Fprintln(out, "done")
 	case r.NeedsHuman:

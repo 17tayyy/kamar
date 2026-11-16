@@ -511,3 +511,20 @@ func TestWhatATaskLearnedWaitsForTheUser(t *testing.T) {
 		t.Errorf("a task that learned nothing proposed: %+v", ps)
 	}
 }
+
+func TestStrangeHearsWhatATaskAsks(t *testing.T) {
+	s, _ := setup(t)
+	c, _ := s.Start("", "")
+	p, _ := s.Store.Propose(store.Proposal{Conversation: c.ID, Why: "w", Items: []store.Item{{Kind: store.ItemTask, Task: "Add a flag"}}})
+	task, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag", Proposal: p.ID})
+	s.Store.Start(task.ID)
+	s.Store.Finish(task.ID, store.Waiting, json.RawMessage(`{"Question":"A or B?"}`), "")
+	s.Finished(context.Background(), task.ID)
+	msgs, _ := s.Store.Messages(c.ID, 10)
+	if want := "Task " + task.ID + " (Add a flag) asks the user, and waits for the answer: A or B?"; len(msgs) != 1 || msgs[0].Text != want {
+		t.Errorf("the conversation = %+v, want %q", msgs, want)
+	}
+	if !strings.Contains(s.System(c), "answer_task") {
+		t.Error("Strange is not told how to pass on the user's answer")
+	}
+}

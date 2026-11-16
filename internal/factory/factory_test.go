@@ -40,7 +40,7 @@ func source(t *testing.T) string {
 
 // fake is a claude that is the implementer, or the reviewer when it gets a schema. It keeps each call's prompt and
 // arguments in its state folder. The implementer commits a change to work.txt, unless state/implementer says to do
-// something else. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
+// something else, and says what state/says-<n> holds, as JSON string content, for the n-th call. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
 // "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict.
 type fake struct {
 	bin   string
@@ -73,7 +73,8 @@ case " $* " in
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"reviewed","session_id":"rev-'$n'",'"$out"'}' ;;
 *)
 	if [ -f "$S/implementer" ]; then sh "$S/implementer"; else echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"; fi
-	echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"impl-1","num_turns":2}' ;;
+	res=$(cat "$S/says-$n" 2>/dev/null || echo "Did it.")
+	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"'"$res"'","session_id":"impl-1","num_turns":2}' ;;
 esac
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {

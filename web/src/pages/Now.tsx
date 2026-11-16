@@ -1,7 +1,8 @@
-import { Bot, CircleCheck, FolderGit2, GitPullRequest, Pause, Plus, Rocket, Settings, Sparkle } from "lucide-react";
+import { Bot, CircleCheck, FolderGit2, GitPullRequest, MessageCircleQuestionMark, Pause, Plus, Rocket, Settings, Sparkle } from "lucide-react";
 import { useState } from "react";
 import { useData, type Attached, type Status } from "../api";
 import { Composer } from "../components/Composer";
+import { AskCard } from "../components/GoOn";
 import { Keys } from "../components/Keys";
 import { ProposalCard } from "../components/Proposal";
 import { setPaused } from "../components/Queue";
@@ -58,10 +59,11 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
   const project = useProject();
   const { data: s, error } = useData<Status>(scoped("/status", project));
   const proposals = s?.proposals_waiting || [];
+  const asks = s?.waiting_for_user || [];
   const needs = s?.ended_last_day.filter((x) => x.state === "needs_human") || [];
   const waiting = s?.pending_merge;
   const pulls = (waiting?.newest || []).slice(0, 5);
-  const attention = proposals.length + needs.length + pulls.length;
+  const attention = asks.length + proposals.length + needs.length + pulls.length;
 
   return (
     <>
@@ -79,7 +81,7 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
           <div className="summary">
             {!s ? (
               <span>&nbsp;</span>
-            ) : s.running.length + proposals.length + (waiting?.open || 0) === 0 && !s.queue_paused_since ? (
+            ) : s.running.length + asks.length + proposals.length + (waiting?.open || 0) === 0 && !s.queue_paused_since ? (
               <span>{t("home.quiet")}</span>
             ) : (
               <>
@@ -94,6 +96,11 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
                 {s.running.length > 0 && (
                   <span>
                     <Bot size={14} className="faint" /> {tn("home.running", s.running.length)}
+                  </span>
+                )}
+                {asks.length > 0 && (
+                  <span>
+                    <MessageCircleQuestionMark size={14} color="var(--accent)" /> {tn("home.asks", asks.length)}
                   </span>
                 )}
                 {proposals.length > 0 && (
@@ -136,6 +143,9 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
                   </div>
                 ) : (
                   <div className="stack">
+                    {asks.map((x) => (
+                      <AskCard key={x.id} task={x} />
+                    ))}
                     {proposals.map((p) => (
                       <ProposalCard key={p.id} proposal={p} />
                     ))}

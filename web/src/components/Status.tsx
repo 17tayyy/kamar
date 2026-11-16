@@ -40,6 +40,14 @@ export function StatusIcon({ state, size = 14 }: { state: TaskState; size?: numb
           <circle cx="7" cy="10.05" r="0.95" fill="var(--panel)" />
         </svg>
       );
+    case "waiting":
+      return (
+        <svg {...common}>
+          <circle cx="7" cy="7" r="6.3" fill="var(--accent)" />
+          <path d="M5.25 5.5 A1.8 1.8 0 1 1 7.9 7.05 C7.3 7.4 7 7.75 7 8.35" fill="none" stroke="var(--panel)" strokeWidth="1.45" strokeLinecap="round" />
+          <circle cx="7" cy="10.3" r="0.9" fill="var(--panel)" />
+        </svg>
+      );
     case "done":
       return (
         <svg {...common}>

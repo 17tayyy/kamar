@@ -1,9 +1,10 @@
-import { Bot, CircleCheck, CircleX, Cloud, ExternalLink, GitPullRequest, Monitor, Plus, Play, ScanEye, Square, Upload } from "lucide-react";
+import { Bot, CircleCheck, CircleX, Cloud, CornerDownRight, ExternalLink, GitPullRequest, MessageCircleQuestionMark, Monitor, Plus, Play, ScanEye, Square, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, useData, type Machine, type Step, type TaskView } from "../api";
 import { useAgentParts } from "../agents";
 import { AskStrange } from "../components/AskStrange";
 import { Diffstat } from "../components/Diffstat";
+import { GoOn } from "../components/GoOn";
 import { Session } from "../components/Session";
 import { StatusIcon, Tag, stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
@@ -39,10 +40,20 @@ function Activity({ task }: { task: TaskView }) {
       )}
       {task.rounds?.map((r) => (
         <div key={r.number}>
+          {r.user_said && (
+            <Event glyph={<CornerDownRight size={13} />} note={<div className="note">{r.user_said}</div>}>
+              <b>{t("activity.youSaid")}</b>
+            </Event>
+          )}
           <Event glyph={<Bot size={13} />} note={r.agent_said && <div className="note">{r.agent_said}</div>}>
             <b>{t("activity.agent")}</b> {r.agent_stopped ? t("task.agentStopped", { why: r.agent_stopped }) : t("activity.round", { n: r.number, turns: r.turns })}
             {r.committed_by_kamar && <span className="faint"> · {t("task.committedByKamar")}</span>}
           </Event>
+          {r.agent_asked && (
+            <Event glyph={<MessageCircleQuestionMark size={13} color="var(--accent)" />} note={<div className="note">{r.agent_asked}</div>}>
+              <b>{t("activity.agentAsked")}</b>
+            </Event>
+          )}
           {r.gates?.map((g) => (
             <Event
               key={g.name}
@@ -178,6 +189,7 @@ export function Task({ id }: { id: string }) {
           </div>
           <aside className="props">
             {task.state === "backlog" && <StartTask task={task} />}
+            {task.can_go_on && <GoOn task={task} />}
             {(task.state === "queued" || task.state === "running" || (task.state === "done" && !task.pr)) && (
               <div className="block next">
                 <div className="label">{t("pull.next")}</div>

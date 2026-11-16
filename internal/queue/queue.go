@@ -91,6 +91,14 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if e.NotesFor != nil {
 		ft.Notes = e.NotesFor(ctx, t)
 	}
+	if t.Reply != "" {
+		var prior factory.Report
+		if err := json.Unmarshal(t.Report, &prior); err != nil {
+			err = fmt.Errorf("reading how the task went before: %w", err)
+			return factory.Report{}, errors.Join(err, e.record().Finish(t.ID, store.Failed, t.Report, err.Error()))
+		}
+		ft.Reply, ft.Prior = t.Reply, &prior
+	}
 	r, err := f.Run(ctx, ft)
 	if u := r.Usage(); u.Status != "" {
 		if uerr := e.record().SetUsage(u); uerr != nil {
@@ -103,6 +111,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		state, failure, err = store.Cancelled, ErrStopped.Error(), ErrStopped
 	case err != nil:
 		state, failure = store.Failed, err.Error()
+	case r.Question != "":
+		state = store.Waiting
 	case r.Done():
 		state = store.Done
 	case r.NeedsHuman:
@@ -117,6 +127,15 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if err != nil || !r.Publishable() || !t.WantsPR {
 		return r, err
+	}
+	if t.PRURL != "" {
+		if err := e.update(ctx, t, r); err != nil {
+			if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "updating its pull request: "+err.Error())); ferr != nil {
+				return r, ferr
+			}
+			return r, fmt.Errorf("updating its pull request: %w", err)
+		}
+		return r, nil
 	}
 	if _, err := e.publish(ctx, t, r); err != nil {
 		if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
@@ -181,6 +200,28 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 		return pr, err
 	}
 	return pr, e.record().SetPR(t.ID, pr.Number, pr.URL)
+}
+
+// update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, and
+// gives the pull request the title and text the task's report now calls for, when the publisher can.
+func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error {
+	if e.Publisher == nil {
+		return errors.New("kamar has no way to publish here")
+	}
+	p, err := e.Publisher(ctx, t.Source)
+	if err != nil {
+		return err
+	}
+	if err := p.Push(ctx, r.Worktree); err != nil {
+		return err
+	}
+	ed, ok := p.(interface {
+		EditPR(ctx context.Context, number int, pr github.PR) error
+	})
+	if !ok || t.PRNumber == 0 {
+		return nil
+	}
+	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}))
 }
 
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.
@@ -281,6 +322,8 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 		w.say("%s failed: %v", t.ID, err)
 	case r.Done():
 		w.say("%s done in %s", t.ID, plural(len(r.Rounds), "round"))
+	case r.Question != "":
+		w.say("%s asks the user: %s", t.ID, firstLine(r.Question))
 	case r.NeedsHuman:
 		w.say("%s needs a human: %s", t.ID, r.Why)
 	default:

@@ -1,0 +1,90 @@
+import { CornerDownRight, MessageCircleQuestionMark } from "lucide-react";
+import { useState } from "react";
+import { api, changed, type TaskLine } from "../api";
+import { ago } from "../format";
+import { t } from "../i18n";
+import { link } from "../router";
+import { toast } from "./Toast";
+
+// useGoOn sends what the user tells a task's agent: the answer to its question, or how to go on. The same agent goes
+// on where it was.
+function useGoOn(task: TaskLine) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    const answer = text.trim();
+    if (!answer || busy) return;
+    setBusy(true);
+    try {
+      await api(`/tasks/${task.id}/answer`, { answer });
+      setText("");
+      changed();
+      toast(task.state === "waiting" ? t("ask.sent") : t("goOn.sent"), { sub: task.task });
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { text, setText, busy, send };
+}
+
+function Reply({ task, placeholder, label }: { task: TaskLine; placeholder: string; label: string }) {
+  const { text, setText, busy, send } = useGoOn(task);
+  return (
+    <div className="go-on">
+      <textarea
+        className="textarea"
+        rows={2}
+        value={text}
+        placeholder={placeholder}
+        disabled={busy}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            send();
+          }
+        }}
+      />
+      <button className="btn primary" disabled={busy || !text.trim()} onClick={send}>
+        <CornerDownRight size={13} /> {label}
+      </button>
+    </div>
+  );
+}
+
+// AskCard is a task whose agent asks the user something, with its question and a box to answer it.
+export function AskCard({ task }: { task: TaskLine }) {
+  return (
+    <div className="proposal ask-card">
+      <div className="proposal-head">
+        <MessageCircleQuestionMark size={18} color="var(--accent)" style={{ flex: "none", marginTop: 2 }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="who">
+            <span className="mono">{task.id}</span> {t("ask.asks")} · {task.repo} · {ago(task.ended || task.created)}
+          </div>
+          <a className="why" {...link("/tasks/" + task.id)}>
+            {task.task}
+          </a>
+        </div>
+      </div>
+      <div className="ask-question">{task.question}</div>
+      <div className="proposal-foot">
+        <Reply task={task} placeholder={t("ask.placeholder")} label={t("ask.send")} />
+      </div>
+    </div>
+  );
+}
+
+// GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on.
+export function GoOn({ task }: { task: TaskLine }) {
+  const asks = task.state === "waiting";
+  return (
+    <div className="block next">
+      <div className="label">{asks ? t("ask.question") : t("pull.next")}</div>
+      {asks ? <div className="what ask-question">{task.question}</div> : <div className="what">{t("goOn.what")}</div>}
+      <Reply task={task} placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} />
+    </div>
+  );
+}

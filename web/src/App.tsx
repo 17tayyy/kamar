@@ -127,7 +127,7 @@ function Shell() {
   }, [paused]);
 
   const waiting = status?.proposals_waiting?.length || 0;
-  const needs = waiting + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);
+  const needs = waiting + (status?.waiting_for_user?.length || 0) + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);
   const counts: Record<string, { n: number; hot: boolean }> = {
     "": { n: needs, hot: needs > 0 },
     strange: { n: waiting, hot: waiting > 0 },

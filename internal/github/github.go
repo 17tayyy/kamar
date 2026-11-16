@@ -235,6 +235,19 @@ func (c Client) OpenPR(ctx context.Context, r Repo, pr PR) (Opened, error) {
 	return Opened{}, fmt.Errorf("github: opening a pull request on %s: %d %s", r, status, strings.TrimSpace(body))
 }
 
+// EditPR gives pull request number of r the title and text of pr.
+func (c Client) EditPR(ctx context.Context, r Repo, number int, pr PR) error {
+	in := map[string]string{"title": pr.Title, "body": pr.Body}
+	status, body, err := c.call(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/pulls/%d", r, number), in, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("github: editing pull request %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
+	}
+	return nil
+}
+
 func (c Client) call(ctx context.Context, method, path string, in, out any) (int, string, error) {
 	var body io.Reader
 	if in != nil {
@@ -295,6 +308,11 @@ func (p Publisher) Push(ctx context.Context, w repo.Worktree) error {
 // OpenPR opens the pull request on the repository.
 func (p Publisher) OpenPR(ctx context.Context, pr PR) (Opened, error) {
 	return p.Client.OpenPR(ctx, p.Repo, pr)
+}
+
+// EditPR gives the repository's pull request number pr's title and text.
+func (p Publisher) EditPR(ctx context.Context, number int, pr PR) error {
+	return p.Client.EditPR(ctx, p.Repo, number, pr)
 }
 
 // Listed is a repository the token reaches, as the list of them says it.

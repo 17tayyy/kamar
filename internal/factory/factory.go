@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +30,10 @@ type Task struct {
 	OnEvent func(agent.Event)
 	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start.
 	Notes string
+	// Reply, with Prior, goes on with a task that ran before as Prior reports: the user's answer to its agent's
+	// question, or what the user says about how it went. The same agent goes on, in its session and its worktree.
+	Reply string
+	Prior *Report
 }
 
 // Limits bound the work: turns and time for each agent run, time for each gate, and the rounds of implementing,
@@ -94,6 +100,7 @@ const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr
 const untrustedSettings = `{"autoMemoryEnabled":false,"disableAllHooks":true,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
 
 // Round is one pass of the work: the agent's run, the commit kamar made with what it left, the gates and the review.
+// Told is what the user said that started it, when the user did, and Asked the question its agent ended with.
 type Round struct {
 	Number      int
 	Agent       agent.Result
@@ -101,6 +108,8 @@ type Round struct {
 	CommittedBy bool
 	Gates       []gates.Outcome
 	Review      *Review
+	Told        string `json:",omitempty"`
+	Asked       string `json:",omitempty"`
 }
 
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
@@ -113,6 +122,8 @@ type Report struct {
 	DiffStat   string
 	NeedsHuman bool
 	Why        string
+	// Question is what the agent asks the user before it goes on; the task waits for the answer.
+	Question string `json:",omitempty"`
 	// Learned are the notes the agent proposes for the user's brain from what it learned, and Learn the run that
 	// asked it.
 	Learned []memory.Lesson `json:",omitempty"`
@@ -148,8 +159,8 @@ func (r Report) Usage() agent.Usage {
 // the reviewer, when there is one, approved.
 func (r Report) Done() bool {
 	l := r.Last()
-	return len(r.Rounds) > 0 && !r.NeedsHuman && !l.Agent.IsError && len(r.Commits) > 0 && gates.Passed(l.Gates) &&
-		(l.Review == nil || l.Review.Approved())
+	return len(r.Rounds) > 0 && !r.NeedsHuman && r.Question == "" && !l.Agent.IsError && len(r.Commits) > 0 &&
+		gates.Passed(l.Gates) && (l.Review == nil || l.Review.Approved())
 }
 
 var (
@@ -159,30 +170,44 @@ var (
 
 // Run works a task in rounds: an agent makes the change in a worktree of kamar's clone, kamar commits what it left
 // uncommitted, the gates judge the branch, and a reviewer reads it. When a gate fails or the reviewer asks for
-// changes, the same agent fixes it in the next round; once the rounds run out, the task needs a person. A run that
-// stops short, by its limits or ctx, returns the report so far and the error.
+// changes, the same agent fixes it in the next round; once the rounds run out, the task needs a person. When the
+// agent asks the user something, the task stops there and waits for the answer, which goes on with it as t.Reply. A
+// run that stops short, by its limits or ctx, returns the report so far and the error.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	r := Report{ID: t.ID}
 	if r.ID == "" {
 		r.ID = newID()
 	}
-	var err error
-	if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
-		return r, err
-	}
 	var session, feedback, reviewedAt string
 	var reviewed *Review
+	before, answered := 0, false
+	var err error
+	if t.Prior != nil {
+		if r, session, err = goOn(*t.Prior, t.Reply); err != nil {
+			return *t.Prior, err
+		}
+		before, answered = len(r.Rounds), t.Prior.Question != ""
+	} else if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
+		return r, err
+	}
 	for n := 1; n <= f.rounds(); n++ {
-		round := Round{Number: n}
-		prompt, perr := implementPrompt(r.Worktree, t.Text, t.Notes)
-		if n > 1 {
+		round := Round{Number: before + n}
+		var prompt string
+		var perr error
+		switch {
+		case n == 1 && t.Prior != nil:
+			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered)
+			round.Told = strings.TrimSpace(t.Reply)
+		case n == 1:
+			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes)
+		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
 		if perr != nil {
 			return r, perr
 		}
 		prompt += f.writeIn("Write your final summary in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
-		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", n), agent.Spec{
+		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
 			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
 		}, r.Worktree)
 		if err != nil {
@@ -197,6 +222,11 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		}
 		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 			return r, err
+		}
+		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
+			round.Agent.Text, round.Asked, r.Question = says, q, q
+			r.Rounds = append(r.Rounds, round)
+			break
 		}
 		if round.Agent.IsError || len(r.Commits) == 0 {
 			r.Rounds = append(r.Rounds, round)
@@ -223,7 +253,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		if herr != nil {
 			return r, herr
 		}
-		review, rerr := f.review(ctx, t, r.ID, n, r.Worktree, reviewed, reviewedAt)
+		review, rerr := f.review(ctx, t, r.ID, round.Number, r.Worktree, reviewed, reviewedAt)
 		round.Review = &review
 		r.Rounds = append(r.Rounds, round)
 		if rerr != nil {
@@ -248,10 +278,37 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	if r.DiffStat, err = r.Worktree.DiffStat(ctx); err != nil {
 		return r, err
 	}
-	if f.Learn != nil && f.Learn() && session != "" && ctx.Err() == nil && (r.Done() || r.NeedsHuman) {
+	if f.Learn != nil && f.Learn() && session != "" && ctx.Err() == nil && (r.Done() || r.NeedsHuman) && r.Learn == nil {
 		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, r.Worktree)
 	}
 	return r, ctx.Err()
+}
+
+// goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in
+// the session of its last run.
+func goOn(prior Report, reply string) (Report, string, error) {
+	if strings.TrimSpace(reply) == "" {
+		return prior, "", errors.New("say how the task goes on")
+	}
+	session := ""
+	for _, rd := range prior.Rounds {
+		if rd.Agent.SessionID != "" {
+			session = rd.Agent.SessionID
+		}
+	}
+	if session == "" {
+		return prior, "", errors.New("the task's agent left no session to go on in")
+	}
+	if prior.Worktree.Dir == "" {
+		return prior, "", errors.New("the task has no worktree to go on in")
+	}
+	if _, err := os.Stat(prior.Worktree.Dir); err != nil {
+		return prior, "", fmt.Errorf("the task's worktree is gone: %w", err)
+	}
+	r := prior
+	r.Rounds = slices.Clone(prior.Rounds)
+	r.NeedsHuman, r.Why, r.Question = false, "", ""
+	return r, session, nil
 }
 
 // run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.

@@ -1,0 +1,95 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func TestTheUserAnswersATaskThatAsks(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Looked."},` +
+		`"Asked":"A or B?"}],"Question":"A or B?"}`
+	if err := k.s.Store.Finish(task.ID, store.Waiting, json.RawMessage(report), ""); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("GET", "/api/status", ""); code != http.StatusOK ||
+		!strings.Contains(body, `"waiting_for_user":[{"id":"`+task.ID) || !strings.Contains(body, `"question":"A or B?"`) {
+		t.Errorf("status = %d %s", code, body)
+	}
+	if code, body := k.do("GET", "/api/tasks/"+task.ID, ""); !strings.Contains(body, `"can_go_on":true`) || !strings.Contains(body, `"agent_asked":"A or B?"`) {
+		t.Errorf("the task = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/answer", `{"answer":"  "}`); code != http.StatusBadRequest {
+		t.Errorf("an empty answer = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/answer", `{"answer":"B, please."}`); code != http.StatusOK || !strings.Contains(body, `"state":"queued"`) {
+		t.Fatalf("answering = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.State != store.Queued || got.Reply != "B, please." {
+		t.Errorf("the answered task = %+v", got)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/answer", `{"answer":"B"}`); code != http.StatusBadRequest || !strings.Contains(body, "is queued") {
+		t.Errorf("answering a queued task = %d %s", code, body)
+	}
+
+	never, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "y", State: store.Backlog})
+	k.s.Store.Cancel(never.ID)
+	if code, body := k.do("POST", "/api/tasks/"+never.ID+"/answer", `{"answer":"go"}`); code != http.StatusBadRequest || !strings.Contains(body, "never got to work") {
+		t.Errorf("going on with a task that never ran = %d %s", code, body)
+	}
+	done, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "z"})
+	k.s.Store.Start(done.ID)
+	k.s.Store.Finish(done.ID, store.Done, json.RawMessage(report), "")
+	if code, body := k.do("POST", "/api/tasks/"+done.ID+"/answer", `{"answer":"more"}`); code != http.StatusBadRequest || !strings.Contains(body, "is done") {
+		t.Errorf("going on with a done task = %d %s", code, body)
+	}
+}
+
+func TestATaskThatAsksIsNewsWithItsQuestion(t *testing.T) {
+	now := time.Now()
+	task := store.Task{ID: "t1", Source: "/code/api", Text: "Add a flag", State: store.Waiting, Finished: now,
+		Report: json.RawMessage(`{"Question":"A or B?"}`)}
+	h, ok := taskNews(task, now)
+	if !ok || h.Kind != hWaiting || h.Subject != "A or B?" || !h.urgent() {
+		t.Fatalf("news = %+v, %v", h, ok)
+	}
+	if n := h.notice("es"); n.Title != "Un trabajo te pregunta · api" || n.Body != "A or B?" {
+		t.Errorf("notice = %+v", n)
+	}
+	task.State, task.Finished = store.NeedsHuman, now.Add(time.Minute)
+	if again, _ := taskNews(task, now.Add(5*time.Minute)); again.Key == h.Key {
+		t.Error("the same task ending again would not be told")
+	}
+}
+
+func TestTheComputerThatAskedGetsTheAnswer(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "x", Machine: "desk"})
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var got struct{ Token string }
+	json.Unmarshal([]byte(body), &got)
+	k.token = got.Token
+	if _, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, task.ID) {
+		t.Fatalf("the computer got %s", body)
+	}
+	report := `{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Agent":{"SessionID":"s1"},"Asked":"A or B?"}],"Question":"A or B?"}`
+	if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/finish", `{"state":"waiting","report":`+report+`}`); code != http.StatusOK {
+		t.Fatalf("finishing as waiting = %d %s", code, body)
+	}
+	if err := k.s.Store.Answer(task.ID, "B"); err != nil {
+		t.Fatal(err)
+	}
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	if !strings.Contains(body, `"Reply":"B"`) || !strings.Contains(body, `"Question":"A or B?"`) {
+		t.Errorf("the computer got %s", body)
+	}
+}

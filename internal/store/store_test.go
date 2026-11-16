@@ -243,3 +243,43 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 		t.Errorf("machines = %+v", ms)
 	}
 }
+
+func TestAnAnswerQueuesATaskAgainWhereItRan(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "a", Text: "x", Machine: "PC-Casa"})
+	if _, ok, _ := s.ClaimFor("PC-Casa", "d1"); !ok {
+		t.Fatal("the task was not claimed")
+	}
+	if err := s.Answer(task.ID, "B"); err == nil || !strings.Contains(err.Error(), "is running") {
+		t.Errorf("answering a running task: %v", err)
+	}
+	if err := s.Finish(task.ID, Waiting, []byte(`{"Question":"A or B?"}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answer(task.ID, "B"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != Queued || got.Reply != "B" || got.Machine != "PC-Casa" || !got.Finished.IsZero() || len(got.Report) == 0 {
+		t.Fatalf("an answered task = %+v", got)
+	}
+	if _, ok, _ := s.Claim(); ok {
+		t.Error("kamar's server took a task that runs on a computer")
+	}
+	claimed, ok, _ := s.ClaimFor("PC-Casa", "d1")
+	if !ok || claimed.Reply != "B" {
+		t.Fatalf("the computer got %+v, %v", claimed, ok)
+	}
+	if err := s.Finish(task.ID, Done, []byte(`{}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.Reply != "" {
+		t.Errorf("the answer stayed once the task ran again: %q", got.Reply)
+	}
+	if err := s.Answer(task.ID, "more"); err == nil || !strings.Contains(err.Error(), "is done") {
+		t.Errorf("answering a done task: %v", err)
+	}
+	if err := s.Answer("nope", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("answering no task: %v", err)
+	}
+}

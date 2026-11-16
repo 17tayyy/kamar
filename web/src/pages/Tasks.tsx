@@ -23,7 +23,7 @@ const groups: { key: string; icon: TaskState | "review"; title: () => string; ha
   { key: "backlog", icon: "backlog", title: () => t("tasks.col.backlog"), has: (x) => x.state === "backlog" },
   { key: "queued", icon: "queued", title: () => t("tasks.col.queued"), has: (x) => x.state === "queued" },
   { key: "running", icon: "running", title: () => t("tasks.col.running"), has: (x) => x.state === "running" || x.state === "stopping" },
-  { key: "needs", icon: "needs_human", title: () => t("tasks.col.needs"), has: (x) => x.state === "needs_human" },
+  { key: "needs", icon: "needs_human", title: () => t("tasks.col.needs"), has: (x) => x.state === "needs_human" || x.state === "waiting" },
   { key: "review", icon: "review", title: () => t("tasks.col.review"), has: inReview },
   { key: "done", icon: "done", title: () => t("tasks.col.done"), has: (x) => x.state === "done" && !inReview(x) && x.pr_state !== "closed" },
   {

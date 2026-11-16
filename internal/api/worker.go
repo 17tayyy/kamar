@@ -240,7 +240,8 @@ func (s *Server) workUsage(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
-var endings = map[store.State]bool{store.Done: true, store.NotDone: true, store.NeedsHuman: true, store.Failed: true, store.Cancelled: true}
+var endings = map[store.State]bool{store.Done: true, store.NotDone: true, store.NeedsHuman: true, store.Waiting: true, store.Failed: true,
+	store.Cancelled: true}
 
 func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.workTask(w, r)

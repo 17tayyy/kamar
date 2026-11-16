@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -36,6 +38,7 @@ const (
 	hDone       = "done"
 	hNeedsHuman = "needs_human"
 	hFailed     = "failed"
+	hWaiting    = "waiting"
 	hProposal   = "proposal"
 	hAsk        = "ask"
 	hDigest     = "digest"
@@ -59,7 +62,7 @@ func (h happening) group() string {
 }
 
 func (h happening) urgent() bool {
-	return h.Kind == hNeedsHuman || h.Kind == hProposal || h.Kind == hAsk
+	return h.Kind == hNeedsHuman || h.Kind == hWaiting || h.Kind == hProposal || h.Kind == hAsk
 }
 
 // notice is a happening as a device shows it, in its language. Looking says whether the user is looking at kamar
@@ -76,12 +79,14 @@ type notice struct {
 var noticeTitles = map[string]map[string]string{
 	"en": {
 		hPull: "Pull request ready · %s", hDone: "Task done · %s", hNeedsHuman: "Needs you · %s", hFailed: "Did not work out · %s",
+		hWaiting:  "A task asks you · %s",
 		hProposal: "Strange proposes a task", hProposal + "s": "Strange proposes %d tasks", hAsk: "Strange asks for your go-ahead",
 		hDigest: "Digest · %s", hReply: "Strange · %s", hReply + "0": "Strange answered",
 		hTest: "Kamar will notify you here", hTest + "body": "This is how tasks, proposals and digests will reach you.",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
+		hWaiting:  "Un trabajo te pregunta · %s",
 		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
 		hDigest: "Resumen · %s", hReply: "Strange · %s", hReply + "0": "Strange ha contestado",
 		hTest: "Kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos, las propuestas y los resúmenes.",
@@ -101,7 +106,7 @@ func (h happening) notice(lang string) notice {
 	t := noticeTitles[langOf(lang)]
 	n := notice{Kind: h.group(), Tag: h.Key, URL: h.URL, Body: h.Detail}
 	switch h.Kind {
-	case hPull, hDone, hNeedsHuman, hFailed:
+	case hPull, hDone, hNeedsHuman, hFailed, hWaiting:
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
 	case hProposal:
 		n.Title = t[hProposal]
@@ -220,10 +225,17 @@ func (s *Server) lookForNews(ctx context.Context) {
 }
 
 // taskNews is what to tell about a task that finished, if anything: not a task the user stopped, nor one whose pull
-// request is about to open.
+// request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
-	h := happening{Key: "task:" + t.ID, URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120)}
+	h := happening{Key: "task:" + t.ID + "@" + t.Finished.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
+		Subject: firstLine(t.Text, 120)}
 	switch t.State {
+	case store.Waiting:
+		h.Kind = hWaiting
+		var r factory.Report
+		if json.Unmarshal(t.Report, &r) == nil && r.Question != "" {
+			h.Subject = firstLine(r.Question, 160)
+		}
 	case store.Done, store.NeedsHuman:
 		if t.WantsPR && t.PRURL == "" && !strings.Contains(t.Error, "publishing:") && now.Sub(t.Finished) < 2*time.Minute {
 			return h, false

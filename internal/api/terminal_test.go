@@ -36,7 +36,7 @@ func TestStrangeInATerminal(t *testing.T) {
 	if code, body := k.do("POST", mcp, `{"jsonrpc":"2.0","method":"notifications/initialized"}`); code != http.StatusAccepted || body != "" {
 		t.Errorf("a notification: %d %q", code, body)
 	}
-	if code, body := k.do("POST", mcp, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`); !strings.Contains(body, `"propose"`) || strings.Contains(body, `"add_task"`) {
+	if code, body := k.do("POST", mcp, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`); !strings.Contains(body, `"propose"`) || !strings.Contains(body, `"answer_task"`) || strings.Contains(body, `"add_task"`) {
 		t.Errorf("Strange's tools: %d %s", code, body)
 	}
 	changed := make(chan struct{}, 1)

@@ -35,6 +35,11 @@ func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (gi
 	if err := p.Push(ctx, r.Worktree); err != nil {
 		return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
 	}
+	return p.OpenPR(ctx, f.PullRequest(r, t))
+}
+
+// PullRequest is the draft pull request of a task's branch as its report stands.
+func (f Factory) PullRequest(r Report, t Task) github.PR {
 	title := clip(firstLine(t.Text), 72)
 	if len(r.Commits) == 1 && !slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.CommittedBy }) {
 		title = r.Commits[0]
@@ -42,13 +47,13 @@ func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (gi
 	if r.NeedsHuman {
 		title = clip("[needs human] "+title, 80)
 	}
-	return p.OpenPR(ctx, github.PR{
+	return github.PR{
 		Title: title,
 		Head:  r.Worktree.Branch,
 		Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
 		Body:  prBody(r, t, f.language()),
 		Draft: true,
-	})
+	}
 }
 
 // prWords are the words of the text kamar adds to a pull request, in one language.

@@ -20,7 +20,7 @@ How to work:
 - Run the project's checks that apply, and fix what your change breaks.
 - Do not change tests to make them pass, unless the task is about those tests.
 - Commit your work with git when it is done, with a message that says what changed and why. Do not push: kamar pushes the branch and opens the pull request.
-- Nobody will answer questions while you work. If something is unclear, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
+- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle: which of two designs, how a behaviour should work, an access or a secret you lack. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question: short, clear to someone who has not seen this session, with the options you see and the one you would pick. Once they answer, you go on from where you are. For anything smaller, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
 
 When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed, how you checked it, and anything left open or decided on your own. No introduction, no repeating the task, no closing remarks.
 `))
@@ -28,10 +28,49 @@ When you finish, reply with a short summary, which the user reads in kamar and i
 var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Branch}} needs another round.
 
 {{.Feedback}}
-Fix what needs fixing, run the checks that apply, and commit. The same rules as before hold: work only inside this directory, do not push, and do not weaken tests to make them pass. If you think a point is wrong, leave it and say why.
+Fix what needs fixing, run the checks that apply, and commit. The same rules as before hold: work only inside this directory, do not push, do not weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
 
 When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. No introduction and no closing remarks.
 `))
+
+var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Answered}}The user answered your question:{{else}}The user read how the task went, and tells you how to go on:{{end}}
+
+{{.Reply}}
+
+Go on with the task from where you are, on {{.Branch}}. The same rules as before hold: work only inside this directory, commit, do not push, do not weaken tests to make them pass, and ask the user again only if you must.
+
+When you finish, reply with a short summary: at most five points, of one line each, saying what you changed, how you checked it, and anything left open or decided on your own. No introduction and no closing remarks.
+`))
+
+// askMarker is the line with which an agent ends its reply to ask the user something before it goes on.
+const askMarker = "QUESTION FOR THE USER"
+
+// asked splits an agent's reply at the line that asks the user something: what it says before, and its question,
+// empty when it asks nothing.
+func asked(reply string) (says, question string) {
+	lines := strings.Split(reply, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.ToUpper(strings.Trim(lines[i], " \t*#_`>:"))
+		rest, ok := strings.CutPrefix(line, askMarker)
+		if !ok {
+			continue
+		}
+		q := strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
+		if rest = strings.Trim(rest, " \t*_`:"); rest != "" {
+			first := strings.Trim(lines[i], " \t*#_`>")
+			q = strings.TrimSpace(strings.Trim(first[len(askMarker):], " \t*_`:") + "\n" + q)
+		}
+		if q == "" {
+			return reply, ""
+		}
+		return strings.TrimSpace(strings.Join(lines[:i], "\n")), q
+	}
+	return reply, ""
+}
+
+func replyPrompt(w repo.Worktree, reply string, answered bool) (string, error) {
+	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered})
+}
 
 var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
 

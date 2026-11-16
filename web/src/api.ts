@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { locale } from "./i18n";
 
-export type TaskState = "backlog" | "queued" | "running" | "stopping" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
+export type TaskState = "backlog" | "queued" | "running" | "stopping" | "waiting" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
 
 export interface TaskLine {
   id: string;
@@ -16,6 +16,8 @@ export interface TaskLine {
   ended?: string;
   why?: string;
   machine?: string;
+  // question is what the agent of a waiting task asks the user.
+  question?: string;
 }
 
 // Machine is one of the user's computers that runs tasks for kamar.
@@ -44,6 +46,8 @@ export interface Round {
   agent_stopped?: string;
   turns: number;
   committed_by_kamar?: boolean;
+  user_said?: string;
+  agent_asked?: string;
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string }[];
   review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
 }
@@ -58,6 +62,7 @@ export interface TaskView extends TaskLine {
   commits?: string[];
   changes?: string;
   worktree?: string;
+  can_go_on?: boolean;
 }
 
 export interface Item {
@@ -164,6 +169,7 @@ export interface Status {
   now: string;
   running: TaskLine[];
   queued: TaskLine[];
+  waiting_for_user: TaskLine[];
   backlog: number;
   ended_last_day: TaskLine[];
   proposals_waiting?: Proposal[];
@@ -451,6 +457,11 @@ export function useConnected(): boolean {
     },
     () => live.connected,
   );
+}
+
+// changed has every page load its data again at once, as after the user did something it shows.
+export function changed() {
+  live.listeners.forEach((l) => l({ type: "changed" }));
 }
 
 // useData fetches a path, and again whenever kamar says something changed.

@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -57,9 +59,19 @@ func setup(t *testing.T, body string) (*store.Store, factory.Factory) {
 type fakePublisher struct {
 	fail   bool
 	opened int
+	pushed int
+	edited []github.PR
 }
 
-func (p *fakePublisher) Push(context.Context, repo.Worktree) error { return nil }
+func (p *fakePublisher) Push(context.Context, repo.Worktree) error { p.pushed++; return nil }
+
+func (p *fakePublisher) EditPR(_ context.Context, number int, pr github.PR) error {
+	if number != 9 {
+		return errors.New("no such pull request")
+	}
+	p.edited = append(p.edited, pr)
+	return nil
+}
 
 func (p *fakePublisher) OpenPR(context.Context, github.PR) (github.Opened, error) {
 	if p.fail {
@@ -312,5 +324,69 @@ func TestTheWorkerTakesWhatTheIntakeQueuesAndTellsWhenItEnds(t *testing.T) {
 	defer in.mu.Unlock()
 	if in.polls < 5 {
 		t.Errorf("the intake was polled %d times in 2 s, every 100 ms", in.polls)
+	}
+}
+
+func TestATaskThatAsksWaitsAndGoesOnOnceAnswered(t *testing.T) {
+	st := t.TempDir()
+	s, f := setup(t, `if [ ! -f "`+st+`/asked" ]; then touch "`+st+`/asked"
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Looked.\nQUESTION FOR THE USER\nA or B?","session_id":"s"}'; exit 0; fi
+echo hi > done.txt`)
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Waiting || got.Error != "" || p.opened != 0 || !strings.Contains(string(got.Report), `"Question":"A or B?"`) {
+		t.Fatalf("a task whose agent asks = %+v", got)
+	}
+	if err := s.Answer(task.ID, "B"); err != nil {
+		t.Fatal(err)
+	}
+	again, ok, err := s.Claim()
+	if err != nil || !ok {
+		t.Fatalf("Claim = %v, %v", ok, err)
+	}
+	if _, err := e.Run(context.Background(), again, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Get(task.ID)
+	var r factory.Report
+	if err := json.Unmarshal(got.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	if got.State != store.Done || p.opened != 1 || len(r.Rounds) != 2 || r.Rounds[1].Told != "B" || r.Rounds[0].Asked != "A or B?" {
+		t.Errorf("after the answer: %+v, rounds %+v", got, r.Rounds)
+	}
+}
+
+func TestATaskThatGoesOnUpdatesItsPullRequest(t *testing.T) {
+	st := t.TempDir()
+	s, f := setup(t, `n=$(( $(cat "`+st+`/n" 2>/dev/null || echo 0) + 1 )); echo $n > "`+st+`/n"
+echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.NeedsHuman || got.PRNumber != 9 || p.opened != 1 {
+		t.Fatalf("a task that needs a person = %+v", got)
+	}
+	if err := s.Answer(task.ID, "Make fixed.txt."); err != nil {
+		t.Fatal(err)
+	}
+	again, _, _ := s.Claim()
+	if _, err := e.Run(context.Background(), again, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Get(task.ID)
+	if got.State != store.Done || p.opened != 1 || p.pushed != 2 || len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") {
+		t.Errorf("after going on: %+v, pushed %d, edited %+v", got, p.pushed, p.edited)
 	}
 }

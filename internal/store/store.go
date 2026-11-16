@@ -30,8 +30,10 @@ const (
 	Done       State = "done"
 	NotDone    State = "not_done"
 	NeedsHuman State = "needs_human"
-	Failed     State = "failed"
-	Cancelled  State = "cancelled"
+	// Waiting is a task whose agent asked the user something: it goes on, queued again, once the user answers.
+	Waiting   State = "waiting"
+	Failed    State = "failed"
+	Cancelled State = "cancelled"
 )
 
 // Task is one piece of work and what came of it: Issue is the Linear issue it comes from, if any, Proposal the
@@ -60,6 +62,8 @@ type Task struct {
 	// Worker is the paired device that runs it on a computer, and Lease when that device last said it still does.
 	Worker string
 	Lease  time.Time
+	// Reply is what the user said for a task that ended short to go on with, until it runs again.
+	Reply string `json:",omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -212,7 +216,8 @@ CREATE TABLE brain_history (
 	machine TEXT NOT NULL DEFAULT '',
 	op      TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX brain_history_path ON brain_history(path, seq);`}
+CREATE INDEX brain_history_path ON brain_history(path, seq);`, `
+ALTER TABLE tasks ADD COLUMN reply TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -368,9 +373,29 @@ func (s *Store) Start(id string) error {
 
 // Finish records how a running task ended and its report.
 func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
-	_, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ? WHERE id = ?`,
+	_, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, reply = '' WHERE id = ?`,
 		state, string(report), failure, stamp(time.Now()), id)
 	return err
+}
+
+// Answer has a task that ended short go on with what the user says: the answer to its agent's question, or how to go
+// on. The task is queued again, to run where it ran before, as the same agent's next step. A task that is done, or
+// has not ended, cannot.
+func (s *Store) Answer(id, reply string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', finished_at = '', lease = ''
+		WHERE id = ? AND state IN (?, ?, ?, ?, ?)`, Queued, reply, id, Waiting, NeedsHuman, NotDone, Failed, Cancelled)
+	if n, err := rows(res, err); err != nil || n > 0 {
+		return err
+	}
+	var state State
+	err = s.db.QueryRow(`SELECT state FROM tasks WHERE id = ?`, id).Scan(&state)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	case err != nil:
+		return err
+	}
+	return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", id, strings.ReplaceAll(string(state), "_", " "))
 }
 
 // SetPR records the pull request a task got.
@@ -529,7 +554,7 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u, parse(at), nil
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply`
 
 type scanner interface{ Scan(...any) error }
 
@@ -537,7 +562,7 @@ func scan(row scanner) (Task, error) {
 	var t Task
 	var g, report, created, started, finished, stop, lease string
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease); err != nil {
+		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply); err != nil {
 		return t, err
 	}
 	t.Lease = parse(lease)
