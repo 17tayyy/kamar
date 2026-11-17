@@ -230,8 +230,8 @@ func main() {
 	if s.Worker {
 		go hands.start()
 	}
-	// lazy says the window is made only when the user opens it, and goes when they close it, as when Kamar starts
-	// with Windows in the background: its web view alone holds hundreds of megabytes, and nobody looks at it.
+	// The window is made when the user opens it and goes when they close it, so that Kamar in the tray holds no web
+	// view, hundreds of megabytes nobody looks at; started with Windows, in the background, it starts without one.
 	lazy := args["--background"]
 	home := func() string {
 		if reachable(s.Server) == nil {
@@ -253,15 +253,10 @@ func main() {
 			Hidden:           hidden,
 		})
 		w := window
-		w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-			if lazy {
-				if window == w {
-					window = nil
-				}
-				return
+		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+			if window == w {
+				window = nil
 			}
-			w.Hide()
-			e.Cancel()
 		})
 	}
 	// show brings the window up, making it first when there is none, at url or kamar's home.
