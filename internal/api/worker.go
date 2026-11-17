@@ -44,6 +44,7 @@ const machineQuiet = 2 * time.Minute
 // when their project says, and the ones it runs that it is to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
+	Turns []ClaimedTurn `json:"turns,omitempty"`
 	Stop  []string      `json:"stop"`
 	// Version and Platform are this kamar's, for a computer that runs it too to update itself.
 	Version  string `json:"version,omitempty"`
@@ -129,7 +130,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				}(t.ID)
 			}
 		}
-		if len(out.Tasks) > 0 || len(out.Stop) > 0 || !time.Now().Before(deadline) {
+		out.Turns = append(out.Turns, s.claimTurns(r.Context(), in.Machine, d.ID)...)
+		if len(out.Tasks) > 0 || len(out.Turns) > 0 || len(out.Stop) > 0 || !time.Now().Before(deadline) {
 			break
 		}
 		select {

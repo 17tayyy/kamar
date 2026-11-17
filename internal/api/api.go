@@ -54,6 +54,9 @@ type Server struct {
 	Version string
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
+	// Sessions runs sessions on kamar's server, and Publisher pushes their branches and opens their pull requests.
+	Sessions  SessionRunner
+	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
 	// WakeWatcher, when set, has the watcher look at the pull requests now rather than on its next pass.
 	WakeWatcher func()
 	// Holding, when set, says whether the Claude plan is so used that no task may start, on a computer either.
@@ -249,6 +252,14 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/conversations/{id}/messages", s.message)
 	paired("POST /api/conversations/{id}/stop", s.stop)
 	paired("POST /api/conversations/{id}/arrange", s.arrange)
+	paired("POST /api/sessions", s.startSession)
+	paired("GET /api/sessions/{id}/changes", s.sessionChanges)
+	paired("POST /api/sessions/{id}/publish", s.publishSession)
+	paired("POST /api/sessions/{id}/discard", s.discardSession)
+	paired("POST /api/sessions/{id}/task", s.sessionToTask)
+	paired("POST /api/worker/turns/{seq}/events", s.turnEvents)
+	paired("POST /api/worker/turns/{seq}/done", s.turnDone)
+	paired("GET /api/worker/turns/{seq}/stop", s.turnStop)
 	paired("POST /api/conversations/{id}/settings", s.settings)
 	paired("GET /api/context", s.candidates)
 	paired("POST /api/digests", s.digest)

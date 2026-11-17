@@ -3,12 +3,16 @@ package remote
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/strange"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
@@ -102,6 +106,13 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 		mu.Unlock()
+		for _, turn := range c.Turns {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				w.session(ctx, turn)
+			}()
+		}
 		for _, ct := range c.Tasks {
 			t := ct.Task
 			tctx, cancel := context.WithCancelCause(ctx)
@@ -371,4 +382,125 @@ func firstLine(s string) string {
 		s = string(r[:80]) + "…"
 	}
 	return s
+}
+
+// session runs a turn of a session here: the agent answers in the session's worktree, its events go to the server as
+// they come, and how it ended after; or, as the turn says, the session's branch is published or discarded.
+func (w *Worker) session(ctx context.Context, ct ClaimedTurn) {
+	f := w.Exec.Factory
+	token := ct.GitHub
+	f.Token = func(string) string { return token }
+	if ct.Author != "" && w.Identity != nil {
+		if id, ok := w.Identity(ct.Author); ok {
+			f.Identity = id
+		}
+	}
+	t := factory.SessionTurn{ID: ct.Session, Source: ct.Source, Base: ct.Base, Text: ct.Text, Resume: ct.Resume, Model: ct.Model, Effort: ct.Effort,
+		Seq: ct.Message, Untrusted: ct.Untrusted}
+	done := TurnDone{}
+	switch ct.Action {
+	case "discard":
+		if err := f.DiscardSession(ctx, t); err != nil {
+			done.Error = err.Error()
+		}
+	case "publish":
+		r, err := github.Upstream(ctx, ct.Source)
+		if err == nil {
+			var opened github.Opened
+			opened, err = f.PublishSession(ctx, t, ct.Title, ct.Body, github.Publisher{Repo: r, Client: github.Client{Token: token}})
+			done.PR = opened.URL
+		}
+		if err != nil {
+			done.Error = err.Error()
+		}
+	default:
+		w.say("session " + ct.Session + ": " + firstLine(ct.Text))
+		tctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var stopped atomic.Bool
+		go func() {
+			tick := time.NewTicker(2 * time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-tctx.Done():
+					return
+				case <-tick.C:
+					if w.Client.TurnStop(tctx, ct.Seq) {
+						stopped.Store(true)
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+		var mu sync.Mutex
+		var pending bytes.Buffer
+		flush := func() {
+			mu.Lock()
+			lines := append([]byte(nil), pending.Bytes()...)
+			pending.Reset()
+			mu.Unlock()
+			if len(lines) > 0 {
+				sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+				_ = w.Client.TurnEvents(sctx, ct.Seq, lines)
+				scancel()
+			}
+		}
+		stopFlush := make(chan struct{})
+		flushed := make(chan struct{})
+		go func() {
+			defer close(flushed)
+			tick := time.NewTicker(400 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				select {
+				case <-stopFlush:
+					flush()
+					return
+				case <-tick.C:
+					flush()
+				}
+			}
+		}()
+		var texts []string
+		type used struct {
+			Tool  string         `json:"tool"`
+			Input map[string]any `json:"input,omitempty"`
+		}
+		var tools []used
+		t.OnEvent = func(e agent.Event) {
+			mu.Lock()
+			pending.Write(e.Raw)
+			pending.WriteByte('\n')
+			mu.Unlock()
+			if e.Type == "system" && e.Subtype == "init" {
+				var init struct{ Model string }
+				if json.Unmarshal(e.Raw, &init) == nil {
+					done.Model = init.Model
+				}
+			}
+			for _, p := range strange.Parts(e) {
+				if p.Text != "" {
+					texts = append(texts, p.Text)
+				}
+				if p.Tool != "" {
+					tools = append(tools, used{p.Tool, p.Input})
+				}
+			}
+		}
+		res, err := f.Session(tctx, t)
+		close(stopFlush)
+		<-flushed
+		done.Session, done.Texts, done.Base, done.Branch = res.Agent.SessionID, texts, res.Base, res.Branch
+		done.Tools, _ = json.Marshal(tools)
+		done.State, _ = json.Marshal(map[string]any{"files": res.Changes, "commits": res.Log, "diffstat": res.DiffStat})
+		done.Stopped = stopped.Load()
+		if err != nil && !done.Stopped {
+			done.Error = err.Error()
+		}
+	}
+	if err := w.Client.TurnDone(ct.Seq, done); err != nil {
+		w.say("telling the server how a session's turn ended: " + err.Error())
+	}
 }

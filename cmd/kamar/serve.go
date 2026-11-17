@@ -125,6 +125,7 @@ func newServeCmd() *cobra.Command {
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor
 			apps.Notes = f.ReleaseNotes
+			apps.Sessions, apps.Publisher = f, w.Exec.Publisher
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {

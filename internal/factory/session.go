@@ -1,0 +1,147 @@
+package factory
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+// A session is a conversation with a Claude Code of the user's, in a worktree of its own on a repository, outside
+// Strange and the queue: it may do anything, as Claude Code with bypass permissions, and what it changes stays on its
+// branch until the user publishes it as a draft pull request or discards it.
+
+// SessionTurn is one message of the user's in a session: the agent goes on in its session, in its worktree, made the
+// first time from Base.
+type SessionTurn struct {
+	ID      string
+	Source  string
+	Base    string
+	Text    string
+	Resume  string
+	Model   string
+	Effort  string
+	Seq     int
+	OnEvent func(agent.Event)
+	// Untrusted says the branch is someone else's, such as a teammate's pull request: the repository's own Claude
+	// Code settings, which that code carries, are not loaded, so its hooks and env never run.
+	Untrusted bool
+}
+
+// SessionResult is how a turn ended and how the session's branch stands after it.
+type SessionResult struct {
+	Agent    agent.Result
+	Dir      string
+	Branch   string
+	Base     string
+	Changes  []repo.Change
+	Log      []repo.Made
+	DiffStat string
+}
+
+// sessionWorktree is the session's worktree, made the first time from base on its own branch.
+func (f Factory) sessionWorktree(ctx context.Context, t SessionTurn) (repo.Worktree, error) {
+	dir := filepath.Join(f.Data, "sessions", t.ID)
+	branch := "kamar/session-" + t.ID
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		base := t.Base
+		if base == "" {
+			base = "main"
+		}
+		return repo.Worktree{Dir: dir, Branch: branch, Base: "origin/" + strings.TrimPrefix(base, "origin/")}, nil
+	}
+	return f.worktreeAt(ctx, Task{Source: t.Source, Base: t.Base}, dir, branch)
+}
+
+// Session runs one turn of a session.
+func (f Factory) Session(ctx context.Context, t SessionTurn) (SessionResult, error) {
+	w, err := f.sessionWorktree(ctx, t)
+	if err != nil {
+		return SessionResult{}, err
+	}
+	out := SessionResult{Dir: w.Dir, Branch: w.Branch, Base: w.Base}
+	path := filepath.Join(f.Data, "runs", "sessions", t.ID, strconv.Itoa(t.Seq)+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return out, err
+	}
+	log, err := os.Create(path)
+	if err != nil {
+		return out, err
+	}
+	defer log.Close()
+	runner := f.Runner
+	if t.OnEvent != nil {
+		runner.OnEvent = t.OnEvent
+	}
+	model, effort := t.Model, t.Effort
+	if model == "" {
+		model = f.Model
+	}
+	if effort == "" {
+		effort = f.Effort
+	}
+	actx, cancel := context.WithTimeout(ctx, f.limit(f.Limits.Agent, 60*time.Minute))
+	defer cancel()
+	settings := agentSettings
+	if t.Untrusted {
+		settings = untrustedSettings
+	}
+	out.Agent, err = runner.Run(actx, agent.Spec{Dir: w.Dir, Prompt: t.Text, Tools: []string{"default"}, Bypass: true, Resume: t.Resume,
+		Model: model, Effort: effort, MaxTurns: 300, Settings: settings, Untrusted: t.Untrusted, Env: f.Identity.Env(), Log: log, Partial: true})
+	if err != nil {
+		return out, err
+	}
+	out.Changes, _ = w.Changes(ctx, 1<<20)
+	out.Log, _ = w.Log(ctx)
+	out.DiffStat, _ = w.DiffStat(ctx)
+	return out, nil
+}
+
+// PublishSession commits what a session left, pushes its branch and opens a draft pull request with title and body.
+func (f Factory) PublishSession(ctx context.Context, t SessionTurn, title, body string, p Publisher) (github.Opened, error) {
+	w, err := f.sessionWorktree(ctx, t)
+	if err != nil {
+		return github.Opened{}, err
+	}
+	if dirty, err := w.Dirty(ctx); err != nil {
+		return github.Opened{}, err
+	} else if dirty {
+		if err := w.CommitAll(ctx, f.Identity, title); err != nil {
+			return github.Opened{}, err
+		}
+	}
+	if commits, err := w.Commits(ctx); err != nil {
+		return github.Opened{}, err
+	} else if len(commits) == 0 {
+		return github.Opened{}, errors.New("the session changed nothing to publish")
+	}
+	if err := p.Push(ctx, w); err != nil {
+		return github.Opened{}, fmt.Errorf("pushing %s: %w", w.Branch, err)
+	}
+	return p.OpenPR(ctx, github.PR{Title: clip(title, 72), Head: w.Branch, Base: strings.TrimPrefix(w.Base, "origin/"), Body: body, Draft: true})
+}
+
+// DiscardSession removes a session's worktree and its branch.
+func (f Factory) DiscardSession(ctx context.Context, t SessionTurn) error {
+	dir := filepath.Join(f.Data, "sessions", t.ID)
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	clone := repo.Clone{Dir: repo.CloneDir(f.Data, t.Source)}
+	var err error
+	repo.Locked(clone.Dir, func() {
+		err = clone.RemoveWorktree(ctx, repo.Worktree{Dir: dir, Branch: "kamar/session-" + t.ID})
+	})
+	if err != nil {
+		return os.RemoveAll(dir)
+	}
+	return nil
+}

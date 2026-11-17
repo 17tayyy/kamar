@@ -36,6 +36,7 @@ type Client struct {
 // their project says, and running ones to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
+	Turns []ClaimedTurn `json:"turns"`
 	Stop  []string      `json:"stop"`
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
 	Version  string `json:"version"`
@@ -52,6 +53,62 @@ type ClaimedTask struct {
 	Language string     `json:"language"`
 	Notes    string     `json:"notes"`
 	Learn    bool       `json:"learn"`
+}
+
+// ClaimedTurn is a turn of a session the server hands this computer: talk to its agent, or, as Action says, publish
+// its branch or discard it.
+type ClaimedTurn struct {
+	Seq       int64  `json:"seq"`
+	Action    string `json:"action"`
+	Session   string `json:"session"`
+	Message   int    `json:"message"`
+	Source    string `json:"source"`
+	Base      string `json:"base"`
+	Text      string `json:"text"`
+	Resume    string `json:"resume"`
+	Model     string `json:"model"`
+	Effort    string `json:"effort"`
+	Untrusted bool   `json:"untrusted"`
+	GitHub    string `json:"github"`
+	Author    string `json:"author"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+}
+
+// TurnDone is how a turn of a session ended here, for the server to keep.
+type TurnDone struct {
+	Error   string          `json:"error,omitempty"`
+	Session string          `json:"session_id,omitempty"`
+	Model   string          `json:"model,omitempty"`
+	Texts   []string        `json:"texts,omitempty"`
+	Tools   json.RawMessage `json:"tools,omitempty"`
+	Base    string          `json:"base,omitempty"`
+	Branch  string          `json:"branch,omitempty"`
+	State   json.RawMessage `json:"state,omitempty"`
+	PR      string          `json:"pr,omitempty"`
+	Stopped bool            `json:"stopped,omitempty"`
+}
+
+// TurnEvents sends the server lines of a session's turn as they come, for the apps to follow.
+func (c Client) TurnEvents(ctx context.Context, seq int64, lines []byte) error {
+	_, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/api/worker/turns/%d/events", seq), "application/x-ndjson", lines, nil)
+	return err
+}
+
+// TurnDone tells the server how a session's turn ended, trying again for a while when it cannot be reached.
+func (c Client) TurnDone(seq int64, d TurnDone) error {
+	return Recorder{Client: c}.retry(func(ctx context.Context) (int, error) {
+		return c.postStatus(ctx, fmt.Sprintf("/api/worker/turns/%d/done", seq), d, nil)
+	})
+}
+
+// TurnStop says whether someone asked a session's turn running here to stop.
+func (c Client) TurnStop(ctx context.Context, seq int64) bool {
+	var out struct {
+		Stop bool `json:"stop"`
+	}
+	_, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/worker/turns/%d/stop", seq), "", nil, &out)
+	return err == nil && out.Stop
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.

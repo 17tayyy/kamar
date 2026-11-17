@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/17tayyy/kamar/internal/repo"
 	"net/http"
 	"slices"
 	"strconv"
@@ -32,6 +33,13 @@ type conversationLine struct {
 	Busy    bool      `json:"busy"`
 	Pinned  bool      `json:"pinned,omitempty"`
 	Hidden  bool      `json:"archived,omitempty"`
+	// A session's.
+	Repo      string `json:"repo,omitempty"`
+	Base      string `json:"base,omitempty"`
+	Machine   string `json:"machine,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	PR        string `json:"pr,omitempty"`
+	Untrusted bool   `json:"untrusted,omitempty"`
 }
 
 type messageView struct {
@@ -81,7 +89,10 @@ func proposalOf(p store.Proposal) proposalView {
 
 func (s *Server) line(c store.Conversation, waiting []store.Proposal) conversationLine {
 	l := conversationLine{ID: c.ID, Kind: c.Kind, Digest: c.Digest, Title: c.Title, Model: c.Model, Effort: c.Effort, Project: c.Project, Created: c.Created, Updated: c.Updated,
-		Busy: s.isBusy(c.ID), Pinned: c.Pinned, Hidden: c.Hidden}
+		Busy: s.isBusy(c.ID), Pinned: c.Pinned, Hidden: c.Hidden, Base: c.Base, Machine: c.Machine, Branch: c.Branch, PR: c.PR, Untrusted: c.Untrusted}
+	if c.Source != "" {
+		l.Repo = repo.Name(c.Source)
+	}
 	for _, p := range waiting {
 		if p.Conversation == c.ID {
 			l.Waiting++
@@ -99,6 +110,12 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 	} else {
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		cq := store.ConversationQuery{Limit: limit, Project: q.Get("project"), Words: q.Get("q"), Archived: q.Get("archived") == "1", Pinned: q.Get("pinned") == "1"}
+		switch q.Get("kind") {
+		case "session":
+			cq.Kinds = []string{store.Session}
+		case "chat":
+			cq.Kinds = []string{store.Chat, store.Digest}
+		}
 		if at, id, ok := strings.Cut(q.Get("after"), ","); ok {
 			cq.AfterUpdated, _ = time.Parse(time.RFC3339, at)
 			cq.AfterID = id
@@ -259,6 +276,18 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
 		fail(w, http.StatusBadRequest, errors.New("say something"))
+		return
+	}
+	if c.Kind == store.Session {
+		if err := s.sayToSession(c, text); err != nil {
+			code := http.StatusInternalServerError
+			if errors.Is(err, strange.ErrBusy) {
+				code = http.StatusConflict
+			}
+			fail(w, code, err)
+			return
+		}
+		reply(w, http.StatusAccepted, map[string]any{"conversation": c.ID, "state": "answering"})
 		return
 	}
 	attached, err := s.attach(r.Context(), in.Context)

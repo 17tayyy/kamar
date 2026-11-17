@@ -359,6 +359,11 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 
 // worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
 func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
+	return f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), "kamar/"+id)
+}
+
+// worktreeAt makes a worktree at dir on a new branch from the task's base, in its clone brought up to date.
+func (f Factory) worktreeAt(ctx context.Context, t Task, at, branch string) (repo.Worktree, error) {
 	dir := repo.CloneDir(f.Data, t.Source)
 	var w repo.Worktree
 	var err error
@@ -373,7 +378,7 @@ func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree
 				return
 			}
 		}
-		w, err = clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, base)
+		w, err = clone.AddWorktree(ctx, at, branch, base)
 	})
 	return w, err
 }

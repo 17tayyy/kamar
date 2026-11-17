@@ -32,6 +32,15 @@ type Conversation struct {
 	Hidden  bool
 	Created time.Time
 	Updated time.Time
+	// A session's: the repository and branch it works on, where it runs, its own branch, whether the code it started
+	// from is someone else's, how its branch stands after its last turn, as JSON, and its pull request once published.
+	Source    string
+	Base      string
+	Machine   string
+	Branch    string
+	Untrusted bool
+	Changes   json.RawMessage
+	PR        string
 }
 
 // Who says a message.
@@ -39,6 +48,8 @@ const (
 	User    = "user"
 	Strange = "strange"
 	Kamar   = "kamar"
+	// Agent is the agent of a session.
+	Agent = "agent"
 )
 
 // Message is one turn of a conversation: the user's, Strange's, or a note of kamar's, such as what came of a
@@ -121,8 +132,9 @@ func (s *Store) AddConversation(c Conversation) (Conversation, error) {
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO conversations (id, kind, digest, title, session, model, effort, project, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.ID, c.Kind, c.Digest, c.Title, c.Session, c.Model, c.Effort, c.Project, stamp(c.Created), stamp(c.Updated))
+		_, err = s.db.Exec(`INSERT INTO conversations (id, kind, digest, title, session, model, effort, project, created_at, updated_at, source, base, machine, untrusted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ID, c.Kind, c.Digest, c.Title, c.Session, c.Model, c.Effort, c.Project, stamp(c.Created), stamp(c.Updated), c.Source, c.Base, c.Machine, c.Untrusted)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -130,12 +142,16 @@ func (s *Store) AddConversation(c Conversation) (Conversation, error) {
 	return c, err
 }
 
-const conversationColumns = `id, kind, digest, title, session, model, effort, project, pinned, archived, created_at, updated_at`
+const conversationColumns = `id, kind, digest, title, session, model, effort, project, pinned, archived, created_at, updated_at, source, base, machine, branch, untrusted, changes, pr`
 
 func scanConversation(row scanner) (Conversation, error) {
 	var c Conversation
-	var created, updated string
-	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &c.Model, &c.Effort, &c.Project, &c.Pinned, &c.Hidden, &created, &updated)
+	var created, updated, changes string
+	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &c.Model, &c.Effort, &c.Project, &c.Pinned, &c.Hidden, &created, &updated,
+		&c.Source, &c.Base, &c.Machine, &c.Branch, &c.Untrusted, &changes, &c.PR)
+	if changes != "" {
+		c.Changes = json.RawMessage(changes)
+	}
 	c.Created, c.Updated = parse(created), parse(updated)
 	return c, err
 }
@@ -163,7 +179,9 @@ func (s *Store) Conversations(limit int) ([]Conversation, error) {
 // ConversationQuery picks a page of conversations: those of a project, holding words in their title or messages,
 // archived or not, pinned or not, after a cursor of the last page.
 type ConversationQuery struct {
-	Limit    int
+	Limit int
+	// Kinds, when set, are the kinds of conversation listed: chat and digest for Strange's, session for sessions.
+	Kinds    []string
 	Project  string
 	Words    string
 	Archived bool
@@ -184,6 +202,12 @@ func (s *Store) ConversationPage(q ConversationQuery) ([]Conversation, error) {
 	}
 	if q.Project != "" {
 		where, args = append(where, "project = ?"), append(args, q.Project)
+	}
+	if len(q.Kinds) > 0 {
+		where = append(where, "kind IN (?"+strings.Repeat(", ?", len(q.Kinds)-1)+")")
+		for _, k := range q.Kinds {
+			args = append(args, k)
+		}
 	}
 	for _, w := range strings.Fields(q.Words) {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(w) + "%"
@@ -412,4 +436,112 @@ func (s *Store) Version() (string, error) {
 		(SELECT COALESCE(MAX(updated_at), '') FROM usage) || '|' ||
 		(SELECT COALESCE(MAX(updated_at), '') FROM flags)`).Scan(&v)
 	return v, err
+}
+
+// Session is the kind of a conversation with a Claude Code of the user's in a worktree of its own.
+const Session = "session"
+
+// SetSessionState keeps how a session's branch stands after a turn: where its worktree's branch starts and is, and
+// what it changed, as JSON.
+func (s *Store) SetSessionState(id, base, branch string, changes json.RawMessage) error {
+	res, err := s.db.Exec(`UPDATE conversations SET base = ?, branch = ?, changes = ? WHERE id = ?`, base, branch, string(changes), id)
+	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
+}
+
+// SetSessionPR keeps the pull request a session was published as.
+func (s *Store) SetSessionPR(id, url string) error {
+	res, err := s.db.Exec(`UPDATE conversations SET pr = ? WHERE id = ?`, url, id)
+	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
+}
+
+// SessionTurn is a turn of a session that runs on one of the user's computers, waiting for it or running there.
+type SessionTurn struct {
+	Seq       int64
+	Session   string
+	Message   int
+	Text      string
+	Machine   string
+	State     string
+	Device    string
+	Created   time.Time
+	StopAsked bool
+	// Action is what the turn does instead of talking to the agent: publish its branch, or discard it.
+	Action string
+}
+
+// QueueSessionTurn has a session's turn wait for the computer it runs on.
+func (s *Store) QueueSessionTurn(session string, message int, text, machine, action string) (SessionTurn, error) {
+	t := SessionTurn{Session: session, Message: message, Text: text, Machine: machine, State: "queued", Created: time.Now().UTC().Truncate(time.Second), Action: action}
+	res, err := s.db.Exec(`INSERT INTO session_turns (session, message, text, machine, created_at, action) VALUES (?, ?, ?, ?, ?, ?)`, session, message, text, machine, stamp(t.Created), action)
+	if err != nil {
+		return t, err
+	}
+	t.Seq, _ = res.LastInsertId()
+	return t, nil
+}
+
+// ClaimSessionTurn hands a computer the oldest turn waiting for it, if any, now running there.
+func (s *Store) ClaimSessionTurn(machine, device string) (SessionTurn, bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return SessionTurn{}, false, err
+	}
+	defer tx.Rollback()
+	var t SessionTurn
+	var created string
+	err = tx.QueryRow(`SELECT seq, session, message, text, machine, created_at, action FROM session_turns WHERE machine = ? AND state = 'queued' ORDER BY seq LIMIT 1`, machine).
+		Scan(&t.Seq, &t.Session, &t.Message, &t.Text, &t.Machine, &created, &t.Action)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, false, nil
+	}
+	if err != nil {
+		return t, false, err
+	}
+	if _, err := tx.Exec(`UPDATE session_turns SET state = 'running', device = ? WHERE seq = ?`, device, t.Seq); err != nil {
+		return t, false, err
+	}
+	t.Created, t.State, t.Device = parse(created), "running", device
+	return t, true, tx.Commit()
+}
+
+// SessionTurnByID is a turn by its number.
+func (s *Store) SessionTurnByID(seq int64) (SessionTurn, error) {
+	var t SessionTurn
+	var created, stop string
+	err := s.db.QueryRow(`SELECT seq, session, message, text, machine, state, device, created_at, stop_asked, action FROM session_turns WHERE seq = ?`, seq).
+		Scan(&t.Seq, &t.Session, &t.Message, &t.Text, &t.Machine, &t.State, &t.Device, &created, &stop, &t.Action)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, fmt.Errorf("%w: turn %d", ErrNotFound, seq)
+	}
+	t.Created, t.StopAsked = parse(created), stop != ""
+	return t, err
+}
+
+// EndSessionTurn marks a turn done.
+func (s *Store) EndSessionTurn(seq int64) error {
+	_, err := s.db.Exec(`UPDATE session_turns SET state = 'done' WHERE seq = ?`, seq)
+	return err
+}
+
+// StopSessionTurn asks a session's turn, waiting or running, to stop; one still waiting simply ends.
+func (s *Store) StopSessionTurn(session string) (bool, error) {
+	if _, err := s.db.Exec(`UPDATE session_turns SET state = 'done' WHERE session = ? AND state = 'queued'`, session); err != nil {
+		return false, err
+	}
+	res, err := s.db.Exec(`UPDATE session_turns SET stop_asked = ? WHERE session = ? AND state = 'running'`, stamp(time.Now()), session)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// OpenSessionTurn is the turn of a session that waits or runs on a computer, if one does.
+func (s *Store) OpenSessionTurn(session string) (SessionTurn, bool) {
+	var seq int64
+	if s.db.QueryRow(`SELECT seq FROM session_turns WHERE session = ? AND state IN ('queued', 'running') ORDER BY seq DESC LIMIT 1`, session).Scan(&seq) != nil {
+		return SessionTurn{}, false
+	}
+	t, err := s.SessionTurnByID(seq)
+	return t, err == nil
 }
