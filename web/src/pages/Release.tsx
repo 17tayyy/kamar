@@ -1,6 +1,7 @@
 import { RefreshCw, Rocket } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useData, type Release as ReleaseLine } from "../api";
+import { Select } from "../components/Select";
 import { Skeleton } from "../components/Skeleton";
 import { Tag } from "../components/Status";
 import { toast } from "../components/Toast";
@@ -196,14 +197,7 @@ function Compare({ repo, name, at }: { repo: string; name: string; at: string })
     <section className="release-pulls release-compare">
       <h2>
         {t("release.compare")}
-        <select className="select" value={from} onChange={(e) => setFrom(e.target.value)}>
-          <option value="">{t("release.compareWith")}</option>
-          {older.map((r) => (
-            <option key={r.name} value={r.name}>
-              {r.name}
-            </option>
-          ))}
-        </select>
+        <Select value={from} onChange={setFrom} placeholder={t("release.compareWith")} options={older.map((r) => ({ value: r.name, label: r.name }))} />
         {base && (
           <a className="link compare-link" href={`https://github.com/${repo}/compare/${encodeURIComponent(base.name)}...${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">
             {t("release.compareOnGitHub")}

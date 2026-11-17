@@ -46,6 +46,8 @@ type repoSetting struct {
 	Suggest []string `json:"suggest,omitempty"`
 	// Visibility is "public" or "private" once kamar has read it from GitHub.
 	Visibility string `json:"visibility,omitempty"`
+	// Suggestion is what an agent proposed for its setup and gates, while it is not decided.
+	Suggestion *suggestion `json:"suggestion,omitempty"`
 }
 
 type projectView struct {
@@ -132,6 +134,9 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 			defer wg.Done()
 			v.Repos[i] = describe(ctx, r, s.Data)
 			v.Repos[i].Visibility = seen[v.Repos[i].GitHub]
+			if sg, ok := s.suggestionOf(r.Source); ok && (sg.State == "ready" || sg.State == "detecting" || sg.State == "failed") {
+				v.Repos[i].Suggestion = &sg
+			}
 		}()
 	}
 	var mu sync.Mutex
@@ -551,14 +556,22 @@ func (s *Server) addRepos(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	var added []config.Repo
 	s.changeSettings(w, r, func(c *config.Config) error {
+		added = nil
 		for _, src := range sources {
 			if !slices.ContainsFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == src }) {
-				c.Repos = append(c.Repos, config.Repo{Source: src, Project: projectFor(c, src, login)})
+				rp := config.Repo{Source: src, Project: projectFor(c, src, login)}
+				c.Repos = append(c.Repos, rp)
+				added = append(added, rp)
 			}
 		}
 		return nil
 	})
+	// A new repository gets a proposal of how to ready its worktrees and check its changes, for the user to accept.
+	for _, rp := range added {
+		s.detectLater(rp)
+	}
 }
 
 // projectFor is the project a new repository goes to: for one on GitHub, its own when it is the user's and its

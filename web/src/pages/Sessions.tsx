@@ -1,5 +1,6 @@
 import { Box, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, GitPullRequestDraft, MessagesSquare, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useState } from "react";
+import { Select } from "../components/Select";
 import { api, changed, useData, type Attached, type Conversation, type ConversationLine, type PullLine, type Status } from "../api";
 import { ChangesView } from "../components/Changes";
 import { Composer } from "../components/Composer";
@@ -251,14 +252,17 @@ function NewSession() {
             <div className="ss-form">
               <div className="ss-row">
                 <span className="ss-label">{t("sessions.repo")}</span>
-                <label className="pill">
-                  <Box size={13} />
-                  <select value={chosen} onChange={(e) => { setRepo(e.target.value); setPull(""); }}>
-                    {repos.map((r) => (
-                      <option key={r.repo}>{r.repo}</option>
-                    ))}
-                  </select>
-                </label>
+                <Select
+                  className="pill"
+                  icon={<Box size={13} />}
+                  value={chosen}
+                  label={t("sessions.repo")}
+                  onChange={(r) => {
+                    setRepo(r);
+                    setPull("");
+                  }}
+                  options={repos.map((r) => ({ value: r.repo, label: r.repo }))}
+                />
               </div>
               <div className="ss-row">
                 <span className="ss-label">{t("sessions.from")}</span>
@@ -276,16 +280,14 @@ function NewSession() {
                       <input placeholder={t("task.baseHint")} value={base} onChange={(e) => setBase(e.target.value)} />
                     </label>
                   ) : (
-                    <label className="pill ss-pull">
-                      <select value={pull} onChange={(e) => setPull(e.target.value)}>
-                        <option value="">{pulls ? (pulls.length ? t("sessions.choosePull") : t("sessions.noPulls")) : "…"}</option>
-                        {pulls?.map((p) => (
-                          <option key={p.pull} value={p.pull}>
-                            #{p.pull.split("#")[1]} {p.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <Select
+                      className="pill ss-pull"
+                      value={pull}
+                      label={t("sessions.fromPull")}
+                      placeholder={pulls ? (pulls.length ? t("sessions.choosePull") : t("sessions.noPulls")) : "…"}
+                      onChange={setPull}
+                      options={(pulls || []).map((p) => ({ value: p.pull, label: "#" + p.pull.split("#")[1] + " " + p.title, hint: p.author }))}
+                    />
                   )}
                 </div>
               </div>

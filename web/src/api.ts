@@ -197,6 +197,7 @@ export interface RepoSetting {
   base: string;
   gates: string[];
   setup?: string;
+  suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
   release: { tags: string; branch: string };
   briefs: "" | "auto" | "ask";

@@ -1,6 +1,7 @@
 import { ExternalLink, Link2, Rocket } from "lucide-react";
 import { useState } from "react";
 import { useData, type PullLine, type Release } from "../api";
+import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { Empty } from "../components/Empty";
 import { Skeleton } from "../components/Skeleton";
@@ -61,12 +62,7 @@ export function Releases() {
     <>
       <Topbar crumbs={[t("nav.releases")]} back="/pulls">
         {repos.length > 1 && (
-          <select className="select" value={repo} onChange={(e) => setRepo(e.target.value)} aria-label={t("prop.repo")}>
-            <option value="">{t("pulls.allRepos")}</option>
-            {repos.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
+          <Select value={repo} onChange={setRepo} label={t("prop.repo")} align="right" options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
         )}
       </Topbar>
       <div className="scroll">

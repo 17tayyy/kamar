@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Select } from "../../components/Select";
 import { Topbar } from "../../components/Topbar";
 import { toast } from "../../components/Toast";
 import { t } from "../../i18n";
@@ -50,23 +51,18 @@ export function NewNote({ lib }: { lib?: Library }) {
             {newShelf ? (
               <input className="input" value={shelf} onChange={(e) => setShelf(e.target.value.toLowerCase())} placeholder="acme" autoFocus />
             ) : (
-              <select
+              <Select
                 className="input"
                 value={shelf}
-                onChange={(e) => {
-                  if (e.target.value === "\u0000") {
+                label={t("wong.shelf")}
+                onChange={(v) => {
+                  if (v === "\u0000") {
                     setNewShelf(true);
                     setShelf("");
-                  } else setShelf(e.target.value);
+                  } else setShelf(v);
                 }}
-              >
-                {shelves.map((s) => (
-                  <option key={s} value={s}>
-                    {shelfName(s)}
-                  </option>
-                ))}
-                <option value={"\u0000"}>{t("wong.otherProject")}</option>
-              </select>
+                options={[...shelves.map((x) => ({ value: x, label: shelfName(x) })), { value: "\u0000", label: t("wong.otherProject") }]}
+              />
             )}
           </label>
           <label className="field">
@@ -80,13 +76,7 @@ export function NewNote({ lib }: { lib?: Library }) {
           <div className="wong-new-row">
             <label className="field">
               <span className="label">{t("wong.kind")}</span>
-              <select className="input" value={kind} onChange={(e) => setKind(e.target.value)}>
-                {kinds.map((k) => (
-                  <option key={k} value={k}>
-                    {kindName(k)}
-                  </option>
-                ))}
-              </select>
+              <Select className="input" value={kind} onChange={setKind} label={t("wong.kind")} options={kinds.map((k) => ({ value: k, label: kindName(k) }))} />
             </label>
             <label className="field">
               <span className="label">{t("wong.tags")}</span>

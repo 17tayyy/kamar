@@ -1,4 +1,5 @@
 import { Rocket, Search } from "lucide-react";
+import { Select } from "../components/Select";
 import { Orbit } from "../components/Orbit";
 import { SelectionBar, useSelection } from "../components/Selection";
 import { scoped, useProject } from "../project";
@@ -92,22 +93,8 @@ export function Pulls() {
           <Search size={13} className="faint" />
           <input type="search" placeholder={t("pulls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <select className="select" aria-label={t("prop.repo")} value={repo} onChange={(e) => setRepo(e.target.value)}>
-          <option value="">{t("pulls.allRepos")}</option>
-          {repos.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-        <select className="select" aria-label={t("prop.author")} value={author} onChange={(e) => setAuthor(e.target.value)}>
-          <option value="">{t("pulls.allAuthors")}</option>
-          {authors.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
+        <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
+        <Select value={author} onChange={setAuthor} label={t("prop.author")} options={[{ value: "", label: t("pulls.allAuthors") }, ...authors.map((a) => ({ value: a, label: a }))]} />
       </div>
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}

@@ -1,6 +1,7 @@
 import {
   AppWindow,
   Bell,
+  ScanSearch,
   BellOff,
   BellRing,
   ChevronLeft,
@@ -20,13 +21,16 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Digest, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
+import { api, changed, useData, type Device, type Digest, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
+import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { MachinePicker } from "../components/MachinePicker";
+import { Markdown } from "../components/Markdown";
+import { decideSuggestion, type Suggestion } from "../components/SetupSuggestion";
 import { Topbar } from "../components/Topbar";
-import { link } from "../router";
+import { link, query } from "../router";
 import { ago } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
@@ -343,7 +347,8 @@ function ProjectEditor({ p, save, onClose }: { p: ProjectSetting; save: Save; on
 }
 
 function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s: SettingsData) => void }) {
-  const [open, setOpen] = useState("");
+  // ?open= opens a repository's settings, as a proposal's Adjust does.
+  const [open, setOpen] = useState(() => query("open") || "");
   const [adding, setAdding] = useState(false);
   return (
     <Section
@@ -378,6 +383,7 @@ function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s:
                       <TriangleAlert size={12} /> {t("settings.missing")}
                     </span>
                   )}
+                  {r.suggestion?.state === "ready" && <span className="tag tint blue">{t("suggest.tag")}</span>}
                   {r.linear.team && <span className="tag">Linear {r.linear.team}</span>}
                   <span className="tag">{r.gates.length ? tn("settings.gatesN", r.gates.length) : t("settings.noGates")}</span>
                   <ChevronRight size={14} className="faint chev" />
@@ -409,6 +415,54 @@ function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s:
         </div>
       )}
     </Section>
+  );
+}
+
+// RepoSuggestion is what an agent proposed for a repository's setup and checks, in its settings, or the button that
+// has one propose it.
+function RepoSuggestion({ r, onUse }: { r: RepoSetting; onUse: (s: Suggestion) => void }) {
+  const sg = r.suggestion;
+  const [asked, setAsked] = useState(false);
+  async function detect() {
+    setAsked(true);
+    try {
+      await api("/settings/repos/detect", { source: r.source });
+      changed();
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+      setAsked(false);
+    }
+  }
+  if (sg?.state === "detecting" || (asked && !sg))
+    return <div className="repo-suggest faint">{t("suggest.reading", { repo: r.name })}</div>;
+  if (sg?.state === "ready")
+    return (
+      <div className="repo-suggest ready">
+        <div>
+          <b>{t("suggest.title", { repo: r.name })}</b>
+          {sg.notes && (
+            <div className="faint repo-suggest-notes">
+              <Markdown text={sg.notes} />
+            </div>
+          )}
+        </div>
+        <div className="repo-suggest-acts">
+          <button className="btn quiet" onClick={() => decideSuggestion(r.source, "dismiss")}>
+            {t("suggest.dismiss")}
+          </button>
+          <button className="btn primary" onClick={() => onUse(sg)}>
+            {t("suggest.use")}
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="repo-suggest">
+      {sg?.state === "failed" && <div className="error-text">{t("suggest.failed", { why: sg.error || "" })}</div>}
+      <button className="btn quiet" onClick={detect} title={t("suggest.detectHint")}>
+        <ScanSearch size={13} /> {t("suggest.detect")}
+      </button>
+    </div>
   );
 }
 
@@ -447,6 +501,13 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
       <Field label={t("settings.base")} desc={t("settings.baseDesc")}>
         <input className="input" value={base} placeholder={r.branch || "main"} onChange={(e) => setBase(e.target.value)} />
       </Field>
+      <RepoSuggestion
+        r={r}
+        onUse={(sg) => {
+          setSetup(sg.setup || "");
+          setGates((sg.gates || []).map((g) => g.name + "= " + g.command));
+        }}
+      />
       <Field label={t("settings.setup")} desc={t("settings.setupDesc")} wide>
         <textarea className="textarea input mono" rows={3} value={setup} placeholder={t("settings.setupHint")} onChange={(e) => setSetup(e.target.value)} />
       </Field>
@@ -538,13 +599,7 @@ function StrangeSection({ s, save }: { s: SettingsData; save: Save }) {
           </div>
         </Field>
         <Field label={t("model.effort")}>
-          <select className="select" value={s.strange.effort} onChange={(e) => put({ effort: e.target.value })}>
-            {efforts.map((x) => (
-              <option key={x} value={x}>
-                {t(("effort." + (x || "default")) as any)}
-              </option>
-            ))}
-          </select>
+          <Select value={s.strange.effort} onChange={(effort) => put({ effort })} align="right" options={efforts.map((x) => ({ value: x, label: t(("effort." + (x || "default")) as any) }))} />
         </Field>
         <Field label={t("settings.language")} desc={t("settings.languageDesc")}>
           <input
@@ -557,14 +612,12 @@ function StrangeSection({ s, save }: { s: SettingsData; save: Save }) {
           />
         </Field>
         <Field label={t("settings.zone")} desc={t("settings.zoneDesc")}>
-          <select className="select" value={s.strange.zone || ""} onChange={(e) => put({ zone: e.target.value })}>
-            <option value="">{t("settings.zoneServer")}</option>
-            {zones(s.strange.zone).map((z) => (
-              <option key={z} value={z}>
-                {z.replaceAll("_", " ")}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={s.strange.zone || ""}
+            onChange={(zone) => put({ zone })}
+            align="right"
+            options={[{ value: "", label: t("settings.zoneServer") }, ...zones(s.strange.zone).map((z) => ({ value: z, label: z.replaceAll("_", " ") }))]}
+          />
         </Field>
       </div>
     </Section>
@@ -674,13 +727,7 @@ function DigestEditor({ d, onSave, onCancel, onRemove }: { d: Digest; onSave: (d
               </div>
             </>
           ) : (
-            <select className="select" value={v.every} onChange={(e) => setV({ ...v, every: e.target.value })}>
-              {["30m", "1h", "2h", "4h", "8h", "12h", "24h"].map((x) => (
-                <option key={x} value={x}>
-                  {t("settings.digestEvery", { every: x })}
-                </option>
-              ))}
-            </select>
+            <Select value={v.every} onChange={(every) => setV({ ...v, every })} options={["30m", "1h", "2h", "4h", "8h", "12h", "24h"].map((x) => ({ value: x, label: t("settings.digestEvery", { every: x }) }))} />
           )}
         </div>
       </Field>
@@ -912,13 +959,12 @@ function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
           />
         </Field>
         <Field label={t("settings.lookEvery")}>
-          <select className="select" value={s.linear.every} onChange={(e) => put({ every: e.target.value })}>
-            {["", "1m", "5m", "15m", "30m"].map((x) => (
-              <option key={x} value={x}>
-                {x ? t("settings.digestEvery", { every: x }) : t("settings.everyDefault")}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={s.linear.every}
+            onChange={(every) => put({ every })}
+            align="right"
+            options={["", "1m", "5m", "15m", "30m"].map((x) => ({ value: x, label: x ? t("settings.digestEvery", { every: x }) : t("settings.everyDefault") }))}
+          />
         </Field>
       </div>
     </Section>

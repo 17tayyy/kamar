@@ -1,6 +1,7 @@
 import { GitPullRequest, LayoutGrid, List, Play, Plus, Search, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useData, usePaged, type Status, type TaskLine, type TaskState } from "../api";
+import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
 import { Orbit } from "../components/Orbit";
@@ -136,12 +137,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           <input type="search" placeholder={t("tasks.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         {repos.length > 1 && (
-          <select className="select" value={repo} onChange={(e) => setRepo(e.target.value)} aria-label={t("prop.repo")}>
-            <option value="">{t("tasks.allRepos")}</option>
-            {repos.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
+          <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("tasks.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
         )}
       </div>
       {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}

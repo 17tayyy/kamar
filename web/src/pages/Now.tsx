@@ -5,6 +5,7 @@ import { Composer } from "../components/Composer";
 import { AskCard } from "../components/GoOn";
 import { Keys } from "../components/Keys";
 import { ProposalCard } from "../components/Proposal";
+import { SetupSuggestion, type SuggestionLine } from "../components/SetupSuggestion";
 import { releasePath } from "./Release";
 import { setPaused } from "../components/Queue";
 import { startConversation } from "../components/QuickAsk";
@@ -66,7 +67,9 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
   const needs = s?.ended_last_day.filter((x) => x.state === "needs_human") || [];
   const waiting = s?.pending_merge;
   const pulls = (waiting?.newest || []).slice(0, 5);
-  const attention = asks.length + proposals.length + needs.length + pulls.length;
+  const { data: suggestions } = useData<SuggestionLine[]>("/suggestions");
+  const setups = (suggestions || []).filter((x) => x.state === "ready" || x.state === "detecting");
+  const attention = asks.length + proposals.length + needs.length + pulls.length + setups.filter((x) => x.state === "ready").length;
 
   return (
     <>
@@ -151,6 +154,9 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
                     ))}
                     {proposals.map((p) => (
                       <ProposalCard key={p.id} proposal={p} />
+                    ))}
+                    {setups.map((x) => (
+                      <SetupSuggestion key={x.source} s={x} />
                     ))}
                     {(needs.length > 0 || pulls.length > 0) && (
                       <div className="boxed">

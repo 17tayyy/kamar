@@ -9043,3 +9043,275 @@ tr.ctx-on > td {
   font-size: 12.5px;
   font-weight: normal;
 }
+
+/* Select, kamar's own drop-down: the button keeps the look of where it is, and the list follows the theme. */
+.ks {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ks-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.ks-btn.select {
+  background-image: none;
+  padding-right: 8px;
+}
+
+.ks-btn.plain {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: inherit;
+}
+
+.ks-btn.input {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.ks-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ks-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ks-chev {
+  flex: none;
+  color: var(--text-3);
+}
+
+.set-control > .ks,
+.wong-new .ks,
+.ks:has(> .ks-btn.input) {
+  width: 100%;
+}
+
+.set-control > .ks .ks-btn {
+  width: 100%;
+}
+
+.ks-pop {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  max-height: min(380px, 60vh);
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--elev);
+  box-shadow: var(--shadow-pop);
+}
+
+.ks-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 2px 4px;
+  padding: 0 8px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--hover);
+}
+
+.ks-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.ks-list {
+  overflow-y: auto;
+}
+
+.ks-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ks-opt.at {
+  background: var(--hover);
+}
+
+.ks-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ks-lines > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ks-hint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.ks-check {
+  flex: none;
+  color: var(--accent);
+}
+
+.ks-none {
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+/* What an agent proposes for a repository's setup and checks. */
+.suggest {
+  padding: 0;
+  border-radius: 12px;
+  background: var(--elev);
+  box-shadow: var(--shadow-card), var(--inset);
+  overflow: hidden;
+}
+
+.suggest-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px 4px;
+  font-size: 13px;
+}
+
+.suggest-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.suggest-notes {
+  margin: 4px 14px 8px 38px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.suggest-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 14px 12px 38px;
+}
+
+.suggest-item code {
+  display: block;
+  margin-top: 3px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--sunk);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.suggest-label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.suggest-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: var(--hair) solid var(--line);
+  background: color-mix(in oklch, var(--sunk) 60%, transparent);
+}
+
+.suggest-foot .spacer {
+  flex: 1;
+}
+
+.pulse-soft {
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse-soft {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.repo-suggest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 2px 0 6px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--hover);
+  font-size: 12.5px;
+}
+
+.repo-suggest.ready {
+  background: color-mix(in oklch, var(--blue) 9%, transparent);
+}
+
+.repo-suggest-acts {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .repo-suggest {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .suggest-notes {
+    margin-left: 14px;
+  }
+
+  .suggest-body {
+    padding-left: 14px;
+  }
+}
+
+.suggest-notes .md p,
+.repo-suggest-notes .md p {
+  margin: 0;
+}

@@ -1,6 +1,7 @@
 import { Copy, ExternalLink, Link2, Trash2 } from "lucide-react";
 import { api, changed } from "../../api";
 import { copyLink } from "../../components/Menu";
+import { Select as KamarSelect } from "../../components/Select";
 import { dismiss, toast } from "../../components/Toast";
 import { ago } from "../../format";
 import { t, type Key } from "../../i18n";
@@ -193,15 +194,7 @@ export async function noteOp<T extends { op?: string; path?: string; sha?: strin
 export { Menu } from "../../components/Menu";
 
 export function Select({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; label: string }) {
-  return (
-    <select className="select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
+  return <KamarSelect value={value} options={options} onChange={onChange} label={label} />;
 }
 
 // NoteItems are what a note can do, on a right click on it wherever it is listed.

@@ -24,6 +24,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Select } from "../../components/Select";
 import { api, changed, useData, type UpkeepNote } from "../../api";
 import { useFix, findingText } from "../../components/Upkeep";
 import { Empty } from "../../components/Empty";
@@ -454,14 +455,14 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
               </Prop>
               <Prop icon={<Tag size={13} />} label={t("wong.kind")}>
                 {editable ? (
-                  <select className="wong-kind-select" value={n.kind || ""} onChange={(e) => op("props", { kind: e.target.value })}>
-                    {!n.kind && <option value="">{t("wong.empty")}</option>}
-                    {kinds.map((k) => (
-                      <option key={k} value={k}>
-                        {kindName(k)}
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    className="select"
+                    value={n.kind || ""}
+                    label={t("wong.kind")}
+                    placeholder={t("wong.empty")}
+                    onChange={(kind) => op("props", { kind })}
+                    options={kinds.map((k) => ({ value: k, label: kindName(k) }))}
+                  />
                 ) : (
                   <KindTag kind={n.kind} />
                 )}

@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { MachinePicker } from "./MachinePicker";
 import { Box, GitBranch, GitPullRequest, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -65,14 +66,7 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
               />
             </div>
             <div className="dialog-props">
-              <label className="pill on">
-                <Box size={13} />
-                <select value={repo} onChange={(e) => setRepo(e.target.value)}>
-                  {repos.map((r) => (
-                    <option key={r}>{r}</option>
-                  ))}
-                </select>
-              </label>
+              <Select className="pill on" icon={<Box size={13} />} value={repo} onChange={setRepo} label={t("prop.repo")} options={repos.map((r) => ({ value: r, label: r }))} />
               <label className="pill">
                 <GitBranch size={13} />
                 <input placeholder={t("task.baseHint")} value={base} onChange={(e) => setBase(e.target.value)} />

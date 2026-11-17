@@ -55,7 +55,9 @@ type Server struct {
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
 	// Sessions runs sessions on kamar's server, and Publisher pushes their branches and opens their pull requests.
-	Sessions  SessionRunner
+	Sessions SessionRunner
+	// Detector, when set, has an agent read a repository and propose its setup and gates.
+	Detector  func(ctx context.Context, source, base string) (factory.RepoSetup, error)
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
 	// WakeWatcher, when set, has the watcher look at the pull requests now rather than on its next pass.
 	WakeWatcher func()
@@ -82,6 +84,7 @@ type Server struct {
 	news         news
 	github       flows
 	rereading    map[string]bool
+	detecting    map[string]bool
 	writingNotes writing
 	voices       voiceDesk
 	live         liveDesk
@@ -275,6 +278,9 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/repos", s.addRepos)
 	paired("POST /api/settings/repos/update", s.updateRepo)
 	paired("POST /api/settings/repos/remove", s.removeRepo)
+	paired("POST /api/settings/repos/detect", s.detectRepo)
+	paired("POST /api/settings/repos/suggestion", s.decideSuggestion)
+	paired("GET /api/suggestions", s.suggestions)
 	paired("POST /api/settings/projects", s.saveProject)
 	paired("POST /api/settings/keys", s.saveKey)
 	paired("GET /api/github", s.gitHubState)

@@ -1,4 +1,4 @@
-import { Box, Cloud, ExternalLink, Monitor, X } from "lucide-react";
+import { Box, ExternalLink, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useData, type Machine, type TaskState } from "../api";
 import { ago, shortRepo } from "../format";
@@ -10,6 +10,8 @@ import { askAbout } from "../pages/Pulls";
 import { Orbit } from "./Orbit";
 import { GitHubMark } from "./RepoChooser";
 import { Tag } from "./Status";
+import { MachinePicker } from "./MachinePicker";
+import { Select } from "./Select";
 import { toast } from "./Toast";
 
 // The issues the user might hand to kamar, from GitHub and Linear, wait in the tasks' backlog as cards of their own:
@@ -206,28 +208,16 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
           <p className="faint issue-quiet">{issue.handed ? t("issues.handed") : t("issues.quiet")}</p>
         </div>
         <div className="dialog-props">
-          <label className={"pill" + (repo ? " on" : "")}>
-            <Box size={13} />
-            <select value={repo} onChange={(e) => setRepo(e.target.value)}>
-              {!repo && <option value="">{t("issues.pickRepo")}</option>}
-              {repos.map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-          </label>
-          {machines && machines.length > 0 && (
-            <label className="pill" title={t("where.title")}>
-              {machine ? <Monitor size={13} /> : <Cloud size={13} />}
-              <select value={machine} onChange={(e) => setWhere(e.target.value)}>
-                <option value="">{t("where.server")}</option>
-                {machines.map((m) => (
-                  <option key={m.name} value={m.name}>
-                    {m.online ? m.name : t("where.off", { name: m.name })}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <Select
+            className={"pill" + (repo ? " on" : "")}
+            icon={<Box size={13} />}
+            value={repo}
+            label={t("prop.repo")}
+            placeholder={t("issues.pickRepo")}
+            onChange={setRepo}
+            options={repos.map((r) => ({ value: r, label: r }))}
+          />
+          {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} />}
         </div>
         {error && (
           <div style={{ padding: "0 16px 12px" }}>

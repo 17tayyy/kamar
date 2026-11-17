@@ -1,5 +1,6 @@
 import { Check, CircleDot, CircleX, ExternalLink, GitMerge, Loader, MessageSquare, ThumbsUp, Timer, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Select } from "./Select";
 import { api, changed } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
@@ -162,23 +163,24 @@ export function PullActions({ path, a, base }: { path: string; a?: Activity; bas
           <button className="btn primary" disabled={busy || st.mergeable_state === "dirty"} onClick={() => run("merge", { method, sha: st.head_sha }, t("pull.done.merge"))}>
             <GitMerge size={13} /> {sure === "merge" ? t("pull.sureMerge") : t("pull.merge." + method as never)}
           </button>
-          <select
-            className="select"
-            aria-label={t("pull.mergeMethod")}
+          <Select
             value={method}
-            onChange={(e) => {
-              setMethod(e.target.value);
+            label={t("pull.mergeMethod")}
+            align="right"
+            onChange={(m) => {
+              setMethod(m);
               try {
-                localStorage.setItem("kamar:merge-method", e.target.value);
+                localStorage.setItem("kamar:merge-method", m);
               } catch {
                 /* kept for this visit */
               }
             }}
-          >
-            <option value="squash">{t("pull.method.squash")}</option>
-            <option value="merge">{t("pull.method.merge")}</option>
-            <option value="rebase">{t("pull.method.rebase")}</option>
-          </select>
+            options={[
+              { value: "squash", label: t("pull.method.squash") },
+              { value: "merge", label: t("pull.method.merge") },
+              { value: "rebase", label: t("pull.method.rebase") },
+            ]}
+          />
         </div>
       )}
       {st.state === "open" &&

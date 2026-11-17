@@ -127,6 +127,7 @@ func newServeCmd() *cobra.Command {
 			apps.OnFinish, apps.OnStart, apps.NotesFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor
 			apps.Notes = f.ReleaseNotes
 			apps.Sessions, apps.Publisher = f, w.Exec.Publisher
+			apps.Detector = f.DetectSetup
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {
@@ -198,6 +199,15 @@ func newServeCmd() *cobra.Command {
 			go func() {
 				defer close(kept)
 				st.KeepBrain(ctx, 30*time.Minute)
+			}()
+			// Repositories with no setup and no gates get a proposal from an agent, a minute after kamar starts.
+			go func() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Minute):
+				}
+				apps.DetectMissing(ctx)
 			}()
 			voiced := make(chan struct{})
 			go func() {
