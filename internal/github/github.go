@@ -248,6 +248,20 @@ func (c Client) EditPR(ctx context.Context, r Repo, number int, pr PR) error {
 	return nil
 }
 
+// maxBody is the most kamar reads of one GitHub response.
+var maxBody int64 = 32 << 20
+
+func readBody(r io.Reader, what string) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxBody+1))
+	if err != nil {
+		return nil, fmt.Errorf("github: reading the response to %s: %w", what, err)
+	}
+	if int64(len(data)) > maxBody {
+		return nil, fmt.Errorf("github: the response to %s is larger than %d bytes", what, maxBody)
+	}
+	return data, nil
+}
+
 func (c Client) call(ctx context.Context, method, path string, in, out any) (int, string, error) {
 	var body io.Reader
 	if in != nil {
@@ -282,7 +296,7 @@ func (c Client) call(ctx context.Context, method, path string, in, out any) (int
 		return 0, "", fmt.Errorf("github: %w", err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := readBody(resp.Body, method+" "+path)
 	if err != nil {
 		return resp.StatusCode, "", err
 	}

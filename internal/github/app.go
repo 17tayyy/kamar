@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -224,7 +223,7 @@ func (a App) oauth(ctx context.Context, form url.Values) (UserToken, error) {
 		Error          string `json:"error"`
 		Description    string `json:"error_description"`
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	data, err := readBody(res.Body, "POST /login/oauth/access_token")
 	if err != nil {
 		return UserToken{}, err
 	}
