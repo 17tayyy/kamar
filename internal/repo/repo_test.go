@@ -336,3 +336,11 @@ func TestWhatASessionLeftUncommittedIsAmongItsChanges(t *testing.T) {
 		t.Fatalf("changes = %+v, %v", changes, err)
 	}
 }
+
+func TestPushingAWorktreeThatIsNotHereSaysSo(t *testing.T) {
+	w := Worktree{Dir: filepath.Join(t.TempDir(), "gone"), Branch: "kamar/1"}
+	err := w.Push(context.Background(), "https://github.com/acme/api.git", "")
+	if err == nil || !strings.Contains(err.Error(), "is not on this computer") {
+		t.Errorf("Push = %v", err)
+	}
+}

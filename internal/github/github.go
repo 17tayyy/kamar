@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -218,21 +219,61 @@ func (c Client) OpenPR(ctx context.Context, r Repo, pr PR) (Opened, error) {
 	var opened Opened
 	status, body, err := c.call(ctx, http.MethodPost, "/repos/"+r.String()+"/pulls", pr, &opened)
 	if err != nil {
+		// The request may have reached GitHub, which then opened the pull request.
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if open, ok, _ := c.openFor(lctx, r, pr.Head); ok {
+			return open, nil
+		}
 		return Opened{}, err
 	}
 	switch {
 	case status == http.StatusCreated:
 		return opened, nil
 	case status == http.StatusUnprocessableEntity && strings.Contains(body, "already exists"):
-		var open []Opened
-		if _, _, err := c.call(ctx, http.MethodGet, "/repos/"+r.String()+"/pulls?state=open&head="+r.Owner+":"+pr.Head, nil, &open); err != nil {
+		open, ok, err := c.openFor(ctx, r, pr.Head)
+		if err != nil {
 			return Opened{}, err
 		}
-		if len(open) > 0 {
-			return open[0], nil
+		if ok {
+			return open, nil
 		}
 	}
 	return Opened{}, fmt.Errorf("github: opening a pull request on %s: %d %s", r, status, strings.TrimSpace(body))
+}
+
+// openFor is the open pull request of branch head of r, if it has one.
+func (c Client) openFor(ctx context.Context, r Repo, head string) (Opened, bool, error) {
+	var open []Opened
+	status, body, err := c.call(ctx, http.MethodGet, "/repos/"+r.String()+"/pulls?state=open&head="+url.QueryEscape(r.Owner+":"+head), nil, &open)
+	switch {
+	case err != nil:
+		return Opened{}, false, err
+	case status != http.StatusOK:
+		return Opened{}, false, fmt.Errorf("github: looking for the pull request of %s on %s: %d %s", head, r, status, strings.TrimSpace(body))
+	case len(open) == 0:
+		return Opened{}, false, nil
+	}
+	return open[0], true, nil
+}
+
+// BranchHead is the commit branch points to on r, or "" when r has no such branch.
+func (c Client) BranchHead(ctx context.Context, r Repo, branch string) (string, error) {
+	var ref struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, "/repos/"+r.String()+"/git/ref/heads/"+branch, nil, &ref)
+	switch {
+	case err != nil:
+		return "", err
+	case status == http.StatusNotFound:
+		return "", nil
+	case status != http.StatusOK:
+		return "", fmt.Errorf("github: reading branch %s of %s: %d %s", branch, r, status, strings.TrimSpace(body))
+	}
+	return ref.Object.SHA, nil
 }
 
 // EditPR gives pull request number of r the title and text of pr.
@@ -317,6 +358,12 @@ type Publisher struct {
 // Push sends the worktree's branch to the repository.
 func (p Publisher) Push(ctx context.Context, w repo.Worktree) error {
 	return w.Push(ctx, p.Repo.CloneURL(), p.Client.Token)
+}
+
+// Pushed says whether the repository's branch already points to commit sha.
+func (p Publisher) Pushed(ctx context.Context, branch, sha string) (bool, error) {
+	head, err := p.Client.BranchHead(ctx, p.Repo, branch)
+	return err == nil && head != "" && head == sha, err
 }
 
 // OpenPR opens the pull request on the repository.

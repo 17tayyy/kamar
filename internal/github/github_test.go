@@ -133,6 +133,55 @@ func TestOpenPR(t *testing.T) {
 	}
 }
 
+func TestOpenPRFindsThePullRequestItsCutRequestOpened(t *testing.T) {
+	created := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/api/pulls":
+			created = true
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				conn.Close()
+			}
+		case r.Method == http.MethodGet && r.URL.Query().Get("head") == "acme:kamar/1" && created:
+			w.Write([]byte(`[{"number":9,"html_url":"https://github.com/acme/api/pull/9"}]`))
+		case r.Method == http.MethodGet:
+			w.Write([]byte(`[]`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := Client{Token: "tok", API: srv.URL}
+	pr, err := c.OpenPR(context.Background(), Repo{"acme", "api"}, PR{Title: "Add x", Head: "kamar/1", Base: "main"})
+	if err != nil || pr.Number != 9 || pr.URL != "https://github.com/acme/api/pull/9" {
+		t.Fatalf("OpenPR = %+v, %v", pr, err)
+	}
+	created = false
+	if _, err := c.OpenPR(context.Background(), Repo{"acme", "api"}, PR{Head: "kamar/2", Base: "main"}); err == nil {
+		t.Error("a cut request that opened nothing gave no error")
+	}
+}
+
+func TestBranchHead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/acme/api/git/ref/heads/kamar/1" {
+			w.Write([]byte(`{"ref":"refs/heads/kamar/1","object":{"sha":"abc","type":"commit"}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	p := Publisher{Repo: Repo{"acme", "api"}, Client: Client{Token: "tok", API: srv.URL}}
+	if ok, err := p.Pushed(context.Background(), "kamar/1", "abc"); !ok || err != nil {
+		t.Errorf("Pushed(kamar/1, abc) = %v, %v", ok, err)
+	}
+	if ok, err := p.Pushed(context.Background(), "kamar/1", "def"); ok || err != nil {
+		t.Errorf("Pushed(kamar/1, def) = %v, %v", ok, err)
+	}
+	if ok, err := p.Pushed(context.Background(), "kamar/2", "abc"); ok || err != nil {
+		t.Errorf("Pushed(kamar/2, abc) = %v, %v", ok, err)
+	}
+}
+
 func TestReposListsWhatTheTokenReaches(t *testing.T) {
 	var pages []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

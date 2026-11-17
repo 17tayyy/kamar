@@ -32,10 +32,25 @@ func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (gi
 	if !r.Publishable() {
 		return github.Opened{}, ErrNotDone
 	}
-	if err := p.Push(ctx, r.Worktree); err != nil {
-		return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+	if !pushed(ctx, r, p) {
+		if err := p.Push(ctx, r.Worktree); err != nil {
+			return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+		}
 	}
 	return p.OpenPR(ctx, f.PullRequest(r, t))
+}
+
+// pushed says whether the repository's branch already has the last commit of the report, as when publishing again
+// where the worktree is not.
+func pushed(ctx context.Context, r Report, p Publisher) bool {
+	ps, ok := p.(interface {
+		Pushed(ctx context.Context, branch, sha string) (bool, error)
+	})
+	if !ok || len(r.Log) == 0 || r.Worktree.Branch == "" {
+		return false
+	}
+	done, err := ps.Pushed(ctx, r.Worktree.Branch, r.Log[len(r.Log)-1].SHA)
+	return err == nil && done
 }
 
 // PullRequest is the draft pull request of a task's branch as its report stands.

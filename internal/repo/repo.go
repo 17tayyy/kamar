@@ -257,12 +257,21 @@ const pushHelper = `!f() { echo username=x-access-token; echo "password=$KAMAR_P
 
 // Push sends the branch to url, where it gets the same name, with token as the password when url asks for one.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
+	if _, err := os.Stat(w.Dir); err != nil {
+		return fmt.Errorf("git push to %s: the worktree %s is not on this computer: %w", url, w.Dir, err)
+	}
 	cmd := exec.CommandContext(ctx, "git", "-c", "credential.helper=", "-c", "credential.helper="+pushHelper,
 		"push", "--quiet", url, "refs/heads/"+w.Branch+":refs/heads/"+w.Branch)
 	cmd.Dir = w.Dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "KAMAR_PUSH_TOKEN="+token)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git push to %s: %s", url, strings.TrimSpace(string(out)))
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("git push to %s: %v: %s", url, err, msg)
+		}
+		return fmt.Errorf("git push to %s: %w", url, err)
 	}
 	return nil
 }
