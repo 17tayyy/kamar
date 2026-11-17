@@ -16,7 +16,10 @@ type sessionPublisher struct {
 	pr     github.PR
 }
 
-func (p *sessionPublisher) Push(ctx context.Context, w repo.Worktree) error { p.pushed = w.Branch; return nil }
+func (p *sessionPublisher) Push(ctx context.Context, w repo.Worktree) error {
+	p.pushed = w.Branch
+	return nil
+}
 func (p *sessionPublisher) OpenPR(ctx context.Context, pr github.PR) (github.Opened, error) {
 	p.pr = pr
 	return github.Opened{Number: 3, URL: "https://github.com/acme/api/pull/3"}, nil
