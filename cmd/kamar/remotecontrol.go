@@ -249,8 +249,18 @@ func newWorkerRemoteControlCmd() *cobra.Command {
 			}
 			if wc.RemoteControl == "" {
 				fmt.Fprintln(cmd.OutOrStdout(), "Remote Control is off: kamar worker stops it within a minute.")
-			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "Remote Control is on in %s: kamar worker starts it within a minute, and keeps it running while it runs.\n", wc.RemoteControl)
+				return nil
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Remote Control is on in %s: kamar worker starts it within a minute, and keeps it running while it runs.\n", wc.RemoteControl)
+			if claudeCommand() == "" {
+				fmt.Fprintln(cmd.OutOrStdout(), "Claude Code's command is not on this computer, and Remote Control needs it: install it with\n  curl -fsSL https://claude.ai/install.sh | bash")
+			}
+			said, err := keepWorkerRunning()
+			if err != nil {
+				return fmt.Errorf("having kamar worker run at login: %w", err)
+			}
+			if said != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), said)
 			}
 			return nil
 		},
