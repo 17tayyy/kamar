@@ -8654,3 +8654,24 @@ tr.ctx-on > td {
     flex: 1 1 100%;
   }
 }
+
+.resume {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.resume code {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.resume-on {
+  font-size: 11px;
+  line-height: 1.45;
+  margin-top: 4px;
+}

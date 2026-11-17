@@ -56,6 +56,8 @@ type Env struct {
 	Tracker check.Tracker
 	// Server is kamar's server this machine syncs the brain with, or nil when it has none.
 	Server Server
+	// Repo, when set, is what kamar knows of the repository the session opens in, for its start.
+	Repo func(ctx context.Context, in Input) string
 }
 
 // Server is kamar's server as the hooks reach it: the brain syncs with it, and it says what it found wrong in the
@@ -87,6 +89,9 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 				"the server's is kept in %s and in kamar's history. Compare them and bring into this machine's version what the server's adds "+
 				"(ask the user if unsure):\n- %s\n\n", len(conflicts), aside, strings.Join(conflicts, "\n- "))
 		}
+	}
+	if env.Repo != nil {
+		b.WriteString(strings.TrimLeft(env.Repo(ctx, in), "\n"))
 	}
 	dir, isRepo := toplevel(in.Cwd)
 	project := env.Repos.ProjectOf(repos.InMain(dir))

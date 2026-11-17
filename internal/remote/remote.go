@@ -392,6 +392,23 @@ func (c Client) ClaimPairing(ctx context.Context, id string) (token string, wait
 	return out.Token, status == http.StatusAccepted, nil
 }
 
+// SessionRepo is what kamar's server knows of the repository with the git remote remote, for a Claude Code session in
+// it: its name, setup, gates and, for one of the user's computers, its secrets. An empty Repo when it is not one of
+// kamar's.
+type SessionRepo struct {
+	Repo    string            `json:"repo"`
+	Setup   string            `json:"setup"`
+	Gates   []string          `json:"gates"`
+	Secrets map[string]string `json:"secrets"`
+}
+
+// SessionRepo asks kamar's server what it knows of the repository with the git remote remote.
+func (c Client) SessionRepo(ctx context.Context, remote string) (SessionRepo, error) {
+	var out SessionRepo
+	_, err := c.do(ctx, http.MethodGet, "/api/session/repo?remote="+url.QueryEscape(remote), "", nil, &out)
+	return out, err
+}
+
 // MCP hands one message of the Model Context Protocol to kamar's server, for the user's own tools, and returns its
 // answer, empty for a notification.
 func (c Client) MCP(ctx context.Context, message []byte) ([]byte, error) {

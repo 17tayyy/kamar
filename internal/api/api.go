@@ -234,6 +234,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/issues/take", s.takeIssue)
 
 	paired("POST /api/mcp", s.userMCP)
+	paired("GET /api/session/repo", s.sessionRepo)
 	paired("GET /api/proposals", s.proposals)
 	paired("POST /api/proposals/{id}/decide", s.decide)
 

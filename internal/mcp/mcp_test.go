@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -91,8 +92,8 @@ func world(t *testing.T) (*Server, map[string]string) {
 		ids[name] = task.ID
 	}
 	s.Start(ids["done"])
-	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Rounds: []factory.Round{{Number: 1,
-		Agent:  agent.Result{Text: "Retried the webhooks.", Turns: 4},
+	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's"}, Rounds: []factory.Round{{Number: 1,
+		Agent:  agent.Result{Text: "Retried the webhooks.", Turns: 4, SessionID: "s-42"},
 		Review: &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}}}}})
 	s.Finish(ids["done"], store.Done, r, "")
 	s.SetPR(ids["done"], 7, "https://github.com/acme/api/pull/7")
@@ -223,6 +224,9 @@ func TestTasksAndWhatCameOfThem(t *testing.T) {
 	if v.Asked != "Make it done\nwith detail" || len(v.Rounds) != 1 || v.Rounds[0].AgentSaid != "Retried the webhooks." ||
 		v.Rounds[0].Review == nil || !v.Rounds[0].Review.Approved || len(v.Rounds[0].Review.Findings) != 1 || v.Commits[0] != "feat: retry" {
 		t.Errorf("get_task = %+v", v)
+	}
+	if v.Resume != `cd '/w/it'\''s' && claude --resume s-42` || v.ResumeOn != "server" {
+		t.Errorf("going on in Claude Code: %q on %q", v.Resume, v.ResumeOn)
 	}
 	if text, failed := call(t, s, "get_task", `{"id":"zzzz"}`); !failed || !strings.Contains(text, "no such task") {
 		t.Errorf("a missing task: %q", text)

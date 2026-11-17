@@ -63,6 +63,8 @@ export interface TaskView extends TaskLine {
   commits?: string[];
   changes?: string;
   worktree?: string;
+  resume?: string;
+  resume_on?: string;
   can_go_on?: boolean;
   setup?: { name: string; passed: boolean; timed_out?: boolean; output?: string };
 }

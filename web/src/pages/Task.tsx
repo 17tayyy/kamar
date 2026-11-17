@@ -390,6 +390,25 @@ export function Task({ id }: { id: string }) {
                 ))}
               </div>
             )}
+            {task.resume && (
+              <div className="block">
+                <h4>{t("task.resume")}</h4>
+                <div className="resume">
+                  <code className="mono">{task.resume}</code>
+                  <button
+                    className="icon-btn"
+                    title={t("task.resumeCopy")}
+                    aria-label={t("task.resumeCopy")}
+                    onClick={() => navigator.clipboard?.writeText(task.resume!).then(() => toast(t("task.resumeCopied")), () => {})}
+                  >
+                    <Copy size={13} />
+                  </button>
+                </div>
+                <div className="faint resume-on">
+                  {task.resume_on === "server" ? t("task.resumeOnServer") : t("task.resumeOn", { machine: task.resume_on || "" })}
+                </div>
+              </div>
+            )}
             {task.worktree && (
               <div className="block">
                 <h4>{t("task.worktree")}</h4>

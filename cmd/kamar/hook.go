@@ -87,11 +87,13 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			}
 			if srv := serverOf(*brain); srv != nil {
 				env.Server = srv
+				env.Repo = func(ctx context.Context, in hook.Input) string { return sessionRepo(ctx, in, hook.Agent(agent)) }
 			}
 			if args[0] == "session-start" {
 				fmt.Fprint(cmd.OutOrStdout(), hook.SessionStart(cmd.Context(), in, env))
 				return nil
 			}
+			dropSecrets(in.SessionID)
 			if err := hook.SessionEnd(cmd.Context(), in, env); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
 			}

@@ -537,6 +537,10 @@ type taskView struct {
 	Commits  []string    `json:"commits,omitempty"`
 	Changes  string      `json:"changes,omitempty"`
 	Worktree string      `json:"worktree,omitempty"`
+	// Resume is the command that goes on with the task's agent in Claude Code, in its worktree, on ResumeOn: the
+	// computer that ran it, or kamar's server.
+	Resume   string `json:"resume,omitempty"`
+	ResumeOn string `json:"resume_on,omitempty"`
 	// CanGoOn says whether answer_task can have its agent go on.
 	CanGoOn bool `json:"can_go_on,omitempty"`
 	// Setup is how the repository's setup command went in the task's new worktree, when it has one.
@@ -570,6 +574,25 @@ type reviewView struct {
 	Problem  string            `json:"problem,omitempty"`
 }
 
+// resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
+// the computer that ran it or on kamar's server.
+func resumeOf(t store.Task, r factory.Report) (command, on string) {
+	session := ""
+	for _, rd := range r.Rounds {
+		if rd.Agent.SessionID != "" {
+			session = rd.Agent.SessionID
+		}
+	}
+	if session == "" || r.Worktree.Dir == "" {
+		return "", ""
+	}
+	on = t.Machine
+	if on == "" {
+		on = "server"
+	}
+	return "cd '" + strings.ReplaceAll(r.Worktree.Dir, "'", `'\''`) + "' && claude --resume " + session, on
+}
+
 func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		ID string `json:"id"`
@@ -590,6 +613,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree = r.Commits, r.DiffStat, r.Worktree.Dir
+	v.Resume, v.ResumeOn = resumeOf(t, r)
 	v.CanGoOn = canGoOn(t, r, s.prState(t)) == nil
 	if r.Setup != nil {
 		v.Setup = &gateView{Name: "setup", Passed: r.Setup.OK, TimedOut: r.Setup.TimedOut}
