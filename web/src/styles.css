@@ -6385,6 +6385,8 @@ details[open] > summary .wong-chev {
   position: absolute;
   top: 32px;
   z-index: 30;
+  display: flex;
+  flex-direction: column;
   min-width: 200px;
   max-height: 70vh;
   overflow: auto;
@@ -6423,7 +6425,12 @@ details[open] > summary .wong-chev {
 }
 
 .wong-menu-pop button svg {
+  flex: none;
   color: var(--text-2);
+}
+
+.wong-menu-pop button {
+  white-space: nowrap;
 }
 
 .wong-menu-pop button.danger,
@@ -7977,4 +7984,18 @@ textarea.memory-lead.wong-inline-input {
     max-width: none;
     flex-basis: 100%;
   }
+}
+
+.task-edit textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.task-edit-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 8px 0 14px;
 }

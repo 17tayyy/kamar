@@ -1,10 +1,11 @@
-import { GitPullRequest, LayoutGrid, List, Plus, Square } from "lucide-react";
-import { useState } from "react";
-import { api, useData, type Status, type TaskLine, type TaskState } from "../api";
+import { GitPullRequest, LayoutGrid, List, Play, Plus, Search, Square, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, useData, usePaged, type Status, type TaskLine, type TaskState } from "../api";
+import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
 import { Orbit } from "../components/Orbit";
 import { SelectionBar, useSelection } from "../components/Selection";
-import { later } from "../components/Toast";
+import { later, toast } from "../components/Toast";
 import { scoped, useProject } from "../project";
 import { askAbout } from "./Pulls";
 import { Empty } from "../components/Empty";
@@ -61,6 +62,8 @@ function Card({ task }: { task: TaskLine }) {
   );
 }
 
+const afterTask = (x: TaskLine) => x.id;
+
 function saved(): "list" | "board" {
   try {
     return localStorage.getItem("kamar.tasks.view") === "board" ? "board" : "list";
@@ -71,21 +74,35 @@ function saved(): "list" | "board" {
 
 export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const project = useProject();
-  const { data: tasks, error } = useData<TaskLine[]>(scoped("/tasks?limit=300", project));
+  const [q, setQ] = useState("");
+  const [words, setWords] = useState("");
+  const [repo, setRepo] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWords(q.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+  const filters = new URLSearchParams({ q: words, repo }).toString();
+  const paged = usePaged<TaskLine>(scoped("/tasks?" + filters, project), afterTask, 60);
+  const { data: backlog } = useData<TaskLine[]>(scoped("/tasks?state=backlog&limit=200&" + filters, project));
+  const tasks = paged.items && [...(backlog || []).filter((b) => !paged.items!.some((x) => x.id === b.id)), ...paged.items];
+  const error = paged.error;
   const { data: status } = useData<Status>(scoped("/status", project));
   const { data: issueData } = useData<IssuesData>(scoped("/issues", project));
   const [open, setOpen] = useState<IssueLine>();
-  const [repo, setRepo] = useState("");
   const [view, setView] = useState(saved);
   const repos = Array.from(new Set([...(status?.repos.map((r) => r.repo) || []), ...(tasks?.map((x) => x.repo) || [])]));
-  const shown = (tasks || []).filter((x) => !repo || x.repo === repo);
+  const shown = tasks || [];
   // The issues without a task wait in the backlog, after its tasks; one with a task shows as that task.
-  const issues = (issueData?.issues || []).filter((i) => !i.task && (!repo || i.repo === repo));
+  const issues = (issueData?.issues || []).filter(
+    (i) => !i.task && (!repo || i.repo === repo) && (!words || words.toLowerCase().split(/\s+/).every((w) => (i.title + " " + i.ref).toLowerCase().includes(w))),
+  );
   const problems = issueData ? (["linear", "github"] as const).filter((k) => issueData[k].state === "error") : [];
   const listed = groups.flatMap((g) => shown.filter(g.has));
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
   const picked = listed.filter((x) => sel.has(x.id));
   const stoppable = picked.filter((x) => x.state === "backlog" || x.state === "queued" || x.state === "running");
+  const startable = picked.filter((x) => x.state === "backlog");
+  const removable = picked.filter((x) => !["queued", "running", "waiting", "stopping"].includes(x.state));
   function choose(v: "list" | "board") {
     setView(v);
     try {
@@ -98,14 +115,6 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   return (
     <>
       <Topbar crumbs={[t("nav.tasks")]}>
-        {repos.length > 1 && (
-          <select className="select desktop-only" value={repo} onChange={(e) => setRepo(e.target.value)}>
-            <option value="">{t("tasks.allRepos")}</option>
-            {repos.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
-        )}
         <div className="seg">
           <button className={view === "list" ? "on" : ""} onClick={() => choose("list")} aria-label={t("tasks.list")}>
             <List size={14} />
@@ -120,6 +129,20 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           <Plus size={14} /> <span className="desktop-only">{t("task.new")}</span> <span className="desktop-only"><Keys k={["C"]} /></span>
         </button>
       </Topbar>
+      <div className="list-tools">
+        <label className="list-search">
+          <Search size={13} className="faint" />
+          <input type="search" placeholder={t("tasks.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        {repos.length > 1 && (
+          <select className="select" value={repo} onChange={(e) => setRepo(e.target.value)} aria-label={t("prop.repo")}>
+            <option value="">{t("tasks.allRepos")}</option>
+            {repos.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </select>
+        )}
+      </div>
       {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
       {!tasks && !error && <Skeleton />}
       {problems.map((k) => (
@@ -182,6 +205,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
                   </div>
                 );
               })}
+              <More more={paged.more} loading={paged.loading} onMore={paged.loadMore} />
             </div>
           </div>
         ))}
@@ -190,6 +214,32 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
         <button className="btn" onClick={() => askAbout(picked.map((x) => ({ kind: "task", ref: x.id, title: x.task })))}>
           <Orbit size={14} /> {t("strange.ask")}
         </button>
+        {startable.length > 0 && (
+          <button
+            className="btn"
+            onClick={() => {
+              const ids = startable.map((x) => x.id);
+              sel.clear();
+              Promise.all(ids.map((id) => api(`/tasks/${id}/start`, {})))
+                .then(() => toast(tn("select.started", ids.length)))
+                .catch((e) => toast((e as Error).message, { kind: "error" }));
+            }}
+          >
+            <Play size={11} /> {tn("select.start", startable.length)}
+          </button>
+        )}
+        {removable.length > 0 && (
+          <button
+            className="btn quiet danger"
+            onClick={() => {
+              const ids = removable.map((x) => x.id);
+              sel.clear();
+              later(tn("select.deleting", ids.length), () => Promise.all(ids.map((id) => api(`/tasks/${id}/delete`, {}))));
+            }}
+          >
+            <Trash2 size={11} /> {tn("select.delete", removable.length)}
+          </button>
+        )}
         {stoppable.length > 0 && (
           <button
             className="btn quiet danger"

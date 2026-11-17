@@ -529,22 +529,37 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		State string `json:"state"`
 		Repo  string `json:"repo"`
 		Limit int    `json:"limit"`
+		Query string `json:"q"`
+		After string `json:"after"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	tasks, err := s.Store.List(1000)
+	tasks, err := s.Store.List(5000)
 	if err != nil {
 		return nil, err
 	}
+	words := strings.Fields(strings.ToLower(a.Query))
 	out := []taskLine{}
+	skipping := a.After != ""
 	for _, t := range tasks {
 		if len(out) == limit(a.Limit, 20) {
 			break
 		}
-		if (a.State == "" || string(t.State) == a.State) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) {
-			out = append(out, s.taskLine(ctx, t))
+		if !((a.State == "" || string(t.State) == a.State) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
+			continue
 		}
+		if len(words) > 0 {
+			text := strings.ToLower(t.ID + " " + t.Text + " " + t.Issue)
+			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
+				continue
+			}
+		}
+		if skipping {
+			skipping = t.ID != a.After
+			continue
+		}
+		out = append(out, s.taskLine(ctx, t))
 	}
 	return out, nil
 }

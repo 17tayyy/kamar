@@ -261,3 +261,53 @@ func TestTheCommitsBetweenTwoReleases(t *testing.T) {
 		t.Errorf("the first release: %+v", first)
 	}
 }
+
+func TestTheBranchsCommitsAndChangesFileByFile(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Ann", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=Ann", "GIT_COMMITTER_EMAIL=a@a")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "--quiet", "--initial-branch=main")
+	os.WriteFile(filepath.Join(dir, "old.go"), []byte("package a\n\nfunc A() {}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "gone.txt"), []byte("bye\n"), 0o644)
+	run("add", ".")
+	run("commit", "--quiet", "-m", "init")
+	run("checkout", "--quiet", "-b", "work")
+	run("mv", "old.go", "new.go")
+	os.WriteFile(filepath.Join(dir, "new.go"), []byte("package a\n\nfunc A() {}\n\nfunc B() {}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "added.go"), []byte("package a\n"), 0o644)
+	run("rm", "--quiet", "gone.txt")
+	run("add", ".")
+	run("commit", "--quiet", "-m", "move and add")
+	w := Worktree{Dir: dir, Base: "main"}
+	log, err := w.Log(context.Background())
+	if err != nil || len(log) != 1 || log[0].Subject != "move and add" || log[0].Author != "Ann" || len(log[0].SHA) != 40 {
+		t.Fatalf("Log = %+v, %v", log, err)
+	}
+	changes, err := w.Changes(context.Background(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]Change{}
+	for _, c := range changes {
+		by[c.Path] = c
+	}
+	if c := by["new.go"]; c.Status != "renamed" || c.Previous != "old.go" || c.Additions != 2 || !strings.HasPrefix(c.Patch, "@@") {
+		t.Errorf("the renamed file = %+v", c)
+	}
+	if c := by["added.go"]; c.Status != "added" || c.Additions != 1 {
+		t.Errorf("the added file = %+v", c)
+	}
+	if c := by["gone.txt"]; c.Status != "removed" || c.Deletions != 1 {
+		t.Errorf("the removed file = %+v", c)
+	}
+	if small, _ := w.Changes(context.Background(), 10); small[0].Patch != "" && small[1].Patch != "" {
+		t.Error("diffs past the limit were kept")
+	}
+}

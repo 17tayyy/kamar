@@ -115,11 +115,14 @@ type Round struct {
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
 // whether that needs a person.
 type Report struct {
-	ID         string
-	Worktree   repo.Worktree
-	Rounds     []Round
-	Commits    []string
-	DiffStat   string
+	ID       string
+	Worktree repo.Worktree
+	Rounds   []Round
+	Commits  []string
+	DiffStat string
+	// Log and Changes are the branch's commits and what it changes file by file, for the user to read on the task.
+	Log        []repo.Made   `json:",omitempty"`
+	Changes    []repo.Change `json:",omitempty"`
 	NeedsHuman bool
 	Why        string
 	// Question is what the agent asks the user before it goes on; the task waits for the answer.
@@ -276,6 +279,12 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		return r, err
 	}
 	if r.DiffStat, err = r.Worktree.DiffStat(ctx); err != nil {
+		return r, err
+	}
+	if r.Log, err = r.Worktree.Log(ctx); err != nil {
+		return r, err
+	}
+	if r.Changes, err = r.Worktree.Changes(ctx, 1<<20); err != nil {
 		return r, err
 	}
 	if f.Learn != nil && f.Learn() && session != "" && ctx.Err() == nil && (r.Done() || r.NeedsHuman) && r.Learn == nil {

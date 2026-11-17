@@ -1,0 +1,113 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// A task's own routes besides the tools: what it changed, and duplicating, editing and removing it.
+
+func (s *Server) taskOf(w http.ResponseWriter, r *http.Request) (store.Task, bool) {
+	t, err := s.Store.Get(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return t, false
+	}
+	return t, true
+}
+
+// taskChanges is what a task's branch changed, file by file, and its commits, as its run left them.
+func (s *Server) taskChanges(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.taskOf(w, r)
+	if !ok {
+		return
+	}
+	var rep struct {
+		Log     []repo.Made   `json:"Log"`
+		Changes []repo.Change `json:"Changes"`
+	}
+	if len(t.Report) > 0 {
+		_ = json.Unmarshal(t.Report, &rep)
+	}
+	if rep.Log == nil {
+		rep.Log = []repo.Made{}
+	}
+	if rep.Changes == nil {
+		rep.Changes = []repo.Change{}
+	}
+	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL})
+}
+
+// duplicateTask makes a new task asking the same on the same repository, in the backlog or started at once.
+func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.taskOf(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Start bool   `json:"start"`
+		On    string `json:"on"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	n := store.Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, WantsPR: t.WantsPR, State: store.Backlog, Machine: t.Machine}
+	if in.Start {
+		n.State = store.Queued
+		if in.On != "" {
+			n.Machine = in.On
+		}
+	}
+	added, err := s.Store.Add(n)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusCreated, map[string]any{"id": added.ID})
+}
+
+// editTask rewrites what a task of the backlog asks.
+func (s *Server) editTask(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := read(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
+		fail(w, http.StatusBadRequest, errors.New("say what the task asks"))
+		return
+	}
+	if err := s.Store.SetText(r.PathValue("id"), strings.TrimSpace(in.Text)); err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, store.ErrBusy) {
+			code = http.StatusConflict
+		}
+		fail(w, code, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"id": r.PathValue("id")})
+}
+
+// deleteTask removes a task that does not run nor wait to.
+func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.taskOf(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Store.Delete(t.ID); err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, store.ErrBusy) {
+			code = http.StatusConflict
+		}
+		fail(w, code, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"deleted": t.ID})
+}

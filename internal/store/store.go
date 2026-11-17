@@ -622,3 +622,18 @@ func newID() string {
 	_, _ = rand.Read(raw)
 	return hex.EncodeToString(raw)
 }
+
+// ErrBusy marks a task that runs, or waits to, and so cannot be changed or removed.
+var ErrBusy = errors.New("the task is running or queued")
+
+// SetText rewrites what a task of the backlog asks, before it starts.
+func (s *Store) SetText(id, text string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET text = ? WHERE id = ? AND state = ?`, text, id, Backlog)
+	return affected(res, err, fmt.Errorf("%w: only a task of the backlog can be edited", ErrBusy))
+}
+
+// Delete removes a task that does not run nor wait to run.
+func (s *Store) Delete(id string) error {
+	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
+	return affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy))
+}

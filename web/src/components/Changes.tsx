@@ -164,7 +164,7 @@ function FileDiff({
   viewed: boolean;
   onToggle: () => void;
   onViewed: (v: boolean) => void;
-  url: string;
+  url?: string;
 }) {
   const ls = useMemo(() => lines(f.patch || ""), [f.patch]);
   const [big, setBig] = useState(ls.length > 600);
@@ -186,9 +186,11 @@ function FileDiff({
         <label className="cd-viewed">
           <input type="checkbox" className="check" checked={viewed} onChange={(e) => onViewed(e.target.checked)} /> {t("changes.viewed")}
         </label>
-        <a className="icon-btn" href={url} target="_blank" rel="noreferrer" title="GitHub">
-          <ExternalLink size={13} />
-        </a>
+        {url && (
+          <a className="icon-btn" href={url} target="_blank" rel="noreferrer" title="GitHub">
+            <ExternalLink size={13} />
+          </a>
+        )}
       </header>
       {open &&
         (!f.patch ? (
@@ -212,9 +214,8 @@ function readViewed(key: string): Record<string, boolean> {
   }
 }
 
-// Changes is a pull request's files and diffs, with a tree to jump between them.
-export function Changes({ repo, number, head, url }: { repo: string; number: string; head: string; url: string }) {
-  const { data, error } = useData<{ files: Patch[]; commits: Commit[] }>(`/pulls/${repo}/${number}/changes`);
+// ChangesView is a change's files and diffs, with a tree to jump between them, and its commits.
+export function ChangesView({ files: all, commits, viewedKey, commitURL, fileURL }: { files: Patch[]; commits: Commit[]; viewedKey: string; commitURL?: (sha: string) => string; fileURL?: string }) {
   const [mode, setMode] = useState<"unified" | "split">(() => {
     try {
       return (localStorage.getItem("kamar:diff-mode") as "split") || "unified";
@@ -222,7 +223,7 @@ export function Changes({ repo, number, head, url }: { repo: string; number: str
       return "unified";
     }
   });
-  const key = `kamar:viewed:${repo}#${number}@${head}`;
+  const key = viewedKey;
   const [viewed, setViewed] = useState<Record<string, boolean>>(() => readViewed(key));
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [q, setQ] = useState("");
@@ -235,13 +236,7 @@ export function Changes({ repo, number, head, url }: { repo: string; number: str
       /* the choice just does not stay */
     }
   }, [mode]);
-  if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
-  if (!data)
-    return (
-      <div className="cd-loading">
-        <Skeleton rows={10} />
-      </div>
-    );
+  const data = { files: all, commits };
   const files = data.files.filter((f) => !q || f.path.toLowerCase().includes(q.toLowerCase()));
   const isOpen = (f: Patch) => (f.path in closed ? !closed[f.path] : !(viewed[f.path] || generated.test(f.path)));
   const mark = (path: string, v: boolean) => {
@@ -294,7 +289,7 @@ export function Changes({ repo, number, head, url }: { repo: string; number: str
               <GitCommitHorizontal size={13} /> {t("changes.commits")} <span className="faint">{data.commits.length}</span>
             </div>
             {data.commits.map((c) => (
-              <a key={c.sha} className="cd-commit" href={`https://github.com/${repo}/commit/${c.sha}`} target="_blank" rel="noreferrer" title={c.message}>
+              <a key={c.sha} className="cd-commit" href={commitURL ? commitURL(c.sha) : undefined} target="_blank" rel="noreferrer" title={c.message}>
                 <span className="mono faint">{c.sha.slice(0, 7)}</span>
                 <span className="msg">{c.message.split("\n")[0]}</span>
                 <span className="faint who">
@@ -331,11 +326,39 @@ export function Changes({ repo, number, head, url }: { repo: string; number: str
             viewed={!!viewed[f.path]}
             onToggle={() => setClosed({ ...closed, [f.path]: isOpen(f) })}
             onViewed={(v) => mark(f.path, v)}
-            url={`${url}/files`}
+            url={fileURL}
           />
         ))}
         {files.length === 0 && <p className="faint cd-empty">{t("changes.none")}</p>}
       </div>
     </div>
   );
+}
+
+// Changes is a pull request's files and diffs, read from GitHub when the user opens them.
+export function Changes({ repo, number, head, url }: { repo: string; number: string; head: string; url: string }) {
+  const { data, error } = useData<{ files: Patch[]; commits: Commit[] }>(`/pulls/${repo}/${number}/changes`);
+  if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
+  if (!data)
+    return (
+      <div className="cd-loading">
+        <Skeleton rows={10} />
+      </div>
+    );
+  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}@${head}`} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
+}
+
+// TaskChanges is what a task's branch changed, as its run left it.
+export function TaskChanges({ id, repo }: { id: string; repo?: string }) {
+  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[] }>(`/tasks/${id}/changes`);
+  if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
+  if (!data)
+    return (
+      <div className="cd-loading">
+        <Skeleton rows={10} />
+      </div>
+    );
+  const commits = data.commits.map((c) => ({ sha: c.sha, message: c.subject, author: c.author, date: c.date }));
+  const head = data.commits[data.commits.length - 1]?.sha || "";
+  return <ChangesView files={data.files} commits={commits} viewedKey={`kamar:viewed:task:${id}@${head}`} commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined} />;
 }

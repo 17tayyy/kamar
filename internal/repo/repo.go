@@ -368,3 +368,100 @@ func DefaultBranchOf(ctx context.Context, dir string) string {
 	}
 	return "main"
 }
+
+// Made is a commit the branch has over its base.
+type Made struct {
+	SHA     string    `json:"sha"`
+	Subject string    `json:"subject"`
+	Author  string    `json:"author"`
+	Date    time.Time `json:"date"`
+}
+
+// Log lists the commits the branch has over its base, oldest first.
+func (w Worktree) Log(ctx context.Context) ([]Made, error) {
+	out, err := git(ctx, w.Dir, "log", "--reverse", "--format=%H%x1f%s%x1f%an%x1f%aI", w.Base+"..HEAD")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	var commits []Made
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(line, "\x1f")
+		if len(f) != 4 {
+			continue
+		}
+		at, _ := time.Parse(time.RFC3339, f[3])
+		commits = append(commits, Made{SHA: f[0], Subject: f[1], Author: f[2], Date: at})
+	}
+	return commits, nil
+}
+
+// Change is a file the branch changes over its base, with its diff as GitHub shows one: from its first hunk.
+type Change struct {
+	Path      string `json:"path"`
+	Previous  string `json:"previous,omitempty"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Patch     string `json:"patch,omitempty"`
+}
+
+// Changes lists what the branch changes over its base, file by file with its diff, leaving out the diffs past
+// about limit bytes in all.
+func (w Worktree) Changes(ctx context.Context, limit int) ([]Change, error) {
+	out, err := git(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "-M", w.Base+"...HEAD")
+	if err != nil {
+		return nil, err
+	}
+	return parseDiff(out, limit), nil
+}
+
+// parseDiff cuts a whole diff into its files.
+func parseDiff(out string, limit int) []Change {
+	var changes []Change
+	used := 0
+	for _, block := range strings.Split("\n"+out, "\ndiff --git ")[1:] {
+		lines := strings.Split(block, "\n")
+		c := Change{Status: "modified"}
+		head := lines[0]
+		if i := strings.Index(head, " b/"); strings.HasPrefix(head, "a/") && i > 0 {
+			c.Previous, c.Path = head[2:i], head[i+3:]
+		}
+		hunk := -1
+		for i, l := range lines[1:] {
+			switch {
+			case strings.HasPrefix(l, "@@"):
+				hunk = i + 1
+			case hunk >= 0:
+			case strings.HasPrefix(l, "new file mode"):
+				c.Status = "added"
+			case strings.HasPrefix(l, "deleted file mode"):
+				c.Status = "removed"
+			case strings.HasPrefix(l, "rename from "):
+				c.Status, c.Previous = "renamed", strings.TrimPrefix(l, "rename from ")
+			case strings.HasPrefix(l, "rename to "):
+				c.Path = strings.TrimPrefix(l, "rename to ")
+			case strings.HasPrefix(l, "+++ b/"):
+				c.Path = strings.TrimPrefix(l, "+++ b/")
+			}
+			if hunk >= 0 && i+1 > hunk {
+				switch {
+				case strings.HasPrefix(l, "+"):
+					c.Additions++
+				case strings.HasPrefix(l, "-"):
+					c.Deletions++
+				}
+			}
+		}
+		if c.Previous == c.Path {
+			c.Previous = ""
+		}
+		if hunk >= 0 {
+			patch := strings.TrimRight(strings.Join(lines[hunk:], "\n"), "\n")
+			if used+len(patch) <= limit {
+				c.Patch, used = patch, used+len(patch)
+			}
+		}
+		changes = append(changes, c)
+	}
+	return changes
+}

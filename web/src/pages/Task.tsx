@@ -1,6 +1,9 @@
-import { Bot, CircleCheck, CircleX, Cloud, CornerDownRight, ExternalLink, GitPullRequest, MessageCircleQuestionMark, Monitor, Plus, Play, ScanEye, Square, Upload } from "lucide-react";
+import { Bot, CircleCheck, CircleX, Cloud, Copy, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api, useData, type Machine, type Step, type TaskView } from "../api";
+import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
+import { TaskChanges } from "../components/Changes";
+import { Menu } from "../components/Menu";
+import { link, navigate, query } from "../router";
 import { useAgentParts } from "../agents";
 import { AskStrange } from "../components/AskStrange";
 import { Diffstat } from "../components/Diffstat";
@@ -8,7 +11,7 @@ import { GoOn } from "../components/GoOn";
 import { Session } from "../components/Session";
 import { StatusIcon, Tag, stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
-import { toast } from "../components/Toast";
+import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago, at, clock, lasted, whyText } from "../format";
 import { t } from "../i18n";
@@ -133,6 +136,8 @@ export function Task({ id }: { id: string }) {
   const { data: log } = useData<{ steps: Step[] }>("/tasks/" + id + "/log");
   const live = useAgentParts(task?.id || id);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string>();
+  const tab = query("tab") === "changes" ? "changes" : "task";
   const running = task?.state === "running" || task?.state === "stopping";
   useTick(!!running);
 
@@ -148,6 +153,26 @@ export function Task({ id }: { id: string }) {
     }
   }
 
+  async function duplicate(start: boolean) {
+    try {
+      const out = await api<{ id: string }>(`/tasks/${task!.id}/duplicate`, { start });
+      changed();
+      toast(start ? t("task.retried") : t("task.duplicated"), { open: () => navigate("/tasks/" + out.id) });
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    }
+  }
+
+  async function saveText() {
+    try {
+      await api(`/tasks/${task!.id}/edit`, { text: editing });
+      setEditing(undefined);
+      changed();
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    }
+  }
+
   const crumbs = [{ to: "/tasks", label: t("nav.tasks") }, task?.id || id];
   if (error)
     return (
@@ -160,17 +185,95 @@ export function Task({ id }: { id: string }) {
   const steps = log?.steps || [];
   const diff = counts(task.changes);
   const worked = task.started && task.ended ? t("session.worked", { time: lasted(task.started, task.ended) }) : undefined;
+  const ended = ["done", "not_done", "needs_human", "failed", "cancelled"].includes(task.state);
+  const removable = task.state !== "queued" && task.state !== "running" && task.state !== "waiting" && task.state !== "stopping";
+  const prPage = task.pr ? (/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(task.pr) || undefined) : undefined;
+  const ghRepo = prPage ? prPage[1] + "/" + prPage[2] : undefined;
+  const here = "/tasks/" + task.id;
+  const tabs = (
+    <div className="seg" role="tablist">
+      <button className={tab === "task" ? "on" : ""} onClick={() => navigate(here, true)}>
+        <FileText size={13} /> {t("task.tabTask")}
+      </button>
+      <button className={tab === "changes" ? "on" : ""} onClick={() => navigate(here + "?tab=changes", true)}>
+        <GitCompareArrows size={13} /> {t("pull.tabChanges")} {diff && <span className="n">{diff[0] + diff[1] > 0 ? "+" + diff[0] + " −" + diff[1] : ""}</span>}
+      </button>
+    </div>
+  );
+  const menu = (
+    <Menu label={t("task.actions")} icon={<MoreHorizontal size={15} />}>
+      {(close) => (
+        <>
+          {task.state === "backlog" && (
+            <button role="menuitem" onClick={() => { close(); setEditing(task.asked); }}>
+              <Pencil size={13} /> {t("task.edit")}
+            </button>
+          )}
+          {ended && (
+            <button role="menuitem" onClick={() => { close(); duplicate(true); }}>
+              <RotateCcw size={13} /> {t("task.retry")}
+            </button>
+          )}
+          <button role="menuitem" onClick={() => { close(); duplicate(false); }}>
+            <Copy size={13} /> {t("task.duplicate")}
+          </button>
+          {removable && (
+            <button
+              role="menuitem"
+              className="danger"
+              onClick={() => {
+                close();
+                later(t("task.deleting", { id: task.id }), async () => {
+                  await api(`/tasks/${task.id}/delete`, {});
+                  changed();
+                  navigate("/tasks", true);
+                });
+              }}
+            >
+              <Trash2 size={13} /> {t("task.delete")}
+            </button>
+          )}
+        </>
+      )}
+    </Menu>
+  );
+  if (tab === "changes")
+    return (
+      <>
+        <Topbar crumbs={crumbs} back="/tasks">
+          {tabs}
+          {menu}
+        </Topbar>
+        <TaskChanges id={task.id} repo={ghRepo} />
+      </>
+    );
   return (
     <>
       <Topbar crumbs={crumbs} back="/tasks">
+        {tabs}
         <AskStrange items={[{ kind: "task", ref: task.id, title: task.task }]} />
+        {menu}
       </Topbar>
       <div className="scroll">
         <div className="detail">
           <div className="detail-main">
             <div className="inner">
               <h1>{task.task}</h1>
-              <div className="description pre">{task.asked}</div>
+              {editing !== undefined ? (
+                <div className="task-edit">
+                  <textarea className="input mono" rows={14} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
+                  <div className="task-edit-foot">
+                    <button className="btn quiet" onClick={() => setEditing(undefined)}>
+                      {t("common.cancel")}
+                    </button>
+                    <button className="btn primary" disabled={!editing.trim() || editing === task.asked} onClick={saveText}>
+                      {t("settings.save")}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="description pre">{task.asked}</div>
+              )}
               <div className="block-title">{t("task.activity")}</div>
               <Activity task={task} />
               <div className="block-title">
@@ -218,9 +321,18 @@ export function Task({ id }: { id: string }) {
               <Prop label={t("prop.base")}>{task.base ? <span className="mono">{task.base}</span> : <span className="faint">{t("task.baseHint")}</span>}</Prop>
               <Prop label={t("prop.pr")}>
                 {task.pr ? (
-                  <a className="link inline" href={task.pr} target="_blank" rel="noreferrer">
-                    <GitPullRequest size={13} /> #{task.pr.split("/").pop()} <ExternalLink size={11} />
-                  </a>
+                  <span className="inline">
+                    {prPage ? (
+                      <a className="link inline" {...link(`/pulls/${prPage[1]}/${prPage[2]}/${prPage[3]}`)}>
+                        <GitPullRequest size={13} /> #{prPage[3]}
+                      </a>
+                    ) : (
+                      <GitPullRequest size={13} />
+                    )}
+                    <a className="faint inline" href={task.pr} target="_blank" rel="noreferrer" title="GitHub">
+                      <ExternalLink size={11} />
+                    </a>
+                  </span>
                 ) : (
                   <span className="faint">{task.wants_pr ? t("prop.prWhenDone") : t("prop.noPR")}</span>
                 )}
