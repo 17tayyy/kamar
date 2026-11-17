@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Copy, FileText, GitPullRequest, LayoutGrid, Lightbulb, Rocket, ScrollText, Sun, Wrench } from "lucide-react";
+import { Check, ChevronRight, Copy, RotateCcw, FileText, GitPullRequest, LayoutGrid, Lightbulb, Rocket, ScrollText, Sun, Wrench } from "lucide-react";
 import { useState } from "react";
 import type { Part } from "../api";
 import { clock } from "../format";
@@ -135,7 +135,7 @@ export function Working({ parts, since }: { parts: Part[]; since: string }) {
 }
 
 // Answer is a reply of Strange's: what it looked at, folded, the reply, and a way to copy it.
-export function Answer({ text, tools, model, modelLabel }: { text: string; tools?: Part[]; model?: string; modelLabel?: string }) {
+export function Answer({ text, tools, model, modelLabel, onRetry }: { text: string; tools?: Part[]; model?: string; modelLabel?: string; onRetry?: () => void }) {
   const [copied, setCopied] = useState(false);
   function copy() {
     navigator.clipboard
@@ -156,6 +156,11 @@ export function Answer({ text, tools, model, modelLabel }: { text: string; tools
         <button className="icon-btn" onClick={copy} title={t("strange.copy")} aria-label={t("strange.copy")}>
           {copied ? <Check size={13} /> : <Copy size={13} />}
         </button>
+        {onRetry && (
+          <button className="icon-btn" onClick={onRetry} title={t("strange.retry")} aria-label={t("strange.retry")}>
+            <RotateCcw size={13} />
+          </button>
+        )}
         {model && <span className="faint">{modelLabel}</span>}
       </div>
     </div>

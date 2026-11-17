@@ -183,6 +183,8 @@ export function Composer({
   below = false,
   className = "",
   placeholder,
+  queue = false,
+  storeKey,
 }: {
   busy: boolean;
   onSend: (text: string, attached: Attached[]) => void;
@@ -197,8 +199,28 @@ export function Composer({
   below?: boolean;
   className?: string;
   placeholder?: string;
+  // queue lets the user send while Strange answers: the message waits for the turn to end.
+  queue?: boolean;
+  // storeKey keeps what the user was writing, under this key, until they send it.
+  storeKey?: string;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => {
+    if (!storeKey) return "";
+    try {
+      return localStorage.getItem("kamar:draft:" + storeKey) || "";
+    } catch {
+      return "";
+    }
+  });
+  useEffect(() => {
+    if (!storeKey) return;
+    try {
+      if (text) localStorage.setItem("kamar:draft:" + storeKey, text);
+      else localStorage.removeItem("kamar:draft:" + storeKey);
+    } catch {
+      /* the draft just does not stay */
+    }
+  }, [text, storeKey]);
   const [chosen, setChosen] = useState<Attached[]>(initial);
   const [open, setOpen] = useState<"" | "picker" | "model">("");
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -228,7 +250,7 @@ export function Composer({
   }, [open]);
 
   function send() {
-    if (!text.trim() || busy || rec.busy) return;
+    if (!text.trim() || (busy && !queue) || rec.busy) return;
     onSend(text.trim(), chosen);
     setText("");
     setChosen([]);
@@ -318,7 +340,7 @@ export function Composer({
           rows={1}
           value={text}
           enterKeyHint="send"
-          placeholder={busy ? t("strange.placeholderBusy") : placeholder || t("strange.placeholder")}
+          placeholder={busy ? (queue ? t("strange.placeholderQueue") : t("strange.placeholderBusy")) : placeholder || t("strange.placeholder")}
           onChange={(e) => {
             const v = e.target.value;
             if (v.endsWith("@") && (v.length === 1 || /\s@$/.test(v)) && v.length > text.length) {
@@ -388,7 +410,11 @@ export function Composer({
               {rec.state === "transcribing" ? <span className="mic-spin" /> : <Mic size={15} />}
             </button>
           )}
-          {busy && onStop ? (
+          {busy && queue && text.trim() ? (
+            <button className="send" onClick={send} aria-label={t("strange.queue")} title={t("strange.queue")}>
+              <ArrowUp size={15} />
+            </button>
+          ) : busy && onStop ? (
             <button className="send stop" onClick={onStop} aria-label={t("strange.stop")}>
               <Square size={11} fill="currentColor" />
             </button>

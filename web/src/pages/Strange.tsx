@@ -166,7 +166,10 @@ function Item({ c, id, project }: { c: ConversationLine; id?: string; project: s
     <a className={"conv" + (c.id === id ? " on" : "")} {...link("/strange/" + c.id)}>
       {c.busy ? <Orbit size={14} state="thinking" /> : c.kind === "digest" ? <Newspaper size={14} /> : c.pinned ? <Pin size={14} /> : <MessageCircle size={14} />}
       <div className="lines">
-        <div className="t">{c.title || "…"}</div>
+        <div className="t">
+          {c.title || "…"}
+          {c.id !== id && !c.busy && c.kind === "chat" && seen()[c.id] && c.updated > seen()[c.id] && <span className="unread-dot" title={t("strange.unread")} />}
+        </div>
         <div className="m">
           <span>{ago(c.updated)}</span>
           {!project && c.project && <span className="conv-project">· {c.project}</span>}
@@ -266,6 +269,7 @@ function Chat({ id }: { id: string }) {
   const [failed, setFailed] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
+  const [queued, setQueued] = useState<{ text: string; context: Attached[] }[]>([]);
   const scroll = useRef<HTMLDivElement>(null);
 
   useLive((e) => {
@@ -304,6 +308,10 @@ function Chat({ id }: { id: string }) {
   }, [c, live.length, sent]);
 
   async function send(text: string, attached: Attached[]) {
+    if (busy) {
+      setQueued((q) => [...q, { text, context: attached }]);
+      return;
+    }
     setSent({ text, context: attached });
     setFailed(undefined);
     setAnswering(true);
@@ -317,6 +325,20 @@ function Chat({ id }: { id: string }) {
       setDraft(text);
     }
   }
+
+  useEffect(() => {
+    if (busy || queued.length === 0) return;
+    const [next, ...rest] = queued;
+    setQueued(rest);
+    send(next.text, next.context);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, queued]);
+
+  useEffect(() => {
+    if (c?.updated) markSeen(c.id, c.updated);
+  }, [c?.id, c?.updated]);
+
+  const lastUser = c ? [...c.messages].reverse().find((m) => m.role === "user") : undefined;
 
   async function choose(model: string, effort: string) {
     try {
@@ -368,9 +390,18 @@ function Chat({ id }: { id: string }) {
                 {e.kind === "proposal" ? (
                   <ProposalCard proposal={e.proposal} onDecided={reload} onReply={() => setDraft(t("strange.aboutProposal"))} />
                 ) : e.role === "user" ? (
-                  <UserMessage text={e.text} context={e.context} />
+                  <UserMessage text={e.text} context={e.context} onEdit={() => {
+                      setDraft(undefined);
+                      window.setTimeout(() => setDraft(e.text), 0);
+                    }} />
                 ) : e.role === "strange" ? (
-                  <Answer text={e.text} tools={e.tools} model={e.model} modelLabel={e.model ? modelName(e.model) : undefined} />
+                  <Answer
+                    text={e.text}
+                    tools={e.tools}
+                    model={e.model}
+                    modelLabel={e.model ? modelName(e.model) : undefined}
+                    onRetry={!busy && lastUser && e.key === lastKey(c) ? () => send(lastUser.text, lastUser.context || []) : undefined}
+                  />
                 ) : (
                   <div className="msg-note">
                     <Info size={13} style={{ flex: "none" }} />
@@ -381,15 +412,52 @@ function Chat({ id }: { id: string }) {
             ))}
           {sent && <UserMessage text={sent.text} context={sent.context} />}
           {busy && <Working parts={live} since={since} />}
+          {queued.map((q, i) => (
+            <div className="msg-user-wrap queued" key={i}>
+              <div className="msg-user">{q.text}</div>
+              <div className="queued-foot faint">
+                {t("strange.queued")}
+                <button className="icon-btn" onClick={() => setQueued(queued.filter((_, j) => j !== i))} aria-label={t("common.close")}>
+                  <X size={12} />
+                </button>
+              </div>
+            </div>
+          ))}
           {failed && <div className="error">{t("strange.error", { why: failed })}</div>}
         </div>
       </div>
-      <Composer busy={busy} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} />
+      <Composer busy={busy} queue storeKey={"strange:" + id} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} />
     </div>
   );
 }
 
-function UserMessage({ text, context }: { text: string; context?: Attached[] }) {
+// lastKey is the key of the conversation's last message of Strange's, the one a retry replaces.
+function lastKey(c?: Conversation): string | undefined {
+  const m = c && [...c.messages].reverse().find((x) => x.role === "strange");
+  return m ? "m" + m.seq : undefined;
+}
+
+function seen(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem("kamar:seen") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+// markSeen remembers that the user has read a conversation as far as it went then.
+function markSeen(id: string, updated: string) {
+  try {
+    const all = seen();
+    if (all[id] === updated) return;
+    all[id] = updated;
+    localStorage.setItem("kamar:seen", JSON.stringify(all));
+  } catch {
+    /* unread marks just do not stay */
+  }
+}
+
+function UserMessage({ text, context, onEdit }: { text: string; context?: Attached[]; onEdit?: () => void }) {
   return (
     <div className="msg-user-wrap">
       {context && context.length > 0 && (
@@ -400,6 +468,11 @@ function UserMessage({ text, context }: { text: string; context?: Attached[] }) 
         </div>
       )}
       <div className="msg-user">{text}</div>
+      {onEdit && (
+        <button className="icon-btn msg-edit" onClick={onEdit} title={t("strange.editResend")} aria-label={t("strange.editResend")}>
+          <Pencil size={12} />
+        </button>
+      )}
     </div>
   );
 }

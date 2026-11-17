@@ -1094,6 +1094,12 @@ const en = {
   "select.delete.one": "Delete it",
   "select.deleting": "{n} tasks will be deleted",
   "select.deleting.one": "The task will be deleted",
+  "strange.placeholderQueue": "Strange is answering: write and it waits for the turn to end…",
+  "strange.queue": "Send when Strange is done",
+  "strange.queued": "Waits for Strange to finish",
+  "strange.retry": "Ask again",
+  "strange.editResend": "Edit and send again",
+  "strange.unread": "New since you last looked",
 };
 
 export type Key = keyof typeof en;
@@ -2194,6 +2200,12 @@ const es: Record<Key, string> = {
   "select.delete.one": "Borrarlo",
   "select.deleting": "Se borrarán {n} trabajos",
   "select.deleting.one": "Se borrará el trabajo",
+  "strange.placeholderQueue": "Strange está contestando: escribe y saldrá al terminar…",
+  "strange.queue": "Enviar cuando Strange acabe",
+  "strange.queued": "Espera a que Strange termine",
+  "strange.retry": "Volver a preguntar",
+  "strange.editResend": "Editar y volver a enviar",
+  "strange.unread": "Nuevo desde la última vez que miraste",
 };
 
 export const locale = navigator.language || "en";
