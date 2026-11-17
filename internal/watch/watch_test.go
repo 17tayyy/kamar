@@ -54,6 +54,8 @@ type world struct {
 	prompts      string
 	taskID       string
 	public       bool
+	// closed7 says #7, the task's, is merged.
+	closed7 bool
 }
 
 func newWorld(t *testing.T) *world {
@@ -102,7 +104,12 @@ func newWorld(t *testing.T) *world {
 		case strings.HasSuffix(r.URL.Path, "/pulls"):
 			rw.Write([]byte("[" + strings.Join([]string{
 				pull(8, "open", "b8", w.head8, "null", "null"),
-				pull(7, "open", "kamar/"+w.taskID, w.head7, "null", "null"),
+				func() string {
+					if w.closed7 {
+						return pull(7, "closed", "kamar/"+w.taskID, w.head7, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.head7))
+					}
+					return pull(7, "open", "kamar/"+w.taskID, w.head7, "null", "null")
+				}(),
 				pull(6, "closed", "six", w.head6, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.merge6)),
 			}, ",") + "]"))
 		case strings.HasSuffix(r.URL.Path, "/pulls/7/files"):
@@ -295,5 +302,23 @@ func TestKamarWritesTheNotesOfNewReleasesItself(t *testing.T) {
 	}
 	if n, _ := w.watcher.NotesNext(context.Background(), 5); n != 0 {
 		t.Errorf("notes were written twice: %d", n)
+	}
+}
+
+func TestAMergedPullRequestOfATaskIsHeardOfOnce(t *testing.T) {
+	w := newWorld(t)
+	var heard []string
+	w.watcher.Closed = func(_ context.Context, task, session string) { heard = append(heard, task+"|"+session) }
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(heard) != 0 {
+		t.Fatalf("an open pull request was heard of as closed: %v", heard)
+	}
+	w.closed7 = true
+	w.watcher.Sync(context.Background())
+	w.watcher.Sync(context.Background())
+	if len(heard) != 1 || heard[0] != w.taskID+"|" {
+		t.Errorf("heard %v", heard)
 	}
 }

@@ -31,8 +31,11 @@ type Watcher struct {
 	GitHub  GitHub
 	Since   time.Duration
 	Say     func(string)
-	now     func() time.Time
-	fetch   func(github.Repo) string
+	// Closed, when set, hears of each pull request of kamar's, a task's or a session's, that got merged or closed,
+	// by the task's or the session's id, once.
+	Closed func(ctx context.Context, task, session string)
+	now    func() time.Time
+	fetch  func(github.Repo) string
 }
 
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.
@@ -75,14 +78,20 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		if err != nil {
 			return err
 		}
-		task := ""
-		if id, ok := strings.CutPrefix(p.Head, "kamar/"); ok {
+		task, session := "", ""
+		if id, ok := strings.CutPrefix(p.Head, "kamar/session-"); ok {
+			session = id
+		} else if id, ok := strings.CutPrefix(p.Head, "kamar/"); ok {
 			if t, err := w.Store.Get(id); err == nil && t.ID == id {
 				task = id
 			}
 		}
+		before, berr := w.Store.GetPull(name, p.Number)
 		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {
 			return err
+		}
+		if w.Closed != nil && (task != "" || session != "") && !p.Open() && (berr != nil || before.Pull.Open()) {
+			w.Closed(ctx, task, session)
 		}
 	}
 	if err := w.releases(ctx, r, gr, client.Token); err != nil {

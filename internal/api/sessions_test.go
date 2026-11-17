@@ -17,8 +17,9 @@ import (
 )
 
 type fakeSessions struct {
-	fmu   sync.Mutex
-	turns []factory.SessionTurn
+	fmu     sync.Mutex
+	turns   []factory.SessionTurn
+	cleaned []string
 }
 
 func (f *fakeSessions) taken() []factory.SessionTurn {
@@ -43,6 +44,13 @@ func (f *fakeSessions) PublishSession(ctx context.Context, t factory.SessionTurn
 }
 
 func (f *fakeSessions) DiscardSession(ctx context.Context, t factory.SessionTurn) error { return nil }
+
+func (f *fakeSessions) Cleanup(ctx context.Context, source, id string) error {
+	f.fmu.Lock()
+	defer f.fmu.Unlock()
+	f.cleaned = append(f.cleaned, id)
+	return nil
+}
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
@@ -261,5 +269,35 @@ func TestWhatTheUserSaysReachesASessionOnOneOfTheirComputers(t *testing.T) {
 	json.Unmarshal([]byte(body), &claimed)
 	if len(claimed.Turns) != 1 || claimed.Turns[0].Text != "And the README" || claimed.Turns[0].Resume != "s-9" {
 		t.Errorf("the next turn = %s", body)
+	}
+}
+
+func TestAMergedPullRequestCleansUpItsWorktree(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	fs := &fakeSessions{}
+	k.s.Sessions = fs
+	here, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "on the server"})
+	there, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "on the desk", Machine: "desk"})
+	k.s.PullClosed(context.Background(), here.ID, "")
+	k.s.PullClosed(context.Background(), there.ID, "")
+	if got := fs.cleaned; len(got) != 1 || got[0] != here.ID {
+		t.Errorf("the server cleaned %v", got)
+	}
+	_, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":0}`)
+	if !strings.Contains(body, `"clean":[{"id":"`+there.ID+`","source":"/code/api"}]`) {
+		t.Errorf("the desk is not told to clean up: %s", body)
+	}
+	if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":0}`); strings.Contains(body, `"clean"`) {
+		t.Errorf("the desk is told twice: %s", body)
+	}
+
+	_, body = k.do("POST", "/api/sessions", `{"repo":"api","text":"Fix it"}`)
+	var line conversationLine
+	json.Unmarshal([]byte(body), &line)
+	waitFor(t, "the turn to end", func() bool { return !k.s.isBusy(line.ID) })
+	k.s.PullClosed(context.Background(), "", line.ID)
+	if c, _ := k.s.Store.GetConversation(line.ID); !c.Hidden {
+		t.Error("a session whose pull request was merged is not archived")
 	}
 }

@@ -46,9 +46,17 @@ type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
 	Turns []ClaimedTurn `json:"turns,omitempty"`
 	Stop  []string      `json:"stop"`
+	// Clean are tasks the computer ran whose pull requests are merged or closed: their worktrees and branches can go.
+	Clean []Cleanup `json:"clean,omitempty"`
 	// Version and Platform are this kamar's, for a computer that runs it too to update itself.
 	Version  string `json:"version,omitempty"`
 	Platform string `json:"platform,omitempty"`
+}
+
+// Cleanup is a task whose worktree and branch a computer can remove, with the repository they are of.
+type Cleanup struct {
+	ID     string `json:"id"`
+	Source string `json:"source"`
 }
 
 // ClaimedTask is a task a computer is to run, with the GitHub token for its repository, which the computer borrows to
@@ -100,6 +108,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if out.Stop == nil {
 		out.Stop = []string{}
 	}
+	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
+		for _, id := range ids {
+			if t, err := s.Store.Get(id); err == nil {
+				out.Clean = append(out.Clean, Cleanup{ID: id, Source: t.Source})
+			}
+		}
+	}
 	free := in.Slots - (len(in.Running) - len(stop))
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
@@ -134,7 +149,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.Turns = append(out.Turns, s.claimTurns(r.Context(), in.Machine, d.ID)...)
-		if len(out.Tasks) > 0 || len(out.Turns) > 0 || len(out.Stop) > 0 || !time.Now().Before(deadline) {
+		if len(out.Tasks) > 0 || len(out.Turns) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || !time.Now().Before(deadline) {
 			break
 		}
 		select {

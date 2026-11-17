@@ -106,6 +106,15 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 		mu.Unlock()
+		for _, cl := range c.Clean {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := w.Exec.Factory.Cleanup(ctx, cl.Source, cl.ID); err != nil {
+					w.say("removing the worktree of task " + cl.ID + ": " + err.Error())
+				}
+			}()
+		}
 		for _, turn := range c.Turns {
 			wg.Add(1)
 			go func() {

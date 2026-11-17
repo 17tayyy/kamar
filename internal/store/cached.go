@@ -41,3 +41,40 @@ func (s *Store) ForgetCached(key string) error {
 	_, err := s.db.Exec(`DELETE FROM cached WHERE key = ? OR substr(key, 1, ?) = ?`, key, len(key)+1, key+":")
 	return err
 }
+
+// WantCleanup records that a task's worktree and branch can go, its pull request being merged or closed, for the
+// computer that ran it to remove them when it next asks for work.
+func (s *Store) WantCleanup(id string) error {
+	_, err := s.db.Exec(`UPDATE tasks SET cleanup = 'wanted' WHERE id = ? AND cleanup = ''`, id)
+	return err
+}
+
+// CleanedUp records that a task's worktree and branch are gone.
+func (s *Store) CleanedUp(id string) error {
+	_, err := s.db.Exec(`UPDATE tasks SET cleanup = 'done' WHERE id = ?`, id)
+	return err
+}
+
+// TakeCleanups are the tasks a computer ran whose worktrees can go, which from now on count as gone.
+func (s *Store) TakeCleanups(machine string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT id FROM tasks WHERE cleanup = 'wanted' AND machine = ? LIMIT 50`, machine)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		if err := s.CleanedUp(id); err != nil {
+			return nil, err
+		}
+	}
+	return ids, rows.Err()
+}

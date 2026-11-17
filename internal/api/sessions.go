@@ -30,6 +30,8 @@ type SessionRunner interface {
 	Session(ctx context.Context, t factory.SessionTurn) (factory.SessionResult, error)
 	PublishSession(ctx context.Context, t factory.SessionTurn, title, body string, p factory.Publisher) (github.Opened, error)
 	DiscardSession(ctx context.Context, t factory.SessionTurn) error
+	// Cleanup removes a task's worktree and branch on kamar's server.
+	Cleanup(ctx context.Context, source, id string) error
 }
 
 // sessionState is how a session's branch stands after its last turn.
@@ -469,6 +471,27 @@ func (s *Server) discardSession(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.Store.AddMessage(c.ID, store.Message{Role: store.Kamar, Text: "The session's changes were discarded."})
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"discarded": c.ID})
+}
+
+// PullClosed cleans up after a pull request of kamar's that got merged or closed: a task's worktree and branch go, on
+// the server or, when it next asks for work, on the computer that ran it; a session is archived and its worktree goes.
+func (s *Server) PullClosed(ctx context.Context, task, session string) {
+	if t, err := s.Store.Get(task); task != "" && err == nil {
+		if t.Machine != "" {
+			_ = s.Store.WantCleanup(t.ID)
+		} else if s.Sessions != nil {
+			if err := s.Sessions.Cleanup(ctx, t.Source, t.ID); err != nil {
+				log.Printf("task %s: removing its worktree: %v", t.ID, err)
+			} else {
+				_ = s.Store.CleanedUp(t.ID)
+			}
+		}
+	}
+	if c, err := s.Store.GetConversation(session); session != "" && err == nil && c.Kind == store.Session && !c.Hidden {
+		s.dropSession(ctx, c)
+		_ = s.Store.SetArchived(c.ID, true)
+		s.Hub.Publish(Event{Type: "changed"})
+	}
 }
 
 // dropSession removes a deleted session's worktree and branch, where it runs: a computer does it when it next asks

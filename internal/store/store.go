@@ -262,7 +262,8 @@ CREATE TABLE cached (
 	value BLOB NOT NULL,
 	error TEXT NOT NULL DEFAULT '',
 	at    TEXT NOT NULL
-);`}
+);`, `
+ALTER TABLE tasks ADD COLUMN cleanup TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

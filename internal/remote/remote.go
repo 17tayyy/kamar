@@ -38,6 +38,11 @@ type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
 	Turns []ClaimedTurn `json:"turns"`
 	Stop  []string      `json:"stop"`
+	// Clean are tasks this computer ran whose pull requests are merged or closed, whose worktrees can go.
+	Clean []struct {
+		ID     string `json:"id"`
+		Source string `json:"source"`
+	} `json:"clean"`
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
