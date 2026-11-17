@@ -1121,7 +1121,7 @@ function KeyRow({ name, k, save, open }: { name: string; k: KeyState; save: Save
         <KeyRound size={15} className={"lead " + (k.state === "saved" ? "ok" : "faint")} />
         <span className="lines">
           <span className="title">{info.title}</span>
-          <span className="sub">
+          <span className="sub wrap">
             {k.state === "saved"
               ? k.who
                 ? t("settings.keyWho", { who: k.who })

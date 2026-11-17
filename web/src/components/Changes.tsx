@@ -223,6 +223,8 @@ export function ChangesView({ files: all, commits, viewedKey, commitURL, fileURL
       return "unified";
     }
   });
+  // Side by side does not fit a phone.
+  const narrow = typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches;
   const key = viewedKey;
   const [viewed, setViewed] = useState<Record<string, boolean>>(() => readViewed(key));
   const [closed, setClosed] = useState<Record<string, boolean>>({});
@@ -302,7 +304,7 @@ export function ChangesView({ files: all, commits, viewedKey, commitURL, fileURL
       </aside>
       <div className="cd-main" ref={main}>
         <div className="cd-bar-top">
-          <div className="seg" role="group" aria-label={t("changes.view")}>
+          <div className="seg desktop-only" role="group" aria-label={t("changes.view")}>
             <button className={mode === "unified" ? "on" : ""} onClick={() => setMode("unified")}>
               <Rows2 size={13} /> {t("changes.unified")}
             </button>
@@ -310,18 +312,18 @@ export function ChangesView({ files: all, commits, viewedKey, commitURL, fileURL
               <Columns2 size={13} /> {t("changes.split")}
             </button>
           </div>
-          <button className="btn quiet" onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, false])))}>
-            <ChevronsUpDown size={13} /> {t("changes.openAll")}
+          <button className="btn quiet" title={t("changes.openAll")} onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, false])))}>
+            <ChevronsUpDown size={13} /> <span className="cd-label">{t("changes.openAll")}</span>
           </button>
-          <button className="btn quiet" onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, true])))}>
-            <ChevronsDownUp size={13} /> {t("changes.closeAll")}
+          <button className="btn quiet" title={t("changes.closeAll")} onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, true])))}>
+            <ChevronsDownUp size={13} /> <span className="cd-label">{t("changes.closeAll")}</span>
           </button>
         </div>
         {files.map((f) => (
           <FileDiff
             key={f.path}
             f={f}
-            mode={mode}
+            mode={narrow ? "unified" : mode}
             open={isOpen(f)}
             viewed={!!viewed[f.path]}
             onToggle={() => setClosed({ ...closed, [f.path]: isOpen(f) })}

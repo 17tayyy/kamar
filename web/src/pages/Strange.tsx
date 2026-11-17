@@ -242,13 +242,20 @@ export function List({ id, onDigest, kind = "chat" }: { id?: string; onDigest?: 
           </>
         )}
         {items && items.length === 0 && (
-          <div className="conv-group">{words ? t("strange.noMatch") : archived ? t("strange.noArchived") : kind === "session" ? t("sessions.none") : t("strange.none")}</div>
+          <div className="conv-group">{words ? t("strange.noMatch") : archived ? (kind === "session" ? t("sessions.noArchived") : t("strange.noArchived")) : kind === "session" ? t("sessions.none") : t("strange.none")}</div>
         )}
         {items && items.length > 0 && !archived && pinned && pinned.length > 0 && <div className="conv-group">{t("strange.recent")}</div>}
         {items?.map((c) => <Item key={c.id} c={c} id={id} project={project} />)}
         <More more={more} loading={loading} onMore={loadMore} />
         <button className="conv-group conv-toggle" onClick={() => setArchived(!archived)}>
-          {archived ? <ArrowLeft size={12} /> : <Archive size={12} />} {archived ? t("strange.backToChats") : t("strange.seeArchived")}
+          {archived ? <ArrowLeft size={12} /> : <Archive size={12} />}{" "}
+          {kind === "session"
+            ? archived
+              ? t("sessions.backToSessions")
+              : t("sessions.seeArchived")
+            : archived
+              ? t("strange.backToChats")
+              : t("strange.seeArchived")}
         </button>
       </div>
     </div>

@@ -3475,8 +3475,8 @@ span.lines {
   .topbar > .right > .btn:not(.keep-label) {
     justify-content: center;
     gap: 0;
-    width: 32px;
-    height: 30px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     font-size: 0;
   }
@@ -3522,6 +3522,10 @@ span.lines {
 
   .proposal-foot {
     flex-wrap: wrap;
+  }
+
+  .cd-bar-top .cd-label {
+    display: none;
   }
 
   /* Keyboard hints mean nothing on a phone, and a dialog's buttons wrap instead of leaving the screen. */
@@ -3631,12 +3635,36 @@ span.lines {
     font-size: 26px;
   }
 
+  /* On a phone what to do next leads the page, and the properties follow what the page says. */
   .detail {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
   }
 
   .props {
-    border-left: none;
+    display: contents;
+  }
+
+  .props > .block {
+    margin: 0 16px;
+  }
+
+  .props > .block.next {
+    order: -1;
+    margin: 16px 16px 0;
+  }
+
+  .props > .block:not(.next) {
+    padding-top: 20px;
+  }
+
+  .props > .block:not(.next):last-child {
+    padding-bottom: 32px;
+  }
+
+  .props > .next + .block:not(.next),
+  .props > .block:first-child:not(.next) {
+    margin-top: 0;
     border-top: var(--hair) solid var(--line);
   }
 
@@ -4381,7 +4409,8 @@ button.row {
   color: var(--accent);
 }
 
-.key-row + .key-row {
+.key-row + .key-row,
+.boxed > .row + .key-row {
   border-top: var(--hair) solid var(--line);
 }
 
@@ -7179,6 +7208,17 @@ textarea.memory-lead.wong-inline-input {
   height: 32px;
 }
 
+/* A select in a form looks like the app's own, with its chevron, not the system's. */
+select.input,
+.wong-kind-select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 4l3 3 3-3' fill='none' stroke='%23888' stroke-width='1.4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
+}
+
 .wong-new textarea {
   resize: vertical;
   font-size: 12.5px;
@@ -8578,15 +8618,6 @@ textarea.memory-lead.wong-inline-input {
 }
 
 @media (max-width: 640px) {
-  .ss-publish-label,
-  .ss-tab-label {
-    display: none;
-  }
-
-  .ss-publish-btn {
-    height: 26px;
-    padding: 0 8px;
-  }
 
   .ss-where {
     padding: 6px 14px;
