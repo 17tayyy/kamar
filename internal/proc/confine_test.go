@@ -96,35 +96,59 @@ func TestConfineHoldsProcessesToTheLimit(t *testing.T) {
 		t.Skip("set KAMAR_TEST_SYSTEMD to try it with this computer's systemd user manager")
 	}
 	const slice = "kamar-test.slice"
+	dir, err := runtimeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	systemctl := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("systemctl", append([]string{"--user"}, args...)...)
+		cmd.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
 	t.Cleanup(func() {
-		c := current.Load()
 		current.Store(nil)
-		if c == nil {
-			return
-		}
-		for _, args := range [][]string{{"revert", slice}, {"stop", slice}} {
-			undo := exec.Command("systemctl", append([]string{"--user"}, args...)...)
-			undo.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
-			if out, err := undo.CombinedOutput(); err != nil {
-				t.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, out)
-			}
-		}
+		systemctl("revert", slice)
+		systemctl("stop", slice)
 	})
 	if err := confine(context.Background(), slice, 1<<30, func(err error) { t.Errorf("warned: %v", err) }); err != nil {
 		t.Fatal(err)
 	}
-	cmd := Command("sh", "-c", `cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/../memory.max; exit 5`)
-	cmd.Env = CleanEnv()
-	var out strings.Builder
-	cmd.Stdout = &out
-	if err := Start(cmd); err != nil {
-		t.Fatal(err)
+	run := func() {
+		t.Helper()
+		cmd := Command("sh", "-c", `cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/../memory.max; exit 5`)
+		cmd.Env = CleanEnv()
+		var out strings.Builder
+		cmd.Stdout = &out
+		if err := Start(cmd); err != nil {
+			t.Fatal(err)
+		}
+		var exit *exec.ExitError
+		if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 5 {
+			t.Errorf("the command ended with %v, want its own exit 5", err)
+		}
+		if strings.TrimSpace(out.String()) != "1073741824" {
+			t.Errorf("memory.max of the slice = %q", out.String())
+		}
 	}
-	var exit *exec.ExitError
-	if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 5 {
-		t.Errorf("the command ended with %v, want its own exit 5", err)
+	run()
+	// As when the user's manager comes back without the properties it had.
+	systemctl("revert", slice)
+	systemctl("stop", slice)
+	run()
+}
+
+func TestSliceDir(t *testing.T) {
+	cgroup := "0::/user.slice/user-1000.slice/user@1000.service/kamar.slice/kamar-test.slice/kamar-1-1.scope\n"
+	if dir, ok := sliceDir(cgroup, "kamar-test.slice"); !ok || dir != "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/kamar.slice/kamar-test.slice" {
+		t.Errorf("sliceDir = %q, %v", dir, ok)
 	}
-	if strings.TrimSpace(out.String()) != "1073741824" {
-		t.Errorf("memory.max of the slice = %q", out.String())
+	if dir, ok := sliceDir(cgroup, "kamar.slice"); !ok || !strings.HasSuffix(dir, "/user@1000.service/kamar.slice") {
+		t.Errorf("sliceDir of the parent = %q, %v", dir, ok)
+	}
+	if _, ok := sliceDir("0::/init.scope\n", "kamar.slice"); ok {
+		t.Error("a process out of the slice is in it")
 	}
 }

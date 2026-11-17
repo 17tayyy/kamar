@@ -24,6 +24,7 @@ const hold = `read _ <&3; exec 3<&-; exec "$@"`
 type confinement struct {
 	dir   string
 	slice string
+	limit int64
 	warn  func(error)
 }
 
@@ -107,8 +108,8 @@ func (c *confinement) attach(pid int) error {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(data), "/"+c.slice+"/") {
-			return nil
+		if dir, ok := sliceDir(string(data), c.slice); ok {
+			return c.limited(ctx, dir)
 		}
 		select {
 		case <-ctx.Done():
@@ -116,6 +117,58 @@ func (c *confinement) attach(pid int) error {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
+}
+
+// limited makes sure the slice, in the cgroup dir, holds to the limit, and limits it again when it does not, as when
+// the user's manager went and came back without the properties Confine gave it.
+func (c *confinement) limited(ctx context.Context, dir string) error {
+	if memoryMax(dir) == c.limit {
+		return nil
+	}
+	if err := c.limitSlice(ctx); err != nil {
+		return err
+	}
+	if got := memoryMax(dir); got != c.limit {
+		return fmt.Errorf("%s holds to %d bytes, not %d", c.slice, got, c.limit)
+	}
+	return nil
+}
+
+// limitSlice gives the slice its memory properties, for as long as the user's manager runs.
+func (c *confinement) limitSlice(ctx context.Context) error {
+	set := exec.CommandContext(ctx, "systemctl", append([]string{"--user", "set-property", "--runtime", c.slice}, MemoryProperties(c.limit)...)...)
+	set.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
+	if out, err := set.CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl --user set-property: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// sliceDir is the cgroup dir of slice, from what /proc/<pid>/cgroup says of a process in it.
+func sliceDir(cgroup, slice string) (string, bool) {
+	for _, line := range strings.Split(cgroup, "\n") {
+		path, ok := strings.CutPrefix(line, "0::")
+		if !ok {
+			continue
+		}
+		if i := strings.Index(path+"/", "/"+slice+"/"); i >= 0 {
+			return "/sys/fs/cgroup" + path[:i+1+len(slice)], true
+		}
+	}
+	return "", false
+}
+
+// memoryMax is the most memory the cgroup at dir may take, or -1 when it has no limit or kamar cannot read it.
+func memoryMax(dir string) int64 {
+	data, err := os.ReadFile(filepath.Join(dir, "memory.max"))
+	if err != nil {
+		return -1
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 // Confine has every process Command makes and Start starts from now on run in Slice, which holds them together to
@@ -138,12 +191,10 @@ func confine(ctx context.Context, slice string, limit int64, warn func(error)) e
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	set := exec.CommandContext(ctx, "systemctl", append([]string{"--user", "set-property", "--runtime", slice}, MemoryProperties(limit)...)...)
-	set.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+dir)
-	if out, err := set.CombinedOutput(); err != nil {
-		return fmt.Errorf("systemctl --user set-property: %v: %s", err, strings.TrimSpace(string(out)))
+	c := &confinement{dir: dir, slice: slice, limit: limit, warn: warn}
+	if err := c.limitSlice(ctx); err != nil {
+		return err
 	}
-	c := &confinement{dir: dir, slice: slice, warn: warn}
 	try := exec.Command("sh", "-c", hold, "kamar-held", "true")
 	aerr, err := c.start(try)
 	if err == nil {
