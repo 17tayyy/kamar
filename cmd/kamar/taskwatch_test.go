@@ -78,10 +78,11 @@ func tool(t *testing.T, session, name, args string) string {
 	return a.Result.Content[0].Text
 }
 
+// addAs queues a task that wants no pull request, so that once done it is told at once.
 func addAs(t *testing.T, session, repo, task string) string {
 	t.Helper()
 	var added struct{ ID string }
-	if err := json.Unmarshal([]byte(tool(t, session, "add_task", fmt.Sprintf(`{"repo":%q,"task":%q,"start":true}`, repo, task))), &added); err != nil {
+	if err := json.Unmarshal([]byte(tool(t, session, "add_task", fmt.Sprintf(`{"repo":%q,"task":%q,"start":true,"pr":false}`, repo, task))), &added); err != nil {
 		t.Fatal(err)
 	}
 	return added.ID
@@ -393,6 +394,141 @@ func TestWatchSaysOnceThatItCannotListenToTheServer(t *testing.T) {
 	cancel()
 	if got := errs.String(); strings.Count(got, "cannot listen to the server's events") != 1 || !strings.Contains(got, "403") {
 		t.Errorf("stderr = %q", got)
+	}
+}
+
+// prServer is a kamar server whose one task, t1, is done; set changes what get_task says of it.
+type prServer struct {
+	mu   sync.Mutex
+	task map[string]any
+	srv  *httptest.Server
+}
+
+func newPRServer(t *testing.T, task map[string]any) *prServer {
+	t.Helper()
+	p := &prServer{task: task}
+	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		text, _ := json.Marshal(p.task)
+		res, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1,
+			"result": map[string]any{"content": []map[string]any{{"type": "text", "text": string(text)}}, "isError": false}})
+		w.Write(res)
+	}))
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+func (p *prServer) set(k string, v any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.task[k] = v
+}
+
+func doneTask(wantsPR bool) map[string]any {
+	return map[string]any{"id": "t1", "state": "done", "repo": "api", "task": "Fix the pager", "wants_pr": wantsPR,
+		"ended": time.Now().UTC().Format(time.RFC3339Nano), "gates_passed": true}
+}
+
+func (p *prServer) watch(statePath string, wait time.Duration) (*taskWatch, *syncBuffer) {
+	out := &syncBuffer{}
+	return &taskWatch{tasks: []string{"t1"}, out: out, errs: out, statePath: statePath, prWait: wait,
+		call: remoteCall(remote.Client{Server: p.srv.URL, Token: "t"})}, out
+}
+
+// runFor runs a watch until it ends on its own, or for at most d, and says whether it ended.
+func runFor(t *testing.T, w *taskWatch, changes chan struct{}, d time.Duration) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	if err := w.run(ctx, changes); err != nil {
+		t.Fatal(err)
+	}
+	return ctx.Err() == nil
+}
+
+func TestWatchTellsADoneTaskWithThePullRequestThatOpensAfter(t *testing.T) {
+	p := newPRServer(t, doneTask(true))
+	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute)
+	changes := make(chan struct{}, 1)
+	go func() {
+		time.Sleep(2 * time.Second)
+		if got := out.String(); got != "" {
+			t.Errorf("before its pull request opened: %q", got)
+		}
+		p.set("pr", "https://github.com/acme/api/pull/7")
+		changes <- struct{}{}
+	}()
+	start := time.Now()
+	if !runFor(t, w, changes, 20*time.Second) {
+		t.Fatal("the watch did not end once the pull request opened")
+	}
+	if took := time.Since(start); took < 2*time.Second {
+		t.Errorf("the watch ended after %v, before the pull request opened", took)
+	}
+	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. pull request https://github.com/acme/api/pull/7; gates passed\n" {
+		t.Errorf("printed %q", got)
+	}
+}
+
+func TestWatchTellsADoneTaskWithoutThePullRequestThatNeverOpens(t *testing.T) {
+	p := newPRServer(t, doneTask(true))
+	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), 2*time.Second)
+	start := time.Now()
+	if !runFor(t, w, make(chan struct{}), 20*time.Second) {
+		t.Fatal("the watch did not end once it stopped waiting for the pull request")
+	}
+	if took := time.Since(start); took < 2*time.Second {
+		t.Errorf("the watch waited %v for the pull request", took)
+	}
+	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. pull request not opened; gates passed\n" {
+		t.Errorf("printed %q", got)
+	}
+
+	p = newPRServer(t, doneTask(true))
+	p.set("why", "publishing: github is down")
+	w, out = p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute)
+	if !runFor(t, w, make(chan struct{}), 5*time.Second) {
+		t.Fatal("the watch waited for a pull request that failed to open")
+	}
+	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. pull request not opened: publishing: github is down; gates passed\n" {
+		t.Errorf("printed %q", got)
+	}
+}
+
+func TestWatchTellsADoneTaskThatWantsNoPullRequestAtOnce(t *testing.T) {
+	p := newPRServer(t, doneTask(false))
+	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute)
+	if !runFor(t, w, make(chan struct{}), 5*time.Second) {
+		t.Fatal("the watch did not end")
+	}
+	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. no pull request; gates passed\n" {
+		t.Errorf("printed %q", got)
+	}
+}
+
+func TestWatchStartedAgainWhileWaitingForAPullRequestTellsItOnce(t *testing.T) {
+	p := newPRServer(t, doneTask(true))
+	state := filepath.Join(t.TempDir(), "w.json")
+	w, out := p.watch(state, 3*time.Second)
+	if runFor(t, w, make(chan struct{}), time.Second) || out.String() != "" {
+		t.Fatalf("while waiting for the pull request: %q", out.String())
+	}
+	w, out = p.watch(state, 3*time.Second)
+	start := time.Now()
+	if !runFor(t, w, make(chan struct{}), 20*time.Second) {
+		t.Fatal("started again, the watch did not end")
+	}
+	if took := time.Since(start); took > 2900*time.Millisecond {
+		t.Errorf("started again, the watch waited %v anew", took)
+	}
+	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. pull request not opened; gates passed\n" {
+		t.Errorf("started again: %q", got)
+	}
+	p.set("pr", "https://github.com/acme/api/pull/7")
+	w, out = p.watch(state, 3*time.Second)
+	if !runFor(t, w, make(chan struct{}), 5*time.Second) || out.String() != "" {
+		t.Errorf("never twice: %q", out.String())
 	}
 }
 

@@ -324,6 +324,8 @@ type taskLine struct {
 	Issue string `json:"issue,omitempty"`
 	Task  string `json:"task"`
 	PR    string `json:"pr,omitempty"`
+	// WantsPR says kamar opens a pull request for it once it is done.
+	WantsPR bool `json:"wants_pr,omitempty"`
 	// PRState is where its pull request stands, as kamar last read it: open, draft, merged or closed.
 	PRState string     `json:"pr_state,omitempty"`
 	Created *time.Time `json:"created"`
@@ -352,8 +354,10 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
-		PR: t.PRURL, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine}
-	if t.State != store.Done {
+		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine}
+	if t.State == store.Done {
+		l.Why = t.Error
+	} else {
 		l.Why = t.Error
 		if r, ok := report(t); ok && l.Why == "" {
 			l.Why = r.Why
@@ -631,7 +635,6 @@ type taskView struct {
 	Base     string      `json:"base,omitempty"`
 	Asked    string      `json:"asked"`
 	Gates    []string    `json:"gates,omitempty"`
-	WantsPR  bool        `json:"wants_pr"`
 	Rounds   []roundView `json:"rounds,omitempty"`
 	Commits  []string    `json:"commits,omitempty"`
 	Changes  string      `json:"changes,omitempty"`
@@ -711,7 +714,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if a.Short {
 		return s.short(ctx, t), nil
 	}
-	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text, WantsPR: t.WantsPR}
+	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text}
 	for _, g := range t.Gates {
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
