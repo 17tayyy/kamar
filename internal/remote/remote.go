@@ -216,6 +216,7 @@ type BrainResult struct {
 	Path     string `json:"path"`
 	Sha      string `json:"sha"`
 	Conflict bool   `json:"conflict"`
+	TooLarge bool   `json:"too_large"`
 	Error    string `json:"error"`
 }
 
