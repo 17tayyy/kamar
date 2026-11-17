@@ -78,6 +78,9 @@ type Factory struct {
 	// say when they finish, reviews, briefs and the text of pull requests. Code, comments and commits follow the
 	// repository, whatever its language.
 	Language func() string
+	// Env is what the agents, the setup and the gates of every task get in their environment besides the clean one,
+	// before the task's secrets, such as how many processes a test runner may start.
+	Env []string
 	// Learn, when it says so, has the agent of a task that ended done or needing a person say at the end what it
 	// learned that is worth keeping, as notes for the user's brain, which the user approves before they are kept.
 	Learn func() bool
@@ -389,11 +392,47 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	return r, ctx.Err()
 }
 
+// heavySlot lets one task at a time on this computer run its setup or its gates, which may take all its cores and
+// much of its memory, such as a test suite run in parallel; the agents of the others go on meanwhile.
+var heavySlot = make(chan struct{}, 1)
+
+// heavyTurn waits for this computer's heavySlot, and reports whether it got it before ctx ended.
+func heavyTurn(ctx context.Context) bool {
+	select {
+	case heavySlot <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// PytestWorkers is the environment variable that has pytest -n auto start one process per core this computer gives
+// each of the slots tasks it runs at once, two at least, or the one kamar was started with, when it was.
+func PytestWorkers(cores, slots int) string {
+	const name = "PYTEST_XDIST_AUTO_NUM_WORKERS"
+	if v, ok := os.LookupEnv(name); ok {
+		return name + "=" + v
+	}
+	return fmt.Sprintf("%s=%d", name, max(cores/max(slots, 1), 2))
+}
+
 // runGates runs the task's gates, and runs again once the ones that failed, but for those that ran out of time: one
 // that passes the second time on the same change is flaky, and counts as passed, marked so for the user to see,
-// rather than costing the agent a round over something its change did not break.
+// rather than costing the agent a round over something its change did not break. They run in this computer's heavy
+// turn.
 func (f Factory) runGates(ctx context.Context, dir string, t Task) []gates.Outcome {
-	limit, env := f.limit(f.Limits.Gate, 15*time.Minute), secretEnv(t.Secrets)
+	limit, env := f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, secretEnv(t.Secrets))
+	if len(t.Gates) == 0 {
+		return nil
+	}
+	if !heavyTurn(ctx) {
+		out := make([]gates.Outcome, 0, len(t.Gates))
+		for _, g := range t.Gates {
+			out = append(out, gates.Outcome{Gate: g, ExitCode: -1, Output: "stopped while waiting for its turn: " + ctx.Err().Error()})
+		}
+		return out
+	}
+	defer func() { <-heavySlot }()
 	out := gates.RunEnv(ctx, dir, t.Gates, limit, env)
 	var again []gates.Gate
 	for _, o := range out {
@@ -470,7 +509,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			}
 		}
 	}
-	s.Dir, s.Log, s.Settings, s.Env = w.Dir, out, agentSettings, append(f.Identity.Env(), secretEnv(t.Secrets)...)
+	s.Dir, s.Log, s.Settings, s.Env = w.Dir, out, agentSettings, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets))
 	if s.Untrusted {
 		s.Settings = untrustedSettings
 	}
@@ -494,14 +533,20 @@ func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree
 }
 
 // setup runs the repository's setup command in a new worktree, with where it is, its clone, the task and a free
-// port, for an app the task runs to listen on without clashing with another task's.
+// port, for an app the task runs to listen on without clashing with another task's. It runs in this computer's heavy
+// turn.
 func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) gates.Outcome {
 	env := []string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + repo.CloneDir(f.Data, t.Source), "KAMAR_TASK=" + id}
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		env = append(env, fmt.Sprintf("KAMAR_PORT=%d", l.Addr().(*net.TCPAddr).Port))
 		l.Close()
 	}
-	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), append(env, secretEnv(t.Secrets)...))
+	if !heavyTurn(ctx) {
+		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: t.Setup}, ExitCode: -1,
+			Output: "stopped while waiting for its turn: " + ctx.Err().Error()}
+	}
+	defer func() { <-heavySlot }()
+	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, secretEnv(t.Secrets)))
 	if o.OK {
 		if err := w.IgnoreUntracked(ctx); err != nil {
 			o.OK, o.Output = false, o.Output+"\nkamar could not keep what the setup made out of commits: "+err.Error()

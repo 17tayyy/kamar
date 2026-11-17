@@ -18,7 +18,7 @@ Task:
 How to work:
 - Work only inside this directory.
 - Make the change the task asks for, following the repository's own conventions, and its CLAUDE.md if it has one.
-- Run the project's checks that apply, and fix what your change breaks.
+- Run the lint, the type checks and the tests of what you changed, not the whole test suite: kamar runs every check after you, one task at a time on this computer. Fix what your change breaks.
 {{if .Verify}}- Do not start the whole application now: once your change passes its checks, kamar gives you a turn to try it end to end, as it does one task at a time on this computer.{{else}}- Beyond the tests, try what your change touches when that is quick and needs no services, such as a command or a script; do not start the whole application, since other tasks run on this computer too. If the repository has a verify skill, use it. Say what you could not try.{{end}}
 - Do not change the files that define the checks that judge your change (CI workflows, lint, type and test configuration, REVIEW.md, .claude/) unless the task is about them. Add tests where they help, but never weaken, skip or delete one to make it pass.
 - Write code, comments and commit messages in the language the repository already uses, whatever language the task is in.
@@ -33,7 +33,7 @@ When you finish, reply with a short summary, which the user reads in kamar and i
 var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Branch}} needs another round.
 
 {{.Feedback}}
-Fix what needs fixing, run the checks that apply, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
+Fix what needs fixing, run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
 
 When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. End it with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
