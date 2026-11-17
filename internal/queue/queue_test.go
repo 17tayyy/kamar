@@ -61,9 +61,23 @@ type fakePublisher struct {
 	opened int
 	pushed int
 	edited []github.PR
+	// head is the commit the branch points to on GitHub, and live makes pushing and opening fail once their context
+	// ends.
+	head string
+	live bool
 }
 
-func (p *fakePublisher) Push(context.Context, repo.Worktree) error { p.pushed++; return nil }
+func (p *fakePublisher) Push(ctx context.Context, _ repo.Worktree) error {
+	if p.live && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	p.pushed++
+	return nil
+}
+
+func (p *fakePublisher) Pushed(_ context.Context, _, sha string) (bool, error) {
+	return p.head != "" && p.head == sha, nil
+}
 
 func (p *fakePublisher) EditPR(_ context.Context, number int, pr github.PR) error {
 	if number != 9 {
@@ -73,7 +87,10 @@ func (p *fakePublisher) EditPR(_ context.Context, number int, pr github.PR) erro
 	return nil
 }
 
-func (p *fakePublisher) OpenPR(context.Context, github.PR) (github.Opened, error) {
+func (p *fakePublisher) OpenPR(ctx context.Context, _ github.PR) (github.Opened, error) {
+	if p.live && ctx.Err() != nil {
+		return github.Opened{}, ctx.Err()
+	}
 	if p.fail {
 		return github.Opened{}, errors.New("github is down")
 	}
@@ -127,6 +144,63 @@ func TestPublishingAgainNeedsNoAgent(t *testing.T) {
 	notDone, _ := s.Add(store.Task{Source: "x", Text: "y"})
 	if _, err := e.Publish(context.Background(), notDone); err == nil {
 		t.Error("a queued task was published")
+	}
+}
+
+// cancelOnFinish records in the store and cancels the run once it is finished, as a computer that runs it for kamar's
+// server does when the server no longer has it running.
+type cancelOnFinish struct {
+	*store.Store
+	cancel context.CancelCauseFunc
+}
+
+func (c cancelOnFinish) Finish(id string, state store.State, report json.RawMessage, failure string) error {
+	err := c.Store.Finish(id, state, report, failure)
+	c.cancel(ErrStopped)
+	return err
+}
+
+func TestATaskCancelledOnceFinishedStillGetsItsPullRequest(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	p := &fakePublisher{live: true}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	e := Exec{Store: s, Record: cancelOnFinish{s, cancel}, Factory: f,
+		Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+	if err := s.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Run(ctx, task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Done || got.PRNumber != 9 || got.Error != "" || p.pushed != 1 {
+		t.Errorf("task = %s, PR %d, %q; pushed %d", got.State, got.PRNumber, got.Error, p.pushed)
+	}
+}
+
+func TestPublishingABranchAlreadyPushedDoesNotPushIt(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	p := &fakePublisher{fail: true}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+	s.Start(task.ID)
+	r, err := e.Run(context.Background(), task, nil)
+	if err == nil || len(r.Log) == 0 {
+		t.Fatalf("Run = %v, log %+v", err, r.Log)
+	}
+	if err := os.RemoveAll(r.Worktree.Dir); err != nil {
+		t.Fatal(err)
+	}
+	p.fail, p.pushed, p.head = false, 0, r.Log[len(r.Log)-1].SHA
+	got, _ := s.Get(task.ID)
+	pr, err := e.Publish(context.Background(), got)
+	if err != nil || pr.Number != 9 || p.pushed != 0 {
+		t.Fatalf("Publish = %+v, %v; pushed %d", pr, err, p.pushed)
+	}
+	if got, _ := s.Get(task.ID); got.PRNumber != 9 || got.Error != "" {
+		t.Errorf("after publishing: %+v", got)
 	}
 }
 

@@ -153,6 +153,10 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if err != nil || !r.Publishable() || !t.WantsPR {
 		return r, err
 	}
+	// Once finished the task is no longer running, and a computer that runs it for kamar's server has its run
+	// cancelled for that: publishing must not end with it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
+	defer cancel()
 	if t.PRURL != "" {
 		if err := e.update(ctx, t, r); err != nil {
 			if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "updating its pull request: "+err.Error())); ferr != nil {
@@ -170,6 +174,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	return r, nil
 }
+
+// publishTimeout is the most publishing a finished task, or updating its pull request, may take.
+const publishTimeout = 10 * time.Minute
 
 // watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it.
 func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCauseFunc) {
