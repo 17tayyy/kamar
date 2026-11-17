@@ -428,7 +428,7 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 // has not ended, cannot.
 func (s *Store) Answer(id, reply string) error {
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', finished_at = '', lease = ''
-		WHERE id = ? AND state IN (?, ?, ?, ?, ?)`, Queued, reply, id, Waiting, NeedsHuman, NotDone, Failed, Cancelled)
+		WHERE id = ? AND state IN (?, ?, ?, ?, ?, ?)`, Queued, reply, id, Waiting, NeedsHuman, NotDone, Failed, Cancelled, Done)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return err
 	}
@@ -440,7 +440,7 @@ func (s *Store) Answer(id, reply string) error {
 	case err != nil:
 		return err
 	}
-	return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", id, strings.ReplaceAll(string(state), "_", " "))
+	return fmt.Errorf("task %s is %s: only a task that waits for an answer or has ended can go on", id, strings.ReplaceAll(string(state), "_", " "))
 }
 
 // SetPR records the pull request a task got.

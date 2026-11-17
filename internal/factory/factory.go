@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -195,6 +196,25 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	} else if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
 	}
+	// said is what the user told the agent besides the task, in earlier rounds, to go on and while it worked, for the
+	// reviewer to judge the change against.
+	var said []string
+	for _, rd := range r.Rounds {
+		if rd.Told != "" {
+			said = append(said, rd.Told)
+		}
+	}
+	var heardMu sync.Mutex
+	inbox := t.Inbox
+	if inbox != nil {
+		inbox = func() []string {
+			texts := t.Inbox()
+			heardMu.Lock()
+			said = append(said, texts...)
+			heardMu.Unlock()
+			return texts
+		}
+	}
 	for n := 1; n <= f.rounds(); n++ {
 		round := Round{Number: before + n}
 		var prompt string
@@ -203,6 +223,9 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		case n == 1 && t.Prior != nil:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered)
 			round.Told = strings.TrimSpace(t.Reply)
+			heardMu.Lock()
+			said = append(said, round.Told)
+			heardMu.Unlock()
 		case n == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes)
 		default:
@@ -213,7 +236,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		}
 		prompt += f.writeIn("Write your final summary in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
 		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
-			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: t.Inbox,
+			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: inbox,
 		}, r.Worktree)
 		if err != nil {
 			r.Rounds = append(r.Rounds, round)
@@ -258,7 +281,10 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		if herr != nil {
 			return r, herr
 		}
-		review, rerr := f.review(ctx, t, r.ID, round.Number, r.Worktree, reviewed, reviewedAt)
+		heardMu.Lock()
+		told := append([]string(nil), said...)
+		heardMu.Unlock()
+		review, rerr := f.review(ctx, t, r.ID, round.Number, r.Worktree, reviewed, reviewedAt, told)
 		round.Review = &review
 		r.Rounds = append(r.Rounds, round)
 		if rerr != nil {

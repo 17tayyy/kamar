@@ -626,7 +626,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree = r.Commits, r.DiffStat, r.Worktree.Dir
-	v.CanGoOn = canGoOn(t, r) == nil
+	v.CanGoOn = canGoOn(t, r, s.prState(t)) == nil
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked}
@@ -786,8 +786,8 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	switch {
 	case a.Answer == "":
 		return nil, errors.New("say in answer what to tell the task's agent")
-	case len(a.Answer) > 8000:
-		return nil, errors.New("the answer is too long: keep it under 8000 characters")
+	case len(a.Answer) > 20000:
+		return nil, errors.New("the answer is too long: keep it under 20000 characters")
 	}
 	t, err := s.Store.Get(a.ID)
 	if err != nil {
@@ -797,7 +797,7 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
 	}
 	r, _ := report(t)
-	if err := canGoOn(t, r); err != nil {
+	if err := canGoOn(t, r, s.prState(t)); err != nil {
 		return nil, err
 	}
 	if err := s.Store.Answer(t.ID, a.Answer); err != nil {
@@ -813,11 +813,14 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
 // short, and its agent left a session and a worktree.
-func canGoOn(t store.Task, r factory.Report) error {
+func canGoOn(t store.Task, r factory.Report, prState string) error {
 	switch t.State {
 	case store.Waiting, store.NeedsHuman, store.NotDone, store.Failed, store.Cancelled:
 	case store.Done:
-		return fmt.Errorf("task %s is done: more work on it is a new task", t.ID)
+		// A done task goes on with the user's review until its pull request is merged or closed.
+		if prState == "merged" || prState == "closed" {
+			return fmt.Errorf("task %s is done and its pull request is %s: more work on it is a new task", t.ID, prState)
+		}
 	default:
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 	}

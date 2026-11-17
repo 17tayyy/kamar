@@ -276,8 +276,8 @@ func TestAnAnswerQueuesATaskAgainWhereItRan(t *testing.T) {
 	if got, _ := s.Get(task.ID); got.Reply != "" {
 		t.Errorf("the answer stayed once the task ran again: %q", got.Reply)
 	}
-	if err := s.Answer(task.ID, "more"); err == nil || !strings.Contains(err.Error(), "is done") {
-		t.Errorf("answering a done task: %v", err)
+	if err := s.Answer(task.ID, "more"); err != nil {
+		t.Errorf("a done task does not go on with the user's review: %v", err)
 	}
 	if err := s.Answer("nope", "x"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("answering no task: %v", err)

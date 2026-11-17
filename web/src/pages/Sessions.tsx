@@ -139,6 +139,7 @@ function Changes({ c, state }: { c: Conversation; state?: SessionChanges }) {
       commits={commits}
       viewedKey={`kamar:viewed:session:${c.id}@${head}`}
       commitURL={gh && c.pr ? (sha) => `https://github.com/${gh}/commit/${sha}` : undefined}
+      review={{ key: "session:" + c.id, send: (text) => api(`/conversations/${c.id}/messages`, { text }).then(() => changed()) }}
     />
   );
 }

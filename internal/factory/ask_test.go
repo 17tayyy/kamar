@@ -60,6 +60,9 @@ func TestATaskWaitsForTheUsersAnswerAndGoesOn(t *testing.T) {
 	if !strings.Contains(prompt, "The user answered your question:\n\nMany lines.") || !strings.Contains(args, "--resume\nimpl-1\n") {
 		t.Errorf("the agent did not go on in its session with the answer: %q\n%s", prompt, args)
 	}
+	if review := fk.get(t, "prompt-3"); !strings.Contains(review, "the user also said this to the agent") || !strings.Contains(review, "- Many lines.") {
+		t.Errorf("the reviewer does not know what the user said after the task:\n%s", review)
+	}
 	if _, err := os.Stat(filepath.Join(f.Data, "runs", r.ID, "implement-2.jsonl")); err != nil {
 		t.Errorf("the round after the answer has no log of its own: %v", err)
 	}

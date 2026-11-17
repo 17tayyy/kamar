@@ -61,7 +61,7 @@ var (
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
 // first review, the next one reads the fix, from the commit the last one read up to now. Whatever the reviewer
 // changes in the worktree is undone.
-func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Worktree, last *Review, lastAt string) (Review, error) {
+func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Worktree, last *Review, lastAt string, said []string) (Review, error) {
 	head, err := w.Head(ctx)
 	if err != nil {
 		return Review{}, err
@@ -69,6 +69,13 @@ func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Wo
 	prompt, err := reviewPrompt(w, t.Text, last, lastAt)
 	if err != nil {
 		return Review{}, err
+	}
+	if len(said) > 0 {
+		// What the user asked after the task is part of it: a reviewer that did not know would take it for a mistake.
+		prompt += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"
+		for _, s := range said {
+			prompt += "- " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") + "\n"
+		}
 	}
 	if t.Notes != "" {
 		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's:\n" + strings.TrimSpace(t.Notes) + "\n"

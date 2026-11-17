@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -48,8 +49,18 @@ func TestTheUserAnswersATaskThatAsks(t *testing.T) {
 	done, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "z"})
 	k.s.Store.Start(done.ID)
 	k.s.Store.Finish(done.ID, store.Done, json.RawMessage(report), "")
-	if code, body := k.do("POST", "/api/tasks/"+done.ID+"/answer", `{"answer":"more"}`); code != http.StatusBadRequest || !strings.Contains(body, "is done") {
-		t.Errorf("going on with a done task = %d %s", code, body)
+	if code, body := k.do("POST", "/api/tasks/"+done.ID+"/answer", `{"answer":"more"}`); code != http.StatusOK || !strings.Contains(body, `"state":"queued"`) {
+		t.Errorf("a done task does not go on with the user's review = %d %s", code, body)
+	}
+
+	merged, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "w", WantsPR: true})
+	k.s.Store.Start(merged.ID)
+	k.s.Store.Finish(merged.ID, store.Done, json.RawMessage(report), "")
+	k.s.Store.SetPR(merged.ID, 7, "https://github.com/acme/api/pull/7")
+	when := time.Now()
+	k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: merged.ID, Pull: github.Pull{Number: 7, State: "closed", Merged: &when, Updated: when, Created: when}})
+	if code, body := k.do("POST", "/api/tasks/"+merged.ID+"/answer", `{"answer":"more"}`); code != http.StatusBadRequest || !strings.Contains(body, "merged") {
+		t.Errorf("going on with a task whose pull request is merged = %d %s", code, body)
 	}
 }
 

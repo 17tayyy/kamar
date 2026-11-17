@@ -80,11 +80,17 @@ export function AskCard({ task }: { task: TaskLine }) {
 // GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on.
 export function GoOn({ task }: { task: TaskLine }) {
   const asks = task.state === "waiting";
+  // A done task goes on with what the user wants changed after reading it, until its pull request is merged.
+  const done = task.state === "done";
   return (
-    <div className="block next">
-      <div className="label">{asks ? t("ask.question") : t("pull.next")}</div>
-      {asks ? <div className="what ask-question">{task.question}</div> : <div className="what">{t("goOn.what")}</div>}
-      <Reply task={task} placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} />
+    <div className={"block next" + (done ? " go-on-done" : "")}>
+      <div className="label">{asks ? t("ask.question") : done ? t("goOn.doneLabel") : t("pull.next")}</div>
+      {asks ? <div className="what ask-question">{task.question}</div> : <div className="what">{done ? t("goOn.doneWhat") : t("goOn.what")}</div>}
+      <Reply
+        task={task}
+        placeholder={asks ? t("ask.placeholder") : done ? t("goOn.donePlaceholder") : t("goOn.placeholder")}
+        label={asks ? t("ask.send") : done ? t("goOn.doneSend") : t("goOn.send")}
+      />
     </div>
   );
 }

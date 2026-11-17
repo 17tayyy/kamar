@@ -11,9 +11,10 @@ import { AskStrange } from "../components/AskStrange";
 import { Diffstat } from "../components/Diffstat";
 import { GoOn } from "../components/GoOn";
 import { Session } from "../components/Session";
-import { StatusIcon, Tag, stateName } from "../components/Status";
+import { StatusIcon, stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
 import { later, toast } from "../components/Toast";
+import { Findings } from "../components/Findings";
 import { Markdown } from "../components/Markdown";
 import { Topbar } from "../components/Topbar";
 import { ago, at, clock, lasted, whyText } from "../format";
@@ -30,8 +31,6 @@ function Event({ glyph, children, note }: { glyph: ReactNode; children: ReactNod
     </div>
   );
 }
-
-const severity: Record<string, "red" | "orange" | undefined> = { blocker: "red", major: "orange" };
 
 function Activity({ task }: { task: TaskView }) {
   return (
@@ -80,18 +79,15 @@ function Activity({ task }: { task: TaskView }) {
                   <div className="note" style={{ whiteSpace: "normal" }}>
                     {r.review.problem && <div style={{ color: "var(--red)" }}>{r.review.problem}</div>}
                     {r.review.summary && <div>{r.review.summary}</div>}
-                    {r.review.findings?.map((f, i) => (
-                      <div className="finding" key={i}>
-                        <Tag color={severity[f.severity]}>{t(("severity." + f.severity) as any)}</Tag>
-                        <div>
-                          <span className="mono faint">
-                            {f.file}
-                            {f.line ? ":" + f.line : ""}
-                          </span>{" "}
-                          {f.problem}
-                        </div>
-                      </div>
-                    ))}
+                    {!!r.review.findings?.length && (
+                      <Findings
+                        findings={r.review.findings}
+                        task={task.id}
+                        round={r.number}
+                        actionable={r.number === task.rounds![task.rounds!.length - 1].number && (!!task.can_go_on || task.state === "running")}
+                        running={task.state === "running"}
+                      />
+                    )}
                   </div>
                 )
               }
@@ -265,7 +261,7 @@ export function Task({ id }: { id: string }) {
           {tabs}
           {menu}
         </Topbar>
-        <TaskChanges id={task.id} repo={ghRepo} />
+        <TaskChanges id={task.id} repo={ghRepo} state={task.state} canGoOn={task.can_go_on} />
       </>
     );
   return (
@@ -313,7 +309,7 @@ export function Task({ id }: { id: string }) {
           </div>
           <aside className="props">
             {task.state === "backlog" && <StartTask task={task} />}
-            {task.can_go_on && <GoOn task={task} />}
+            {task.can_go_on && task.state !== "done" && <GoOn task={task} />}
             {(task.state === "queued" || task.state === "running" || (task.state === "done" && !task.pr)) && (
               <div className="block next">
                 <div className="label">{t("pull.next")}</div>
@@ -329,6 +325,7 @@ export function Task({ id }: { id: string }) {
                 )}
               </div>
             )}
+            {task.can_go_on && task.state === "done" && <GoOn task={task} />}
             <div className="block">
               <h4>{t("task.properties")}</h4>
               <Prop label={t("prop.status")}>

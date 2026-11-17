@@ -1,9 +1,10 @@
-import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, ExternalLink, FileCode2, GitCommitHorizontal, Rows2, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useData } from "../api";
+import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, ExternalLink, FileCode2, GitCommitHorizontal, MessageSquarePlus, Rows2, Search, Send, Trash2 } from "lucide-react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api, useData } from "../api";
 import { ago } from "../format";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { Skeleton } from "./Skeleton";
+import { toast } from "./Toast";
 
 // What a pull request changes, as a code review app shows it: the files in a tree, each with its diff, unified or
 // side by side, the ones the user has looked at marked as viewed until a new commit comes, and its commits.
@@ -92,32 +93,165 @@ function anchor(path: string) {
   return "f-" + path.replace(/[^a-zA-Z0-9]+/g, "-");
 }
 
-function Unified({ ls }: { ls: Line[] }) {
+// A review is comments on lines of a change, gathered as the user reads it and sent together to the agent that made
+// it, as a new round.
+export interface LineComment {
+  id: string;
+  path: string;
+  side: "new" | "old";
+  line: number;
+  code: string;
+  text: string;
+}
+
+export interface Review {
+  // key is where the comments wait, in this browser, until they are sent.
+  key: string;
+  send: (text: string) => Promise<unknown>;
+  // cannot says why the comments cannot go to the agent now, if they cannot.
+  cannot?: string;
+}
+
+interface ReviewState {
+  comments: LineComment[];
+  editing: string | null;
+  edit: (at: string | null) => void;
+  add: (c: Omit<LineComment, "id">) => void;
+  remove: (id: string) => void;
+}
+
+const ReviewContext = createContext<ReviewState | null>(null);
+
+const lineKey = (path: string, side: "new" | "old", line: number) => `${path}|${side}|${line}`;
+
+// sideOf is the side and number a line is commented on: the new file's, unless it was removed.
+function sideOf(l: Line): ["new" | "old", number] | null {
+  if (l.op === "removed") return l.left ? ["old", l.left] : null;
+  return l.right ? ["new", l.right] : null;
+}
+
+function readComments(key: string): LineComment[] {
+  try {
+    return JSON.parse(localStorage.getItem("kamar:review:" + key) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+// compose writes the comments as one message for the agent, in the order of the files and lines.
+function compose(comments: LineComment[], general: string): string {
+  const sorted = [...comments].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+  const parts = sorted.map(
+    (c) => `- ${c.path}:${c.line}${c.side === "old" ? " " + t("review.removedLine") : ""}\n  > ${c.code.trim() || "…"}\n  ${c.text.trim().replace(/\n/g, "\n  ")}`,
+  );
+  return [t("review.intro"), ...parts, general.trim()].filter(Boolean).join("\n\n");
+}
+
+function CommentEditor({ onSave, onCancel }: { onSave: (text: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState("");
+  return (
+    <div className="cd-comment-edit">
+      <textarea
+        className="input"
+        autoFocus
+        rows={3}
+        value={text}
+        placeholder={t("review.placeholder")}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim()) onSave(text);
+          if (e.key === "Escape") onCancel();
+        }}
+      />
+      <div className="cd-comment-foot">
+        <button className="btn quiet" onClick={onCancel}>
+          {t("common.cancel")}
+        </button>
+        <button className="btn primary" disabled={!text.trim()} onClick={() => onSave(text)}>
+          {t("review.comment")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Thread is what is said on a line, and the editor when the user is writing there.
+function Thread({ path, side, line, code, cols }: { path: string; side: "new" | "old"; line: number; code: string; cols: number }) {
+  const review = useContext(ReviewContext);
+  if (!review) return null;
+  const at = lineKey(path, side, line);
+  const here = review.comments.filter((c) => lineKey(c.path, c.side, c.line) === at);
+  if (!here.length && review.editing !== at) return null;
+  return (
+    <tr className="cd-thread">
+      <td colSpan={cols}>
+        {here.map((c) => (
+          <div className="cd-comment" key={c.id}>
+            <span className="cd-comment-text">{c.text}</span>
+            <button className="icon-btn" onClick={() => review.remove(c.id)} title={t("review.delete")} aria-label={t("review.delete")}>
+              <Trash2 size={12} />
+            </button>
+          </div>
+        ))}
+        {review.editing === at && (
+          <CommentEditor
+            onCancel={() => review.edit(null)}
+            onSave={(text) => {
+              review.add({ path, side, line, code, text });
+              review.edit(null);
+            }}
+          />
+        )}
+      </td>
+    </tr>
+  );
+}
+
+// AddButton opens the editor on a line, shown as the pointer passes over it.
+function AddButton({ path, l }: { path: string; l: Line }) {
+  const review = useContext(ReviewContext);
+  const side = sideOf(l);
+  if (!review || !side) return null;
+  return (
+    <button className="cd-add" onClick={() => review.edit(lineKey(path, side[0], side[1]))} title={t("review.add")} aria-label={t("review.add")}>
+      <MessageSquarePlus size={12} />
+    </button>
+  );
+}
+
+function Unified({ ls, path }: { ls: Line[]; path: string }) {
   return (
     <table className="cd-table">
       <tbody>
-        {ls.map((l, i) =>
-          l.op === "hunk" ? (
-            <tr key={i} className="hunk">
-              <td colSpan={3}>{l.text}</td>
-            </tr>
-          ) : (
-            <tr key={i} className={l.op}>
-              <td className="num">{l.left ?? ""}</td>
-              <td className="num">{l.right ?? ""}</td>
-              <td className="code">
-                <span className="sign">{l.op === "added" ? "+" : l.op === "removed" ? "−" : " "}</span>
-                {l.text}
-              </td>
-            </tr>
-          ),
-        )}
+        {ls.map((l, i) => {
+          if (l.op === "hunk")
+            return (
+              <tr key={i} className="hunk">
+                <td colSpan={3}>{l.text}</td>
+              </tr>
+            );
+          const side = sideOf(l);
+          return (
+            <Fragment key={i}>
+              <tr className={l.op}>
+                <td className="num">{l.left ?? ""}</td>
+                <td className="num">{l.right ?? ""}</td>
+                <td className="code">
+                  <AddButton path={path} l={l} />
+                  <span className="sign">{l.op === "added" ? "+" : l.op === "removed" ? "−" : " "}</span>
+                  {l.text}
+                </td>
+              </tr>
+              {side && <Thread path={path} side={side[0]} line={side[1]} code={l.text} cols={3} />}
+            </Fragment>
+          );
+        })}
       </tbody>
     </table>
   );
 }
 
-function Split({ ls }: { ls: Line[] }) {
+function Split({ ls, path }: { ls: Line[]; path: string }) {
   const rows = useMemo(() => split(ls), [ls]);
   return (
     <table className="cd-table split">
@@ -128,22 +262,67 @@ function Split({ ls }: { ls: Line[] }) {
         <col className="codec" />
       </colgroup>
       <tbody>
-        {rows.map((r, i) =>
-          r.hunk ? (
-            <tr key={i} className="hunk">
-              <td colSpan={4}>{r.hunk}</td>
-            </tr>
-          ) : (
-            <tr key={i}>
-              <td className={"num " + (r.left?.op || "blank")}>{r.left?.left ?? ""}</td>
-              <td className={"code " + (r.left ? r.left.op : "blank")}>{r.left?.text ?? ""}</td>
-              <td className={"num " + (r.right?.op || "blank")}>{r.right?.right ?? ""}</td>
-              <td className={"code " + (r.right ? r.right.op : "blank")}>{r.right?.text ?? ""}</td>
-            </tr>
-          ),
-        )}
+        {rows.map((r, i) => {
+          if (r.hunk)
+            return (
+              <tr key={i} className="hunk">
+                <td colSpan={4}>{r.hunk}</td>
+              </tr>
+            );
+          const left = r.left && r.left.op === "removed" ? r.left : undefined;
+          return (
+            <Fragment key={i}>
+              <tr>
+                <td className={"num " + (r.left?.op || "blank")}>{r.left?.left ?? ""}</td>
+                <td className={"code " + (r.left ? r.left.op : "blank")}>
+                  {left && <AddButton path={path} l={left} />}
+                  {r.left?.text ?? ""}
+                </td>
+                <td className={"num " + (r.right?.op || "blank")}>{r.right?.right ?? ""}</td>
+                <td className={"code " + (r.right ? r.right.op : "blank")}>
+                  {r.right && <AddButton path={path} l={r.right} />}
+                  {r.right?.text ?? ""}
+                </td>
+              </tr>
+              {left?.left && <Thread path={path} side="old" line={left.left} code={left.text} cols={4} />}
+              {r.right?.right && <Thread path={path} side="new" line={r.right.right} code={r.right.text} cols={4} />}
+            </Fragment>
+          );
+        })}
       </tbody>
     </table>
+  );
+}
+
+// ReviewBar is the comments waiting to go, with a word for the agent besides them, and the button that sends them.
+function ReviewBar({ review, state, clear }: { review: Review; state: ReviewState; clear: () => void }) {
+  const [general, setGeneral] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!state.comments.length) return null;
+  async function send() {
+    setBusy(true);
+    try {
+      await review.send(compose(state.comments, general));
+      clear();
+      setGeneral("");
+      toast(t("review.sent"));
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="cd-review">
+      <span className="cd-review-n">{tn("review.count", state.comments.length)}</span>
+      <input className="input" value={general} placeholder={t("review.general")} onChange={(e) => setGeneral(e.target.value)} />
+      <button className="btn quiet" onClick={clear}>
+        {t("review.discard")}
+      </button>
+      <button className="btn primary" disabled={busy || !!review.cannot} title={review.cannot} onClick={send}>
+        <Send size={13} /> {t("review.send")}
+      </button>
+    </div>
   );
 }
 
@@ -200,7 +379,7 @@ function FileDiff({
             {t("changes.showBig", { n: ls.length })}
           </button>
         ) : (
-          <div className="cd-body">{mode === "split" ? <Split ls={ls} /> : <Unified ls={ls} />}</div>
+          <div className="cd-body">{mode === "split" ? <Split ls={ls} path={f.path} /> : <Unified ls={ls} path={f.path} />}</div>
         ))}
     </section>
   );
@@ -215,7 +394,42 @@ function readViewed(key: string): Record<string, boolean> {
 }
 
 // ChangesView is a change's files and diffs, with a tree to jump between them, and its commits.
-export function ChangesView({ files: all, commits, viewedKey, commitURL, fileURL }: { files: Patch[]; commits: Commit[]; viewedKey: string; commitURL?: (sha: string) => string; fileURL?: string }) {
+export function ChangesView({
+  files: all,
+  commits,
+  viewedKey,
+  commitURL,
+  fileURL,
+  review,
+}: {
+  files: Patch[];
+  commits: Commit[];
+  viewedKey: string;
+  commitURL?: (sha: string) => string;
+  fileURL?: string;
+  review?: Review;
+}) {
+  const [comments, setComments] = useState<LineComment[]>(() => (review ? readComments(review.key) : []));
+  const [editing, setEditing] = useState<string | null>(null);
+  const saveComments = (next: LineComment[]) => {
+    setComments(next);
+    if (!review) return;
+    try {
+      if (next.length) localStorage.setItem("kamar:review:" + review.key, JSON.stringify(next));
+      else localStorage.removeItem("kamar:review:" + review.key);
+    } catch {
+      /* the comments stay for this visit only */
+    }
+  };
+  const reviewState: ReviewState | null = review
+    ? {
+        comments,
+        editing,
+        edit: setEditing,
+        add: (c) => saveComments([...comments, { ...c, id: Math.random().toString(36).slice(2) }]),
+        remove: (id) => saveComments(comments.filter((c) => c.id !== id)),
+      }
+    : null;
   const [mode, setMode] = useState<"unified" | "split">(() => {
     try {
       return (localStorage.getItem("kamar:diff-mode") as "split") || "unified";
@@ -258,7 +472,8 @@ export function ChangesView({ files: all, commits, viewedKey, commitURL, fileURL
     window.setTimeout(() => document.getElementById(anchor(path))?.scrollIntoView({ block: "start", behavior: "smooth" }), 0);
   };
   return (
-    <div className="cd">
+    <ReviewContext.Provider value={reviewState}>
+    <div className={"cd" + (review ? " reviewing" : "")}>
       <aside className="cd-tree">
         <label className="cd-find">
           <Search size={13} className="faint" />
@@ -332,8 +547,10 @@ export function ChangesView({ files: all, commits, viewedKey, commitURL, fileURL
           />
         ))}
         {files.length === 0 && <p className="faint cd-empty">{t("changes.none")}</p>}
+        {review && reviewState && <ReviewBar review={review} state={reviewState} clear={() => saveComments([])} />}
       </div>
     </div>
+    </ReviewContext.Provider>
   );
 }
 
@@ -351,7 +568,7 @@ export function Changes({ repo, number, head, url }: { repo: string; number: str
 }
 
 // TaskChanges is what a task's branch changed, as its run left it.
-export function TaskChanges({ id, repo }: { id: string; repo?: string }) {
+export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: string; state?: string; canGoOn?: boolean }) {
   const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[] }>(`/tasks/${id}/changes`);
   if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
   if (!data)
@@ -362,5 +579,20 @@ export function TaskChanges({ id, repo }: { id: string; repo?: string }) {
     );
   const commits = data.commits.map((c) => ({ sha: c.sha, message: c.subject, author: c.author, date: c.date }));
   const head = data.commits[data.commits.length - 1]?.sha || "";
-  return <ChangesView files={data.files} commits={commits} viewedKey={`kamar:viewed:task:${id}@${head}`} commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined} />;
+  // Comments go to the task's agent: while it works it reads them at once, and once it ended it goes on with them.
+  const running = state === "running";
+  const review: Review = {
+    key: "task:" + id,
+    send: (text) => (running ? api(`/tasks/${id}/say`, { text }) : api(`/tasks/${id}/answer`, { answer: text })),
+    cannot: running || canGoOn ? undefined : t("review.cannotTask"),
+  };
+  return (
+    <ChangesView
+      files={data.files}
+      commits={commits}
+      viewedKey={`kamar:viewed:task:${id}@${head}`}
+      commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined}
+      review={review}
+    />
+  );
 }
