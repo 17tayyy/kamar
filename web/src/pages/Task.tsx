@@ -192,7 +192,8 @@ export function Task({ id }: { id: string }) {
   const prPage = task.pr ? (/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(task.pr) || undefined) : undefined;
   const ghRepo = prPage ? prPage[1] + "/" + prPage[2] : undefined;
   const here = "/tasks/" + task.id;
-  const tabs = (
+  // A task that has not run yet has no session nor changes to show.
+  const tabs = !task.started && (task.state === "backlog" || task.state === "queued") ? null : (
     <div className="seg" role="tablist">
       <button className={tab === "task" ? "on" : ""} onClick={() => navigate(here, true)}>
         <FileText size={13} /> {t("task.tabTask")}

@@ -261,14 +261,17 @@ func (c Client) VoiceDone(ctx context.Context, id, text, failure string) error {
 // BrainPage is a page of the brain's changes on the server: the latest version of each file changed after the
 // cursor asked for, where the computer stands once it has them, and whether more follow.
 type BrainPage struct {
-	Cursor  int64 `json:"cursor"`
-	More    bool  `json:"more"`
-	Changes []struct {
-		Seq     int64  `json:"seq"`
-		Path    string `json:"path"`
-		Sha     string `json:"sha"`
-		Content []byte `json:"content"`
-	} `json:"changes"`
+	Cursor  int64         `json:"cursor"`
+	More    bool          `json:"more"`
+	Changes []BrainChange `json:"changes"`
+}
+
+// BrainChange is the latest version of a file of the brain on the server; an empty sha says it was removed.
+type BrainChange struct {
+	Seq     int64  `json:"seq"`
+	Path    string `json:"path"`
+	Sha     string `json:"sha"`
+	Content []byte `json:"content"`
 }
 
 // BrainUpload is a file of the brain this computer changed, over the version it last had of it.

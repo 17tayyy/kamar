@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -161,6 +162,7 @@ type brainSync struct {
 
 // pull brings down what changed on the server since the state's cursor.
 func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, conflicts []string, err error) {
+	indexes := map[string]remote.BrainChange{}
 	for {
 		page, err := b.client.BrainChanges(ctx, st.Cursor)
 		if err != nil {
@@ -201,6 +203,10 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 					st.Files[c.Path] = c.Sha
 				}
 				applied++
+			case path.Base(c.Path) == memory.Index && c.Sha != "" && rerr == nil:
+				// A shelf's index changed on both sides, as when a note is approved in the app while one is written
+				// here: both lists are joined once every change has come down, and the next push sends the result.
+				indexes[c.Path] = c
 			default:
 				// Both changed it: this computer's copy wins, and kamar's stays aside here and in its history.
 				conflicts = append(conflicts, c.Path)
@@ -217,6 +223,23 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 		}
 		st.Cursor = page.Cursor
 		if !page.More {
+			for rel, c := range indexes {
+				full := filepath.Join(b.dir, filepath.FromSlash(rel))
+				local, err := os.ReadFile(full)
+				if err != nil {
+					return applied, conflicts, err
+				}
+				joined := memory.MergeIndex(local, c.Content, func(file string) bool {
+					_, err := os.Stat(filepath.Join(filepath.Dir(full), filepath.FromSlash(file)))
+					return err == nil
+				})
+				if err := os.WriteFile(full, joined, 0o644); err != nil {
+					return applied, conflicts, err
+				}
+				st.Files[rel] = c.Sha
+				applied++
+				b.say(fmt.Sprintf("%s changed here and on kamar: both lists are joined", rel))
+			}
 			return applied, conflicts, nil
 		}
 	}

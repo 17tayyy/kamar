@@ -94,4 +94,22 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	if _, err := st.BrainFile("projects/k/b.md"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a note removed here is still on kamar: %v", err)
 	}
+
+	// A note approved in the app and one written here change the shelf's index on both sides: both lines stay.
+	idx, _ := st.BrainFile("me/MEMORY.md")
+	st.PutBrain("me/approved.md", []byte(note("approved", "from the app")), "", "app", "approve")
+	st.PutBrain("me/MEMORY.md", []byte(string(idx.Content)+"- [approved](approved.md) — d\n"), idx.Sha, "app", "approve")
+	write("me/c.md", note("c", "written here"))
+	write("me/MEMORY.md", "- [a](a.md) — d\n- [c](c.md) — d\n")
+	out, err = execute(t, "brain", "sync", "--dir", brain)
+	if err != nil || !strings.Contains(out, "both lists are joined") {
+		t.Fatalf("a sync where the index changed on both sides: %v\n%s", err, out)
+	}
+	want := "- [a](a.md) — d\n- [c](c.md) — d\n- [approved](approved.md) — d\n"
+	if got, _ := os.ReadFile(filepath.Join(brain, "me/MEMORY.md")); string(got) != want {
+		t.Errorf("the joined index here =\n%s", got)
+	}
+	if idx, _ := st.BrainFile("me/MEMORY.md"); string(idx.Content) != want {
+		t.Errorf("the joined index on kamar =\n%s", idx.Content)
+	}
 }

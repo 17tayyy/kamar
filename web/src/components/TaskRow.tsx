@@ -2,9 +2,10 @@ import { Copy, ExternalLink, GitPullRequest, Link2, Monitor, Play, RotateCcw, Sq
 import { useEffect, useState } from "react";
 import { api, changed, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
-import { ago, clock, shortRepo, whyText } from "../format";
+import { clock, shortRepo, whyText } from "../format";
 import { t } from "../i18n";
 import { link, navigate } from "../router";
+import { Ago } from "./Ago";
 import { contextMenu } from "./ContextMenu";
 import { copyLink } from "./Menu";
 import { Orbit } from "./Orbit";
@@ -162,7 +163,7 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
             {clock(task.started)}
           </span>
         ) : (
-          <span className="date">{ago(task.ended || task.started || task.created)}</span>
+          <Ago at={task.ended || task.started || task.created} />
         )}
       </div>
     </a>

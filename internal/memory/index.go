@@ -56,3 +56,56 @@ func withIndexLine(index, file, newFile string, n *note.Note) string {
 	})
 	return linkRE.ReplaceAllLiteralString(index, label)
 }
+
+var lineLinkRE = regexp.MustCompile(`\]\(([^)]*\.md)\)`)
+
+// MergeIndex joins two copies of a shelf's index that changed apart: here's lines in their order, then the lines
+// only there has whose notes here does not list yet; a line whose notes are all gone from the shelf, as exists
+// says, is dropped.
+func MergeIndex(here, there []byte, exists func(file string) bool) []byte {
+	keep := func(line string) bool {
+		links := lineLinkRE.FindAllStringSubmatch(line, -1)
+		if len(links) == 0 {
+			return true
+		}
+		for _, l := range links {
+			if exists(l[1]) {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	listed := map[string]bool{}
+	seen := map[string]bool{}
+	add := func(line string) {
+		out = append(out, line)
+		seen[strings.TrimSpace(line)] = true
+		for _, l := range lineLinkRE.FindAllStringSubmatch(line, -1) {
+			listed[l[1]] = true
+		}
+	}
+	for _, line := range strings.Split(strings.TrimRight(string(here), "\n"), "\n") {
+		if keep(line) {
+			add(line)
+		}
+	}
+	for _, line := range strings.Split(strings.TrimRight(string(there), "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || seen[t] || !keep(line) {
+			continue
+		}
+		links := lineLinkRE.FindAllStringSubmatch(line, -1)
+		if len(links) == 0 {
+			continue
+		}
+		known := false
+		for _, l := range links {
+			known = known || listed[l[1]]
+		}
+		if !known {
+			add(line)
+		}
+	}
+	return []byte(strings.Join(out, "\n") + "\n")
+}

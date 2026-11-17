@@ -73,3 +73,18 @@ export function whyText(why?: string): string {
   }
   return why;
 }
+
+const units = Object.fromEntries(
+  (["minute", "hour", "day"] as const).map((u) => [u, new Intl.NumberFormat(locale, { style: "unit", unit: u, unitDisplay: "narrow" })]),
+) as Record<"minute" | "hour" | "day", Intl.NumberFormat>;
+
+// short says how long ago a time was in a few characters, for a list on a phone: 17 min, 3 h, 2 d.
+export function short(when?: string): string {
+  if (!when) return "";
+  const a = Math.abs((Date.now() - new Date(when).getTime()) / 1000);
+  if (a < 45) return relative.format(0, "second");
+  if (a < 2700) return units.minute.format(Math.round(a / 60));
+  if (a < 64800) return units.hour.format(Math.round(a / 3600));
+  if (a < 30 * 86400) return units.day.format(Math.round(a / 86400));
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(when));
+}

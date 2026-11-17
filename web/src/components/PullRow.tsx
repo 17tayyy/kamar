@@ -1,8 +1,9 @@
 import { ExternalLink, LayoutGrid, Link2 } from "lucide-react";
 import type { PullLine } from "../api";
-import { ago, hoursSince } from "../format";
+import { hoursSince } from "../format";
 import { t, tn } from "../i18n";
 import { link, navigate } from "../router";
+import { Ago } from "./Ago";
 import { contextMenu } from "./ContextMenu";
 import { copyLink } from "./Menu";
 import { Orbit } from "./Orbit";
@@ -87,7 +88,7 @@ export function PullRow({ p, verb, sel }: { p: PullLine; verb?: string; sel?: Se
         <BriefGlyph status={p.brief_status} />
         <Diffstat add={p.additions} del={p.deletions} />
         <Avatar name={p.author} agent={!!p.task} />
-        <span className={"date" + late}>{ago(p.merged || p.created)}</span>
+        <Ago at={p.merged || p.created} className={late.trim()} />
       </div>
     </a>
   );
