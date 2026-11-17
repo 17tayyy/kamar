@@ -209,6 +209,7 @@ type brainResult struct {
 	Path     string `json:"path"`
 	Sha      string `json:"sha,omitempty"`
 	Conflict bool   `json:"conflict,omitempty"`
+	TooLarge bool   `json:"too_large,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
 
@@ -236,8 +237,9 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case !synced(u.Path):
 			res.Error = "kamar keeps no file at " + u.Path
-		case len(content) > 1<<20:
-			res.Error = "a file of up to 1 MB"
+		case len(content) > memory.MaxFileSize:
+			res.TooLarge = true
+			res.Error = fmt.Sprintf("a file of up to %d bytes", memory.MaxFileSize)
 		case len(secrets.Scan(content)) > 0:
 			res.Error = "it holds what looks like a secret: " + secrets.List(secrets.Scan(content))
 		default:

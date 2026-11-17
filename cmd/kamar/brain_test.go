@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -9,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -111,5 +116,110 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	}
 	if idx, _ := st.BrainFile("me/MEMORY.md"); string(idx.Content) != want {
 		t.Errorf("the joined index on kamar =\n%s", idx.Content)
+	}
+}
+
+func TestTheBrainSyncLeavesFilesTooLargeHereAndSaysSoOnce(t *testing.T) {
+	cfg, state := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", state)
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir(), DeepgramKey: func() (string, error) { return "", errors.New("none") }}).Handler())
+	defer srv.Close()
+	_, token, _ := st.AddDevice("desk (worker)")
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+
+	brain := t.TempDir()
+	write := func(rel, content string) {
+		os.MkdirAll(filepath.Dir(filepath.Join(brain, rel)), 0o755)
+		os.WriteFile(filepath.Join(brain, rel), []byte(content), 0o644)
+	}
+	big := "skills/k/data/index.json"
+	warning := big + " stays only on this computer"
+	write(big, strings.Repeat("x", memory.MaxFileSize+10))
+	write("skills/k/SKILL.md", "first\n")
+
+	out, err := execute(t, "brain", "sync", "--dir", brain)
+	if err != nil || strings.Count(out, warning) != 1 {
+		t.Fatalf("the first sync: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "1 up") || !strings.Contains(out, "1048586 bytes") || !strings.Contains(out, "1048576 bytes") {
+		t.Errorf("the first sync did not send the rest or say the sizes:\n%s", out)
+	}
+	if _, err := st.BrainFile(big); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the file too large reached kamar: %v", err)
+	}
+	if _, err := st.BrainFile("skills/k/SKILL.md"); err != nil {
+		t.Errorf("the other file did not reach kamar: %v", err)
+	}
+
+	write("skills/k/SKILL.md", "second\n")
+	out, err = execute(t, "brain", "sync", "--dir", brain)
+	if err != nil || strings.Contains(out, warning) || !strings.Contains(out, "0 down, 1 up") {
+		t.Fatalf("a second sync with the same file: %v\n%s", err, out)
+	}
+
+	write(big, strings.Repeat("y", memory.MaxFileSize+20))
+	out, err = execute(t, "brain", "sync", "--dir", brain)
+	if err != nil || strings.Count(out, warning) != 1 || !strings.Contains(out, "0 down, 0 up") {
+		t.Fatalf("a sync after the file changed and is still too large: %v\n%s", err, out)
+	}
+	if out, err = execute(t, "brain", "sync", "--dir", brain); err != nil || strings.Contains(out, warning) {
+		t.Fatalf("a sync after that: %v\n%s", err, out)
+	}
+
+	write(big, `{"fonts":[]}`)
+	out, err = execute(t, "brain", "sync", "--dir", brain)
+	if err != nil || strings.Contains(out, warning) || !strings.Contains(out, "0 down, 1 up") {
+		t.Fatalf("a sync once the file fits: %v\n%s", err, out)
+	}
+	if f, err := st.BrainFile(big); err != nil || string(f.Content) != `{"fonts":[]}` {
+		t.Errorf("the file that fits did not reach kamar: %v", err)
+	}
+}
+
+func TestTheBrainSyncStopsSendingWhatTheServerFindsTooLarge(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	pushes := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Uploads []remote.BrainUpload `json:"uploads"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		var results []remote.BrainResult
+		for _, u := range in.Uploads {
+			pushes[u.Path]++
+			res := remote.BrainResult{Path: u.Path, Sha: store.Sha(u.Content)}
+			if u.Path == "skills/k/big.json" {
+				res = remote.BrainResult{Path: u.Path, TooLarge: true, Error: "a file of up to 8 bytes"}
+			}
+			results = append(results, res)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"results": results})
+	}))
+	defer srv.Close()
+
+	brain := t.TempDir()
+	os.MkdirAll(filepath.Join(brain, "skills", "k"), 0o755)
+	os.WriteFile(filepath.Join(brain, "skills", "k", "big.json"), []byte("more than eight"), 0o644)
+	os.WriteFile(filepath.Join(brain, "skills", "k", "SKILL.md"), []byte("s\n"), 0o644)
+	var said []string
+	b := brainSync{client: remote.Client{Server: srv.URL}, dir: brain, say: func(l string) { said = append(said, l) }}
+	st := brainState{Files: map[string]string{}}
+	for range 2 {
+		if _, err := b.push(context.Background(), &st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pushes["skills/k/big.json"] != 1 || pushes["skills/k/SKILL.md"] != 1 {
+		t.Errorf("pushes: %v", pushes)
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "skills/k/big.json stays only on this computer") || !strings.Contains(said[0], "up to 8 bytes") {
+		t.Errorf("said: %q", said)
 	}
 }

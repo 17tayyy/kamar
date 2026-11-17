@@ -27,10 +27,11 @@ import (
 // aside for the user to look at.
 
 // brainState is what this computer last synced of a brain folder: where it stands in the server's changes, and the
-// version of each file both sides had.
+// version of each file both sides had, and the version of each file it already said was too large for the server.
 type brainState struct {
-	Cursor int64             `json:"cursor"`
-	Files  map[string]string `json:"files"`
+	Cursor   int64             `json:"cursor"`
+	Files    map[string]string `json:"files"`
+	TooLarge map[string]string `json:"too_large,omitempty"`
 }
 
 func brainStateDir() (string, error) {
@@ -56,7 +57,7 @@ func statePath(brain string) (string, error) {
 }
 
 func loadBrainState(brain string) (brainState, error) {
-	st := brainState{Files: map[string]string{}}
+	st := brainState{Files: map[string]string{}, TooLarge: map[string]string{}}
 	p, err := statePath(brain)
 	if err != nil {
 		return st, err
@@ -73,6 +74,9 @@ func loadBrainState(brain string) (brainState, error) {
 	}
 	if st.Files == nil {
 		st.Files = map[string]string{}
+	}
+	if st.TooLarge == nil {
+		st.TooLarge = map[string]string{}
 	}
 	return st, nil
 }
@@ -259,8 +263,12 @@ func (b brainSync) keepAside(rel string, content []byte) error {
 }
 
 // push sends up what changed here since the last sync: new and changed files over the version both last had, and
-// files gone here as removed. Notes kept local, and files that look like they hold a secret, stay here.
+// files gone here as removed. Notes kept local, files that look like they hold a secret, and files too large for the
+// server, stay here.
 func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err error) {
+	if st.TooLarge == nil {
+		st.TooLarge = map[string]string{}
+	}
 	var uploads []remote.BrainUpload
 	seen := map[string]bool{}
 	err = filepath.WalkDir(b.dir, func(p string, d fs.DirEntry, err error) error {
@@ -287,6 +295,11 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 			return nil
 		}
 		sha := store.Sha(data)
+		if len(data) > memory.MaxFileSize || st.TooLarge[rel] == sha {
+			b.tooLarge(st, rel, sha, len(data), fmt.Sprintf("a file of up to %d bytes", memory.MaxFileSize))
+			return nil
+		}
+		delete(st.TooLarge, rel)
 		if sha == st.Files[rel] {
 			return nil
 		}
@@ -299,6 +312,11 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 	})
 	if err != nil {
 		return 0, err
+	}
+	for rel := range st.TooLarge {
+		if !seen[rel] {
+			delete(st.TooLarge, rel)
+		}
 	}
 	for rel, sha := range st.Files {
 		if !seen[rel] && sha != "" && syncedFile(rel) {
@@ -320,6 +338,8 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 		}
 		for i, res := range results {
 			switch {
+			case res.TooLarge && !batch[i].Removed:
+				b.tooLarge(st, res.Path, store.Sha(batch[i].Content), len(batch[i].Content), res.Error)
 			case res.Error != "":
 				b.say(fmt.Sprintf("%s: %s", res.Path, res.Error))
 			case res.Conflict:
@@ -334,6 +354,15 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 		}
 	}
 	return sent, nil
+}
+
+// tooLarge keeps a file the server takes no copy of on this computer, and says so once for each version of it.
+func (b brainSync) tooLarge(st *brainState, rel, sha string, size int, limit string) {
+	if st.TooLarge[rel] == sha {
+		return
+	}
+	st.TooLarge[rel] = sha
+	b.say(fmt.Sprintf("%s stays only on this computer: it is %d bytes, and kamar's server keeps %s", rel, size, limit))
 }
 
 func newBrainCmd() *cobra.Command {
