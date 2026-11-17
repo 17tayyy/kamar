@@ -48,3 +48,23 @@ func TestASessionGetsItsRepositorysSecretsInItsShellOnly(t *testing.T) {
 		t.Errorf("secrets that did not reach the session: %s", said)
 	}
 }
+
+func TestASessionAboveTheRepositoriesHearsOfEachAndToWorkInAWorktree(t *testing.T) {
+	said := describeRepos("/code", []folderRepo{
+		{Folder: "intake", Info: remote.SessionRepo{Repo: "acme/intake", Setup: "uv sync", Gates: []string{"test= pytest"},
+			Secrets: map[string]string{"STRIPE_KEY": "sk_live_1"}}},
+		{Folder: "kamar", Info: remote.SessionRepo{Repo: "me/kamar", Gates: []string{"go test ./..."}}},
+	})
+	for _, want := range []string{"- intake: acme/intake", "- kamar: me/kamar", "worktree add .claude/worktrees/", "intake: a new worktree is readied with `uv sync`",
+		"  - test: `pytest`", "  - `go test ./...`", "(intake: STRIPE_KEY)", `secrets env <folder>`} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the session hears %q, without %q", said, want)
+		}
+	}
+	if strings.Contains(said, "sk_live") {
+		t.Errorf("a secret's value reached the session: %s", said)
+	}
+	if describeRepos("/code", nil) != "" {
+		t.Error("a folder without kamar's repositories says something")
+	}
+}

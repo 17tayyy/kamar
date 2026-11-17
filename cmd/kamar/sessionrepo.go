@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/remote"
 )
@@ -23,18 +25,20 @@ func sessionRepo(ctx context.Context, in hook.Input, agent hook.Agent) string {
 	if err != nil || in.Cwd == "" {
 		return ""
 	}
-	gitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	origin, _ := exec.CommandContext(gitCtx, "git", "-C", in.Cwd, "remote", "get-url", "origin").Output()
-	askCtx, cancelAsk := context.WithTimeout(ctx, 8*time.Second)
+	origin := originOf(ctx, in.Cwd)
+	askCtx, cancelAsk := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelAsk()
-	info, err := wc.client().SessionRepo(askCtx, strings.TrimSpace(string(origin)))
+	client := wc.client()
+	info, err := client.SessionRepo(askCtx, origin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kamar: asking kamar's server about this repository:", err)
 		return ""
 	}
 	if info.Version != "" && info.Version != "dev" && release != "dev" && info.Version != release {
 		updateInBackground(info.Version)
+	}
+	if origin == "" {
+		return describeRepos(in.Cwd, reposIn(askCtx, client, in.Cwd))
 	}
 	if info.Repo == "" {
 		return ""
@@ -164,4 +168,153 @@ func updateInBackground(version string) {
 	if child.Start() == nil {
 		_ = child.Process.Release()
 	}
+}
+
+// originOf is the git remote of the repository a folder is in, or nothing when it is in none.
+func originOf(ctx context.Context, dir string) string {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// folderRepo is one of kamar's repositories in a folder of a folder a session starts in, such as ~/code/intake.
+type folderRepo struct {
+	Folder string
+	Info   remote.SessionRepo
+}
+
+// reposIn are kamar's repositories among the folders of dir, as a session that starts above them, such as the one
+// Remote Control opens on a server, works on any of them.
+func reposIn(ctx context.Context, c remote.Client, dir string) []folderRepo {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []folderRepo
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || !fileExists(filepath.Join(dir, e.Name(), ".git")) {
+			continue
+		}
+		origin := originOf(ctx, filepath.Join(dir, e.Name()))
+		if origin == "" {
+			continue
+		}
+		info, err := c.SessionRepo(ctx, origin)
+		if err == nil && info.Repo != "" {
+			out = append(out, folderRepo{Folder: e.Name(), Info: info})
+		}
+	}
+	return out
+}
+
+// describeRepos tells a session that starts above kamar's repositories which ones it has, how each is readied and
+// checked, to work on one in a worktree of its own, and how to use a repository's secrets without seeing them.
+func describeRepos(dir string, repos []folderRepo) string {
+	if len(repos) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nkamar: this folder holds repositories of kamar's, each in a folder of its own:\n")
+	for _, r := range repos {
+		fmt.Fprintf(&b, "- %s: %s\n", r.Folder, r.Info.Repo)
+	}
+	b.WriteString("Other sessions work in these folders at the same time, so before you change a repository, make a " +
+		"worktree of it for this conversation and work only there: `git -C <folder> fetch origin && git -C <folder> " +
+		"worktree add .claude/worktrees/<short-name> -b <branch> origin/HEAD`. Push its branch when the work is done; " +
+		"open a pull request only when the user asks.\n")
+	for _, r := range repos {
+		if r.Info.Setup == "" && len(r.Info.Gates) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "%s:", r.Folder)
+		if r.Info.Setup != "" {
+			fmt.Fprintf(&b, " a new worktree is readied with `%s`.", r.Info.Setup)
+		}
+		if len(r.Info.Gates) > 0 {
+			b.WriteString(" Its checks:\n")
+			for _, g := range r.Info.Gates {
+				if name, command, ok := strings.Cut(g, "="); ok && !strings.ContainsAny(name, " \t") {
+					fmt.Fprintf(&b, "  - %s: `%s`\n", name, strings.TrimSpace(command))
+				} else {
+					fmt.Fprintf(&b, "  - `%s`\n", g)
+				}
+			}
+		} else {
+			b.WriteString("\n")
+		}
+	}
+	var secrets []string
+	for _, r := range repos {
+		if len(r.Info.Secrets) > 0 {
+			names := make([]string, 0, len(r.Info.Secrets))
+			for name := range r.Info.Secrets {
+				names = append(names, name)
+			}
+			slices.Sort(names)
+			secrets = append(secrets, r.Folder+": "+strings.Join(names, ", "))
+		}
+	}
+	if len(secrets) > 0 {
+		fmt.Fprintf(&b, "Secrets kamar keeps for them (%s) are not in your environment: run a command that needs them as "+
+			"`eval \"$(\"$HOME/.local/bin/kamar\" secrets env <folder>)\" && <command>`, which loads them without showing them. "+
+			"Never print, echo or log their values. ", strings.Join(secrets, "; "))
+	}
+	b.WriteString("When you need a secret a repository lacks, ask the user to add it in kamar (Settings, Repositories, " +
+		"Secrets), never to paste it into this conversation.\n")
+	return b.String()
+}
+
+func newSecretsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "secrets",
+		Short: "The secrets kamar keeps for a repository",
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "env [folder]",
+		Short: `Print shell lines that load a repository's secrets, to run as eval "$(kamar secrets env)"`,
+		Long: "Print shell lines that load the secrets kamar keeps for the repository a folder is in, the current one when\n" +
+			"none is given, so that `eval \"$(kamar secrets env)\" && <command>` runs a command with them and nobody\n" +
+			"sees their values. Only the user's computers, connected to kamar's server, get them.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir := "."
+			if len(args) == 1 {
+				dir = args[0]
+			}
+			wc, err := loadWorker()
+			if err != nil {
+				return err
+			}
+			origin := originOf(cmd.Context(), dir)
+			if origin == "" {
+				return fmt.Errorf("%s is not in a git repository with a remote", dir)
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+			defer cancel()
+			info, err := wc.client().SessionRepo(ctx, origin)
+			if err != nil {
+				return err
+			}
+			if info.Repo == "" {
+				return fmt.Errorf("%s is not one of kamar's repositories", dir)
+			}
+			names := make([]string, 0, len(info.Secrets))
+			for name := range info.Secrets {
+				names = append(names, name)
+			}
+			slices.Sort(names)
+			for _, name := range names {
+				fmt.Fprintf(cmd.OutOrStdout(), "export %s=%s\n", name, shellQuote(info.Secrets[name]))
+			}
+			if len(names) == 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "kamar: kamar keeps no secrets for %s that this computer may have\n", info.Repo)
+			}
+			return nil
+		},
+	})
+	return cmd
 }
