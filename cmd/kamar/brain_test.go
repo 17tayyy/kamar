@@ -128,7 +128,7 @@ func TestTheBrainSyncLeavesFilesTooLargeHereAndSaysSoOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir(), DeepgramKey: func() (string, error) { return "", errors.New("none") }}).Handler())
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir()}).Handler())
 	defer srv.Close()
 	_, token, _ := st.AddDevice("desk (worker)")
 	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
