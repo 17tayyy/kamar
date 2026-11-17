@@ -333,6 +333,7 @@ function FileDiff({
   mode,
   open,
   viewed,
+  changed,
   onToggle,
   onViewed,
   url,
@@ -341,6 +342,7 @@ function FileDiff({
   mode: "unified" | "split";
   open: boolean;
   viewed: boolean;
+  changed?: boolean;
   onToggle: () => void;
   onViewed: (v: boolean) => void;
   url?: string;
@@ -358,6 +360,7 @@ function FileDiff({
           {f.previous && f.previous !== f.path && <span className="faint">{f.previous} → </span>}
           {f.path}
         </span>
+        {changed && <span className="tag tint blue cd-changed">{t("changes.changedSince")}</span>}
         <span className="cd-stat">
           {f.additions > 0 && <span className="plus">+{f.additions}</span>}
           {f.deletions > 0 && <span className="minus">−{f.deletions}</span>}
@@ -385,7 +388,15 @@ function FileDiff({
   );
 }
 
-function readViewed(key: string): Record<string, boolean> {
+// fingerprint tells one version of a file's diff from another, for a viewed mark to hold only until the file changes.
+function fingerprint(patch?: string): string {
+  let h = 5381;
+  const p = patch || "";
+  for (let i = 0; i < p.length; i++) h = ((h << 5) + h + p.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + ":" + p.length;
+}
+
+function readViewed(key: string): Record<string, string | boolean> {
   try {
     return JSON.parse(localStorage.getItem(key) || "{}");
   } catch {
@@ -401,6 +412,7 @@ export function ChangesView({
   commitURL,
   fileURL,
   review,
+  bar,
 }: {
   files: Patch[];
   commits: Commit[];
@@ -408,6 +420,8 @@ export function ChangesView({
   commitURL?: (sha: string) => string;
   fileURL?: string;
   review?: Review;
+  // bar is more to choose from on the bar above the diffs, such as which round's changes.
+  bar?: React.ReactNode;
 }) {
   const [comments, setComments] = useState<LineComment[]>(() => (review ? readComments(review.key) : []));
   const [editing, setEditing] = useState<string | null>(null);
@@ -440,7 +454,10 @@ export function ChangesView({
   // Side by side does not fit a phone.
   const narrow = typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches;
   const key = viewedKey;
-  const [viewed, setViewed] = useState<Record<string, boolean>>(() => readViewed(key));
+  // A file stays viewed while its diff is the one the user marked; one that changed since says so.
+  const [marks, setViewed] = useState<Record<string, string | boolean>>(() => readViewed(key));
+  const viewed = useMemo(() => Object.fromEntries(all.map((f) => [f.path, marks[f.path] === fingerprint(f.patch)])), [marks, all]);
+  const changedSince = (f: Patch) => typeof marks[f.path] === "string" && marks[f.path] !== fingerprint(f.patch);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [q, setQ] = useState("");
   const main = useRef<HTMLDivElement>(null);
@@ -456,7 +473,8 @@ export function ChangesView({
   const files = data.files.filter((f) => !q || f.path.toLowerCase().includes(q.toLowerCase()));
   const isOpen = (f: Patch) => (f.path in closed ? !closed[f.path] : !(viewed[f.path] || generated.test(f.path)));
   const mark = (path: string, v: boolean) => {
-    const next = { ...viewed, [path]: v };
+    const f = all.find((x) => x.path === path);
+    const next = { ...marks, [path]: fingerprint(f?.patch) };
     if (!v) delete next[path];
     setViewed(next);
     if (v) setClosed({ ...closed, [path]: true });
@@ -490,8 +508,8 @@ export function ChangesView({
             const i = f.path.lastIndexOf("/");
             return (
               <li key={f.path}>
-                <button onClick={() => go(f.path)} className={viewed[f.path] ? "viewed" : ""} title={f.path}>
-                  {viewed[f.path] ? <Check size={12} className="ok" /> : <FileCode2 size={12} className="faint" />}
+                <button onClick={() => go(f.path)} className={viewed[f.path] ? "viewed" : ""} title={changedSince(f) ? t("changes.changedSince") : f.path}>
+                  {viewed[f.path] ? <Check size={12} className="ok" /> : changedSince(f) ? <span className="cd-changed-dot" /> : <FileCode2 size={12} className="faint" />}
                   <span className="name">{f.path.slice(i + 1)}</span>
                   {i > 0 && <span className="dir faint">{f.path.slice(0, i)}</span>}
                   <span className={"cd-status s-" + f.status}>{statusLetter[f.status] || "M"}</span>
@@ -519,6 +537,7 @@ export function ChangesView({
       </aside>
       <div className="cd-main" ref={main}>
         <div className="cd-bar-top">
+          {bar}
           <div className="seg desktop-only" role="group" aria-label={t("changes.view")}>
             <button className={mode === "unified" ? "on" : ""} onClick={() => setMode("unified")}>
               <Rows2 size={13} /> {t("changes.unified")}
@@ -541,6 +560,7 @@ export function ChangesView({
             mode={narrow ? "unified" : mode}
             open={isOpen(f)}
             viewed={!!viewed[f.path]}
+            changed={changedSince(f)}
             onToggle={() => setClosed({ ...closed, [f.path]: isOpen(f) })}
             onViewed={(v) => mark(f.path, v)}
             url={fileURL}
@@ -555,7 +575,7 @@ export function ChangesView({
 }
 
 // Changes is a pull request's files and diffs, read from GitHub when the user opens them.
-export function Changes({ repo, number, head, url }: { repo: string; number: string; head: string; url: string }) {
+export function Changes({ repo, number, url }: { repo: string; number: string; head?: string; url: string }) {
   const { data, error } = useData<{ files: Patch[]; commits: Commit[] }>(`/pulls/${repo}/${number}/changes`);
   if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
   if (!data)
@@ -564,12 +584,15 @@ export function Changes({ repo, number, head, url }: { repo: string; number: str
         <Skeleton rows={10} />
       </div>
     );
-  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}@${head}`} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
+  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
 }
 
 // TaskChanges is what a task's branch changed, as its run left it.
 export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: string; state?: string; canGoOn?: boolean }) {
-  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[] }>(`/tasks/${id}/changes`);
+  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[]; rounds?: { number: number; files: Patch[] }[] }>(
+    `/tasks/${id}/changes`,
+  );
+  const [round, setRound] = useState(0);
   if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
   if (!data)
     return (
@@ -578,7 +601,6 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
       </div>
     );
   const commits = data.commits.map((c) => ({ sha: c.sha, message: c.subject, author: c.author, date: c.date }));
-  const head = data.commits[data.commits.length - 1]?.sha || "";
   // Comments go to the task's agent: while it works it reads them at once, and once it ended it goes on with them.
   const running = state === "running";
   const review: Review = {
@@ -586,11 +608,26 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
     send: (text) => (running ? api(`/tasks/${id}/say`, { text }) : api(`/tasks/${id}/answer`, { answer: text })),
     cannot: running || canGoOn ? undefined : t("review.cannotTask"),
   };
+  const rounds = data.rounds || [];
+  const shown = round ? rounds.find((r) => r.number === round)?.files || data.files : data.files;
+  const bar = rounds.length > 1 && (
+    <div className="seg" role="group" aria-label={t("changes.round", { n: "" })}>
+      <button className={round === 0 ? "on" : ""} onClick={() => setRound(0)}>
+        {t("changes.allRounds")}
+      </button>
+      {[...rounds].reverse().map((r) => (
+        <button key={r.number} className={round === r.number ? "on" : ""} onClick={() => setRound(r.number)}>
+          {t("changes.round", { n: r.number })}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <ChangesView
-      files={data.files}
+      files={shown}
+      bar={bar}
       commits={commits}
-      viewedKey={`kamar:viewed:task:${id}@${head}`}
+      viewedKey={`kamar:viewed:task:${id}` + (round ? ":r" + round : "")}
       commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined}
       review={review}
     />

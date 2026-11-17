@@ -115,7 +115,9 @@ type Round struct {
 	Gates       []gates.Outcome
 	Review      *Review
 	Told        string `json:",omitempty"`
-	Asked       string `json:",omitempty"`
+	// Changes are what the round changed, from the commit it started on to the one it ended on.
+	Changes []repo.Change `json:",omitempty"`
+	Asked   string        `json:",omitempty"`
 }
 
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
@@ -247,6 +249,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 			return r, perr
 		}
 		prompt += f.writeIn("Write your final summary in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
+		started, _ := r.Worktree.Head(ctx)
 		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
 			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: inbox,
 		}, r.Worktree)
@@ -259,6 +262,9 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		}
 		if round.CommittedBy, err = f.commitLeftovers(ctx, r.Worktree, t); err != nil {
 			return r, err
+		}
+		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" && ended != started {
+			round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
 		}
 		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 			return r, err

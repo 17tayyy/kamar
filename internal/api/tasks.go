@@ -30,6 +30,10 @@ func (s *Server) taskChanges(w http.ResponseWriter, r *http.Request) {
 	var rep struct {
 		Log     []repo.Made   `json:"Log"`
 		Changes []repo.Change `json:"Changes"`
+		Rounds  []struct {
+			Number  int
+			Changes []repo.Change
+		}
 	}
 	if len(t.Report) > 0 {
 		_ = json.Unmarshal(t.Report, &rep)
@@ -40,7 +44,21 @@ func (s *Server) taskChanges(w http.ResponseWriter, r *http.Request) {
 	if rep.Changes == nil {
 		rep.Changes = []repo.Change{}
 	}
-	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL})
+	// What each round changed, when there was more than one with changes, for the user to read just the last fix.
+	type roundChanges struct {
+		Number int           `json:"number"`
+		Files  []repo.Change `json:"files"`
+	}
+	rounds := []roundChanges{}
+	for _, rd := range rep.Rounds {
+		if len(rd.Changes) > 0 {
+			rounds = append(rounds, roundChanges{rd.Number, rd.Changes})
+		}
+	}
+	if len(rounds) < 2 {
+		rounds = []roundChanges{}
+	}
+	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL, "rounds": rounds})
 }
 
 // duplicateTask makes a new task asking the same on the same repository, in the backlog or started at once.

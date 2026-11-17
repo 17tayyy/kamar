@@ -132,12 +132,11 @@ function Changes({ c, state }: { c: Conversation; state?: SessionChanges }) {
     );
   const gh = c.repo?.includes("/") ? c.repo : undefined;
   const commits = (state.commits || []).map((m) => ({ sha: m.sha, message: m.subject, author: m.author, date: m.date }));
-  const head = commits[commits.length - 1]?.sha || c.updated;
   return (
     <ChangesView
       files={(state.files || []) as never}
       commits={commits}
-      viewedKey={`kamar:viewed:session:${c.id}@${head}`}
+      viewedKey={`kamar:viewed:session:${c.id}`}
       commitURL={gh && c.pr ? (sha) => `https://github.com/${gh}/commit/${sha}` : undefined}
       review={{ key: "session:" + c.id, send: (text) => api(`/conversations/${c.id}/messages`, { text }).then(() => changed()) }}
     />

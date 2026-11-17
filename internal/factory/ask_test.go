@@ -53,6 +53,9 @@ func TestATaskWaitsForTheUsersAnswerAndGoesOn(t *testing.T) {
 	if !r2.Done() || r2.Question != "" || len(r2.Rounds) != 2 || r2.Worktree != r.Worktree || len(r2.Commits) != 2 {
 		t.Fatalf("after the answer: %+v", r2)
 	}
+	if rd := r2.Rounds[1]; len(rd.Changes) == 0 || len(r2.Rounds[0].Changes) == 0 {
+		t.Errorf("the rounds do not keep what each changed: %+v / %+v", r2.Rounds[0].Changes, rd.Changes)
+	}
 	if rd := r2.Rounds[1]; rd.Number != 2 || rd.Told != "Many lines." || rd.Review == nil || len(rd.Gates) != 1 {
 		t.Errorf("the round after the answer = %+v", rd)
 	}

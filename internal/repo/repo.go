@@ -421,6 +421,15 @@ func (w Worktree) Changes(ctx context.Context, limit int) ([]Change, error) {
 	return parseDiff(out, limit), nil
 }
 
+// ChangesBetween is what changed from one commit to another, file by file.
+func (w Worktree) ChangesBetween(ctx context.Context, from, to string, limit int) ([]Change, error) {
+	out, err := git(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "-M", from+".."+to)
+	if err != nil {
+		return nil, err
+	}
+	return parseDiff(out, limit), nil
+}
+
 // IgnoreUntracked has git ignore, in this clone's worktrees, the files and folders no one tracks now, such as what a
 // setup made (a .env, the dependencies), so that nothing commits them.
 func (w Worktree) IgnoreUntracked(ctx context.Context) error {
