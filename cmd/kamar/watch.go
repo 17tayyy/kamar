@@ -18,11 +18,11 @@ import (
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
-func newWatchCmd() *cobra.Command {
+func newSyncCmd() *cobra.Command {
 	var af agentFlags
 	var briefs int
 	cmd := &cobra.Command{
-		Use:   "watch",
+		Use:   "sync",
 		Short: "Read the pull requests and releases of kamar's repositories now, and brief the pull requests",
 		Long: "Read the pull requests and releases of the repositories in kamar.yaml now, everyone's and not\n" +
 			"only kamar's, and brief up to --briefs of the pull requests that need it: an agent that only\n" +
@@ -124,7 +124,7 @@ func newPRsCmd() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			if len(pulls) == 0 {
-				fmt.Fprintln(out, "no open pull requests: kamar watch reads them")
+				fmt.Fprintln(out, "no open pull requests: kamar sync reads them")
 				return nil
 			}
 			overlaps := watch.Overlaps(pulls)
@@ -270,7 +270,7 @@ func showPull(out io.Writer, p store.Pull, overlap []int) {
 	}
 	b, ok := pullBrief(p)
 	if !ok {
-		fmt.Fprintln(out, "\nno brief yet: kamar watch writes it")
+		fmt.Fprintln(out, "\nno brief yet: kamar sync writes it")
 		return
 	}
 	if !b.Good() {
@@ -358,7 +358,7 @@ func newReleasesCmd() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			if len(rels) == 0 {
-				fmt.Fprintln(out, "no releases yet: kamar watch reads them")
+				fmt.Fprintln(out, "no releases yet: kamar sync reads them")
 				return nil
 			}
 			for _, r := range rels {

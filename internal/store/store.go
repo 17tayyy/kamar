@@ -266,7 +266,15 @@ CREATE TABLE cached (
 	error TEXT NOT NULL DEFAULT '',
 	at    TEXT NOT NULL
 );`, `
-ALTER TABLE tasks ADD COLUMN cleanup TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN cleanup TEXT NOT NULL DEFAULT '';`, `
+CREATE TABLE follows (
+	session    TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	target     TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (session, kind, target)
+);
+CREATE INDEX follows_target ON follows(kind, target);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -681,7 +689,11 @@ func (s *Store) SetText(id, text string) error {
 // Delete removes a task that does not run nor wait to run.
 func (s *Store) Delete(id string) error {
 	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
-	return affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy))
+	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id)
+	return err
 }
 
 // TaskMessage is what the user said to a task's agent while it worked, and when it reached the agent, if it did.

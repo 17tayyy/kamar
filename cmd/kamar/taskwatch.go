@@ -1,0 +1,498 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func newWatchCmd() *cobra.Command {
+	var w taskWatch
+	var on []string
+	var local bool
+	cmd := &cobra.Command{
+		Use:   "watch",
+		Short: "Print a line each time a task this Claude Code session follows is done, asks something or stops",
+		Long: `Print a line each time a task this Claude Code session queued or follows is done, waits for the user, stops
+short or is cancelled, and nothing for the rounds in between. The session is the one CLAUDE_CODE_SESSION_ID names;
+--task, --repo, --project and --all watch something else instead. It ends once nothing it watches is still in the
+backlog, queued or running; with --repo, --project or --all it never does.
+
+It remembers in a file of its own what it printed, so that started again it prints what happened meanwhile and
+never the same line twice. Run from Claude Code with Monitor, each line wakes the session.
+
+On a computer connected with kamar worker connect it watches that server's tasks, as kamar mcp does.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var err error
+			if w.on, err = parseOn(on); err != nil {
+				return err
+			}
+			w.session = mcp.CleanSession(os.Getenv("CLAUDE_CODE_SESSION_ID"))
+			if w.session == "" && len(w.tasks) == 0 && w.repo == "" && w.project == "" && !w.all {
+				return errors.New("this is not a Claude Code session, which CLAUDE_CODE_SESSION_ID would name: say what to watch with --task, --repo, --project or --all")
+			}
+			if w.statePath, err = watchStatePath(w.scope()); err != nil {
+				return err
+			}
+			w.out, w.errs = cmd.OutOrStdout(), cmd.ErrOrStderr()
+			ctx := cmd.Context()
+			if !local {
+				if wc, err := loadWorker(); err == nil {
+					c := wc.client()
+					c.HTTP = &http.Client{Timeout: time.Minute}
+					c.Session = w.session
+					w.call = remoteCall(c)
+					return w.run(ctx, remoteChanges(ctx, c))
+				}
+			}
+			cfg, err := config.Open("")
+			if err != nil {
+				return err
+			}
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			s := &mcp.Server{Store: k.store, Config: cfg, Version: release}
+			w.call = localCall(s, w.session)
+			return w.run(ctx, storeChanges(ctx, k.store, 2*time.Second))
+		},
+	}
+	cmd.Flags().StringSliceVar(&w.tasks, "task", nil, "watch these tasks, by id")
+	cmd.Flags().StringVar(&w.repo, "repo", "", "watch every task of this repository")
+	cmd.Flags().StringVar(&w.project, "project", "", "watch every task of this project")
+	cmd.Flags().BoolVar(&w.all, "all", false, "watch every task")
+	cmd.Flags().StringSliceVar(&on, "on", nil, "print only these: done, waiting, stopped (not_done, needs_human, failed), cancelled")
+	cmd.Flags().BoolVar(&local, "local", false, "watch this computer's kamar, even when it is connected to a server")
+	cmd.MarkFlagsMutuallyExclusive("task", "repo", "project", "all")
+	return cmd
+}
+
+// taskWatch prints a line for each change that asks something of the user in the tasks it watches: those the session
+// follows, or those its flags name.
+type taskWatch struct {
+	session       string
+	tasks         []string
+	repo, project string
+	all           bool
+	// on are the states worth a line, all of them when empty.
+	on        map[store.State]bool
+	statePath string
+	call      func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error)
+	out, errs io.Writer
+
+	seen   map[string]string
+	loaded bool
+	fresh  bool
+}
+
+// watched is a task as the tools list it, with what a line needs.
+type watched struct {
+	ID          string `json:"id"`
+	State       string `json:"state"`
+	Repo        string `json:"repo"`
+	Issue       string `json:"issue"`
+	Task        string `json:"task"`
+	PR          string `json:"pr"`
+	Why         string `json:"why"`
+	Question    string `json:"question"`
+	Secret      string `json:"secret"`
+	Ended       string `json:"ended"`
+	GatesPassed *bool  `json:"gates_passed"`
+	Review      *struct {
+		Approved bool   `json:"approved"`
+		Summary  string `json:"summary"`
+	} `json:"review"`
+}
+
+var notable = []store.State{store.Done, store.Waiting, store.NotDone, store.NeedsHuman, store.Failed, store.Cancelled}
+
+func parseOn(names []string) (map[store.State]bool, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	on := map[store.State]bool{}
+	for _, n := range names {
+		switch n = strings.ToLower(strings.TrimSpace(n)); n {
+		case "stopped":
+			on[store.NotDone], on[store.NeedsHuman], on[store.Failed] = true, true, true
+		case "done", "waiting", "not_done", "needs_human", "failed", "cancelled":
+			on[store.State(n)] = true
+		default:
+			return nil, fmt.Errorf("--on %q: say done, waiting, stopped, not_done, needs_human, failed or cancelled", n)
+		}
+	}
+	return on, nil
+}
+
+// scope names what this watch watches, and which lines it prints, for its file.
+func (w *taskWatch) scope() string {
+	var s string
+	switch {
+	case len(w.tasks) > 0:
+		ids := slices.Clone(w.tasks)
+		slices.Sort(ids)
+		s = "tasks:" + strings.Join(ids, ",")
+	case w.repo != "":
+		s = "repo:" + strings.ToLower(w.repo)
+	case w.project != "":
+		s = "project:" + w.project
+	case w.all:
+		s = "all"
+	default:
+		s = "session:" + w.session
+	}
+	var on []string
+	for st := range w.on {
+		on = append(on, string(st))
+	}
+	slices.Sort(on)
+	return s + "|on:" + strings.Join(on, ",")
+}
+
+func watchStatePath(scope string) (string, error) {
+	dir, err := brainStateDir()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(scope))
+	return filepath.Join(dir, "watch", hex.EncodeToString(sum[:8])+".json"), nil
+}
+
+// fetch reads the tasks watched, whether new ones may join them, and which of them were named one by one.
+func (w *taskWatch) fetch(ctx context.Context) (tasks []watched, endless bool, named map[string]bool, err error) {
+	named = map[string]bool{}
+	list := func(args map[string]any) error {
+		args["limit"] = 200
+		raw, err := w.call(ctx, "list_tasks", args)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &tasks)
+	}
+	switch {
+	case len(w.tasks) > 0:
+		for _, id := range w.tasks {
+			raw, err := w.call(ctx, "get_task", map[string]any{"id": id, "short": true})
+			if err != nil {
+				return nil, false, nil, err
+			}
+			var t watched
+			if err := json.Unmarshal(raw, &t); err != nil {
+				return nil, false, nil, err
+			}
+			tasks = append(tasks, t)
+			named[t.ID] = true
+		}
+		return tasks, false, named, nil
+	case w.repo != "":
+		return tasks, true, named, list(map[string]any{"repo": w.repo})
+	case w.project != "":
+		return tasks, true, named, list(map[string]any{"project": w.project})
+	case w.all:
+		return tasks, true, named, list(map[string]any{})
+	}
+	raw, err := w.call(ctx, "following", map[string]any{})
+	if err != nil {
+		return nil, false, nil, err
+	}
+	var f mcp.FollowingView
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return nil, false, nil, err
+	}
+	if err := list(map[string]any{"followed": true}); err != nil {
+		return nil, false, nil, err
+	}
+	for _, t := range tasks {
+		if slices.Contains(f.Tasks, t.ID) || (t.Issue != "" && slices.ContainsFunc(f.Issues, func(i string) bool { return strings.EqualFold(i, t.Issue) })) {
+			named[t.ID] = true
+		}
+	}
+	return tasks, f.Endless(), named, nil
+}
+
+// check compares the tasks with how they stood before, prints a line for each change that asks something of the
+// user, and says whether nothing it watches can change any more.
+func (w *taskWatch) check(ctx context.Context) (over bool, err error) {
+	if !w.loaded {
+		w.load()
+	}
+	tasks, endless, named, err := w.fetch(ctx)
+	if err != nil {
+		return false, err
+	}
+	if w.fresh && len(tasks) == 0 && !endless {
+		fmt.Fprintln(w.errs, "kamar watch: nothing to watch: this session has queued or followed no task yet")
+	}
+	slices.SortStableFunc(tasks, func(a, b watched) int { return strings.Compare(a.Ended, b.Ended) })
+	var lines []string
+	pending := false
+	for _, t := range tasks {
+		st := store.State(t.State)
+		if st == store.Backlog || st == store.Queued || st == store.Running || t.State == "stopping" {
+			pending = true
+		}
+		key := t.State + "@" + t.Ended
+		before, had := w.seen[t.ID]
+		w.seen[t.ID] = key
+		if before == key || !slices.Contains(notable, st) || (w.on != nil && !w.on[st]) {
+			continue
+		}
+		// The first time, what ended before is news only for what the session named one by one.
+		if !had && w.fresh && !named[t.ID] {
+			continue
+		}
+		lines = append(lines, newsLine(t))
+	}
+	for _, l := range lines {
+		fmt.Fprintln(w.out, l)
+	}
+	w.fresh = false
+	if err := w.save(); err != nil {
+		return false, err
+	}
+	return !endless && !pending, nil
+}
+
+func (w *taskWatch) load() {
+	w.loaded, w.seen = true, map[string]string{}
+	data, err := os.ReadFile(w.statePath)
+	if err != nil {
+		w.fresh = true
+		return
+	}
+	var st struct {
+		Seen map[string]string `json:"seen"`
+	}
+	if json.Unmarshal(data, &st) != nil || st.Seen == nil {
+		w.fresh = true
+		return
+	}
+	w.seen = st.Seen
+}
+
+func (w *taskWatch) save() error {
+	data, err := json.Marshal(map[string]any{"scope": w.scope(), "seen": w.seen})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(w.statePath), 0o700); err != nil {
+		return err
+	}
+	tmp := w.statePath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, w.statePath)
+}
+
+// run checks at once and on each change, until nothing it watches can change or ctx ends. A check that fails after
+// the first is said and tried again on the next change.
+func (w *taskWatch) run(ctx context.Context, changes <-chan struct{}) error {
+	over, err := w.check(ctx)
+	if err != nil {
+		return err
+	}
+	failing := false
+	for !over {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-changes:
+		}
+		over, err = w.check(ctx)
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return nil
+		case err != nil && !failing:
+			fmt.Fprintln(w.errs, "kamar watch: "+err.Error()+"; trying again on the next change")
+		}
+		failing = err != nil
+	}
+	return nil
+}
+
+// newsLine is one line for a change: what came of the task, and what it asks of the user.
+func newsLine(t watched) string {
+	head := "kamar task " + t.ID
+	where := ""
+	if t.Repo != "" {
+		where = " (" + t.Repo + ")"
+	}
+	what := oneLine(t.Task, 120)
+	why := oneLine(t.Why, 400)
+	if why == "" {
+		why = what
+	}
+	switch store.State(t.State) {
+	case store.Done:
+		var parts []string
+		if t.PR != "" {
+			parts = append(parts, "pull request "+t.PR)
+		} else {
+			parts = append(parts, "no pull request")
+		}
+		switch {
+		case t.GatesPassed == nil:
+		case *t.GatesPassed:
+			parts = append(parts, "gates passed")
+		default:
+			parts = append(parts, "gates failed")
+		}
+		switch {
+		case t.Review == nil:
+		case t.Review.Approved:
+			parts = append(parts, "reviewer approved: "+oneLine(t.Review.Summary, 300))
+		default:
+			parts = append(parts, "reviewer did not approve: "+oneLine(t.Review.Summary, 300))
+		}
+		return head + " done" + where + ": " + what + ". " + strings.Join(parts, "; ")
+	case store.Waiting:
+		if t.Secret != "" {
+			return head + " waits for the secret " + t.Secret + where + ", which the user stores in kamar's app: " + what
+		}
+		return head + " asks the user" + where + ": " + oneLine(t.Question, 1500)
+	case store.NotDone:
+		return head + " not done" + where + ": " + why
+	case store.NeedsHuman:
+		return head + " needs a person" + where + ": " + why
+	case store.Failed:
+		return head + " failed" + where + ": " + why
+	case store.Cancelled:
+		return head + " cancelled" + where + ": " + what
+	}
+	return head + " " + t.State + where
+}
+
+// oneLine is text on a single line, cut to n characters.
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// localCall runs the tools of this computer's kamar as the session.
+func localCall(s *mcp.Server, session string) func(context.Context, string, map[string]any) (json.RawMessage, error) {
+	return func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
+		raw, _ := json.Marshal(args)
+		out, err := s.Call(mcp.WithSession(ctx, session), tool, raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	}
+}
+
+// remoteCall runs the tools of kamar's server, as kamar mcp does for the session.
+func remoteCall(c remote.Client) func(context.Context, string, map[string]any) (json.RawMessage, error) {
+	return func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
+		msg, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": tool, "arguments": args}})
+		raw, err := c.MCP(ctx, msg)
+		if err != nil {
+			return nil, err
+		}
+		var res struct {
+			Result *struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+				IsError bool `json:"isError"`
+			} `json:"result"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return nil, fmt.Errorf("the server's answer: %w", err)
+		}
+		switch {
+		case res.Error != nil:
+			return nil, errors.New(res.Error.Message)
+		case res.Result == nil || len(res.Result.Content) == 0:
+			return nil, errors.New("the server's answer has no content")
+		case res.Result.IsError:
+			return nil, errors.New(res.Result.Content[0].Text)
+		}
+		return json.RawMessage(res.Result.Content[0].Text), nil
+	}
+}
+
+// remoteChanges signals each time the server says something changed, and when it connects again after the
+// connection dropped, since something may have changed meanwhile.
+func remoteChanges(ctx context.Context, c remote.Client) <-chan struct{} {
+	changes := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case changes <- struct{}{}:
+		default:
+		}
+	}
+	go func() {
+		wait := time.Second
+		for ctx.Err() == nil {
+			start := time.Now()
+			_ = c.Events(ctx, func(kind string) {
+				if kind == "changed" || kind == "hello" {
+					signal()
+				}
+			})
+			if time.Since(start) > time.Minute {
+				wait = time.Second
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = min(wait*2, 30*time.Second)
+		}
+	}()
+	return changes
+}
+
+// storeChanges signals each time this computer's store changes, looking every so often.
+func storeChanges(ctx context.Context, s *store.Store, every time.Duration) <-chan struct{} {
+	changes := make(chan struct{}, 1)
+	go func() {
+		last, _ := s.Version()
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			if v, err := s.Version(); err == nil && v != last {
+				last = v
+				select {
+				case changes <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	return changes
+}

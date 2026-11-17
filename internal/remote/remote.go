@@ -3,6 +3,7 @@
 package remote
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -31,6 +33,8 @@ type Client struct {
 	AccessID     string
 	AccessSecret string
 	HTTP         *http.Client
+	// Session is the Claude Code session the requests come from, when they do.
+	Session string
 }
 
 // Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
@@ -78,19 +82,27 @@ func (c Client) client() *http.Client {
 	return &h
 }
 
+// sign has a request carry this device's token, Cloudflare Access's service token and the Claude Code session.
+func (c Client) sign(req *http.Request) {
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if c.AccessID != "" {
+		req.Header.Set("CF-Access-Client-Id", c.AccessID)
+		req.Header.Set("CF-Access-Client-Secret", c.AccessSecret)
+	}
+	if c.Session != "" {
+		req.Header.Set(mcp.SessionHeader, c.Session)
+	}
+}
+
 func (c Client) do(ctx context.Context, method, path, ctype string, body []byte, out any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(c.Server, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
-	if c.AccessID != "" {
-		req.Header.Set("CF-Access-Client-Id", c.AccessID)
-		req.Header.Set("CF-Access-Client-Secret", c.AccessSecret)
-	}
+	c.sign(req)
 	res, err := c.client().Do(req)
 	if err != nil {
 		return 0, err
@@ -435,4 +447,45 @@ func (c Client) MCP(ctx context.Context, message []byte) ([]byte, error) {
 	var out json.RawMessage
 	_, err := c.do(ctx, http.MethodPost, "/api/mcp", "application/json", message, &out)
 	return out, err
+}
+
+// Events listens to the server's events until ctx ends or the connection drops, and hands the type of each to seen.
+func (c Client) Events(ctx context.Context, seen func(kind string)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/events", nil)
+	if err != nil {
+		return err
+	}
+	c.sign(req)
+	req.Header.Set("Accept", "text/event-stream")
+	hc := c.client()
+	hc.Timeout = 0
+	res, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	switch {
+	case res.StatusCode/100 == 3:
+		return errors.New("the server sent kamar to sign in, as Cloudflare Access does: give kamar worker connect a service token Access lets in")
+	case res.StatusCode/100 != 2:
+		return fmt.Errorf("the server answered %s", res.Status)
+	}
+	scanner := bufio.NewScanner(res.Body)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	for scanner.Scan() {
+		data, ok := strings.CutPrefix(scanner.Text(), "data:")
+		if !ok {
+			continue
+		}
+		var e struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(data)), &e) == nil {
+			seen(e.Type)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	return io.ErrUnexpectedEOF
 }
