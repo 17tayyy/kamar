@@ -1183,7 +1183,11 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
                 <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
               </span>
               <span className="sub">
-                {m.online ? t("where.on", { slots: m.slots }) : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
+                {m.slots === 0
+                  ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
+                  : m.online
+                    ? t("where.on", { slots: m.slots })
+                    : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
                 {m.running > 0 && " · " + tn("where.running", m.running)}
                 {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
               </span>

@@ -46,7 +46,9 @@ export function MachinePicker({ value, onChange, align = "left" }: { value: stri
     };
   }, [open]);
   const chosen = machines?.find((m) => m.name === value);
-  const options: { name: string; machine?: Machine }[] = [{ name: "" }, ...(machines || []).map((m) => ({ name: m.name, machine: m }))];
+  // A computer that takes no tasks, such as one connected only for Claude Code's sessions, is no place to run one.
+  const takers = (machines || []).filter((m) => m.slots > 0 || m.name === value);
+  const options: { name: string; machine?: Machine }[] = [{ name: "" }, ...takers.map((m) => ({ name: m.name, machine: m }))];
   return (
     <div className="mp" ref={ref}>
       <button

@@ -742,9 +742,14 @@ func (s *Server) Machine(name string) (string, error) {
 	var names []string
 	for _, m := range ms {
 		if strings.EqualFold(m.Name, name) {
+			if m.Slots == 0 {
+				return "", fmt.Errorf("%s takes no tasks: it is connected for Claude Code's sessions, and runs no kamar worker", m.Name)
+			}
 			return m.Name, nil
 		}
-		names = append(names, m.Name)
+		if m.Slots > 0 {
+			names = append(names, m.Name)
+		}
 	}
 	if len(names) == 0 {
 		return "", fmt.Errorf("kamar knows no computer named %q: none has connected yet, so tasks run on its server", name)

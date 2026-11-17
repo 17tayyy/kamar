@@ -24,6 +24,7 @@ type SessionRepo struct {
 // phone or a browser.
 func (s *Server) sessionRepo(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
+	_ = s.Store.TouchMachine(d.ID)
 	gr, ok := github.ParseRemote(strings.TrimSpace(r.URL.Query().Get("remote")))
 	if !ok || s.Tools == nil {
 		reply(w, http.StatusOK, SessionRepo{Version: s.Version, Gates: []string{}})

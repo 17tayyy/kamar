@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // userMCP answers one message of the Model Context Protocol from a Claude Code session of the user's, on any of their
@@ -14,6 +16,9 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 	if s.Tools == nil {
 		fail(w, http.StatusServiceUnavailable, errors.New("this kamar serves no tools"))
 		return
+	}
+	if d, ok := r.Context().Value(deviceKey{}).(store.Device); ok {
+		_ = s.Store.TouchMachine(d.ID)
 	}
 	message, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err != nil {

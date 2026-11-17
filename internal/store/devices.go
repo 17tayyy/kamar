@@ -241,6 +241,13 @@ func (s *Store) SetMachine(device, name string, slots int) error {
 	return tx.Commit()
 }
 
+// TouchMachine records that kamar on one of the user's computers used kamar's server just now, as a Claude Code session
+// on it does, though it asked for no work.
+func (s *Store) TouchMachine(device string) error {
+	_, err := s.db.Exec(`UPDATE devices SET worked_at = ? WHERE id = ? AND machine != ''`, stamp(time.Now()), device)
+	return err
+}
+
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
 	return many(s.db, `SELECT machine, id, slots, worked_at FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
