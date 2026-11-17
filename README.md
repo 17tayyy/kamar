@@ -123,7 +123,10 @@ server keeps everything in sync and runs the rest. On each, `kamar worker connec
 https://kamar.example.com` asks to be paired, which you approve on the server with `kamar pair`,
 and `kamar worker` runs the tasks meant for that computer. Each task says where it runs, the
 server or one of your computers, and waits for that computer while it is off; Settings says
-where new tasks go.
+where new tasks go. A computer runs the setup and the checks of one task at a time, and gives
+each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `worker.yaml`,
+the agents, setups and checks of all its tasks share at most that much memory, in a systemd
+user slice.
 
 ## How it is meant to work
 

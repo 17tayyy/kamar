@@ -21,7 +21,7 @@ var trialTemplate = template.Must(template.New("trial").Parse(`Your change passe
 
 - Kamar gives this trial to one task at a time on this computer, and others wait for it: be quick, start only what the change needs, and stop everything you started before you finish, containers included.
 - Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, say you could not try it and why.
-- Go through the path your change touches and look at what happens. If the trial shows a problem in your change, fix it, run the checks that apply, commit, and try again.
+- Go through the path your change touches and look at what happens. If the trial shows a problem in your change, fix it, run the lint, the type checks and the tests of what you changed, commit, and try again.
 - Say what you could not try, such as what needs a secret, a service or a device you lack.
 
 End your reply with a line that starts with "Verified:" and says what you ran and what you saw, or "Verified: not run" and why.

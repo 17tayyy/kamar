@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,7 +107,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if bin == "" {
 		bin = "claude"
 	}
-	cmd := exec.Command(bin, s.args()...)
+	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
 	cmd.Env = append(proc.CleanEnv(), s.Env...)
 	var stdin io.WriteCloser

@@ -78,7 +78,7 @@ func Setup(ctx context.Context, dir, command string, timeout time.Duration, env 
 
 func run(ctx context.Context, dir string, g Gate, timeout time.Duration, env []string) Outcome {
 	o := Outcome{Gate: g, ExitCode: -1}
-	cmd := exec.Command("sh", "-c", g.Command)
+	cmd := proc.Command("sh", "-c", g.Command)
 	cmd.Dir = dir
 	cmd.Env = append(proc.CleanEnv(), env...)
 	var out tail

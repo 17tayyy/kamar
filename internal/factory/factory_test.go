@@ -313,3 +313,60 @@ func TestANewWorktreeIsSetUpBeforeItsAgentStarts(t *testing.T) {
 		t.Errorf("the setup's output = %q", r.Setup.Output)
 	}
 }
+
+func TestTasksOnOneComputerTakeTurnsForTheirSetupAndGates(t *testing.T) {
+	src, shared := source(t), t.TempDir()
+	f := newFake(t).factory(t, false)
+	f.Runner.Binary = writeScript(t, `cat > /dev/null; echo "$PWD" > done.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","num_turns":1}'`)
+	heavy := `mkdir "` + shared + `/busy" 2>/dev/null || echo "$KAMAR_TASK" >> "` + shared + `/overlaps"; sleep 0.2; rmdir "` + shared + `/busy" 2>/dev/null; true`
+	errs := make(chan error, 4)
+	for i := range 4 {
+		go func() {
+			r, err := f.Run(context.Background(), Task{ID: fmt.Sprintf("t%d", i), Source: src, Text: "x", Setup: heavy,
+				Gates: []gates.Gate{{Name: "tests", Command: heavy}, {Name: "lint", Command: heavy}}})
+			if err == nil && !r.Done() {
+				err = fmt.Errorf("report = %+v", r)
+			}
+			errs <- err
+		}()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if overlaps, err := os.ReadFile(filepath.Join(shared, "overlaps")); err == nil {
+		t.Errorf("setups or gates of two tasks ran at once, seen by %q", overlaps)
+	}
+}
+
+func TestTheAgentSetupAndGatesGetTheFactorysEnv(t *testing.T) {
+	seen := t.TempDir()
+	f := newFake(t).factory(t, false)
+	f.Env = []string{"PYTEST_XDIST_AUTO_NUM_WORKERS=5"}
+	f.Runner.Binary = writeScript(t, `cat > /dev/null; echo "$PYTEST_XDIST_AUTO_NUM_WORKERS" > "`+seen+`/agent"; echo x > done.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","num_turns":1}'`)
+	check := `test "$PYTEST_XDIST_AUTO_NUM_WORKERS" = 5`
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "x", Setup: check, Gates: []gates.Gate{{Name: "tests", Command: check}}})
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(seen, "agent")); strings.TrimSpace(string(got)) != "5" {
+		t.Errorf("the agent got PYTEST_XDIST_AUTO_NUM_WORKERS=%q", got)
+	}
+}
+
+func TestPytestWorkersShareTheCoresAmongTheSlots(t *testing.T) {
+	t.Setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", "")
+	os.Unsetenv("PYTEST_XDIST_AUTO_NUM_WORKERS")
+	for _, c := range []struct{ cores, slots, want int }{{16, 3, 5}, {16, 1, 16}, {4, 3, 2}, {2, 4, 2}, {8, 0, 8}} {
+		if got, want := PytestWorkers(c.cores, c.slots), fmt.Sprintf("PYTEST_XDIST_AUTO_NUM_WORKERS=%d", c.want); got != want {
+			t.Errorf("PytestWorkers(%d, %d) = %q, want %q", c.cores, c.slots, got, want)
+		}
+	}
+	t.Setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", "3")
+	if got := PytestWorkers(16, 3); got != "PYTEST_XDIST_AUTO_NUM_WORKERS=3" {
+		t.Errorf("with it in the environment, PytestWorkers = %q", got)
+	}
+}

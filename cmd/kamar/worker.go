@@ -20,6 +20,8 @@ import (
 	"golang.org/x/term"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -28,9 +30,12 @@ import (
 // workerConfig is how this computer reaches kamar's server: its address, this computer's name and token there, how
 // many tasks it runs at once, and the Cloudflare Access service token, when Access is in front of the server.
 type workerConfig struct {
-	Server       string `yaml:"server"`
-	Machine      string `yaml:"machine"`
-	Slots        int    `yaml:"slots"`
+	Server  string `yaml:"server"`
+	Machine string `yaml:"machine"`
+	Slots   int    `yaml:"slots"`
+	// Memory, such as 10G, is the most memory the agents, setups and gates of all its tasks take together; empty for
+	// no limit.
+	Memory       string `yaml:"memory,omitempty"`
 	Token        string `yaml:"token"`
 	AccessID     string `yaml:"access_id,omitempty"`
 	AccessSecret string `yaml:"access_secret,omitempty"`
@@ -138,8 +143,20 @@ func newWorkerCmd() *cobra.Command {
 			if slots <= 0 {
 				slots = max(wc.Slots, 1)
 			}
+			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
 			out := &lockedWriter{w: cmd.OutOrStdout()}
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			if wc.Memory != "" {
+				limit, err := proc.ParseSize(wc.Memory)
+				if err != nil {
+					return fmt.Errorf("memory in worker.yaml: %w", err)
+				}
+				if err := proc.Confine(cmd.Context(), limit); err != nil {
+					say(fmt.Sprintf("the tasks run with no memory limit, since this computer's systemd cannot hold them to %s: %v", wc.Memory, err))
+				} else {
+					say(fmt.Sprintf("the tasks take at most %s of memory together, in systemd's %s", wc.Memory, proc.Slice))
+				}
+			}
 			rc := &remoteControl{say: say}
 			update := selfUpdate(wc.client())
 			w := &remote.Worker{
