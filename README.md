@@ -63,7 +63,9 @@ repos:
   what they changed, which risks are new and which went away. Kamar briefs a private
   repository's pull requests on its own, and a public one's, where anyone can open one, only
   when you ask on its page; each repository's settings change that. `kamar pr owner/name#7` shows
-  a brief whole, and `kamar releases` shows what reached production and why.
+  a brief whole, and `kamar releases` shows what reached production and why. `kamar sync`
+  reads the pull requests and releases and briefs them at once, as `kamar serve` does every few
+  minutes; it was called `kamar watch` before, a name that now follows tasks.
 - Kamar's plugin for Claude Code (`claude plugin marketplace add <this repository>`, then
   `claude plugin install kamar@kamar`) gives every session the same: what is going on, the
   tasks, the pull requests and their briefs, the releases, and work to queue, answer, stop

@@ -56,9 +56,12 @@ mind it when queueing many at once.
 This session hears only of the tasks it queued or follows, never of everything kamar does.
 
 - After `add_task`, run `kamar watch` with the Monitor tool, unless this session has one running already: with the
-  longest timeout Monitor allows, and again whenever it times out while a task you follow is still in the backlog,
-  queued or running. It ends on its own once nothing it watches can change; after `answer_task` or `start_task`, run
-  it again if it ended. It prints one line each time a task ends, waits or stops, and nothing for the rounds between.
+  longest timeout Monitor allows, and again whenever it times out. It ends on its own only once every task it
+  watches has ended (done, not done, needing a person, failed or cancelled), and keeps going while one waits for the
+  user, so that it hears how the task goes on when the user answers in the app or stores a secret; it never ends
+  while this session follows an issue, a repository, a project or all. If a task you follow goes on after it ended,
+  as when you pass `answer_task` on a done task, run it again. It prints one line each time a task ends, waits or
+  stops, and nothing for the rounds between.
 - For a task you did not queue, `follow` it first, then make sure `kamar watch` runs; `follow` also takes an issue, a
   repository, a project or all, and `unfollow` stops any of them. `following` says what this session follows, and
   `status` and `list_tasks` with `followed` show only that.
