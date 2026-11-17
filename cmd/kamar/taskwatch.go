@@ -32,8 +32,10 @@ func newWatchCmd() *cobra.Command {
 		Short: "Print a line each time a task this Claude Code session follows is done, asks something or stops",
 		Long: `Print a line each time a task this Claude Code session queued or follows is done, waits for the user, stops
 short or is cancelled, and nothing for the rounds in between. The session is the one CLAUDE_CODE_SESSION_ID names;
---task, --repo, --project and --all watch something else instead. It ends once nothing it watches is still in the
-backlog, queued or running; with --repo, --project or --all it never does.
+--task, --repo, --project and --all watch something else instead. It ends once every task it watches has ended:
+done, not done, needing a person, failed or cancelled, and not while one waits for the user. It never ends with
+--repo, --project or --all, nor while the session follows an issue, a repository, a project or all, which new tasks
+may join.
 
 It remembers in a file of its own what it printed, so that started again it prints what happened meanwhile and
 never the same line twice. Run from Claude Code with Monitor, each line wakes the session.
@@ -60,7 +62,7 @@ On a computer connected with kamar worker connect it watches that server's tasks
 					c.HTTP = &http.Client{Timeout: time.Minute}
 					c.Session = w.session
 					w.call = remoteCall(c)
-					return w.run(ctx, remoteChanges(ctx, c))
+					return w.run(ctx, remoteChanges(ctx, c, w.errs))
 				}
 			}
 			cfg, err := config.Open("")
@@ -248,7 +250,7 @@ func (w *taskWatch) check(ctx context.Context) (over bool, err error) {
 	pending := false
 	for _, t := range tasks {
 		st := store.State(t.State)
-		if st == store.Backlog || st == store.Queued || st == store.Running || t.State == "stopping" {
+		if st == store.Backlog || st == store.Queued || st == store.Running || st == store.Waiting || t.State == "stopping" {
 			pending = true
 		}
 		key := t.State + "@" + t.Ended
@@ -440,8 +442,9 @@ func remoteCall(c remote.Client) func(context.Context, string, map[string]any) (
 }
 
 // remoteChanges signals each time the server says something changed, and when it connects again after the
-// connection dropped, since something may have changed meanwhile.
-func remoteChanges(ctx context.Context, c remote.Client) <-chan struct{} {
+// connection dropped, since something may have changed meanwhile. It says on errs the first error of each series of
+// attempts that could not connect.
+func remoteChanges(ctx context.Context, c remote.Client, errs io.Writer) <-chan struct{} {
 	changes := make(chan struct{}, 1)
 	signal := func() {
 		select {
@@ -451,13 +454,23 @@ func remoteChanges(ctx context.Context, c remote.Client) <-chan struct{} {
 	}
 	go func() {
 		wait := time.Second
+		failing := false
 		for ctx.Err() == nil {
 			start := time.Now()
-			_ = c.Events(ctx, func(kind string) {
+			connected := false
+			err := c.Events(ctx, func(kind string) {
+				connected = true
 				if kind == "changed" || kind == "hello" {
 					signal()
 				}
 			})
+			switch {
+			case connected:
+				failing = false
+			case ctx.Err() == nil && !failing:
+				failing = true
+				fmt.Fprintln(errs, "kamar watch: cannot listen to the server's events: "+err.Error()+"; trying again")
+			}
 			if time.Since(start) > time.Minute {
 				wait = time.Second
 			}

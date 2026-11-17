@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -274,11 +275,19 @@ func TestWatchStartedAgainSaysWhatHappenedMeanwhileOnce(t *testing.T) {
 	}
 	finish(t, st, one, store.Waiting, factory.Report{Question: "Which reviewer?"}, "")
 	out, ended = watchAs(t, "a")
-	if out != "kamar task "+one+" asks the user (api): Which reviewer?\n" || !ended {
+	if out != "kamar task "+one+" asks the user (api): Which reviewer?\n" || ended {
 		t.Errorf("the same task waiting after it went on: %q, ended %v", out, ended)
 	}
 	if out, _ := watchAs(t, "a"); out != "" {
 		t.Errorf("never twice: %q", out)
+	}
+	// Answered elsewhere, as in the app, the task goes on and the watch that kept going hears how it ends.
+	if err := st.Answer(one, "The usual one."); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, st, one, store.Done, approved, "")
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+one+" done (api)") || !ended {
+		t.Errorf("once it was answered elsewhere: %q, ended %v", out, ended)
 	}
 }
 
@@ -343,7 +352,7 @@ func TestWatchReachesTheServerAsTheSessionAndConnectsAgain(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	changes := remoteChanges(ctx, c)
+	changes := remoteChanges(ctx, c, io.Discard)
 	for range 2 {
 		select {
 		case <-changes:
@@ -356,4 +365,50 @@ func TestWatchReachesTheServerAsTheSessionAndConnectsAgain(t *testing.T) {
 	if connects < 2 || len(sessions) != 1 || sessions[0] != "session-a" {
 		t.Errorf("connects %d, sessions %v", connects, sessions)
 	}
+}
+
+func TestWatchSaysOnceThatItCannotListenToTheServer(t *testing.T) {
+	var mu sync.Mutex
+	tries := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		tries++
+		mu.Unlock()
+		http.Error(w, "no", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	var errs syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	remoteChanges(ctx, remote.Client{Server: srv.URL, Token: "t"}, &errs)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		n := tries
+		mu.Unlock()
+		if n >= 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	if got := errs.String(); strings.Count(got, "cannot listen to the server's events") != 1 || !strings.Contains(got, "403") {
+		t.Errorf("stderr = %q", got)
+	}
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
 }

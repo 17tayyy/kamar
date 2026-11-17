@@ -179,8 +179,11 @@ type FollowingView struct {
 	Skipped  []string `json:"skipped,omitempty"`
 }
 
-// Endless says whether the session follows what new tasks may join: all of them, a repository's or a project's.
-func (v FollowingView) Endless() bool { return v.All || len(v.Repos) > 0 || len(v.Projects) > 0 }
+// Endless says whether the session follows what new tasks may join: all of them, or an issue's, a repository's or
+// a project's.
+func (v FollowingView) Endless() bool {
+	return v.All || len(v.Issues) > 0 || len(v.Repos) > 0 || len(v.Projects) > 0
+}
 
 func (s *Server) followingView(ctx context.Context) (FollowingView, error) {
 	session := s.session(ctx)

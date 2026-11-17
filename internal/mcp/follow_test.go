@@ -95,7 +95,10 @@ func TestFollowingAndUnfollowing(t *testing.T) {
 	if !slices.Equal(ids(lines), []string{ids0["done"]}) {
 		t.Errorf("list_tasks followed = %v", ids(lines))
 	}
-	asOK(t, s, "c", "follow", `{"issue":"ENG-9"}`, nil)
+	asOK(t, s, "c", "follow", `{"issue":"ENG-9"}`, &v)
+	if !v.Endless() {
+		t.Errorf("an issue may get new tasks: %+v", v)
+	}
 	asOK(t, s, "c", "list_tasks", `{"followed":true}`, &lines)
 	if want := sorted([]string{ids0["done"], web.ID}...); !slices.Equal(ids(lines), want) {
 		t.Errorf("following an issue = %v", ids(lines))
