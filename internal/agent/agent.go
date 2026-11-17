@@ -129,7 +129,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	}
 	proc.OwnGroup(cmd)
 	start := time.Now()
-	if err := cmd.Start(); err != nil {
+	if err := proc.Start(cmd); err != nil {
 		return Result{}, err
 	}
 	stopped, resulted := make(chan struct{}), make(chan struct{})

@@ -85,7 +85,7 @@ func run(ctx context.Context, dir string, g Gate, timeout time.Duration, env []s
 	cmd.Stdout, cmd.Stderr = &out, &out
 	proc.OwnGroup(cmd)
 	start := time.Now()
-	if err := cmd.Start(); err != nil {
+	if err := proc.Start(cmd); err != nil {
 		o.Output = err.Error()
 		return o
 	}

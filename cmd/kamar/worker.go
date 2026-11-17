@@ -151,7 +151,10 @@ func newWorkerCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("memory in worker.yaml: %w", err)
 				}
-				if err := proc.Confine(cmd.Context(), limit); err != nil {
+				warn := func(err error) {
+					say("a task's process runs with no memory limit, since this computer's systemd could not take it: " + err.Error())
+				}
+				if err := proc.Confine(cmd.Context(), limit, warn); err != nil {
 					say(fmt.Sprintf("the tasks run with no memory limit, since this computer's systemd cannot hold them to %s: %v", wc.Memory, err))
 				} else {
 					say(fmt.Sprintf("the tasks take at most %s of memory together, in systemd's %s", wc.Memory, proc.Slice))
