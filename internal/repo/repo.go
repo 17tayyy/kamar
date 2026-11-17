@@ -421,6 +421,45 @@ func (w Worktree) Changes(ctx context.Context, limit int) ([]Change, error) {
 	return parseDiff(out, limit), nil
 }
 
+// WorkingChanges is what the worktree changes over its base, committed or not, new files included: what a session
+// left, which it may not have committed.
+func (w Worktree) WorkingChanges(ctx context.Context, limit int) ([]Change, error) {
+	from, err := git(ctx, w.Dir, "merge-base", w.Base, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	out, err := git(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "-M", from)
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := git(ctx, w.Dir, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range strings.Split(strings.TrimRight(untracked, "\x00"), "\x00") {
+		if f == "" || i >= 300 || len(out) > 2*limit {
+			break
+		}
+		// git diff --no-index says it found a difference with exit status 1.
+		cmd := exec.CommandContext(ctx, "git", "diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", f)
+		cmd.Dir = w.Dir
+		d, _ := cmd.Output()
+		if len(d) > 0 {
+			out += "\n" + strings.TrimSpace(string(d))
+		}
+	}
+	return parseDiff(strings.TrimPrefix(out, "\n"), limit), nil
+}
+
+// WorkingDiffStat is the summary of WorkingChanges for files git already tracks.
+func (w Worktree) WorkingDiffStat(ctx context.Context) (string, error) {
+	from, err := git(ctx, w.Dir, "merge-base", w.Base, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return git(ctx, w.Dir, "diff", "--shortstat", from)
+}
+
 // parseDiff cuts a whole diff into its files.
 func parseDiff(out string, limit int) []Change {
 	var changes []Change

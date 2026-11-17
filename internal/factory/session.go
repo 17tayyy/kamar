@@ -102,9 +102,9 @@ func (f Factory) Session(ctx context.Context, t SessionTurn) (SessionResult, err
 	if err != nil {
 		return out, err
 	}
-	out.Changes, _ = w.Changes(ctx, 1<<20)
+	out.Changes, _ = w.WorkingChanges(ctx, 1<<20)
 	out.Log, _ = w.Log(ctx)
-	out.DiffStat, _ = w.DiffStat(ctx)
+	out.DiffStat, _ = w.WorkingDiffStat(ctx)
 	return out, nil
 }
 

@@ -14,6 +14,7 @@ import { Session } from "../components/Session";
 import { StatusIcon, Tag, stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
 import { later, toast } from "../components/Toast";
+import { Markdown } from "../components/Markdown";
 import { Topbar } from "../components/Topbar";
 import { ago, at, clock, lasted, whyText } from "../format";
 import { t } from "../i18n";
@@ -50,12 +51,12 @@ function Activity({ task }: { task: TaskView }) {
               <b>{t("activity.youSaid")}</b>
             </Event>
           )}
-          <Event glyph={<Bot size={13} />} note={r.agent_said && <div className="note">{r.agent_said}</div>}>
+          <Event glyph={<Bot size={13} />} note={r.agent_said && <div className="note md-note"><Markdown text={r.agent_said} /></div>}>
             <b>{t("activity.agent")}</b> {r.agent_stopped ? t("task.agentStopped", { why: r.agent_stopped }) : t("activity.round", { n: r.number, turns: r.turns })}
             {r.committed_by_kamar && <span className="faint"> · {t("task.committedByKamar")}</span>}
           </Event>
           {r.agent_asked && (
-            <Event glyph={<MessageCircleQuestionMark size={13} color="var(--accent)" />} note={<div className="note">{r.agent_asked}</div>}>
+            <Event glyph={<MessageCircleQuestionMark size={13} color="var(--accent)" />} note={<div className="note md-note"><Markdown text={r.agent_asked} /></div>}>
               <b>{t("activity.agentAsked")}</b>
             </Event>
           )}

@@ -40,7 +40,7 @@ function Session({ id }: { id: string }) {
   const here = "/sessions/" + id;
   const [publishing, setPublishing] = useState<Conversation>();
   const { data: state, reload } = useData<SessionChanges>(`/sessions/${id}/changes`);
-  const files = state?.files.length || 0;
+  const files = state?.files?.length || 0;
 
   return (
     <>
@@ -123,7 +123,7 @@ function Changes({ c, state }: { c: Conversation; state?: SessionChanges }) {
         <Skeleton rows={10} />
       </div>
     );
-  if (state.files.length === 0 && state.commits.length === 0)
+  if (!state.files?.length && !state.commits?.length)
     return (
       <div className="empty">
         <GitCompareArrows size={22} className="faint" />
@@ -131,11 +131,11 @@ function Changes({ c, state }: { c: Conversation; state?: SessionChanges }) {
       </div>
     );
   const gh = c.repo?.includes("/") ? c.repo : undefined;
-  const commits = state.commits.map((m) => ({ sha: m.sha, message: m.subject, author: m.author, date: m.date }));
-  const head = state.commits[state.commits.length - 1]?.sha || c.updated;
+  const commits = (state.commits || []).map((m) => ({ sha: m.sha, message: m.subject, author: m.author, date: m.date }));
+  const head = commits[commits.length - 1]?.sha || c.updated;
   return (
     <ChangesView
-      files={state.files as never}
+      files={(state.files || []) as never}
       commits={commits}
       viewedKey={`kamar:viewed:session:${c.id}@${head}`}
       commitURL={gh && c.pr ? (sha) => `https://github.com/${gh}/commit/${sha}` : undefined}

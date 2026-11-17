@@ -362,9 +362,15 @@ func (s *Server) sessionChanges(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	st := sessionState{Files: []repo.Change{}, Commits: []repo.Made{}}
+	st := sessionState{}
 	if len(c.Changes) > 0 {
 		_ = json.Unmarshal(c.Changes, &st)
+	}
+	if st.Files == nil {
+		st.Files = []repo.Change{}
+	}
+	if st.Commits == nil {
+		st.Commits = []repo.Made{}
 	}
 	reply(w, http.StatusOK, map[string]any{"files": st.Files, "commits": st.Commits, "pr": c.PR, "branch": c.Branch})
 }

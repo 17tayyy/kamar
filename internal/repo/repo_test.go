@@ -311,3 +311,28 @@ func TestTheBranchsCommitsAndChangesFileByFile(t *testing.T) {
 		t.Error("diffs past the limit were kept")
 	}
 }
+
+func TestWhatASessionLeftUncommittedIsAmongItsChanges(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
+	run("add", ".")
+	run("commit", "-qm", "init")
+	run("checkout", "-qb", "work")
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nchanged\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("new\n"), 0o644)
+	changes, err := (Worktree{Dir: dir, Base: "main"}).WorkingChanges(ctx, 1<<20)
+	if err != nil || len(changes) != 2 || changes[0].Path != "a.txt" || changes[1].Path != "new.txt" || changes[1].Status != "added" {
+		t.Fatalf("changes = %+v, %v", changes, err)
+	}
+}

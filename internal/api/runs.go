@@ -34,6 +34,8 @@ func parts(e agent.Event) []part {
 		switch {
 		case p.Delta != "":
 			out = append(out, part{Kind: "delta", Text: p.Delta})
+		case p.Tool == "StructuredOutput":
+			// How a reviewer or the learning step hands in its answer, which the apps show as a verdict or notes.
 		case p.Tool != "":
 			out = append(out, toolPart(p.Tool, p.Input))
 		default:
@@ -84,7 +86,10 @@ func detail(input map[string]any) string {
 		if k == "items" || k == "task" {
 			continue
 		}
-		kv = append(kv, fmt.Sprintf("%s=%v", k, input[k]))
+		switch v := input[k].(type) {
+		case string, float64, bool:
+			kv = append(kv, fmt.Sprintf("%s=%v", k, v))
+		}
 	}
 	return clip(strings.Join(kv, " "), 200)
 }
