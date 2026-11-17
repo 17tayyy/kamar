@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,8 @@ type Claimed struct {
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
+	// Platforms are the systems the server has its kamar for, its own among them.
+	Platforms []string `json:"platforms"`
 }
 
 // ClaimedTask is a task the server hands this computer, with who its commits are by when its project says, the
@@ -234,7 +237,8 @@ func (c Client) GitHubToken(ctx context.Context, task string) (string, error) {
 
 // Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.
 func (c Client) Download(ctx context.Context, path string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/kamar", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/kamar?platform="+
+		url.QueryEscape(runtime.GOOS+"/"+runtime.GOARCH), nil)
 	if err != nil {
 		return "", err
 	}
@@ -392,10 +396,25 @@ func (c Client) ClaimPairing(ctx context.Context, id string) (token string, wait
 	return out.Token, status == http.StatusAccepted, nil
 }
 
+// JoinConfig is what a computer gets when it joins kamar with the code of the command the app gave: the name the user
+// gave it and its own token.
+type JoinConfig struct {
+	Machine string `json:"machine"`
+	Token   string `json:"token"`
+}
+
+// Join connects this computer with code, once.
+func (c Client) Join(ctx context.Context, code string) (JoinConfig, error) {
+	var out JoinConfig
+	_, err := c.do(ctx, http.MethodPost, "/api/join/"+url.PathEscape(code)+"/config", "", nil, &out)
+	return out, err
+}
+
 // SessionRepo is what kamar's server knows of the repository with the git remote remote, for a Claude Code session in
 // it: its name, setup, gates and, for one of the user's computers, its secrets. An empty Repo when it is not one of
 // kamar's.
 type SessionRepo struct {
+	Version string            `json:"version"`
 	Repo    string            `json:"repo"`
 	Setup   string            `json:"setup"`
 	Gates   []string          `json:"gates"`

@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +15,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/access"
@@ -49,6 +46,8 @@ type Claimed struct {
 	// Version and Platform are this kamar's, for a computer that runs it too to update itself.
 	Version  string `json:"version,omitempty"`
 	Platform string `json:"platform,omitempty"`
+	// Platforms are the systems the server has this version of kamar for, its own among them.
+	Platforms []string `json:"platforms,omitempty"`
 }
 
 // Cleanup is a task whose worktree and branch a computer can remove, with the repository they are of.
@@ -104,7 +103,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, Version: s.Version, Platform: platform}
+	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, Version: s.Version, Platform: platform, Platforms: s.platforms()}
 	if out.Stop == nil {
 		out.Stop = []string{}
 	}
@@ -517,55 +516,10 @@ func writePrivate(path string, data []byte) error {
 // platform is what this kamar runs on, as GOOS/GOARCH.
 const platform = runtime.GOOS + "/" + runtime.GOARCH
 
-var self struct {
-	once sync.Once
-	path string
-	sum  string
-	err  error
-}
-
-// workerBinary gives a computer this kamar's own program, for it to run the same one: kamar on Linux serves it to
-// kamar in WSL, which then needs no updating by hand.
+// workerBinary gives a computer the kamar for its platform, this kamar's own program when it runs the same one: kamar
+// on Linux serves it to kamar in WSL, and kamar for macOS from its dist folder, so that none needs updating by hand.
 func (s *Server) workerBinary(w http.ResponseWriter, r *http.Request) {
-	self.once.Do(func() {
-		if self.path, self.err = os.Executable(); self.err != nil {
-			return
-		}
-		f, err := os.Open(self.path)
-		if err != nil {
-			self.err = err
-			return
-		}
-		defer f.Close()
-		h := sha256.New()
-		if _, err := io.Copy(h, f); err != nil {
-			self.err = err
-			return
-		}
-		self.sum = hex.EncodeToString(h.Sum(nil))
-	})
-	if self.err != nil {
-		fail(w, http.StatusInternalServerError, self.err)
-		return
-	}
-	f, err := os.Open(self.path)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Kamar-Version", s.Version)
-	w.Header().Set("X-Kamar-Platform", platform)
-	w.Header().Set("X-Kamar-Sha256", self.sum)
-	_, _ = io.Copy(w, f)
+	s.serveKamar(w, r.URL.Query().Get("platform"))
 }
 
 // workGitHub is a fresh GitHub token for the repository of a task the computer that asks runs, which it asks for

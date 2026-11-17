@@ -8675,3 +8675,28 @@ tr.ctx-on > td {
   line-height: 1.45;
   margin-top: 4px;
 }
+
+.connect-form,
+.connect-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.connect-form .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.connect-command code {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  overflow-wrap: anywhere;
+}
+

@@ -12,6 +12,7 @@ import (
 // SessionRepo is what kamar knows of the repository a Claude Code session of the user's opens in: its name, the
 // command that readies a new worktree of it, its gates, and its secrets, which only the user's computers get.
 type SessionRepo struct {
+	Version string            `json:"version"`
 	Repo    string            `json:"repo"`
 	Setup   string            `json:"setup,omitempty"`
 	Gates   []string          `json:"gates"`
@@ -25,15 +26,15 @@ func (s *Server) sessionRepo(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	gr, ok := github.ParseRemote(strings.TrimSpace(r.URL.Query().Get("remote")))
 	if !ok || s.Tools == nil {
-		reply(w, http.StatusOK, SessionRepo{Gates: []string{}})
+		reply(w, http.StatusOK, SessionRepo{Version: s.Version, Gates: []string{}})
 		return
 	}
 	rp, err := s.Tools.Configured(r.Context(), gr.String())
 	if err != nil {
-		reply(w, http.StatusOK, SessionRepo{Gates: []string{}})
+		reply(w, http.StatusOK, SessionRepo{Version: s.Version, Gates: []string{}})
 		return
 	}
-	out := SessionRepo{Repo: gr.String(), Setup: rp.Setup, Gates: rp.Gates}
+	out := SessionRepo{Version: s.Version, Repo: gr.String(), Setup: rp.Setup, Gates: rp.Gates}
 	if out.Gates == nil {
 		out.Gates = []string{}
 	}

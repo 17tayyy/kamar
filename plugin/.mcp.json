@@ -1,8 +1,10 @@
 {
   "mcpServers": {
     "kamar": {
-      "command": "kamar",
-      "args": ["mcp"]
+      "command": "${HOME}/.local/bin/kamar",
+      "args": [
+        "mcp"
+      ]
     }
   }
 }

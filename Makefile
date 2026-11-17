@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --always --dirty --exclude='*')
 
-.PHONY: build web test app server
+.PHONY: build web test app server dist
 
 # build makes kamar with its interface inside: the pages of web/, built first.
 build: web
@@ -28,7 +28,17 @@ app:
 
 # server makes kamar for a Linux server with its interface and the desktop app for Windows inside, which the apps
 # download and update themselves from.
-server: web app
+server: web app dist
 	cp app/build/bin/Kamar.exe internal/desktop/Kamar.exe
 	echo $(VERSION) > internal/desktop/version.txt
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags webui,desktop -trimpath -ldflags "-X main.release=$(VERSION)" -o build/kamar-linux-amd64 ./cmd/kamar
+
+# dist makes kamar for the user's other computers, macOS and Linux on ARM, which the server serves to the command
+# that connects one and to their updates; the deploy puts them in the server's data folder, under dist/.
+DIST = darwin/arm64 darwin/amd64 linux/arm64
+dist:
+	mkdir -p build/dist
+	for p in $(DIST); do \
+		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -ldflags "-s -w -X main.release=$(VERSION)" \
+			-o build/dist/kamar-$${p%/*}-$${p#*/} ./cmd/kamar || exit 1; \
+	done

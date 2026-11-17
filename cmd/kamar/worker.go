@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -159,7 +161,7 @@ func newWorkerCmd() *cobra.Command {
 	}
 	af.bind(cmd)
 	cmd.Flags().IntVar(&slots, "slots", 0, "the most tasks at once (default: as connected)")
-	cmd.AddCommand(newWorkerConnectCmd())
+	cmd.AddCommand(newWorkerConnectCmd(), newWorkerJoinCmd(), newWorkerUpdateCmd())
 	return cmd
 }
 
@@ -257,4 +259,97 @@ func serverAddress(raw string) (string, error) {
 		return "", fmt.Errorf("%q: write the server's address, such as https://kamar.example.com", raw)
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// newWorkerJoinCmd connects this computer with the code of the command kamar's app gives in Settings, Computers,
+// which runs it: no pairing to approve, and the Access service token comes with the command.
+func newWorkerJoinCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "join <server address> <code>",
+		Short: "Connect this computer to kamar's server with the command kamar's app gives, and bring kamar's plugin",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			server, err := serverAddress(args[0])
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			wc := workerConfig{Server: server, Slots: 1, AccessID: os.Getenv("KAMAR_ACCESS_ID"), AccessSecret: os.Getenv("KAMAR_ACCESS_SECRET")}
+			ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
+			defer cancel()
+			got, err := wc.client().Join(ctx, args[1])
+			if err != nil {
+				return err
+			}
+			wc.Machine, wc.Token = got.Machine, got.Token
+			path, err := workerFile()
+			if err != nil {
+				return err
+			}
+			data, err := yaml.Marshal(wc)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "kamar: this computer is %q on kamar at %s\n", wc.Machine, server)
+			if err := installPlugin(cmd.Context(), out); err != nil {
+				fmt.Fprintln(out, "kamar:", err)
+			}
+			if exe, err := os.Executable(); err == nil {
+				dir := filepath.Dir(exe)
+				if !slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
+					fmt.Fprintf(out, "kamar: %s is not in your PATH; to run kamar yourself, add it, such as with\n  echo 'export PATH=\"%s:$PATH\"' >> ~/.zprofile\n", dir, dir)
+				}
+			}
+			return nil
+		},
+	}
+}
+
+// newWorkerUpdateCmd brings kamar on this computer to the server's version, and its plugin with it, when kamar
+// worker does not run here to do it: a session's start asks for it, in the background, when the versions differ.
+func newWorkerUpdateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:    "update <version>",
+		Short:  "Bring kamar on this computer to the server's version, and its plugin for Claude Code",
+		Args:   cobra.ExactArgs(1),
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			wc, err := loadWorker()
+			if err != nil {
+				return err
+			}
+			unlock, ok := updateLock()
+			if !ok {
+				return nil
+			}
+			defer unlock()
+			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
+			defer cancel()
+			exe, err := replaceSelf(ctx, wc.client(), args[0])
+			if err != nil {
+				return err
+			}
+			return exec.CommandContext(ctx, exe, "plugin", "install").Run()
+		},
+	}
+}
+
+// updateLock keeps two updates of kamar on this computer from running at once, as when two sessions start together.
+func updateLock() (func(), bool) {
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("kamar-update-%d.lock", os.Getuid()))
+	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 15*time.Minute {
+		_ = os.Remove(path)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, false
+	}
+	f.Close()
+	return func() { _ = os.Remove(path) }, true
 }

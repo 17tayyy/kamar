@@ -83,6 +83,7 @@ type Server struct {
 	rereading    map[string]bool
 	detecting    map[string]bool
 	writingNotes writing
+	joining      joins
 }
 
 const cookie = "kamar_token"
@@ -190,6 +191,10 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)
+	paired("POST /api/machines/join", s.startJoin)
+	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
+	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)
+	mux.HandleFunc("POST /api/join/{code}/config", s.joinConfig)
 	paired("GET /api/app/windows", s.desktopApp)
 	paired("GET /api/app/windows/download", s.downloadDesktopApp)
 	paired("POST /api/worker/claim", s.claimWork)

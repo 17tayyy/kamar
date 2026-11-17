@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -121,7 +122,7 @@ func (w *Worker) Run(ctx context.Context) error {
 // outdated says whether the server runs another kamar this computer could run instead of its own.
 func (w *Worker) outdated(c Claimed) bool {
 	return w.Update != nil && c.Version != "" && c.Version != "dev" && w.Version != "dev" && c.Version != w.Version &&
-		c.Platform == w.Platform
+		(c.Platform == w.Platform || slices.Contains(c.Platforms, w.Platform))
 }
 
 func (w *Worker) run(ctx context.Context, ct ClaimedTask) {

@@ -16,6 +16,7 @@ import {
   Smartphone,
   TriangleAlert,
   X,
+  Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, changed, useData, type Device, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData } from "../api";
@@ -1155,7 +1156,6 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
 
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
-  const command = "kamar worker connect " + location.origin;
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 10 }}>
@@ -1190,19 +1190,74 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
             </span>
           </div>
         ))}
-        {!desktop && (
-          <div className="row tall">
-            <Plus size={15} className="lead faint" />
-            <span className="lines">
-              <span className="title">{t("where.connect")}</span>
-              <span className="sub wrap">
-                {t("where.connectHow")} <code className="mono">{command}</code>
-              </span>
-            </span>
-          </div>
-        )}
+        <ConnectOther />
       </div>
     </Section>
+  );
+}
+
+// ConnectOther gives the command that connects another computer of the user's, such as a Mac, to paste in its
+// terminal: it installs kamar there, connects it and brings kamar's plugin for Claude Code.
+function ConnectOther() {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [command, setCommand] = useState("");
+  async function create() {
+    setBusy(true);
+    try {
+      const got = await api<{ command: string }>("/machines/join", { name: name.trim() });
+      setCommand(got.command);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="row tall connect-other">
+      <Plus size={15} className="lead faint" />
+      <span className="lines">
+        <span className="title">{t("where.connectOther")}</span>
+        <span className="sub wrap">{t("where.connectOtherDesc")}</span>
+        {open && !command && (
+          <span className="connect-form">
+            <input
+              className="input"
+              autoFocus
+              value={name}
+              placeholder={t("where.connectName")}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && name.trim() && create()}
+            />
+            <button className="btn primary" disabled={busy || !name.trim()} onClick={create}>
+              {t("where.connectCreate")}
+            </button>
+          </span>
+        )}
+        {command && (
+          <span className="connect-command">
+            <code className="mono">{command}</code>
+            <button
+              className="icon-btn"
+              title={t("task.resumeCopy")}
+              aria-label={t("task.resumeCopy")}
+              onClick={() => navigator.clipboard?.writeText(command).then(() => toast(t("task.resumeCopied")), () => {})}
+            >
+              <Copy size={13} />
+            </button>
+          </span>
+        )}
+        {command && <span className="sub wrap faint">{t("where.connectNote")}</span>}
+      </span>
+      {!open && (
+        <span className="end">
+          <button className="btn" onClick={() => setOpen(true)}>
+            {t("where.connectStart")}
+          </button>
+        </span>
+      )}
+    </div>
   );
 }
 

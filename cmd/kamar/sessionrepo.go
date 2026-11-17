@@ -25,16 +25,16 @@ func sessionRepo(ctx context.Context, in hook.Input, agent hook.Agent) string {
 	}
 	gitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(gitCtx, "git", "-C", in.Cwd, "remote", "get-url", "origin").Output()
-	if err != nil {
-		return ""
-	}
+	origin, _ := exec.CommandContext(gitCtx, "git", "-C", in.Cwd, "remote", "get-url", "origin").Output()
 	askCtx, cancelAsk := context.WithTimeout(ctx, 8*time.Second)
 	defer cancelAsk()
-	info, err := wc.client().SessionRepo(askCtx, strings.TrimSpace(string(out)))
+	info, err := wc.client().SessionRepo(askCtx, strings.TrimSpace(string(origin)))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kamar: asking kamar's server about this repository:", err)
 		return ""
+	}
+	if info.Version != "" && info.Version != "dev" && release != "dev" && info.Version != release {
+		updateInBackground(info.Version)
 	}
 	if info.Repo == "" {
 		return ""
@@ -151,3 +151,17 @@ func dropSecrets(session string) {
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// updateInBackground has kamar on this computer catch up with the server's version, and its plugin with it, without
+// holding up the session that noticed.
+func updateInBackground(version string) {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	child := exec.Command(self, "worker", "update", version)
+	child.SysProcAttr = detachedAttr()
+	if child.Start() == nil {
+		_ = child.Process.Release()
+	}
+}
