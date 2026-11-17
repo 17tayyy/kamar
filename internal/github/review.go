@@ -1,0 +1,263 @@
+package github
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// What kamar reads of a pull request besides its files, to show it whole, and what it does on it when the user asks:
+// merge, close or reopen it, mark it ready, review it and comment on it.
+
+// State is where a pull request stands for merging: whether GitHub can merge it and why not.
+type State struct {
+	NodeID         string `json:"-"`
+	Body           string `json:"body"`
+	Draft          bool   `json:"draft"`
+	State          string `json:"state"`
+	Merged         bool   `json:"merged"`
+	Mergeable      *bool  `json:"mergeable"`
+	MergeableState string `json:"mergeable_state"`
+	HeadSHA        string `json:"head_sha"`
+}
+
+// PullState reads where a pull request stands.
+func (c Client) PullState(ctx context.Context, r Repo, number int) (State, error) {
+	var a struct {
+		NodeID         string `json:"node_id"`
+		Body           string `json:"body"`
+		Draft          bool   `json:"draft"`
+		State          string `json:"state"`
+		Merged         bool   `json:"merged"`
+		Mergeable      *bool  `json:"mergeable"`
+		MergeableState string `json:"mergeable_state"`
+		Head           struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d", r, number), nil, &a)
+	if err != nil {
+		return State{}, err
+	}
+	if status != http.StatusOK {
+		return State{}, fmt.Errorf("github: reading %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
+	}
+	return State{NodeID: a.NodeID, Body: a.Body, Draft: a.Draft, State: a.State, Merged: a.Merged, Mergeable: a.Mergeable,
+		MergeableState: a.MergeableState, HeadSHA: a.Head.SHA}, nil
+}
+
+// Check is a check run or a commit status on a pull request's head.
+type Check struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion,omitempty"`
+	URL        string `json:"url,omitempty"`
+}
+
+// Checks lists the check runs and commit statuses of a commit.
+func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error) {
+	var runs struct {
+		CheckRuns []struct {
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+			HTMLURL    string `json:"html_url"`
+		} `json:"check_runs"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", r, sha), nil, &runs)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
+	}
+	out := []Check{}
+	for _, cr := range runs.CheckRuns {
+		out = append(out, Check{Name: cr.Name, Status: cr.Status, Conclusion: cr.Conclusion, URL: cr.HTMLURL})
+	}
+	var combined struct {
+		Statuses []struct {
+			Context   string `json:"context"`
+			State     string `json:"state"`
+			TargetURL string `json:"target_url"`
+		} `json:"statuses"`
+	}
+	if status, _, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/status", r, sha), nil, &combined); err == nil && status == http.StatusOK {
+		for _, st := range combined.Statuses {
+			ck := Check{Name: st.Context, Status: "completed", URL: st.TargetURL}
+			switch st.State {
+			case "pending":
+				ck.Status = "in_progress"
+			case "success":
+				ck.Conclusion = "success"
+			default:
+				ck.Conclusion = "failure"
+			}
+			out = append(out, ck)
+		}
+	}
+	return out, nil
+}
+
+// Review is a review of a pull request.
+type Review struct {
+	Author string    `json:"author"`
+	State  string    `json:"state"`
+	Body   string    `json:"body,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// Reviews lists a pull request's reviews, oldest first.
+func (c Client) Reviews(ctx context.Context, r Repo, number int) ([]Review, error) {
+	var batch []struct {
+		User struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		State       string    `json:"state"`
+		Body        string    `json:"body"`
+		SubmittedAt time.Time `json:"submitted_at"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/reviews?per_page=100", r, number), nil, &batch)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("github: reading the reviews of %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
+	}
+	out := []Review{}
+	for _, b := range batch {
+		out = append(out, Review{Author: b.User.Login, State: b.State, Body: b.Body, At: b.SubmittedAt})
+	}
+	return out, nil
+}
+
+// LineComment is a comment on a line of a pull request's diff.
+type LineComment struct {
+	Author string    `json:"author"`
+	Body   string    `json:"body"`
+	Path   string    `json:"path"`
+	Line   int       `json:"line,omitempty"`
+	At     time.Time `json:"at"`
+	URL    string    `json:"url"`
+}
+
+// LineComments lists the comments on a pull request's diff, oldest first.
+func (c Client) LineComments(ctx context.Context, r Repo, number int) ([]LineComment, error) {
+	var batch []struct {
+		User struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		Body      string    `json:"body"`
+		Path      string    `json:"path"`
+		Line      int       `json:"line"`
+		CreatedAt time.Time `json:"created_at"`
+		HTMLURL   string    `json:"html_url"`
+	}
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d/comments?per_page=100", r, number), nil, &batch)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("github: reading the comments on %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
+	}
+	out := []LineComment{}
+	for _, b := range batch {
+		out = append(out, LineComment{Author: b.User.Login, Body: b.Body, Path: b.Path, Line: b.Line, At: b.CreatedAt, URL: b.HTMLURL})
+	}
+	return out, nil
+}
+
+// Merge merges a pull request with a method: merge, squash or rebase.
+func (c Client) Merge(ctx context.Context, r Repo, number int, method, sha string) error {
+	in := map[string]string{"merge_method": method}
+	if sha != "" {
+		in["sha"] = sha
+	}
+	status, body, err := c.call(ctx, http.MethodPut, fmt.Sprintf("/repos/%s/pulls/%d/merge", r, number), in, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("github: merging %s#%d: %d %s", r, number, status, message(body))
+	}
+	return nil
+}
+
+// SetPullState closes or reopens a pull request.
+func (c Client) SetPullState(ctx context.Context, r Repo, number int, state string) error {
+	status, body, err := c.call(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/pulls/%d", r, number), map[string]string{"state": state}, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("github: changing %s#%d: %d %s", r, number, status, message(body))
+	}
+	return nil
+}
+
+// Ready marks a draft pull request ready for review, which GitHub does only through GraphQL.
+func (c Client) Ready(ctx context.Context, r Repo, number int) error {
+	st, err := c.PullState(ctx, r, number)
+	if err != nil {
+		return err
+	}
+	q := map[string]any{"query": `mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`,
+		"variables": map[string]string{"id": st.NodeID}}
+	var out struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	status, body, err := c.call(ctx, http.MethodPost, "/graphql", q, &out)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("github: marking %s#%d ready: %d %s", r, number, status, message(body))
+	}
+	if len(out.Errors) > 0 {
+		return fmt.Errorf("github: marking %s#%d ready: %s", r, number, out.Errors[0].Message)
+	}
+	return nil
+}
+
+// Review leaves a review on a pull request: APPROVE, REQUEST_CHANGES or COMMENT, with a body.
+func (c Client) ReviewPull(ctx context.Context, r Repo, number int, event, text string) error {
+	in := map[string]string{"event": event}
+	if text != "" {
+		in["body"] = text
+	}
+	status, body, err := c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/reviews", r, number), in, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("github: reviewing %s#%d: %d %s", r, number, status, message(body))
+	}
+	return nil
+}
+
+// Comment leaves a comment on a pull request or issue.
+func (c Client) Comment(ctx context.Context, r Repo, number int, text string) error {
+	status, body, err := c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", r, number), map[string]string{"body": text}, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusCreated {
+		return fmt.Errorf("github: commenting on %s#%d: %d %s", r, number, status, message(body))
+	}
+	return nil
+}
+
+// message is what GitHub says in an error's body, short.
+func message(body string) string {
+	if i := strings.Index(body, `"message":"`); i >= 0 {
+		rest := body[i+len(`"message":"`):]
+		if j := strings.Index(rest, `"`); j >= 0 {
+			return rest[:j]
+		}
+	}
+	return strings.TrimSpace(body)
+}

@@ -1,0 +1,136 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/github"
+)
+
+type commentView struct {
+	Author string    `json:"author"`
+	Body   string    `json:"body"`
+	At     time.Time `json:"at"`
+}
+
+func pullOf(r *http.Request) (github.Repo, int, error) {
+	number, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil {
+		return github.Repo{}, 0, errors.New("a pull request's number")
+	}
+	return github.Repo{Owner: r.PathValue("owner"), Name: r.PathValue("name")}, number, nil
+}
+
+// pullActivity is where a pull request stands on GitHub: whether it can be merged, its checks, reviews and
+// comments, read when the user opens it.
+func (s *Server) pullActivity(w http.ResponseWriter, r *http.Request) {
+	repo, number, err := pullOf(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}
+	st, err := c.PullState(ctx, repo, number)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	var (
+		wg       sync.WaitGroup
+		checks   []github.Check
+		reviews  []github.Review
+		comments []github.Comment
+		lines    []github.LineComment
+	)
+	wg.Add(4)
+	go func() { defer wg.Done(); checks, _ = c.Checks(ctx, repo, st.HeadSHA) }()
+	go func() { defer wg.Done(); reviews, _ = c.Reviews(ctx, repo, number) }()
+	go func() { defer wg.Done(); comments, _ = c.IssueComments(ctx, repo, number, 100) }()
+	go func() { defer wg.Done(); lines, _ = c.LineComments(ctx, repo, number) }()
+	wg.Wait()
+	cs := []commentView{}
+	for _, cm := range comments {
+		cs = append(cs, commentView{Author: cm.Author, Body: cm.Body, At: cm.At})
+	}
+	if checks == nil {
+		checks = []github.Check{}
+	}
+	if reviews == nil {
+		reviews = []github.Review{}
+	}
+	if lines == nil {
+		lines = []github.LineComment{}
+	}
+	reply(w, http.StatusOK, map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines})
+}
+
+// actOnPull does what the user asks on a pull request: merge, close, reopen, mark ready, approve, ask for changes
+// or comment.
+func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
+	repo, number, err := pullOf(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+		Method string `json:"method"`
+		Body   string `json:"body"`
+		SHA    string `json:"sha"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}
+	text := strings.TrimSpace(in.Body)
+	switch in.Action {
+	case "merge":
+		method := in.Method
+		if method != "merge" && method != "rebase" {
+			method = "squash"
+		}
+		err = c.Merge(ctx, repo, number, method, in.SHA)
+	case "close":
+		err = c.SetPullState(ctx, repo, number, "closed")
+	case "reopen":
+		err = c.SetPullState(ctx, repo, number, "open")
+	case "ready":
+		err = c.Ready(ctx, repo, number)
+	case "approve":
+		err = c.ReviewPull(ctx, repo, number, "APPROVE", text)
+	case "request_changes":
+		if text == "" {
+			fail(w, http.StatusBadRequest, errors.New("say what to change"))
+			return
+		}
+		err = c.ReviewPull(ctx, repo, number, "REQUEST_CHANGES", text)
+	case "comment":
+		if text == "" {
+			fail(w, http.StatusBadRequest, errors.New("write the comment"))
+			return
+		}
+		err = c.Comment(ctx, repo, number, text)
+	default:
+		fail(w, http.StatusBadRequest, errors.New("no such action on a pull request"))
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	if s.WakeWatcher != nil {
+		s.WakeWatcher()
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"done": in.Action})
+}

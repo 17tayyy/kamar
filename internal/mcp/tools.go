@@ -239,6 +239,9 @@ var tools = []tool{
 			"repo":    str(repoArg),
 			"state":   enum("Which pull requests: open (the default), merged, closed without merging, or all.", "open", "merged", "closed", "all"),
 			"limit":   integer(limitArg + " Default 20."),
+			"author":  str("Only the pull requests of this GitHub login."),
+			"q":       str("Only the pull requests whose title, number or branch hold every word of this."),
+			"after":   str("The pull request (owner/name#number) the last page ended with, for the next page."),
 		}),
 		Annotations: readOnly,
 		scoped:      true,
@@ -884,9 +887,12 @@ func pullLineOf(p store.Pull, overlaps map[string][]int, b briefing) pullLine {
 
 func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		Repo  string `json:"repo"`
-		State string `json:"state"`
-		Limit int    `json:"limit"`
+		Repo   string `json:"repo"`
+		State  string `json:"state"`
+		Limit  int    `json:"limit"`
+		Author string `json:"author"`
+		Query  string `json:"q"`
+		After  string `json:"after"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -894,21 +900,39 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if a.State == "" {
 		a.State = "open"
 	}
-	pulls, err := s.Store.Pulls("", a.State == "open", 1000)
+	pulls, err := s.Store.Pulls("", a.State == "open", 5000)
 	if err != nil {
 		return nil, err
 	}
 	overlaps, b := watch.Overlaps(pulls), s.briefing(ctx)
+	words := strings.Fields(strings.ToLower(a.Query))
 	out := []pullLine{}
+	skipping := a.After != ""
 	for _, p := range pulls {
 		if len(out) == limit(a.Limit, 20) {
 			break
 		}
 		state := pullState(p.Pull)
 		wanted := a.State == "all" || state == a.State || (a.State == "open" && state == "draft")
-		if wanted && (a.Repo == "" || refers(a.Repo, p.Repo, p.Repo)) && s.inScope(ctx, "", p.Repo) {
-			out = append(out, pullLineOf(p, overlaps, b))
+		if !wanted || (a.Repo != "" && !refers(a.Repo, p.Repo, p.Repo)) || !s.inScope(ctx, "", p.Repo) {
+			continue
 		}
+		if a.Author != "" && !strings.EqualFold(p.Pull.Author, a.Author) {
+			continue
+		}
+		if len(words) > 0 {
+			text := strings.ToLower(p.Pull.Title + " " + key(p) + " " + p.Pull.Head)
+			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
+				continue
+			}
+		}
+		if skipping {
+			if key(p) == a.After {
+				skipping = false
+			}
+			continue
+		}
+		out = append(out, pullLineOf(p, overlaps, b))
 	}
 	return out, nil
 }

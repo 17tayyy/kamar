@@ -1,4 +1,4 @@
-import { ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
+import { MessageSquare, ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, useData, type PullLine, type PullView, type Risk } from "../api";
 import { Diffstat } from "../components/Diffstat";
@@ -11,6 +11,7 @@ import { ago, at } from "../format";
 import { t, tn } from "../i18n";
 import { link, navigate, query } from "../router";
 import { Changes } from "../components/Changes";
+import { Checks, Conversation, PullActions, Reviews, type Activity } from "../components/PullActivity";
 import { toast } from "../components/Toast";
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
@@ -197,6 +198,7 @@ function AskBrief({ p, path, stale }: { p: PullView; path: string; stale: boolea
 export function Pull({ owner, name, number }: { owner: string; name: string; number: string }) {
   const { data: p, error } = useData<PullView>(`/pulls/${owner}/${name}/${number}`);
   const { data: open } = useData<PullLine[]>(p?.overlaps_with?.length ? "/pulls?state=open&limit=200" : null);
+  const { data: activity } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
   const repo = `${owner}/${name}`;
   const crumbs = [{ to: "/pulls", label: t("nav.pulls") }, `${repo}#${number}`];
   if (error)
@@ -217,12 +219,16 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const dels = p.files_touched.reduce((n, f) => n + f.deletions, 0);
   const waiting = p.state === "open" || p.state === "draft";
   const next = p.state === "open" ? t("pull.next.merge") : p.state === "draft" ? t("pull.next.ready") : p.state === "merged" && !p.released_in ? t("pull.next.release") : "";
-  const tab = query("tab") === "changes" ? "changes" : "brief";
+  const tab = query("tab") === "changes" ? "changes" : query("tab") === "conversation" ? "conversation" : "brief";
+  const said = activity ? activity.comments.length + activity.line_comments.length + activity.reviews.filter((r) => r.body).length : 0;
   const here = `/pulls/${owner}/${name}/${number}`;
   const tabs = (
     <div className="seg" role="tablist">
       <button className={tab === "brief" ? "on" : ""} onClick={() => navigate(here, true)}>
         <Sparkles size={13} /> {t("pull.tabBrief")}
+      </button>
+      <button className={tab === "conversation" ? "on" : ""} onClick={() => navigate(here + "?tab=conversation", true)}>
+        <MessageSquare size={13} /> {t("pull.tabConversation")} {said > 0 && <span className="n">{said}</span>}
       </button>
       <button className={tab === "changes" ? "on" : ""} onClick={() => navigate(here + "?tab=changes", true)}>
         <GitCompareArrows size={13} /> {t("pull.tabChanges")} <span className="n">{p.files_touched.length}</span>
@@ -239,6 +245,23 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
           </a>
         </Topbar>
         <Changes repo={repo} number={number} head={p.head_sha} url={p.url} />
+      </>
+    );
+  if (tab === "conversation")
+    return (
+      <>
+        <Topbar crumbs={crumbs} back="/pulls">
+          {tabs}
+          <a className="btn" href={p.url} target="_blank" rel="noreferrer">
+            <ExternalLink size={13} /> GitHub
+          </a>
+        </Topbar>
+        <div className="scroll">
+          <div className="pa-page">
+            <h1>{p.title}</h1>
+            {!activity ? <p className="faint">{t("common.loading")}</p> : <Conversation path={here.replace("/pulls", "/pulls")} a={activity} url={p.url} />}
+          </div>
+        </div>
       </>
     );
   return (
@@ -260,7 +283,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                   <History size={14} /> {t("pull.staleBanner", { sha: b.read_commit.slice(0, 7) })}
                 </div>
               )}
-              {(p.brief_status === "ask" || p.brief_asked) && <AskBrief p={p} path={`/pulls/${owner}/${name}/${number}`} stale={!!b} />}
+              {(p.brief_status === "ask" || p.brief_asked || p.brief_status === "failed") && <AskBrief p={p} path={`/pulls/${owner}/${name}/${number}`} stale={!!b} />}
               {p.brief_status === "failed" && b && (
                 <div className="banner">
                   <TriangleAlert size={14} /> {t("pull.failedBanner", { why: p.brief?.error || "", sha: b.read_commit.slice(0, 7) })}
@@ -407,7 +430,8 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
               <div className="block next">
                 <div className="label">{t("pull.next")}</div>
                 <div className="what">{next}</div>
-                {waiting && (
+                {waiting && activity && <PullActions path={here} a={activity} base={p.base} />}
+                {waiting && !activity && (
                   <a className="btn primary" href={p.url} target="_blank" rel="noreferrer">
                     <ExternalLink size={13} /> {t("pull.onGitHub")}
                   </a>
@@ -420,6 +444,16 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                 <PullIcon state={p.state} size={14} /> <span className="strong">{t(("pull." + p.state) as any)}</span>
               </Prop>
               <Prop label={t("prop.repo")}>{repo}</Prop>
+              {activity && (
+                <Prop label={t("pull.ci")}>
+                  <Checks checks={activity.checks} />
+                </Prop>
+              )}
+              {activity && (
+                <Prop label={t("pull.reviews")}>
+                  <Reviews reviews={activity.reviews} />
+                </Prop>
+              )}
               <Prop label={t("prop.author")}>
                 <Avatar name={p.author} agent={!!p.task} /> <span className="strong">{p.author}</span>
               </Prop>

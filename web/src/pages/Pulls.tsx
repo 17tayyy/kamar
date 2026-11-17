@@ -1,9 +1,10 @@
-import { Rocket } from "lucide-react";
+import { Rocket, Search } from "lucide-react";
 import { Orbit } from "../components/Orbit";
 import { SelectionBar, useSelection } from "../components/Selection";
 import { scoped, useProject } from "../project";
-import { useState } from "react";
-import { useData, type PullLine } from "../api";
+import { useEffect, useState } from "react";
+import { useData, usePaged, type PullLine } from "../api";
+import { More } from "../components/More";
 import { Empty } from "../components/Empty";
 import { needsLook, PullRow } from "../components/PullRow";
 import { Skeleton } from "../components/Skeleton";
@@ -30,10 +31,30 @@ function inbox(pulls: PullLine[]) {
   ].filter((g) => g.items.length > 0);
 }
 
+const afterPull = (p: PullLine) => p.pull;
+
 export function Pulls() {
   const [tab, setTab] = useState<Tab>((query("state") as Tab) || "inbox");
   const project = useProject();
-  const { data, error } = useData<PullLine[]>(scoped("/pulls?limit=200&state=" + (tab === "inbox" ? "all" : tab), project));
+  const [q, setQ] = useState("");
+  const [words, setWords] = useState("");
+  const [repo, setRepo] = useState("");
+  const [author, setAuthor] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWords(q.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+  const filters = new URLSearchParams({ q: words, repo, author }).toString();
+  const { data: recent, error: recentError } = useData<PullLine[]>(scoped("/pulls?limit=200&state=all", project));
+  const paged = usePaged<PullLine>(tab === "inbox" ? null : scoped("/pulls?state=" + tab + "&" + filters, project), afterPull, 40);
+  const pass = (p: PullLine) =>
+    (!repo || p.pull.startsWith(repo + "#")) &&
+    (!author || p.author.toLowerCase() === author.toLowerCase()) &&
+    (!words || words.toLowerCase().split(/\s+/).every((w) => (p.title + " " + p.pull).toLowerCase().includes(w)));
+  const data = tab === "inbox" ? recent?.filter(pass) : paged.items;
+  const error = tab === "inbox" ? recentError : paged.error;
+  const repos = [...new Set((recent || []).map((p) => p.pull.split("#")[0]))].sort();
+  const authors = [...new Set((recent || []).map((p) => p.author))].sort();
   const groups =
     tab === "inbox"
       ? inbox(data || [])
@@ -52,7 +73,7 @@ export function Pulls() {
           {tabs.map((s) => (
             <button
               key={s}
-              className={(s === tab ? "on" : "") + (s !== "inbox" && s !== "open" ? " desktop-only" : "")}
+              className={s === tab ? "on" : ""}
               onClick={() => {
                 setTab(s);
                 navigate("/pulls?state=" + s, true);
@@ -66,6 +87,28 @@ export function Pulls() {
           <Rocket size={16} />
         </a>
       </Topbar>
+      <div className="list-tools">
+        <label className="list-search">
+          <Search size={13} className="faint" />
+          <input type="search" placeholder={t("pulls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        <select className="select" aria-label={t("prop.repo")} value={repo} onChange={(e) => setRepo(e.target.value)}>
+          <option value="">{t("pulls.allRepos")}</option>
+          {repos.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        <select className="select" aria-label={t("prop.author")} value={author} onChange={(e) => setAuthor(e.target.value)}>
+          <option value="">{t("pulls.allAuthors")}</option>
+          {authors.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
         {!data && !error && <Skeleton />}
@@ -84,6 +127,7 @@ export function Pulls() {
               ))}
             </div>
           ))}
+          {tab !== "inbox" && <More more={paged.more} loading={paged.loading} onMore={paged.loadMore} />}
         </div>
       </div>
       <SelectionBar sel={sel}>
