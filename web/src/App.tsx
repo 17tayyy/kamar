@@ -212,7 +212,7 @@ function Shell() {
           .filter((n) => n.phone)
           .map((n) => {
             const c = counts[n.section];
-            const on = section === n.section || (n.section === "pulls" && section === "releases");
+            const on = section === n.section || (n.section === "pulls" && section === "releases") || (n.section === "strange" && section === "sessions");
             return (
               <a key={n.to} className={on ? "on" : ""} {...link(n.to)}>
                 <n.icon size={22} strokeWidth={on ? 2.2 : 1.8} />

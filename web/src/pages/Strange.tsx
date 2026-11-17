@@ -206,7 +206,17 @@ export function List({ id, onDigest, kind = "chat" }: { id?: string; onDigest?: 
     <div className="convs">
       <div className="topbar">
         <div className="crumbs">
-          <span className="here">{archived ? t("strange.archivedTitle") : kind === "session" ? t("nav.sessions") : t("nav.strange")}</span>
+          <span className={"here" + (archived ? "" : " desktop-only")}>{archived ? t("strange.archivedTitle") : kind === "session" ? t("nav.sessions") : t("nav.strange")}</span>
+          {!archived && (
+            <div className="seg mobile-only conv-kinds" role="tablist">
+              <a className={kind === "chat" ? "on" : ""} {...link("/strange")}>
+                <MessageCircle size={13} /> {t("nav.strange")}
+              </a>
+              <a className={kind === "session" ? "on" : ""} {...link("/sessions")}>
+                <SquareTerminal size={13} /> {t("nav.sessions")}
+              </a>
+            </div>
+          )}
         </div>
         <div className="right">
           {onDigest && (
@@ -253,11 +263,20 @@ type Entry =
 const forStrange = /^(The user (approved|rejected) your proposal|Your proposal )/;
 
 // timeline puts each proposal after the reply of Strange's that made it.
-function timeline(c: Conversation): Entry[] {
+// timeline puts a conversation's messages and proposals in order; with since, what the user said during the turn
+// under way, which its agent reads as it works, is set apart to show after the turn's steps.
+function timeline(c: Conversation, since?: string): { before: Entry[]; during: { text: string }[] } {
   const out: Entry[] = [];
+  const during: { text: string }[] = [];
   const left = [...c.proposals];
+  const lastAnswer = since ? Math.max(0, ...c.messages.filter((m) => m.role !== "user").map((m) => m.seq)) : 0;
+  const firstOfTurn = since ? c.messages.find((m) => m.role === "user" && m.seq > lastAnswer)?.seq : undefined;
   for (const m of c.messages) {
     if (m.role === "kamar" && forStrange.test(m.text)) continue;
+    if (c.kind === "session" && firstOfTurn !== undefined && m.role === "user" && m.seq > firstOfTurn) {
+      during.push({ text: m.text });
+      continue;
+    }
     out.push({ kind: "message", key: "m" + m.seq, role: m.role, text: m.text, tools: m.tools, context: m.context, model: m.model });
     if (m.role === "strange") {
       while (left.length && left[0].created <= m.at) {
@@ -267,7 +286,7 @@ function timeline(c: Conversation): Entry[] {
     }
   }
   left.forEach((p) => out.push({ kind: "proposal", key: "p" + p.id, proposal: p }));
-  return out;
+  return { before: out, during };
 }
 
 // Chat is a conversation, with Strange or in a session; a session adds its own header, menu items and changes pane.
@@ -296,6 +315,7 @@ export function Chat({
   const [draft, setDraft] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
   const [queued, setQueued] = useState<{ text: string; context: Attached[] }[]>([]);
+  const [told, setTold] = useState<string[]>([]);
   const scroll = useRef<HTMLDivElement>(null);
 
   useLive((e) => {
@@ -325,6 +345,7 @@ export function Chat({
       restored.current = false;
     }
     if (sent && c.messages.some((m) => m.role === "user" && m.text === sent.text)) setSent(undefined);
+    if (told.length) setTold((l) => l.filter((x) => !c.messages.some((m) => m.role === "user" && m.text === x)));
   }, [c, answering, sent]);
 
   const busy = answering || !!c?.busy;
@@ -334,6 +355,19 @@ export function Chat({
   }, [c, live.length, sent]);
 
   async function send(text: string, attached: Attached[]) {
+    if (busy && c?.kind === "session") {
+      // A session's agent reads it while it works, or in a turn of its own right after.
+      setTold((l) => [...l, text]);
+      try {
+        await api(`/conversations/${id}/messages`, { text });
+        reload();
+      } catch (e) {
+        setTold((l) => l.filter((x) => x !== text));
+        setFailed((e as Error).message);
+        setDraft(text);
+      }
+      return;
+    }
     if (busy) {
       setQueued((q) => [...q, { text, context: attached }]);
       return;
@@ -417,7 +451,7 @@ export function Chat({
         <div className="chat-inner">
           {error && <div className="error">{error}</div>}
           {c &&
-            timeline(c).map((e) => (
+            timeline(c, busy ? since : undefined).before.map((e) => (
               <Fragment key={e.key}>
                 {e.kind === "proposal" ? (
                   <ProposalCard proposal={e.proposal} onDecided={reload} onReply={() => setDraft(t("strange.aboutProposal"))} />
@@ -444,6 +478,11 @@ export function Chat({
             ))}
           {sent && <UserMessage text={sent.text} context={sent.context} />}
           {busy && <Working parts={live} since={since} />}
+          {busy &&
+            c &&
+            [...timeline(c, since).during.map((e) => e.text), ...told.filter((x) => !timeline(c, since).during.some((e) => e.text === x))].map((text, i) => (
+              <UserMessage key={"told" + i} text={text} />
+            ))}
           {queued.map((q, i) => (
             <div className="msg-user-wrap queued" key={i}>
               <div className="msg-user">{q.text}</div>
@@ -458,7 +497,7 @@ export function Chat({
           {failed && <div className="error">{t("strange.error", { why: failed })}</div>}
         </div>
       </div>
-      <Composer busy={busy} queue storeKey={"strange:" + id} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} placeholder={hint} />
+      <Composer busy={busy} queue storeKey={"strange:" + id} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} placeholder={hint} busyHint={c?.kind === "session" ? t("sessions.busyHint") : undefined} />
       </>
       )}
     </div>

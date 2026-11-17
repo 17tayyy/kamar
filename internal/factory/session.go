@@ -31,6 +31,8 @@ type SessionTurn struct {
 	Effort  string
 	Seq     int
 	OnEvent func(agent.Event)
+	// Inbox is what the user said meanwhile, which the agent reads in the same turn.
+	Inbox func() []string
 	// Untrusted says the branch is someone else's, such as a teammate's pull request: the repository's own Claude
 	// Code settings, which that code carries, are not loaded, so its hooks and env never run.
 	Untrusted bool
@@ -95,7 +97,8 @@ func (f Factory) Session(ctx context.Context, t SessionTurn) (SessionResult, err
 		settings = untrustedSettings
 	}
 	out.Agent, err = runner.Run(actx, agent.Spec{Dir: w.Dir, Prompt: t.Text, Tools: []string{"default"}, Bypass: true, Resume: t.Resume,
-		Model: model, Effort: effort, MaxTurns: 300, Settings: settings, Untrusted: t.Untrusted, Env: f.Identity.Env(), Log: log, Partial: true})
+		Model: model, Effort: effort, MaxTurns: 300, Settings: settings, Untrusted: t.Untrusted, Env: f.Identity.Env(), Log: log, Partial: true,
+		Inbox: t.Inbox})
 	if err != nil {
 		return out, err
 	}

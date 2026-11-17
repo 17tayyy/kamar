@@ -103,6 +103,17 @@ func (c Client) TurnDone(seq int64, d TurnDone) error {
 }
 
 // TurnStop says whether someone asked a session's turn running here to stop.
+// TurnInbox is what the user said to a session's agent while it works, which from now on it has read.
+func (c Client) TurnInbox(ctx context.Context, seq int64) []string {
+	var out struct {
+		Texts []string `json:"texts"`
+	}
+	if _, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/api/worker/turns/%d/inbox", seq), "application/json", []byte("{}"), &out); err != nil {
+		return nil
+	}
+	return out.Texts
+}
+
 func (c Client) TurnStop(ctx context.Context, seq int64) bool {
 	var out struct {
 		Stop bool `json:"stop"`

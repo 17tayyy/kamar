@@ -148,7 +148,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := s.sayToSession(c, text); err != nil {
+	if _, err := s.sayToSession(c, text); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -180,17 +180,31 @@ func (s *Server) pullOf(ref string) (store.Pull, error) {
 }
 
 // sayToSession keeps what the user says and has the session's agent answer: on kamar's server, in a turn of its
-// own, or on the computer it runs on, which takes the turn when it next asks for work.
-func (s *Server) sayToSession(c store.Conversation, text string) error {
+// own, or on the computer it runs on, which takes the turn when it next asks for work. While the agent works, it
+// reads what the user says in the same turn, or in the next one if that turn ends first; steered says so.
+func (s *Server) sayToSession(c store.Conversation, text string) (steered bool, err error) {
 	msg, err := s.Store.AddMessage(c.ID, store.Message{Role: store.User, Text: text})
 	if err != nil {
-		return err
+		return false, err
 	}
+	if s.isBusy(c.ID) {
+		return true, s.Store.SteerSession(c.ID, msg.Seq, text)
+	}
+	if err := s.runSessionTurn(c, msg.Seq, text); errors.Is(err, strange.ErrBusy) {
+		return true, s.Store.SteerSession(c.ID, msg.Seq, text)
+	} else if err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+// runSessionTurn starts a turn of a session's agent with text, where the session runs.
+func (s *Server) runSessionTurn(c store.Conversation, seq int, text string) error {
 	if c.Machine != "" {
 		if s.isBusy(c.ID) {
 			return strange.ErrBusy
 		}
-		if _, err := s.Store.QueueSessionTurn(c.ID, msg.Seq, text, c.Machine, ""); err != nil {
+		if _, err := s.Store.QueueSessionTurn(c.ID, seq, text, c.Machine, ""); err != nil {
 			return err
 		}
 		s.beginRemoteTurn(c.ID)
@@ -199,12 +213,20 @@ func (s *Server) sayToSession(c store.Conversation, text string) error {
 	if s.Sessions == nil {
 		return errors.New("this kamar runs no sessions")
 	}
-	if !s.turn(c.ID, func(ctx context.Context, on func(agent.Event)) error {
+	inbox := func() []string {
+		said, _ := s.Store.TakeSessionMessages(c.ID)
+		texts := make([]string, len(said))
+		for k, m := range said {
+			texts[k] = m.Text
+		}
+		return texts
+	}
+	if !s.turnThen(c.ID, func(ctx context.Context, on func(agent.Event)) error {
 		var texts []string
 		var used []strange.Used
 		model := ""
 		res, err := s.Sessions.Session(ctx, factory.SessionTurn{ID: c.ID, Source: c.Source, Base: c.Base, Text: text, Resume: c.Session,
-			Model: c.Model, Effort: c.Effort, Seq: msg.Seq, Untrusted: c.Untrusted, OnEvent: func(e agent.Event) {
+			Model: c.Model, Effort: c.Effort, Seq: seq, Untrusted: c.Untrusted, Inbox: inbox, OnEvent: func(e agent.Event) {
 				collect(e, &texts, &used, &model)
 				on(e)
 			}})
@@ -219,10 +241,33 @@ func (s *Server) sayToSession(c store.Conversation, text string) error {
 		done.State = state
 		s.endTurnOfSession(c.ID, done)
 		return err
-	}) {
+	}, func() { s.goOnSession(c.ID) }) {
 		return strange.ErrBusy
 	}
 	return nil
+}
+
+// goOnSession starts a session's next turn with what the user said that its agent did not get to read in the last.
+func (s *Server) goOnSession(id string) {
+	said, err := s.Store.TakeSessionMessages(id)
+	if err != nil || len(said) == 0 {
+		return
+	}
+	texts := make([]string, len(said))
+	for k, m := range said {
+		texts[k] = m.Text
+	}
+	c, err := s.Store.GetConversation(id)
+	if err == nil {
+		err = s.runSessionTurn(c, said[0].Message, strings.Join(texts, "\n\n"))
+	}
+	if errors.Is(err, strange.ErrBusy) {
+		for _, m := range said {
+			_ = s.Store.SteerSession(id, m.Message, m.Text)
+		}
+	} else if err != nil {
+		log.Printf("session %s: going on with what the user said: %v", id, err)
+	}
 }
 
 // collect keeps what a session's agent says and the tools it uses, as Strange's turns do.
@@ -298,6 +343,7 @@ func (s *Server) endRemoteTurn(id string, d TurnDone) {
 		done["error"] = d.Error
 	}
 	s.Hub.Publish(Event{Type: "turn", Data: done})
+	s.goOnSession(id)
 }
 
 // sessionOf is the session a request names.
@@ -570,6 +616,26 @@ func (s *Server) turnDone(w http.ResponseWriter, r *http.Request) {
 	}
 	s.endRemoteTurn(t.Session, d)
 	reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// turnInbox hands a computer what the user said to a session's agent while it works.
+func (s *Server) turnInbox(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.turnOf(w, r)
+	if !ok {
+		return
+	}
+	texts := []string{}
+	if t.Action == "" && t.State == "running" {
+		said, err := s.Store.TakeSessionMessages(t.Session)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		for _, m := range said {
+			texts = append(texts, m.Text)
+		}
+	}
+	reply(w, http.StatusOK, map[string]any{"texts": texts})
 }
 
 // turnStop says whether someone asked a session's turn on a computer to stop.

@@ -545,3 +545,50 @@ func (s *Store) OpenSessionTurn(session string) (SessionTurn, bool) {
 	t, err := s.SessionTurnByID(seq)
 	return t, err == nil
 }
+
+// SessionMessage is something the user said to a session's agent while it worked.
+type SessionMessage struct {
+	Message int
+	Text    string
+}
+
+// SteerSession keeps what the user said to a session's agent while it works, for it to read in the same turn.
+func (s *Store) SteerSession(session string, message int, text string) error {
+	_, err := s.db.Exec(`INSERT INTO session_messages (session, message, text) VALUES (?, ?, ?)`, session, message, text)
+	return err
+}
+
+// TakeSessionMessages are what the user said to a session's agent that it has not read yet, which from now on it has.
+func (s *Store) TakeSessionMessages(session string) ([]SessionMessage, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT seq, message, text FROM session_messages WHERE session = ? AND delivered = '' ORDER BY seq`, session)
+	if err != nil {
+		return nil, err
+	}
+	var seqs []int64
+	var out []SessionMessage
+	for rows.Next() {
+		var seq int64
+		var m SessionMessage
+		if err := rows.Scan(&seq, &m.Message, &m.Text); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		seqs, out = append(seqs, seq), append(out, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	now := stamp(time.Now().UTC())
+	for _, seq := range seqs {
+		if _, err := tx.Exec(`UPDATE session_messages SET delivered = ? WHERE seq = ?`, now, seq); err != nil {
+			return nil, err
+		}
+	}
+	return out, tx.Commit()
+}

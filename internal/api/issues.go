@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -59,32 +60,40 @@ type sourceState struct {
 // linearIdentifier is what a Linear issue is called, such as ENG-123.
 var linearIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*-[0-9]+$`)
 
-// mine keeps the Linear issues assigned to the user for a minute, so that the page, which reloads whenever anything
-// changes, does not ask Linear each time.
-type mine struct {
-	mu     sync.Mutex
-	at     time.Time
-	issues []linear.Issue
-}
+// The issues are kept in kamar's store and read again in the background a minute after they were read, so that the
+// page opens at once and Linear and GitHub are not asked each time it reloads.
+const issuesFresh = time.Minute
 
-func (m *mine) get(ctx context.Context, c linear.Client) ([]linear.Issue, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.issues != nil && time.Since(m.at) < time.Minute {
-		return m.issues, nil
-	}
-	issues, err := c.Open(ctx, nil, "", 100)
+// linearMine are the open Linear issues assigned to the user, as kamar last read them.
+func (s *Server) linearMine(ctx context.Context, c linear.Client) ([]linear.Issue, error) {
+	raw, err := s.keep(ctx, "issues:linear", issuesFresh, func(ctx context.Context) ([]byte, error) {
+		issues, err := c.Open(ctx, nil, "", 100)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(issues)
+	})
 	if err != nil {
 		return nil, err
 	}
-	m.issues, m.at = issues, time.Now()
-	return issues, nil
+	var issues []linear.Issue
+	return issues, json.Unmarshal(raw, &issues)
 }
 
-func (m *mine) forget() {
-	m.mu.Lock()
-	m.issues = nil
-	m.mu.Unlock()
+// githubIssues are the open issues of a repository on GitHub, as kamar last read them.
+func (s *Server) githubIssues(ctx context.Context, g *GitHubIssues, r config.Repo) ([]github.Issue, error) {
+	raw, err := s.keep(ctx, "issues:github:"+r.Source, issuesFresh, func(ctx context.Context) ([]byte, error) {
+		_, _, issues, err := g.issues(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(issues)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var issues []github.Issue
+	return issues, json.Unmarshal(raw, &issues)
 }
 
 // repoName is how the apps name a repository: owner/name on GitHub, or its folder's name.
@@ -116,7 +125,6 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 	if g, ok := s.Sources["issue"].(*GitHubIssues); ok && g.Ready() {
 		type read struct {
 			r      config.Repo
-			gr     github.Repo
 			issues []github.Issue
 			err    error
 		}
@@ -131,8 +139,8 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				gr, _, issues, err := g.issues(ctx, rp)
-				got[k] = read{rp, gr, issues, err}
+				issues, err := s.githubIssues(ctx, g, rp)
+				got[k] = read{rp, issues, err}
 			}()
 		}
 		wg.Wait()
@@ -145,8 +153,9 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			for _, i := range rd.issues {
-				out = append(out, issueView{Kind: "github", Ref: fmt.Sprintf("%s#%d", rd.gr, i.Number), Title: i.Title, Body: clip(i.Body, 6000),
-					State: i.State, URL: i.URL, Where: rd.gr.String(), Author: i.Author, Assignee: strings.Join(i.Assignees, ", "),
+				gr := names[rd.r.Source]
+				out = append(out, issueView{Kind: "github", Ref: fmt.Sprintf("%s#%d", gr, i.Number), Title: i.Title, Body: clip(i.Body, 6000),
+					State: i.State, URL: i.URL, Where: gr, Author: i.Author, Assignee: strings.Join(i.Assignees, ", "),
 					Labels: i.Labels, Updated: i.Updated, Repo: names[rd.r.Source]})
 			}
 		}
@@ -160,7 +169,7 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 		c, err := l.client()
 		var issues []linear.Issue
 		if err == nil {
-			issues, err = s.linearMine.get(ctx, c)
+			issues, err = s.linearMine(ctx, c)
 		}
 		if err != nil {
 			ln = sourceState{State: "error", Problem: err.Error()}
@@ -325,6 +334,6 @@ func (s *Server) takeLinearIssue(ctx context.Context, ref, to string, start bool
 		return store.Task{}, errors.New("say which repository the task goes to")
 	}
 	t, err := taker.TakeOn(ctx, i, target, start, machine)
-	s.linearMine.forget()
+	s.stale("issues:linear")
 	return t, err
 }

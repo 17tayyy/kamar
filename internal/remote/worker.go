@@ -489,6 +489,7 @@ func (w *Worker) session(ctx context.Context, ct ClaimedTurn) {
 				}
 			}
 		}
+		t.Inbox = func() []string { return w.Client.TurnInbox(tctx, ct.Seq) }
 		res, err := f.Session(tctx, t)
 		close(stopFlush)
 		<-flushed

@@ -738,6 +738,8 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// What kamar kept from Linear or GitHub was read with the old key.
+	_ = s.Store.ForgetCached("issues")
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
 }

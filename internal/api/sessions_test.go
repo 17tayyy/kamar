@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,10 +16,21 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-type fakeSessions struct{ turns []factory.SessionTurn }
+type fakeSessions struct {
+	fmu   sync.Mutex
+	turns []factory.SessionTurn
+}
+
+func (f *fakeSessions) taken() []factory.SessionTurn {
+	f.fmu.Lock()
+	defer f.fmu.Unlock()
+	return append([]factory.SessionTurn(nil), f.turns...)
+}
 
 func (f *fakeSessions) Session(ctx context.Context, t factory.SessionTurn) (factory.SessionResult, error) {
+	f.fmu.Lock()
 	f.turns = append(f.turns, t)
+	f.fmu.Unlock()
 	if t.OnEvent != nil {
 		t.OnEvent(agent.Event{Type: "assistant", Raw: json.RawMessage(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"a.go"}},{"type":"text","text":"Done: a.go is fixed."}]}}`)})
 	}
@@ -69,9 +81,9 @@ func TestASessionOnKamarsServer(t *testing.T) {
 	if code, body := k.do("POST", "/api/conversations/"+line.ID+"/messages", `{"text":"And b.go"}`); code != http.StatusAccepted {
 		t.Fatalf("going on = %d %s", code, body)
 	}
-	waitFor(t, "the second turn", func() bool { return len(fs.turns) == 2 && !k.s.isBusy(line.ID) })
-	if fs.turns[1].Resume != "s-1" || fs.turns[1].Base != "origin/main" || fs.turns[1].Text != "And b.go" {
-		t.Errorf("the second turn = %+v", fs.turns[1])
+	waitFor(t, "the second turn", func() bool { return len(fs.taken()) == 2 && !k.s.isBusy(line.ID) })
+	if second := fs.taken()[1]; second.Resume != "s-1" || second.Base != "origin/main" || second.Text != "And b.go" {
+		t.Errorf("the second turn = %+v", second)
 	}
 	if code, body := k.do("POST", "/api/sessions/"+line.ID+"/task", `{}`); code != http.StatusCreated {
 		t.Errorf("into a task = %d %s", code, body)
@@ -152,5 +164,102 @@ func TestDeletingASessionRemovesItsWorktreeWhereItRuns(t *testing.T) {
 	}
 	if msgs, _ := k.s.Store.Messages(line.ID, 10); len(msgs) != 0 {
 		t.Errorf("a deleted session got messages: %+v", msgs)
+	}
+}
+
+// heldSessions is a session's agent that works until it is let go, reading what the user says meanwhile.
+type heldSessions struct {
+	fakeSessions
+	mu    sync.Mutex
+	go_   chan bool
+	heard []string
+}
+
+func (h *heldSessions) Session(ctx context.Context, t factory.SessionTurn) (factory.SessionResult, error) {
+	h.mu.Lock()
+	h.turns = append(h.turns, t)
+	h.mu.Unlock()
+	read := <-h.go_
+	if read && t.Inbox != nil {
+		h.mu.Lock()
+		h.heard = append(h.heard, t.Inbox()...)
+		h.mu.Unlock()
+	}
+	return factory.SessionResult{Agent: agent.Result{SessionID: "s-1"}, Branch: "kamar/session-" + t.ID, Base: "origin/main"}, nil
+}
+
+func TestWhatTheUserSaysReachesASessionsAgentWhileItWorks(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	h := &heldSessions{go_: make(chan bool)}
+	k.s.Sessions = h
+	_, body := k.do("POST", "/api/sessions", `{"repo":"api","text":"Look at the tests"}`)
+	var line conversationLine
+	json.Unmarshal([]byte(body), &line)
+	waitFor(t, "the turn", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.turns) == 1 })
+	if code, body := k.do("POST", "/api/conversations/"+line.ID+"/messages", `{"text":"Only the slow ones"}`); code != http.StatusAccepted || !strings.Contains(body, `"told"`) {
+		t.Fatalf("telling it while it works = %d %s", code, body)
+	}
+	h.go_ <- true
+	waitFor(t, "the turn to end", func() bool { return !k.s.isBusy(line.ID) })
+	h.mu.Lock()
+	if len(h.heard) != 1 || h.heard[0] != "Only the slow ones" || len(h.turns) != 1 {
+		t.Errorf("the agent heard %q in %d turns", h.heard, len(h.turns))
+	}
+	h.mu.Unlock()
+
+	k.do("POST", "/api/conversations/"+line.ID+"/messages", `{"text":"Now the docs"}`)
+	waitFor(t, "the next turn", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.turns) == 2 })
+	k.do("POST", "/api/conversations/"+line.ID+"/messages", `{"text":"And the README"}`)
+	h.go_ <- false
+	waitFor(t, "a turn for what it did not read", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.turns) == 3 })
+	h.mu.Lock()
+	if h.turns[2].Text != "And the README" || h.turns[2].Resume != "s-1" {
+		t.Errorf("the turn after = %+v", h.turns[2])
+	}
+	h.mu.Unlock()
+	h.go_ <- true
+	waitFor(t, "the last turn to end", func() bool { return !k.s.isBusy(line.ID) })
+	msgs, _ := k.s.Store.Messages(line.ID, 20)
+	users := 0
+	for _, m := range msgs {
+		if m.Role == store.User {
+			users++
+		}
+	}
+	if users != 4 {
+		t.Errorf("the conversation keeps %d of the user's 4 messages: %+v", users, msgs)
+	}
+}
+
+func TestWhatTheUserSaysReachesASessionOnOneOfTheirComputers(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, body := k.do("POST", "/api/sessions", `{"repo":"api","text":"Look","machine":"desk"}`)
+	var line conversationLine
+	json.Unmarshal([]byte(body), &line)
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	var claimed Claimed
+	json.Unmarshal([]byte(body), &claimed)
+	seq := itoa(claimed.Turns[0].Seq)
+	if code, body := k.do("POST", "/api/conversations/"+line.ID+"/messages", `{"text":"Only the slow ones"}`); code != http.StatusAccepted || !strings.Contains(body, `"told"`) {
+		t.Fatalf("telling it while it works = %d %s", code, body)
+	}
+	if _, body := k.do("POST", "/api/worker/turns/"+seq+"/inbox", `{}`); !strings.Contains(body, `"texts":["Only the slow ones"]`) {
+		t.Fatalf("the computer's inbox = %s", body)
+	}
+	if _, body := k.do("POST", "/api/worker/turns/"+seq+"/inbox", `{}`); !strings.Contains(body, `"texts":[]`) {
+		t.Errorf("a message is handed twice: %s", body)
+	}
+	k.do("POST", "/api/conversations/"+line.ID+"/messages", `{"text":"And the README"}`)
+	k.do("POST", "/api/worker/turns/"+seq+"/done", `{"texts":["Done."],"session_id":"s-9"}`)
+	if !k.s.isBusy(line.ID) {
+		t.Error("what the agent did not read waits for nothing")
+	}
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	claimed = Claimed{}
+	json.Unmarshal([]byte(body), &claimed)
+	if len(claimed.Turns) != 1 || claimed.Turns[0].Text != "And the README" || claimed.Turns[0].Resume != "s-9" {
+		t.Errorf("the next turn = %s", body)
 	}
 }

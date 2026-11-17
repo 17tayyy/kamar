@@ -248,7 +248,21 @@ CREATE TABLE session_turns (
 	stop_asked TEXT NOT NULL DEFAULT '',
 	action     TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX session_turns_machine ON session_turns(machine, state);`}
+CREATE INDEX session_turns_machine ON session_turns(machine, state);`, `
+CREATE TABLE session_messages (
+	seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+	session   TEXT NOT NULL,
+	message   INTEGER NOT NULL,
+	text      TEXT NOT NULL,
+	delivered TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX session_messages_session ON session_messages(session, seq);
+CREATE TABLE cached (
+	key   TEXT PRIMARY KEY,
+	value BLOB NOT NULL,
+	error TEXT NOT NULL DEFAULT '',
+	at    TEXT NOT NULL
+);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

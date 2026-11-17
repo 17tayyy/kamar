@@ -183,6 +183,7 @@ export function Composer({
   below = false,
   className = "",
   placeholder,
+  busyHint,
   queue = false,
   storeKey,
 }: {
@@ -199,6 +200,8 @@ export function Composer({
   below?: boolean;
   className?: string;
   placeholder?: string;
+  // busyHint replaces what the box says while the answer is under way.
+  busyHint?: string;
   // queue lets the user send while Strange answers: the message waits for the turn to end.
   queue?: boolean;
   // storeKey keeps what the user was writing, under this key, until they send it.
@@ -340,7 +343,7 @@ export function Composer({
           rows={1}
           value={text}
           enterKeyHint="send"
-          placeholder={busy ? (queue ? t("strange.placeholderQueue") : t("strange.placeholderBusy")) : placeholder || t("strange.placeholder")}
+          placeholder={busy ? busyHint || (queue ? t("strange.placeholderQueue") : t("strange.placeholderBusy")) : placeholder || t("strange.placeholder")}
           onChange={(e) => {
             const v = e.target.value;
             if (v.endsWith("@") && (v.length === 1 || /\s@$/.test(v)) && v.length > text.length) {

@@ -1,0 +1,82 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// keep answers what key last read from somewhere slow, kept in kamar's store, and reads it again in the background
+// once it is older than fresh, telling the apps when it changed. Only when kamar never read it does the caller wait.
+func (s *Server) keep(ctx context.Context, key string, fresh time.Duration, read func(context.Context) ([]byte, error)) ([]byte, error) {
+	c, ok, err := s.Store.Cached(key)
+	if err != nil || !ok {
+		c = s.reread(ctx, key, read)
+	} else if time.Since(c.At) > fresh {
+		s.rereadLater(key, read)
+	}
+	if c.Error != "" && len(c.Value) == 0 {
+		return nil, errors.New(c.Error)
+	}
+	return c.Value, nil
+}
+
+// reread reads key from its source and keeps it; a failure keeps what was read before, with the failure.
+func (s *Server) reread(ctx context.Context, key string, read func(context.Context) ([]byte, error)) store.Cached {
+	old, _, _ := s.Store.Cached(key)
+	v, err := read(ctx)
+	now := store.Cached{Value: v, At: time.Now().UTC()}
+	if err != nil {
+		now.Value, now.Error = old.Value, err.Error()
+	}
+	if ctx.Err() == nil {
+		if err := s.Store.SetCached(key, now); err != nil {
+			log.Printf("keeping %s: %v", key, err)
+		}
+	}
+	return now
+}
+
+// rereadLater rereads key in the background, once at a time, and tells the apps when what it holds changed.
+func (s *Server) rereadLater(key string, read func(context.Context) ([]byte, error)) {
+	s.mu.Lock()
+	if s.rereading == nil {
+		s.rereading = map[string]bool{}
+	}
+	if s.rereading[key] {
+		s.mu.Unlock()
+		return
+	}
+	s.rereading[key] = true
+	s.mu.Unlock()
+	base := s.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.rereading, key)
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(base, 30*time.Second)
+		defer cancel()
+		old, _, _ := s.Store.Cached(key)
+		now := s.reread(ctx, key, read)
+		if !bytes.Equal(old.Value, now.Value) || old.Error != now.Error {
+			s.Hub.Publish(Event{Type: "changed"})
+		}
+	}()
+}
+
+// stale makes key read again the next time it is asked for, still answering what it holds meanwhile.
+func (s *Server) stale(key string) {
+	if c, ok, err := s.Store.Cached(key); err == nil && ok {
+		c.At = time.Time{}
+		_ = s.Store.SetCached(key, c)
+	}
+}

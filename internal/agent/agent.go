@@ -256,6 +256,10 @@ func newInbox(stdin io.WriteCloser, log io.Writer) *inbox { return &inbox{stdin:
 func (b *inbox) say(text string, logged bool) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.sayLocked(text, logged)
+}
+
+func (b *inbox) sayLocked(text string, logged bool) bool {
 	if b.closed || b.stdin == nil {
 		return false
 	}
@@ -282,15 +286,16 @@ func (b *inbox) listen(next func() []string, stopped <-chan struct{}) {
 			return
 		case <-tick.C:
 		}
+		// The messages are taken only while the agent can still read them: closing waits for this round.
 		b.mu.Lock()
-		closed := b.closed
-		b.mu.Unlock()
-		if closed {
+		if b.closed {
+			b.mu.Unlock()
 			return
 		}
 		for _, text := range next() {
-			b.say(text, true)
+			b.sayLocked(text, true)
 		}
+		b.mu.Unlock()
 	}
 }
 

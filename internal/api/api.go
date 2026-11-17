@@ -81,7 +81,7 @@ type Server struct {
 	whos         whoCache
 	news         news
 	github       flows
-	linearMine   mine
+	rereading    map[string]bool
 	writingNotes writing
 	voices       voiceDesk
 	live         liveDesk
@@ -260,6 +260,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/turns/{seq}/events", s.turnEvents)
 	paired("POST /api/worker/turns/{seq}/done", s.turnDone)
 	paired("GET /api/worker/turns/{seq}/stop", s.turnStop)
+	paired("POST /api/worker/turns/{seq}/inbox", s.turnInbox)
 	paired("POST /api/conversations/{id}/settings", s.settings)
 	paired("GET /api/context", s.candidates)
 	paired("POST /api/digests", s.digest)

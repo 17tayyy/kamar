@@ -502,8 +502,17 @@ export function changed() {
 }
 
 // useData fetches a path, and again whenever kamar says something changed.
+// seen keeps what each address last answered, for a page to show at once when it opens again while it asks anew.
+const seen = new Map<string, unknown>();
+
+function remember(path: string, value: unknown) {
+  seen.delete(path);
+  seen.set(path, value);
+  if (seen.size > 300) seen.delete(seen.keys().next().value as string);
+}
+
 export function useData<T>(path: string | null): { data: T | undefined; error: string | undefined; reload: () => void } {
-  const [data, setData] = useState<T>();
+  const [data, setData] = useState<T | undefined>(() => (path ? (seen.get(path) as T | undefined) : undefined));
   const [error, setError] = useState<string>();
   const current = useRef(path);
   current.current = path;
@@ -511,6 +520,7 @@ export function useData<T>(path: string | null): { data: T | undefined; error: s
     if (!path) return;
     api<T>(path)
       .then((d) => {
+        remember(path, d);
         if (current.current === path) {
           setData(d);
           setError(undefined);
@@ -521,7 +531,7 @@ export function useData<T>(path: string | null): { data: T | undefined; error: s
       });
   }, [path]);
   useEffect(() => {
-    setData(undefined);
+    setData(path ? (seen.get(path) as T | undefined) : undefined);
     setError(undefined);
     load();
   }, [load]);
@@ -537,7 +547,7 @@ export function useData<T>(path: string | null): { data: T | undefined; error: s
 // usePaged fetches a list a page at a time, the next page when more is asked for, and again, as far as it got,
 // whenever kamar says something changed. after says where a page ended, as the server takes it.
 export function usePaged<T>(path: string | null, after: (last: T) => string, pageSize = 40) {
-  const [items, setItems] = useState<T[]>();
+  const [items, setItems] = useState<T[] | undefined>(() => (path ? (seen.get("paged:" + path) as T[] | undefined) : undefined));
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -550,6 +560,7 @@ export function usePaged<T>(path: string | null, after: (last: T) => string, pag
     const want = Math.min(Math.max(shown.current, pageSize), 200);
     api<T[]>(join(path, "limit=" + want))
       .then((got) => {
+        remember("paged:" + path, got);
         if (current.current !== path) return;
         setItems(got);
         setMore(got.length === want);
@@ -559,8 +570,9 @@ export function usePaged<T>(path: string | null, after: (last: T) => string, pag
   }, [path, pageSize]);
   useEffect(() => {
     shown.current = pageSize;
-    setItems(undefined);
-    setMore(false);
+    const kept = path ? (seen.get("paged:" + path) as T[] | undefined) : undefined;
+    setItems(kept);
+    setMore(!!kept && kept.length >= pageSize);
     setError(undefined);
     load();
   }, [load, pageSize]);

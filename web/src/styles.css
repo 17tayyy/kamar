@@ -8475,3 +8475,22 @@ textarea.memory-lead.wong-inline-input {
     width: 70px;
   }
 }
+
+.conv-kinds a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: var(--w-medium);
+  text-decoration: none;
+}
+
+.conv-kinds a.on {
+  background: var(--elev);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+}

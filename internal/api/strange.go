@@ -282,15 +282,17 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Kind == store.Session {
-		if err := s.sayToSession(c, text); err != nil {
-			code := http.StatusInternalServerError
-			if errors.Is(err, strange.ErrBusy) {
-				code = http.StatusConflict
-			}
-			fail(w, code, err)
+		steered, err := s.sayToSession(c, text)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
 			return
 		}
-		reply(w, http.StatusAccepted, map[string]any{"conversation": c.ID, "state": "answering"})
+		state := "answering"
+		if steered {
+			state = "told"
+		}
+		s.Hub.Publish(Event{Type: "changed"})
+		reply(w, http.StatusAccepted, map[string]any{"conversation": c.ID, "state": state})
 		return
 	}
 	attached, err := s.attach(r.Context(), in.Context)
@@ -393,6 +395,11 @@ func (s *Server) arrange(w http.ResponseWriter, r *http.Request) {
 // turn runs one of Strange's turns in a conversation in the background, publishing its steps as it goes; it does
 // not start one when another runs there.
 func (s *Server) turn(conversation string, run func(context.Context, func(agent.Event)) error) bool {
+	return s.turnThen(conversation, run, nil)
+}
+
+// turnThen runs a turn as turn does, and then, once the conversation is free again, calls then.
+func (s *Server) turnThen(conversation string, run func(context.Context, func(agent.Event)) error, then func()) bool {
 	base := s.ctx
 	if base == nil {
 		base = context.Background()
@@ -441,6 +448,9 @@ func (s *Server) turn(conversation string, run func(context.Context, func(agent.
 			done["error"] = err.Error()
 		}
 		s.Hub.Publish(Event{Type: "turn", Data: done})
+		if then != nil {
+			then()
+		}
 	}()
 	return true
 }
