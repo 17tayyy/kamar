@@ -37,6 +37,9 @@ done, not done, needing a person, failed or cancelled, and not while one waits f
 --repo, --project or --all, nor while the session follows an issue, a repository, a project or all, which new tasks
 may join.
 
+A task done that wants a pull request is told once it has one, waiting for it up to three minutes, and the watch
+does not end meanwhile; if none opens by then, its line says so and why, when kamar knows.
+
 It remembers in a file of its own what it printed, so that started again it prints what happened meanwhile and
 never the same line twice. Run from Claude Code with Monitor, each line wakes the session.
 
@@ -102,10 +105,22 @@ type taskWatch struct {
 	call      func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error)
 	out, errs io.Writer
 
+	// prWait is how long a done task waits for its pull request before its line is printed without it.
+	prWait time.Duration
+
 	seen   map[string]string
+	held   map[string]heldLine
 	loaded bool
 	fresh  bool
 }
+
+// heldLine is a done task whose line waits for its pull request: the change it is about, and since when.
+type heldLine struct {
+	Key   string    `json:"key"`
+	Since time.Time `json:"since"`
+}
+
+const prWait = 3 * time.Minute
 
 // watched is a task as the tools list it, with what a line needs.
 type watched struct {
@@ -119,6 +134,7 @@ type watched struct {
 	Question    string `json:"question"`
 	Secret      string `json:"secret"`
 	Ended       string `json:"ended"`
+	WantsPR     bool   `json:"wants_pr"`
 	GatesPassed *bool  `json:"gates_passed"`
 	Review      *struct {
 		Approved bool   `json:"approved"`
@@ -233,15 +249,22 @@ func (w *taskWatch) fetch(ctx context.Context) (tasks []watched, endless bool, n
 }
 
 // check compares the tasks with how they stood before, prints a line for each change that asks something of the
-// user, and says whether nothing it watches can change any more.
-func (w *taskWatch) check(ctx context.Context) (over bool, err error) {
+// user, and says whether nothing it watches can change any more and, while a line waits for a pull request, when to
+// check again.
+func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err error) {
 	if !w.loaded {
 		w.load()
 	}
 	tasks, endless, named, err := w.fetch(ctx)
 	if err != nil {
-		return false, err
+		return false, time.Time{}, err
 	}
+	now := time.Now()
+	wait := w.prWait
+	if wait == 0 {
+		wait = prWait
+	}
+	ids := map[string]bool{}
 	if w.fresh && len(tasks) == 0 && !endless {
 		fmt.Fprintln(w.errs, "kamar watch: nothing to watch: this session has queued or followed no task yet")
 	}
@@ -253,47 +276,74 @@ func (w *taskWatch) check(ctx context.Context) (over bool, err error) {
 		if st == store.Backlog || st == store.Queued || st == store.Running || st == store.Waiting || t.State == "stopping" {
 			pending = true
 		}
+		ids[t.ID] = true
 		key := t.State + "@" + t.Ended
 		before, had := w.seen[t.ID]
+		if before == key || !slices.Contains(notable, st) || (w.on != nil && !w.on[st]) ||
+			(!had && w.fresh && !named[t.ID]) {
+			// The first time, what ended before is news only for what the session named one by one.
+			w.seen[t.ID] = key
+			delete(w.held, t.ID)
+			continue
+		}
+		if st == store.Done && t.WantsPR && t.PR == "" && t.Why == "" {
+			h, ok := w.held[t.ID]
+			if !ok || h.Key != key {
+				h = heldLine{Key: key, Since: now}
+				if ended, err := time.Parse(time.RFC3339Nano, t.Ended); err == nil && ended.Before(now) {
+					h.Since = ended
+				}
+			}
+			if until := h.Since.Add(wait); now.Before(until) {
+				w.held[t.ID] = h
+				if wake.IsZero() || until.Before(wake) {
+					wake = until
+				}
+				continue
+			}
+		}
 		w.seen[t.ID] = key
-		if before == key || !slices.Contains(notable, st) || (w.on != nil && !w.on[st]) {
-			continue
-		}
-		// The first time, what ended before is news only for what the session named one by one.
-		if !had && w.fresh && !named[t.ID] {
-			continue
-		}
+		delete(w.held, t.ID)
 		lines = append(lines, newsLine(t))
+	}
+	for id := range w.held {
+		if !ids[id] {
+			delete(w.held, id)
+		}
 	}
 	for _, l := range lines {
 		fmt.Fprintln(w.out, l)
 	}
 	w.fresh = false
 	if err := w.save(); err != nil {
-		return false, err
+		return false, time.Time{}, err
 	}
-	return !endless && !pending, nil
+	return !endless && !pending && len(w.held) == 0, wake, nil
 }
 
 func (w *taskWatch) load() {
-	w.loaded, w.seen = true, map[string]string{}
+	w.loaded, w.seen, w.held = true, map[string]string{}, map[string]heldLine{}
 	data, err := os.ReadFile(w.statePath)
 	if err != nil {
 		w.fresh = true
 		return
 	}
 	var st struct {
-		Seen map[string]string `json:"seen"`
+		Seen map[string]string   `json:"seen"`
+		Held map[string]heldLine `json:"held"`
 	}
 	if json.Unmarshal(data, &st) != nil || st.Seen == nil {
 		w.fresh = true
 		return
 	}
 	w.seen = st.Seen
+	if st.Held != nil {
+		w.held = st.Held
+	}
 }
 
 func (w *taskWatch) save() error {
-	data, err := json.Marshal(map[string]any{"scope": w.scope(), "seen": w.seen})
+	data, err := json.Marshal(map[string]any{"scope": w.scope(), "seen": w.seen, "held": w.held})
 	if err != nil {
 		return err
 	}
@@ -307,21 +357,34 @@ func (w *taskWatch) save() error {
 	return os.Rename(tmp, w.statePath)
 }
 
-// run checks at once and on each change, until nothing it watches can change or ctx ends. A check that fails after
-// the first is said and tried again on the next change.
+// run checks at once, on each change and when a line stops waiting for its pull request, until nothing it watches can
+// change or ctx ends. A check that fails after the first is said and tried again on the next change.
 func (w *taskWatch) run(ctx context.Context, changes <-chan struct{}) error {
-	over, err := w.check(ctx)
+	over, wake, err := w.check(ctx)
 	if err != nil {
 		return err
 	}
 	failing := false
 	for !over {
+		var timeout <-chan time.Time
+		var timer *time.Timer
+		if !wake.IsZero() {
+			timer = time.NewTimer(time.Until(wake))
+			timeout = timer.C
+		}
 		select {
 		case <-ctx.Done():
-			return nil
 		case <-changes:
+		case <-timeout:
 		}
-		over, err = w.check(ctx)
+		if timer != nil {
+			timer.Stop()
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		var next time.Time
+		over, next, err = w.check(ctx)
 		switch {
 		case err != nil && ctx.Err() != nil:
 			return nil
@@ -329,6 +392,11 @@ func (w *taskWatch) run(ctx context.Context, changes <-chan struct{}) error {
 			fmt.Fprintln(w.errs, "kamar watch: "+err.Error()+"; trying again on the next change")
 		}
 		failing = err != nil
+		if err == nil {
+			wake = next
+		} else if !wake.IsZero() {
+			wake = time.Now().Add(10 * time.Second)
+		}
 	}
 	return nil
 }
@@ -348,10 +416,15 @@ func newsLine(t watched) string {
 	switch store.State(t.State) {
 	case store.Done:
 		var parts []string
-		if t.PR != "" {
+		switch {
+		case t.PR != "":
 			parts = append(parts, "pull request "+t.PR)
-		} else {
+		case !t.WantsPR:
 			parts = append(parts, "no pull request")
+		case t.Why != "":
+			parts = append(parts, "pull request not opened: "+oneLine(t.Why, 400))
+		default:
+			parts = append(parts, "pull request not opened")
 		}
 		switch {
 		case t.GatesPassed == nil:
