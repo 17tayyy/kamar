@@ -80,3 +80,44 @@ func TestAPullsChangesAndCommits(t *testing.T) {
 		t.Fatalf("PullCommits = %+v, %v", commits, err)
 	}
 }
+
+func TestPullsLargerThanAMebibyte(t *testing.T) {
+	body := strings.Repeat("A long description. ", 600)
+	var page []string
+	for i := range 100 {
+		page = append(page, fmt.Sprintf(`{"number":%d,"title":"t","body":%q,"state":"open","head":{},"base":{},"updated_at":"2026-11-17T10:00:00Z"}`, 100-i, body))
+	}
+	data := "[" + strings.Join(page, ",") + "]"
+	if len(data) <= 1<<20 {
+		t.Fatalf("the page is only %d bytes", len(data))
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "1" {
+			w.Write([]byte(data))
+			return
+		}
+		w.Write([]byte("[]"))
+	}))
+	t.Cleanup(srv.Close)
+	pulls, err := Client{API: srv.URL}.Pulls(context.Background(), Repo{"acme", "api"}, time.Time{}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pulls) != 100 || pulls[99].Body != body {
+		t.Fatalf("read %d pull requests", len(pulls))
+	}
+}
+
+func TestAResponseLargerThanTheLimit(t *testing.T) {
+	was := maxBody
+	maxBody = 1000
+	t.Cleanup(func() { maxBody = was })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("[" + strings.Repeat(`{"number":1},`, 200) + `{"number":1}]`))
+	}))
+	t.Cleanup(srv.Close)
+	_, err := Client{API: srv.URL}.Pulls(context.Background(), Repo{"acme", "api"}, time.Time{}, 100)
+	if err == nil || !strings.Contains(err.Error(), "the response to GET /repos/acme/api/pulls?") || !strings.Contains(err.Error(), "is larger than 1000 bytes") {
+		t.Fatalf("err = %v", err)
+	}
+}
