@@ -312,6 +312,26 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"stop": asked})
 }
 
+// workInbox hands a computer's running task what the user said to its agent since it last asked.
+func (s *Server) workInbox(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	texts, err := s.Store.TakeMessages(t.ID)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if texts == nil {
+		texts = []string{}
+	}
+	if len(texts) > 0 {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
+	reply(w, http.StatusOK, map[string]any{"messages": texts})
+}
+
 type machineView struct {
 	Name    string     `json:"name"`
 	Slots   int        `json:"slots"`

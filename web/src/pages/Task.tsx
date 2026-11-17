@@ -1,7 +1,8 @@
-import { Bot, CircleCheck, CircleX, Cloud, Copy, Link2, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
+import { Bot, CircleCheck, CircleX, Cloud, Copy, Link2, MessagesSquare, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
+import { TaskChat } from "../components/TaskChat";
 import { copyLink, Menu } from "../components/Menu";
 import { link, navigate, query } from "../router";
 import { useAgentParts } from "../agents";
@@ -137,7 +138,7 @@ export function Task({ id }: { id: string }) {
   const live = useAgentParts(task?.id || id);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string>();
-  const tab = query("tab") === "changes" ? "changes" : "task";
+  const tab = query("tab") === "changes" ? "changes" : query("tab") === "session" ? "session" : "task";
   const running = task?.state === "running" || task?.state === "stopping";
   useTick(!!running);
 
@@ -195,6 +196,10 @@ export function Task({ id }: { id: string }) {
       <button className={tab === "task" ? "on" : ""} onClick={() => navigate(here, true)}>
         <FileText size={13} /> {t("task.tabTask")}
       </button>
+      <button className={tab === "session" ? "on" : ""} onClick={() => navigate(here + "?tab=session", true)}>
+        <MessagesSquare size={13} /> {t("task.tabSession")}
+        {running && <span className="pulse" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--yellow)", marginLeft: 2 }} />}
+      </button>
       <button className={tab === "changes" ? "on" : ""} onClick={() => navigate(here + "?tab=changes", true)}>
         <GitCompareArrows size={13} /> {t("pull.tabChanges")} {diff && <span className="n">{diff[0] + diff[1] > 0 ? "+" + diff[0] + " −" + diff[1] : ""}</span>}
       </button>
@@ -240,6 +245,16 @@ export function Task({ id }: { id: string }) {
       )}
     </Menu>
   );
+  if (tab === "session")
+    return (
+      <>
+        <Topbar crumbs={crumbs} back="/tasks">
+          {tabs}
+          {menu}
+        </Topbar>
+        <TaskChat task={task} />
+      </>
+    );
   if (tab === "changes")
     return (
       <>

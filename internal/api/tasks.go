@@ -111,3 +111,38 @@ func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"deleted": t.ID})
 }
+
+// sayToTask passes what the user says to a running task's agent, which reads it without stopping.
+func (s *Server) sayToTask(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := read(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
+		fail(w, http.StatusBadRequest, errors.New("say something"))
+		return
+	}
+	m, err := s.Store.SayToTask(r.PathValue("id"), strings.TrimSpace(in.Text))
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, store.ErrBusy) {
+			code = http.StatusConflict
+		}
+		fail(w, code, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusCreated, m)
+}
+
+// taskMessages is everything the user said to a task's agent while it worked.
+func (s *Server) taskMessages(w http.ResponseWriter, r *http.Request) {
+	ms, err := s.Store.TaskMessages(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if ms == nil {
+		ms = []store.TaskMessage{}
+	}
+	reply(w, http.StatusOK, ms)
+}

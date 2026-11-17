@@ -383,6 +383,16 @@ func (r Recorder) StopAsked(id string) (bool, error) {
 	return out.Stop, err
 }
 
+func (r Recorder) TakeMessages(id string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var out struct {
+		Messages []string `json:"messages"`
+	}
+	err := r.Client.post(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/inbox", map[string]any{}, &out)
+	return out.Messages, err
+}
+
 // retry runs call until it works, for about two minutes, waiting longer each time, while the server cannot be
 // reached or fails; an answer that refuses the call is final.
 func (r Recorder) retry(call func(ctx context.Context) (int, error)) error {

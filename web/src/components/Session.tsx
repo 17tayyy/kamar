@@ -3,9 +3,9 @@ import { useState } from "react";
 import type { Part, Step } from "../api";
 import { t, tn } from "../i18n";
 
-type Kind = "explore" | "run" | "edit" | "other";
+export type Kind = "explore" | "run" | "edit" | "other";
 
-function kindOf(tool?: string): Kind {
+export function kindOf(tool?: string): Kind {
   switch (tool) {
     case "Read":
     case "Grep":
@@ -44,7 +44,7 @@ function blocks(parts: Part[]): Block[] {
   return out;
 }
 
-function Fold({ kind, parts, open: start }: { kind: Kind; parts: Part[]; open?: boolean }) {
+export function Fold({ kind, parts, open: start }: { kind: Kind; parts: Part[]; open?: boolean }) {
   const [open, setOpen] = useState(!!start);
   const Icon = icons[kind];
   const n = parts.length;

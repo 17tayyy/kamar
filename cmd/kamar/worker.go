@@ -179,7 +179,7 @@ func newWorkerCmd() *cobra.Command {
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
 				Version: release, Platform: runtime.GOOS + "/" + runtime.GOARCH, Update: selfUpdate(wc.client()),
-				Exec: queue.Exec{Factory: f, Publisher: publishers()},
+				Exec: queue.Exec{Factory: f, Publisher: publishers(), Steer: true},
 				Identity: func(author string) (repo.Identity, bool) {
 					id, err := identity(author)
 					return id, err == nil

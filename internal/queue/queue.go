@@ -34,7 +34,9 @@ type Exec struct {
 	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
 	IdentityFor func(source string) (repo.Identity, bool)
 	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
-	NotesFor  func(ctx context.Context, t store.Task) string
+	NotesFor func(ctx context.Context, t store.Task) string
+	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
+	Steer     bool
 	stopEvery time.Duration
 }
 
@@ -45,6 +47,8 @@ type Record interface {
 	Finish(id string, state store.State, report json.RawMessage, failure string) error
 	SetPR(id string, number int, url string) error
 	StopAsked(id string) (bool, error)
+	// TakeMessages is what the user said to the task's agent since it last asked.
+	TakeMessages(id string) ([]string, error)
 }
 
 func (e Exec) record() Record {
@@ -88,6 +92,12 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 	}
 	ft := factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
+	if e.Steer {
+		ft.Inbox = func() []string {
+			texts, _ := e.record().TakeMessages(t.ID)
+			return texts
+		}
+	}
 	if e.NotesFor != nil {
 		ft.Notes = e.NotesFor(ctx, t)
 	}

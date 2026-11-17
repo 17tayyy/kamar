@@ -78,6 +78,7 @@ func newServeCmd() *cobra.Command {
 			f.Language = func() string { return cfg.Get().Strange.Language }
 			f.Learn = func() bool { return cfg.Get().Learns() }
 			e := k.exec(f)
+			e.Steer = true
 			e.IdentityFor = func(source string) (repo.Identity, bool) {
 				c := cfg.Get()
 				p := c.ProjectNamed(c.ProjectOf(source))

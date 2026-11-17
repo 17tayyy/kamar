@@ -182,3 +182,42 @@ func TestASchemaGivesAStructuredAnswer(t *testing.T) {
 		t.Errorf("args = %v", args)
 	}
 }
+
+func TestWhatTheUserSaysReachesTheAgentWhileItWorks(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	script := `#!/bin/sh
+for a in "$@"; do printf '%s\n' "$a"; done > "` + dir + `/args"
+read -r first
+read -r second
+printf '%s\n%s\n' "$first" "$second" > "` + dir + `/stdin"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s-1","num_turns":1}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	asked := 0
+	inbox := func() []string {
+		asked++
+		if asked == 1 {
+			return []string{"Also add BANANA."}
+		}
+		return nil
+	}
+	res, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "Do it.", Tools: []string{"Bash"}, Log: &log, Inbox: inbox, Bypass: true})
+	if err != nil || res.Text != "ok" {
+		t.Fatalf("Run = %+v, %v", res, err)
+	}
+	in := read(t, filepath.Join(dir, "stdin"))
+	if !strings.Contains(in, `"text":"Do it."`) || !strings.Contains(in, `"text":"Also add BANANA."`) || !strings.Contains(in, `"type":"user"`) {
+		t.Errorf("the agent read:\n%s", in)
+	}
+	args := read(t, filepath.Join(dir, "args"))
+	if !strings.Contains(args, "--input-format\nstream-json") || !strings.Contains(args, "--permission-mode\nbypassPermissions") {
+		t.Errorf("args:\n%s", args)
+	}
+	if !strings.Contains(log.String(), `"type":"kamar_user"`) || !strings.Contains(log.String(), `"text":"Also add BANANA."`) {
+		t.Errorf("the log lacks what the user said:\n%s", log.String())
+	}
+}

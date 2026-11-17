@@ -46,6 +46,11 @@ type Spec struct {
 	Untrusted bool
 	// Partial has Claude Code send what it writes as it writes it, in stream events, besides each whole message.
 	Partial bool
+	// Inbox, when set, is asked every second while the agent works for what the user says to it meanwhile, which
+	// reaches the agent without stopping it; it is not asked once the agent has given its result.
+	Inbox func() []string
+	// Bypass lets the agent use every tool without asking, as Claude Code with bypass permissions.
+	Bypass bool
 }
 
 // Result is how a run ended, as its last event says.
@@ -106,7 +111,17 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	cmd := exec.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
 	cmd.Env = append(proc.CleanEnv(), s.Env...)
-	cmd.Stdin = strings.NewReader(s.Prompt)
+	var stdin io.WriteCloser
+	if s.Inbox == nil {
+		cmd.Stdin = strings.NewReader(s.Prompt)
+	} else {
+		pipe, err := cmd.StdinPipe()
+		if err != nil {
+			return Result{}, err
+		}
+		stdin = pipe
+	}
+	log := &lockedWriter{w: s.Log}
 	var stderr tail
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -119,6 +134,11 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 		return Result{}, err
 	}
 	stopped, resulted := make(chan struct{}), make(chan struct{})
+	inbox := newInbox(stdin, log)
+	if stdin != nil {
+		inbox.say(s.Prompt, false)
+		go inbox.listen(s.Inbox, stopped)
+	}
 	var cut, early atomic.Bool
 	go func() {
 		stop := func(wait time.Duration) {
@@ -144,10 +164,12 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 		case <-stopped:
 		}
 	}()
-	res, found, readErr := r.read(stdout, s.Log, func() {
+	res, found, readErr := r.read(stdout, log, func() {
 		early.Store(!cut.Load())
+		inbox.close()
 		close(resulted)
 	})
+	inbox.close()
 	waitErr := cmd.Wait()
 	close(stopped)
 	res.Duration = time.Since(start)
@@ -187,8 +209,15 @@ func (s Spec) args() []string {
 	if s.Untrusted {
 		sources = "user"
 	}
+	mode := "dontAsk"
+	if s.Bypass {
+		mode = "bypassPermissions"
+	}
 	a := []string{"-p", "--output-format", "stream-json", "--verbose", "--setting-sources", sources, "--strict-mcp-config",
-		"--permission-mode", "dontAsk", "--tools", strings.Join(s.Tools, ",")}
+		"--permission-mode", mode, "--tools", strings.Join(s.Tools, ",")}
+	if s.Inbox != nil {
+		a = append(a, "--input-format", "stream-json")
+	}
 	if s.Partial {
 		a = append(a, "--include-partial-messages")
 	}
@@ -211,6 +240,85 @@ func (s Spec) args() []string {
 		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
 	}
 	return a
+}
+
+// inbox writes to a run's input: its prompt, and what the user says while the agent works, until the agent gives its
+// result. What the user says goes into the run's log too, in order, as kamar_user lines.
+type inbox struct {
+	mu     sync.Mutex
+	stdin  io.WriteCloser
+	log    io.Writer
+	closed bool
+}
+
+func newInbox(stdin io.WriteCloser, log io.Writer) *inbox { return &inbox{stdin: stdin, log: log} }
+
+func (b *inbox) say(text string, logged bool) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || b.stdin == nil {
+		return false
+	}
+	msg, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": text}}}})
+	if _, err := b.stdin.Write(append(msg, '\n')); err != nil {
+		return false
+	}
+	if logged && b.log != nil {
+		line, _ := json.Marshal(map[string]any{"type": "kamar_user", "text": text, "at": time.Now().UTC().Format(time.RFC3339)})
+		b.log.Write(append(line, '\n'))
+	}
+	return true
+}
+
+func (b *inbox) listen(next func() []string, stopped <-chan struct{}) {
+	if next == nil {
+		return
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stopped:
+			return
+		case <-tick.C:
+		}
+		b.mu.Lock()
+		closed := b.closed
+		b.mu.Unlock()
+		if closed {
+			return
+		}
+		for _, text := range next() {
+			b.say(text, true)
+		}
+	}
+}
+
+func (b *inbox) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	b.closed = true
+	if b.stdin != nil {
+		b.stdin.Close()
+	}
+}
+
+// lockedWriter lets the run's output and what the user says share its log.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	if l.w == nil {
+		return len(p), nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // read takes the run's events until its output ends, calling resulted once when the result arrives.

@@ -34,6 +34,8 @@ type Task struct {
 	// question, or what the user says about how it went. The same agent goes on, in its session and its worktree.
 	Reply string
 	Prior *Report
+	// Inbox, when set, is what the user says to the task's agent while it implements, which it reads without stopping.
+	Inbox func() []string
 }
 
 // Limits bound the work: turns and time for each agent run, time for each gate, and the rounds of implementing,
@@ -211,7 +213,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		}
 		prompt += f.writeIn("Write your final summary in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
 		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
-			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
+			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: t.Inbox,
 		}, r.Worktree)
 		if err != nil {
 			r.Rounds = append(r.Rounds, round)

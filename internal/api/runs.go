@@ -126,11 +126,17 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 			line := bytes.TrimSpace(sc.Bytes())
 			var head struct {
 				Type string `json:"type"`
+				Text string `json:"text"`
 			}
-			if json.Unmarshal(line, &head) != nil || head.Type != "assistant" {
+			if json.Unmarshal(line, &head) != nil {
 				continue
 			}
-			st.Parts = append(st.Parts, parts(agent.Event{Type: head.Type, Raw: line})...)
+			switch head.Type {
+			case "assistant":
+				st.Parts = append(st.Parts, parts(agent.Event{Type: head.Type, Raw: line})...)
+			case "kamar_user":
+				st.Parts = append(st.Parts, part{Kind: "user", Text: head.Text})
+			}
 		}
 		f.Close()
 		steps = append(steps, st)

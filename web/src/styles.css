@@ -8079,3 +8079,109 @@ textarea.memory-lead.wong-inline-input {
     opacity: 0.6;
   }
 }
+
+/* A task's session as a chat */
+
+.tc .chat-inner {
+  gap: 14px;
+}
+
+.tc-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+}
+
+.tc-asked .tc-who {
+  margin-top: 0;
+}
+
+.msg-user.clamped {
+  max-height: 220px;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black 70%, transparent);
+}
+
+.tc-more {
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+}
+
+.tc-tools {
+  margin-left: -16px;
+}
+
+.tc-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-checks summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tc-checks summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-checks pre {
+  max-height: 260px;
+  margin: 6px 0 0;
+  padding: 10px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--sunk);
+  font-size: 11.5px;
+}
+
+.tc-verdict,
+.tc-question {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--sunk);
+  font-size: 13.5px;
+}
+
+.tc-verdict-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+
+.tc-verdict ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.tc-question {
+  background: color-mix(in oklch, var(--accent) 9%, var(--elev));
+}
+
+.tc-now {
+  margin-left: -6px;
+}
+
+.tc-closed {
+  padding: 14px 28px 18px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.chat.tc {
+  flex: 1;
+  min-height: 0;
+}

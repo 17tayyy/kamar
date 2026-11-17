@@ -218,6 +218,14 @@ CREATE TABLE brain_history (
 );
 CREATE INDEX brain_history_path ON brain_history(path, seq);`, `
 ALTER TABLE tasks ADD COLUMN reply TEXT NOT NULL DEFAULT '';`, `
+CREATE TABLE task_messages (
+	seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+	task      TEXT NOT NULL,
+	text      TEXT NOT NULL,
+	at        TEXT NOT NULL,
+	delivered TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX task_messages_task ON task_messages(task, seq);
 ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX conversations_updated ON conversations(updated_at, id);`}
@@ -636,4 +644,66 @@ func (s *Store) SetText(id, text string) error {
 func (s *Store) Delete(id string) error {
 	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
 	return affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy))
+}
+
+// TaskMessage is what the user said to a task's agent while it worked, and when it reached the agent, if it did.
+type TaskMessage struct {
+	Seq       int64     `json:"seq"`
+	Text      string    `json:"text"`
+	At        time.Time `json:"at"`
+	Delivered time.Time `json:"delivered,omitzero"`
+}
+
+// SayToTask keeps what the user says to a running task's agent, for it to read while it works.
+func (s *Store) SayToTask(id, text string) (TaskMessage, error) {
+	m := TaskMessage{Text: text, At: time.Now().UTC().Truncate(time.Second)}
+	res, err := s.db.Exec(`INSERT INTO task_messages (task, text, at) SELECT id, ?, ? FROM tasks WHERE id = ? AND state = ?`, text, stamp(m.At), id, Running)
+	if err := affected(res, err, fmt.Errorf("%w: only a running task's agent can be told something", ErrBusy)); err != nil {
+		return m, err
+	}
+	m.Seq, _ = res.LastInsertId()
+	return m, nil
+}
+
+// TakeMessages are what the user said to a task's agent and it has not read yet, which from now on it has.
+func (s *Store) TakeMessages(id string) ([]string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT seq, text FROM task_messages WHERE task = ? AND delivered = '' ORDER BY seq`, id)
+	if err != nil {
+		return nil, err
+	}
+	var seqs []int64
+	var texts []string
+	for rows.Next() {
+		var seq int64
+		var text string
+		if err := rows.Scan(&seq, &text); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		seqs, texts = append(seqs, seq), append(texts, text)
+	}
+	rows.Close()
+	now := stamp(time.Now())
+	for _, seq := range seqs {
+		if _, err := tx.Exec(`UPDATE task_messages SET delivered = ? WHERE seq = ?`, now, seq); err != nil {
+			return nil, err
+		}
+	}
+	return texts, tx.Commit()
+}
+
+// TaskMessages is everything the user said to a task's agent while it worked, in order.
+func (s *Store) TaskMessages(id string) ([]TaskMessage, error) {
+	return many(s.db, `SELECT seq, text, at, delivered FROM task_messages WHERE task = ? ORDER BY seq`, func(row scanner) (TaskMessage, error) {
+		var m TaskMessage
+		var at, delivered string
+		err := row.Scan(&m.Seq, &m.Text, &at, &delivered)
+		m.At, m.Delivered = parse(at), parse(delivered)
+		return m, err
+	}, id)
 }

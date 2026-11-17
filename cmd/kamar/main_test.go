@@ -56,6 +56,7 @@ func source(t *testing.T) string {
 func TestRunShowsTheAgentAndTheGates(t *testing.T) {
 	src := source(t)
 	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
 cat > /dev/null
@@ -120,8 +121,9 @@ func TestIdentity(t *testing.T) {
 func TestTheQueueFromTheCommandLine(t *testing.T) {
 	src := source(t)
 	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	bin := filepath.Join(t.TempDir(), "claude")
-	script := "#!/bin/sh\ncat > /dev/null\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
+	script := "#!/bin/sh\n" + `case " $* " in *" stream-json "*" stream-json "*) read -r _ ;; *) cat > /dev/null ;; esac` + "\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
 		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -163,6 +165,7 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 
 func TestLinearSaysWhatIsMissing(t *testing.T) {
 	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	if out, err := execute(t, "linear"); err != nil || !strings.Contains(out, "no repository in kamar.yaml takes Linear issues") {
@@ -281,6 +284,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Two tasks 
 
 func TestPairingRunsOnlyAtATerminal(t *testing.T) {
 	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if _, err := execute(t, "pair", "ABCD-EFGH"); err == nil || !strings.Contains(err.Error(), "terminal") {
 		t.Errorf("pair without a terminal = %v", err)
 	}

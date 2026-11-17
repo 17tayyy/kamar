@@ -356,7 +356,7 @@ export interface Conversation extends ConversationLine {
 export interface Part {
   task?: string;
   conversation?: string;
-  kind: "text" | "tool" | "delta";
+  kind: "text" | "tool" | "delta" | "user";
   text?: string;
   tool?: string;
   detail?: string;
