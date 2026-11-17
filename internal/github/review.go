@@ -79,10 +79,25 @@ func (c Client) Annotations(ctx context.Context, r Repo, run int64) ([]Annotatio
 	if err != nil {
 		return nil, err
 	}
+	if status == http.StatusForbidden {
+		if app, ok := c.orApp(ctx, r); ok {
+			return app.Annotations(ctx, r, run)
+		}
+	}
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("github: reading the annotations of %s's check %d: %d %s", r, run, status, strings.TrimSpace(body))
 	}
 	return out, nil
+}
+
+// orApp is kamar's app on r's owner, for what a token of the user's own cannot read: a fine-grained token never
+// reaches the checks. False when the app is not installed there or c is the app already.
+func (c Client) orApp(ctx context.Context, r Repo) (Client, bool) {
+	app, err := AppToken(ctx)
+	if err != nil || app == c.Token || !installed.reaches(ctx, app, r.Owner) {
+		return c, false
+	}
+	return Client{Token: app, API: c.API}, true
 }
 
 // Checks lists the check runs and commit statuses of a commit.
@@ -103,6 +118,11 @@ func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error)
 	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", r, sha), nil, &runs)
 	if err != nil {
 		return nil, err
+	}
+	if status == http.StatusForbidden {
+		if app, ok := c.orApp(ctx, r); ok {
+			return app.Checks(ctx, r, sha)
+		}
 	}
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
