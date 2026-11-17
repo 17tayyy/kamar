@@ -2,6 +2,7 @@ package proc
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
@@ -9,22 +10,63 @@ import (
 	"testing"
 )
 
-func TestCommandRunsInTheSliceOnceConfined(t *testing.T) {
+func TestCommandIsHeldOnceConfined(t *testing.T) {
 	if cmd := Command("sh", "-c", "true"); !slices.Equal(cmd.Args, []string{"sh", "-c", "true"}) {
 		t.Fatalf("unconfined Command args = %q", cmd.Args)
 	}
-	p := confined("/run/user/1000", Slice)
-	prefix.Store(&p)
-	t.Cleanup(func() { prefix.Store(nil) })
+	current.Store(&confinement{dir: t.TempDir(), slice: "kamar-test.slice"})
+	t.Cleanup(func() { current.Store(nil) })
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
 	}
-	cmd := Command("sh", "-c", "true")
-	want := []string{"env", "XDG_RUNTIME_DIR=/run/user/1000", "systemd-run", "--user", "--scope", "--quiet", "--collect",
-		"--slice=kamar.slice", "--", sh, "-c", "true"}
-	if !slices.Equal(cmd.Args, want) {
+	want := []string{"sh", "-c", hold, "kamar-held", sh, "-c", "true"}
+	if cmd := Command("sh", "-c", "true"); !slices.Equal(cmd.Args, want) {
 		t.Errorf("confined Command args = %q, want %q", cmd.Args, want)
+	}
+}
+
+func TestACommandSystemdCannotTakeRunsUnconfinedAndSaysSoOnce(t *testing.T) {
+	var warned []error
+	current.Store(&confinement{dir: t.TempDir(), slice: "kamar-test.slice", warn: func(err error) { warned = append(warned, err) }})
+	failing.Store(false)
+	t.Cleanup(func() { current.Store(nil); failing.Store(false) })
+
+	cmd := Command("sh", "-c", "cat; exit 3")
+	cmd.Stdin = strings.NewReader("its stdin")
+	var out strings.Builder
+	cmd.Stdout = &out
+	if err := Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	var exit *exec.ExitError
+	if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 3 || out.String() != "its stdin" {
+		t.Errorf("the command ended with %v, saying %q, want its own exit 3 and its stdin", err, out.String())
+	}
+
+	cmd = Command("sh", "-c", "echo ok")
+	out.Reset()
+	cmd.Stdout = &out
+	if err := Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil || out.String() != "ok\n" {
+		t.Errorf("the second command = %q, %v", out.String(), err)
+	}
+	if len(warned) != 1 {
+		t.Errorf("warned %d times: %v", len(warned), warned)
+	}
+}
+
+func TestStartLeavesCommandsItDidNotHoldAlone(t *testing.T) {
+	current.Store(&confinement{dir: t.TempDir(), slice: "kamar-test.slice", warn: func(err error) { t.Errorf("warned: %v", err) }})
+	t.Cleanup(func() { current.Store(nil) })
+	cmd := exec.Command("sh", "-c", "exit 4")
+	if err := Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Error("exit 4 passed")
 	}
 }
 
@@ -53,17 +95,36 @@ func TestConfineHoldsProcessesToTheLimit(t *testing.T) {
 	if os.Getenv("KAMAR_TEST_SYSTEMD") == "" {
 		t.Skip("set KAMAR_TEST_SYSTEMD to try it with this computer's systemd user manager")
 	}
-	t.Cleanup(func() { prefix.Store(nil) })
-	if err := Confine(context.Background(), 1<<30); err != nil {
+	const slice = "kamar-test.slice"
+	t.Cleanup(func() {
+		c := current.Load()
+		current.Store(nil)
+		if c == nil {
+			return
+		}
+		for _, args := range [][]string{{"revert", slice}, {"stop", slice}} {
+			undo := exec.Command("systemctl", append([]string{"--user"}, args...)...)
+			undo.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
+			if out, err := undo.CombinedOutput(); err != nil {
+				t.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, out)
+			}
+		}
+	})
+	if err := confine(context.Background(), slice, 1<<30, func(err error) { t.Errorf("warned: %v", err) }); err != nil {
 		t.Fatal(err)
 	}
-	cmd := Command("sh", "-c", `cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/../memory.max`)
+	cmd := Command("sh", "-c", `cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/../memory.max; exit 5`)
 	cmd.Env = CleanEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s", err, out)
+	var out strings.Builder
+	cmd.Stdout = &out
+	if err := Start(cmd); err != nil {
+		t.Fatal(err)
 	}
-	if strings.TrimSpace(string(out)) != "1073741824" {
-		t.Errorf("memory.max of the slice = %s", out)
+	var exit *exec.ExitError
+	if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 5 {
+		t.Errorf("the command ended with %v, want its own exit 5", err)
+	}
+	if strings.TrimSpace(out.String()) != "1073741824" {
+		t.Errorf("memory.max of the slice = %q", out.String())
 	}
 }

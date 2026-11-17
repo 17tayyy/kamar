@@ -17,34 +17,115 @@ import (
 // Slice is the systemd user slice that holds every process Command starts once Confine has set it up.
 const Slice = "kamar.slice"
 
-var prefix atomic.Pointer[[]string]
+// hold is the shell a confined command starts as: it waits on fd 3 until Start has moved it into its slice, then
+// becomes the command, keeping its pid.
+const hold = `read _ <&3; exec 3<&-; exec "$@"`
 
-// Command is exec.Command, inside the slice Confine set up when it did, so that the process and all it starts share
-// its memory limit. The process keeps its pid, since systemd-run --scope becomes the command it runs.
+type confinement struct {
+	dir   string
+	slice string
+	warn  func(error)
+}
+
+var (
+	current atomic.Pointer[confinement]
+	failing atomic.Bool
+	scopes  atomic.Uint64
+)
+
+// Command is exec.Command, for a process Start moves into the slice Confine set up, when it did, before it runs, so
+// that it and all it starts share its memory limit.
 func Command(name string, args ...string) *exec.Cmd {
-	p := prefix.Load()
-	if p == nil {
+	if current.Load() == nil {
 		return exec.Command(name, args...)
 	}
-	if !strings.ContainsRune(name, filepath.Separator) {
-		if path, err := exec.LookPath(name); err == nil {
-			name = path
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return exec.Command(name, args...)
+	}
+	return exec.Command("sh", append([]string{"-c", hold, "kamar-held", path}, args...)...)
+}
+
+func held(cmd *exec.Cmd) bool {
+	return len(cmd.Args) > 3 && cmd.Args[1] == "-c" && cmd.Args[2] == hold
+}
+
+// Start starts a command Command made, in the slice Confine set up when it did. When systemd cannot take it, such as
+// when the user's manager has gone, the command runs with no limit, and Confine's warn hears of it once, until
+// systemd takes one again. It uses the command's fd 3.
+func Start(cmd *exec.Cmd) error {
+	c := current.Load()
+	if c == nil || !held(cmd) {
+		return cmd.Start()
+	}
+	aerr, err := c.start(cmd)
+	if err != nil {
+		return err
+	}
+	if aerr == nil {
+		failing.Store(false)
+	} else if !failing.Swap(true) && c.warn != nil {
+		c.warn(aerr)
+	}
+	return nil
+}
+
+// start starts a held command, moves it into the slice and lets it go on, wherever it ends up: err says it did not
+// start, and aerr that it runs outside the slice.
+func (c *confinement) start(cmd *exec.Cmd) (aerr, err error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer w.Close()
+	cmd.ExtraFiles = []*os.File{r}
+	err = cmd.Start()
+	r.Close()
+	if err != nil {
+		return nil, err
+	}
+	aerr = c.attach(cmd.Process.Pid)
+	_, _ = w.Write([]byte("\n"))
+	return aerr, nil
+}
+
+// attach asks the user's systemd manager for a scope in the slice with the process pid in it, as systemd-run --scope
+// does for itself, and waits until the process is in it.
+func (c *confinement) attach(pid int) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	unit := fmt.Sprintf("kamar-%d-%d.scope", pid, scopes.Add(1))
+	call := exec.CommandContext(ctx, "busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+		"org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail",
+		"3", "Slice", "s", c.slice, "PIDs", "au", "1", strconv.Itoa(pid), "CollectMode", "s", "inactive-or-failed", "0")
+	call.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
+	if out, err := call.CombinedOutput(); err != nil {
+		return fmt.Errorf("systemd's user manager did not take it: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	for {
+		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), "/"+c.slice+"/") {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("systemd did not move it into %s in time", c.slice)
+		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	all := append(append(append([]string(nil), (*p)[1:]...), name), args...)
-	return exec.Command((*p)[0], all...)
 }
 
-// confined is the command line that runs a command in slice through the systemd user manager at runtimeDir.
-func confined(runtimeDir, slice string) []string {
-	return []string{"env", "XDG_RUNTIME_DIR=" + runtimeDir, "systemd-run", "--user", "--scope", "--quiet", "--collect",
-		"--slice=" + slice, "--"}
+// Confine has every process Command makes and Start starts from now on run in Slice, which holds them together to
+// limit bytes of memory, and reclaims memory from them past 85% of it; warn hears when systemd cannot take one, which
+// then runs with no limit. It fails, and leaves them unconfined, when this computer has no systemd user manager to ask.
+func Confine(ctx context.Context, limit int64, warn func(error)) error {
+	return confine(ctx, Slice, limit, warn)
 }
 
-// Confine has every process Command starts from now on run in Slice, which holds them together to limit bytes of
-// memory, and reclaims memory from them past 85% of it. It fails, and leaves them unconfined, when this computer
-// has no systemd user manager to ask.
-func Confine(ctx context.Context, limit int64) error {
+func confine(ctx context.Context, slice string, limit int64, warn func(error)) error {
 	if runtime.GOOS != "linux" {
 		return errors.New("only Linux has systemd")
 	}
@@ -57,19 +138,22 @@ func Confine(ctx context.Context, limit int64) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	env := append(CleanEnv(), "XDG_RUNTIME_DIR="+dir)
-	set := exec.CommandContext(ctx, "systemctl", append([]string{"--user", "set-property", "--runtime", Slice}, MemoryProperties(limit)...)...)
-	set.Env = env
+	set := exec.CommandContext(ctx, "systemctl", append([]string{"--user", "set-property", "--runtime", slice}, MemoryProperties(limit)...)...)
+	set.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+dir)
 	if out, err := set.CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl --user set-property: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	p := confined(dir, Slice)
-	try := exec.CommandContext(ctx, p[0], append(p[1:], "true")...)
-	try.Env = env
-	if out, err := try.CombinedOutput(); err != nil {
-		return fmt.Errorf("systemd-run --user --scope: %v: %s", err, strings.TrimSpace(string(out)))
+	c := &confinement{dir: dir, slice: slice, warn: warn}
+	try := exec.Command("sh", "-c", hold, "kamar-held", "true")
+	aerr, err := c.start(try)
+	if err == nil {
+		err = try.Wait()
 	}
-	prefix.Store(&p)
+	if err = errors.Join(aerr, err); err != nil {
+		return err
+	}
+	failing.Store(false)
+	current.Store(c)
 	return nil
 }
 
@@ -86,7 +170,7 @@ func runtimeDir() (string, error) {
 		dirs = append([]string{d}, dirs...)
 	}
 	for _, d := range dirs {
-		if _, err := os.Stat(filepath.Join(d, "systemd", "private")); err == nil {
+		if _, err := os.Stat(filepath.Join(d, "bus")); err == nil {
 			return d, nil
 		}
 	}
