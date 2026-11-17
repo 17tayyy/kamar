@@ -34,12 +34,18 @@ type Config struct {
 	// Learn says whether the agent of a task says at the end what it learned, as notes for the user's brain that the
 	// user approves; it does unless this is false.
 	Learn *bool `yaml:"learn,omitempty" json:"learn"`
+	// CIFix, when false, keeps kamar from having a task's agent fix the CI of its pull request when it fails.
+	CIFix *bool `yaml:"ci_fix,omitempty" json:"ci_fix"`
 	// Brain is how kamar keeps the user's brain true.
 	Brain BrainUpkeep `yaml:"brain,omitempty" json:"brain"`
 }
 
 // Learns says whether the agents of tasks say at the end what they learned.
 func (c Config) Learns() bool { return c.Learn == nil || *c.Learn }
+
+// FixesCI says whether kamar has a task's agent fix its pull request's failing CI on its own, as it does unless told
+// not to.
+func (c Config) FixesCI() bool { return c.CIFix == nil || *c.CIFix }
 
 // BrainUpkeep is how kamar keeps the user's brain true: whether it checks each note against what it cites on its
 // own and has an agent draft the fix of one that no longer holds, which the user approves; and how many fixes a day

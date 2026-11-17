@@ -237,6 +237,7 @@ export interface Settings {
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;
+  ci_fix: boolean;
   brain: { on: boolean; fixes_per_day: number };
 }
 

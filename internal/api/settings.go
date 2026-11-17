@@ -70,6 +70,8 @@ type settingsView struct {
 	Machine string `json:"machine"`
 	// Learn says whether the agents of tasks say at the end what they learned.
 	Learn bool `json:"learn"`
+	// CIFix says whether a task's agent fixes its pull request's failing CI on its own.
+	CIFix bool `json:"ci_fix"`
 	// Brain is how kamar keeps the brain true: on its own unless off, with at most so many fixes a day.
 	Brain brainUpkeepView `json:"brain"`
 }
@@ -101,7 +103,7 @@ type whoSeen struct {
 
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
-	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(),
+	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
 		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{},
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
@@ -256,6 +258,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Notify  *config.Notify   `json:"notify"`
 		Machine *string          `json:"machine"`
 		Learn   *bool            `json:"learn"`
+		CIFix   *bool            `json:"ci_fix"`
 		Brain   *brainUpkeepView `json:"brain"`
 	}
 	if err := read(r, &in); err != nil {
@@ -303,6 +306,12 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			c.Learn = nil
 			if !*in.Learn {
 				c.Learn = in.Learn
+			}
+		}
+		if in.CIFix != nil {
+			c.CIFix = nil
+			if !*in.CIFix {
+				c.CIFix = in.CIFix
 			}
 		}
 		if in.Brain != nil {

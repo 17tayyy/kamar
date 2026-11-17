@@ -83,6 +83,9 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 		if err := w.Sync(ctx); err != nil && ctx.Err() == nil {
 			say("watching: " + err.Error())
 		}
+		if err := w.Follow(ctx); err != nil && ctx.Err() == nil {
+			say(err.Error())
+		}
 		if u, _, err := s.Usage(); err == nil {
 			if until, _ := limits.Wait(u, time.Now()); until.IsZero() {
 				if _, err := w.BriefNext(ctx, 5); err != nil && ctx.Err() == nil {

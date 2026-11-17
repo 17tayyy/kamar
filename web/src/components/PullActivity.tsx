@@ -1,4 +1,4 @@
-import { Check, CircleDot, CircleX, ExternalLink, GitMerge, Loader, MessageSquare, ThumbsUp, TriangleAlert, X } from "lucide-react";
+import { Check, CircleDot, CircleX, ExternalLink, GitMerge, Loader, MessageSquare, ThumbsUp, Timer, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, changed } from "../api";
 import { ago } from "../format";
@@ -40,6 +40,8 @@ export interface Activity {
   reviews: ReviewItem[];
   comments: { author: string; body: string; at: string }[];
   line_comments: { author: string; body: string; path: string; line?: number; at: string; url: string }[];
+  // automerge is how kamar merges it once it is ready, when the user asked it to.
+  automerge?: string;
 }
 
 async function act(path: string, action: string, extra: object = {}, done?: string) {
@@ -179,6 +181,16 @@ export function PullActions({ path, a, base }: { path: string; a?: Activity; bas
           </select>
         </div>
       )}
+      {st.state === "open" &&
+        (a.automerge ? (
+          <button className="btn pa-auto on" disabled={busy} onClick={() => act(path, "automerge_off", {}, t("pull.autoOff"))} title={t("pull.autoOnHint")}>
+            <Timer size={13} /> {t("pull.autoOn")}
+          </button>
+        ) : (
+          <button className="btn pa-auto" disabled={busy || st.mergeable_state === "dirty"} onClick={() => act(path, "automerge", { method }, t("pull.autoSet"))} title={t("pull.autoHint")}>
+            <Timer size={13} /> {t("pull.auto")}
+          </button>
+        ))}
       {st.state === "open" && (
         <button className="btn quiet danger" disabled={busy} onClick={() => run("close", {}, t("pull.done.close"))}>
           <X size={13} /> {sure === "close" ? t("pull.sure") : t("pull.close")}

@@ -54,16 +54,50 @@ type Check struct {
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion,omitempty"`
 	URL        string `json:"url,omitempty"`
+	// ID is a check run's, and Summary what it said of itself, for an agent to fix a failure with.
+	ID      int64  `json:"-"`
+	Summary string `json:"-"`
+}
+
+// Failed says whether a check ended in a way that blocks a merge.
+func (c Check) Failed() bool {
+	return c.Status == "completed" && c.Conclusion != "success" && c.Conclusion != "neutral" && c.Conclusion != "skipped"
+}
+
+// Annotation is what a check run says of a line, such as a failing test or a lint error.
+type Annotation struct {
+	Path    string `json:"path"`
+	Line    int    `json:"start_line"`
+	Level   string `json:"annotation_level"`
+	Message string `json:"message"`
+}
+
+// Annotations lists what a check run says of lines.
+func (c Client) Annotations(ctx context.Context, r Repo, run int64) ([]Annotation, error) {
+	var out []Annotation
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/check-runs/%d/annotations?per_page=50", r, run), nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("github: reading the annotations of %s's check %d: %d %s", r, run, status, strings.TrimSpace(body))
+	}
+	return out, nil
 }
 
 // Checks lists the check runs and commit statuses of a commit.
 func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error) {
 	var runs struct {
 		CheckRuns []struct {
+			ID         int64  `json:"id"`
 			Name       string `json:"name"`
 			Status     string `json:"status"`
 			Conclusion string `json:"conclusion"`
 			HTMLURL    string `json:"html_url"`
+			Output     struct {
+				Title   string `json:"title"`
+				Summary string `json:"summary"`
+			} `json:"output"`
 		} `json:"check_runs"`
 	}
 	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", r, sha), nil, &runs)
@@ -75,7 +109,8 @@ func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error)
 	}
 	out := []Check{}
 	for _, cr := range runs.CheckRuns {
-		out = append(out, Check{Name: cr.Name, Status: cr.Status, Conclusion: cr.Conclusion, URL: cr.HTMLURL})
+		out = append(out, Check{Name: cr.Name, Status: cr.Status, Conclusion: cr.Conclusion, URL: cr.HTMLURL, ID: cr.ID,
+			Summary: strings.TrimSpace(cr.Output.Title + "\n" + cr.Output.Summary)})
 	}
 	var combined struct {
 		Statuses []struct {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 type commentView struct {
@@ -68,7 +69,8 @@ func (s *Server) pullActivity(w http.ResponseWriter, r *http.Request) {
 	if lines == nil {
 		lines = []github.LineComment{}
 	}
-	reply(w, http.StatusOK, map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines})
+	auto, _, _ := s.Store.Flag(watch.AutoMerge(repo.String(), number))
+	reply(w, http.StatusOK, map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines, "automerge": auto})
 }
 
 // actOnPull does what the user asks on a pull request: merge, close, reopen, mark ready, approve, ask for changes
@@ -100,6 +102,15 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 			method = "squash"
 		}
 		err = c.Merge(ctx, repo, number, method, in.SHA)
+	case "automerge", "automerge_off":
+		method := in.Method
+		if method != "merge" && method != "rebase" {
+			method = "squash"
+		}
+		if in.Action == "automerge_off" {
+			method = ""
+		}
+		err = s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method)
 	case "close":
 		err = c.SetPullState(ctx, repo, number, "closed")
 	case "reopen":

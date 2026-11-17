@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -56,6 +57,8 @@ type world struct {
 	public       bool
 	// closed7 says #7, the task's, is merged.
 	closed7 bool
+	// extra answers what the world does not, when it says it did.
+	extra func(http.ResponseWriter, *http.Request) bool
 }
 
 func newWorld(t *testing.T) *world {
@@ -98,6 +101,9 @@ func newWorld(t *testing.T) *world {
 			`"created_at":%q,"updated_at":%q,"merged_at":%s}`, n, n, n, state, head, sha, w.base, mergeCommit, now, now, merged)
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if w.extra != nil && w.extra(rw, r) {
+			return
+		}
 		switch {
 		case r.URL.Path == "/repos/acme/api":
 			fmt.Fprintf(rw, `{"private":%v,"visibility":%q}`, !w.public, map[bool]string{true: "public", false: "private"}[w.public])
@@ -320,5 +326,59 @@ func TestAMergedPullRequestOfATaskIsHeardOfOnce(t *testing.T) {
 	w.watcher.Sync(context.Background())
 	if len(heard) != 1 || heard[0] != w.taskID+"|" {
 		t.Errorf("heard %v", heard)
+	}
+}
+
+func TestKamarFollowsItsPullRequestsAfterOpeningThem(t *testing.T) {
+	w := newWorld(t)
+	var merged []string
+	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/commits/"+w.head7+"/check-runs"):
+			rw.Write([]byte(`{"check_runs":[{"id":41,"name":"test","status":"completed","conclusion":"failure","html_url":"https://ci/41","output":{"title":"2 tests failed","summary":"TestRetry failed"}}]}`))
+		case strings.HasSuffix(r.URL.Path, "/check-runs/41/annotations"):
+			rw.Write([]byte(`[{"path":"retry.go","start_line":12,"annotation_level":"failure","message":"want 3 tries, got 1"}]`))
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			rw.Write([]byte(`{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"success"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/status"):
+			rw.Write([]byte(`{"statuses":[]}`))
+		case r.URL.Path == "/repos/acme/api/pulls/8" && r.Method == http.MethodGet:
+			rw.Write([]byte(`{"state":"open","draft":false,"merged":false,"mergeable":true,"mergeable_state":"clean","head":{"sha":"` + w.head8 + `"}}`))
+		case r.URL.Path == "/repos/acme/api/pulls/8/merge" && r.Method == http.MethodPut:
+			var in map[string]string
+			json.NewDecoder(r.Body).Decode(&in)
+			merged = append(merged, in["merge_method"])
+			rw.Write([]byte(`{"merged":true}`))
+		default:
+			return false
+		}
+		return true
+	}
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.store.Start(w.taskID)
+	w.store.Finish(w.taskID, store.Done, []byte(`{"Worktree":{"Dir":"/w"},"Rounds":[{"Agent":{"SessionID":"s"}}]}`), "")
+	w.store.SetFlag(AutoMerge("acme/api", 8), "rebase")
+
+	if err := w.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := w.store.Get(w.taskID)
+	if task.State != store.Queued || !strings.Contains(task.Reply, "test (failure) https://ci/41") || !strings.Contains(task.Reply, "retry.go:12 [failure] want 3 tries, got 1") {
+		t.Errorf("the task does not go on with its failing CI: %s %q", task.State, task.Reply)
+	}
+	if len(merged) != 1 || merged[0] != "rebase" {
+		t.Errorf("#8 was merged %v", merged)
+	}
+	if m, _, _ := w.store.Flag(AutoMerge("acme/api", 8)); m != "" {
+		t.Errorf("#8 still waits to be merged: %q", m)
+	}
+
+	w.store.Start(w.taskID)
+	w.store.Finish(w.taskID, store.Done, []byte(`{"Worktree":{"Dir":"/w"},"Rounds":[{"Agent":{"SessionID":"s"}}]}`), "")
+	w.watcher.Follow(context.Background())
+	if task, _ := w.store.Get(w.taskID); task.State != store.Done {
+		t.Errorf("the task goes on again for the same commit: %s", task.State)
 	}
 }
