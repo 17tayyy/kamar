@@ -133,3 +133,19 @@ func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+func TestATurnUnderWayKeepsItsStepsForWhoOpensItLater(t *testing.T) {
+	l := &liveTurn{}
+	for _, p := range []part{{Kind: "tool", Tool: "status"}, {Kind: "delta", Text: "Two "}, {Kind: "delta", Text: "tasks"}, {Kind: "text", Text: "Two tasks run."}, {Kind: "tool", Tool: "propose"}} {
+		l.add(p)
+	}
+	if len(l.Parts) != 3 || l.Parts[1].Text != "Two tasks run." || l.Parts[2].Tool != "propose" {
+		t.Errorf("the turn so far = %+v", l.Parts)
+	}
+	l = &liveTurn{}
+	l.add(part{Kind: "delta", Text: "Wri"})
+	l.add(part{Kind: "delta", Text: "ting"})
+	if len(l.Parts) != 1 || l.Parts[0].Text != "Writing" {
+		t.Errorf("the text written so far = %+v", l.Parts)
+	}
+}

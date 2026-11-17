@@ -74,6 +74,7 @@ type Server struct {
 	turns        sync.WaitGroup
 	mu           sync.Mutex
 	busy         map[string]context.CancelFunc
+	strangeLive  map[string]*liveTurn
 	whos         whoCache
 	news         news
 	github       flows

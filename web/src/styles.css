@@ -7185,3 +7185,64 @@ textarea.memory-lead.wong-inline-input {
     width: 100%;
   }
 }
+
+/* A turn under way: one line with what Strange does now, which opens to every step */
+
+.work-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 4px 8px 4px 6px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.work-line:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.work-line:disabled {
+  cursor: default;
+}
+
+.work-line .chev {
+  flex: none;
+  transition: transform var(--d2) var(--ease);
+}
+
+.work-line.open .chev {
+  transform: rotate(90deg);
+}
+
+.work-line .shimmer-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-line .step-what {
+  font-size: 12px;
+}
+
+.work-line .num {
+  flex: none;
+  font-size: 12px;
+}
+
+.work-line > .faint {
+  flex: none;
+  font-size: 12px;
+}
+
+.work-line + .steps {
+  margin: 4px 0 4px 2px;
+}

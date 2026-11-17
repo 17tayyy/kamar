@@ -347,6 +347,8 @@ export interface Message {
 export interface Conversation extends ConversationLine {
   messages: Message[];
   proposals: Proposal[];
+  // live is the turn under way, as far as it has gone, for an app that opens the conversation meanwhile.
+  live?: { since: string; parts: Part[] };
 }
 
 export interface Part {

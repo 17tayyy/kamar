@@ -172,9 +172,18 @@ function Chat({ id }: { id: string }) {
     }
   });
 
+  const restored = useRef(false);
   useEffect(() => {
     if (!c) return;
-    if (!c.busy && !answering) setLive([]);
+    if (c.live && !restored.current) {
+      restored.current = true;
+      setLive((l) => (l.length >= c.live!.parts.length ? l : c.live!.parts));
+      setSince(c.live.since);
+    }
+    if (!c.busy && !answering) {
+      setLive([]);
+      restored.current = false;
+    }
     if (sent && c.messages.some((m) => m.role === "user" && m.text === sent.text)) setSent(undefined);
   }, [c, answering, sent]);
 

@@ -93,18 +93,32 @@ function closed(text: string): string {
   return out;
 }
 
-// Working is a turn under way: the tools Strange uses as it uses them, the one it uses now shimmering, and its
-// answer as it writes it; before either, that it is thinking.
+// Working is a turn under way: one line with what Strange does now, shimmering, which opens to every step so far,
+// and its answer as it writes it.
 export function Working({ parts, since }: { parts: Part[]; since: string }) {
   useTick(true);
+  const [open, setOpen] = useState(false);
   const tools = parts.filter((p) => p.kind === "tool");
   const texts = parts.filter((p) => p.kind === "text" || p.kind === "delta");
   const last = parts[parts.length - 1];
   const writing = last?.kind === "delta";
   const using = last?.kind === "tool";
+  const now = using ? tools[tools.length - 1] : undefined;
+  const Icon = now ? toolIcons[now.tool || ""] || Wrench : undefined;
   return (
     <div className="turn">
-      {tools.length > 0 && (
+      <button className={"work-line" + (open ? " open" : "")} onClick={() => tools.length && setOpen(!open)} aria-expanded={open} disabled={!tools.length}>
+        {tools.length > 0 ? <ChevronRight size={13} className="chev" /> : null}
+        {now && Icon ? <Icon size={13} className="step-icon" /> : <Orbit size={15} state={"thinking" as OrbitState} />}
+        <span className="shimmer-text">
+          {now ? verb(now.tool, false) : writing || texts.length ? t("strange.writing") : t("strange.thinking")}
+          {now && target(now) ? <span className="step-what"> {target(now)}</span> : null}
+          {!now && "…"}
+        </span>
+        <span className="num">{clock(since)}</span>
+        {tools.length > 0 && <span className="faint">· {tn("strange.steps", tools.length)}</span>}
+      </button>
+      {open && (
         <div className="steps">
           {tools.map((p, i) => (
             <Step key={i} p={p} live={using && i === tools.length - 1} since={since} />
@@ -116,16 +130,6 @@ export function Working({ parts, since }: { parts: Part[]; since: string }) {
           <Markdown text={writing && i === texts.length - 1 ? closed(p.text || "") : p.text || ""} />
         </div>
       ))}
-      {!writing && !using && (
-        <div className="thinking-row">
-          <Orbit size={15} state={"thinking" as OrbitState} />
-          <span className="shimmer-text">{texts.length ? t("strange.writing") : t("strange.thinking")}…</span>
-          <span className="num">{clock(since)}</span>
-          <span className="desktop-only">
-            · <kbd>Esc</kbd> {t("strange.toStop")}
-          </span>
-        </div>
-      )}
     </div>
   );
 }

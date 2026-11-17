@@ -126,7 +126,8 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		conversationLine
 		Messages  []messageView  `json:"messages"`
 		Proposals []proposalView `json:"proposals"`
-	}{conversationLine: s.line(c, ps), Messages: []messageView{}, Proposals: []proposalView{}}
+		Live      *liveTurn      `json:"live,omitempty"`
+	}{conversationLine: s.line(c, ps), Messages: []messageView{}, Proposals: []proposalView{}, Live: s.liveOf(c.ID)}
 	out.Waiting = 0
 	for _, p := range ps {
 		if p.State == store.Pending {
@@ -312,6 +313,10 @@ func (s *Server) turn(conversation string, run func(context.Context, func(agent.
 		return false
 	}
 	s.busy[conversation] = cancel
+	if s.strangeLive == nil {
+		s.strangeLive = map[string]*liveTurn{}
+	}
+	s.strangeLive[conversation] = &liveTurn{Since: time.Now().UTC(), Parts: []part{}}
 	s.mu.Unlock()
 	s.Hub.Publish(Event{Type: "turn", Data: map[string]any{"conversation": conversation, "state": "started"}})
 	s.turns.Add(1)
@@ -320,11 +325,17 @@ func (s *Server) turn(conversation string, run func(context.Context, func(agent.
 		err := run(ctx, func(e agent.Event) {
 			for _, p := range parts(e) {
 				p.Conversation = conversation
+				s.mu.Lock()
+				if l := s.strangeLive[conversation]; l != nil {
+					l.add(p)
+				}
+				s.mu.Unlock()
 				s.Hub.Publish(Event{Type: "strange", Data: p})
 			}
 		})
 		s.mu.Lock()
 		delete(s.busy, conversation)
+		delete(s.strangeLive, conversation)
 		s.mu.Unlock()
 		cancel()
 		done := map[string]any{"conversation": conversation, "state": "done"}
@@ -337,6 +348,37 @@ func (s *Server) turn(conversation string, run func(context.Context, func(agent.
 		s.Hub.Publish(Event{Type: "turn", Data: done})
 	}()
 	return true
+}
+
+// liveTurn is a turn of Strange's under way, as far as it has gone: when it started and the steps and text so far,
+// for an app that opens the conversation meanwhile.
+type liveTurn struct {
+	Since time.Time `json:"since"`
+	Parts []part    `json:"parts"`
+}
+
+// add folds a step into the turn: a piece of text joins the text written so far, which its whole replaces.
+func (l *liveTurn) add(p part) {
+	p.Conversation = ""
+	n := len(l.Parts)
+	switch {
+	case p.Kind == "delta" && n > 0 && l.Parts[n-1].Kind == "delta":
+		l.Parts[n-1].Text += p.Text
+	case p.Kind != "delta" && n > 0 && l.Parts[n-1].Kind == "delta":
+		l.Parts[n-1] = p
+	default:
+		l.Parts = append(l.Parts, p)
+	}
+}
+
+func (s *Server) liveOf(conversation string) *liveTurn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.strangeLive[conversation]
+	if l == nil {
+		return nil
+	}
+	return &liveTurn{Since: l.Since, Parts: slices.Clone(l.Parts)}
 }
 
 func (s *Server) isBusy(conversation string) bool {

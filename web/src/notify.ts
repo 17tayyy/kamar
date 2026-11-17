@@ -162,10 +162,19 @@ export function startNotices() {
     .catch(() => {});
 }
 
+// onIt says whether the user is already on the page a notice leads to, such as the conversation Strange answered in.
+function onIt(url: string): boolean {
+  if (!url) return false;
+  const [path] = url.split("?");
+  const here = location.pathname;
+  return here === path || (path.startsWith("/strange/") && here.startsWith("/strange/") && (here.startsWith(path) || path.startsWith(here)));
+}
+
 // notice shows what kamar told: in the app while the user looks at it, as a notification of this device's when
 // nobody looks at kamar and no push service brings it.
 export function notice(n: Notice) {
   if (looking()) {
+    if (onIt(n.url)) return;
     toast(n.title, { sub: n.body, kind: "info", ms: 7000, open: n.url ? () => navigate(n.url) : undefined });
     return;
   }
