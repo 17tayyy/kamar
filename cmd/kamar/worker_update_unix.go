@@ -63,7 +63,8 @@ const lockWait = 11 * time.Minute
 
 // selfUpdate brings kamar on this computer to the server's version: it puts the server's program in place of this
 // one and runs it in this one's stead, so that whoever runs kamar worker, such as the desktop app, sees no change.
-func selfUpdate(c remote.Client) func(ctx context.Context, version string) error {
+// It calls pause just before running the new program, and resume if that fails.
+func selfUpdate(c remote.Client, pause, resume func()) func(ctx context.Context, version string) error {
 	return func(ctx context.Context, version string) error {
 		exe, err := selfPath()
 		if err != nil {
@@ -75,6 +76,8 @@ func selfUpdate(c remote.Client) func(ctx context.Context, version string) error
 			version: versionOf,
 			replace: func(ctx context.Context) error { return replaceFile(ctx, c, exe, version) },
 			exec:    func() error { return syscall.Exec(exe, os.Args, os.Environ()) },
+			pause:   pause,
+			resume:  resume,
 		}
 		return u.update(ctx, version)
 	}
@@ -86,13 +89,15 @@ type selfUpdater struct {
 	version func(ctx context.Context, exe string) string
 	replace func(ctx context.Context) error
 	exec    func() error
+	pause   func()
+	resume  func()
 }
 
 // update runs the kamar on disk when it is already of version, as when kamar worker update put it there, and
 // otherwise downloads it first, holding the lock of updates on this computer while it does.
 func (u selfUpdater) update(ctx context.Context, version string) error {
 	if u.version(ctx, u.exe) == version {
-		return u.exec()
+		return u.run()
 	}
 	unlock, err := u.lock(ctx)
 	if err != nil {
@@ -105,7 +110,19 @@ func (u selfUpdater) update(ctx context.Context, version string) error {
 		}
 	}
 	unlock()
-	return u.exec()
+	return u.run()
+}
+
+// run pauses what must not outlive this program, such as Remote Control, only now that the new one is about to run.
+func (u selfUpdater) run() error {
+	if u.pause != nil {
+		u.pause()
+	}
+	err := u.exec()
+	if u.resume != nil {
+		u.resume()
+	}
+	return err
 }
 
 // waitUpdateLock takes updateLock, waiting up to limit for another update to let it go.

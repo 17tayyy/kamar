@@ -146,6 +146,7 @@ func newWorkerCmd() *cobra.Command {
 			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
 			out := &lockedWriter{w: cmd.OutOrStdout()}
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			rc := &remoteControl{say: say}
 			if wc.Memory != "" {
 				limit, err := proc.ParseSize(wc.Memory)
 				if err != nil {
@@ -160,8 +161,7 @@ func newWorkerCmd() *cobra.Command {
 					say(fmt.Sprintf("the tasks take at most %s of memory together, in systemd's %s", wc.Memory, proc.Slice))
 				}
 			}
-			rc := &remoteControl{say: say}
-			update := selfUpdate(wc.client())
+			update := selfUpdate(wc.client(), rc.pause, rc.resume)
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
 				Version: release, Platform: runtime.GOOS + "/" + runtime.GOARCH,
@@ -180,14 +180,7 @@ func newWorkerCmd() *cobra.Command {
 				defer cancel()
 				_ = wc.client().ShareAccess(sctx)
 			}()
-			if update != nil {
-				w.Update = func(ctx context.Context, version string) error {
-					rc.pause()
-					err := update(ctx, version)
-					rc.resume()
-					return err
-				}
-			}
+			w.Update = update
 			go keepBrain(ctx, wc, say)
 			controlled := make(chan struct{})
 			go func() {
