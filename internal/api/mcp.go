@@ -1,0 +1,40 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+)
+
+// userMCP answers one message of the Model Context Protocol from a Claude Code session of the user's, on any of their
+// computers, with the tools kamar mcp serves: kamar's tasks, pull requests and releases, and work to queue, answer,
+// stop or publish.
+func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
+	if s.Tools == nil {
+		fail(w, http.StatusServiceUnavailable, errors.New("this kamar serves no tools"))
+		return
+	}
+	message, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	answer, err := s.Tools.Handle(r.Context(), message)
+	switch {
+	case err != nil:
+		fail(w, http.StatusBadRequest, err)
+		return
+	case answer == nil:
+		w.WriteHeader(http.StatusAccepted)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(answer)
+	}
+	var call struct {
+		Method string `json:"method"`
+	}
+	if json.Unmarshal(message, &call) == nil && call.Method == "tools/call" {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
+}

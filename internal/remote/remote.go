@@ -532,6 +532,14 @@ func (c Client) StartTerminal(ctx context.Context, project string) (Terminal, er
 	return out, err
 }
 
+// MCP hands one message of the Model Context Protocol to kamar's server, for the user's own tools, and returns its
+// answer, empty for a notification.
+func (c Client) MCP(ctx context.Context, message []byte) ([]byte, error) {
+	var out json.RawMessage
+	_, err := c.do(ctx, http.MethodPost, "/api/mcp", "application/json", message, &out)
+	return out, err
+}
+
 // TerminalMCP hands one message of the Model Context Protocol to Strange's tools for a session, and returns their
 // answer, or nil for a notification.
 func (c Client) TerminalMCP(ctx context.Context, conversation string, message []byte) ([]byte, error) {

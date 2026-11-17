@@ -143,6 +143,8 @@ var tools = []tool{
 				"runs it when it is on. Default the one kamar's settings give."),
 			"start": map[string]any{"type": "boolean", "description": "Start it at once. Default false: it goes to the backlog, " +
 				"and the user starts it when they want, from the app or with start_task."},
+			"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as " +
+				"owner/name#123. Its pull request names the issue, which links them."),
 		}),
 		Annotations: writes,
 		only:        forSessions,
@@ -669,12 +671,16 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		PR      *bool   `json:"pr"`
 		Machine *string `json:"machine"`
 		Start   bool    `json:"start"`
+		Issue   string  `json:"issue"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(a.Task) == "" {
 		return nil, errors.New("say what to do in task")
+	}
+	if a.Issue != "" && !issueRef.MatchString(a.Issue) {
+		return nil, fmt.Errorf("issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", a.Issue)
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
@@ -692,7 +698,8 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		base = r.Base
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: a.PR == nil || *a.PR, Machine: machine, State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
+		WantsPR: a.PR == nil || *a.PR, Machine: machine, Issue: a.Issue,
+		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
 	}
