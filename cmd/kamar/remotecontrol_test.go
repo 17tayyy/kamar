@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/remote"
 )
@@ -68,4 +70,32 @@ func TestASessionInTheHomeFolderFindsKamarsRepositoriesTwoLevelsDown(t *testing.
 	if strings.Join(names, " ") != "Work/web=acme/web api=acme/api" {
 		t.Errorf("kamar's repositories under the home folder = %v", names)
 	}
+}
+
+func TestARemoteControlAnEarlierWorkerLeftIsStoppedFirst(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	leftover := exec.Command("sh", "-c", `trap "exit 0" INT; while :; do sleep 0.1; done`, "remote-control")
+	leftover.SysProcAttr = groupAttr()
+	if err := leftover.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- leftover.Wait() }()
+	path, err := remoteControlPIDFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	os.WriteFile(path, []byte(strconv.Itoa(leftover.Process.Pid)), 0o600)
+	stopLeftover()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		leftover.Process.Kill()
+		t.Fatal("the leftover Remote Control still runs")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("its pid file stays: %v", err)
+	}
+	stopLeftover()
 }

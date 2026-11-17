@@ -16,3 +16,5 @@ func interruptGroup(pid int) {
 }
 
 func killGroup(pid int) { interruptGroup(pid) }
+
+func alive(pid int) bool { return false }

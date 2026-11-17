@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -70,6 +71,7 @@ func (rc *remoteControl) start(dir string) {
 		}
 		return
 	}
+	stopLeftover()
 	cmd := exec.Command(claude, "remote-control", "--spawn", "same-dir", "--no-create-session-in-dir")
 	cmd.Dir = dir
 	cmd.SysProcAttr = groupAttr()
@@ -83,6 +85,9 @@ func (rc *remoteControl) start(dir string) {
 	if err := cmd.Start(); err != nil {
 		rc.say("Remote Control did not start: " + err.Error())
 		return
+	}
+	if path, err := remoteControlPIDFile(); err == nil {
+		_ = os.WriteFile(path, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	}
 	exited := make(chan struct{})
 	rc.mu.Lock()
@@ -119,6 +124,50 @@ func (rc *remoteControl) stop() {
 		killGroup(cmd.Process.Pid)
 		<-exited
 	}
+	if path, err := remoteControlPIDFile(); err == nil {
+		_ = os.Remove(path)
+	}
+}
+
+func remoteControlPIDFile() (string, error) {
+	state, err := brainStateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(state, "remote-control.pid"), nil
+}
+
+// stopLeftover ends a Remote Control an earlier kamar worker started and left running, as when it was killed: two
+// would serve the same folder, and Claude Code lets only one.
+func stopLeftover() {
+	path, err := remoteControlPIDFile()
+	if err != nil {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || !alive(pid) {
+		_ = os.Remove(path)
+		return
+	}
+	if cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil && !strings.Contains(string(cmdline), "remote-control") {
+		_ = os.Remove(path)
+		return
+	}
+	interruptGroup(pid)
+	for range 30 {
+		if !alive(pid) {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if alive(pid) {
+		killGroup(pid)
+	}
+	_ = os.Remove(path)
 }
 
 // pause stops Remote Control and keeps it stopped, as before kamar worker replaces itself with a new version, which
