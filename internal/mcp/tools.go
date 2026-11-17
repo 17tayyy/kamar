@@ -58,6 +58,8 @@ var (
 	writes   = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
 	stops    = map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
 	pushes   = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
+
+	idempotent = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
 )
 
 const (
@@ -65,7 +67,17 @@ const (
 	taskArg  = "The task's id, or the start of it."
 	limitArg = "How many to list at most."
 	projArg  = "Only the work of this project, one of the names the status lists for the repositories."
+
+	followedArg = "Only the tasks this Claude Code session queued or follows."
 )
+
+var followProps = map[string]any{
+	"task":    str(taskArg),
+	"issue":   str("An issue: its Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123."),
+	"repo":    str(repoArg + " It must be one of kamar's repositories."),
+	"project": str("One of kamar's projects, as the status names them."),
+	"all":     boolean("Every task of kamar's."),
+}
 
 var tools = []tool{
 	{
@@ -74,7 +86,7 @@ var tools = []tool{
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
 			"repository, how much of the Claude plan is used, and when each repository was last read from GitHub.",
-		InputSchema: object(nil, map[string]any{"project": str(projArg)}),
+		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg)}),
 		Annotations: readOnly,
 		scoped:      true,
 		run:         status,
@@ -101,10 +113,11 @@ var tools = []tool{
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
 			"its pull request and, when it stopped short, why.",
 		InputSchema: object(nil, map[string]any{
-			"project": str(projArg),
-			"state":   enum("Only tasks in this state.", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
-			"repo":    str(repoArg),
-			"limit":   integer(limitArg + " Default 20."),
+			"project":  str(projArg),
+			"state":    enum("Only tasks in this state.", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
+			"repo":     str(repoArg),
+			"limit":    integer(limitArg + " Default 20."),
+			"followed": boolean(followedArg),
 		}),
 		Annotations: readOnly,
 		scoped:      true,
@@ -115,8 +128,10 @@ var tools = []tool{
 		Title: "Read a task",
 		Description: "A task whole: what it asked for, each round of its agent with what the agent said, what the user told " +
 			"it and what it asked the user, the gates and the reviewer's verdict and findings, its commits, its pull request " +
-			"and, when it stopped short, why. A task in the state waiting has a question for the user.",
-		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
+			"and, when it stopped short, why. A task in the state waiting has a question for the user. With short, only where " +
+			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request " +
+			"and the question it waits on, without the rounds.",
+		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg), "short": boolean("Only where the task stands, without its rounds.")}),
 		Annotations: readOnly,
 		run:         getTask,
 	},
@@ -141,6 +156,34 @@ var tools = []tool{
 		}),
 		Annotations: writes,
 		run:         addTask,
+	},
+	{
+		Name:  "follow",
+		Title: "Follow tasks in this session",
+		Description: "Have this Claude Code session follow a task, the tasks of an issue, of a repository or of a project, " +
+			"or all of them, so that kamar watch tells it when one ends, waits for the user or stops. A session follows the " +
+			"tasks it queues already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
+		InputSchema: object(nil, followProps),
+		Annotations: idempotent,
+		run:         follow,
+	},
+	{
+		Name:  "unfollow",
+		Title: "Stop following tasks in this session",
+		Description: "Have this Claude Code session stop following what follow or add_task had it follow: a task, an issue, " +
+			"a repository, a project or all. A task unfollowed stays out even when the session follows its repository. " +
+			"Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
+		InputSchema: object(nil, followProps),
+		Annotations: idempotent,
+		run:         unfollow,
+	},
+	{
+		Name:        "following",
+		Title:       "What this session follows",
+		Description: "What this Claude Code session follows: the tasks it queued or follows, and the issues, repositories and projects whose tasks it follows.",
+		InputSchema: object(nil, map[string]any{}),
+		Annotations: readOnly,
+		run:         following,
 	},
 	{
 		Name:        "start_task",
@@ -293,6 +336,14 @@ type taskLine struct {
 	Question string `json:"question,omitempty"`
 	// Secret is the name of a secret its agent asked for, which the user stores in kamar for it to go on.
 	Secret string `json:"secret,omitempty"`
+	// GatesPassed and Review say how the gates and the reviewer judged its last round, once it ended.
+	GatesPassed *bool        `json:"gates_passed,omitempty"`
+	Review      *verdictLine `json:"review,omitempty"`
+}
+
+type verdictLine struct {
+	Approved bool   `json:"approved"`
+	Summary  string `json:"summary,omitempty"`
 }
 
 func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
@@ -311,6 +362,16 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if t.State == store.Waiting {
 		if r, ok := report(t); ok {
 			l.Question, l.Secret = r.Question, r.Secret
+		}
+	}
+	if r, ok := report(t); ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
+		last := r.Rounds[len(r.Rounds)-1]
+		if len(last.Gates) > 0 {
+			passed := !slices.ContainsFunc(last.Gates, func(g gates.Outcome) bool { return !g.OK })
+			l.GatesPassed = &passed
+		}
+		if last.Review != nil {
+			l.Review = &verdictLine{Approved: last.Review.Approved(), Summary: clip(last.Review.Summary, 300)}
 		}
 	}
 	l.PRState = s.prState(t)
@@ -422,8 +483,18 @@ type repoView struct {
 }
 
 func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
-	if err := decode(args, &struct{}{}); err != nil {
+	var a struct {
+		Followed bool `json:"followed"`
+	}
+	if err := decode(args, &a); err != nil {
 		return nil, err
+	}
+	var fs followSet
+	if a.Followed {
+		var err error
+		if fs, err = s.followSetOf(ctx); err != nil {
+			return nil, err
+		}
 	}
 	now := s.clock()
 	v := statusView{Now: now.Local().Truncate(time.Second), Running: []taskLine{}, Queued: []taskLine{}, Waiting: []taskLine{}, Ended: []taskLine{},
@@ -436,7 +507,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	for _, t := range tasks {
-		if !s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) {
+		if !s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) || (a.Followed && !s.takes(ctx, fs, t)) {
 			continue
 		}
 		switch {
@@ -505,14 +576,22 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 
 func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		State string `json:"state"`
-		Repo  string `json:"repo"`
-		Limit int    `json:"limit"`
-		Query string `json:"q"`
-		After string `json:"after"`
+		State    string `json:"state"`
+		Repo     string `json:"repo"`
+		Limit    int    `json:"limit"`
+		Query    string `json:"q"`
+		After    string `json:"after"`
+		Followed bool   `json:"followed"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
+	}
+	var fs followSet
+	if a.Followed {
+		var err error
+		if fs, err = s.followSetOf(ctx); err != nil {
+			return nil, err
+		}
 	}
 	tasks, err := s.Store.List(5000)
 	if err != nil {
@@ -526,6 +605,9 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			break
 		}
 		if !((a.State == "" || string(t.State) == a.State) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
+			continue
+		}
+		if a.Followed && !s.takes(ctx, fs, t) {
 			continue
 		}
 		if len(words) > 0 {
@@ -616,7 +698,8 @@ func resumeOf(t store.Task, r factory.Report) (command, on string) {
 
 func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		ID string `json:"id"`
+		ID    string `json:"id"`
+		Short bool   `json:"short"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -624,6 +707,9 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	t, err := s.Store.Get(a.ID)
 	if err != nil {
 		return nil, err
+	}
+	if a.Short {
+		return s.short(ctx, t), nil
 	}
 	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text, WantsPR: t.WantsPR}
 	for _, g := range t.Gates {
@@ -705,6 +791,11 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
+	}
+	if session := s.session(ctx); session != "" {
+		if err := s.Store.Follow(session, store.FollowTask, t.ID); err != nil {
+			return nil, err
+		}
 	}
 	ahead := 0
 	if tasks, err := s.Store.List(1000); err == nil {

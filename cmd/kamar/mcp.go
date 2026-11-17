@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 				if wc, err := loadWorker(); err == nil {
 					c := wc.client()
 					c.HTTP = &http.Client{Timeout: 3 * time.Minute}
+					c.Session = os.Getenv("CLAUDE_CODE_SESSION_ID")
 					return bridge(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), c.MCP)
 				}
 			}
@@ -51,7 +53,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			}
 			defer k.Close()
 			exec := k.exec(factory.Factory{})
-			s := &mcp.Server{Store: k.store, Config: cfg, Version: release,
+			s := &mcp.Server{Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"),
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},

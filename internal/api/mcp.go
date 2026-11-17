@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -25,7 +26,7 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	answer, err := s.Tools.Handle(r.Context(), message)
+	answer, err := s.Tools.Handle(mcp.WithSession(r.Context(), r.Header.Get(mcp.SessionHeader)), message)
 	switch {
 	case err != nil:
 		fail(w, http.StatusBadRequest, err)

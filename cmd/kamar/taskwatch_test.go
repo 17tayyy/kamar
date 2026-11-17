@@ -1,0 +1,359 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// watchWorld is a kamar on this computer with the repositories api, of the project shop, and web, of the project
+// site, and its store.
+func watchWorld(t *testing.T) *store.Store {
+	t.Helper()
+	data, conf := t.TempDir(), t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	if err := os.MkdirAll(filepath.Join(conf, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	yaml := "repos:\n  - source: /code/api\n    project: shop\n    gates: [\"go test ./...\"]\n  - source: /code/web\n    project: site\n"
+	if err := os.WriteFile(filepath.Join(conf, "kamar", "kamar.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+// tool runs one of kamar mcp's tools as the Claude Code session that CLAUDE_CODE_SESSION_ID names, and returns its
+// text.
+func tool(t *testing.T, session, name, args string) string {
+	t.Helper()
+	t.Setenv("CLAUDE_CODE_SESSION_ID", session)
+	defer os.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	cmd := newRootCmd()
+	cmd.SetIn(strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, args) + "\n"))
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"mcp", "--local"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var a struct {
+		Result struct {
+			Content []struct{ Text string }
+			IsError bool
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &a); err != nil || len(a.Result.Content) != 1 {
+		t.Fatalf("%s: %s", name, out.String())
+	}
+	if a.Result.IsError {
+		t.Fatalf("%s failed: %s", name, a.Result.Content[0].Text)
+	}
+	return a.Result.Content[0].Text
+}
+
+func addAs(t *testing.T, session, repo, task string) string {
+	t.Helper()
+	var added struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, session, "add_task", fmt.Sprintf(`{"repo":%q,"task":%q,"start":true}`, repo, task))), &added); err != nil {
+		t.Fatal(err)
+	}
+	return added.ID
+}
+
+// watchAs runs kamar watch as a session for at most a moment, and returns what it printed and whether it ended on
+// its own.
+func watchAs(t *testing.T, session string, args ...string) (string, bool) {
+	t.Helper()
+	t.Setenv("CLAUDE_CODE_SESSION_ID", session)
+	defer os.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	cmd := newRootCmd()
+	cmd.SetContext(ctx)
+	var out, errs bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errs)
+	cmd.SetArgs(append([]string{"watch", "--local"}, args...))
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("watch %v: %v\n%s", args, err, errs.String())
+	}
+	return out.String(), ctx.Err() == nil
+}
+
+func finish(t *testing.T, st *store.Store, id string, state store.State, r factory.Report, why string) {
+	t.Helper()
+	_ = st.Start(id)
+	data, _ := json.Marshal(r)
+	if err := st.Finish(id, state, data, why); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lines(out string) []string {
+	if strings.TrimSpace(out) == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSpace(out), "\n")
+}
+
+var approved = factory.Report{Rounds: []factory.Round{{Number: 1, Gates: []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: true}},
+	Review: &factory.Review{Summary: "Looks right."}}}}
+
+func TestEachSessionHearsOnlyOfItsOwnTasks(t *testing.T) {
+	st := watchWorld(t)
+	a := addAs(t, "session-a", "api", "Fix the pager")
+	b := addAs(t, "session-b", "web", "Fix the page")
+	if got, _ := st.Followers(a); len(got) != 1 || got[0] != "session-a" {
+		t.Errorf("add_task keeps the session of CLAUDE_CODE_SESSION_ID: %v", got)
+	}
+	outside := addAs(t, "", "api", "Fix the logger")
+	if got, _ := st.Followers(outside); len(got) != 0 {
+		t.Errorf("a task queued outside Claude Code is followed by %v", got)
+	}
+	if out, ended := watchAs(t, "session-a"); out != "" || ended {
+		t.Errorf("while its task runs: %q, ended %v", out, ended)
+	}
+	finish(t, st, a, store.Done, approved, "")
+	st.SetPR(a, 7, "https://github.com/acme/api/pull/7")
+	finish(t, st, b, store.Waiting, factory.Report{Question: "Which page?\nThe old or the new one?"}, "")
+	finish(t, st, outside, store.Failed, factory.Report{}, "it broke")
+
+	out, ended := watchAs(t, "session-a")
+	if got := lines(out); len(got) != 1 || got[0] != "kamar task "+a+" done (api): Fix the pager. pull request https://github.com/acme/api/pull/7; gates passed; reviewer approved: Looks right." {
+		t.Errorf("session a hears %q", out)
+	}
+	if !ended {
+		t.Errorf("session a's watch goes on once all it follows has ended")
+	}
+	out, _ = watchAs(t, "session-b")
+	if got := lines(out); len(got) != 1 || got[0] != "kamar task "+b+" asks the user (web): Which page? The old or the new one?" {
+		t.Errorf("session b hears %q", out)
+	}
+	if _, err := execute(t, "watch", "--local"); err == nil || !strings.Contains(err.Error(), "CLAUDE_CODE_SESSION_ID") {
+		t.Errorf("watch outside a session = %v", err)
+	}
+}
+
+func TestFollowingAndUnfollowingChangesWhatArrives(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	two := addAs(t, "a", "web", "Two")
+	three := addAs(t, "a", "api", "Three")
+	tool(t, "c", "follow", `{"repo":"api"}`)
+	tool(t, "c", "unfollow", fmt.Sprintf(`{"task":%q}`, three))
+	if out, ended := watchAs(t, "c"); out != "" || ended {
+		t.Errorf("before anything ended: %q, ended %v", out, ended)
+	}
+	finish(t, st, one, store.Done, approved, "")
+	finish(t, st, two, store.NotDone, factory.Report{}, "the gates kept failing")
+	finish(t, st, three, store.Cancelled, factory.Report{}, "")
+	if out, ended := watchAs(t, "c"); len(lines(out)) != 1 || !strings.HasPrefix(out, "kamar task "+one+" done (api)") || ended {
+		t.Errorf("following api but for three: %q, ended %v", out, ended)
+	}
+	tool(t, "c", "follow", fmt.Sprintf(`{"task":%q}`, two))
+	if out, _ := watchAs(t, "c"); out != "kamar task "+two+" not done (web): the gates kept failing\n" {
+		t.Errorf("following two: %q", out)
+	}
+	tool(t, "c", "follow", fmt.Sprintf(`{"task":%q}`, three))
+	if out, _ := watchAs(t, "c"); out != "kamar task "+three+" cancelled (api): Three\n" {
+		t.Errorf("following three again: %q", out)
+	}
+	tool(t, "c", "unfollow", `{"repo":"api"}`)
+	tool(t, "c", "unfollow", fmt.Sprintf(`{"task":%q}`, two))
+	four := addAs(t, "a", "api", "Four")
+	tool(t, "c", "follow", fmt.Sprintf(`{"task":%q}`, four))
+	tool(t, "c", "unfollow", fmt.Sprintf(`{"task":%q}`, four))
+	finish(t, st, four, store.Done, approved, "")
+	if out, ended := watchAs(t, "c"); out != "" || !ended {
+		t.Errorf("after unfollowing: %q, ended %v", out, ended)
+	}
+}
+
+func TestWhatEachFilterWatches(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	two := addAs(t, "a", "web", "Two")
+	three := addAs(t, "a", "api", "Three")
+	filters := [][]string{{"--task", one}, {"--repo", "web"}, {"--project", "shop"}, {"--all"}, {"--all", "--on", "waiting"}, {"--all", "--on", "stopped,done"}}
+	for _, f := range filters {
+		if out, _ := watchAs(t, "", f...); out != "" {
+			t.Errorf("%v before anything ended: %q", f, out)
+		}
+	}
+	finish(t, st, one, store.Done, approved, "")
+	finish(t, st, two, store.Waiting, factory.Report{Question: "Red or blue?", Secret: ""}, "")
+	finish(t, st, three, store.Failed, factory.Report{}, "the computer stopped answering")
+	want := map[string][]string{
+		"--task":                  {one},
+		"--repo":                  {two},
+		"--project":               {one, three},
+		"--all":                   {one, two, three},
+		"--all --on waiting":      {two},
+		"--all --on stopped,done": {one, three},
+	}
+	for _, f := range filters {
+		out, ended := watchAs(t, "", f...)
+		key := strings.Join(f, " ")
+		if f[0] != "--all" {
+			key = f[0]
+		}
+		got := lines(out)
+		if len(got) != len(want[key]) {
+			t.Errorf("%v printed %q", f, out)
+			continue
+		}
+		for _, id := range want[key] {
+			if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "kamar task "+id+" ") }) {
+				t.Errorf("%v printed %q, without %s", f, out, id)
+			}
+		}
+		if ended != (f[0] == "--task") {
+			t.Errorf("%v ended on its own: %v", f, ended)
+		}
+	}
+	finish(t, st, addAs(t, "a", "web", "Five"), store.Waiting, factory.Report{Question: "Which key?", Secret: "STRIPE_KEY"}, "")
+	if out, _ := watchAs(t, "", "--repo", "web"); !strings.Contains(out, "waits for the secret STRIPE_KEY (web)") {
+		t.Errorf("a task waiting for a secret: %q", out)
+	}
+	if _, err := execute(t, "watch", "--local", "--all", "--on", "merged"); err == nil {
+		t.Errorf("--on takes what it does not know")
+	}
+}
+
+func TestWatchStartedAgainSaysWhatHappenedMeanwhileOnce(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	two := addAs(t, "a", "api", "Two")
+	if out, _ := watchAs(t, "a"); out != "" {
+		t.Errorf("before anything ended: %q", out)
+	}
+	_ = st.Start(one)
+	if out, _ := watchAs(t, "a"); out != "" {
+		t.Errorf("a task that started: %q", out)
+	}
+	finish(t, st, one, store.NeedsHuman, factory.Report{}, "the reviewer and the agent disagree")
+	if out, ended := watchAs(t, "a"); out != "kamar task "+one+" needs a person (api): the reviewer and the agent disagree\n" || ended {
+		t.Errorf("what happened meanwhile: %q, ended %v", out, ended)
+	}
+	if out, _ := watchAs(t, "a"); out != "" {
+		t.Errorf("started again with nothing new: %q", out)
+	}
+	finish(t, st, two, store.Done, approved, "")
+	if err := st.Answer(one, "Do as the reviewer says."); err != nil {
+		t.Fatal(err)
+	}
+	out, ended := watchAs(t, "a")
+	if got := lines(out); len(got) != 1 || !strings.HasPrefix(got[0], "kamar task "+two+" done (api): Two. no pull request; gates passed") || ended {
+		t.Errorf("after one was answered and two ended: %q, ended %v", out, ended)
+	}
+	finish(t, st, one, store.Waiting, factory.Report{Question: "Which reviewer?"}, "")
+	out, ended = watchAs(t, "a")
+	if out != "kamar task "+one+" asks the user (api): Which reviewer?\n" || !ended {
+		t.Errorf("the same task waiting after it went on: %q, ended %v", out, ended)
+	}
+	if out, _ := watchAs(t, "a"); out != "" {
+		t.Errorf("never twice: %q", out)
+	}
+}
+
+func TestWatchPrintsAsTasksChange(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	var out bytes.Buffer
+	w := &taskWatch{session: "a", out: &out, errs: &out, statePath: filepath.Join(t.TempDir(), "w.json")}
+	k, err := open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	cfgServer := mcpServer(t, k)
+	w.call = localCall(cfgServer, "a")
+	changes := make(chan struct{})
+	done := make(chan error)
+	go func() { done <- w.run(context.Background(), changes) }()
+	changes <- struct{}{}
+	finish(t, st, one, store.Done, approved, "")
+	changes <- struct{}{}
+	select {
+	case err := <-done:
+		if err != nil || !strings.HasPrefix(out.String(), "kamar task "+one+" done") {
+			t.Errorf("run = %v, %q", err, out.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch did not end once its task was done")
+	}
+}
+
+func mcpServer(t *testing.T, k *kamar) *mcp.Server {
+	t.Helper()
+	cfg, err := config.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &mcp.Server{Store: k.store, Config: cfg}
+}
+
+func TestWatchReachesTheServerAsTheSessionAndConnectsAgain(t *testing.T) {
+	var mu sync.Mutex
+	sessions, connects := []string{}, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/mcp":
+			sessions = append(sessions, r.Header.Get("Kamar-Session"))
+			fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"[{\"id\":\"t1\",\"state\":\"done\"}]"}],"isError":false}}`)
+		case "/api/events":
+			connects++
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "retry: 3000\n\ndata: {\"type\":\"hello\"}\n\ndata: {\"type\":\"agent\"}\n\n")
+		}
+	}))
+	defer srv.Close()
+	c := remote.Client{Server: srv.URL, Token: "t", Session: "session-a"}
+	raw, err := remoteCall(c)(context.Background(), "list_tasks", map[string]any{"followed": true})
+	if err != nil || string(raw) != `[{"id":"t1","state":"done"}]` {
+		t.Errorf("remoteCall = %s, %v", raw, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changes := remoteChanges(ctx, c)
+	for range 2 {
+		select {
+		case <-changes:
+		case <-time.After(10 * time.Second):
+			t.Fatal("no change signalled on connecting")
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if connects < 2 || len(sessions) != 1 || sessions[0] != "session-a" {
+		t.Errorf("connects %d, sessions %v", connects, sessions)
+	}
+}

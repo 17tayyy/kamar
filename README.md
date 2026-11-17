@@ -71,6 +71,11 @@ repos:
   reaches your kamar server. Its `strange` skill delegates the way kamar's agents need: ready
   tasks only, shown to you before they are queued. It also keeps Claude Code's memory in the
   brain. Without the plugin, `claude mcp add --scope user kamar -- kamar mcp` adds the tools.
+- Each Claude Code session hears only of the tasks it queued or chose to follow: `kamar watch`,
+  run from the session, prints a line when one of them is done, asks you something, stops
+  short or is cancelled, and nothing for the rounds in between. `--task`, `--repo`,
+  `--project` and `--all` watch something else, and `--on` picks which of those lines to print.
+  It remembers where it was, so that started again it prints what happened meanwhile, once.
 - What kamar proposes on its own, such as the notes a task learned, waits for you in the app,
   or with `kamar proposals`, `kamar approve` and `kamar reject`.
 - Repositories group into projects, such as a product with its backend and its frontend; a new
