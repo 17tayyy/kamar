@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -138,6 +140,27 @@ func TestConfineHoldsProcessesToTheLimit(t *testing.T) {
 	systemctl("revert", slice)
 	systemctl("stop", slice)
 	run()
+}
+
+func TestALimitOffAPageHoldsToWhatTheKernelWrites(t *testing.T) {
+	const limit = 1000000000
+	page := int64(os.Getpagesize())
+	want := limit / page * page
+	if limit%page == 0 {
+		t.Skipf("%d is a whole number of %d-byte pages", limit, page)
+	}
+	if got := pageLimit(limit); got != want {
+		t.Fatalf("pageLimit(%d) = %d, want %d", limit, got, want)
+	}
+	cgroup := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cgroup, "memory.max"), []byte(strconv.FormatInt(want, 10)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	c := &confinement{dir: t.TempDir(), slice: "kamar-test.slice", limit: pageLimit(limit)}
+	if err := c.limited(context.Background(), cgroup); err != nil {
+		t.Errorf("the slice at %d bytes did not hold to it: %v", want, err)
+	}
 }
 
 func TestSliceDir(t *testing.T) {

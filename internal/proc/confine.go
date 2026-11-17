@@ -182,8 +182,9 @@ func confine(ctx context.Context, slice string, limit int64, warn func(error)) e
 	if runtime.GOOS != "linux" {
 		return errors.New("only Linux has systemd")
 	}
+	limit = pageLimit(limit)
 	if limit <= 0 {
-		return errors.New("the memory limit must be above zero")
+		return errors.New("the memory limit must be at least a page of memory")
 	}
 	dir, err := runtimeDir()
 	if err != nil {
@@ -206,6 +207,12 @@ func confine(ctx context.Context, slice string, limit int64, warn func(error)) e
 	failing.Store(false)
 	current.Store(c)
 	return nil
+}
+
+// pageLimit is limit rounded down to a whole page, as the kernel writes it in memory.max.
+func pageLimit(limit int64) int64 {
+	page := int64(os.Getpagesize())
+	return limit / page * page
 }
 
 // MemoryProperties are the systemd properties that hold a slice to limit bytes, reclaiming from it past 85% of them.
