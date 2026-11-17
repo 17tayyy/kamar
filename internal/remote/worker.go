@@ -38,7 +38,7 @@ type Worker struct {
 	Version  string
 	Platform string
 	Update   func(ctx context.Context, version string) error
-	// RetryUpdate is how long after an update that failed it is tried again; a minute when zero.
+	// RetryUpdate is how long after an update that failed it is first tried again, doubling each time; a minute when zero.
 	RetryUpdate time.Duration
 }
 
@@ -50,6 +50,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	defer wg.Wait()
 	backoff, failing := time.Second, false
 	var tried time.Time
+	triedVersion, wait := "", time.Duration(0)
 	for ctx.Err() == nil {
 		mu.Lock()
 		ids := make([]string, 0, len(running))
@@ -78,11 +79,16 @@ func (w *Worker) Run(ctx context.Context) error {
 		mu.Lock()
 		idle := len(running) == 0 && len(c.Tasks) == 0
 		mu.Unlock()
-		if idle && w.outdated(c) && time.Since(tried) >= w.retry() {
+		if idle && w.outdated(c) && (c.Version != triedVersion || time.Since(tried) >= wait) {
+			if c.Version != triedVersion {
+				triedVersion, wait = c.Version, w.retry()
+			} else {
+				wait = min(wait*2, maxRetryUpdate)
+			}
 			tried = time.Now()
 			w.say("updating kamar here to the server's version, " + c.Version)
 			if err := w.Update(ctx, c.Version); err != nil {
-				w.say("kamar here could not update, and tries again in " + w.retry().String() + ": " + err.Error())
+				w.say("kamar here could not update, and tries again in " + wait.String() + ": " + err.Error())
 			}
 		}
 		mu.Lock()
@@ -121,7 +127,10 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
-// retry is how long after an update that failed the worker tries it again.
+// maxRetryUpdate is the longest the worker waits to try again an update that keeps failing.
+const maxRetryUpdate = 6 * time.Hour
+
+// retry is how long after the first failed update of a version the worker tries it again; each failure doubles it.
 func (w *Worker) retry() time.Duration {
 	if w.RetryUpdate > 0 {
 		return w.RetryUpdate

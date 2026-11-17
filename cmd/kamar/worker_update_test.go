@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -161,5 +162,47 @@ func TestTheWorkerDownloadsWhenTheKamarOnDiskIsOld(t *testing.T) {
 	}
 	if err := u.update(context.Background(), "v2"); err != nil || !replaced || !ran {
 		t.Errorf("downloaded %v, ran %v: %v", replaced, ran, err)
+	}
+}
+
+func TestTheWorkerStopsRemoteControlOnlyToRunTheNewKamar(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	unlock, _ := updateLock()
+	var mu sync.Mutex
+	var events []string
+	note := func(e string) {
+		mu.Lock()
+		events = append(events, e)
+		mu.Unlock()
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		note("unlocked")
+		unlock()
+	}()
+	fail := errors.New("text file busy")
+	u := selfUpdater{
+		exe: "kamar",
+		lock: func(ctx context.Context) (func(), error) {
+			return waitUpdateLock(ctx, 5*time.Second, 10*time.Millisecond)
+		},
+		version: func(context.Context, string) string { return "v1" },
+		replace: func(context.Context) error { note("downloaded"); return nil },
+		exec:    func() error { note("ran"); return fail },
+		pause:   func() { note("paused") },
+		resume:  func() { note("resumed") },
+	}
+	if err := u.update(context.Background(), "v2"); err != fail {
+		t.Errorf("the update said %v", err)
+	}
+	if want := "unlocked downloaded paused ran resumed"; strings.Join(events, " ") != want {
+		t.Errorf("the update did %v, not %s", events, want)
+	}
+
+	events = nil
+	u.replace = func(context.Context) error { return errors.New("disk full") }
+	err := u.update(context.Background(), "v2")
+	if err == nil || len(events) != 0 {
+		t.Errorf("a failed download did %v: %v", events, err)
 	}
 }

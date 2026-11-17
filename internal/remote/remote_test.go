@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -240,5 +241,28 @@ func TestAComputerTriesAFailedUpdateAgain(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the computer kept its old kamar after an update failed")
+	}
+}
+
+func TestAComputerWaitsLongerEachTimeAnUpdateFails(t *testing.T) {
+	s, _, url, token := server(t)
+	s.Version = "v2"
+	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	defer cancel()
+	var said []string
+	tries := 0
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: 10 * time.Millisecond,
+		Version: "v1", Platform: runtime.GOOS + "/" + runtime.GOARCH, RetryUpdate: 100 * time.Millisecond,
+		Say: func(s string) { said = append(said, s) },
+		Update: func(context.Context, string) error {
+			tries++
+			return errors.New("disk full")
+		}}
+	w.Run(ctx)
+	if tries < 2 || tries > 3 {
+		t.Errorf("tried %d times in 700ms, waiting 100ms, 200ms and 400ms between tries", tries)
+	}
+	if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "tries again in 200ms") }) {
+		t.Errorf("said %q", said)
 	}
 }
