@@ -72,4 +72,11 @@ func TestAnAgentProposesHowToSetUpARepositoryAndTheUserAccepts(t *testing.T) {
 	if code, _ := k.do("POST", "/api/settings/repos/suggestion", `{"source":"/code/web","action":"dismiss"}`); code != http.StatusOK {
 		t.Errorf("dismissing = %d", code)
 	}
+
+	// One that kamar was reading when it stopped is read again when it starts.
+	k.s.setSuggestion("/code/web", suggestion{State: "detecting"})
+	k.s.DetectMissing(context.Background())
+	if got := <-asked; got != "/code/web" {
+		t.Errorf("the agent read %s", got)
+	}
 }

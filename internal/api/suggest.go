@@ -97,10 +97,9 @@ func (s *Server) DetectMissing(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if rp.Setup != "" || len(rp.Gates) > 0 {
-			continue
-		}
-		if _, ok := s.suggestionOf(rp.Source); ok {
+		// One left reading when kamar stopped is read again.
+		sg, ok := s.suggestionOf(rp.Source)
+		if ok && sg.State != "detecting" || !ok && (rp.Setup != "" || len(rp.Gates) > 0) {
 			continue
 		}
 		for s.Holding != nil && s.Holding() {
