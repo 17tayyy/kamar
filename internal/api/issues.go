@@ -105,10 +105,19 @@ func repoName(ctx context.Context, source string) string {
 }
 
 func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusOK, s.issueList(r.Context(), r.URL.Query().Get("project")))
+}
+
+// Issues are the open issues of kamar's repositories, of a project's when one is named, from GitHub and Linear,
+// newest first, each with the task kamar has for it, as kamar's tools give them to a Claude Code session.
+func (s *Server) Issues(ctx context.Context, project string) (any, error) {
+	return s.issueList(ctx, project), nil
+}
+
+func (s *Server) issueList(ctx context.Context, project string) map[string]any {
 	cfg := s.Config.Get()
-	project := r.URL.Query().Get("project")
 	repos := cfg.ReposOf(project)
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	names, onGitHub := map[string]string{}, map[string]bool{}
 	shown := []string{}
@@ -211,7 +220,7 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.SortStableFunc(out, func(a, b issueView) int { return b.Updated.Compare(a.Updated) })
-	reply(w, http.StatusOK, map[string]any{"issues": out, "github": gh, "linear": ln, "repos": shown})
+	return map[string]any{"issues": out, "github": gh, "linear": ln, "repos": shown}
 }
 
 // takeIssue makes a task of an issue, on the repository the user picked or the one the issue belongs to: queued when

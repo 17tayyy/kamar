@@ -14,6 +14,8 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
 ## Look before you answer
 
 - `status` for what is going on: what waits for the user first (a merge, a question, a task stuck), then the rest.
+- `list_issues` for the open issues of the user's repositories, from Linear and GitHub, with the task kamar already
+  has for each; `without_task` leaves out the ones kamar is on.
 - `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production.
 - `search_notes` and `read_note` for what the brain says of a repository.
 - Say so when kamar does not know something.
@@ -29,6 +31,10 @@ Delegate only work that is ready for an agent. A task is ready when it says:
 
 Nothing it leaves open is a choice the user would want to make: how something should behave, which of two designs,
 what is in scope. What an agent finds by reading the code, such as which files to touch, need not be in it.
+
+When the user wants to choose what to do, list the open issues without a task, weigh which are ready and worth it,
+and propose a few, each with a line on why and what is still open in it. Kamar runs as many at once as the computer
+that takes them has slots, and their end-to-end trials one at a time.
 
 Before you queue work from an issue or a short ask, check it against that: read the issue whole, its comments too
 (with the Linear or GitHub tools you have), and what the brain says. If it leaves open something only the user can

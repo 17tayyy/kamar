@@ -236,6 +236,23 @@ var tools = []tool{
 		scoped:      true,
 		run:         listReleases,
 	},
+	{
+		Name:  "list_issues",
+		Title: "List the open issues",
+		Description: "The open issues of kamar's repositories, from Linear and GitHub, the most recently updated first: " +
+			"each with its reference (ENG-123 or owner/name#12), title, body, state, labels, priority, the repository it " +
+			"belongs to, and the kamar task it already has, if any. Read them to choose what to hand to kamar, then " +
+			"queue each with add_task and its issue.",
+		InputSchema: object(nil, map[string]any{
+			"project":      str(projArg),
+			"query":        str("Words that the issues shown must have in their reference, title, body or labels."),
+			"without_task": boolean("Only the issues kamar has no task for yet."),
+			"limit":        integer(limitArg + " Default 25."),
+		}),
+		Annotations: readOnly,
+		scoped:      true,
+		run:         listIssues,
+	},
 }
 
 func decode(args json.RawMessage, into any) error {
@@ -1441,4 +1458,55 @@ func tail(s string, n int) string {
 		return "…" + s[len(s)-n:]
 	}
 	return s
+}
+
+func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Query       string `json:"query"`
+		WithoutTask bool   `json:"without_task"`
+		Limit       int    `json:"limit"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if s.Issues == nil {
+		return nil, errors.New("this kamar reads no issues: kamar's server does, with its Linear key or its GitHub access")
+	}
+	got, err := s.Issues(ctx, s.Project)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		return nil, err
+	}
+	var all struct {
+		Issues []map[string]any `json:"issues"`
+		GitHub map[string]any   `json:"github"`
+		Linear map[string]any   `json:"linear"`
+	}
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return nil, err
+	}
+	q := strings.ToLower(strings.TrimSpace(a.Query))
+	out := []map[string]any{}
+	for _, i := range all.Issues {
+		if a.WithoutTask && i["task"] != nil {
+			continue
+		}
+		if q != "" {
+			text, _ := json.Marshal([]any{i["ref"], i["title"], i["body"], i["labels"]})
+			if !strings.Contains(strings.ToLower(string(text)), q) {
+				continue
+			}
+		}
+		if body, ok := i["body"].(string); ok {
+			i["body"] = clip(body, 3000)
+		}
+		out = append(out, i)
+		if len(out) == limit(a.Limit, 25) {
+			break
+		}
+	}
+	return map[string]any{"issues": out, "github": all.GitHub, "linear": all.Linear}, nil
 }

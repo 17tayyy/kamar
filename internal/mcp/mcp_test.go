@@ -427,3 +427,33 @@ func TestAProjectKeepsToItsRepositories(t *testing.T) {
 		t.Errorf("the Acme project sees: %+v", acme)
 	}
 }
+
+func TestTheOpenIssuesToChooseFrom(t *testing.T) {
+	s, _ := world(t)
+	long := strings.Repeat("x", 5000)
+	s.Issues = func(_ context.Context, project string) (any, error) {
+		return map[string]any{
+			"issues": []map[string]any{
+				{"ref": "ENG-1", "title": "Retry webhooks", "body": long, "labels": []string{"backend"}},
+				{"ref": "ENG-2", "title": "Fix the pager", "task": map[string]string{"id": "t1", "state": "done"}},
+				{"ref": "acme/api#3", "title": "Webhook docs", "body": "about webhooks"},
+			},
+			"linear": map[string]string{"state": "ok"}, "github": map[string]string{"state": "ok"},
+		}, nil
+	}
+	var got struct {
+		Issues []map[string]any `json:"issues"`
+	}
+	callOK(t, s, "list_issues", `{}`, &got)
+	if len(got.Issues) != 3 || len(got.Issues[0]["body"].(string)) > 3100 {
+		t.Errorf("all the issues = %d, the first body %d long", len(got.Issues), len(got.Issues[0]["body"].(string)))
+	}
+	callOK(t, s, "list_issues", `{"without_task":true,"query":"webhook"}`, &got)
+	if len(got.Issues) != 2 || got.Issues[0]["ref"] != "ENG-1" || got.Issues[1]["ref"] != "acme/api#3" {
+		t.Errorf("the issues about webhooks with no task = %+v", got.Issues)
+	}
+	callOK(t, s, "list_issues", `{"limit":1}`, &got)
+	if len(got.Issues) != 1 {
+		t.Errorf("limit 1 = %d issues", len(got.Issues))
+	}
+}

@@ -44,7 +44,7 @@ const instructions = `kamar is the user's software factory, and these tools reac
 	`follows. kamar also follows every pull request and release of the user's repositories and briefs each one.
 
 Look before you answer: status for what is going on and what waits for the user, what_happened for a period, ` +
-	`get_task and get_pull for the detail. Queue work with add_task only when the user asks or agrees, and only work ` +
+	`get_task and get_pull for the detail, list_issues for the open issues to choose from. Queue work with add_task only when the user asks or agrees, and only work ` +
 	`ready for an agent: what to change, why, when it is done and what to leave alone; show the user the task before ` +
 	`you add it. When a task waits with a question, tell the user the question as its agent put it and never answer ` +
 	`it yourself; pass their answer with answer_task. When it waits for a secret, the user gives it in kamar's app, ` +
@@ -87,6 +87,8 @@ type Server struct {
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
 	Version string
 	Project string
+	// Issues, when set, are the open issues of kamar's repositories, of a project's when one is named.
+	Issues func(ctx context.Context, project string) (any, error)
 
 	now   func() time.Time
 	mu    sync.Mutex
@@ -245,7 +247,7 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 
 // scoped is the server for one project's work.
 func (s *Server) scoped(project string) *Server {
-	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Project: project, now: s.now}
+	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Issues: s.Issues, Project: project, now: s.now}
 }
 
 // call runs a tool and turns what it returns, or why it refused, into a tool result.
