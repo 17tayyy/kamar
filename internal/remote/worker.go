@@ -38,6 +38,8 @@ type Worker struct {
 	Version  string
 	Platform string
 	Update   func(ctx context.Context, version string) error
+	// RetryUpdate is how long after an update that failed it is tried again; a minute when zero.
+	RetryUpdate time.Duration
 }
 
 // Run works until ctx ends, then lets the running tasks stop, which records them as stopped, and returns.
@@ -47,7 +49,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	backoff, failing := time.Second, false
-	tried := map[string]bool{}
+	var tried time.Time
 	for ctx.Err() == nil {
 		mu.Lock()
 		ids := make([]string, 0, len(running))
@@ -76,11 +78,11 @@ func (w *Worker) Run(ctx context.Context) error {
 		mu.Lock()
 		idle := len(running) == 0 && len(c.Tasks) == 0
 		mu.Unlock()
-		if idle && w.outdated(c) && !tried[c.Version] {
-			tried[c.Version] = true
+		if idle && w.outdated(c) && time.Since(tried) >= w.retry() {
+			tried = time.Now()
 			w.say("updating kamar here to the server's version, " + c.Version)
 			if err := w.Update(ctx, c.Version); err != nil {
-				w.say("kamar here could not update: " + err.Error())
+				w.say("kamar here could not update, and tries again in " + w.retry().String() + ": " + err.Error())
 			}
 		}
 		mu.Lock()
@@ -117,6 +119,14 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// retry is how long after an update that failed the worker tries it again.
+func (w *Worker) retry() time.Duration {
+	if w.RetryUpdate > 0 {
+		return w.RetryUpdate
+	}
+	return time.Minute
 }
 
 // outdated says whether the server runs another kamar this computer could run instead of its own.

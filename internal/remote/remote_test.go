@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -217,4 +218,27 @@ func TestAComputerRunsTheServersKamar(t *testing.T) {
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel2()
 	w.Run(ctx2)
+}
+
+func TestAComputerTriesAFailedUpdateAgain(t *testing.T) {
+	s, _, url, token := server(t)
+	s.Version = "v2"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tries := 0
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: 50 * time.Millisecond,
+		Version: "v1", Platform: runtime.GOOS + "/" + runtime.GOARCH, RetryUpdate: 10 * time.Millisecond, Say: func(string) {},
+		Update: func(context.Context, string) error {
+			if tries++; tries == 2 {
+				cancel()
+			}
+			return errors.New("text file busy")
+		}}
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the computer kept its old kamar after an update failed")
+	}
 }
