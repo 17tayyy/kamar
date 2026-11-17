@@ -31,3 +31,9 @@ export function Menu({ label, icon, children, align = "right" }: { label: string
   );
 }
 
+
+// copyLink copies the address of a page of kamar's, this one when none is given.
+export function copyLink(path?: string, done?: () => void) {
+  const url = location.origin + (path ?? location.pathname + location.search);
+  navigator.clipboard?.writeText(url).then(done, () => {});
+}

@@ -1444,7 +1444,7 @@ function Devices() {
                 </span>
                 <span className="sub">{t("settings.deviceWhen", { paired: ago(d.paired), seen: ago(d.seen && !d.seen.startsWith("0001") ? d.seen : d.paired) })}</span>
               </span>
-              {!d.this && (
+              {!d.this ? (
                 <span className="end">
                   <button
                     className="btn quiet"
@@ -1456,6 +1456,20 @@ function Devices() {
                     }
                   >
                     {t("settings.unpair")}
+                  </button>
+                </span>
+              ) : (
+                <span className="end">
+                  <button
+                    className="btn quiet danger"
+                    onClick={() =>
+                      later(t("settings.signingOut"), async () => {
+                        await api("/unpair", {});
+                        location.assign("/");
+                      })
+                    }
+                  >
+                    {t("settings.signOut")}
                   </button>
                 </span>
               )}

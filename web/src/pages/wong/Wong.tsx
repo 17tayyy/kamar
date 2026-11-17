@@ -138,7 +138,7 @@ export function Wong() {
   const seq = match("/memory/changes/:seq", path)?.seq;
   const note = query("note");
   const find = query("find");
-  const { data: lib } = useData<Library>("/wong/library");
+  const { data: lib, error: libError } = useData<Library>("/wong/library");
 
   useEffect(() => {
     if (!find) return;
@@ -168,7 +168,7 @@ export function Wong() {
   else if (view === "week") page = <WeekPage />;
   else if (view === "skills") page = <SkillsPage />;
   else if (view === "new") page = <NewNote lib={lib} />;
-  else page = <LibraryPage lib={lib} />;
+  else page = <LibraryPage lib={lib} error={libError} />;
 
   return (
     <div className="strange wong chatting">

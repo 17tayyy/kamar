@@ -1,4 +1,4 @@
-import { Archive, ArrowUpRight, ChevronRight, CircleCheck, Clock, FileText, Folder, Plus, TriangleAlert } from "lucide-react";
+import { Archive, ArrowUpRight, ChevronRight, CircleCheck, Clock, FileText, Folder, Plus, Search, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useData } from "../../api";
 import { Skeleton } from "../../components/Skeleton";
@@ -62,7 +62,7 @@ function Row({ n }: { n: LibNote }) {
 
 // LibraryPage is every note of the brain by shelf, as a table, with views: all, the ones needing a correction, the
 // ones over 60 days old and the ones changed this week; by kind and by tag.
-export function LibraryPage({ lib }: { lib?: Library }) {
+export function LibraryPage({ lib, error }: { lib?: Library; error?: string }) {
   const show = keep[query("show")] ? query("show") : "";
   const q = query("q").trim();
   const tag = query("tag");
@@ -147,7 +147,20 @@ export function LibraryPage({ lib }: { lib?: Library }) {
               {t("wong.searching", { q })} <a {...link(libraryPath({ ...here, q: "" }))}>{t("wong.clearSearch")}</a>
             </p>
           )}
-          {!lib && <Skeleton rows={8} />}
+          <form
+            className="list-search mobile-only wong-phone-search"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = new FormData(e.currentTarget).get("q") as string;
+              navigate(libraryPath({ ...here, q: v.trim() }));
+            }}
+          >
+            <Search size={13} className="faint" />
+            <input type="search" name="q" defaultValue={q} placeholder={t("memory.search")} />
+          </form>
+          {error && <div className="error">{t("common.error", { why: error })}</div>}
+          {!lib && !error && <Skeleton rows={8} />}
           {lib && groups.length === 0 && (
             <p className="wong-empty">{q ? t("memory.noMatch") : show === "pending" ? t("wong.noneToFix") : show || tag || kind ? t("wong.noneFits") : t("wong.emptyBrain")}</p>
           )}

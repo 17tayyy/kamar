@@ -1,8 +1,8 @@
-import { Bot, CircleCheck, CircleX, Cloud, Copy, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
+import { Bot, CircleCheck, CircleX, Cloud, Copy, Link2, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
-import { Menu } from "../components/Menu";
+import { copyLink, Menu } from "../components/Menu";
 import { link, navigate, query } from "../router";
 import { useAgentParts } from "../agents";
 import { AskStrange } from "../components/AskStrange";
@@ -216,6 +216,9 @@ export function Task({ id }: { id: string }) {
           )}
           <button role="menuitem" onClick={() => { close(); duplicate(false); }}>
             <Copy size={13} /> {t("task.duplicate")}
+          </button>
+          <button role="menuitem" onClick={() => { close(); copyLink("/tasks/" + task.id, () => toast(t("common.linkCopied"))); }}>
+            <Link2 size={13} /> {t("common.copyLink")}
           </button>
           {removable && (
             <button

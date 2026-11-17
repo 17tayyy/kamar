@@ -37,7 +37,7 @@ interface Week {
 
 // WeekPage is what changed in the brain in the last seven days, what was fixed and what is left.
 export function WeekPage() {
-  const { data: w } = useData<Week>("/wong/week");
+  const { data: w, error } = useData<Week>("/wong/week");
   return (
     <div className="memory-view">
       <Topbar crumbs={[{ to: "/memory", label: "Wong" }, t("wong.week")]} back="/memory" />
@@ -46,7 +46,8 @@ export function WeekPage() {
           <ViewTabs view="week" />
           <h1 className="memory-title">{t("wong.week")}</h1>
           <p className="memory-lead">{w ? t("wong.weekDesc", { since: day(w.since) }) : ""}</p>
-          {!w && <Skeleton rows={6} />}
+          {error && <div className="error">{t("common.error", { why: error })}</div>}
+          {!w && !error && <Skeleton rows={6} />}
           {w && (
             <>
               <p className="wong-tally">
@@ -197,7 +198,7 @@ function skillSource(s: string) {
 
 // SkillsPage is the skills the computers have, by where they come from, and the copies the brain keeps.
 export function SkillsPage() {
-  const { data } = useData<Skill[]>("/wong/skills");
+  const { data, error } = useData<Skill[]>("/wong/skills");
   const [open, setOpen] = useState<string>();
   return (
     <div className="memory-view">
@@ -207,7 +208,8 @@ export function SkillsPage() {
           <ViewTabs view="skills" />
           <h1 className="memory-title">{t("wong.skills")}</h1>
           <p className="memory-lead">{t("wong.skillsDesc")}</p>
-          {!data && <Skeleton rows={5} />}
+          {error && <div className="error">{t("common.error", { why: error })}</div>}
+          {!data && !error && <Skeleton rows={5} />}
           {data && data.length === 0 && (
             <div className="wong-callout gray">
               <Info size={15} />

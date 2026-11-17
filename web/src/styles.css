@@ -7999,3 +7999,31 @@ textarea.memory-lead.wong-inline-input {
   gap: 8px;
   margin: 8px 0 14px;
 }
+
+.notfound {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--text-2);
+}
+
+.notfound h1 {
+  margin: 0;
+  font-size: 40px;
+  font-weight: var(--w-semi);
+  color: var(--text-3);
+}
+
+.wong-phone-search {
+  max-width: none;
+  margin: 0 0 14px;
+}
+
+@media (max-width: 820px) {
+  .wong-phone-search.mobile-only {
+    display: flex !important;
+  }
+}

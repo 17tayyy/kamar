@@ -34,6 +34,7 @@ import { Topbar } from "../../components/Topbar";
 import { t } from "../../i18n";
 import { link, navigate } from "../../router";
 import { LocalGraph } from "./Graph";
+import { copyLink } from "../../components/Menu";
 import {
   ActionPill,
   Delta,
@@ -401,6 +402,9 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
                 }}
               >
                 {n.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {n.archived ? t("wong.bringBack") : t("memory.archive")}
+              </button>
+              <button role="menuitem" onClick={() => { close(); copyLink(notePath(n.path), () => toast(t("common.linkCopied"))); }}>
+                <Link2 size={13} /> {t("common.copyLink")}
               </button>
               <button
                 role="menuitem"

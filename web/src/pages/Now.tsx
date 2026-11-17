@@ -5,6 +5,7 @@ import { Composer } from "../components/Composer";
 import { AskCard } from "../components/GoOn";
 import { Keys } from "../components/Keys";
 import { ProposalCard } from "../components/Proposal";
+import { releasePath } from "./Release";
 import { setPaused } from "../components/Queue";
 import { startConversation } from "../components/QuickAsk";
 import { needsLook, PullRow } from "../components/PullRow";
@@ -210,7 +211,7 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
                     <div className="calm faint">{t("now.noReleases")}</div>
                   ) : (
                     s.latest_releases.map((r) => (
-                      <a className="row" key={r.repo} {...link("/releases")}>
+                      <a className="row" key={r.repo} {...link(releasePath(r.repo, r.name))}>
                         <Rocket size={14} color="var(--purple)" />
                         <span className="title">
                           <span className="mono" style={{ fontSize: 12.5, color: "var(--text)" }}>

@@ -23,7 +23,7 @@ async function undo(c: Change) {
 // HistoryPage is every change to the brain, newest first, signed by who made it, each with its way back.
 export function HistoryPage() {
   const [before, setBefore] = useState(0);
-  const { data } = useData<{ changes: Change[]; older?: number }>("/wong/changes" + (before ? "?before=" + before : ""));
+  const { data, error } = useData<{ changes: Change[]; older?: number }>("/wong/changes" + (before ? "?before=" + before : ""));
   const [shown, setShown] = useState<Change[]>([]);
   useEffect(() => {
     if (!data) return;
@@ -37,7 +37,8 @@ export function HistoryPage() {
           <ViewTabs view="history" />
           <h1 className="memory-title">{t("wong.history")}</h1>
           <p className="memory-lead">{t("wong.historyDesc")}</p>
-          {!data && <Skeleton rows={8} />}
+          {error && <div className="error">{t("common.error", { why: error })}</div>}
+          {!data && !error && <Skeleton rows={8} />}
           {data && shown.length === 0 && <p className="wong-empty">{t("wong.noChanges")}</p>}
           {shown.length > 0 && (
             <div className="wong-table-wrap">

@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Search } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { link } from "../router";
 
@@ -19,7 +19,12 @@ export function Topbar({ crumbs, back, children }: { crumbs: (string | { to: str
           </Fragment>
         ))}
       </div>
-      {children && <div className="right">{children}</div>}
+      <div className="right">
+        {children}
+        <button className="icon-btn mobile-only" onClick={() => window.dispatchEvent(new Event("kamar:palette"))} aria-label="Search">
+          <Search size={17} />
+        </button>
+      </div>
     </div>
   );
 }

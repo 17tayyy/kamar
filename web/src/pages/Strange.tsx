@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, Link2, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, changed, useData, useLive, usePaged, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
 import { Chip, Composer, modelName } from "../components/Composer";
@@ -6,7 +6,7 @@ import { Orbit, StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
 import { Answer, withPart, Working } from "../components/Turn";
 import { dismiss, later, toast } from "../components/Toast";
-import { Menu } from "../components/Menu";
+import { copyLink, Menu } from "../components/Menu";
 import { More } from "../components/More";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
@@ -123,6 +123,9 @@ function ConvMenu({ c, current, onRename }: { c: ConversationLine; current?: str
           )}
           <button role="menuitem" onClick={() => { close(); arrange(c, { archived: !c.archived }, current); }}>
             {c.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {c.archived ? t("strange.unarchive") : t("strange.archive")}
+          </button>
+          <button role="menuitem" onClick={() => { close(); copyLink("/strange/" + c.id, () => toast(t("common.linkCopied"))); }}>
+            <Link2 size={13} /> {t("common.copyLink")}
           </button>
           <button role="menuitem" className="danger" onClick={() => { close(); arrange(c, { delete: true }, current); }}>
             <Trash2 size={13} /> {t("strange.delete")}

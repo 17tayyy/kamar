@@ -333,6 +333,11 @@ const en = {
 
   "common.loading": "Loading…",
   "common.more": "Show more",
+  "common.copyLink": "Copy link",
+  "common.linkCopied": "Link copied",
+  "settings.signOut": "Sign out here",
+  "settings.signingOut": "This device will stop being paired",
+  "common.notFound": "Kamar has no page here.",
   "common.error": "Something failed: {why}",
   "common.close": "Close",
   "common.cancel": "Cancel",
@@ -1428,6 +1433,11 @@ const es: Record<Key, string> = {
 
   "common.loading": "Cargando…",
   "common.more": "Ver más",
+  "common.copyLink": "Copiar enlace",
+  "common.linkCopied": "Enlace copiado",
+  "settings.signOut": "Cerrar sesión aquí",
+  "settings.signingOut": "Este dispositivo dejará de estar emparejado",
+  "common.notFound": "Kamar no tiene ninguna página aquí.",
   "common.error": "Algo falló: {why}",
   "common.close": "Cerrar",
   "common.cancel": "Cancelar",

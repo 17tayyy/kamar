@@ -60,6 +60,11 @@ function Shell() {
   useLive(takeAgentEvent);
   useLive((e) => e.type === "notify" && notice(e.data as Notice));
   useEffect(startNotices, []);
+  useEffect(() => {
+    const open = () => setPalette(true);
+    window.addEventListener("kamar:palette", open);
+    return () => window.removeEventListener("kamar:palette", open);
+  }, []);
   useEffect(startDesktop, []);
   useLive((e) => {
     if (e.type === "hello") {
@@ -153,7 +158,8 @@ function Shell() {
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
-  else page = <Now onNewTask={newTask} />;
+  else if (path.split("?")[0] === "/" || path.split("?")[0] === "") page = <Now onNewTask={newTask} />;
+  else page = <NotFound />;
 
   return (
     <div className="app">
@@ -222,6 +228,19 @@ function Shell() {
       {asking && <QuickAsk onClose={() => setAsking(false)} />}
       {adding && <NewTask repos={status?.repos.map((r) => r.repo) || []} onClose={() => setAdding(false)} />}
       {digest && <DigestDialog onClose={() => setDigest(false)} />}
+    </div>
+  );
+}
+
+// NotFound is a page kamar does not have, with the way home.
+function NotFound() {
+  return (
+    <div className="notfound">
+      <h1>404</h1>
+      <p>{t("common.notFound")}</p>
+      <a className="btn" {...link("/")}>
+        {t("nav.now")}
+      </a>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { CornerDownLeft, FolderPlus, GitPullRequest, LayoutGrid, MessageCircle, Newspaper, Pause, Play, Plus, Rocket, Search, Settings, Sun } from "lucide-react";
+import { BookOpen, CornerDownLeft, FolderPlus, GitPullRequest, LayoutGrid, MessageCircle, Newspaper, Pause, Play, Plus, Rocket, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type ConversationLine, type PullLine, type TaskLine } from "../api";
 import { t } from "../i18n";
@@ -17,11 +17,25 @@ export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClo
   const [convs, setConvs] = useState<ConversationLine[]>([]);
   const list = useRef<HTMLDivElement>(null);
 
+  const [notes, setNotes] = useState<{ path: string; name: string; description: string; shelf: string }[]>([]);
   useEffect(() => {
-    api<TaskLine[]>("/tasks?limit=200").then(setTasks).catch(() => {});
-    api<PullLine[]>("/pulls?state=all&limit=200").then(setPulls).catch(() => {});
-    api<ConversationLine[]>("/conversations").then(setConvs).catch(() => {});
-  }, []);
+    const words = q.trim();
+    if (!words) {
+      setTasks([]);
+      setPulls([]);
+      setConvs([]);
+      setNotes([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const e = encodeURIComponent(words);
+      api<TaskLine[]>("/tasks?limit=8&q=" + e).then(setTasks).catch(() => {});
+      api<PullLine[]>("/pulls?state=all&limit=6&q=" + e).then(setPulls).catch(() => {});
+      api<ConversationLine[]>("/conversations?limit=6&q=" + e).then(setConvs).catch(() => {});
+      api<{ path: string; name: string; description: string; shelf: string }[]>("/memory/notes?q=" + e).then((n) => setNotes(n.slice(0, 6))).catch(() => {});
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [q]);
 
   const go = (to: string) => () => navigate(to);
   const items = useMemo<Item[]>(() => {
@@ -35,6 +49,7 @@ export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClo
       { group: t("palette.goTo"), icon: <LayoutGrid size={15} />, label: t("nav.tasks"), keys: ["G", "T"], run: go("/tasks"), text: "" },
       { group: t("palette.goTo"), icon: <GitPullRequest size={15} />, label: t("nav.pulls"), keys: ["G", "P"], run: go("/pulls"), text: "" },
       { group: t("palette.goTo"), icon: <Rocket size={15} />, label: t("nav.releases"), keys: ["G", "R"], run: go("/releases"), text: "" },
+      { group: t("palette.goTo"), icon: <BookOpen size={15} />, label: t("nav.memory"), keys: ["G", "M"], run: go("/memory"), text: "" },
       { group: t("palette.goTo"), icon: <Settings size={15} />, label: t("nav.settings"), keys: ["Mod", ","], run: go("/settings"), text: "" },
       { group: t("palette.actions"), icon: <FolderPlus size={15} />, label: t("settings.addRepos"), run: go("/settings"), text: "" },
     ];
@@ -44,21 +59,13 @@ export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClo
     const fits = (text: string) => words.every((w) => text.includes(w));
     const found: Item[] = [
       ...actions.filter((a) => fits(a.text)),
-      ...tasks
-        .map((x) => ({ group: t("nav.tasks"), icon: <StatusIcon state={x.state} />, label: x.task, run: go("/tasks/" + x.id), text: `${x.id} ${x.task} ${x.repo} ${x.issue || ""}`.toLowerCase() }))
-        .filter((x) => fits(x.text))
-        .slice(0, 8),
-      ...pulls
-        .map((p) => ({ group: t("nav.pulls"), icon: <PullIcon state={p.state} />, label: `${p.title}`, run: go("/pulls/" + p.pull.replace("#", "/")), text: `${p.pull} ${p.title} ${p.author}`.toLowerCase() }))
-        .filter((x) => fits(x.text))
-        .slice(0, 6),
-      ...convs
-        .map((c) => ({ group: t("nav.strange"), icon: <MessageCircle size={15} />, label: c.title || c.id, run: go("/strange/" + c.id), text: `${c.title} ${c.id}`.toLowerCase() }))
-        .filter((x) => fits(x.text))
-        .slice(0, 6),
+      ...tasks.map((x) => ({ group: t("nav.tasks"), icon: <StatusIcon state={x.state} />, label: x.task, run: go("/tasks/" + x.id), text: "" })),
+      ...pulls.map((p) => ({ group: t("nav.pulls"), icon: <PullIcon state={p.state} />, label: `${p.title}`, run: go("/pulls/" + p.pull.replace("#", "/")), text: "" })),
+      ...convs.map((c) => ({ group: t("nav.strange"), icon: <MessageCircle size={15} />, label: c.title || c.id, run: go("/strange/" + c.id), text: "" })),
+      ...notes.map((n) => ({ group: t("nav.memory"), icon: <BookOpen size={15} />, label: n.name, run: go("/memory?note=" + encodeURIComponent(n.path)), text: "" })),
     ];
     return found;
-  }, [q, tasks, pulls, convs, onNewTask, onDigest, onAsk, paused]);
+  }, [q, tasks, pulls, convs, notes, onNewTask, onDigest, onAsk, paused]);
 
   useEffect(() => setAt(0), [q]);
   useEffect(() => {

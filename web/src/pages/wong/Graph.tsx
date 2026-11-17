@@ -18,7 +18,7 @@ const labels = () => ({ other: t("wong.g.other"), otherProjects: t("wong.g.other
 // GraphPage is the brain as a graph: notes coloured by shelf, kind or tag, links between them, and the notes the last
 // check found wrong ringed in red or yellow.
 export function GraphPage() {
-  const { data } = useData<GraphData>("/wong/graph");
+  const { data, error } = useData<GraphData>("/wong/graph");
   const canvas = useRef<HTMLCanvasElement>(null);
   const graph = useRef<Graph | null>(null);
   const [by, setBy] = useState<Filter>({ orphans: true, tags: false });
@@ -113,7 +113,8 @@ export function GraphPage() {
         })}
       </div>
       <div className="wong-graph">
-        {!data && <Skeleton rows={6} />}
+        {error && <div className="error" style={{ margin: 16 }}>{t("common.error", { why: error })}</div>}
+        {!data && !error && <Skeleton rows={6} />}
         <canvas ref={canvas} tabIndex={0} role="img" aria-label={t("wong.g.aria", { n: data?.nodes.length || 0 })} />
       </div>
     </div>

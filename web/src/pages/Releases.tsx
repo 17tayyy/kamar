@@ -1,5 +1,7 @@
 import { Rocket } from "lucide-react";
+import { useState } from "react";
 import { useData, type PullLine, type Release } from "../api";
+import { More } from "../components/More";
 import { Empty } from "../components/Empty";
 import { Skeleton } from "../components/Skeleton";
 import { Topbar } from "../components/Topbar";
@@ -16,7 +18,11 @@ const hour = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit
 // merged since its latest release and still waits for the next, a gap only kamar sees, then each release.
 export function Releases() {
   const project = useProject();
-  const { data, error } = useData<Release[]>(scoped("/releases?limit=60", project));
+  const [limit, setLimit] = useState(60);
+  const [repo, setRepo] = useState("");
+  const { data, error } = useData<Release[]>(scoped(`/releases?limit=${limit}&repo=${encodeURIComponent(repo)}`, project));
+  const { data: all } = useData<Release[]>(scoped("/releases?limit=200", project));
+  const repos = [...new Set((all || []).map((r) => r.repo))].sort();
   const { data: merged } = useData<PullLine[]>(scoped("/pulls?state=merged&limit=200", project));
   const released = new Set((data || []).flatMap((r) => r.pulls.map((p) => `${r.repo}#${p.number}`)));
   const latest = new Map<string, Release>();
@@ -29,7 +35,16 @@ export function Releases() {
   const many = latest.size > 1;
   return (
     <>
-      <Topbar crumbs={[t("nav.releases")]} back="/pulls" />
+      <Topbar crumbs={[t("nav.releases")]} back="/pulls">
+        {repos.length > 1 && (
+          <select className="select" value={repo} onChange={(e) => setRepo(e.target.value)} aria-label={t("prop.repo")}>
+            <option value="">{t("pulls.allRepos")}</option>
+            {repos.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </select>
+        )}
+      </Topbar>
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
         {!data && !error && <Skeleton />}
@@ -99,6 +114,7 @@ export function Releases() {
                 </div>
               </div>
             ))}
+            <More more={(data?.length || 0) >= limit} loading={false} onMore={() => setLimit(limit + 60)} />
           </div>
         )}
       </div>
