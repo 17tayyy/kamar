@@ -217,7 +217,10 @@ CREATE TABLE brain_history (
 	op      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX brain_history_path ON brain_history(path, seq);`, `
-ALTER TABLE tasks ADD COLUMN reply TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN reply TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX conversations_updated ON conversations(updated_at, id);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

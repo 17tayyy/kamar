@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,8 @@ type conversationLine struct {
 	Updated time.Time `json:"updated"`
 	Waiting int       `json:"waiting"`
 	Busy    bool      `json:"busy"`
+	Pinned  bool      `json:"pinned,omitempty"`
+	Hidden  bool      `json:"archived,omitempty"`
 }
 
 type messageView struct {
@@ -78,7 +81,7 @@ func proposalOf(p store.Proposal) proposalView {
 
 func (s *Server) line(c store.Conversation, waiting []store.Proposal) conversationLine {
 	l := conversationLine{ID: c.ID, Kind: c.Kind, Digest: c.Digest, Title: c.Title, Model: c.Model, Effort: c.Effort, Project: c.Project, Created: c.Created, Updated: c.Updated,
-		Busy: s.isBusy(c.ID)}
+		Busy: s.isBusy(c.ID), Pinned: c.Pinned, Hidden: c.Hidden}
 	for _, p := range waiting {
 		if p.Conversation == c.ID {
 			l.Waiting++
@@ -88,7 +91,20 @@ func (s *Server) line(c store.Conversation, waiting []store.Proposal) conversati
 }
 
 func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
-	convs, err := s.Store.Conversations(200)
+	q := r.URL.Query()
+	var convs []store.Conversation
+	var err error
+	if q.Get("limit") == "" && q.Get("pinned") == "" {
+		convs, err = s.Store.Conversations(200)
+	} else {
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		cq := store.ConversationQuery{Limit: limit, Project: q.Get("project"), Words: q.Get("q"), Archived: q.Get("archived") == "1", Pinned: q.Get("pinned") == "1"}
+		if at, id, ok := strings.Cut(q.Get("after"), ","); ok {
+			cq.AfterUpdated, _ = time.Parse(time.RFC3339, at)
+			cq.AfterID = id
+		}
+		convs, err = s.Store.ConversationPage(cq)
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -293,6 +309,50 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	reply(w, http.StatusCreated, s.line(c, nil))
+}
+
+// arrange renames, pins, archives or deletes a conversation, as the user asks from its menu.
+func (s *Server) arrange(w http.ResponseWriter, r *http.Request) {
+	c, err := s.Store.GetConversation(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	var in struct {
+		Title    *string `json:"title"`
+		Pinned   *bool   `json:"pinned"`
+		Archived *bool   `json:"archived"`
+		Delete   bool    `json:"delete"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	switch {
+	case in.Delete:
+		if s.isBusy(c.ID) {
+			fail(w, http.StatusConflict, errors.New("Strange is answering in this conversation: stop it first"))
+			return
+		}
+		err = s.Store.DeleteConversation(c.ID)
+	case in.Title != nil:
+		title := strings.Join(strings.Fields(*in.Title), " ")
+		if title == "" {
+			fail(w, http.StatusBadRequest, errors.New("a conversation needs a title"))
+			return
+		}
+		err = s.Store.SetTitle(c.ID, clip(title, 120))
+	case in.Pinned != nil:
+		err = s.Store.SetPinned(c.ID, *in.Pinned)
+	case in.Archived != nil:
+		err = s.Store.SetArchived(c.ID, *in.Archived)
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"id": c.ID})
 }
 
 // turn runs one of Strange's turns in a conversation in the background, publishing its steps as it goes; it does

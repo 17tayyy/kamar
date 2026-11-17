@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -126,5 +128,56 @@ func TestTheVersionChangesWithWhatClientsShow(t *testing.T) {
 	}
 	if again, _ := s.Version(); again != v3 {
 		t.Errorf("the version changed with nothing new: %q, %q", v3, again)
+	}
+}
+
+func TestConversationsPageSearchPinArchiveAndDelete(t *testing.T) {
+	s, _ := open(t)
+	var ids []string
+	for i := range 5 {
+		c, err := s.AddConversation(Conversation{Title: fmt.Sprintf("chat %d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+		if _, err := s.Say(c.ID, User, fmt.Sprintf("about the pager %d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := s.ConversationPage(ConversationQuery{Limit: 2})
+	if err != nil || len(first) != 2 {
+		t.Fatalf("first page = %d, %v", len(first), err)
+	}
+	last := first[len(first)-1]
+	rest, _ := s.ConversationPage(ConversationQuery{Limit: 10, AfterUpdated: last.Updated, AfterID: last.ID})
+	if len(rest) != 3 || slices.ContainsFunc(rest, func(c Conversation) bool { return c.ID == first[0].ID || c.ID == first[1].ID }) {
+		t.Errorf("the next page = %d", len(rest))
+	}
+	if found, _ := s.ConversationPage(ConversationQuery{Words: "pager 3"}); len(found) != 1 || found[0].ID != ids[3] {
+		t.Errorf("searching the messages found %d", len(found))
+	}
+	if err := s.SetPinned(ids[0], true); err != nil {
+		t.Fatal(err)
+	}
+	if pinned, _ := s.ConversationPage(ConversationQuery{Pinned: true}); len(pinned) != 1 {
+		t.Errorf("pinned = %d", len(pinned))
+	}
+	if others, _ := s.ConversationPage(ConversationQuery{}); len(others) != 4 {
+		t.Errorf("the others = %d", len(others))
+	}
+	if err := s.SetArchived(ids[0], true); err != nil {
+		t.Fatal(err)
+	}
+	if hidden, _ := s.ConversationPage(ConversationQuery{Archived: true}); len(hidden) != 1 || hidden[0].Pinned {
+		t.Errorf("archived = %+v", hidden)
+	}
+	if err := s.DeleteConversation(ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetConversation(ids[1]); err == nil {
+		t.Error("a deleted conversation is still there")
+	}
+	if msgs, _ := s.Messages(ids[1], 10); len(msgs) != 0 {
+		t.Error("a deleted conversation's messages are still there")
 	}
 }

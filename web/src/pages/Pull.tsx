@@ -9,7 +9,8 @@ import { BriefGlyph, PullIcon, RiskGlyph } from "../components/Status";
 import { Topbar } from "../components/Topbar";
 import { ago, at } from "../format";
 import { t, tn } from "../i18n";
-import { link } from "../router";
+import { link, navigate, query } from "../router";
+import { Changes } from "../components/Changes";
 import { toast } from "../components/Toast";
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
@@ -216,9 +217,34 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const dels = p.files_touched.reduce((n, f) => n + f.deletions, 0);
   const waiting = p.state === "open" || p.state === "draft";
   const next = p.state === "open" ? t("pull.next.merge") : p.state === "draft" ? t("pull.next.ready") : p.state === "merged" && !p.released_in ? t("pull.next.release") : "";
+  const tab = query("tab") === "changes" ? "changes" : "brief";
+  const here = `/pulls/${owner}/${name}/${number}`;
+  const tabs = (
+    <div className="seg" role="tablist">
+      <button className={tab === "brief" ? "on" : ""} onClick={() => navigate(here, true)}>
+        <Sparkles size={13} /> {t("pull.tabBrief")}
+      </button>
+      <button className={tab === "changes" ? "on" : ""} onClick={() => navigate(here + "?tab=changes", true)}>
+        <GitCompareArrows size={13} /> {t("pull.tabChanges")} <span className="n">{p.files_touched.length}</span>
+      </button>
+    </div>
+  );
+  if (tab === "changes")
+    return (
+      <>
+        <Topbar crumbs={crumbs} back="/pulls">
+          {tabs}
+          <a className="btn" href={p.url} target="_blank" rel="noreferrer">
+            <ExternalLink size={13} /> GitHub
+          </a>
+        </Topbar>
+        <Changes repo={repo} number={number} head={p.head_sha} url={p.url} />
+      </>
+    );
   return (
     <>
       <Topbar crumbs={crumbs} back="/pulls">
+        {tabs}
         <AskStrange items={[{ kind: "pull", ref: `${repo}#${number}`, title: p.title }]} />
         <a className="btn" href={p.url} target="_blank" rel="noreferrer">
           <ExternalLink size={13} /> GitHub
@@ -369,6 +395,9 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
               )}
               <div className="block-title">
                 {t("pull.files")} <span className="n">{p.files_touched.length}</span>
+                <a className="link block-link" {...link(here + "?tab=changes")}>
+                  {t("pull.seeChanges")}
+                </a>
               </div>
               <Files files={p.files_touched} />
             </div>

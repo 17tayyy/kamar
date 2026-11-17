@@ -56,3 +56,27 @@ func TestPullsAndFiles(t *testing.T) {
 		t.Errorf("Files = %d files, %v", len(files), err)
 	}
 }
+
+func TestAPullsChangesAndCommits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/acme/api/pulls/3/files":
+			w.Write([]byte(`[{"filename":"b.go","previous_filename":"a.go","status":"renamed","additions":1,"deletions":1,"patch":"@@ -1 +1 @@\n-a\n+b"},{"filename":"logo.png","status":"added"}]`))
+		case "/repos/acme/api/pulls/3/commits":
+			w.Write([]byte(`[{"sha":"abc","author":{"login":"kamar"},"commit":{"message":"fix: b\n\nwhy","author":{"name":"K","date":"2026-11-17T10:00:00Z"}}},{"sha":"def","author":null,"commit":{"message":"more","author":{"name":"Someone","date":"2026-11-17T11:00:00Z"}}}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := Client{Token: "t", API: srv.URL}
+	r := Repo{Owner: "acme", Name: "api"}
+	files, err := c.Patches(context.Background(), r, 3)
+	if err != nil || len(files) != 2 || files[0].Previous != "a.go" || files[0].Patch == "" || files[1].Patch != "" {
+		t.Fatalf("Patches = %+v, %v", files, err)
+	}
+	commits, err := c.PullCommits(context.Background(), r, 3)
+	if err != nil || len(commits) != 2 || commits[0].Author != "kamar" || commits[1].Author != "Someone" || commits[0].Message != "fix: b\n\nwhy" {
+		t.Fatalf("PullCommits = %+v, %v", commits, err)
+	}
+}

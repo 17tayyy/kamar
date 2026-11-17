@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -27,6 +28,8 @@ type Conversation struct {
 	Model   string
 	Effort  string
 	Project string
+	Pinned  bool
+	Hidden  bool
 	Created time.Time
 	Updated time.Time
 }
@@ -127,12 +130,12 @@ func (s *Store) AddConversation(c Conversation) (Conversation, error) {
 	return c, err
 }
 
-const conversationColumns = `id, kind, digest, title, session, model, effort, project, created_at, updated_at`
+const conversationColumns = `id, kind, digest, title, session, model, effort, project, pinned, archived, created_at, updated_at`
 
 func scanConversation(row scanner) (Conversation, error) {
 	var c Conversation
 	var created, updated string
-	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &c.Model, &c.Effort, &c.Project, &created, &updated)
+	err := row.Scan(&c.ID, &c.Kind, &c.Digest, &c.Title, &c.Session, &c.Model, &c.Effort, &c.Project, &c.Pinned, &c.Hidden, &created, &updated)
 	c.Created, c.Updated = parse(created), parse(updated)
 	return c, err
 }
@@ -155,6 +158,78 @@ func (s *Store) GetConversation(id string) (Conversation, error) {
 // Conversations returns the latest conversations, the most recently active first.
 func (s *Store) Conversations(limit int) ([]Conversation, error) {
 	return many(s.db, `SELECT `+conversationColumns+` FROM conversations ORDER BY updated_at DESC, rowid DESC LIMIT ?`, scanConversation, limit)
+}
+
+// ConversationQuery picks a page of conversations: those of a project, holding words in their title or messages,
+// archived or not, pinned or not, after a cursor of the last page.
+type ConversationQuery struct {
+	Limit    int
+	Project  string
+	Words    string
+	Archived bool
+	// Pinned lists only the pinned conversations, all of them; otherwise only the others are listed.
+	Pinned bool
+	// After is the cursor where the last page ended: the updated time and id of its last conversation.
+	AfterUpdated time.Time
+	AfterID      string
+}
+
+// ConversationPage is a page of conversations, the most recently active first.
+func (s *Store) ConversationPage(q ConversationQuery) ([]Conversation, error) {
+	where := []string{"archived = ?", "pinned = ?"}
+	args := []any{q.Archived, q.Pinned}
+	if q.Archived {
+		where, args = where[:1], args[:1]
+	}
+	if q.Project != "" {
+		where, args = append(where, "project = ?"), append(args, q.Project)
+	}
+	for _, w := range strings.Fields(q.Words) {
+		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(w) + "%"
+		where = append(where, `(title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation = conversations.id AND m.text LIKE ? ESCAPE '\'))`)
+		args = append(args, like, like)
+	}
+	if q.AfterID != "" {
+		at := stamp(q.AfterUpdated)
+		where, args = append(where, "(updated_at < ? OR (updated_at = ? AND id < ?))"), append(args, at, at, q.AfterID)
+	}
+	limit := q.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	args = append(args, limit)
+	return many(s.db, `SELECT `+conversationColumns+` FROM conversations WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, id DESC LIMIT ?`, scanConversation, args...)
+}
+
+// SetPinned keeps a conversation at the top of the list, or lets it go back among the others.
+func (s *Store) SetPinned(id string, pinned bool) error {
+	res, err := s.db.Exec(`UPDATE conversations SET pinned = ? WHERE id = ?`, pinned, id)
+	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
+}
+
+// SetArchived takes a conversation out of the list, kept whole, or brings it back.
+func (s *Store) SetArchived(id string, archived bool) error {
+	res, err := s.db.Exec(`UPDATE conversations SET archived = ?, pinned = CASE WHEN ? THEN 0 ELSE pinned END WHERE id = ?`, archived, archived, id)
+	return affected(res, err, fmt.Errorf("no such conversation: %s", id))
+}
+
+// DeleteConversation removes a conversation, its messages and the proposals in it that still wait for the user.
+func (s *Store) DeleteConversation(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`DELETE FROM messages WHERE conversation = ?`, `DELETE FROM proposals WHERE conversation = ? AND state = 'pending'`} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	res, err := tx.Exec(`DELETE FROM conversations WHERE id = ?`, id)
+	if err := affected(res, err, fmt.Errorf("no such conversation: %s", id)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // RenameProject moves the conversations of a project to its new name.

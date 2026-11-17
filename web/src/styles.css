@@ -7246,3 +7246,520 @@ textarea.memory-lead.wong-inline-input {
 .work-line + .steps {
   margin: 4px 0 4px 2px;
 }
+
+/* A pull request's changes */
+
+.cd {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.cd-loading {
+  padding: 24px;
+}
+
+.cd-tree {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 8px 24px;
+  border-right: var(--hair) solid var(--line);
+}
+
+.cd-find {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin: 0 2px 8px;
+  padding: 0 10px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 var(--hair) var(--line-2);
+}
+
+.cd-find input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.cd-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 8px;
+  font-size: 11.5px;
+}
+
+.cd-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.cd-bar span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+
+.cd-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-tree li button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.cd-tree li button:hover {
+  background: var(--hover);
+}
+
+.cd-tree li button.viewed .name {
+  color: var(--text-3);
+}
+
+.cd-tree li .name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-tree li .dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: 11px;
+}
+
+.cd-tree .ok {
+  color: var(--green);
+}
+
+.cd-status {
+  flex: none;
+  width: 16px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: var(--w-semi);
+  text-align: center;
+  color: var(--yellow);
+}
+
+.cd-status.s-added {
+  color: var(--green);
+}
+
+.cd-status.s-removed {
+  color: var(--red);
+}
+
+.cd-status.s-renamed,
+.cd-status.s-copied {
+  color: var(--blue);
+}
+
+.cd-commits {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: var(--hair) solid var(--line);
+}
+
+.cd-commits-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 6px 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: var(--w-semi);
+}
+
+.cd-commit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.cd-commit:hover {
+  background: var(--hover);
+}
+
+.cd-commit .msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-commit .who {
+  grid-column: 2;
+  font-size: 11px;
+}
+
+.cd-main {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 18px 60px;
+}
+
+.cd-bar-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  background: var(--panel);
+}
+
+.cd-file {
+  margin-bottom: 12px;
+  border-radius: 9px;
+  background: var(--elev);
+  box-shadow: var(--shadow-card);
+  overflow: clip;
+}
+
+.cd-file-head {
+  position: sticky;
+  top: 48px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 8px 4px 4px;
+  background: var(--elev);
+  border-bottom: var(--hair) solid var(--line);
+  font-size: 12.5px;
+}
+
+.cd-file.viewed .cd-file-head {
+  background: var(--sunk);
+}
+
+.cd-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+}
+
+.cd-fold:hover {
+  background: var(--hover);
+}
+
+.cd-fold .chev {
+  transition: transform var(--d2) var(--ease);
+}
+
+.cd-fold .chev.open {
+  transform: rotate(90deg);
+}
+
+.cd-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cd-stat {
+  display: inline-flex;
+  gap: 6px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-stat .plus {
+  color: var(--green);
+}
+
+.cd-stat .minus {
+  color: var(--red);
+}
+
+.cd-viewed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cd-viewed:hover {
+  background: var(--hover);
+}
+
+.cd-body {
+  overflow-x: auto;
+}
+
+.cd-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.cd-table td {
+  padding: 0 8px;
+  vertical-align: top;
+}
+
+.cd-table .num {
+  width: 1%;
+  min-width: 38px;
+  color: var(--text-4);
+  text-align: right;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.cd-table .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.cd-table .sign {
+  display: inline-block;
+  width: 14px;
+  color: var(--text-3);
+  user-select: none;
+}
+
+.cd-table tr.added,
+.cd-table td.added {
+  background: color-mix(in oklch, var(--green) 12%, transparent);
+}
+
+.cd-table tr.removed,
+.cd-table td.removed {
+  background: color-mix(in oklch, var(--red) 11%, transparent);
+}
+
+.cd-table tr.added .sign {
+  color: var(--green);
+}
+
+.cd-table tr.removed .sign {
+  color: var(--red);
+}
+
+.cd-table td.blank {
+  background: var(--sunk);
+}
+
+.cd-table tr.hunk td {
+  padding: 3px 10px;
+  background: color-mix(in oklch, var(--blue) 8%, transparent);
+  color: var(--text-3);
+}
+
+
+.cd-empty {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 12.5px;
+}
+
+.cd-big {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.cd-big:hover {
+  background: var(--hover);
+}
+
+.block-link {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: normal;
+}
+
+@media (max-width: 900px) {
+  .cd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cd-tree {
+    display: none;
+  }
+
+  .cd-main {
+    padding: 0 10px 40px;
+  }
+}
+
+.cd-table.split {
+  table-layout: fixed;
+}
+
+.cd-table.split col.numc {
+  width: 48px;
+}
+
+.cd-table.split col.codec {
+  width: calc(50% - 48px);
+}
+
+.cd-table.split td.num {
+  width: auto;
+  min-width: 0;
+}
+
+/* Strange's list: search, pinned, a menu per conversation, archived ones apart */
+
+.conv-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin: 10px 10px 2px;
+  padding: 0 10px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 var(--hair) var(--line-2);
+}
+
+.conv-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.conv {
+  position: relative;
+}
+
+.conv-menu {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  opacity: 0;
+}
+
+.conv:hover .conv-menu,
+.conv:focus-within .conv-menu,
+.conv-menu:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+.conv-menu .btn.icon-only {
+  width: 24px;
+  height: 24px;
+  background: var(--elev);
+}
+
+.conv-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 5px;
+  outline: none;
+  background: var(--elev);
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--w-medium);
+}
+
+.conv-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conv-toggle:hover {
+  color: var(--text);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+
+.error-text {
+  color: var(--red);
+}
+
+@media (hover: none) {
+  .conv-menu {
+    opacity: 1;
+  }
+}
+
+.chat-rename {
+  padding: 8px 20px;
+  border-bottom: var(--hair) solid var(--line);
+}

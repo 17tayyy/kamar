@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, changed } from "../../api";
 import { dismiss, toast } from "../../components/Toast";
 import { ago } from "../../format";
@@ -189,36 +188,7 @@ export async function noteOp<T extends { op?: string; path?: string; sha?: strin
   return out;
 }
 
-// Menu is a button that opens a list of actions, and closes on a click outside it or Escape.
-export function Menu({ label, icon, children, align = "right" }: { label: string; icon: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  return (
-    <div className="wong-menu" ref={ref}>
-      <button className="btn quiet icon-only" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {icon}
-      </button>
-      {open && (
-        <div className={"wong-menu-pop " + align} role="menu">
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </div>
-  );
-}
+export { Menu } from "../../components/Menu";
 
 export function Select({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; label: string }) {
   return (

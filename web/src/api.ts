@@ -319,6 +319,8 @@ export interface ConversationLine {
   updated: string;
   waiting: number;
   busy: boolean;
+  pinned?: boolean;
+  archived?: boolean;
 }
 
 export interface Attached {
@@ -522,4 +524,56 @@ export function useData<T>(path: string | null): { data: T | undefined; error: s
     timer.current = window.setTimeout(load, 150);
   });
   return { data, error, reload: load };
+}
+
+// usePaged fetches a list a page at a time, the next page when more is asked for, and again, as far as it got,
+// whenever kamar says something changed. after says where a page ended, as the server takes it.
+export function usePaged<T>(path: string | null, after: (last: T) => string, pageSize = 40) {
+  const [items, setItems] = useState<T[]>();
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const current = useRef(path);
+  current.current = path;
+  const shown = useRef(pageSize);
+  const join = (p: string, q: string) => p + (p.includes("?") ? "&" : "?") + q;
+  const load = useCallback(() => {
+    if (!path) return;
+    const want = Math.min(Math.max(shown.current, pageSize), 200);
+    api<T[]>(join(path, "limit=" + want))
+      .then((got) => {
+        if (current.current !== path) return;
+        setItems(got);
+        setMore(got.length === want);
+        setError(undefined);
+      })
+      .catch((e: Error) => current.current === path && setError(e.message));
+  }, [path, pageSize]);
+  useEffect(() => {
+    shown.current = pageSize;
+    setItems(undefined);
+    setMore(false);
+    setError(undefined);
+    load();
+  }, [load, pageSize]);
+  const timer = useRef<number | undefined>(undefined);
+  useLive((e) => {
+    if (e.type !== "changed" && e.type !== "turn") return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(load, 200);
+  });
+  const loadMore = useCallback(() => {
+    if (!path || !items?.length || !more || loading) return;
+    setLoading(true);
+    api<T[]>(join(path, "limit=" + pageSize + "&after=" + encodeURIComponent(after(items[items.length - 1]))))
+      .then((got) => {
+        if (current.current !== path) return;
+        setItems((prev) => [...(prev || []), ...got]);
+        shown.current = (items?.length || 0) + got.length;
+        setMore(got.length === pageSize);
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [path, items, more, loading, pageSize, after]);
+  return { items, more, loading, error, loadMore, reload: load };
 }

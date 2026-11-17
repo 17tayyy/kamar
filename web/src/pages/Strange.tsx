@@ -1,11 +1,13 @@
-import { ArrowRight, Info, MessageCircle, Newspaper, SquarePen, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { api, useData, useLive, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
+import { api, changed, useData, useLive, usePaged, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
 import { Chip, Composer, modelName } from "../components/Composer";
 import { Orbit, StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
 import { Answer, withPart, Working } from "../components/Turn";
-import { toast } from "../components/Toast";
+import { dismiss, later, toast } from "../components/Toast";
+import { Menu } from "../components/Menu";
+import { More } from "../components/More";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
@@ -77,15 +79,89 @@ export function DigestDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
-  const project = useProject();
-  const { data: all } = useData<ConversationLine[]>("/conversations");
-  const data = all && (project ? all.filter((c) => c.project === project) : all);
-  const chats = (data || []).filter((c) => c.kind === "chat");
-  const digests = (data || []).filter((c) => c.kind === "digest");
-  const item = (c: ConversationLine) => (
-    <a key={c.id} className={"conv" + (c.id === id ? " on" : "")} {...link("/strange/" + c.id)}>
-      {c.busy ? <Orbit size={14} state="thinking" /> : c.kind === "digest" ? <Newspaper size={14} /> : <MessageCircle size={14} />}
+const after = (c: ConversationLine) => c.updated + "," + c.id;
+
+// arrange renames, pins, archives or deletes a conversation; archiving and deleting can be taken back from the toast.
+async function arrange(c: ConversationLine, change: { title?: string; pinned?: boolean; archived?: boolean; delete?: boolean }, current?: string) {
+  const go = () => api(`/conversations/${c.id}/arrange`, change).then(() => changed());
+  try {
+    if (change.delete) {
+      later(t("strange.deleting", { title: c.title || "…" }), async () => {
+        await go();
+        if (current === c.id) navigate("/strange", true);
+      });
+      return;
+    }
+    await go();
+    if (change.archived !== undefined) {
+      const id: number = toast(change.archived ? t("strange.archived") : t("strange.unarchived"), {
+        sub: c.title,
+        undo: () => {
+          dismiss(id);
+          api(`/conversations/${c.id}/arrange`, { archived: !change.archived }).then(() => changed());
+        },
+      });
+      if (change.archived && current === c.id) navigate("/strange", true);
+    }
+  } catch (e) {
+    toast((e as Error).message, { kind: "error" });
+  }
+}
+
+function ConvMenu({ c, current, onRename }: { c: ConversationLine; current?: string; onRename: () => void }) {
+  return (
+    <Menu label={t("strange.actions")} icon={<MoreHorizontal size={14} />}>
+      {(close) => (
+        <>
+          <button role="menuitem" onClick={() => { close(); onRename(); }}>
+            <Pencil size={13} /> {t("strange.rename")}
+          </button>
+          {!c.archived && (
+            <button role="menuitem" onClick={() => { close(); arrange(c, { pinned: !c.pinned }, current); }}>
+              {c.pinned ? <PinOff size={13} /> : <Pin size={13} />} {c.pinned ? t("strange.unpin") : t("strange.pin")}
+            </button>
+          )}
+          <button role="menuitem" onClick={() => { close(); arrange(c, { archived: !c.archived }, current); }}>
+            {c.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {c.archived ? t("strange.unarchive") : t("strange.archive")}
+          </button>
+          <button role="menuitem" className="danger" onClick={() => { close(); arrange(c, { delete: true }, current); }}>
+            <Trash2 size={13} /> {t("strange.delete")}
+          </button>
+        </>
+      )}
+    </Menu>
+  );
+}
+
+function Item({ c, id, project }: { c: ConversationLine; id?: string; project: string }) {
+  const [renaming, setRenaming] = useState(false);
+  const [title, setTitle] = useState(c.title);
+  if (renaming)
+    return (
+      <div className="conv on">
+        <MessageCircle size={14} />
+        <input
+          className="conv-rename"
+          value={title}
+          autoFocus
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => {
+            setRenaming(false);
+            if (title.trim() && title !== c.title) arrange(c, { title });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") {
+              setTitle(c.title);
+              setRenaming(false);
+            }
+          }}
+        />
+      </div>
+    );
+  return (
+    <a className={"conv" + (c.id === id ? " on" : "")} {...link("/strange/" + c.id)}>
+      {c.busy ? <Orbit size={14} state="thinking" /> : c.kind === "digest" ? <Newspaper size={14} /> : c.pinned ? <Pin size={14} /> : <MessageCircle size={14} />}
       <div className="lines">
         <div className="t">{c.title || "…"}</div>
         <div className="m">
@@ -94,13 +170,30 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
           {c.waiting > 0 && <span className="waiting">· {tn("strange.waiting", c.waiting)}</span>}
         </div>
       </div>
+      <span className="conv-menu" onClick={(e) => e.preventDefault()}>
+        <ConvMenu c={c} current={id} onRename={() => { setTitle(c.title); setRenaming(true); }} />
+      </span>
     </a>
   );
+}
+
+function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
+  const project = useProject();
+  const [q, setQ] = useState("");
+  const [words, setWords] = useState("");
+  const [archived, setArchived] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWords(q.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+  const base = "/conversations?" + new URLSearchParams({ project: project || "", q: words, ...(archived ? { archived: "1" } : {}) }).toString();
+  const { items, more, loading, loadMore, error } = usePaged<ConversationLine>(base, after, 40);
+  const { data: pinned } = useData<ConversationLine[]>(archived || words ? null : "/conversations?pinned=1&limit=200&project=" + encodeURIComponent(project || ""));
   return (
     <div className="convs">
       <div className="topbar">
         <div className="crumbs">
-          <span className="here">{t("nav.strange")}</span>
+          <span className="here">{archived ? t("strange.archivedTitle") : t("nav.strange")}</span>
         </div>
         <div className="right">
           <button className="icon-btn" onClick={onDigest} title={t("strange.digest")} aria-label={t("strange.digest")}>
@@ -111,12 +204,25 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
           </a>
         </div>
       </div>
+      <label className="conv-search">
+        <Search size={13} className="faint" />
+        <input type="search" placeholder={t("strange.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+      </label>
       <div className="convs-list">
-        {data?.length === 0 && <div className="conv-group">{t("strange.none")}</div>}
-        {chats.length > 0 && <div className="conv-group">{t("strange.chats")}</div>}
-        {chats.map(item)}
-        {digests.length > 0 && <div className="conv-group">{t("strange.digests")}</div>}
-        {digests.map(item)}
+        {error && <div className="conv-group error-text">{t("common.error", { why: error })}</div>}
+        {pinned && pinned.length > 0 && (
+          <>
+            <div className="conv-group">{t("strange.pinned")}</div>
+            {pinned.map((c) => <Item key={c.id} c={c} id={id} project={project} />)}
+          </>
+        )}
+        {items && items.length === 0 && <div className="conv-group">{words ? t("strange.noMatch") : archived ? t("strange.noArchived") : t("strange.none")}</div>}
+        {items && items.length > 0 && !archived && pinned && pinned.length > 0 && <div className="conv-group">{t("strange.recent")}</div>}
+        {items?.map((c) => <Item key={c.id} c={c} id={id} project={project} />)}
+        <More more={more} loading={loading} onMore={loadMore} />
+        <button className="conv-group conv-toggle" onClick={() => setArchived(!archived)}>
+          {archived ? <ArrowLeft size={12} /> : <Archive size={12} />} {archived ? t("strange.backToChats") : t("strange.seeArchived")}
+        </button>
       </div>
     </div>
   );
@@ -156,6 +262,7 @@ function Chat({ id }: { id: string }) {
   const [since, setSince] = useState(new Date().toISOString());
   const [failed, setFailed] = useState<string>();
   const [draft, setDraft] = useState<string>();
+  const [renaming, setRenaming] = useState<string>();
   const scroll = useRef<HTMLDivElement>(null);
 
   useLive((e) => {
@@ -204,6 +311,7 @@ function Chat({ id }: { id: string }) {
       setAnswering(false);
       setSent(undefined);
       setFailed((e as Error).message);
+      setDraft(text);
     }
   }
 
@@ -227,7 +335,27 @@ function Chat({ id }: { id: string }) {
 
   return (
     <div className="chat">
-      <Topbar crumbs={[{ to: "/strange", label: t("nav.strange") }, c?.title || "…"]} back="/strange" />
+      <Topbar crumbs={[{ to: "/strange", label: t("nav.strange") }, c?.title || "…"]} back="/strange">
+        {c && <ConvMenu c={c} current={id} onRename={() => setRenaming(c.title || "")} />}
+      </Topbar>
+      {renaming !== undefined && c && (
+        <div className="chat-rename">
+          <input
+            className="input"
+            autoFocus
+            value={renaming}
+            onChange={(e) => setRenaming(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                if (renaming.trim()) arrange(c, { title: renaming });
+                setRenaming(undefined);
+              }
+              if (e.key === "Escape") setRenaming(undefined);
+            }}
+            onBlur={() => setRenaming(undefined)}
+          />
+        </div>
+      )}
       <div className="chat-scroll" ref={scroll}>
         <div className="chat-inner">
           {error && <div className="error">{error}</div>}
