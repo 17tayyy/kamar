@@ -167,7 +167,8 @@ type ConversationQuery struct {
 	Project  string
 	Words    string
 	Archived bool
-	// Pinned lists only the pinned conversations, all of them; otherwise only the others are listed.
+	// Pinned lists only the pinned conversations, all of them; otherwise only the others are listed, unless the
+	// query searches, which looks through them all.
 	Pinned bool
 	// After is the cursor where the last page ended: the updated time and id of its last conversation.
 	AfterUpdated time.Time
@@ -178,7 +179,7 @@ type ConversationQuery struct {
 func (s *Store) ConversationPage(q ConversationQuery) ([]Conversation, error) {
 	where := []string{"archived = ?", "pinned = ?"}
 	args := []any{q.Archived, q.Pinned}
-	if q.Archived {
+	if q.Archived || (q.Words != "" && !q.Pinned) {
 		where, args = where[:1], args[:1]
 	}
 	if q.Project != "" {
