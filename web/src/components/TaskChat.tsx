@@ -8,12 +8,18 @@ import { Markdown } from "./Markdown";
 import { Orbit } from "./Orbit";
 import { Fold, kindOf, type Kind } from "./Session";
 import { toast } from "./Toast";
-import { verb } from "./Turn";
 import { clock } from "../format";
 
-// A task's session as a chat, the way Strange's reads: what the task asks, then each agent's turn with what it said
+// A task's session as a chat: what the task asks, then each agent's turn with what it said
 // and the tools it used folded, what the checks and the reviewer said, what the user told it on the way, and, while
 // it runs, what it does now; and a box to talk to it, without stopping it while it works.
+
+// verb says what an agent's tool does, now or done: "Reading a file", "Read a file".
+function verb(tool: string | undefined, done: boolean): string {
+  const key = ("tool." + tool + (done ? ".done" : ".doing")) as never;
+  const said = t(key);
+  return said === key ? (tool || "").replace(/_/g, " ") : said;
+}
 
 interface TaskMessage {
   seq: number;
@@ -213,7 +219,6 @@ export function TaskChat({ task }: { task: TaskView }) {
       </div>
       {canTalk ? (
         <Composer
-          busy={false}
           onSend={(text) => send(text)}
           storeKey={"task:" + task.id}
           autoFocus={false}

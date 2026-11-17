@@ -54,18 +54,3 @@ export function SecretForm({ name, why, path, onDone }: { name: string; why?: st
     </div>
   );
 }
-
-// secretAsked reads the secret an agent asks for at the end of what it said, as kamar tells agents to ask.
-export function secretAsked(text: string): { name: string; why: string; says: string } | undefined {
-  const lines = text.split("\n");
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i].replace(/^[\s*#_`>:]+|[\s*#_`>:]+$/g, "");
-    if (!line.toUpperCase().startsWith("SECRET FOR THE USER")) continue;
-    const after = (line.slice("SECRET FOR THE USER".length) + "\n" + lines.slice(i + 1).join("\n")).trim();
-    const m = /[A-Z][A-Z0-9_]{1,63}/.exec(after);
-    if (!m) return undefined;
-    const why = after.replace(m[0], "").replace(/^[\s*_`:—–-]+/, "").trim();
-    return { name: m[0], why, says: lines.slice(0, i).join("\n").trim() };
-  }
-  return undefined;
-}

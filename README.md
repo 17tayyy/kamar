@@ -2,14 +2,16 @@
 
 A self-hosted system that runs coding agents on your issues.
 
-You talk to one orchestrator, Strange, in a chat. It reads what is going on, splits the
-work and proposes it; once you approve, a factory runs several Claude Code agents in
-parallel, each in its own git worktree, and every piece of work ends in a draft pull
-request. You watch the agents work live and merge what you want.
+You talk to kamar from Claude Code, in its desktop app, a terminal or on your phone: kamar's
+plugin gives any session its tools and Strange, the orchestrator, who reads what is going on
+and hands ready work to the factory. The factory runs several Claude Code agents in parallel,
+each in its own git worktree, judges each change with your checks and a reviewer agent, and
+every piece of work ends in a draft pull request that kamar follows to the merge. Kamar's own
+app shows what needs you, the tasks, the pull requests and what reached production.
 
-**Status:** early. The factory, the Linear intake, the pull request briefs, the MCP server,
-Strange with its digests, the API and a first desktop app work; mobile is the same interface
-opened from the phone.
+**Status:** early. The factory, the Linear intake, the pull request briefs, the plugin and
+its MCP server, the API and a first desktop app work; mobile is the same interface opened
+from the phone.
 
 ## Try it
 
@@ -35,7 +37,7 @@ write. Agents never see it. `kamar run --help` has the rest.
 For more than one task, leave `kamar serve` running and pick your repositories in the
 app: the first time, it lists the git checkouts in your home folder and the repositories
 your GitHub token reaches to choose from, so kamar can run on a server with none checked
-out, and Settings changes them later, along with Strange, the digests, Linear and the keys. It
+out, and Settings changes them later, along with Linear and the keys. It
 runs queued tasks a few agents at a time, waits when the Claude plan nears its limits,
 takes Linear issues that carry the `kamar` label, and follows every pull request and
 release of those repositories. The app keeps all of it in `kamar.yaml` in the same
@@ -48,9 +50,9 @@ repos:
     release: {tags: "v*"}         # or {branch: main}: what reaching production means
 ```
 
-- Nothing starts on its own. Tasks made in the app, approved from Strange or taken from Linear
-  wait in the backlog until you start each, from its page, on the server or one of your
-  computers; the app and Strange's card can also create and start at once. `kamar start <id>`
+- Nothing starts on its own. Tasks made in the app or Claude Code, or taken from Linear, wait
+  in the backlog until you start each, from its page, on the server or one of your
+  computers; the app and Claude Code can also create and start at once. `kamar start <id>`
   starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
   they went, and `kamar cancel <id>` drops one or stops it while it runs. `kamar pause`
   keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
@@ -62,43 +64,25 @@ repos:
   repository's pull requests on its own, and a public one's, where anyone can open one, only
   when you ask on its page; each repository's settings change that. `kamar pr owner/name#7` shows
   a brief whole, and `kamar releases` shows what reached production and why.
-- `kamar mcp` gives Claude Code the same: what is going on, the tasks, the pull requests
-  and their briefs, the releases, and work to queue, stop or publish. Add it once with
-  `claude mcp add --scope user kamar -- kamar mcp`.
-- `kamar strange` is a conversation with Strange. It reads all of the above and answers;
-  when you want work done, it proposes it, and kamar shows you a card to approve all of
-  it, part or none. Nothing runs before you approve, there or later with `kamar approve`.
-  `kamar strange ls` lists the conversations, and `kamar strange <id>` goes on with one.
+- Kamar's plugin for Claude Code (`claude plugin marketplace add <this repository>`, then
+  `claude plugin install kamar@kamar`) gives every session the same: what is going on, the
+  tasks, the pull requests and their briefs, the releases, and work to queue, answer, stop
+  or publish, through `kamar mcp`, which on a computer connected with `kamar worker connect`
+  reaches your kamar server. Its `strange` skill delegates the way kamar's agents need: ready
+  tasks only, shown to you before they are queued. It also keeps Claude Code's memory in the
+  brain. Without the plugin, `claude mcp add --scope user kamar -- kamar mcp` adds the tools.
+- What kamar proposes on its own, such as the notes a task learned, waits for you in the app,
+  or with `kamar proposals`, `kamar approve` and `kamar reject`.
 - Repositories group into projects, such as a product with its backend and its frontend; a new
   one goes to the project named after the folder it lives in. Pick a project at the top of the
-  sidebar to see only its work, and Strange keeps to it in the conversations started there.
+  sidebar to see only its work.
   Each project can sign its commits with an author of its own.
-- You can talk to Strange: hold Space in the composer, or press the microphone. `kamar whisper`
-  transcribes on your own machine with faster-whisper (on the GPU when there is one, brought by
-  uv the first time), so your audio never leaves it; Settings, Voice, has a button that sets it
-  up, and `kamar serve` keeps it running. Any service with OpenAI's transcription API works too.
-- `kamar digest` has Strange tell what happened since the last digest, or what you ask,
-  such as `kamar digest "what reached production this week, and why"`. `kamar serve`
-  writes the digests you list in `kamar.yaml` on their own:
-
-```yaml
-strange:
-  language: English               # what Strange answers in when you have not written
-digests:
-  - name: morning
-    at: "09:00"
-    days: [mon, tue, wed, thu, fri]
-    ask: Everything since the last one, what needs me first.
-  - name: production
-    every: 24h
-    ask: What reached production, and why.
-```
 
 ## The app
 
 `kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default
-(`--listen`): what needs you, Strange, the tasks as a list or a board with their live
-sessions, the pull requests with their briefs, and what reached production. Build kamar with
+(`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
+pull requests with their briefs, and what reached production. Build kamar with
 it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
@@ -108,14 +92,14 @@ it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
 Every device pairs once: it shows a code, and `kamar pair <code>` at a terminal of yours
 approves it. `kamar devices` lists them and `kamar devices rm <id>` unpairs one.
 
-Kamar notifies you when a task finishes, Strange proposes work, a digest comes out or Strange
-answers: turn it on per device in Settings, Notifications, and choose what about. A phone or a
+Kamar notifies you when a task finishes or asks you something, or kamar proposes something:
+turn it on per device in Settings, Notifications, and choose what about. A phone or a
 browser gets them even with kamar closed, through its push service (Apple's, Google's or
 Mozilla's), encrypted for that one device so the service cannot read them; the desktop app
 shows them while it runs. While you look at kamar on one device, the others keep quiet. On an
 iPhone, add kamar to the home screen first and turn notifications on from there.
 
-A phone needs kamar over HTTPS, for the home screen app, the microphone and notifications. The
+A phone needs kamar over HTTPS, for the home screen app and notifications. The
 simplest way keeps kamar private to your own devices: [Tailscale](https://tailscale.com) on the
 machine kamar runs on and on the phone, then `tailscale serve --bg 7473` on that machine, and
 open the `https://<machine>.<tailnet>.ts.net` address it gives on the phone. kamar trusts what
@@ -155,15 +139,14 @@ where new tasks go.
   outside the agent, and the agent that implements cannot touch the tests that judge it.
   Agents commit locally; kamar pushes the branch and opens the pull request, so agents
   never hold a token that writes to GitHub.
-- **Strange consults and delegates.** Each conversation is a Claude Code session whose
-  only tools are kamar's: read the tasks, the pull requests and what reached production
-  (later also the memory and the log), and propose work. It never approves its own
-  proposals, and it never writes code itself.
-- **A board of its own.** Tasks show on a board with their state, their live agent
-  sessions and the conversation that started them. Issues from Linear are mirrored, and
+- **You talk to it from Claude Code.** Kamar keeps no chat of its own: any Claude Code
+  session with kamar's plugin reads the tasks, the pull requests, what reached production
+  and the brain, and hands ready work to the factory, which you confirm before it runs.
+- **A board of its own.** Tasks show on a board with their state and their live agent
+  sessions. Issues from Linear are mirrored, and
   progress is written back there.
 - **A log between agents.** Each agent leaves what it did, what it decided and what it
-  ran into. The next agents and Strange read it, and the learn step turns what lasts
+  ran into. The next agents read it, and the learn step turns what lasts
   into tests, rules or notes in the memory.
 - **Memory.** Notes tied to the code, commits and issues they cite, checked against
   them, from [wong](https://github.com/17tayyy/wong).

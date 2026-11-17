@@ -27,16 +27,9 @@ type tool struct {
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations"`
-	only        string
 	scoped      bool
 	run         func(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 }
-
-// Who a tool is only for: the user's own sessions, or Strange.
-const (
-	forSessions = "sessions"
-	forStrange  = "strange"
-)
 
 func object(required []string, props map[string]any) map[string]any {
 	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
@@ -147,7 +140,6 @@ var tools = []tool{
 				"owner/name#123. Its pull request names the issue, which links them."),
 		}),
 		Annotations: writes,
-		only:        forSessions,
 		run:         addTask,
 	},
 	{
@@ -159,7 +151,6 @@ var tools = []tool{
 			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers. Default the one kamar's settings give."),
 		}),
 		Annotations: writes,
-		only:        forSessions,
 		run:         startTask,
 	},
 	{
@@ -169,7 +160,6 @@ var tools = []tool{
 			"and the task ends cancelled, with what it did so far left in its worktree.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
 		Annotations: stops,
-		only:        forSessions,
 		run:         cancelTask,
 	},
 	{
@@ -194,39 +184,7 @@ var tools = []tool{
 			"or opening it failed. It runs no agent. A task that has one already gets it back.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
 		Annotations: pushes,
-		only:        forSessions,
 		run:         publishTask,
-	},
-	{
-		Name:  "propose",
-		Title: "Propose work to the user",
-		Description: "Propose work for the user to approve: tasks for kamar's agents, or stopping or publishing tasks. " +
-			"kamar shows the user the proposal as a card, and they approve all of it, part or none; nothing runs " +
-			"until they do, and you hear what they decided in the conversation. Propose only tasks that are ready for an " +
-			"agent, written whole for a developer who knows the code but not this conversation: what it does, why, what " +
-			"to do, when it is done and how to check it, and what is out of scope or decided when that applies. Propose " +
-			"only what the user asked for or agreed to.",
-		InputSchema: object([]string{"why", "items"}, map[string]any{
-			"why": str("In a sentence or two, what this is for, as the user will read it on the card."),
-			"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "What to do, in order.",
-				"items": object([]string{"kind"}, map[string]any{
-					"kind": enum("task: queue work on a repository; stop: stop or cancel a task; publish: open a done task's pull request; note: write a note in the user's brain.", store.ItemTask, store.ItemStop, store.ItemPublish, store.ItemNote),
-					"repo": str("For a task: " + repoArg + " It must be one of kamar's repositories."),
-					"task": str("For a task: what to do."),
-					"assumed": str("For a task: what you filled in that neither the issue nor the user said, in a line or two " +
-						"in the user's language, for them to check on the card before approving. Leave it out when you assumed nothing."),
-					"base":  str("For a task: the branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
-					"pr":    boolean("For a task: open a draft pull request once it is done. Default true."),
-					"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as owner/name#123. Its pull request names the issue, which links them, and Linear's GitHub integration moves a Linear issue as the pull request goes."),
-					"id":    str("For stop and publish: " + taskArg),
-					"shelf": str("For a new note: its shelf, me for what holds everywhere, or a project's id, as search_notes names them."),
-					"path":  str("For a note that rewrites one: its path, as read_note gives it."),
-					"note":  str("For a note: the whole note, frontmatter and all, in the brain's format: " + noteFormat),
-				})},
-		}),
-		Annotations: writes,
-		only:        forStrange,
-		run:         propose,
 	},
 	{
 		Name:  "list_pulls",
@@ -1246,89 +1204,6 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 			Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read)}
 	}
 	return v, nil
-}
-
-func propose(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
-	var a struct {
-		Why   string `json:"why"`
-		Items []struct {
-			Kind    string `json:"kind"`
-			Repo    string `json:"repo"`
-			Task    string `json:"task"`
-			Base    string `json:"base"`
-			PR      *bool  `json:"pr"`
-			Issue   string `json:"issue"`
-			ID      string `json:"id"`
-			Shelf   string `json:"shelf"`
-			Path    string `json:"path"`
-			Note    string `json:"note"`
-			Assumed string `json:"assumed"`
-		} `json:"items"`
-	}
-	if err := decode(args, &a); err != nil {
-		return nil, err
-	}
-	switch {
-	case strings.TrimSpace(a.Why) == "":
-		return nil, errors.New("say in why what the proposal is for")
-	case len(a.Items) == 0:
-		return nil, errors.New("propose at least one item")
-	case len(a.Items) > 20:
-		return nil, errors.New("propose at most 20 items at once")
-	}
-	var items []store.Item
-	for i, in := range a.Items {
-		n := i + 1
-		switch in.Kind {
-		case store.ItemTask:
-			if strings.TrimSpace(in.Task) == "" || in.ID != "" {
-				return nil, fmt.Errorf("item %d: a task needs repo and task, and no id", n)
-			}
-			r, err := s.configured(ctx, in.Repo)
-			if err != nil {
-				return nil, fmt.Errorf("item %d: %w", n, err)
-			}
-			if in.Issue != "" && !issueRef.MatchString(in.Issue) {
-				return nil, fmt.Errorf("item %d: issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", n, in.Issue)
-			}
-			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, r.Source), Source: r.Source, Task: strings.TrimSpace(in.Task),
-				Base: in.Base, PR: in.PR == nil || *in.PR, Issue: in.Issue, Assumed: clip(strings.TrimSpace(in.Assumed), 1000)})
-		case store.ItemStop, store.ItemPublish:
-			if in.ID == "" || in.Repo != "" || in.Task != "" || in.Base != "" || in.PR != nil || in.Issue != "" {
-				return nil, fmt.Errorf("item %d: %s takes only the id of a task", n, in.Kind)
-			}
-			t, err := s.Store.Get(in.ID)
-			if err != nil {
-				return nil, fmt.Errorf("item %d: %w", n, err)
-			}
-			if in.Kind == store.ItemStop && t.State != store.Queued && t.State != store.Running {
-				return nil, fmt.Errorf("item %d: task %s is %s; only a queued or running task can be stopped", n, t.ID, t.State)
-			}
-			if in.Kind == store.ItemPublish && (t.State != store.Done || t.PRURL != "") {
-				return nil, fmt.Errorf("item %d: task %s is %s%s; only a done task without a pull request can be published", n, t.ID, t.State, alsoPR(t))
-			}
-			items = append(items, store.Item{Kind: in.Kind, Repo: s.repoOf(ctx, t.Source), Target: t.ID, Task: clip(firstLine(t.Text), 120)})
-		case store.ItemNote:
-			item, err := s.noteItem(in.Shelf, in.Path, in.Note)
-			if err != nil {
-				return nil, fmt.Errorf("item %d: %w", n, err)
-			}
-			items = append(items, item)
-		default:
-			return nil, fmt.Errorf("item %d: kind is task, stop, publish or note", n)
-		}
-	}
-	p, err := s.Store.Propose(store.Proposal{Conversation: s.Conversation, Why: strings.TrimSpace(a.Why), Items: items})
-	if err != nil {
-		return nil, err
-	}
-	when := "once your reply ends"
-	if s.Terminal {
-		when = "in kamar's app, on its home page, now"
-	}
-	return map[string]any{"proposal": p.ID, "items": len(items), "state": p.State,
-		"note": "kamar shows the user this proposal as a card " + when + "; nothing runs until they approve it. " +
-			"Do not ask them to approve it in your reply, and do not propose it again."}, nil
 }
 
 // issueRef is an issue a task may come from: in Linear, such as ENG-123, or on GitHub, such as acme/api#12.

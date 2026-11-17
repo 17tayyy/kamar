@@ -36,7 +36,6 @@ type Client struct {
 // their project says, and running ones to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
-	Turns []ClaimedTurn `json:"turns"`
 	Stop  []string      `json:"stop"`
 	// Clean are tasks this computer ran whose pull requests are merged or closed, whose worktrees can go.
 	Clean []struct {
@@ -60,75 +59,6 @@ type ClaimedTask struct {
 	Learn    bool              `json:"learn"`
 	Setup    string            `json:"setup"`
 	Secrets  map[string]string `json:"secrets"`
-}
-
-// ClaimedTurn is a turn of a session the server hands this computer: talk to its agent, or, as Action says, publish
-// its branch or discard it.
-type ClaimedTurn struct {
-	Seq       int64             `json:"seq"`
-	Action    string            `json:"action"`
-	Session   string            `json:"session"`
-	Message   int               `json:"message"`
-	Source    string            `json:"source"`
-	Base      string            `json:"base"`
-	Text      string            `json:"text"`
-	Resume    string            `json:"resume"`
-	Model     string            `json:"model"`
-	Effort    string            `json:"effort"`
-	Untrusted bool              `json:"untrusted"`
-	Setup     string            `json:"setup"`
-	Secrets   map[string]string `json:"secrets"`
-	GitHub    string            `json:"github"`
-	Author    string            `json:"author"`
-	Title     string            `json:"title"`
-	Body      string            `json:"body"`
-}
-
-// TurnDone is how a turn of a session ended here, for the server to keep.
-type TurnDone struct {
-	Error   string          `json:"error,omitempty"`
-	Session string          `json:"session_id,omitempty"`
-	Model   string          `json:"model,omitempty"`
-	Texts   []string        `json:"texts,omitempty"`
-	Tools   json.RawMessage `json:"tools,omitempty"`
-	Base    string          `json:"base,omitempty"`
-	Branch  string          `json:"branch,omitempty"`
-	State   json.RawMessage `json:"state,omitempty"`
-	PR      string          `json:"pr,omitempty"`
-	Stopped bool            `json:"stopped,omitempty"`
-}
-
-// TurnEvents sends the server lines of a session's turn as they come, for the apps to follow.
-func (c Client) TurnEvents(ctx context.Context, seq int64, lines []byte) error {
-	_, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/api/worker/turns/%d/events", seq), "application/x-ndjson", lines, nil)
-	return err
-}
-
-// TurnDone tells the server how a session's turn ended, trying again for a while when it cannot be reached.
-func (c Client) TurnDone(seq int64, d TurnDone) error {
-	return Recorder{Client: c}.retry(func(ctx context.Context) (int, error) {
-		return c.postStatus(ctx, fmt.Sprintf("/api/worker/turns/%d/done", seq), d, nil)
-	})
-}
-
-// TurnStop says whether someone asked a session's turn running here to stop.
-// TurnInbox is what the user said to a session's agent while it works, which from now on it has read.
-func (c Client) TurnInbox(ctx context.Context, seq int64) []string {
-	var out struct {
-		Texts []string `json:"texts"`
-	}
-	if _, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/api/worker/turns/%d/inbox", seq), "application/json", []byte("{}"), &out); err != nil {
-		return nil
-	}
-	return out.Texts
-}
-
-func (c Client) TurnStop(ctx context.Context, seq int64) bool {
-	var out struct {
-		Stop bool `json:"stop"`
-	}
-	_, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/worker/turns/%d/stop", seq), "", nil, &out)
-	return err == nil && out.Stop
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.
@@ -210,62 +140,8 @@ func (c Client) Claim(ctx context.Context, machine string, slots int, running []
 	return out, err
 }
 
-// VoiceJob is a recording the server has this computer transcribe.
-type VoiceJob struct {
-	ID       string `json:"id"`
-	Type     string `json:"type"`
-	Language string `json:"language"`
-	Audio    []byte `json:"audio"`
-	// Live, for a recording under way, is its id: Audio is what came of it so far, Have how long that is, and
-	// Ended whether it is over.
-	Live  string `json:"live"`
-	Have  int    `json:"have"`
-	Ended bool   `json:"ended"`
-	// Off says the user took voice off this computer.
-	Off bool `json:"off"`
-}
-
-// LivePiece is what came of a recording under way beyond what this computer had.
-type LivePiece struct {
-	Audio []byte `json:"audio"`
-	Have  int    `json:"have"`
-	Ended bool   `json:"ended"`
-}
-
 // ErrGone is how the client says the server dropped what it asked about.
 var ErrGone = errors.New("the server dropped it")
-
-// LiveNext asks for what came of a recording under way beyond have, waiting up to wait for more.
-func (c Client) LiveNext(ctx context.Context, id string, have int, wait time.Duration) (LivePiece, error) {
-	var out LivePiece
-	status, err := c.postStatus(ctx, "/api/worker/voice/live/"+url.PathEscape(id)+"/next", map[string]any{"have": have, "wait": int(wait.Seconds())}, &out)
-	if status == http.StatusGone {
-		return out, ErrGone
-	}
-	return out, err
-}
-
-// LiveText sends what this computer wrote down of a recording so far, or of all of it once it ended.
-func (c Client) LiveText(ctx context.Context, id, text string, final bool, failure string) error {
-	status, err := c.postStatus(ctx, "/api/worker/voice/live/"+url.PathEscape(id)+"/text", map[string]any{"text": text, "final": final, "error": failure}, nil)
-	if status == http.StatusGone {
-		return ErrGone
-	}
-	return err
-}
-
-// ClaimVoice asks for a recording to transcribe as the computer called machine, waiting up to wait for one; a job
-// without an id is none.
-func (c Client) ClaimVoice(ctx context.Context, machine string, wait time.Duration) (VoiceJob, error) {
-	var out VoiceJob
-	err := c.post(ctx, "/api/worker/voice/claim", map[string]any{"machine": machine, "wait": int(wait.Seconds())}, &out)
-	return out, err
-}
-
-// VoiceDone sends what this computer heard in a recording, or why it could not.
-func (c Client) VoiceDone(ctx context.Context, id, text, failure string) error {
-	return c.post(ctx, "/api/worker/voice/"+url.PathEscape(id), map[string]string{"text": text, "error": failure}, nil)
-}
 
 // BrainPage is a page of the brain's changes on the server: the latest version of each file changed after the
 // cursor asked for, where the computer stands once it has them, and whether more follow.
@@ -516,44 +392,10 @@ func (c Client) ClaimPairing(ctx context.Context, id string) (token string, wait
 	return out.Token, status == http.StatusAccepted, nil
 }
 
-// Terminal is a session of the user's with Strange in Claude Code on this computer: kamar's conversation for it, and
-// Strange's instructions, model and effort.
-type Terminal struct {
-	Conversation string `json:"conversation"`
-	System       string `json:"system"`
-	Model        string `json:"model"`
-	Effort       string `json:"effort"`
-}
-
-// StartTerminal begins a session with Strange in Claude Code, about one project when project is set.
-func (c Client) StartTerminal(ctx context.Context, project string) (Terminal, error) {
-	var out Terminal
-	err := c.post(ctx, "/api/strange/terminal", map[string]string{"project": project}, &out)
-	return out, err
-}
-
 // MCP hands one message of the Model Context Protocol to kamar's server, for the user's own tools, and returns its
 // answer, empty for a notification.
 func (c Client) MCP(ctx context.Context, message []byte) ([]byte, error) {
 	var out json.RawMessage
 	_, err := c.do(ctx, http.MethodPost, "/api/mcp", "application/json", message, &out)
 	return out, err
-}
-
-// TerminalMCP hands one message of the Model Context Protocol to Strange's tools for a session, and returns their
-// answer, or nil for a notification.
-func (c Client) TerminalMCP(ctx context.Context, conversation string, message []byte) ([]byte, error) {
-	var out json.RawMessage
-	_, err := c.do(ctx, http.MethodPost, "/api/strange/terminal/"+url.PathEscape(conversation)+"/mcp", "application/json", message, &out)
-	return out, err
-}
-
-// TerminalNews is what happened for Strange to hear in a session since message since, and the last message it tells of.
-func (c Client) TerminalNews(ctx context.Context, conversation string, since int) (string, int, error) {
-	var out struct {
-		Context string `json:"context"`
-		Seq     int    `json:"seq"`
-	}
-	_, err := c.do(ctx, http.MethodGet, "/api/strange/terminal/"+url.PathEscape(conversation)+"/news?since="+strconv.Itoa(since), "", nil, &out)
-	return out.Context, out.Seq, err
 }

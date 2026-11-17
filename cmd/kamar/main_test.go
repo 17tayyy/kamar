@@ -196,7 +196,7 @@ func executeIn(t *testing.T, stdin string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func TestTalkingWithStrangeAndDecidingWhatItProposes(t *testing.T) {
+func TestDecidingWhatKamarProposes(t *testing.T) {
 	data, conf := t.TempDir(), t.TempDir()
 	t.Setenv("KAMAR_DATA", data)
 	t.Setenv("XDG_CONFIG_HOME", conf)
@@ -206,25 +206,9 @@ func TestTalkingWithStrangeAndDecidingWhatItProposes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(conf, "kamar", "kamar.yaml"), []byte("repos:\n  - source: /code/api\n    gates: [\"go test ./...\"]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(t.TempDir(), "claude")
-	script := `#!/bin/sh
-cat > /dev/null
-echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__kamar__status","input":{"limit":3}}]}}'
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Two tasks run."}]}}'
-echo '{"type":"result","subtype":"success","is_error":false,"result":"Two tasks run.","session_id":"s-1","num_turns":2}'
-`
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if _, err := execute(t, "tasks"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := executeIn(t, "", "strange", "-m", "What is going on?", "--claude", bin)
-	if err != nil || !strings.Contains(out, "  · status limit=3\nTwo tasks run.\n") || !strings.Contains(out, "go on with: kamar strange ") {
-		t.Fatalf("strange -m = %v\n%s", err, out)
-	}
-	conv := strings.TrimSpace(out[strings.LastIndex(out, " ")+1:])
-	if out, err := execute(t, "strange", "ls"); err != nil || !strings.Contains(out, conv) || !strings.Contains(out, "What is going on?") {
-		t.Errorf("strange ls = %v\n%s", err, out)
-	}
-
 	st, err := store.Open(filepath.Join(data, "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -232,27 +216,21 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Two tasks 
 	defer st.Close()
 	items := []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager.\nIt pages twice.", PR: true},
 		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Bump the logger", Base: "next"}}
-	first, _ := st.Propose(store.Proposal{Conversation: conv, Why: "The pager and the logger.", Items: items})
+	first, _ := st.Propose(store.Proposal{Why: "The pager and the logger.", Items: items})
 	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "Strange proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n       It pages twice.\n  2. task on acme/api (no PR, from next)") {
 		t.Errorf("proposals = %v\n%s", err, out)
 	}
-	out, err = executeIn(t, "x\n1\n/exit\n", "strange", conv, "--claude", bin)
-	if err != nil {
-		t.Fatal(err)
+	if out, err := execute(t, "approve", first.ID, "1"); err != nil || !strings.Contains(out, "  1. put in the backlog as task ") || !strings.Contains(out, "  2. dropped") {
+		t.Errorf("approve one = %v\n%s", err, out)
 	}
-	for _, want := range []string{"you> What is going on?", "Two tasks run.", "Strange proposes " + first.ID, "items go from 1 to 2", "  1. put in the backlog as task ", "  2. dropped", "go on with: kamar strange " + conv} {
-		if !strings.Contains(out, want) {
-			t.Errorf("going on with the conversation lacks %q:\n%s", want, out)
-		}
-	}
-	second, _ := st.Propose(store.Proposal{Conversation: conv, Why: "Again.", Items: items})
+	second, _ := st.Propose(store.Proposal{Why: "Again.", Items: items})
 	if out, err := execute(t, "approve", second.ID, "2", "--start"); err != nil || !strings.Contains(out, "  1. dropped\n  2. queued as task ") {
 		t.Errorf("approve = %v\n%s", err, out)
 	}
 	if out, err := execute(t, "approve", second.ID); err == nil {
 		t.Errorf("approving twice = %s", out)
 	}
-	third, _ := st.Propose(store.Proposal{Conversation: conv, Why: "Once more.", Items: items})
+	third, _ := st.Propose(store.Proposal{Why: "Once more.", Items: items})
 	if out, err := execute(t, "approve", third.ID, "3"); err == nil || !strings.Contains(err.Error(), "items 1 to 2") {
 		t.Errorf("approving an item it has not = %v\n%s", err, out)
 	}
@@ -271,14 +249,6 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Two tasks 
 	}
 	if _, err := execute(t, "start", tasks[1].ID); err == nil || !strings.Contains(err.Error(), "not in the backlog") {
 		t.Errorf("starting it twice: %v", err)
-	}
-
-	if _, err := execute(t, "digest", "--since", "yesterday", "--claude", bin); err == nil || !strings.Contains(err.Error(), "--since") {
-		t.Errorf("digest --since yesterday = %v", err)
-	}
-	out, err = execute(t, "digest", "What reached production?", "--since", "7d", "--claude", bin)
-	if err != nil || !strings.Contains(out, "Two tasks run.") || !strings.Contains(out, "go on with: kamar strange ") {
-		t.Errorf("digest = %v\n%s", err, out)
 	}
 }
 

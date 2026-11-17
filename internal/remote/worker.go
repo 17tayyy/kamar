@@ -3,16 +3,12 @@ package remote
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/strange"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
@@ -41,23 +37,10 @@ type Worker struct {
 	Version  string
 	Platform string
 	Update   func(ctx context.Context, version string) error
-	// Transcribe, when set, has this computer transcribe the recordings the server has for it, as it asks for them.
-	Transcribe func(ctx context.Context, audio []byte, contentType, language string) (string, error)
-	// LiveEvery is how often, at most, a recording under way is written down again; 700ms when zero.
-	LiveEvery time.Duration
 }
 
 // Run works until ctx ends, then lets the running tasks stop, which records them as stopped, and returns.
 func (w *Worker) Run(ctx context.Context) error {
-	if w.Transcribe != nil {
-		var voiced sync.WaitGroup
-		voiced.Add(1)
-		go func() {
-			defer voiced.Done()
-			w.listen(ctx)
-		}()
-		defer voiced.Wait()
-	}
 	var mu sync.Mutex
 	running := map[string]context.CancelCauseFunc{}
 	var wg sync.WaitGroup
@@ -115,13 +98,6 @@ func (w *Worker) Run(ctx context.Context) error {
 				}
 			}()
 		}
-		for _, turn := range c.Turns {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				w.session(ctx, turn)
-			}()
-		}
 		for _, ct := range c.Tasks {
 			t := ct.Task
 			tctx, cancel := context.WithCancelCause(ctx)
@@ -146,103 +122,6 @@ func (w *Worker) Run(ctx context.Context) error {
 func (w *Worker) outdated(c Claimed) bool {
 	return w.Update != nil && c.Version != "" && c.Version != "dev" && w.Version != "dev" && c.Version != w.Version &&
 		c.Platform == w.Platform
-}
-
-// listen transcribes the recordings the server has for this computer, one at a time, until ctx ends.
-func (w *Worker) listen(ctx context.Context) {
-	backoff := time.Second
-	for ctx.Err() == nil {
-		j, err := w.Client.ClaimVoice(ctx, w.Machine, w.wait())
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil || j.Off {
-			sleep(ctx, backoff)
-			backoff = min(backoff*2, time.Minute)
-			continue
-		}
-		backoff = time.Second
-		if j.Live != "" {
-			w.follow(ctx, j)
-			continue
-		}
-		if j.ID == "" {
-			continue
-		}
-		text, err := w.Transcribe(ctx, j.Audio, j.Type, j.Language)
-		failure := ""
-		if err != nil {
-			failure = err.Error()
-		}
-		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		if err := w.Client.VoiceDone(dctx, j.ID, text, failure); err != nil {
-			w.say("sending a transcription: " + err.Error())
-		}
-		cancel()
-	}
-}
-
-// follow writes down a recording as it comes: each time more of it came, and at most every so often, all that was
-// said so far, for the apps to show; once it ends, all of it, for the text to keep.
-func (w *Worker) follow(ctx context.Context, j VoiceJob) {
-	audio, have, ended := j.Audio, j.Have, j.Ended
-	every := w.LiveEvery
-	if every <= 0 {
-		every = 700 * time.Millisecond
-	}
-	written, last, said := 0, time.Time{}, ""
-	send := func(text string, final bool, failure string) error {
-		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		return w.Client.LiveText(sctx, j.Live, text, final, failure)
-	}
-	// take asks for what came beyond have, waiting up to wait, and says whether the recording is still there.
-	take := func(wait time.Duration) bool {
-		p, err := w.Client.LiveNext(ctx, j.Live, have, wait)
-		if errors.Is(err, ErrGone) {
-			return false
-		}
-		if err != nil {
-			sleep(ctx, time.Second)
-			return true
-		}
-		if p.Have > have {
-			audio, have = append(audio, p.Audio...), p.Have
-		}
-		ended = p.Ended
-		return true
-	}
-	for ctx.Err() == nil {
-		if ended {
-			text, err := w.Transcribe(ctx, audio, j.Type, j.Language)
-			failure := ""
-			if err != nil {
-				failure = err.Error()
-			}
-			_ = send(text, true, failure)
-			return
-		}
-		if len(audio) > written {
-			if d := every - time.Since(last); d > 0 {
-				sleep(ctx, d)
-				if !take(0) {
-					return
-				}
-				continue
-			}
-			written, last = len(audio), time.Now()
-			if text, err := w.Transcribe(ctx, audio, j.Type, j.Language); err == nil && text != said {
-				said = text
-				if errors.Is(send(text, false, ""), ErrGone) {
-					return
-				}
-			}
-			continue
-		}
-		if !take(5 * time.Second) {
-			return
-		}
-	}
 }
 
 func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
@@ -393,126 +272,4 @@ func firstLine(s string) string {
 		s = string(r[:80]) + "…"
 	}
 	return s
-}
-
-// session runs a turn of a session here: the agent answers in the session's worktree, its events go to the server as
-// they come, and how it ended after; or, as the turn says, the session's branch is published or discarded.
-func (w *Worker) session(ctx context.Context, ct ClaimedTurn) {
-	f := w.Exec.Factory
-	token := ct.GitHub
-	f.Token = func(string) string { return token }
-	if ct.Author != "" && w.Identity != nil {
-		if id, ok := w.Identity(ct.Author); ok {
-			f.Identity = id
-		}
-	}
-	t := factory.SessionTurn{ID: ct.Session, Source: ct.Source, Base: ct.Base, Text: ct.Text, Resume: ct.Resume, Model: ct.Model, Effort: ct.Effort,
-		Seq: ct.Message, Untrusted: ct.Untrusted, Setup: ct.Setup, Secrets: ct.Secrets}
-	done := TurnDone{}
-	switch ct.Action {
-	case "discard":
-		if err := f.DiscardSession(ctx, t); err != nil {
-			done.Error = err.Error()
-		}
-	case "publish":
-		r, err := github.Upstream(ctx, ct.Source)
-		if err == nil {
-			var opened github.Opened
-			opened, err = f.PublishSession(ctx, t, ct.Title, ct.Body, github.Publisher{Repo: r, Client: github.Client{Token: token}})
-			done.PR = opened.URL
-		}
-		if err != nil {
-			done.Error = err.Error()
-		}
-	default:
-		w.say("session " + ct.Session + ": " + firstLine(ct.Text))
-		tctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		var stopped atomic.Bool
-		go func() {
-			tick := time.NewTicker(2 * time.Second)
-			defer tick.Stop()
-			for {
-				select {
-				case <-tctx.Done():
-					return
-				case <-tick.C:
-					if w.Client.TurnStop(tctx, ct.Seq) {
-						stopped.Store(true)
-						cancel()
-						return
-					}
-				}
-			}
-		}()
-		var mu sync.Mutex
-		var pending bytes.Buffer
-		flush := func() {
-			mu.Lock()
-			lines := append([]byte(nil), pending.Bytes()...)
-			pending.Reset()
-			mu.Unlock()
-			if len(lines) > 0 {
-				sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-				_ = w.Client.TurnEvents(sctx, ct.Seq, lines)
-				scancel()
-			}
-		}
-		stopFlush := make(chan struct{})
-		flushed := make(chan struct{})
-		go func() {
-			defer close(flushed)
-			tick := time.NewTicker(400 * time.Millisecond)
-			defer tick.Stop()
-			for {
-				select {
-				case <-stopFlush:
-					flush()
-					return
-				case <-tick.C:
-					flush()
-				}
-			}
-		}()
-		var texts []string
-		type used struct {
-			Tool  string         `json:"tool"`
-			Input map[string]any `json:"input,omitempty"`
-		}
-		var tools []used
-		t.OnEvent = func(e agent.Event) {
-			mu.Lock()
-			pending.Write(e.Raw)
-			pending.WriteByte('\n')
-			mu.Unlock()
-			if e.Type == "system" && e.Subtype == "init" {
-				var init struct{ Model string }
-				if json.Unmarshal(e.Raw, &init) == nil {
-					done.Model = init.Model
-				}
-			}
-			for _, p := range strange.Parts(e) {
-				if p.Text != "" {
-					texts = append(texts, p.Text)
-				}
-				if p.Tool != "" {
-					tools = append(tools, used{p.Tool, p.Input})
-				}
-			}
-		}
-		t.Inbox = func() []string { return w.Client.TurnInbox(tctx, ct.Seq) }
-		res, err := f.Session(tctx, t)
-		close(stopFlush)
-		<-flushed
-		done.Session, done.Texts, done.Base, done.Branch = res.Agent.SessionID, texts, res.Base, res.Branch
-		done.Tools, _ = json.Marshal(tools)
-		done.State, _ = json.Marshal(map[string]any{"files": res.Changes, "commits": res.Log, "diffstat": res.DiffStat})
-		done.Stopped = stopped.Load()
-		if err != nil && !done.Stopped {
-			done.Error = err.Error()
-		}
-	}
-	if err := w.Client.TurnDone(ct.Seq, done); err != nil {
-		w.say("telling the server how a session's turn ended: " + err.Error())
-	}
 }

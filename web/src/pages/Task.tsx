@@ -7,7 +7,6 @@ import { MachinePicker } from "../components/MachinePicker";
 import { copyLink, Menu } from "../components/Menu";
 import { link, navigate, query } from "../router";
 import { useAgentParts } from "../agents";
-import { AskStrange } from "../components/AskStrange";
 import { Diffstat } from "../components/Diffstat";
 import { GoOn } from "../components/GoOn";
 import { Session } from "../components/Session";
@@ -276,7 +275,6 @@ export function Task({ id }: { id: string }) {
     <>
       <Topbar crumbs={crumbs} back="/tasks">
         {tabs}
-        <AskStrange items={[{ kind: "task", ref: task.id, title: task.task }]} />
         {menu}
       </Topbar>
       <div className="scroll">

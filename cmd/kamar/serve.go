@@ -30,7 +30,6 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
-	"github.com/17tayyy/kamar/internal/voice"
 	"github.com/17tayyy/kamar/internal/watch"
 	"github.com/17tayyy/kamar/internal/web"
 )
@@ -104,7 +103,6 @@ func newServeCmd() *cobra.Command {
 			w.Intake, w.PollEvery = in, 30*time.Second
 			w.Exec.OnFinish = func(ctx context.Context, id string) {
 				in.Finished(ctx, id)
-				st.Finished(ctx, id)
 				st.Learned(ctx, id)
 			}
 			w.Exec.NotesFor = st.NotesFor
@@ -130,12 +128,12 @@ func newServeCmd() *cobra.Command {
 				say(fmt.Sprintf("kamar cannot send notifications: %v", err))
 			}
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
-				Config: cfg, Keys: keys(), Voice: local(), PushKeys: pushKeys, Version: release,
+				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor
 			apps.Notes = f.ReleaseNotes
-			apps.Sessions, apps.Publisher = f, w.Exec.Publisher
+			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
 			apps.Holding = func() bool {
@@ -192,18 +190,6 @@ func newServeCmd() *cobra.Command {
 			} else {
 				served <- nil
 			}
-			if ds := cfg.Get().Digests; len(ds) > 0 {
-				var names []string
-				for _, d := range ds {
-					names = append(names, d.Name)
-				}
-				say(fmt.Sprintf("writing digests when they come due: %s", strings.Join(names, ", ")))
-			}
-			digested := make(chan struct{})
-			go func() {
-				defer close(digested)
-				st.RunDigests(ctx, time.Minute, say)
-			}()
 			st.LinearKey = linearKey
 			kept := make(chan struct{})
 			go func() {
@@ -219,23 +205,10 @@ func newServeCmd() *cobra.Command {
 				}
 				apps.DetectMissing(ctx)
 			}()
-			voiced := make(chan struct{})
-			go func() {
-				defer close(voiced)
-				log, err := os.OpenFile(filepath.Join(k.data, "voice.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-				if err != nil {
-					say("voice: " + err.Error())
-					return
-				}
-				defer log.Close()
-				voice.Keep(ctx, cfg, log, say)
-			}()
 			err = w.Run(ctx)
 			stop()
 			<-watched
-			<-digested
 			<-kept
-			<-voiced
 			if serr := <-served; err == nil {
 				err = serr
 			}
@@ -273,12 +246,6 @@ func linearKey() (string, error) {
 	return linear.ReadKey(path)
 }
 
-// local is the voice setting that runs kamar's own transcription on this machine, for the apps to offer.
-func local() config.Voice {
-	url, command := localVoice()
-	return config.Voice{URL: url, Command: command}
-}
-
 // keys are the keys the apps may save in kamar's config folder, each checked against its service first.
 func keys() map[string]api.Key {
 	return map[string]api.Key{
@@ -287,9 +254,6 @@ func keys() map[string]api.Key {
 		}},
 		"linear": {File: linear.KeyFile, Who: func(ctx context.Context, key string) (string, error) {
 			return linear.Client{Key: key}.Viewer(ctx)
-		}},
-		"deepgram": {File: voice.DeepgramKeyFile, Who: func(ctx context.Context, key string) (string, error) {
-			return voice.Deepgram{Key: key}.Check(ctx)
 		}},
 	}
 }

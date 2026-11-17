@@ -41,8 +41,8 @@ func newRootCmd() *cobra.Command {
 		Short: "Print kamar's version",
 		Args:  cobra.NoArgs,
 		Run:   func(cmd *cobra.Command, _ []string) { fmt.Fprintln(cmd.OutOrStdout(), "kamar", release) },
-	}, newRunCmd(), newAddCmd(), newServeCmd(), newTasksCmd(), newTaskCmd(), newPublishCmd(), newCancelCmd(), newLinearCmd(), newWatchCmd(), newPRsCmd(), newPRCmd(), newReleasesCmd(), newMCPCmd(), newClaudeCmd(),
-		newStrangeCmd(), newProposalsCmd(), newApproveCmd(), newRejectCmd(), newDigestCmd(), newPairCmd(), newDevicesCmd(), newPauseCmd(true), newPauseCmd(false), newWhisperCmd(), newWorkerCmd(), newStartCmd(), newBrainCmd(),
+	}, newRunCmd(), newAddCmd(), newServeCmd(), newTasksCmd(), newTaskCmd(), newPublishCmd(), newCancelCmd(), newLinearCmd(), newWatchCmd(), newPRsCmd(), newPRCmd(), newReleasesCmd(), newMCPCmd(),
+		newProposalsCmd(), newApproveCmd(), newRejectCmd(), newPairCmd(), newDevicesCmd(), newPauseCmd(true), newPauseCmd(false), newWorkerCmd(), newStartCmd(), newBrainCmd(),
 		newNoteCmd(home, brain), newCheckCmd(brain), newTagsCmd(brain), newTidyCmd(brain), newPrecheckCmd(home, brain), newLinkCmd(home, brain),
 		newSkillsCmd(home, brain), newHookCmd(home, brain))
 	return root

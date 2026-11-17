@@ -53,3 +53,14 @@ func TestWhatIsSlowToReadIsKeptAndReadAgainInTheBackground(t *testing.T) {
 		t.Error("forgetting the issues kept them")
 	}
 }
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for range 100 {
+		if ok() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("waited in vain for %s", what)
+}

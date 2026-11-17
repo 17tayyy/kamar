@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -19,7 +18,6 @@ import (
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
-	"github.com/17tayyy/kamar/internal/voice"
 )
 
 // Key is a key kamar keeps in its config folder, such as its GitHub token: the file it lives in, and Who, which
@@ -63,9 +61,6 @@ type settingsView struct {
 	Repos    []repoSetting      `json:"repos"`
 	Strange  config.Strange     `json:"strange"`
 	Linear   config.Linear      `json:"linear"`
-	Digests  []config.Digest    `json:"digests"`
-	Voice    config.Voice       `json:"voice"`
-	Local    config.Voice       `json:"voice_local"`
 	Notify   notifyView         `json:"notify"`
 	Keys     map[string]keyView `json:"keys"`
 	// Machine is where new tasks run: "" for kamar's server, or one of the user's computers.
@@ -107,13 +102,10 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
-		Linear: c.Linear, Digests: c.Digests, Voice: c.Voice, Local: s.Voice, Keys: map[string]keyView{},
+		Linear: c.Linear, Keys: map[string]keyView{},
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
-	}
-	if v.Digests == nil {
-		v.Digests = []config.Digest{}
 	}
 	v.Projects = []projectView{}
 	for _, name := range c.ProjectNames() {
@@ -258,8 +250,6 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Strange *config.Strange  `json:"strange"`
 		Linear  *config.Linear   `json:"linear"`
-		Digests *[]config.Digest `json:"digests"`
-		Voice   *config.Voice    `json:"voice"`
 		Notify  *config.Notify   `json:"notify"`
 		Machine *string          `json:"machine"`
 		Learn   *bool            `json:"learn"`
@@ -279,10 +269,6 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		in.Machine = &m
 	}
 	if in.Strange != nil {
-		if err := checkModel(in.Strange.Model, in.Strange.Effort); err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
 		in.Strange.Language = clip(strings.TrimSpace(in.Strange.Language), 40)
 		in.Strange.Zone = strings.TrimSpace(in.Strange.Zone)
 		if _, err := time.LoadLocation(in.Strange.Zone); err != nil {
@@ -296,10 +282,6 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Linear != nil {
 			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every)}
-		}
-		if in.Voice != nil {
-			c.Voice = config.Voice{URL: strings.TrimSpace(in.Voice.URL), Command: strings.TrimSpace(in.Voice.Command),
-				Language: strings.TrimSpace(in.Voice.Language), Send: in.Voice.Send}
 		}
 		if in.Notify != nil {
 			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact)}
@@ -321,13 +303,6 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Brain != nil {
 			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: min(max(in.Brain.FixesPerDay, 0), 50)}
-		}
-		if in.Digests != nil {
-			c.Digests = nil
-			for _, d := range *in.Digests {
-				d.Name, d.Ask, d.At, d.Every = strings.TrimSpace(d.Name), strings.TrimSpace(d.Ask), strings.TrimSpace(d.At), strings.TrimSpace(d.Every)
-				c.Digests = append(c.Digests, d)
-			}
 		}
 		return nil
 	})
@@ -765,37 +740,6 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.ForgetCached("issues")
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
-}
-
-// transcribe turns a recording into text with the transcription endpoint of the voice settings.
-func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
-	v := s.Config.Get().Voice
-	audio, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 25<<20))
-	if err != nil {
-		fail(w, http.StatusRequestEntityTooLarge, errors.New("a recording of up to 25 MB"))
-		return
-	}
-	if len(audio) == 0 {
-		fail(w, http.StatusBadRequest, errors.New("the recording is empty"))
-		return
-	}
-	var text string
-	if dg, ok := s.deepgram(); ok {
-		text, err = dg.Transcribe(r.Context(), audio, r.Header.Get("Content-Type"))
-	} else if v.URL != "" {
-		text, err = voice.Transcribe(r.Context(), v.URL, audio, r.Header.Get("Content-Type"), v.Language)
-	} else {
-		text, err = s.transcribeOnComputer(r.Context(), audio, r.Header.Get("Content-Type"), v.Language)
-	}
-	if errors.Is(err, errNoVoice) {
-		reply(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "code": "voice_off"})
-		return
-	}
-	if err != nil {
-		fail(w, http.StatusBadGateway, err)
-		return
-	}
-	reply(w, http.StatusOK, map[string]string{"text": text})
 }
 
 // pause pauses the queue or resumes it: while paused, no queued task starts, and the running ones go on.

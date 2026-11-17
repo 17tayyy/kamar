@@ -41,8 +41,6 @@ const (
 	hWaiting    = "waiting"
 	hProposal   = "proposal"
 	hAsk        = "ask"
-	hDigest     = "digest"
-	hReply      = "reply"
 	hTest       = "test"
 )
 
@@ -51,10 +49,6 @@ func (h happening) group() string {
 	switch h.Kind {
 	case hProposal, hAsk:
 		return config.NotifyProposals
-	case hDigest:
-		return config.NotifyDigests
-	case hReply:
-		return config.NotifyReplies
 	case hTest:
 		return ""
 	}
@@ -81,15 +75,13 @@ var noticeTitles = map[string]map[string]string{
 		hPull: "Pull request ready · %s", hDone: "Task done · %s", hNeedsHuman: "Needs you · %s", hFailed: "Did not work out · %s",
 		hWaiting:  "A task asks you · %s",
 		hProposal: "Strange proposes a task", hProposal + "s": "Strange proposes %d tasks", hAsk: "Strange asks for your go-ahead",
-		hDigest: "Digest · %s", hReply: "Strange · %s", hReply + "0": "Strange answered",
-		hTest: "Kamar will notify you here", hTest + "body": "This is how tasks, proposals and digests will reach you.",
+		hTest: "Kamar will notify you here", hTest + "body": "This is how tasks and proposals will reach you.",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
 		hWaiting:  "Un trabajo te pregunta · %s",
 		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
-		hDigest: "Resumen · %s", hReply: "Strange · %s", hReply + "0": "Strange ha contestado",
-		hTest: "Kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos, las propuestas y los resúmenes.",
+		hTest: "Kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos y las propuestas.",
 	},
 }
 
@@ -112,13 +104,6 @@ func (h happening) notice(lang string) notice {
 		n.Title = t[hProposal]
 		if h.Count > 1 {
 			n.Title = fmt.Sprintf(t[hProposal+"s"], h.Count)
-		}
-	case hDigest:
-		n.Title = fmt.Sprintf(t[hDigest], h.Subject)
-	case hReply:
-		n.Title = t[hReply+"0"]
-		if h.Subject != "" {
-			n.Title = fmt.Sprintf(t[hReply], h.Subject)
 		}
 	case hTest:
 		n.Title, n.Body = t[hTest], t[hTest+"body"]
@@ -163,43 +148,14 @@ func (s *Server) lookForNews(ctx context.Context) {
 			found = append(found, h)
 		}
 	}
-	proposed := map[string]time.Time{}
 	props, err := s.Store.ProposedSince(since)
 	if err != nil {
 		log.Printf("notifications: %v", err)
 	}
 	for _, p := range props {
-		if p.State != store.Pending {
-			continue
+		if p.State == store.Pending {
+			found = append(found, proposalNews(p))
 		}
-		proposed[p.Conversation] = p.Created
-		found = append(found, proposalNews(p))
-	}
-	said, err := s.Store.SaidSince(store.Strange, since)
-	if err != nil {
-		log.Printf("notifications: %v", err)
-	}
-	// Of each conversation, only Strange's last answer is news, and not the one that comes with a proposal, which
-	// the proposal tells.
-	last, withProposal := map[string]int{}, map[string]int{}
-	for _, x := range said {
-		id := x.Conversation.ID
-		last[id] = x.Message.Seq
-		if at, ok := proposed[id]; ok && !x.Message.At.Before(at) {
-			if _, seen := withProposal[id]; !seen {
-				withProposal[id] = x.Message.Seq
-			}
-		}
-	}
-	for _, x := range said {
-		id := x.Conversation.ID
-		if last[id] != x.Message.Seq {
-			continue
-		}
-		if seq, ok := withProposal[id]; ok && seq == x.Message.Seq {
-			continue
-		}
-		found = append(found, saidNews(x))
 	}
 
 	s.news.mu.Lock()
@@ -271,10 +227,7 @@ func pullPath(u string) string {
 }
 
 func proposalNews(p store.Proposal) happening {
-	h := happening{Kind: hProposal, Key: "proposal:" + p.ID, URL: "/strange/" + p.Conversation, Detail: plain(p.Why, 160)}
-	if p.Conversation == "" {
-		h.URL = "/"
-	}
+	h := happening{Kind: hProposal, Key: "proposal:" + p.ID, URL: "/", Detail: plain(p.Why, 160)}
 	for _, it := range p.Items {
 		if it.Kind != store.ItemTask {
 			h.Kind = hAsk
@@ -283,19 +236,6 @@ func proposalNews(p store.Proposal) happening {
 	h.Count = len(p.Items)
 	if h.Detail == "" && len(p.Items) > 0 {
 		h.Detail = firstLine(p.Items[0].Task, 160)
-	}
-	return h
-}
-
-func saidNews(x store.Said) happening {
-	c := x.Conversation
-	h := happening{Kind: hReply, Key: fmt.Sprintf("said:%s:%d", c.ID, x.Message.Seq), URL: "/strange/" + c.ID,
-		Subject: clip(c.Title, 60), Detail: plain(x.Message.Text, 160)}
-	if c.Kind == store.Digest {
-		h.Kind = hDigest
-		if h.Subject == "" {
-			h.Subject = c.Digest
-		}
 	}
 	return h
 }

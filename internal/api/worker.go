@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,7 +43,6 @@ const machineQuiet = 2 * time.Minute
 // when their project says, and the ones it runs that it is to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
-	Turns []ClaimedTurn `json:"turns,omitempty"`
 	Stop  []string      `json:"stop"`
 	// Clean are tasks the computer ran whose pull requests are merged or closed: their worktrees and branches can go.
 	Clean []Cleanup `json:"clean,omitempty"`
@@ -150,8 +148,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				}(t.ID)
 			}
 		}
-		out.Turns = append(out.Turns, s.claimTurns(r.Context(), in.Machine, d.ID)...)
-		if len(out.Tasks) > 0 || len(out.Turns) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || !time.Now().Before(deadline) {
+		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || !time.Now().Before(deadline) {
 			break
 		}
 		select {
@@ -362,9 +359,6 @@ type machineView struct {
 	Running int        `json:"running"`
 	Waiting int        `json:"waiting"`
 	This    bool       `json:"this,omitempty"`
-	// Voice says the computer transcribes for kamar now, and VoiceOff that the user took that off it.
-	Voice    bool `json:"voice,omitempty"`
-	VoiceOff bool `json:"voice_off,omitempty"`
 }
 
 // machines lists the user's computers that run tasks: whether each is on, and how many tasks it runs and has waiting.
@@ -383,10 +377,7 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 	out := []machineView{}
 	now := time.Now()
 	for _, m := range ms {
-		v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), This: m.Device == d.ID, Voice: s.voices.ready(nil, m.Name)}
-		if s.Config != nil {
-			v.VoiceOff = slices.ContainsFunc(s.Config.Get().Voice.Without, func(n string) bool { return strings.EqualFold(n, m.Name) })
-		}
+		v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), This: m.Device == d.ID}
 		if !m.Seen.IsZero() {
 			seen := m.Seen
 			v.Seen = &seen

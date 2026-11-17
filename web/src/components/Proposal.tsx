@@ -1,4 +1,4 @@
-import { Brain, ArrowRight, Check, CornerUpLeft, GitPullRequest, Square } from "lucide-react";
+import { Brain, ArrowRight, Check, GitPullRequest, Square } from "lucide-react";
 import { useState } from "react";
 import { api, useData, type Proposal, type TaskLine } from "../api";
 import { ago } from "../format";
@@ -62,7 +62,7 @@ function NoteText({ note, summary }: { note: string; summary: string }) {
   );
 }
 
-export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Proposal; onDecided?: () => void; onReply?: () => void }) {
+export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDecided?: () => void }) {
   const [keep, setKeep] = useState<number[]>(proposal.items.map((_, i) => i + 1));
   const [busy, setBusy] = useState(false);
   const [decided, setDecided] = useState<Proposal>();
@@ -168,11 +168,6 @@ export function ProposalCard({ proposal, onDecided, onReply }: { proposal: Propo
       </div>
       {open && (
         <div className="proposal-foot">
-          {onReply && (
-            <button className="btn quiet" onClick={onReply}>
-              <CornerUpLeft size={13} /> {t("proposal.reply")}
-            </button>
-          )}
           <span className="spacer" />
           <button className="btn quiet" disabled={busy} onClick={reject}>
             {t("proposal.notNow")}

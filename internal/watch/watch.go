@@ -32,9 +32,8 @@ type Watcher struct {
 	GitHub  GitHub
 	Since   time.Duration
 	Say     func(string)
-	// Closed, when set, hears of each pull request of kamar's, a task's or a session's, that got merged or closed,
-	// by the task's or the session's id, once.
-	Closed func(ctx context.Context, task, session string)
+	// Closed, when set, hears of each pull request of a task's that got merged or closed, by the task's id, once.
+	Closed func(ctx context.Context, task string)
 	now    func() time.Time
 	fetch  func(github.Repo) string
 	mu     sync.Mutex
@@ -82,10 +81,8 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		if err != nil {
 			return err
 		}
-		task, session := "", ""
-		if id, ok := strings.CutPrefix(p.Head, "kamar/session-"); ok {
-			session = id
-		} else if id, ok := strings.CutPrefix(p.Head, "kamar/"); ok {
+		task := ""
+		if id, ok := strings.CutPrefix(p.Head, "kamar/"); ok {
 			if t, err := w.Store.Get(id); err == nil && t.ID == id {
 				task = id
 			}
@@ -94,8 +91,8 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {
 			return err
 		}
-		if w.Closed != nil && (task != "" || session != "") && !p.Open() && (berr != nil || before.Pull.Open()) {
-			w.Closed(ctx, task, session)
+		if w.Closed != nil && task != "" && !p.Open() && (berr != nil || before.Pull.Open()) {
+			w.Closed(ctx, task)
 		}
 	}
 	if err := w.releases(ctx, r, gr, client.Token); err != nil {

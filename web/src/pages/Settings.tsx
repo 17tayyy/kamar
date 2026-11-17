@@ -11,17 +11,14 @@ import {
   FolderGit2,
   FolderKanban,
   KeyRound,
-  MessageCircle,
-  Mic,
   Monitor,
-  Newspaper,
   Plus,
   Smartphone,
   TriangleAlert,
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, changed, useData, type Device, type Digest, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData, type VoiceSettings } from "../api";
+import { api, changed, useData, type Device, type Machine, type KeyState, type ProjectSetting, type PushState, type RepoSetting, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -32,30 +29,15 @@ import { decideSuggestion, type Suggestion } from "../components/SetupSuggestion
 import { Topbar } from "../components/Topbar";
 import { link, query } from "../router";
 import { ago } from "../format";
-import { locale, t, tn, type Key } from "../i18n";
+import { t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
 import { askWorker, desktop, openOutside, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
 
-const models = ["", "fable", "opus", "sonnet", "haiku"];
-const efforts = ["", "low", "medium", "high", "xhigh", "max"];
-const weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
-function dayName(day: string): string {
-  const i = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(day);
-  return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(new Date(2024, 0, 7 + i));
-}
-
-function when(d: Digest): string {
-  if (d.every) return t("settings.digestEvery", { every: d.every });
-  if (!d.days?.length || d.days.length === 7) return t("settings.digestDaily", { at: d.at });
-  return t("settings.digestDays", { days: d.days.map(dayName).join(", "), at: d.at });
-}
-
-// Settings is everything kamar.yaml holds, changed from the app: the repositories, Strange, the digests, Linear and
-// the keys, and the devices paired with kamar.
+// Settings is everything kamar.yaml holds, changed from the app: the repositories, the computers, Linear and the
+// keys, and the devices paired with kamar.
 // The settings come in pages, grouped, which a sidebar of their own lists in place of the app's, as Linear does; on
 // a phone, the settings are that list, and each page opens on its own.
-export const settingsPages: { group: Key; pages: { id: string; label: Key | "Strange" | "Linear"; icon: typeof Bell }[] }[] = [
+export const settingsPages: { group: Key; pages: { id: string; label: Key | "Linear"; icon: typeof Bell }[] }[] = [
   {
     group: "settings.groupWorkspace",
     pages: [
@@ -66,8 +48,6 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Str
   {
     group: "settings.groupAgents",
     pages: [
-      { id: "strange", label: "Strange", icon: MessageCircle },
-      { id: "digests", label: "settings.digests", icon: Newspaper },
       { id: "computers", label: "where.computers", icon: Monitor },
     ],
   },
@@ -82,7 +62,6 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Str
     group: "settings.groupAccount",
     pages: [
       { id: "notifications", label: "notify.title", icon: Bell },
-      { id: "voice", label: "settings.voice", icon: Mic },
       { id: "devices", label: "settings.devices", icon: Smartphone },
       { id: "app", label: "app.title", icon: AppWindow },
     ],
@@ -91,8 +70,8 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Str
 
 const allPages = settingsPages.flatMap((g) => g.pages);
 
-export function pageLabel(label: Key | "Strange" | "Linear"): string {
-  return label === "Strange" || label === "Linear" ? label : t(label);
+export function pageLabel(label: Key | "Linear"): string {
+  return label === "Linear" ? label : t(label);
 }
 
 // usePhone says whether the screen is a phone's, where the app shows a tab bar and no sidebar.
@@ -206,12 +185,6 @@ export function Settings({ page }: { page?: string }) {
       case "repos":
         body = <Repos s={s} save={save} onAdded={setLocal} />;
         break;
-      case "strange":
-        body = <StrangeSection s={s} save={save} />;
-        break;
-      case "digests":
-        body = <Digests s={s} save={save} />;
-        break;
       case "computers":
         body = <Machines s={s} save={save} />;
         break;
@@ -223,9 +196,6 @@ export function Settings({ page }: { page?: string }) {
         break;
       case "notifications":
         body = <NotifySection s={s} save={save} />;
-        break;
-      case "voice":
-        body = <VoiceSection s={s} save={save} />;
         break;
       case "devices":
         body = <Devices />;
@@ -640,239 +610,6 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
   );
 }
 
-function StrangeSection({ s, save }: { s: SettingsData; save: Save }) {
-  const [language, setLanguage] = useState(s.strange.language);
-  useEffect(() => setLanguage(s.strange.language), [s.strange.language]);
-  const put = (change: Partial<SettingsData["strange"]>) => save("/settings", { strange: { ...s.strange, ...change } }, t("settings.saved"));
-  return (
-    <Section title="Strange" desc={t("settings.strangeDesc")}>
-      <div className="boxed set-fields">
-        <Field label={t("model.title")} desc={t("settings.modelDesc")} wide>
-          <div className="seg wrap">
-            {models.map((m) => (
-              <button key={m} className={s.strange.model === m ? "on" : ""} onClick={() => put({ model: m })} title={m ? t(("model." + m) as any) : t("model.defaultCode")}>
-                {m ? m[0].toUpperCase() + m.slice(1) : t("model.default")}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <Field label={t("model.effort")}>
-          <Select value={s.strange.effort} onChange={(effort) => put({ effort })} align="right" options={efforts.map((x) => ({ value: x, label: t(("effort." + (x || "default")) as any) }))} />
-        </Field>
-        <Field label={t("settings.language")} desc={t("settings.languageDesc")}>
-          <input
-            className="input"
-            value={language}
-            placeholder={t("settings.languageHint")}
-            onChange={(e) => setLanguage(e.target.value)}
-            onBlur={() => language !== s.strange.language && put({ language })}
-            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          />
-        </Field>
-        <Field label={t("settings.zone")} desc={t("settings.zoneDesc")}>
-          <Select
-            value={s.strange.zone || ""}
-            onChange={(zone) => put({ zone })}
-            align="right"
-            options={[{ value: "", label: t("settings.zoneServer") }, ...zones(s.strange.zone).map((z) => ({ value: z, label: z.replaceAll("_", " ") }))]}
-          />
-        </Field>
-      </div>
-    </Section>
-  );
-}
-
-// zones are the time zones the browser knows, with the one kamar has even when it does not.
-function zones(have?: string): string[] {
-  let all: string[] = [];
-  try {
-    all = (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf("timeZone");
-  } catch {
-    all = [];
-  }
-  return have && !all.includes(have) ? [have, ...all] : all;
-}
-
-const blank: Digest = { name: "", ask: "", at: "09:00", days: ["mon", "tue", "wed", "thu", "fri"], every: "" };
-
-function Digests({ s, save }: { s: SettingsData; save: Save }) {
-  const [editing, setEditing] = useState<number | "new" | null>(null);
-  async function put(list: Digest[]) {
-    const ok = await save("/settings", { digests: list }, t("settings.saved"));
-    if (ok) setEditing(null);
-  }
-  return (
-    <Section
-      title={t("settings.digests")}
-      desc={t("settings.digestsDesc")}
-      action={
-        editing !== "new" && (
-          <button className="btn" onClick={() => setEditing("new")}>
-            <Plus size={14} /> {t("settings.addDigest")}
-          </button>
-        )
-      }
-    >
-      {(s.digests.length > 0 || editing === "new") && (
-        <div className="boxed">
-          {s.digests.map((d, i) =>
-            editing === i ? (
-              <DigestEditor
-                key={d.name}
-                d={d}
-                onCancel={() => setEditing(null)}
-                onSave={(nd) => put(s.digests.map((x, j) => (j === i ? nd : x)))}
-                onRemove={() => {
-                  setEditing(null);
-                  later(t("settings.removingDigest", { name: d.name }), () => save("/settings", { digests: s.digests.filter((_, j) => j !== i) }));
-                }}
-              />
-            ) : (
-              <button key={d.name} className="row hoverable tall set-digest" onClick={() => setEditing(i)}>
-                <span className="lines">
-                  <span className="title">{d.name}</span>
-                  <span className="sub">{d.ask || t("settings.digestAll")}</span>
-                </span>
-                <span className="end">
-                  <span className="tag">{when(d)}</span>
-                </span>
-              </button>
-            ),
-          )}
-          {editing === "new" && <DigestEditor d={blank} onCancel={() => setEditing(null)} onSave={(nd) => put([...s.digests, nd])} />}
-        </div>
-      )}
-      {s.digests.length === 0 && editing !== "new" && <div className="boxed calm faint">{t("settings.noDigests")}</div>}
-    </Section>
-  );
-}
-
-function DigestEditor({ d, onSave, onCancel, onRemove }: { d: Digest; onSave: (d: Digest) => void; onCancel: () => void; onRemove?: () => void }) {
-  const [v, setV] = useState<Digest>({ ...d, days: d.days || [] });
-  const timed = !v.every;
-  const days = v.days || [];
-  return (
-    <div className="repo-editor">
-      <Field label={t("settings.digestName")}>
-        <input className="input" value={v.name} placeholder={t("settings.digestNameHint")} onChange={(e) => setV({ ...v, name: e.target.value })} autoFocus />
-      </Field>
-      <Field label={t("settings.digestAsk")} desc={t("settings.digestAskDesc")} wide>
-        <textarea className="textarea" rows={2} value={v.ask} placeholder={t("settings.digestAll")} onChange={(e) => setV({ ...v, ask: e.target.value })} />
-      </Field>
-      <Field label={t("settings.digestWhen")} wide>
-        <div className="digest-when">
-          <div className="seg">
-            <button className={timed ? "on" : ""} onClick={() => setV({ ...v, every: "", at: v.at || "09:00" })}>
-              {t("settings.atTime")}
-            </button>
-            <button className={!timed ? "on" : ""} onClick={() => setV({ ...v, every: v.every || "4h", at: "", days: [] })}>
-              {t("settings.everyWhile")}
-            </button>
-          </div>
-          {timed ? (
-            <>
-              <input type="time" className="input time" value={v.at} onChange={(e) => setV({ ...v, at: e.target.value })} />
-              <div className="days">
-                {weekdays.map((w) => (
-                  <button
-                    key={w}
-                    className={"day" + (days.includes(w) ? " on" : "")}
-                    onClick={() => setV({ ...v, days: days.includes(w) ? days.filter((x) => x !== w) : [...days, w] })}
-                  >
-                    {dayName(w)}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <Select value={v.every} onChange={(every) => setV({ ...v, every })} options={["30m", "1h", "2h", "4h", "8h", "12h", "24h"].map((x) => ({ value: x, label: t("settings.digestEvery", { every: x }) }))} />
-          )}
-        </div>
-      </Field>
-      <div className="repo-editor-foot">
-        {onRemove && (
-          <button className="btn quiet danger" onClick={onRemove}>
-            {t("common.remove")}
-          </button>
-        )}
-        <div className="right">
-          <button className="btn quiet" onClick={onCancel}>
-            {t("common.cancel")}
-          </button>
-          <button className="btn primary" disabled={!v.name.trim()} onClick={() => onSave({ ...v, days: v.every ? [] : days })}>
-            {t("settings.save")}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function VoiceSection({ s, save }: { s: SettingsData; save: Save }) {
-  const [v, setV] = useState<VoiceSettings>(s.voice);
-  const [own, setOwn] = useState(!!s.voice.url);
-  const { data: machines } = useData<Machine[]>("/machines");
-  useEffect(() => setV(s.voice), [s.voice]);
-  const put = (next: VoiceSettings) => save("/settings", { voice: next }, t("settings.saved"));
-  const blur = (key: keyof VoiceSettings) => () => v[key] !== s.voice[key] && put(v);
-  const enter = (e: React.KeyboardEvent<HTMLInputElement>) => e.key === "Enter" && e.currentTarget.blur();
-  const by = machines?.find((m) => m.voice);
-  return (
-    <Section title={t("settings.voice")} desc={t("settings.voiceDesc")}>
-      <div className="boxed">
-        <div className="row tall">
-          <Mic size={15} className={"lead " + (s.keys.deepgram?.state === "saved" || s.voice.url || by ? "ok" : "faint")} />
-          <span className="lines">
-            <span className="title">{t("voice.who")}</span>
-            <span className="sub wrap">
-              {s.keys.deepgram?.state === "saved"
-                ? t("voice.byDeepgram")
-                : s.voice.url
-                  ? t("voice.byServer", { url: s.voice.url })
-                  : by
-                    ? t("voice.byComputer", { name: by.name })
-                    : t("voice.byNobody")}
-            </span>
-          </span>
-        </div>
-      </div>
-      <div className="boxed set-fields" style={{ marginTop: 10 }}>
-        <Field label={t("settings.voiceLanguage")} desc={t("settings.voiceLanguageDesc")}>
-          <input className="input" value={v.language} placeholder="es" onChange={(e) => setV({ ...v, language: e.target.value })} onBlur={blur("language")} onKeyDown={enter} />
-        </Field>
-        <Field label={t("settings.voiceSend")} desc={t("settings.voiceSendDesc")}>
-          <input type="checkbox" className="check" checked={s.voice.send} onChange={(e) => put({ ...s.voice, send: e.target.checked })} />
-        </Field>
-      </div>
-      {own ? (
-        <div className="boxed set-fields" style={{ marginTop: 10 }}>
-          <Field label={t("settings.voiceUrl")} desc={t("voice.advancedDesc")} wide>
-            <input className="input mono" value={v.url} placeholder={s.voice_local.url} onChange={(e) => setV({ ...v, url: e.target.value })} onBlur={blur("url")} onKeyDown={enter} />
-          </Field>
-          <Field label={t("settings.voiceCommand")} desc={t("settings.voiceCommandDesc")} wide>
-            <input className="input mono" value={v.command} onChange={(e) => setV({ ...v, command: e.target.value })} onBlur={blur("command")} onKeyDown={enter} />
-          </Field>
-        </div>
-      ) : (
-        <div className="boxed" style={{ marginTop: 10 }}>
-          <div className="row tall">
-            <Cloud size={15} className="lead faint" />
-            <span className="lines">
-              <span className="title">{t("voice.advanced")}</span>
-              <span className="sub wrap">{t("voice.advancedDesc")}</span>
-            </span>
-            <span className="end">
-              <button className="btn quiet" onClick={() => setOwn(true)}>
-                {t("gh.show")}
-              </button>
-            </span>
-          </div>
-        </div>
-      )}
-    </Section>
-  );
-}
-
 function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const n = s.notify;
   const { data: push, reload } = useData<PushState>("/push");
@@ -1032,7 +769,6 @@ function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
 const keyInfo: Record<string, { title: string; desc: string; url: string }> = {
   github: { title: "GitHub", desc: "settings.githubDesc", url: "https://github.com/settings/personal-access-tokens/new" },
   linear: { title: "Linear", desc: "settings.linearKeyDesc", url: "https://linear.app/settings/account/security" },
-  deepgram: { title: "Deepgram", desc: "settings.deepgramDesc", url: "https://console.deepgram.com/" },
 };
 
 // infoOf describes a key: one of kamar's, or the GitHub token of one owner, named github:<owner>.
@@ -1135,7 +871,6 @@ function Keys({ s, save }: { s: SettingsData; save: Save }) {
       <div className="boxed">
         <GitHubConnect />
         <KeyRow name="linear" k={s.keys.linear || { state: "missing" }} save={save} />
-        <KeyRow name="deepgram" k={s.keys.deepgram || { state: "missing" }} save={save} />
       </div>
       {!anyToken && !tokens ? (
         <div className="boxed" style={{ marginTop: 10 }}>
@@ -1451,23 +1186,8 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
                 {m.online ? t("where.on", { slots: m.slots }) : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
                 {m.running > 0 && " · " + tn("where.running", m.running)}
                 {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
-                {m.voice && " · " + t("where.voiceTag")}
               </span>
             </span>
-            {(m.voice || m.voice_off) && (
-              <span className="end">
-                <button
-                  className="btn quiet"
-                  onClick={() =>
-                    api("/machines/voice", { name: m.name, on: !!m.voice_off })
-                      .then(() => toast(t("settings.saved")))
-                      .catch((e: Error) => toast(e.message, { kind: "error" }))
-                  }
-                >
-                  {m.voice_off ? t("where.voiceOn") : t("where.voiceOff")}
-                </button>
-              </span>
-            )}
           </div>
         ))}
         {!desktop && (

@@ -4,11 +4,9 @@ import { api, useData, usePaged, type Status, type TaskLine, type TaskState } fr
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
-import { Orbit } from "../components/Orbit";
 import { SelectionBar, useSelection } from "../components/Selection";
 import { later, toast } from "../components/Toast";
 import { scoped, useProject } from "../project";
-import { askAbout } from "./Pulls";
 import { Empty } from "../components/Empty";
 import { Keys } from "../components/Keys";
 import { Skeleton } from "../components/Skeleton";
@@ -208,9 +206,6 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
         ))}
       {open && issueData && <IssueDialog issue={open} repos={issueData.repos} onClose={() => setOpen(undefined)} />}
       <SelectionBar sel={sel}>
-        <button className="btn" onClick={() => askAbout(picked.map((x) => ({ kind: "task", ref: x.id, title: x.task })))}>
-          <Orbit size={14} /> {t("strange.ask")}
-        </button>
         {startable.length > 0 && (
           <button
             className="btn"

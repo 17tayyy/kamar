@@ -9,7 +9,6 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
       title: t("keys.anywhere"),
       items: [
         [["Mod", "K"], t("keys.palette")],
-        [["Mod", "J"], t("keys.ask")],
         [["C"], t("keys.newTask")],
         [["/"], t("keys.search")],
         [["?"], t("keys.help")],
@@ -20,8 +19,6 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
       title: t("keys.goTo"),
       items: [
         [["G", "N"], t("nav.now")],
-        [["G", "S"], t("nav.strange")],
-        [["G", "X"], t("nav.sessions")],
         [["G", "T"], t("nav.tasks")],
         [["G", "P"], t("nav.pulls")],
         [["G", "R"], t("nav.releases")],

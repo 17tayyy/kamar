@@ -30,8 +30,6 @@ export interface Machine {
   seen?: string;
   running: number;
   waiting: number;
-  voice?: boolean;
-  voice_off?: boolean;
   this?: boolean;
 }
 
@@ -206,14 +204,6 @@ export interface RepoSetting {
   visibility?: "public" | "private";
 }
 
-export interface Digest {
-  name: string;
-  ask: string;
-  at: string;
-  days: string[] | null;
-  every: string;
-}
-
 export interface KeyState {
   state: "missing" | "saved" | "open" | "broken";
   who?: string;
@@ -231,11 +221,7 @@ export interface Settings {
   problem?: string;
   projects: ProjectSetting[];
   repos: RepoSetting[];
-  strange: { model: string; effort: string; language: string; zone?: string };
   linear: { label: string; every: string };
-  digests: Digest[];
-  voice: VoiceSettings;
-  voice_local: VoiceSettings;
   notify: NotifySettings;
   keys: Record<string, KeyState>;
   machine: string;
@@ -264,13 +250,6 @@ export interface UpkeepNote {
   fix?: { at: string; outcome: "proposed" | "holds" | "unclear" | "failed"; proposal?: string; why?: string };
   // waiting says the card with the note's fix still waits for the user.
   waiting?: boolean;
-}
-
-export interface VoiceSettings {
-  url: string;
-  command: string;
-  language: string;
-  send: boolean;
 }
 
 export interface FoundRepo {
@@ -314,62 +293,8 @@ export interface PushState {
   subscriptions: { endpoint: string; service: string; created: string; sent?: string; error?: string }[];
 }
 
-export interface ConversationLine {
-  id: string;
-  kind: "chat" | "digest" | "session";
-  digest?: string;
-  title: string;
-  model: string;
-  effort: string;
-  project?: string;
-  created: string;
-  updated: string;
-  waiting: number;
-  busy: boolean;
-  pinned?: boolean;
-  archived?: boolean;
-  // A session's: where it runs and on what.
-  repo?: string;
-  base?: string;
-  machine?: string;
-  branch?: string;
-  pr?: string;
-  untrusted?: boolean;
-}
-
-export interface Attached {
-  kind: string;
-  ref: string;
-  title: string;
-}
-
-export interface Candidate extends Attached {
-  sub?: string;
-  state?: string;
-  url?: string;
-  at?: string;
-}
-
-export interface Message {
-  seq: number;
-  role: "user" | "strange" | "kamar" | "agent";
-  text: string;
-  at: string;
-  context?: Attached[];
-  tools?: Part[];
-  model?: string;
-}
-
-export interface Conversation extends ConversationLine {
-  messages: Message[];
-  proposals: Proposal[];
-  // live is the turn under way, as far as it has gone, for an app that opens the conversation meanwhile.
-  live?: { since: string; parts: Part[] };
-}
-
 export interface Part {
   task?: string;
-  conversation?: string;
   kind: "text" | "tool" | "delta" | "user";
   text?: string;
   tool?: string;
@@ -383,7 +308,7 @@ export interface Step {
 }
 
 export interface LiveEvent {
-  type: "hello" | "changed" | "agent" | "strange" | "turn" | "notify" | "voice";
+  type: "hello" | "changed" | "agent" | "notify";
   data?: any;
 }
 
@@ -543,7 +468,7 @@ export function useData<T>(path: string | null): { data: T | undefined; error: s
   }, [load]);
   const timer = useRef<number | undefined>(undefined);
   useLive((e) => {
-    if (e.type !== "changed" && e.type !== "turn") return;
+    if (e.type !== "changed") return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(load, 150);
   });
@@ -584,7 +509,7 @@ export function usePaged<T>(path: string | null, after: (last: T) => string, pag
   }, [load, pageSize]);
   const timer = useRef<number | undefined>(undefined);
   useLive((e) => {
-    if (e.type !== "changed" && e.type !== "turn") return;
+    if (e.type !== "changed") return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(load, 200);
   });

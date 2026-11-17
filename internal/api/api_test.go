@@ -63,9 +63,7 @@ func setup(t *testing.T) *kit {
 	})
 	data := t.TempDir()
 	s := &Server{Store: st, Data: data, Config: cfg, Tools: &mcp.Server{Store: st, Config: cfg},
-		DeepgramKey: func() (string, error) { return "", errors.New("no deepgram key in tests") },
-		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin},
-			MCP: func(string) (string, error) { return `{"mcpServers":{}}`, nil }}}
+		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin}}}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.ctx = ctx
@@ -246,43 +244,10 @@ func (k *kit) listenAt(path string, want func(Event) bool) []Event {
 	return nil
 }
 
-func TestTalkingWithStrangeAndDecidingThroughTheAPI(t *testing.T) {
+func TestDecidingAProposalThroughTheAPI(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	started := make(chan string, 1)
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		_, body := k.do("POST", "/api/conversations", `{"text":"What is going on?"}`)
-		var c conversationLine
-		json.Unmarshal([]byte(body), &c)
-		started <- c.ID
-	}()
-	events := k.listen(func(e Event) bool {
-		d, _ := e.Data.(map[string]any)
-		return e.Type == "turn" && d["state"] == "done"
-	})
-	id := <-started
-	var kinds []string
-	for _, e := range events {
-		if d, ok := e.Data.(map[string]any); ok && e.Type == "strange" {
-			if d["conversation"] != id {
-				t.Errorf("an event of another conversation: %+v", e)
-			}
-			kinds = append(kinds, d["kind"].(string))
-		}
-	}
-	if strings.Join(kinds, " ") != "tool text" || events[0].Type != "hello" {
-		t.Errorf("events = %+v", events)
-	}
-	code, body := k.do("GET", "/api/conversations/"+id, "")
-	if code != http.StatusOK || !strings.Contains(body, `"role":"user","text":"What is going on?"`) || !strings.Contains(body, `"role":"strange","text":"Nothing runs."`) {
-		t.Errorf("conversation = %d %s", code, body)
-	}
-	if code, body := k.do("GET", "/api/conversations", ""); code != http.StatusOK || !strings.Contains(body, id) {
-		t.Errorf("conversations = %d %s", code, body)
-	}
-
-	p, _ := k.s.Store.Propose(store.Proposal{Conversation: id, Why: "w", Items: []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix it", PR: true}}})
+	p, _ := k.s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix it", PR: true}}})
 	if code, body := k.do("GET", "/api/proposals", ""); code != http.StatusOK || !strings.Contains(body, p.ID) {
 		t.Errorf("proposals = %d %s", code, body)
 	}
@@ -313,29 +278,6 @@ func TestTalkingWithStrangeAndDecidingThroughTheAPI(t *testing.T) {
 	if code, _ := k.do("POST", "/api/proposals/"+p.ID+"/decide", `{"keep":[]}`); code != http.StatusConflict {
 		t.Errorf("deciding twice = %d", code)
 	}
-
-	if code, body := k.do("GET", "/api/conversations/"+id, ""); !strings.Contains(body, `"tools":[{"kind":"tool","tool":"status"}]`) {
-		t.Errorf("the tools Strange used were not kept: %d %s", code, body)
-	}
-	stopped := false
-	k.s.busy = map[string]context.CancelFunc{id: func() { stopped = true }}
-	if code, _ := k.do("POST", "/api/conversations/"+id+"/messages", `{"text":"And?"}`); code != http.StatusConflict {
-		t.Errorf("a message while Strange answers = %d", code)
-	}
-	if code, _ := k.do("POST", "/api/conversations/"+id+"/stop", `{}`); code != http.StatusAccepted || !stopped {
-		t.Errorf("stopping = %d, %v", code, stopped)
-	}
-	k.s.busy = nil
-	if code, _ := k.do("POST", "/api/conversations/"+id+"/stop", `{}`); code != http.StatusConflict {
-		t.Errorf("stopping when nothing runs = %d", code)
-	}
-	if code, body := k.do("POST", "/api/digests", `{"since":"7d"}`); code != http.StatusCreated || !strings.Contains(body, `"kind":"digest"`) {
-		t.Errorf("digest = %d %s", code, body)
-	}
-	if code, _ := k.do("POST", "/api/digests", `{"since":"yesterday"}`); code != http.StatusBadRequest {
-		t.Errorf("a digest since a time it cannot read = %d", code)
-	}
-	k.s.turns.Wait()
 }
 
 func TestClientsHearWhenSomethingChanges(t *testing.T) {
@@ -372,62 +314,6 @@ func (stubSource) List(_ context.Context, q string) ([]Candidate, error) {
 
 func (stubSource) Read(_ context.Context, ref string) (strange.Attached, error) {
 	return strange.Attached{Title: "Pager skips", Text: "Linear issue " + ref + ": the pager skips a page"}, nil
-}
-
-func TestAttachingThingsAndChoosingTheModel(t *testing.T) {
-	k := setup(t)
-	k.pair()
-	k.s.Sources = map[string]Source{"linear": stubSource{}}
-	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Fix the pager\nwith detail"})
-	k.s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1.2.0", At: time.Now()})
-
-	code, body := k.do("GET", "/api/context?kind=all", "")
-	var got struct {
-		Kinds  []string
-		Items  []Candidate
-		Errors map[string]string
-	}
-	json.Unmarshal([]byte(body), &got)
-	refs := map[string]bool{}
-	for _, c := range got.Items {
-		refs[c.Kind+":"+c.Ref] = true
-	}
-	if code != http.StatusOK || !refs["task:"+task.ID] || !refs["release:acme/api@v1.2.0"] || !refs["linear:ENG-4"] || strings.Join(got.Kinds, ",") != "pull,task,linear,release" {
-		t.Errorf("context = %d %s", code, body)
-	}
-	if _, body := k.do("GET", "/api/context?kind=task&q=pager", ""); !strings.Contains(body, `"title":"Fix the pager"`) {
-		t.Errorf("searching tasks = %s", body)
-	}
-	if _, body := k.do("GET", "/api/context?kind=task&q=nothing-like-it", ""); !strings.Contains(body, `"items":[]`) {
-		t.Errorf("a search that matches nothing = %s", body)
-	}
-	if _, body := k.do("GET", "/api/context?kind=linear&q=fail", ""); !strings.Contains(body, `"linear":"linear is down"`) {
-		t.Errorf("a source that fails = %s", body)
-	}
-
-	code, body = k.do("POST", "/api/conversations", `{"text":"How is this going?","model":"opus","effort":"high","context":[{"kind":"task","ref":"`+task.ID+`"},{"kind":"linear","ref":"ENG-4"}]}`)
-	var c conversationLine
-	json.Unmarshal([]byte(body), &c)
-	if code != http.StatusCreated || c.Model != "opus" || c.Effort != "high" {
-		t.Fatalf("start = %d %s", code, body)
-	}
-	k.s.turns.Wait()
-	_, body = k.do("GET", "/api/conversations/"+c.ID, "")
-	if !strings.Contains(body, `"context":[{"kind":"task","ref":"`+task.ID+`","title":"Fix the pager"},{"kind":"linear","ref":"ENG-4","title":"Pager skips"}]`) {
-		t.Errorf("the attached things were not kept: %s", body)
-	}
-	if code, body := k.do("POST", "/api/conversations", `{"text":"x","context":[{"kind":"email","ref":"x"}]}`); code != http.StatusBadRequest || !strings.Contains(body, "cannot attach") {
-		t.Errorf("attaching an unknown kind = %d %s", code, body)
-	}
-	if code, body := k.do("POST", "/api/conversations/"+c.ID+"/settings", `{"model":"haiku","effort":""}`); code != http.StatusOK || !strings.Contains(body, `"model":"haiku"`) {
-		t.Errorf("settings = %d %s", code, body)
-	}
-	if code, _ := k.do("POST", "/api/conversations/"+c.ID+"/settings", `{"model":"gpt"}`); code != http.StatusBadRequest {
-		t.Errorf("an unknown model = %d", code)
-	}
-	if conv, _ := k.s.Store.GetConversation(c.ID); conv.Model != "haiku" {
-		t.Errorf("the model was not kept: %+v", conv)
-	}
 }
 
 func TestBranchesToAttach(t *testing.T) {
@@ -520,19 +406,13 @@ func TestSettingsThroughTheAPI(t *testing.T) {
 		t.Errorf("removing: %d %s", code, body)
 	}
 
-	if code, body = k.do("POST", "/api/settings", `{"strange":{"model":"gpt"}}`); code != 400 {
-		t.Errorf("a model kamar does not know: %d %s", code, body)
+	if code, body = k.do("POST", "/api/settings", `{"strange":{"zone":"Mars/Olympus"}}`); code != 400 {
+		t.Errorf("a time zone that is not one: %d %s", code, body)
 	}
-	if code, body = k.do("POST", "/api/settings", `{"digests":[{"name":"pulse","every":"5m"}]}`); code != 400 || !strings.Contains(body, "15m") {
-		t.Errorf("a digest too often: %d %s", code, body)
-	}
-	code, body = k.do("POST", "/api/settings", `{"strange":{"model":"opus","effort":"high","language":"Spanish"},"digests":[{"name":"morning","at":"09:00","days":["mon"]}]}`)
+	code, body = k.do("POST", "/api/settings", `{"strange":{"language":"Spanish","zone":"Europe/Madrid"}}`)
 	json.Unmarshal([]byte(body), &v)
-	if code != 200 || v.Strange.Model != "opus" || len(v.Digests) != 1 || k.s.Strange.Config.Get().Strange.Language != "Spanish" {
+	if code != 200 || v.Strange.Zone != "Europe/Madrid" || k.s.Strange.Config.Get().Strange.Language != "Spanish" {
 		t.Errorf("saving: %d %s", code, body)
-	}
-	if _, body = k.do("GET", "/api/me", ""); !strings.Contains(body, `"model":"opus"`) {
-		t.Errorf("me: %s", body)
 	}
 
 	if code, body = k.do("POST", "/api/settings/keys", `{"name":"linear","key":"lin_bad"}`); code != 400 || !strings.Contains(body, "did not work") {
@@ -558,40 +438,6 @@ func TestSettingsThroughTheAPI(t *testing.T) {
 	}
 }
 
-func TestTranscribingWhatTheUserSays(t *testing.T) {
-	k := setup(t)
-	k.pair()
-	if code, body := k.do("POST", "/api/transcribe", "audio", "Content-Type", "audio/webm"); code != 503 || !strings.Contains(body, `"code":"voice_off"`) {
-		t.Errorf("without voice settings nor a computer that transcribes: %d %s", code, body)
-	}
-	whisper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f, _, err := r.FormFile("file")
-		if err != nil {
-			http.Error(w, err.Error(), 400)
-			return
-		}
-		data, _ := io.ReadAll(f)
-		w.Write([]byte(`{"text":"heard ` + string(data) + ` in ` + r.FormValue("language") + `"}`))
-	}))
-	defer whisper.Close()
-	if code, body := k.do("POST", "/api/settings", `{"voice":{"url":"`+whisper.URL+`","language":"es","send":true}}`); code != 200 {
-		t.Fatalf("voice settings: %d %s", code, body)
-	}
-	if _, body := k.do("GET", "/api/me", ""); !strings.Contains(body, `"voice":{"ready":true,"send":true}`) {
-		t.Errorf("me: %s", body)
-	}
-	if code, body := k.do("POST", "/api/transcribe", "audio"); code != 415 {
-		t.Errorf("a recording sent as JSON: %d %s", code, body)
-	}
-	if code, body := k.do("POST", "/api/transcribe", "hola", "Content-Type", "audio/webm;codecs=opus", "Origin", "https://evil.example"); code != 403 {
-		t.Errorf("a recording from another site: %d %s", code, body)
-	}
-	code, body := k.do("POST", "/api/transcribe", "hola", "Content-Type", "audio/webm;codecs=opus")
-	if code != 200 || !strings.Contains(body, `"text":"heard hola in es"`) {
-		t.Errorf("transcribing: %d %s", code, body)
-	}
-}
-
 func TestProjectsThroughTheAPI(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -611,12 +457,6 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 	if code != 200 || strings.Join(names, " ") != "api:api Intake:api,web kamar:kamar" {
 		t.Fatalf("projects after adding: %d %v", code, names)
 	}
-	if code, body = k.do("POST", "/api/conversations", `{"text":"How is it going?","project":"Intake"}`); code != 201 {
-		t.Fatalf("a conversation in a project: %d %s", code, body)
-	}
-	if code, body = k.do("POST", "/api/conversations", `{"text":"x","project":"Nope"}`); code != 400 {
-		t.Errorf("a conversation in a project kamar does not have: %d %s", code, body)
-	}
 	if code, body = k.do("POST", "/api/settings/projects", `{"name":"Intake","author":"Ada"}`); code != 400 {
 		t.Errorf("an author without an email: %d %s", code, body)
 	}
@@ -624,10 +464,6 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 	json.Unmarshal([]byte(body), &v)
 	if code != 200 || v.Projects[1].Name != "Work" || v.Projects[1].Author != "Ada Lovelace <ada@work.example>" || len(v.Projects[1].Repos) != 2 {
 		t.Fatalf("renaming: %d %s", code, body)
-	}
-	convs, _ := k.s.Store.Conversations(10)
-	if len(convs) == 0 || convs[0].Project != "Work" {
-		t.Errorf("the conversation did not move: %+v", convs)
 	}
 	if code, body = k.do("POST", "/api/settings/projects", `{"name":"Work","rename":"kamar"}`); code != 400 {
 		t.Errorf("renaming onto another project: %d %s", code, body)

@@ -126,35 +126,3 @@ func (s *Server) giveTaskSecret(w http.ResponseWriter, r *http.Request) {
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"id": t.ID, "state": store.Queued})
 }
-
-// giveSessionSecret keeps the secret a session's agent asked for and tells it, which has it in its environment from
-// that turn on.
-func (s *Server) giveSessionSecret(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.sessionOf(w, r)
-	if !ok {
-		return
-	}
-	var in struct {
-		Name  string `json:"name"`
-		Value string `json:"value"`
-	}
-	if err := read(r, &in); err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	if s.Vault == nil {
-		fail(w, http.StatusServiceUnavailable, errors.New("this kamar keeps no secrets"))
-		return
-	}
-	name := strings.TrimSpace(in.Name)
-	if err := s.Vault.Set(c.Source, name, strings.TrimSpace(in.Value)); err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	if _, err := s.sayToSession(c, "I stored the secret "+name+" in kamar: it is in your environment as $"+name+". Use it through the variable, without printing it, and go on."); err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusAccepted, map[string]any{"name": name})
-}

@@ -183,15 +183,8 @@ func TestNotifyingTheUser(t *testing.T) {
 		heard <- k.listenAt("/api/events?lang=en", func(e Event) bool { return e.Type == "notify" })
 	}()
 	time.Sleep(200 * time.Millisecond)
-	conv, err := k.s.Store.AddConversation(store.Conversation{Kind: store.Chat, Title: "Caching"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.s.Store.Propose(store.Proposal{Conversation: conv.ID, Why: "The **cache** is slow",
+	if _, err := k.s.Store.Propose(store.Proposal{Why: "The **cache** is slow",
 		Items: []store.Item{{Kind: store.ItemTask, Task: "Speed it up"}, {Kind: store.ItemTask, Task: "Measure it"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.s.Store.Say(conv.ID, store.Strange, "I propose two tasks."); err != nil {
 		t.Fatal(err)
 	}
 	k.s.lookForNews(ctx)
@@ -199,7 +192,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	last := events[len(events)-1]
 	data, _ := json.Marshal(last.Data)
 	if !strings.Contains(string(data), `"title":"Strange proposes 2 tasks"`) || !strings.Contains(string(data), `"body":"The cache is slow"`) ||
-		!strings.Contains(string(data), `"looking":true`) || !strings.Contains(string(data), `"url":"/strange/`+conv.ID+`"`) {
+		!strings.Contains(string(data), `"looking":true`) || !strings.Contains(string(data), `"url":"/"`) {
 		t.Errorf("the app heard %s", data)
 	}
 	if got := ps.take(); len(got) != 0 {
@@ -215,18 +208,17 @@ func TestNotifyingTheUser(t *testing.T) {
 		t.Errorf("a kind that is not one: %d %s", code, body)
 	}
 	finish(t, k.s.Store, "Quietly", store.NeedsHuman, false)
-	digest, _ := k.s.Store.AddConversation(store.Conversation{Kind: store.Digest, Digest: "morning", Title: "Morning"})
-	k.s.Store.Say(digest.ID, store.Strange, "## Today\n\n**Two** pull requests [merged](https://x).")
+	k.s.Store.Propose(store.Proposal{Why: "## Notes\n\n**Two** notes [learned](https://x).", Items: []store.Item{{Kind: store.ItemTask, Task: "Write it"}}})
 	k.s.lookForNews(ctx)
 	got = ps.take()
-	if len(got) != 1 || got[0].Title != "Resumen · Morning" || got[0].Body != "Today Two pull requests merged." {
+	if len(got) != 1 || got[0].Title != "Strange propone un trabajo" || got[0].Body != "Notes Two notes learned." {
 		t.Fatalf("with tasks off, the device got %+v", got)
 	}
 
 	ps.mu.Lock()
 	ps.status = http.StatusGone
 	ps.mu.Unlock()
-	k.s.Store.Say(conv.ID, store.Strange, "Anything else?")
+	k.s.Store.Propose(store.Proposal{Why: "Anything else?", Items: []store.Item{{Kind: store.ItemTask, Task: "More"}}})
 	k.s.lookForNews(ctx)
 	if subs, _ := k.s.Store.Subscriptions(""); len(subs) != 0 {
 		t.Errorf("a subscription the push service no longer has is kept: %+v", subs)

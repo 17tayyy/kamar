@@ -1,19 +1,15 @@
 import { Bot, CircleCheck, FolderGit2, GitPullRequest, MessageCircleQuestionMark, Pause, Plus, Rocket, Settings, Sparkle } from "lucide-react";
-import { useState } from "react";
-import { useData, type Attached, type Proposal, type Status } from "../api";
-import { Composer } from "../components/Composer";
+import { useData, type Proposal, type Status } from "../api";
 import { AskCard } from "../components/GoOn";
 import { Keys } from "../components/Keys";
 import { ProposalCard } from "../components/Proposal";
 import { SetupSuggestion, type SuggestionLine } from "../components/SetupSuggestion";
 import { releasePath } from "./Release";
 import { setPaused } from "../components/Queue";
-import { startConversation } from "../components/QuickAsk";
 import { needsLook, PullRow } from "../components/PullRow";
 import { RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { TaskRow } from "../components/TaskRow";
-import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
@@ -23,38 +19,6 @@ import { link } from "../router";
 function greeting(): string {
   const h = new Date().getHours();
   return h < 6 ? t("home.night") : h < 13 ? t("home.morning") : h < 21 ? t("home.afternoon") : t("home.night");
-}
-
-type Me = { strange?: { model: string; effort: string } };
-
-// Ask starts a conversation with Strange from the home page, with whatever the user attaches and the model they pick.
-function Ask() {
-  const { data: me } = useData<Me>("/me");
-  const [busy, setBusy] = useState(false);
-  const [model, setModel] = useState({ model: "", effort: "" });
-  async function send(text: string, attached: Attached[]) {
-    setBusy(true);
-    try {
-      await startConversation(text, attached, model);
-    } catch (e) {
-      toast((e as Error).message, { kind: "error" });
-      setBusy(false);
-    }
-  }
-  return (
-    <Composer
-      busy={busy}
-      onSend={send}
-      autoFocus={false}
-      below
-      className="home-ask"
-      placeholder={t("now.ask")}
-      model={model.model}
-      effort={model.effort}
-      fallback={me?.strange?.model}
-      onModel={(m, e) => setModel({ model: m, effort: e })}
-    />
-  );
 }
 
 export function Now({ onNewTask }: { onNewTask: () => void }) {
@@ -122,7 +86,6 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
               </>
             )}
           </div>
-          <Ask />
           {s && s.repos.length === 0 && (
             <div className="welcome">
               <div className="welcome-head">

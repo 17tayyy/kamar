@@ -162,12 +162,10 @@ export function startNotices() {
     .catch(() => {});
 }
 
-// onIt says whether the user is already on the page a notice leads to, such as the conversation Strange answered in.
+// onIt says whether the user is already on the page a notice leads to, such as the task that asks them something.
 function onIt(url: string): boolean {
   if (!url) return false;
-  const [path] = url.split("?");
-  const here = location.pathname;
-  return here === path || (path.startsWith("/strange/") && here.startsWith("/strange/") && (here.startsWith(path) || path.startsWith(here)));
+  return location.pathname === url.split("?")[0];
 }
 
 // notice shows what kamar told: in the app while the user looks at it, as a notification of this device's when

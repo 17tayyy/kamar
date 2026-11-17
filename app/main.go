@@ -272,7 +272,6 @@ func main() {
 	menu := app.NewMenu()
 	menu.Add("Open Kamar").OnClick(func(*application.Context) { show() })
 	menu.Add("New task…").OnClick(page("newTask", true))
-	menu.Add("Ask Strange…").OnClick(page("ask", true))
 	menu.Add("Pause or resume the queue").OnClick(page("togglePause", false))
 	menu.AddSeparator()
 	menu.Add("Reload").OnClick(func(*application.Context) {

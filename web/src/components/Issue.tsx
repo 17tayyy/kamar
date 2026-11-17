@@ -6,8 +6,6 @@ import { t } from "../i18n";
 import { navigate } from "../router";
 import { Keys } from "./Keys";
 import { Markdown } from "./Markdown";
-import { askAbout } from "../pages/Pulls";
-import { Orbit } from "./Orbit";
 import { GitHubMark } from "./RepoChooser";
 import { Tag } from "./Status";
 import { MachinePicker } from "./MachinePicker";
@@ -229,15 +227,6 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
             <Keys k={["Esc"]} /> {t("common.close")}
           </span>
           <div className="right">
-            <button
-              className="btn"
-              onClick={() => {
-                onClose();
-                askAbout([{ kind: issue.kind === "github" ? "issue" : "linear", ref: issue.ref, title: issue.title }]);
-              }}
-            >
-              <Orbit size={14} /> {t("strange.ask")}
-            </button>
             <button className="btn primary" disabled={busy || !repo} onClick={start}>
               {t("issues.start")}
             </button>

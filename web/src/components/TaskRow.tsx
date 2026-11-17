@@ -8,7 +8,6 @@ import { link, navigate } from "../router";
 import { Ago } from "./Ago";
 import { contextMenu } from "./ContextMenu";
 import { copyLink } from "./Menu";
-import { Orbit } from "./Orbit";
 import { Pick, type Selection } from "./Selection";
 import { PullIcon, StatusIcon, Tag } from "./Status";
 import { later, toast } from "./Toast";
@@ -53,15 +52,6 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
           <GitPullRequest size={13} /> {t("ctx.seePull")}
         </button>
       )}
-      <button
-        role="menuitem"
-        onClick={() => {
-          close();
-          navigate("/strange/new?ctx=" + encodeURIComponent(JSON.stringify([{ kind: "task", ref: task.id, title: task.task }])));
-        }}
-      >
-        <Orbit size={13} /> {t("strange.ask")}
-      </button>
       <div className="menu-sep" />
       <button role="menuitem" onClick={run(() => api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start: false }).then((o) => toast(t("task.duplicated"), { open: () => navigate("/tasks/" + o.id) })))}>
         <Copy size={13} /> {t("task.duplicate")}

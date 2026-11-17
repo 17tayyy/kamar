@@ -160,8 +160,9 @@ const (
 	NotifyReplies   = "replies"
 )
 
-// NotifyKinds are the kinds of notifications, in the order the apps show them.
-var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyDigests, NotifyReplies}
+// NotifyKinds are the kinds of notifications, in the order the apps show them. Digests and Strange's answers were
+// kinds too, before kamar's chat moved to Claude Code: a kamar.yaml that turns them off still loads.
+var NotifyKinds = []string{NotifyTasks, NotifyProposals}
 
 // Wants says whether the user wants notifications of a kind.
 func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }
@@ -333,7 +334,7 @@ func (c *Config) check() error {
 		return fmt.Errorf("voice.url %q: give the address of a transcription endpoint, starting with http:// or https://", u)
 	}
 	for _, k := range c.Notify.Off {
-		if !slices.Contains(NotifyKinds, k) {
+		if !slices.Contains(NotifyKinds, k) && k != NotifyDigests && k != NotifyReplies {
 			return fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(NotifyKinds, ", "))
 		}
 	}

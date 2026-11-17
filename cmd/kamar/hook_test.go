@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,8 +30,7 @@ func TestTheHooksSyncTheBrainWithKamar(t *testing.T) {
 	}
 	defer st.Close()
 	conf := config.Fixed(config.Config{})
-	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir(), Config: conf, Strange: &strange.Strange{Store: st, Config: conf},
-		DeepgramKey: func() (string, error) { return "", errors.New("none") }}).Handler())
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir(), Config: conf, Strange: &strange.Strange{Store: st, Config: conf}}).Handler())
 	defer srv.Close()
 	_, token, _ := st.AddDevice("desk (worker)")
 	st.SetFlag("brain_check", `{"notes": 2, "findings": [{"note": "projects/acme/c.md", "severity": "stale", "ref": "acme/api/old.go", `+

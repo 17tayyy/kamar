@@ -6,7 +6,6 @@ import { link, navigate } from "../router";
 import { Ago } from "./Ago";
 import { contextMenu } from "./ContextMenu";
 import { copyLink } from "./Menu";
-import { Orbit } from "./Orbit";
 import { toast } from "./Toast";
 import { Diffstat } from "./Diffstat";
 import { Avatar } from "./People";
@@ -39,15 +38,6 @@ export function PullItems({ p, close }: { p: PullLine; close: () => void }) {
           <LayoutGrid size={13} /> {t("ctx.seeTask")}
         </button>
       )}
-      <button
-        role="menuitem"
-        onClick={() => {
-          close();
-          navigate("/strange/new?ctx=" + encodeURIComponent(JSON.stringify([{ kind: "pull", ref: p.pull, title: p.title }])));
-        }}
-      >
-        <Orbit size={13} /> {t("strange.ask")}
-      </button>
       <div className="menu-sep" />
       <button role="menuitem" onClick={() => { close(); copyLink(page, () => toast(t("common.linkCopied"))); }}>
         <Link2 size={13} /> {t("common.copyLink")}

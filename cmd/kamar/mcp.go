@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -15,13 +20,12 @@ import (
 )
 
 func newMCPCmd() *cobra.Command {
-	var forStrange, local bool
-	var conversation string
+	var local bool
 	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve kamar to Claude Code over MCP, on standard input and output",
 		Long: `Serve kamar to Claude Code over the Model Context Protocol, on standard input and output: its tasks, the pull
-requests and releases it follows with their briefs, and work to queue, stop or publish.
+requests and releases it follows with their briefs, and work to queue, answer, stop or publish.
 
 On a computer connected to a kamar server with kamar worker connect, it serves that server's tasks, pull requests
 and releases, so that any Claude Code session of yours can hand work to kamar and follow it; --local serves this
@@ -30,7 +34,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
   claude mcp add --scope user kamar -- kamar mcp`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !forStrange && !local {
+			if !local {
 				if wc, err := loadWorker(); err == nil {
 					c := wc.client()
 					c.HTTP = &http.Client{Timeout: 3 * time.Minute}
@@ -47,22 +51,51 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			}
 			defer k.Close()
 			exec := k.exec(factory.Factory{})
-			s := &mcp.Server{Store: k.store, Config: cfg, Version: release, Strange: forStrange, Conversation: conversation,
+			s := &mcp.Server{Store: k.store, Config: cfg, Version: release,
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}
-			if conversation != "" {
-				c, err := k.store.GetConversation(conversation)
-				if err != nil {
-					return err
-				}
-				s.Project = c.Project
-			}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().BoolVar(&local, "local", false, "serve this computer's kamar, even when it is connected to a server")
-	cmd.Flags().BoolVar(&forStrange, "strange", false, "serve Strange's tools, which propose work instead of queueing it")
-	cmd.Flags().StringVar(&conversation, "conversation", "", "the conversation of Strange's that proposals belong to")
-	_ = cmd.Flags().MarkHidden("strange")
-	_ = cmd.Flags().MarkHidden("conversation")
 	return cmd
+}
+
+// bridge hands each line of in to ask, several at once, and writes each answer as a line to out; when ask fails, a
+// request gets an error for an answer, so that Claude Code does not wait for one.
+func bridge(ctx context.Context, in io.Reader, out io.Writer, ask func(context.Context, []byte) ([]byte, error)) error {
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	write := func(line []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		_, _ = out.Write(append(line, '\n'))
+	}
+	for scanner.Scan() {
+		line := append([]byte(nil), scanner.Bytes()...)
+		if len(strings.TrimSpace(string(line))) == 0 {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			answer, err := ask(ctx, line)
+			if err != nil {
+				var m struct {
+					ID json.RawMessage `json:"id"`
+				}
+				if json.Unmarshal(line, &m) != nil || len(m.ID) == 0 {
+					return
+				}
+				answer, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID,
+					"error": map[string]any{"code": -32603, "message": "kamar's server: " + err.Error()}})
+			}
+			if len(answer) > 0 {
+				write(answer)
+			}
+		}()
+	}
+	wg.Wait()
+	return scanner.Err()
 }

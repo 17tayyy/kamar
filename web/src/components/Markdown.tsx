@@ -2,7 +2,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { link } from "../router";
 
-// Markdown shows what Strange writes and what notes say; links to kamar's own pages stay in it, the others open
+// Markdown shows what agents write and what notes say; links to kamar's own pages stay in it, the others open
 // outside kamar, and images from elsewhere do not load.
 export function Markdown({ text }: { text: string }) {
   return (

@@ -30,8 +30,8 @@ import (
 )
 
 // Server answers for kamar: Tools are the user's own tools, as kamar mcp serves them; Data is kamar's data folder,
-// where the runs of tasks are logged; Web, when set, serves the interface. Sources add kinds of things to attach to
-// a message for Strange, beyond pull requests, tasks and releases, such as branches and issues. Config is kamar.yaml,
+// where the runs of tasks are logged; Web, when set, serves the interface. Sources are where the issues come from,
+// GitHub's and Linear's. Config is kamar.yaml,
 // which the apps change in their settings, and Keys the keys they may save, such as the GitHub token. PushKeys,
 // when set, sign the notifications sent to the devices that take them, through PushClient or the default client.
 type Server struct {
@@ -44,7 +44,6 @@ type Server struct {
 	Sources map[string]Source
 	Config  *config.Live
 	Keys    map[string]Key
-	Voice   config.Voice
 
 	PushKeys   *push.Keys
 	PushClient *http.Client
@@ -55,8 +54,8 @@ type Server struct {
 	Version string
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
-	// Sessions runs sessions on kamar's server, and Publisher pushes their branches and opens their pull requests.
-	Sessions SessionRunner
+	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.
+	Worktrees Worktrees
 	// Vault, when set, keeps the secrets the user gives the agents.
 	Vault *vault.Vault
 	// Detector, when set, has an agent read a repository and propose its setup and gates.
@@ -72,25 +71,18 @@ type Server struct {
 	NotesFor func(ctx context.Context, t store.Task) string
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
-	// DeepgramKey reads kamar's Deepgram key, and DeepgramAPI is Deepgram's address, as tests set them.
-	DeepgramKey func() (string, error)
-	DeepgramAPI string
 	// Notes, when set, writes the notes of a release, as the factory does.
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
 
 	ctx          context.Context
 	turns        sync.WaitGroup
 	mu           sync.Mutex
-	busy         map[string]context.CancelFunc
-	strangeLive  map[string]*liveTurn
 	whos         whoCache
 	news         news
 	github       flows
 	rereading    map[string]bool
 	detecting    map[string]bool
 	writingNotes writing
-	voices       voiceDesk
-	live         liveDesk
 }
 
 const cookie = "kamar_token"
@@ -204,14 +196,6 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/access", s.keepServiceToken)
 	paired("GET /api/worker/kamar", s.workerBinary)
 	paired("GET /api/worker/tasks/{id}/github", s.workGitHub)
-	paired("POST /api/worker/voice/claim", s.claimVoice)
-	paired("POST /api/worker/voice/live/{id}/next", s.liveNext)
-	paired("POST /api/worker/voice/live/{id}/text", s.liveText)
-	paired("POST /api/voice/live", s.startLive)
-	mux.Handle("POST /api/voice/live/{id}/audio", guardAudio(s.paired(s.liveAudio)))
-	paired("POST /api/voice/live/{id}/end", s.endLive)
-	paired("POST /api/worker/voice/{id}", s.voiceDone)
-	paired("POST /api/machines/voice", s.voiceOn)
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
@@ -249,33 +233,11 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/brain/push", s.brainPush)
 	paired("POST /api/issues/take", s.takeIssue)
 
-	paired("POST /api/strange/terminal", s.startTerminal)
 	paired("POST /api/mcp", s.userMCP)
-	paired("POST /api/strange/terminal/{id}/mcp", s.terminalMCP)
-	paired("GET /api/strange/terminal/{id}/news", s.terminalNews)
-	paired("GET /api/conversations", s.conversations)
-	paired("POST /api/conversations", s.startConversation)
-	paired("GET /api/conversations/{id}", s.conversation)
-	paired("POST /api/conversations/{id}/messages", s.message)
-	paired("POST /api/conversations/{id}/stop", s.stop)
-	paired("POST /api/conversations/{id}/arrange", s.arrange)
-	paired("POST /api/sessions", s.startSession)
-	paired("GET /api/sessions/{id}/changes", s.sessionChanges)
-	paired("POST /api/sessions/{id}/publish", s.publishSession)
-	paired("POST /api/sessions/{id}/discard", s.discardSession)
-	paired("POST /api/sessions/{id}/task", s.sessionToTask)
-	paired("POST /api/worker/turns/{seq}/events", s.turnEvents)
-	paired("POST /api/worker/turns/{seq}/done", s.turnDone)
-	paired("GET /api/worker/turns/{seq}/stop", s.turnStop)
-	paired("POST /api/worker/turns/{seq}/inbox", s.turnInbox)
-	paired("POST /api/conversations/{id}/settings", s.settings)
-	paired("GET /api/context", s.candidates)
-	paired("POST /api/digests", s.digest)
 	paired("GET /api/proposals", s.proposals)
 	paired("POST /api/proposals/{id}/decide", s.decide)
 
 	paired("POST /api/queue", s.pause)
-	mux.Handle("POST /api/transcribe", guardAudio(s.paired(s.transcribe)))
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/found", s.found)
@@ -288,7 +250,6 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/secrets", s.listSecrets)
 	paired("POST /api/secrets", s.setSecret)
 	paired("POST /api/tasks/{id}/secret", s.giveTaskSecret)
-	paired("POST /api/sessions/{id}/secret", s.giveSessionSecret)
 	paired("POST /api/settings/projects", s.saveProject)
 	paired("POST /api/settings/keys", s.saveKey)
 	paired("GET /api/github", s.gitHubState)
@@ -505,14 +466,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	s.adoptZone(r)
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	out := map[string]any{"device": d.ID, "name": d.Name, "paired": d.Created}
-	if s.Strange != nil {
-		c := s.Strange.Config.Get().Strange
-		out["strange"] = map[string]string{"model": c.Model, "effort": c.Effort}
-	}
 	if s.Config != nil {
-		c := s.Config.Get()
-		out["voice"] = map[string]any{"ready": s.voiceReady(), "send": c.Voice.Send}
-		out["machine"] = c.Machine
+		out["machine"] = s.Config.Get().Machine
 	}
 	out["access"] = s.Access != nil
 	if s.Access != nil {

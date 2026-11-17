@@ -8,13 +8,10 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// The user's brain, through kamar's tools: what their notes say, for Strange and their own sessions to read, and
-// notes Strange proposes, which the user approves like any of its proposals.
+// The user's brain, through kamar's tools: what their notes say, for the user's sessions to read.
 
 // noteFormat is how a note of the brain is written.
 const noteFormat = "markdown with a YAML frontmatter that has name (a short kebab-case slug), description (one line that says " +
@@ -135,32 +132,4 @@ func readNote(_ context.Context, s *Server, args json.RawMessage) (any, error) {
 		out["archived"] = true
 	}
 	return out, nil
-}
-
-// noteItem is a note Strange proposes, checked as the brain checks a note before it keeps it.
-func (s *Server) noteItem(shelf, path, content string) (store.Item, error) {
-	if strings.TrimSpace(content) == "" {
-		return store.Item{}, errors.New("a note needs the whole note in note")
-	}
-	n, err := note.Parse([]byte(content))
-	if err != nil {
-		return store.Item{}, fmt.Errorf("the note is not in the brain's format: %w", err)
-	}
-	if found := secrets.Scan([]byte(content)); len(found) > 0 {
-		return store.Item{}, fmt.Errorf("the note holds what looks like a secret: %s", secrets.List(found))
-	}
-	item := store.Item{Kind: store.ItemNote, Note: content, Task: n.Name + ": " + n.Description}
-	if path != "" {
-		if _, err := s.Store.BrainFile(path); err != nil {
-			return store.Item{}, fmt.Errorf("no note %s to rewrite", path)
-		}
-		item.Path = path
-		item.Shelf, _ = memory.ShelfOf(path)
-		return item, nil
-	}
-	if _, err := memory.Folder(shelf); err != nil {
-		return store.Item{}, err
-	}
-	item.Shelf = shelf
-	return item, nil
 }

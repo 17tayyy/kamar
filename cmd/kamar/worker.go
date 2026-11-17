@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -22,7 +21,6 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
-	"github.com/17tayyy/kamar/internal/voice"
 )
 
 // workerConfig is how this computer reaches kamar's server: its address, this computer's name and token there, how
@@ -34,9 +32,6 @@ type workerConfig struct {
 	Token        string `yaml:"token"`
 	AccessID     string `yaml:"access_id,omitempty"`
 	AccessSecret string `yaml:"access_secret,omitempty"`
-	// Voice says whether this computer transcribes what the user says for kamar; by default it does when it has an
-	// NVIDIA GPU and uv to run the transcriber with.
-	Voice *bool `yaml:"voice,omitempty"`
 }
 
 func workerFile() (string, error) {
@@ -111,42 +106,6 @@ func keepBrain(ctx context.Context, wc workerConfig, say func(string)) {
 	}
 }
 
-// transcriber is kamar whisper on this computer, started only when a recording comes, or nil when this computer
-// does not transcribe.
-func (wc workerConfig) transcriber(say func(string)) *voice.Local {
-	if wc.Voice != nil && !*wc.Voice {
-		return nil
-	}
-	if wc.Voice == nil && !hasGPU() {
-		return nil
-	}
-	if _, err := exec.LookPath("uv"); err != nil {
-		return nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return nil
-	}
-	l := &voice.Local{Command: []string{exe, "whisper", "--port", "8178"}, Idle: 10 * time.Minute, Say: say}
-	if dir, err := os.UserCacheDir(); err == nil {
-		_ = os.MkdirAll(filepath.Join(dir, "kamar"), 0o700)
-		if f, err := os.OpenFile(filepath.Join(dir, "kamar", "whisper.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
-			l.Log = f
-		}
-	}
-	return l
-}
-
-// hasGPU says whether this computer has an NVIDIA GPU the transcriber can use, as WSL on a Windows PC with one does.
-func hasGPU() bool {
-	for _, bin := range []string{"nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi"} {
-		if exec.Command(bin, "-L").Run() == nil {
-			return true
-		}
-	}
-	return false
-}
-
 func newWorkerCmd() *cobra.Command {
 	var af agentFlags
 	var slots int
@@ -184,11 +143,6 @@ func newWorkerCmd() *cobra.Command {
 					id, err := identity(author)
 					return id, err == nil
 				},
-			}
-			if listener := wc.transcriber(say); listener != nil {
-				w.Transcribe = listener.Transcribe
-				defer listener.Stop()
-				say("transcribing what you say to Strange here too, with the GPU; the transcriber runs only while it is used")
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

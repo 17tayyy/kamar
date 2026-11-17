@@ -1,6 +1,6 @@
-import { BookOpen, CornerDownLeft, FolderPlus, GitPullRequest, LayoutGrid, MessageCircle, Newspaper, Pause, Play, Plus, Rocket, Search, Settings, SquareTerminal, Sun } from "lucide-react";
+import { BookOpen, CornerDownLeft, FolderPlus, GitPullRequest, LayoutGrid, Pause, Play, Plus, Rocket, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type ConversationLine, type PullLine, type TaskLine } from "../api";
+import { api, type PullLine, type TaskLine } from "../api";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { setPaused } from "./Queue";
@@ -9,12 +9,11 @@ import { PullIcon, StatusIcon } from "./Status";
 type Item = { group: string; icon: ReactNode; label: string; keys?: string[]; run: () => void; text: string };
 
 // Palette finds anything in kamar and does anything there, by typing: Ctrl+K opens it.
-export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClose: () => void; onNewTask: () => void; onDigest: () => void; onAsk: () => void; paused: boolean }) {
+export function Palette({ onClose, onNewTask, paused }: { onClose: () => void; onNewTask: () => void; paused: boolean }) {
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const [tasks, setTasks] = useState<TaskLine[]>([]);
   const [pulls, setPulls] = useState<PullLine[]>([]);
-  const [convs, setConvs] = useState<ConversationLine[]>([]);
   const list = useRef<HTMLDivElement>(null);
 
   const [notes, setNotes] = useState<{ path: string; name: string; description: string; shelf: string }[]>([]);
@@ -23,7 +22,6 @@ export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClo
     if (!words) {
       setTasks([]);
       setPulls([]);
-      setConvs([]);
       setNotes([]);
       return;
     }
@@ -31,7 +29,6 @@ export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClo
       const e = encodeURIComponent(words);
       api<TaskLine[]>("/tasks?limit=8&q=" + e).then(setTasks).catch(() => {});
       api<PullLine[]>("/pulls?state=all&limit=6&q=" + e).then(setPulls).catch(() => {});
-      api<ConversationLine[]>("/conversations?limit=6&q=" + e).then(setConvs).catch(() => {});
       api<{ path: string; name: string; description: string; shelf: string }[]>("/memory/notes?q=" + e).then((n) => setNotes(n.slice(0, 6))).catch(() => {});
     }, 180);
     return () => window.clearTimeout(timer);
@@ -41,13 +38,8 @@ export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClo
   const items = useMemo<Item[]>(() => {
     const actions: Item[] = [
       { group: t("palette.actions"), icon: <Plus size={15} />, label: t("task.new"), keys: ["C"], run: onNewTask, text: "" },
-      { group: t("palette.actions"), icon: <MessageCircle size={15} />, label: t("strange.ask"), keys: ["Mod", "J"], run: onAsk, text: "" },
-      { group: t("palette.actions"), icon: <SquareTerminal size={15} />, label: t("sessions.new"), run: go("/sessions/new"), text: "" },
       { group: t("palette.actions"), icon: paused ? <Play size={15} /> : <Pause size={15} />, label: paused ? t("queue.resumeLong") : t("queue.pauseLong"), run: () => setPaused(!paused), text: "" },
-      { group: t("palette.actions"), icon: <Newspaper size={15} />, label: t("strange.digest"), run: onDigest, text: "" },
       { group: t("palette.goTo"), icon: <Sun size={15} />, label: t("nav.now"), keys: ["G", "N"], run: go("/"), text: "" },
-      { group: t("palette.goTo"), icon: <MessageCircle size={15} />, label: t("nav.strange"), keys: ["G", "S"], run: go("/strange"), text: "" },
-      { group: t("palette.goTo"), icon: <SquareTerminal size={15} />, label: t("nav.sessions"), keys: ["G", "X"], run: go("/sessions"), text: "" },
       { group: t("palette.goTo"), icon: <LayoutGrid size={15} />, label: t("nav.tasks"), keys: ["G", "T"], run: go("/tasks"), text: "" },
       { group: t("palette.goTo"), icon: <GitPullRequest size={15} />, label: t("nav.pulls"), keys: ["G", "P"], run: go("/pulls"), text: "" },
       { group: t("palette.goTo"), icon: <Rocket size={15} />, label: t("nav.releases"), keys: ["G", "R"], run: go("/releases"), text: "" },
@@ -63,15 +55,10 @@ export function Palette({ onClose, onNewTask, onDigest, onAsk, paused }: { onClo
       ...actions.filter((a) => fits(a.text)),
       ...tasks.map((x) => ({ group: t("nav.tasks"), icon: <StatusIcon state={x.state} />, label: x.task, run: go("/tasks/" + x.id), text: "" })),
       ...pulls.map((p) => ({ group: t("nav.pulls"), icon: <PullIcon state={p.state} />, label: `${p.title}`, run: go("/pulls/" + p.pull.replace("#", "/")), text: "" })),
-      ...convs.map((c) =>
-        c.kind === "session"
-          ? { group: t("nav.sessions"), icon: <SquareTerminal size={15} />, label: c.title || c.id, run: go("/sessions/" + c.id), text: "" }
-          : { group: t("nav.strange"), icon: <MessageCircle size={15} />, label: c.title || c.id, run: go("/strange/" + c.id), text: "" },
-      ),
       ...notes.map((n) => ({ group: t("nav.memory"), icon: <BookOpen size={15} />, label: n.name, run: go("/memory?note=" + encodeURIComponent(n.path)), text: "" })),
     ];
     return found;
-  }, [q, tasks, pulls, convs, notes, onNewTask, onDigest, onAsk, paused]);
+  }, [q, tasks, pulls, notes, onNewTask, paused]);
 
   useEffect(() => setAt(0), [q]);
   useEffect(() => {

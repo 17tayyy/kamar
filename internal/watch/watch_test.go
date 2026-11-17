@@ -314,7 +314,7 @@ func TestKamarWritesTheNotesOfNewReleasesItself(t *testing.T) {
 func TestAMergedPullRequestOfATaskIsHeardOfOnce(t *testing.T) {
 	w := newWorld(t)
 	var heard []string
-	w.watcher.Closed = func(_ context.Context, task, session string) { heard = append(heard, task+"|"+session) }
+	w.watcher.Closed = func(_ context.Context, task string) { heard = append(heard, task) }
 	if err := w.watcher.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestAMergedPullRequestOfATaskIsHeardOfOnce(t *testing.T) {
 	w.closed7 = true
 	w.watcher.Sync(context.Background())
 	w.watcher.Sync(context.Background())
-	if len(heard) != 1 || heard[0] != w.taskID+"|" {
+	if len(heard) != 1 || heard[0] != w.taskID {
 		t.Errorf("heard %v", heard)
 	}
 }
