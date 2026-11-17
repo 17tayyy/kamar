@@ -44,22 +44,23 @@ type sessionState struct {
 // ClaimedTurn is a turn of a session a computer is to run: talk to its agent, or, as Action says, publish its branch
 // or discard it.
 type ClaimedTurn struct {
-	Seq       int64  `json:"seq"`
-	Action    string `json:"action,omitempty"`
-	Session   string `json:"session"`
-	Message   int    `json:"message"`
-	Source    string `json:"source"`
-	Base      string `json:"base,omitempty"`
-	Text      string `json:"text,omitempty"`
-	Resume    string `json:"resume,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Effort    string `json:"effort,omitempty"`
-	Untrusted bool   `json:"untrusted,omitempty"`
-	Setup     string `json:"setup,omitempty"`
-	GitHub    string `json:"github,omitempty"`
-	Author    string `json:"author,omitempty"`
-	Title     string `json:"title,omitempty"`
-	Body      string `json:"body,omitempty"`
+	Seq       int64             `json:"seq"`
+	Action    string            `json:"action,omitempty"`
+	Session   string            `json:"session"`
+	Message   int               `json:"message"`
+	Source    string            `json:"source"`
+	Base      string            `json:"base,omitempty"`
+	Text      string            `json:"text,omitempty"`
+	Resume    string            `json:"resume,omitempty"`
+	Model     string            `json:"model,omitempty"`
+	Effort    string            `json:"effort,omitempty"`
+	Untrusted bool              `json:"untrusted,omitempty"`
+	Setup     string            `json:"setup,omitempty"`
+	Secrets   map[string]string `json:"secrets,omitempty"`
+	GitHub    string            `json:"github,omitempty"`
+	Author    string            `json:"author,omitempty"`
+	Title     string            `json:"title,omitempty"`
+	Body      string            `json:"body,omitempty"`
 }
 
 // TurnDone is how a computer says a session's turn ended.
@@ -229,7 +230,8 @@ func (s *Server) runSessionTurn(c store.Conversation, seq int, text string) erro
 		var used []strange.Used
 		model := ""
 		res, err := s.Sessions.Session(ctx, factory.SessionTurn{ID: c.ID, Source: c.Source, Base: c.Base, Text: text, Resume: c.Session,
-			Model: c.Model, Effort: c.Effort, Seq: seq, Untrusted: c.Untrusted, Setup: s.setupFor(c.Source), Inbox: inbox, OnEvent: func(e agent.Event) {
+			Model: c.Model, Effort: c.Effort, Seq: seq, Untrusted: c.Untrusted, Setup: s.setupFor(c.Source), Secrets: s.secretsFor(c.Source),
+			Inbox: inbox, OnEvent: func(e agent.Event) {
 				collect(e, &texts, &used, &model)
 				on(e)
 			}})
@@ -572,7 +574,7 @@ func (s *Server) claimTurns(ctx context.Context, machine, device string) []Claim
 			continue
 		}
 		ct := ClaimedTurn{Seq: t.Seq, Action: t.Action, Session: c.ID, Message: t.Message, Source: c.Source, Base: c.Base, Text: t.Text,
-			Resume: c.Session, Model: c.Model, Effort: c.Effort, Untrusted: c.Untrusted, Setup: s.setupFor(c.Source), GitHub: s.tokenFor(ctx, c.Source)}
+			Resume: c.Session, Model: c.Model, Effort: c.Effort, Untrusted: c.Untrusted, Setup: s.setupFor(c.Source), Secrets: s.secretsFor(c.Source), GitHub: s.tokenFor(ctx, c.Source)}
 		if t.Action == "discard" {
 			ct.Text = ""
 		}

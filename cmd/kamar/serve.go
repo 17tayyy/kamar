@@ -29,6 +29,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/vault"
 	"github.com/17tayyy/kamar/internal/voice"
 	"github.com/17tayyy/kamar/internal/watch"
 	"github.com/17tayyy/kamar/internal/web"
@@ -108,6 +109,14 @@ func newServeCmd() *cobra.Command {
 			}
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.SetupFor = setupOf(cfg)
+			secrets := &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
+			w.Exec.SecretsFor = func(source string) map[string]string {
+				env, err := secrets.Env(source)
+				if err != nil {
+					say("opening the secrets of " + source + ": " + err.Error())
+				}
+				return env
+			}
 			w.Exec.OnStart = in.Started
 			var ln net.Listener
 			if listen != "" {
@@ -128,6 +137,7 @@ func newServeCmd() *cobra.Command {
 			apps.Notes = f.ReleaseNotes
 			apps.Sessions, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
+			apps.Vault = secrets
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {

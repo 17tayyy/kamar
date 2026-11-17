@@ -418,6 +418,61 @@ function Repos({ s, save, onAdded }: { s: SettingsData; save: Save; onAdded: (s:
   );
 }
 
+// RepoSecrets are a repository's secrets by name, with a way to add one, which is never shown again, and to forget
+// one.
+function RepoSecrets({ source }: { source: string }) {
+  const { data, reload } = useData<{ name: string; updated: string }[]>("/secrets?repo=" + encodeURIComponent(source));
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function add() {
+    if (!name.trim() || !value.trim() || busy) return;
+    setBusy(true);
+    try {
+      await api("/secrets", { repo: source, name: name.trim().toUpperCase(), value });
+      setName("");
+      setValue("");
+      reload();
+      toast(t("settings.saved"));
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function forget(n: string) {
+    try {
+      await api("/secrets", { repo: source, name: n, delete: true });
+      reload();
+      toast(t("secrets.deleted", { name: n }));
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    }
+  }
+  return (
+    <div className="secrets">
+      {data && data.length === 0 && <div className="faint secrets-none">{t("secrets.none")}</div>}
+      {data?.map((x) => (
+        <div className="secret-line" key={x.name}>
+          <KeyRound size={13} className="faint" />
+          <code>{x.name}</code>
+          <span className="faint">••••••••</span>
+          <button className="icon-btn" onClick={() => forget(x.name)} title={t("common.remove")} aria-label={t("common.remove")}>
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+      <div className="secret-add">
+        <input className="input mono" value={name} placeholder={t("secrets.name")} spellCheck={false} onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} />
+        <input className="input mono" type="password" autoComplete="off" value={value} placeholder={t("secrets.value")} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <button className="btn" disabled={busy || !name.trim() || !value.trim()} onClick={add}>
+          <Plus size={13} /> {t("secrets.add")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // RepoSuggestion is what an agent proposed for a repository's setup and checks, in its settings, or the button that
 // has one propose it.
 function RepoSuggestion({ r, onUse }: { r: RepoSetting; onUse: (s: Suggestion) => void }) {
@@ -510,6 +565,9 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
       />
       <Field label={t("settings.setup")} desc={t("settings.setupDesc")} wide>
         <textarea className="textarea input mono" rows={3} value={setup} placeholder={t("settings.setupHint")} onChange={(e) => setSetup(e.target.value)} />
+      </Field>
+      <Field label={t("secrets.title")} desc={t("secrets.desc")} wide>
+        <RepoSecrets source={r.source} />
       </Field>
       <Field label={t("settings.gates")} desc={t("settings.gatesDesc")} wide>
         <div className="gates">

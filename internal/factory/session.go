@@ -2,8 +2,10 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // A session is a conversation with a Claude Code of the user's, in a worktree of its own on a repository, outside
@@ -35,6 +38,8 @@ type SessionTurn struct {
 	Inbox func() []string
 	// Setup readies the session's worktree the first time: the repository's setup command, if it has one.
 	Setup string
+	// Secrets are the repository's secrets, name to value, in the agent's environment and hidden from its log.
+	Secrets map[string]string
 	// Untrusted says the branch is someone else's, such as a teammate's pull request: the repository's own Claude
 	// Code settings, which that code carries, are not loaded, so its hooks and env never run.
 	Untrusted bool
@@ -80,19 +85,29 @@ func (f Factory) Session(ctx context.Context, t SessionTurn) (SessionResult, err
 	if err != nil {
 		return SessionResult{}, err
 	}
-	out := SessionResult{Dir: w.Dir, Branch: w.Branch, Base: w.Base}
+	res := SessionResult{Dir: w.Dir, Branch: w.Branch, Base: w.Base}
 	path := filepath.Join(f.Data, "runs", "sessions", t.ID, strconv.Itoa(t.Seq)+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return out, err
+		return res, err
 	}
 	log, err := os.Create(path)
 	if err != nil {
-		return out, err
+		return res, err
 	}
 	defer log.Close()
 	runner := f.Runner
 	if t.OnEvent != nil {
 		runner.OnEvent = t.OnEvent
+	}
+	var logged io.Writer = log
+	if len(t.Secrets) > 0 {
+		logged = redactWriter{w: log, secrets: t.Secrets}
+		if on := runner.OnEvent; on != nil {
+			runner.OnEvent = func(e agent.Event) {
+				e.Raw = json.RawMessage(vault.Redact(string(e.Raw), t.Secrets))
+				on(e)
+			}
+		}
 	}
 	model, effort := t.Model, t.Effort
 	if model == "" {
@@ -107,16 +122,27 @@ func (f Factory) Session(ctx context.Context, t SessionTurn) (SessionResult, err
 	if t.Untrusted {
 		settings = untrustedSettings
 	}
-	out.Agent, err = runner.Run(actx, agent.Spec{Dir: w.Dir, Prompt: t.Text, Tools: []string{"default"}, Bypass: true, Resume: t.Resume,
-		Model: model, Effort: effort, MaxTurns: 300, Settings: settings, Untrusted: t.Untrusted, Env: f.Identity.Env(), Log: log, Partial: true,
-		Inbox: t.Inbox})
+	res.Agent, err = runner.Run(actx, agent.Spec{Dir: w.Dir, Prompt: t.Text, Tools: []string{"default"}, Bypass: true, Resume: t.Resume,
+		Model: model, Effort: effort, MaxTurns: 300, Settings: settings, Untrusted: t.Untrusted, Env: append(f.Identity.Env(), secretEnv(t.Secrets)...),
+		Log: logged, Partial: true, Inbox: t.Inbox, AppendSystem: sessionSecrets(t.Secrets)})
+	res.Agent.Text = vault.Redact(res.Agent.Text, t.Secrets)
 	if err != nil {
-		return out, err
+		return res, err
 	}
-	out.Changes, _ = w.WorkingChanges(ctx, 1<<20)
-	out.Log, _ = w.Log(ctx)
-	out.DiffStat, _ = w.WorkingDiffStat(ctx)
-	return out, nil
+	res.Changes, _ = w.WorkingChanges(ctx, 1<<20)
+	res.Log, _ = w.Log(ctx)
+	res.DiffStat, _ = w.WorkingDiffStat(ctx)
+	return res, nil
+}
+
+// sessionSecrets tells a session's agent which secrets it has in its environment and how to ask for one it lacks, so
+// that no value goes through the conversation.
+func sessionSecrets(secrets map[string]string) string {
+	s := "Kamar runs this session. Never ask the user to paste a secret (an API key, a token, a password) in the conversation, and never print, echo, log or commit one."
+	if names := secretNames(secrets); len(names) > 0 {
+		s += " These secrets are in your environment, by name: " + strings.Join(names, ", ") + ". Use them through the environment variable, without printing them."
+	}
+	return s + " If you need one you lack, end your reply with a line that says only " + secretMarker + ", followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for: the user stores it in kamar, which gives it to you in your environment from your next turn."
 }
 
 // PublishSession commits what a session left, pushes its branch and opens a draft pull request with title and body.

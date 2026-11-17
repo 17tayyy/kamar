@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // Server answers for kamar: Tools are the user's own tools, as kamar mcp serves them; Data is kamar's data folder,
@@ -56,6 +57,8 @@ type Server struct {
 	GitHubAPI string
 	// Sessions runs sessions on kamar's server, and Publisher pushes their branches and opens their pull requests.
 	Sessions SessionRunner
+	// Vault, when set, keeps the secrets the user gives the agents.
+	Vault *vault.Vault
 	// Detector, when set, has an agent read a repository and propose its setup and gates.
 	Detector  func(ctx context.Context, source, base string) (factory.RepoSetup, error)
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
@@ -281,6 +284,10 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/repos/detect", s.detectRepo)
 	paired("POST /api/settings/repos/suggestion", s.decideSuggestion)
 	paired("GET /api/suggestions", s.suggestions)
+	paired("GET /api/secrets", s.listSecrets)
+	paired("POST /api/secrets", s.setSecret)
+	paired("POST /api/tasks/{id}/secret", s.giveTaskSecret)
+	paired("POST /api/sessions/{id}/secret", s.giveSessionSecret)
 	paired("POST /api/settings/projects", s.saveProject)
 	paired("POST /api/settings/keys", s.saveKey)
 	paired("GET /api/github", s.gitHubState)

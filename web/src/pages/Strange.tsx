@@ -4,6 +4,7 @@ import { api, changed, useData, useLive, usePaged, type Attached, type Conversat
 import { Chip, Composer, modelName, type Command } from "../components/Composer";
 import { Orbit, StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
+import { SecretForm, secretAsked } from "../components/SecretForm";
 import { Answer, withPart, Working } from "../components/Turn";
 import { dismiss, later, toast } from "../components/Toast";
 import { contextMenu } from "../components/ContextMenu";
@@ -545,13 +546,19 @@ export function Chat({
                       window.setTimeout(() => setDraft(e.text), 0);
                     }} />
                 ) : e.role === "strange" || e.role === "agent" ? (
+                  <>
                   <Answer
-                    text={e.text}
+                    text={(c.kind === "session" && e.key === lastKey(c) && !busy && secretAsked(e.text)?.says) || e.text}
                     tools={e.tools}
                     model={e.model}
                     modelLabel={e.model ? modelName(e.model) : undefined}
                     onRetry={!busy && lastUser && e.key === lastKey(c) ? () => send(lastUser.text, lastUser.context || []) : undefined}
                   />
+                  {c.kind === "session" && e.key === lastKey(c) && !busy && (() => {
+                    const ask = secretAsked(e.text);
+                    return ask && <SecretForm name={ask.name} why={ask.why} path={`/sessions/${c.id}/secret`} />;
+                  })()}
+                  </>
                 ) : (
                   <div className="msg-note">
                     <Info size={13} style={{ flex: "none" }} />

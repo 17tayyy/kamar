@@ -5,12 +5,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // Task is one piece of work on a repository: its id, where the repository is, what to do, and the checks that judge
@@ -40,6 +44,9 @@ type Task struct {
 	Inbox func() []string
 	// Setup readies a new worktree before the agent starts: the repository's setup command, if it has one.
 	Setup string
+	// Secrets are the repository's secrets, name to value, which the setup, the agent and the gates get in their
+	// environment and every log and report of the run hides.
+	Secrets map[string]string
 }
 
 // Limits bound the work: turns and time for each agent run, time for each gate, and the rounds of implementing,
@@ -137,6 +144,9 @@ type Report struct {
 	Why        string
 	// Question is what the agent asks the user before it goes on; the task waits for the answer.
 	Question string `json:",omitempty"`
+	// Secret is the name of a secret the agent asked for, with Question saying what it is for; the task waits for the
+	// user to store it.
+	Secret string `json:",omitempty"`
 	// Learned are the notes the agent proposes for the user's brain from what it learned, and Learn the run that
 	// asked it.
 	Learned []memory.Lesson `json:",omitempty"`
@@ -187,6 +197,11 @@ var (
 // agent asks the user something, the task stops there and waits for the answer, which goes on with it as t.Reply. A
 // run that stops short, by its limits or ctx, returns the report so far and the error.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
+	r, err := f.runTask(ctx, t)
+	return redactReport(r, t.Secrets), err
+}
+
+func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	r := Report{ID: t.ID}
 	if r.ID == "" {
 		r.ID = newID()
@@ -241,7 +256,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 			said = append(said, round.Told)
 			heardMu.Unlock()
 		case n == 1:
-			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes)
+			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, secretNames(t.Secrets))
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
@@ -269,6 +284,14 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 			return r, err
 		}
+		if says, name, why := secretAsked(round.Agent.Text); name != "" && !round.Agent.IsError {
+			round.Agent.Text, round.Asked, r.Question, r.Secret = says, why, why, name
+			if r.Question == "" {
+				r.Question = name
+			}
+			r.Rounds = append(r.Rounds, round)
+			break
+		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
 			round.Agent.Text, round.Asked, r.Question = says, q, q
 			r.Rounds = append(r.Rounds, round)
@@ -282,7 +305,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 			}
 			break
 		}
-		round.Gates = gates.Run(ctx, r.Worktree.Dir, t.Gates, f.limit(f.Limits.Gate, 15*time.Minute))
+		round.Gates = gates.RunEnv(ctx, r.Worktree.Dir, t.Gates, f.limit(f.Limits.Gate, 15*time.Minute), secretEnv(t.Secrets))
 		if !gates.Passed(round.Gates) {
 			r.Rounds = append(r.Rounds, round)
 			feedback = gateFeedback(round.Gates)
@@ -383,7 +406,17 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if t.OnEvent != nil {
 		runner.OnEvent = t.OnEvent
 	}
-	s.Dir, s.Log, s.Settings, s.Env = w.Dir, log, agentSettings, f.Identity.Env()
+	var out io.Writer = log
+	if len(t.Secrets) > 0 {
+		out = redactWriter{w: log, secrets: t.Secrets}
+		if on := runner.OnEvent; on != nil {
+			runner.OnEvent = func(e agent.Event) {
+				e.Raw = json.RawMessage(vault.Redact(string(e.Raw), t.Secrets))
+				on(e)
+			}
+		}
+	}
+	s.Dir, s.Log, s.Settings, s.Env = w.Dir, out, agentSettings, append(f.Identity.Env(), secretEnv(t.Secrets)...)
 	if s.Untrusted {
 		s.Settings = untrustedSettings
 	}
@@ -414,7 +447,7 @@ func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) 
 		env = append(env, fmt.Sprintf("KAMAR_PORT=%d", l.Addr().(*net.TCPAddr).Port))
 		l.Close()
 	}
-	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), env)
+	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), append(env, secretEnv(t.Secrets)...))
 	if o.OK {
 		if err := w.IgnoreUntracked(ctx); err != nil {
 			o.OK, o.Output = false, o.Output+"\nkamar could not keep what the setup made out of commits: "+err.Error()
@@ -474,4 +507,53 @@ func newID() string {
 	raw := make([]byte, 4)
 	_, _ = rand.Read(raw)
 	return hex.EncodeToString(raw)
+}
+
+// secretEnv is a run's secrets as environment variables.
+func secretEnv(secrets map[string]string) []string {
+	env := make([]string, 0, len(secrets))
+	for name, value := range secrets {
+		env = append(env, name+"="+value)
+	}
+	sort.Strings(env)
+	return env
+}
+
+func secretNames(secrets map[string]string) []string {
+	names := make([]string, 0, len(secrets))
+	for name := range secrets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// redactWriter hides the values of a run's secrets in what it writes to its log.
+type redactWriter struct {
+	w       io.Writer
+	secrets map[string]string
+}
+
+func (r redactWriter) Write(p []byte) (int, error) {
+	if _, err := r.w.Write([]byte(vault.Redact(string(p), r.secrets))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// redactReport hides the values of a run's secrets in all its report says: what the agents said and ran, the gates'
+// output, the setup's, the notes they propose.
+func redactReport(r Report, secrets map[string]string) Report {
+	if len(secrets) == 0 {
+		return r
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return r
+	}
+	var out Report
+	if err := json.Unmarshal([]byte(vault.Redact(string(raw), secrets)), &out); err != nil {
+		return r
+	}
+	return out
 }

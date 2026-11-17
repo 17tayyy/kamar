@@ -4,6 +4,7 @@ import { api, changed, type TaskLine } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
+import { SecretForm } from "./SecretForm";
 import { toast } from "./Toast";
 
 // useGoOn sends what the user tells a task's agent: the answer to its question, or how to go on. The same agent goes
@@ -69,10 +70,18 @@ export function AskCard({ task }: { task: TaskLine }) {
           </a>
         </div>
       </div>
-      <div className="ask-question">{task.question}</div>
-      <div className="proposal-foot">
-        <Reply task={task} placeholder={t("ask.placeholder")} label={t("ask.send")} />
-      </div>
+      {task.secret ? (
+        <div className="proposal-foot">
+          <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />
+        </div>
+      ) : (
+        <>
+          <div className="ask-question">{task.question}</div>
+          <div className="proposal-foot">
+            <Reply task={task} placeholder={t("ask.placeholder")} label={t("ask.send")} />
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -80,6 +89,12 @@ export function AskCard({ task }: { task: TaskLine }) {
 // GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on.
 export function GoOn({ task }: { task: TaskLine }) {
   const asks = task.state === "waiting";
+  if (asks && task.secret)
+    return (
+      <div className="block next">
+        <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />
+      </div>
+    );
   // A done task goes on with what the user wants changed after reading it, until its pull request is merged.
   const done = task.state === "done";
   return (

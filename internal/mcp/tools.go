@@ -314,6 +314,8 @@ type taskLine struct {
 	Machine string `json:"machine,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
 	Question string `json:"question,omitempty"`
+	// Secret is the name of a secret its agent asked for, which the user stores in kamar for it to go on.
+	Secret string `json:"secret,omitempty"`
 }
 
 func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
@@ -331,7 +333,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if t.State == store.Waiting {
 		if r, ok := report(t); ok {
-			l.Question = r.Question
+			l.Question, l.Secret = r.Question, r.Secret
 		}
 	}
 	l.PRState = s.prState(t)

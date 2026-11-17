@@ -257,6 +257,7 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	if ct.Notes != "" {
 		exec.NotesFor = func(context.Context, store.Task) string { return ct.Notes }
 		exec.SetupFor = func(string) string { return ct.Setup }
+		exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
 	}
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.
@@ -406,7 +407,7 @@ func (w *Worker) session(ctx context.Context, ct ClaimedTurn) {
 		}
 	}
 	t := factory.SessionTurn{ID: ct.Session, Source: ct.Source, Base: ct.Base, Text: ct.Text, Resume: ct.Resume, Model: ct.Model, Effort: ct.Effort,
-		Seq: ct.Message, Untrusted: ct.Untrusted, Setup: ct.Setup}
+		Seq: ct.Message, Untrusted: ct.Untrusted, Setup: ct.Setup, Secrets: ct.Secrets}
 	done := TurnDone{}
 	switch ct.Action {
 	case "discard":

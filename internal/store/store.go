@@ -74,6 +74,9 @@ type Store struct {
 	db *sql.DB
 }
 
+// DB is the database itself, for what keeps tables of its own in it, such as the vault of secrets.
+func (s *Store) DB() *sql.DB { return s.db }
+
 var migrations = []string{`
 CREATE TABLE tasks (
 	id          TEXT PRIMARY KEY,

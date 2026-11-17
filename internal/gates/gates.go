@@ -60,6 +60,15 @@ func Run(ctx context.Context, dir string, gs []Gate, timeout time.Duration) []Ou
 	return outcomes
 }
 
+// RunEnv runs the gates as Run does, with env besides the clean environment, such as the run's secrets.
+func RunEnv(ctx context.Context, dir string, gs []Gate, timeout time.Duration, env []string) []Outcome {
+	outcomes := make([]Outcome, 0, len(gs))
+	for _, g := range gs {
+		outcomes = append(outcomes, run(ctx, dir, g, timeout, env))
+	}
+	return outcomes
+}
+
 // Setup runs a repository's setup command in a new worktree, with env besides the clean environment.
 func Setup(ctx context.Context, dir, command string, timeout time.Duration, env []string) Outcome {
 	return run(ctx, dir, Gate{Name: "setup", Command: command}, timeout, env)

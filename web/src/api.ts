@@ -18,6 +18,8 @@ export interface TaskLine {
   machine?: string;
   // question is what the agent of a waiting task asks the user.
   question?: string;
+  // secret is the name of a secret it asks for, which the user stores in kamar for it to go on.
+  secret?: string;
 }
 
 // Machine is one of the user's computers that runs tasks for kamar.

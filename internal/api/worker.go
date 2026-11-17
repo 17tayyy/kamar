@@ -72,6 +72,8 @@ type ClaimedTask struct {
 	Learn bool   `json:"learn,omitempty"`
 	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
 	Setup string `json:"setup,omitempty"`
+	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
+	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +136,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				ct.Language = c.Strange.Language
 				ct.Learn = c.Learns()
 			}
-			ct.Setup = s.setupFor(t.Source)
+			ct.Setup, ct.Secrets = s.setupFor(t.Source), s.secretsFor(t.Source)
 			if s.NotesFor != nil {
 				ct.Notes = s.NotesFor(r.Context(), t)
 			}

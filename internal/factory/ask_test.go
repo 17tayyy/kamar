@@ -115,3 +115,40 @@ func TestATaskWhoseWorktreeIsGoneCannotGoOn(t *testing.T) {
 		t.Errorf("Run = %v", err)
 	}
 }
+
+func TestASecretReachesTheRunAndNeverItsReport(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "says-1", "Done, and I saw sk_live_abc123 on the way.")
+	f := fk.factory(t, false)
+	secrets := map[string]string{"STRIPE_KEY": "sk_live_abc123"}
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Secrets: secrets,
+		Gates: []gates.Gate{{Name: "key", Command: `test "$STRIPE_KEY" = sk_live_abc123 && echo "the key is $STRIPE_KEY"`}}})
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if out := r.Rounds[0].Gates[0].Output; !strings.Contains(out, "[secret STRIPE_KEY]") || strings.Contains(out, "sk_live") {
+		t.Errorf("the gate's output = %q", out)
+	}
+	if strings.Contains(r.Rounds[0].Agent.Text, "sk_live") {
+		t.Errorf("the agent's summary keeps the secret: %q", r.Rounds[0].Agent.Text)
+	}
+	if prompt := fk.get(t, "prompt-1"); !strings.Contains(prompt, "These are in your environment, by name: STRIPE_KEY") || strings.Contains(prompt, "sk_live") {
+		t.Errorf("the prompt = %q", prompt)
+	}
+	logs, _ := filepath.Glob(filepath.Join(f.Data, "runs", r.ID, "*.jsonl"))
+	for _, l := range logs {
+		if b, _ := os.ReadFile(l); strings.Contains(string(b), "sk_live") {
+			t.Errorf("%s keeps the secret", l)
+		}
+	}
+
+	fk.set(t, "says-2", `I need to call Stripe.\nSECRET FOR THE USER\nSTRIPE_WEBHOOK_SECRET — to check the signature of Stripe's webhooks`)
+	r, err = f.Run(context.Background(), Task{Source: src, Text: "Check Stripe's webhooks"})
+	if err != nil || r.Secret != "STRIPE_WEBHOOK_SECRET" || r.Question != "to check the signature of Stripe's webhooks" || r.Done() {
+		t.Fatalf("asking for a secret: %+v, %v", r, err)
+	}
+	if r.Rounds[0].Agent.Text != "I need to call Stripe." {
+		t.Errorf("the agent's words = %q", r.Rounds[0].Agent.Text)
+	}
+}

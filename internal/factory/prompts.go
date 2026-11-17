@@ -2,6 +2,7 @@ package factory
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"text/template"
 
@@ -21,7 +22,9 @@ How to work:
 - Do not change tests to make them pass, unless the task is about those tests.
 - Write code, comments and commit messages in the language the repository already uses, whatever language the task is in.
 - Commit your work with git when it is done, with a message that says what changed and why. Do not push: kamar pushes the branch and opens the pull request.
-- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle: which of two designs, how a behaviour should work, an access or a secret you lack. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question: short, clear to someone who has not seen this session, with the options you see and the one you would pick. Once they answer, you go on from where you are. For anything smaller, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
+- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle: which of two designs, how a behaviour should work, an access you lack. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question: short, clear to someone who has not seen this session, with the options you see and the one you would pick. Once they answer, you go on from where you are. For anything smaller, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
+
+- Secrets: never ask for a secret's value in your reply, and never print, echo, log or commit one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for. The user stores it in kamar, which gives it to you in your environment, and you go on.
 
 When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed, how you checked it, and anything left open or decided on your own. No introduction, no repeating the task, no closing remarks.
 `))
@@ -69,6 +72,33 @@ func asked(reply string) (says, question string) {
 	return reply, ""
 }
 
+// secretMarker is the line with which an agent ends its reply to ask the user for a secret it lacks, followed by its
+// name and what it is for.
+const secretMarker = "SECRET FOR THE USER"
+
+var secretName = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,63}`)
+
+// secretAsked splits an agent's reply at the line that asks for a secret: what it says before, and the secret's name
+// and what it is for, empty when it asks for none.
+func secretAsked(reply string) (says, name, why string) {
+	lines := strings.Split(reply, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.Trim(lines[i], " \t*#_`>:")
+		rest, ok := strings.CutPrefix(strings.ToUpper(line), secretMarker)
+		if !ok {
+			continue
+		}
+		after := strings.TrimSpace(strings.Trim(line[len(line)-len(rest):], " \t*_`:") + "\n" + strings.Join(lines[i+1:], "\n"))
+		name = secretName.FindString(after)
+		if name == "" {
+			return reply, "", ""
+		}
+		why = strings.TrimSpace(strings.Trim(strings.Replace(after, name, "", 1), " \t*_`:—-–\n"))
+		return strings.TrimSpace(strings.Join(lines[:i], "\n")), name, why
+	}
+	return reply, "", ""
+}
+
 func replyPrompt(w repo.Worktree, reply string, answered bool) (string, error) {
 	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered})
 }
@@ -97,8 +127,8 @@ Report only real problems, each with its file and line, what is wrong and what w
 How to write it: the summary in one or two sentences on the change as a whole. At most six findings, the ones that matter most first, folding together those that share a cause; each problem in one or two sentences that say what is wrong and what it breaks, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
-func implementPrompt(w repo.Worktree, task, notes string) (string, error) {
-	p, err := execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)})
+func implementPrompt(w repo.Worktree, task, notes string, secrets []string) (string, error) {
+	p, err := execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task), "Secrets": strings.Join(secrets, ", ")})
 	if err != nil || notes == "" {
 		return p, err
 	}

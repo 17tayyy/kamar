@@ -52,34 +52,36 @@ type Claimed struct {
 // GitHub token to work with, the language kamar writes in for the user, what the user's brain says for it, and
 // whether its agent says at the end what it learned.
 type ClaimedTask struct {
-	Task     store.Task `json:"task"`
-	Author   string     `json:"author"`
-	GitHub   string     `json:"github"`
-	Language string     `json:"language"`
-	Notes    string     `json:"notes"`
-	Learn    bool       `json:"learn"`
-	Setup    string     `json:"setup"`
+	Task     store.Task        `json:"task"`
+	Author   string            `json:"author"`
+	GitHub   string            `json:"github"`
+	Language string            `json:"language"`
+	Notes    string            `json:"notes"`
+	Learn    bool              `json:"learn"`
+	Setup    string            `json:"setup"`
+	Secrets  map[string]string `json:"secrets"`
 }
 
 // ClaimedTurn is a turn of a session the server hands this computer: talk to its agent, or, as Action says, publish
 // its branch or discard it.
 type ClaimedTurn struct {
-	Seq       int64  `json:"seq"`
-	Action    string `json:"action"`
-	Session   string `json:"session"`
-	Message   int    `json:"message"`
-	Source    string `json:"source"`
-	Base      string `json:"base"`
-	Text      string `json:"text"`
-	Resume    string `json:"resume"`
-	Model     string `json:"model"`
-	Effort    string `json:"effort"`
-	Untrusted bool   `json:"untrusted"`
-	Setup     string `json:"setup"`
-	GitHub    string `json:"github"`
-	Author    string `json:"author"`
-	Title     string `json:"title"`
-	Body      string `json:"body"`
+	Seq       int64             `json:"seq"`
+	Action    string            `json:"action"`
+	Session   string            `json:"session"`
+	Message   int               `json:"message"`
+	Source    string            `json:"source"`
+	Base      string            `json:"base"`
+	Text      string            `json:"text"`
+	Resume    string            `json:"resume"`
+	Model     string            `json:"model"`
+	Effort    string            `json:"effort"`
+	Untrusted bool              `json:"untrusted"`
+	Setup     string            `json:"setup"`
+	Secrets   map[string]string `json:"secrets"`
+	GitHub    string            `json:"github"`
+	Author    string            `json:"author"`
+	Title     string            `json:"title"`
+	Body      string            `json:"body"`
 }
 
 // TurnDone is how a turn of a session ended here, for the server to keep.

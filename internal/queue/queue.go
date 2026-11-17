@@ -38,8 +38,10 @@ type Exec struct {
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
 	Steer bool
 	// SetupFor, when set, is the setup command of a task's repository, which readies its new worktree.
-	SetupFor  func(source string) string
-	stopEvery time.Duration
+	SetupFor func(source string) string
+	// SecretsFor, when set, is the secrets of a task's repository, which its run gets in its environment.
+	SecretsFor func(source string) map[string]string
+	stopEvery  time.Duration
 }
 
 // Record is where a task's run is recorded: its plan usage, how it ended, its pull request, and whether someone
@@ -96,6 +98,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	ft := factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
 	if e.SetupFor != nil {
 		ft.Setup = e.SetupFor(t.Source)
+	}
+	if e.SecretsFor != nil {
+		ft.Secrets = e.SecretsFor(t.Source)
 	}
 	if e.Steer {
 		ft.Inbox = func() []string {

@@ -9315,3 +9315,90 @@ tr.ctx-on > td {
 .repo-suggest-notes .md p {
   margin: 0;
 }
+
+/* Secrets: given by the user, kept sealed, shown by name only. */
+.secret-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.secret-ask {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+}
+
+.secret-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.secret-row,
+.secret-add {
+  display: flex;
+  gap: 6px;
+}
+
+.secret-row .input,
+.secret-add .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.secret-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.secrets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.secret-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.secret-line code {
+  font-family: var(--mono);
+}
+
+.secret-line .icon-btn {
+  margin-left: auto;
+}
+
+.secret-add {
+  flex-wrap: wrap;
+}
+
+.secret-add .input:first-child {
+  flex: 1 1 140px;
+}
+
+.secret-add .input[type="password"] {
+  flex: 2 1 180px;
+}
+
+.secret-add .btn {
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .secret-row,
+  .secret-add {
+    flex-wrap: wrap;
+  }
+
+  .secret-add .input:first-child {
+    flex: 1 1 100%;
+  }
+}
