@@ -74,6 +74,9 @@ func Manifest(origin, name string) map[string]any {
 			"pull_requests": "write",
 			"issues":        "read",
 			"metadata":      "read",
+			// To follow a pull request's CI and fix it when it fails.
+			"checks":   "read",
+			"statuses": "read",
 		},
 	}
 }

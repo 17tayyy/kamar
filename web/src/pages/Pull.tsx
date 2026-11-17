@@ -452,7 +452,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
               <Prop label={t("prop.repo")}>{repo}</Prop>
               {activity && (
                 <Prop label={t("pull.ci")}>
-                  <Checks checks={activity.checks} />
+                  {activity.checks_forbidden ? <span className="faint">{t("pull.checksForbidden")}</span> : <Checks checks={activity.checks} />}
                 </Prop>
               )}
               {activity && (

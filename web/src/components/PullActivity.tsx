@@ -43,6 +43,8 @@ export interface Activity {
   line_comments: { author: string; body: string; path: string; line?: number; at: string; url: string }[];
   // automerge is how kamar merges it once it is ready, when the user asked it to.
   automerge?: string;
+  // checks_forbidden says GitHub would not let kamar read its CI.
+  checks_forbidden?: boolean;
 }
 
 async function act(path: string, action: string, extra: object = {}, done?: string) {

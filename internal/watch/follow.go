@@ -45,7 +45,10 @@ func (w *Watcher) Follow(ctx context.Context) error {
 			}
 			checks, err := client.Checks(ctx, gr, p.Pull.HeadSHA)
 			if err != nil {
-				errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+				// Without the Checks permission GitHub says 403 each time: say it once, not every few minutes.
+				if !strings.Contains(err.Error(), ": 403 ") || !w.toldForbidden(name) {
+					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+				}
 				continue
 			}
 			pending, failed := false, []github.Check{}
@@ -167,4 +170,17 @@ func clip(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// toldForbidden says whether kamar already said GitHub keeps it from reading a repository's checks, and from now on
+// it has.
+func (w *Watcher) toldForbidden(name string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.forbidden == nil {
+		w.forbidden = map[string]bool{}
+	}
+	told := w.forbidden[name]
+	w.forbidden[name] = true
+	return told
 }

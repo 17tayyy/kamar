@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -36,6 +37,9 @@ type Watcher struct {
 	Closed func(ctx context.Context, task, session string)
 	now    func() time.Time
 	fetch  func(github.Repo) string
+	mu     sync.Mutex
+	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.
+	forbidden map[string]bool
 }
 
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.

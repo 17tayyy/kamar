@@ -51,7 +51,8 @@ func (s *Server) pullActivity(w http.ResponseWriter, r *http.Request) {
 		lines    []github.LineComment
 	)
 	wg.Add(4)
-	go func() { defer wg.Done(); checks, _ = c.Checks(ctx, repo, st.HeadSHA) }()
+	var checksErr error
+	go func() { defer wg.Done(); checks, checksErr = c.Checks(ctx, repo, st.HeadSHA) }()
 	go func() { defer wg.Done(); reviews, _ = c.Reviews(ctx, repo, number) }()
 	go func() { defer wg.Done(); comments, _ = c.IssueComments(ctx, repo, number, 100) }()
 	go func() { defer wg.Done(); lines, _ = c.LineComments(ctx, repo, number) }()
@@ -70,7 +71,12 @@ func (s *Server) pullActivity(w http.ResponseWriter, r *http.Request) {
 		lines = []github.LineComment{}
 	}
 	auto, _, _ := s.Store.Flag(watch.AutoMerge(repo.String(), number))
-	reply(w, http.StatusOK, map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines, "automerge": auto})
+	out := map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines, "automerge": auto}
+	if checksErr != nil && strings.Contains(checksErr.Error(), ": 403 ") {
+		// GitHub's app for kamar needs the Checks and Commit statuses permissions to read the CI.
+		out["checks_forbidden"] = true
+	}
+	reply(w, http.StatusOK, out)
 }
 
 // actOnPull does what the user asks on a pull request: merge, close, reopen, mark ready, approve, ask for changes
