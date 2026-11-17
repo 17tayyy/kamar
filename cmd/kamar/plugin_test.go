@@ -29,3 +29,24 @@ func TestKamarCarriesItsPluginForClaudeCode(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOlderPluginIsWrittenAgain(t *testing.T) {
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	was := release
+	defer func() { release = was }()
+	release = "abc1234"
+	if pluginStale() {
+		t.Error("a plugin kamar never wrote here is stale")
+	}
+	dir, _ := pluginHome()
+	if err := writePlugin(dir); err != nil {
+		t.Fatal(err)
+	}
+	if pluginStale() {
+		t.Error("the plugin this kamar wrote is stale")
+	}
+	release = "def5678"
+	if !pluginStale() {
+		t.Error("the plugin of an older kamar is not stale")
+	}
+}

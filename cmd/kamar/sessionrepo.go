@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/plugin"
 )
 
 // sessionRepo is what a Claude Code session in one of kamar's repositories hears from kamar when it starts: the
@@ -37,6 +39,8 @@ func sessionRepo(ctx context.Context, in hook.Input, agent hook.Agent) string {
 	}
 	if info.Version != "" && info.Version != "dev" && release != "dev" && info.Version != release {
 		updateInBackground(info.Version)
+	} else if release != "dev" && pluginStale() {
+		inBackground("plugin", "install")
 	}
 	if origin == "" {
 		return describeRepos(in.Cwd, reposIn(askCtx, client, in.Cwd))
@@ -159,16 +163,43 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 
 // updateInBackground has kamar on this computer catch up with the server's version, and its plugin with it, without
 // holding up the session that noticed.
-func updateInBackground(version string) {
+func updateInBackground(version string) { inBackground("worker", "update", version) }
+
+// inBackground runs kamar with args on its own, without holding up the session that asked.
+func inBackground(args ...string) {
 	self, err := os.Executable()
 	if err != nil {
 		return
 	}
-	child := exec.Command(self, "worker", "update", version)
+	child := exec.Command(self, args...)
 	child.SysProcAttr = detachedAttr()
 	if child.Start() == nil {
 		_ = child.Process.Release()
 	}
+}
+
+// pluginStale says whether the plugin kamar wrote for Claude Code on this computer is older than the one this kamar
+// carries, as after kamar worker updated itself; false where kamar never wrote one, as in a clone of its repository.
+func pluginStale() bool {
+	dir, err := pluginHome()
+	if err != nil {
+		return false
+	}
+	installed, err := os.ReadFile(filepath.Join(dir, "kamar", ".claude-plugin", "plugin.json"))
+	if err != nil {
+		return false
+	}
+	carried, err := plugin.Files.ReadFile(".claude-plugin/plugin.json")
+	if err != nil {
+		return false
+	}
+	var have, want struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(installed, &have) != nil || json.Unmarshal(carried, &want) != nil {
+		return false
+	}
+	return have.Version != strings.SplitN(want.Version, "-", 2)[0]+"-"+release
 }
 
 // originOf is the git remote of the repository a folder is in, or nothing when it is in none.
