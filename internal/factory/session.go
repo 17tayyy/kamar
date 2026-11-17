@@ -136,9 +136,12 @@ func (f Factory) DiscardSession(ctx context.Context, t SessionTurn) error {
 		return nil
 	}
 	clone := repo.Clone{Dir: repo.CloneDir(f.Data, t.Source)}
+	branch := "kamar/session-" + t.ID
 	var err error
 	repo.Locked(clone.Dir, func() {
-		err = clone.RemoveWorktree(ctx, repo.Worktree{Dir: dir, Branch: "kamar/session-" + t.ID})
+		if err = clone.RemoveWorktree(ctx, repo.Worktree{Dir: dir, Branch: branch}); err == nil {
+			_ = clone.DeleteBranch(ctx, branch)
+		}
 	})
 	if err != nil {
 		return os.RemoveAll(dir)

@@ -1,4 +1,5 @@
-import { Box, Cloud, GitBranch, GitPullRequest, Monitor, X } from "lucide-react";
+import { MachinePicker } from "./MachinePicker";
+import { Box, GitBranch, GitPullRequest, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useData, type Machine } from "../api";
 import { t } from "../i18n";
@@ -76,19 +77,7 @@ export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => vo
                 <GitBranch size={13} />
                 <input placeholder={t("task.baseHint")} value={base} onChange={(e) => setBase(e.target.value)} />
               </label>
-              {machines && machines.length > 0 && (
-                <label className="pill" title={t("where.title")}>
-                  {machine ? <Monitor size={13} /> : <Cloud size={13} />}
-                  <select value={machine} onChange={(e) => setWhere(e.target.value)}>
-                    <option value="">{t("where.server")}</option>
-                    {machines.map((m) => (
-                      <option key={m.name} value={m.name}>
-                        {m.online ? m.name : t("where.off", { name: m.name })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} />}
               <button className={"pill" + (pr ? " on" : "")} onClick={() => setPR(!pr)}>
                 <GitPullRequest size={13} color={pr ? "var(--green)" : undefined} />
                 {pr ? t("task.wantsPR") : t("task.noPR")}

@@ -92,6 +92,9 @@ func (s *Server) line(c store.Conversation, waiting []store.Proposal) conversati
 		Busy: s.isBusy(c.ID), Pinned: c.Pinned, Hidden: c.Hidden, Base: c.Base, Machine: c.Machine, Branch: c.Branch, PR: c.PR, Untrusted: c.Untrusted}
 	if c.Source != "" {
 		l.Repo = repo.Name(c.Source)
+		if s.Tools != nil {
+			l.Repo = s.Tools.RepoOf(context.Background(), c.Source)
+		}
 	}
 	for _, p := range waiting {
 		if p.Conversation == c.ID {
@@ -362,6 +365,9 @@ func (s *Server) arrange(w http.ResponseWriter, r *http.Request) {
 		if s.isBusy(c.ID) {
 			fail(w, http.StatusConflict, errors.New("Strange is answering in this conversation: stop it first"))
 			return
+		}
+		if c.Kind == store.Session {
+			s.dropSession(r.Context(), c)
 		}
 		err = s.Store.DeleteConversation(c.ID)
 	case in.Title != nil:

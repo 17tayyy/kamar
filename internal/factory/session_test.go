@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,5 +63,8 @@ func TestASessionWorksInItsOwnWorktreeAndIsPublishedOrDiscarded(t *testing.T) {
 	}
 	if _, err := os.Stat(res.Dir); !os.IsNotExist(err) {
 		t.Error("the discarded session's worktree is still there")
+	}
+	if out, _ := exec.Command("git", "-C", repo.CloneDir(fac.Data, src), "branch", "--list", "kamar/session-s1").Output(); len(out) > 0 {
+		t.Errorf("the discarded session's branch is still there: %s", out)
 	}
 }

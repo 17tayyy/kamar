@@ -1,0 +1,76 @@
+import { Check, ChevronDown, Cloud, Monitor } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useData, type Machine } from "../api";
+import { ago } from "../format";
+import { t, tn } from "../i18n";
+
+// MachinePicker chooses where something runs: kamar's server, always on, or one of the user's computers, with
+// whether it is on now and how busy it is.
+export function MachinePicker({ value, onChange, align = "left" }: { value: string; onChange: (machine: string) => void; align?: "left" | "right" }) {
+  const { data: machines } = useData<Machine[]>("/machines");
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const chosen = machines?.find((m) => m.name === value);
+  const options: { name: string; machine?: Machine }[] = [{ name: "" }, ...(machines || []).map((m) => ({ name: m.name, machine: m }))];
+  return (
+    <div className="mp" ref={ref}>
+      <button type="button" className="mp-btn" onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open}>
+        {value ? <Monitor size={14} /> : <Cloud size={14} />}
+        <span className="mp-name">{value || t("where.server")}</span>
+        {value && <span className={"mp-dot" + (chosen?.online ? " on" : "")} />}
+        <ChevronDown size={13} className="faint" />
+      </button>
+      {open && (
+        <div className={"mp-pop " + align} role="listbox">
+          {options.map((o) => {
+            const m = o.machine;
+            const sub = !m
+              ? t("mp.server")
+              : m.online
+                ? m.running
+                  ? tn("mp.running", m.running, { slots: m.slots })
+                  : tn("mp.free", m.slots)
+                : m.seen
+                  ? t("mp.offSince", { when: ago(m.seen) })
+                  : t("mp.off");
+            return (
+              <button
+                type="button"
+                role="option"
+                aria-selected={o.name === value}
+                key={o.name || "server"}
+                className={"mp-opt" + (o.name === value ? " on" : "")}
+                onClick={() => {
+                  onChange(o.name);
+                  setOpen(false);
+                }}
+              >
+                <span className="mp-icon">{m ? <Monitor size={15} /> : <Cloud size={15} />}</span>
+                <span className="mp-lines">
+                  <span className="mp-title">
+                    {o.name || t("where.server")}
+                    {m && <span className={"mp-dot" + (m.online ? " on" : "")} />}
+                    {m?.this && <span className="faint mp-this">{t("mp.this")}</span>}
+                  </span>
+                  <span className="mp-sub">{sub}</span>
+                </span>
+                {o.name === value && <Check size={14} className="mp-check" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

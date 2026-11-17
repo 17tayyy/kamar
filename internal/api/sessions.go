@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,11 +101,23 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.Config.Get()
 	var source string
-	for _, rp := range cfg.Repos {
-		if strings.EqualFold(rp.Source, in.Repo) || strings.EqualFold(repo.Name(rp.Source), in.Repo) {
-			source = rp.Source
-			if in.Base == "" {
-				in.Base = rp.Base
+	if s.Tools != nil {
+		rp, err := s.Tools.Configured(r.Context(), in.Repo)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		source = rp.Source
+		if in.Base == "" {
+			in.Base = rp.Base
+		}
+	} else {
+		for _, rp := range cfg.Repos {
+			if strings.EqualFold(rp.Source, in.Repo) || strings.EqualFold(repo.Name(rp.Source), in.Repo) {
+				source = rp.Source
+				if in.Base == "" {
+					in.Base = rp.Base
+				}
 			}
 		}
 	}
@@ -374,7 +387,7 @@ func (s *Server) discardSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Machine != "" {
-		if _, err := s.Store.QueueSessionTurn(c.ID, 0, "", c.Machine, "discard"); err != nil {
+		if _, err := s.Store.QueueSessionTurn(c.ID, 0, c.Source, c.Machine, "discard"); err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -390,6 +403,23 @@ func (s *Server) discardSession(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.Store.AddMessage(c.ID, store.Message{Role: store.Kamar, Text: "The session's changes were discarded."})
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"discarded": c.ID})
+}
+
+// dropSession removes a deleted session's worktree and branch, where it runs: a computer does it when it next asks
+// for work.
+func (s *Server) dropSession(ctx context.Context, c store.Conversation) {
+	if c.Machine != "" {
+		_, _ = s.Store.QueueSessionTurn(c.ID, 0, c.Source, c.Machine, "discard")
+		return
+	}
+	if s.Sessions == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := s.Sessions.DiscardSession(ctx, factory.SessionTurn{ID: c.ID, Source: c.Source}); err != nil {
+		log.Printf("session %s: removing its worktree: %v", c.ID, err)
+	}
 }
 
 // sessionToTask makes a task in the backlog from what the user asked in a session, on its repository.
@@ -443,12 +473,20 @@ func (s *Server) claimTurns(ctx context.Context, machine, device string) []Claim
 			return out
 		}
 		c, err := s.Store.GetConversation(t.Session)
+		if err != nil && t.Action == "discard" && t.Text != "" {
+			// The session was deleted: its computer still removes its worktree.
+			out = append(out, ClaimedTurn{Seq: t.Seq, Action: t.Action, Session: t.Session, Source: t.Text})
+			continue
+		}
 		if err != nil {
 			_ = s.Store.EndSessionTurn(t.Seq)
 			continue
 		}
 		ct := ClaimedTurn{Seq: t.Seq, Action: t.Action, Session: c.ID, Message: t.Message, Source: c.Source, Base: c.Base, Text: t.Text,
 			Resume: c.Session, Model: c.Model, Effort: c.Effort, Untrusted: c.Untrusted, GitHub: s.tokenFor(ctx, c.Source)}
+		if t.Action == "discard" {
+			ct.Text = ""
+		}
 		if t.Action == "publish" {
 			var in struct{ Title, Body string }
 			_ = json.Unmarshal([]byte(t.Text), &in)
@@ -515,6 +553,10 @@ func (s *Server) turnDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.EndSessionTurn(t.Seq)
+	if _, err := s.Store.GetConversation(t.Session); err != nil {
+		reply(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	switch t.Action {
 	case "publish":
 		if d.PR != "" {

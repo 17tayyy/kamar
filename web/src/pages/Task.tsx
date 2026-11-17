@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { TaskChat } from "../components/TaskChat";
+import { MachinePicker } from "../components/MachinePicker";
 import { copyLink, Menu } from "../components/Menu";
 import { link, navigate, query } from "../router";
 import { useAgentParts } from "../agents";
@@ -453,17 +454,9 @@ function StartTask({ task }: { task: TaskView }) {
       <div className="label">{t("pull.next")}</div>
       <div className="what">{t("task.next.backlog")}</div>
       {machines && machines.length > 0 && (
-        <label className="pill start-where" title={t("where.title")}>
-          {machine ? <Monitor size={13} /> : <Cloud size={13} />}
-          <select value={machine} onChange={(e) => setWhere(e.target.value)}>
-            <option value="">{t("where.server")}</option>
-            {machines.map((m) => (
-              <option key={m.name} value={m.name}>
-                {m.online ? m.name : t("where.off", { name: m.name })}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="start-where">
+          <MachinePicker value={machine} onChange={setWhere} />
+        </div>
       )}
       <button className="btn primary" disabled={busy} onClick={start}>
         <Play size={13} /> {t("task.start")}

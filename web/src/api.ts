@@ -30,6 +30,7 @@ export interface Machine {
   waiting: number;
   voice?: boolean;
   voice_off?: boolean;
+  this?: boolean;
 }
 
 export interface Finding {
@@ -309,7 +310,7 @@ export interface PushState {
 
 export interface ConversationLine {
   id: string;
-  kind: "chat" | "digest";
+  kind: "chat" | "digest" | "session";
   digest?: string;
   title: string;
   model: string;
@@ -321,6 +322,13 @@ export interface ConversationLine {
   busy: boolean;
   pinned?: boolean;
   archived?: boolean;
+  // A session's: where it runs and on what.
+  repo?: string;
+  base?: string;
+  machine?: string;
+  branch?: string;
+  pr?: string;
+  untrusted?: boolean;
 }
 
 export interface Attached {
@@ -338,7 +346,7 @@ export interface Candidate extends Attached {
 
 export interface Message {
   seq: number;
-  role: "user" | "strange" | "kamar";
+  role: "user" | "strange" | "kamar" | "agent";
   text: string;
   at: string;
   context?: Attached[];

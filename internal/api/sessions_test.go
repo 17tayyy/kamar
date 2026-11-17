@@ -124,3 +124,33 @@ func TestASessionOnOneOfTheUsersComputers(t *testing.T) {
 		t.Errorf("the session after its turn = %+v", c)
 	}
 }
+
+func TestDeletingASessionRemovesItsWorktreeWhereItRuns(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	code, body := k.do("POST", "/api/sessions", `{"repo":"api","text":"Look","machine":"desk"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("starting a session = %d %s", code, body)
+	}
+	var line conversationLine
+	json.Unmarshal([]byte(body), &line)
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	var claimed Claimed
+	json.Unmarshal([]byte(body), &claimed)
+	k.do("POST", "/api/worker/turns/"+itoa(claimed.Turns[0].Seq)+"/done", `{"texts":["Done."]}`)
+	if code, body := k.do("POST", "/api/conversations/"+line.ID+"/arrange", `{"delete":true}`); code != http.StatusOK {
+		t.Fatalf("deleting = %d %s", code, body)
+	}
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	claimed = Claimed{}
+	json.Unmarshal([]byte(body), &claimed)
+	if len(claimed.Turns) != 1 || claimed.Turns[0].Action != "discard" || claimed.Turns[0].Source == "" || claimed.Turns[0].Session != line.ID {
+		t.Fatalf("the computer is not told to remove the worktree: %s", body)
+	}
+	if code, body := k.do("POST", "/api/worker/turns/"+itoa(claimed.Turns[0].Seq)+"/done", `{"discarded":true}`); code != http.StatusOK {
+		t.Errorf("done = %d %s", code, body)
+	}
+	if msgs, _ := k.s.Store.Messages(line.ID, 10); len(msgs) != 0 {
+		t.Errorf("a deleted session got messages: %+v", msgs)
+	}
+}

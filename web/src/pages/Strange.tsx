@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, Link2, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, Link2, SquareTerminal, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, changed, useData, useLive, usePaged, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
 import { Chip, Composer, modelName } from "../components/Composer";
@@ -81,14 +81,19 @@ export function DigestDialog({ onClose }: { onClose: () => void }) {
 
 const after = (c: ConversationLine) => c.updated + "," + c.id;
 
+// home is where a conversation lives in the app: Strange's under /strange, sessions under /sessions.
+export function home(kind?: string) {
+  return kind === "session" ? "/sessions" : "/strange";
+}
+
 // arrange renames, pins, archives or deletes a conversation; archiving and deleting can be taken back from the toast.
-async function arrange(c: ConversationLine, change: { title?: string; pinned?: boolean; archived?: boolean; delete?: boolean }, current?: string) {
+export async function arrange(c: ConversationLine, change: { title?: string; pinned?: boolean; archived?: boolean; delete?: boolean }, current?: string) {
   const go = () => api(`/conversations/${c.id}/arrange`, change).then(() => changed());
   try {
     if (change.delete) {
       later(t("strange.deleting", { title: c.title || "…" }), async () => {
         await go();
-        if (current === c.id) navigate("/strange", true);
+        if (current === c.id) navigate(home(c.kind), true);
       });
       return;
     }
@@ -101,18 +106,19 @@ async function arrange(c: ConversationLine, change: { title?: string; pinned?: b
           api(`/conversations/${c.id}/arrange`, { archived: !change.archived }).then(() => changed());
         },
       });
-      if (change.archived && current === c.id) navigate("/strange", true);
+      if (change.archived && current === c.id) navigate(home(c.kind), true);
     }
   } catch (e) {
     toast((e as Error).message, { kind: "error" });
   }
 }
 
-function ConvMenu({ c, current, onRename }: { c: ConversationLine; current?: string; onRename: () => void }) {
+export function ConvMenu({ c, current, onRename, extra }: { c: ConversationLine; current?: string; onRename: () => void; extra?: (close: () => void) => React.ReactNode }) {
   return (
     <Menu label={t("strange.actions")} icon={<MoreHorizontal size={14} />}>
       {(close) => (
         <>
+          {extra?.(close)}
           <button role="menuitem" onClick={() => { close(); onRename(); }}>
             <Pencil size={13} /> {t("strange.rename")}
           </button>
@@ -124,7 +130,7 @@ function ConvMenu({ c, current, onRename }: { c: ConversationLine; current?: str
           <button role="menuitem" onClick={() => { close(); arrange(c, { archived: !c.archived }, current); }}>
             {c.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {c.archived ? t("strange.unarchive") : t("strange.archive")}
           </button>
-          <button role="menuitem" onClick={() => { close(); copyLink("/strange/" + c.id, () => toast(t("common.linkCopied"))); }}>
+          <button role="menuitem" onClick={() => { close(); copyLink(home(c.kind) + "/" + c.id, () => toast(t("common.linkCopied"))); }}>
             <Link2 size={13} /> {t("common.copyLink")}
           </button>
           <button role="menuitem" className="danger" onClick={() => { close(); arrange(c, { delete: true }, current); }}>
@@ -163,16 +169,17 @@ function Item({ c, id, project }: { c: ConversationLine; id?: string; project: s
       </div>
     );
   return (
-    <a className={"conv" + (c.id === id ? " on" : "")} {...link("/strange/" + c.id)}>
-      {c.busy ? <Orbit size={14} state="thinking" /> : c.kind === "digest" ? <Newspaper size={14} /> : c.pinned ? <Pin size={14} /> : <MessageCircle size={14} />}
+    <a className={"conv" + (c.id === id ? " on" : "")} {...link(home(c.kind) + "/" + c.id)}>
+      {c.busy ? <Orbit size={14} state="thinking" /> : c.kind === "digest" ? <Newspaper size={14} /> : c.pinned ? <Pin size={14} /> : c.kind === "session" ? <SquareTerminal size={14} /> : <MessageCircle size={14} />}
       <div className="lines">
         <div className="t">
           {c.title || "…"}
-          {c.id !== id && !c.busy && c.kind === "chat" && seen()[c.id] && c.updated > seen()[c.id] && <span className="unread-dot" title={t("strange.unread")} />}
+          {c.id !== id && !c.busy && c.kind !== "digest" && seen()[c.id] && c.updated > seen()[c.id] && <span className="unread-dot" title={t("strange.unread")} />}
         </div>
         <div className="m">
           <span>{ago(c.updated)}</span>
-          {!project && c.project && <span className="conv-project">· {c.project}</span>}
+          {c.kind === "session" && c.repo && <span className="conv-project">· {c.repo}{c.machine ? " · " + c.machine : ""}</span>}
+          {c.kind !== "session" && !project && c.project && <span className="conv-project">· {c.project}</span>}
           {c.waiting > 0 && <span className="waiting">· {tn("strange.waiting", c.waiting)}</span>}
         </div>
       </div>
@@ -183,7 +190,7 @@ function Item({ c, id, project }: { c: ConversationLine; id?: string; project: s
   );
 }
 
-function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
+export function List({ id, onDigest, kind = "chat" }: { id?: string; onDigest?: () => void; kind?: "chat" | "session" }) {
   const project = useProject();
   const [q, setQ] = useState("");
   const [words, setWords] = useState("");
@@ -192,20 +199,22 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
     const timer = window.setTimeout(() => setWords(q.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [q]);
-  const base = "/conversations?" + new URLSearchParams({ project: project || "", q: words, ...(archived ? { archived: "1" } : {}) }).toString();
+  const base = "/conversations?" + new URLSearchParams({ kind, project: project || "", q: words, ...(archived ? { archived: "1" } : {}) }).toString();
   const { items, more, loading, loadMore, error } = usePaged<ConversationLine>(base, after, 40);
-  const { data: pinned } = useData<ConversationLine[]>(archived || words ? null : "/conversations?pinned=1&limit=200&project=" + encodeURIComponent(project || ""));
+  const { data: pinned } = useData<ConversationLine[]>(archived || words ? null : `/conversations?kind=${kind}&pinned=1&limit=200&project=` + encodeURIComponent(project || ""));
   return (
     <div className="convs">
       <div className="topbar">
         <div className="crumbs">
-          <span className="here">{archived ? t("strange.archivedTitle") : t("nav.strange")}</span>
+          <span className="here">{archived ? t("strange.archivedTitle") : kind === "session" ? t("nav.sessions") : t("nav.strange")}</span>
         </div>
         <div className="right">
-          <button className="icon-btn" onClick={onDigest} title={t("strange.digest")} aria-label={t("strange.digest")}>
-            <Newspaper size={15} />
-          </button>
-          <a className="icon-btn" {...link("/strange/new")} title={t("strange.new")} aria-label={t("strange.new")}>
+          {onDigest && (
+            <button className="icon-btn" onClick={onDigest} title={t("strange.digest")} aria-label={t("strange.digest")}>
+              <Newspaper size={15} />
+            </button>
+          )}
+          <a className="icon-btn" {...link(home(kind) + "/new")} title={kind === "session" ? t("sessions.new") : t("strange.new")} aria-label={t("strange.new")}>
             <SquarePen size={15} />
           </a>
         </div>
@@ -222,7 +231,9 @@ function List({ id, onDigest }: { id?: string; onDigest: () => void }) {
             {pinned.map((c) => <Item key={c.id} c={c} id={id} project={project} />)}
           </>
         )}
-        {items && items.length === 0 && <div className="conv-group">{words ? t("strange.noMatch") : archived ? t("strange.noArchived") : t("strange.none")}</div>}
+        {items && items.length === 0 && (
+          <div className="conv-group">{words ? t("strange.noMatch") : archived ? t("strange.noArchived") : kind === "session" ? t("sessions.none") : t("strange.none")}</div>
+        )}
         {items && items.length > 0 && !archived && pinned && pinned.length > 0 && <div className="conv-group">{t("strange.recent")}</div>}
         {items?.map((c) => <Item key={c.id} c={c} id={id} project={project} />)}
         <More more={more} loading={loading} onMore={loadMore} />
@@ -259,7 +270,22 @@ function timeline(c: Conversation): Entry[] {
   return out;
 }
 
-function Chat({ id }: { id: string }) {
+// Chat is a conversation, with Strange or in a session; a session adds its own header, menu items and changes pane.
+export function Chat({
+  id,
+  header,
+  menu,
+  pane,
+  strip,
+  hint,
+}: {
+  id: string;
+  header?: (c: Conversation) => React.ReactNode;
+  menu?: (c: Conversation, close: () => void) => React.ReactNode;
+  pane?: (c: Conversation) => React.ReactNode;
+  strip?: (c: Conversation) => React.ReactNode;
+  hint?: string;
+}) {
   const { data: c, error, reload } = useData<Conversation>("/conversations/" + id);
   const { data: me } = useData<Me>("/me");
   const [live, setLive] = useState<Part[]>([]);
@@ -360,9 +386,11 @@ function Chat({ id }: { id: string }) {
 
   return (
     <div className="chat">
-      <Topbar crumbs={[{ to: "/strange", label: t("nav.strange") }, c?.title || "…"]} back="/strange">
-        {c && <ConvMenu c={c} current={id} onRename={() => setRenaming(c.title || "")} />}
+      <Topbar crumbs={[{ to: home(c?.kind), label: c?.kind === "session" ? t("nav.sessions") : t("nav.strange") }, c?.title || "…"]} back={home(c?.kind)}>
+        {c && header?.(c)}
+        {c && <ConvMenu c={c} current={id} onRename={() => setRenaming(c.title || "")} extra={menu ? (close) => menu(c, close) : undefined} />}
       </Topbar>
+      {c && strip?.(c)}
       {renaming !== undefined && c && (
         <div className="chat-rename">
           <input
@@ -381,6 +409,10 @@ function Chat({ id }: { id: string }) {
           />
         </div>
       )}
+      {c && pane ? (
+        pane(c)
+      ) : (
+      <>
       <div className="chat-scroll" ref={scroll}>
         <div className="chat-inner">
           {error && <div className="error">{error}</div>}
@@ -394,7 +426,7 @@ function Chat({ id }: { id: string }) {
                       setDraft(undefined);
                       window.setTimeout(() => setDraft(e.text), 0);
                     }} />
-                ) : e.role === "strange" ? (
+                ) : e.role === "strange" || e.role === "agent" ? (
                   <Answer
                     text={e.text}
                     tools={e.tools}
@@ -426,14 +458,16 @@ function Chat({ id }: { id: string }) {
           {failed && <div className="error">{t("strange.error", { why: failed })}</div>}
         </div>
       </div>
-      <Composer busy={busy} queue storeKey={"strange:" + id} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} />
+      <Composer busy={busy} queue storeKey={"strange:" + id} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} placeholder={hint} />
+      </>
+      )}
     </div>
   );
 }
 
 // lastKey is the key of the conversation's last message of Strange's, the one a retry replaces.
 function lastKey(c?: Conversation): string | undefined {
-  const m = c && [...c.messages].reverse().find((x) => x.role === "strange");
+  const m = c && [...c.messages].reverse().find((x) => x.role === "strange" || x.role === "agent");
   return m ? "m" + m.seq : undefined;
 }
 

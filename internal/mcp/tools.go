@@ -1351,6 +1351,11 @@ func (s *Server) configured(ctx context.Context, ref string) (config.Repo, error
 // RepoOf is the GitHub repository a source stands for, as owner/name, or the source's name when it stands for none.
 func (s *Server) RepoOf(ctx context.Context, source string) string { return s.repoOf(ctx, source) }
 
+// Configured finds one of kamar's repositories by its owner/name, name or source.
+func (s *Server) Configured(ctx context.Context, ref string) (config.Repo, error) {
+	return s.configured(ctx, ref)
+}
+
 // repos are the repositories the server answers for: its project's, or all of them.
 func (s *Server) repos() []config.Repo {
 	return s.Config.Get().ReposOf(s.Project)

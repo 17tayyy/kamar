@@ -1,4 +1,4 @@
-import { Brain, GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
+import { Brain, GitPullRequest, LayoutGrid, MessageCircle, Plus, Rocket, Search, Settings as SettingsIcon, SquareTerminal, Sun, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
 import { notice, startNotices, type Notice } from "./notify";
@@ -22,6 +22,7 @@ import { Release } from "./pages/Release";
 import { Releases } from "./pages/Releases";
 import { Settings, SettingsNav } from "./pages/Settings";
 import { DigestDialog, Strange } from "./pages/Strange";
+import { Sessions } from "./pages/Sessions";
 import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
 import { link, match, navigate, usePath } from "./router";
@@ -31,6 +32,7 @@ import { scoped, useProject } from "./project";
 const nav = [
   { to: "/", key: "nav.now", icon: Sun, section: "", jump: "n", phone: true },
   { to: "/strange", key: "nav.strange", icon: MessageCircle, section: "strange", jump: "s", phone: true },
+  { to: "/sessions", key: "nav.sessions", icon: SquareTerminal, section: "sessions", jump: "x", phone: false },
   { to: "/tasks", key: "nav.tasks", icon: LayoutGrid, section: "tasks", jump: "t", phone: true },
   { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p", phone: true },
   { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r", phone: false },
@@ -149,6 +151,8 @@ function Shell() {
   let m;
   if ((m = match("/strange/:id", path))) page = <Strange id={m.id} onDigest={openDigest} />;
   else if (match("/strange", path)) page = <Strange onDigest={openDigest} />;
+  else if ((m = match("/sessions/:id", path))) page = <Sessions id={m.id} />;
+  else if (match("/sessions", path)) page = <Sessions />;
   else if ((m = match("/tasks/:id", path))) page = <Task id={m.id} key={m.id} />;
   else if (match("/tasks", path)) page = <Tasks onNewTask={newTask} />;
   else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;

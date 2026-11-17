@@ -203,6 +203,12 @@ func (c Clone) RemoveWorktree(ctx context.Context, w Worktree) error {
 	return err
 }
 
+// DeleteBranch removes a local branch of the clone, merged or not.
+func (c Clone) DeleteBranch(ctx context.Context, branch string) error {
+	_, err := git(ctx, c.Dir, "branch", "-D", branch)
+	return err
+}
+
 // Head is the commit the worktree is at.
 func (w Worktree) Head(ctx context.Context) (string, error) {
 	return git(ctx, w.Dir, "rev-parse", "HEAD")
