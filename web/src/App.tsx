@@ -138,6 +138,15 @@ function Shell() {
       updateFailed: (why: string) => toast(t("app.updateFailed"), { sub: why, kind: "error" }),
     };
   }, [paused]);
+  useEffect(() => {
+    // The desktop app opens its window on a tray action, such as a new task, when it had none.
+    const params = new URLSearchParams(location.search);
+    const action = params.get("tray");
+    if (!action) return;
+    params.delete("tray");
+    history.replaceState(history.state, "", location.pathname + (params.size ? "?" + params : "") + location.hash);
+    if (action === "newTask") setAdding(true);
+  }, []);
 
   const waiting = status?.proposals_waiting?.length || 0;
   const needs = waiting + (status?.waiting_for_user?.length || 0) + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);

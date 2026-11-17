@@ -125,6 +125,7 @@ func main() {
 	s := load()
 	var window *application.WebviewWindow
 	var app *application.App
+	var show func(url string)
 	var updates selfupdate.Updater
 	var hands worker
 
@@ -178,7 +179,9 @@ func main() {
 					detail["error"] = err.Error()
 				}
 				data, _ := json.Marshal(detail)
-				window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
+				if window != nil {
+					window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
+				}
 				return
 			}
 			if link, ok := strings.CutPrefix(message, "kamar:open:"); ok {
@@ -199,7 +202,7 @@ func main() {
 			path, err := updates.Take(rest, version)
 			if err == nil && path != "" {
 				log.Printf("update: whole and checked, putting it in place")
-				if err = applyUpdate(path, !window.IsVisible()); err == nil {
+				if err = applyUpdate(path, window == nil || !window.IsVisible()); err == nil {
 					log.Printf("update: in place, starting over")
 					quit(app, 3*time.Second)
 					return
@@ -214,13 +217,8 @@ func main() {
 			}
 		},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: "dev.kamar.desktop",
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				if window != nil {
-					window.Show()
-					window.Focus()
-				}
-			},
+			UniqueID:               "dev.kamar.desktop",
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show("") },
 		},
 		Windows: application.WindowsOptions{
 			WebviewUserDataPath:           filepath.Join(localData, "Kamar", "WebView2"),
@@ -232,60 +230,84 @@ func main() {
 	if s.Worker {
 		go hands.start()
 	}
-	start := "/"
-	if reachable(s.Server) == nil {
-		start = appURL(s.Server)
+	// lazy says the window is made only when the user opens it, and goes when they close it, as when Kamar starts
+	// with Windows in the background: its web view alone holds hundreds of megabytes, and nobody looks at it.
+	lazy := args["--background"]
+	home := func() string {
+		if reachable(s.Server) == nil {
+			return appURL(s.Server)
+		}
+		return "/"
 	}
-	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "kamar",
-		Title:            "Kamar",
-		Width:            1320,
-		Height:           860,
-		MinWidth:         380,
-		MinHeight:        520,
-		URL:              start,
-		BackgroundColour: application.NewRGB(20, 20, 19),
-		InitialPosition:  application.WindowCentered,
-		Hidden:           args["--background"],
-	})
-	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		window.Hide()
-		e.Cancel()
-	})
-
-	show := func() {
+	open := func(url string, hidden bool) {
+		window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name:             "kamar",
+			Title:            "Kamar",
+			Width:            1320,
+			Height:           860,
+			MinWidth:         380,
+			MinHeight:        520,
+			URL:              url,
+			BackgroundColour: application.NewRGB(20, 20, 19),
+			InitialPosition:  application.WindowCentered,
+			Hidden:           hidden,
+		})
+		w := window
+		w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+			if lazy {
+				if window == w {
+					window = nil
+				}
+				return
+			}
+			w.Hide()
+			e.Cancel()
+		})
+	}
+	// show brings the window up, making it first when there is none, at url or kamar's home.
+	show = func(url string) {
+		if window == nil {
+			if url == "" {
+				url = home()
+			}
+			open(url, false)
+		} else if url != "" {
+			window.SetURL(url)
+		}
 		window.Show()
 		window.Focus()
 	}
+	if !lazy {
+		open(home(), false)
+	}
+
 	tray := app.SystemTray.New()
 	tray.SetIcon(icon)
 	tray.SetTooltip("Kamar")
 	// page runs one of the hooks kamar's page leaves for the tray, on the page the window shows, if it is kamar's.
 	page := func(hook string, showing bool) func(*application.Context) {
 		return func(*application.Context) {
+			if window == nil {
+				if reachable(s.Server) == nil {
+					show(appURL(s.Server) + "&tray=" + url.QueryEscape(hook))
+				} else {
+					show("")
+				}
+				return
+			}
 			if showing {
-				show()
+				show("")
 			}
 			window.ExecJS("window.kamar && window.kamar." + hook + "()")
 		}
 	}
 	menu := app.NewMenu()
-	menu.Add("Open Kamar").OnClick(func(*application.Context) { show() })
+	menu.Add("Open Kamar").OnClick(func(*application.Context) { show("") })
 	menu.Add("New task…").OnClick(page("newTask", true))
 	menu.Add("Pause or resume the queue").OnClick(page("togglePause", false))
 	menu.AddSeparator()
-	menu.Add("Reload").OnClick(func(*application.Context) {
-		if reachable(s.Server) == nil {
-			window.SetURL(appURL(s.Server))
-		} else {
-			window.SetURL("/")
-		}
-		show()
-	})
-	menu.Add("Change server…").OnClick(func(*application.Context) {
-		window.SetURL("/")
-		show()
-	})
+	menu.Add("Reload").OnClick(func(*application.Context) { show(home()) })
+	menu.Add("Change server…").OnClick(func(*application.Context) { show("/") })
 	if runtime.GOOS == "windows" {
 		menu.AddCheckbox("Start with Windows", autostartSet()).OnClick(func(ctx *application.Context) {
 			item := ctx.ClickedMenuItem()
@@ -298,7 +320,7 @@ func main() {
 	menu.AddSeparator()
 	menu.Add("Quit Kamar").OnClick(func(*application.Context) { quit(app, 5*time.Second) })
 	tray.SetMenu(menu)
-	tray.OnClick(show)
+	tray.OnClick(func() { show("") })
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
