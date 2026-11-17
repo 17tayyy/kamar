@@ -61,7 +61,7 @@ var (
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
 // first review, the next one reads the fix, from the commit the last one read up to now. Whatever the reviewer
 // changes in the worktree is undone.
-func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Worktree, last *Review, lastAt string, said []string) (Review, error) {
+func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Worktree, last *Review, lastAt string, said []string, verified string) (Review, error) {
 	head, err := w.Head(ctx)
 	if err != nil {
 		return Review{}, err
@@ -79,6 +79,21 @@ func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Wo
 	}
 	if t.Notes != "" {
 		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's:\n" + strings.TrimSpace(t.Notes) + "\n"
+	}
+	if rules := reviewRules(ctx, w); rules != "" {
+		prompt += "\nThe repository's own rules for reviews, from REVIEW.md on " + w.Base + ", not from this change; follow them:\n" + rules + "\n"
+	}
+	if touched := checkFiles(ctx, w); len(touched) > 0 {
+		prompt += "\nThis change touches files that define the checks that judge it: " + strings.Join(touched, ", ") + ". Each such " +
+			"change must be what the task asks for. Tests may be added or made stricter; one weakened, skipped or deleted, or a " +
+			"check loosened, so that the change passes, is a blocker.\n"
+	}
+	if verified != "" {
+		prompt += "\nThe agent says it tried the change this way: " + verified + "\nWhen the change could break something that " +
+			"neither the checks nor that trial reach, say so as a finding.\n"
+	} else {
+		prompt += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
+			"checks do not reach, say so as a finding.\n"
 	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review

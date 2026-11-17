@@ -71,6 +71,8 @@ type ClaimedTask struct {
 	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// Verify is how to try a change end to end in the repository.
+	Verify string `json:"verify,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +135,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				ct.Language = c.Strange.Language
 				ct.Learn = c.Learns()
 			}
-			ct.Setup, ct.Secrets = s.setupFor(t.Source), s.secretsFor(t.Source)
+			ct.Setup, ct.Secrets, ct.Verify = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source)
 			if s.NotesFor != nil {
 				ct.Notes = s.NotesFor(r.Context(), t)
 			}

@@ -19,32 +19,52 @@ How to work:
 - Work only inside this directory.
 - Make the change the task asks for, following the repository's own conventions, and its CLAUDE.md if it has one.
 - Run the project's checks that apply, and fix what your change breaks.
-- Do not change tests to make them pass, unless the task is about those tests.
+- Before you finish, try the change as a person would, beyond the tests: {{if .Verify}}this repository says how: {{.Verify}}{{else}}start what it touches (the service, the page, the command) and go through the path it changes{{end}} If the repository has a verify skill, use it. Say what you could not try here, such as what needs a service, a device or a secret you lack.
+- Do not change the files that define the checks that judge your change (CI workflows, lint, type and test configuration, REVIEW.md, .claude/) unless the task is about them. Add tests where they help, but never weaken, skip or delete one to make it pass.
 - Write code, comments and commit messages in the language the repository already uses, whatever language the task is in.
 - Commit your work with git when it is done, with a message that says what changed and why. Do not push: kamar pushes the branch and opens the pull request.
 - Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle: which of two designs, how a behaviour should work, an access you lack. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question: short, clear to someone who has not seen this session, with the options you see and the one you would pick. Once they answer, you go on from where you are. For anything smaller, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
 
 - Secrets: never ask for a secret's value in your reply, and never print, echo, log or commit one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for. The user stores it in kamar, which gives it to you in your environment, and you go on.
 
-When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed, how you checked it, and anything left open or decided on your own. No introduction, no repeating the task, no closing remarks.
+When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed and anything left open or decided on your own. End it with a line that starts with "Verified:" and says what you ran to try the change and what you saw, or "Verified: not run" and why. No introduction, no repeating the task, no closing remarks.
 `))
 
 var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Branch}} needs another round.
 
 {{.Feedback}}
-Fix what needs fixing, run the checks that apply, and commit. The same rules as before hold: work only inside this directory, do not push, do not weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
+Fix what needs fixing, run the checks that apply, try the change again as before, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
 
-When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. End it with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
 var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Answered}}The user answered your question:{{else}}The user read how the task went, and tells you how to go on:{{end}}
 
 {{.Reply}}
 
-Go on with the task from where you are, on {{.Branch}}. The same rules as before hold: work only inside this directory, commit, do not push, do not weaken tests to make them pass, and ask the user again only if you must.
+Go on with the task from where you are, on {{.Branch}}. The same rules as before hold: work only inside this directory, commit, do not push, try the change as a person would, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user again only if you must.
 
-When you finish, reply with a short summary: at most five points, of one line each, saying what you changed, how you checked it, and anything left open or decided on your own. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most five points, of one line each, saying what you changed and anything left open or decided on your own. End it with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
+
+// verifiedOf is what an agent says it ran to try its change and what it saw, from the line of its summary that starts
+// with "Verified:", or nothing when it has none.
+func verifiedOf(reply string) string {
+	lines := strings.Split(reply, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(lines[i]), "-*•> "))
+		line = strings.TrimLeft(line, "*_")
+		if len(line) >= 9 && strings.EqualFold(line[:9], "verified:") {
+			return strings.TrimSpace(strings.Trim(line[9:], " *_"))
+		}
+		if len(line) >= 10 && strings.EqualFold(line[:10], "verificado") {
+			if _, rest, ok := strings.Cut(line, ":"); ok {
+				return strings.TrimSpace(strings.Trim(rest, " *_"))
+			}
+		}
+	}
+	return ""
+}
 
 // askMarker is the line with which an agent ends its reply to ask the user something before it goes on.
 const askMarker = "QUESTION FOR THE USER"
@@ -127,8 +147,13 @@ Report only real problems, each with its file and line, what is wrong and what w
 How to write it: the summary in one or two sentences on the change as a whole. At most six findings, the ones that matter most first, folding together those that share a cause; each problem in one or two sentences that say what is wrong and what it breaks, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
-func implementPrompt(w repo.Worktree, task, notes string, secrets []string) (string, error) {
-	p, err := execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task), "Secrets": strings.Join(secrets, ", ")})
+func implementPrompt(w repo.Worktree, task, notes, verify string, secrets []string) (string, error) {
+	verify = strings.TrimSpace(verify)
+	if verify != "" && !strings.HasSuffix(verify, ".") {
+		verify += "."
+	}
+	p, err := execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task),
+		"Secrets": strings.Join(secrets, ", "), "Verify": verify})
 	if err != nil || notes == "" {
 		return p, err
 	}

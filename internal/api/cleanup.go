@@ -49,6 +49,19 @@ func (s *Server) setupFor(source string) string {
 	return ""
 }
 
+// verifyFor is how to try a change end to end in a repository kamar follows.
+func (s *Server) verifyFor(source string) string {
+	if s.Config == nil {
+		return ""
+	}
+	for _, rp := range s.Config.Get().Repos {
+		if rp.Source == source {
+			return rp.Verify
+		}
+	}
+	return ""
+}
+
 // pullOf finds a pull request kamar follows by owner/name#number.
 func (s *Server) pullOf(ref string) (store.Pull, error) {
 	name, n, ok := strings.Cut(ref, "#")

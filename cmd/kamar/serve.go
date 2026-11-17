@@ -107,6 +107,14 @@ func newServeCmd() *cobra.Command {
 			}
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.SetupFor = setupOf(cfg)
+			w.Exec.VerifyFor = func(source string) string {
+				for _, rp := range cfg.Get().Repos {
+					if rp.Source == source {
+						return rp.Verify
+					}
+				}
+				return ""
+			}
 			secrets := &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
 			w.Exec.SecretsFor = func(source string) map[string]string {
 				env, err := secrets.Env(source)

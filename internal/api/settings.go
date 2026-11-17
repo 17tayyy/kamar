@@ -590,6 +590,7 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		c.Repos[i].Briefs = trim(in.Briefs)
 		c.Repos[i].Gates = gates
 		c.Repos[i].Setup = strings.TrimSpace(in.Setup)
+		c.Repos[i].Verify = strings.TrimSpace(in.Verify)
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}
 		c.Repos[i].Release = config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch)}

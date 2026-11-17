@@ -26,6 +26,8 @@ type Outcome struct {
 	TimedOut bool
 	Output   string
 	Duration time.Duration
+	// Flaky says it failed, then passed when run again on the same change: its result says little about the change.
+	Flaky bool `json:",omitempty"`
 }
 
 // Parse reads gates written as NAME=COMMAND, or as a bare COMMAND named after its first word.

@@ -1,4 +1,4 @@
-import { Bot, CircleCheck, CircleX, Cloud, Copy, Link2, MessagesSquare, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
+import { Bot, CircleAlert, CircleCheck, CircleX, MonitorCheck, Cloud, Copy, Link2, MessagesSquare, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
@@ -57,7 +57,7 @@ function Activity({ task }: { task: TaskView }) {
               <b>{t("activity.youSaid")}</b>
             </Event>
           )}
-          <Event glyph={<Bot size={13} />} note={r.agent_said && <div className="note md-note"><Markdown text={r.agent_said} /></div>}>
+          <Event glyph={<Bot size={13} />} note={r.agent_said && <div className="note md-note"><Markdown text={r.verified ? withoutVerified(r.agent_said) : r.agent_said} /></div>}>
             <b>{t("activity.agent")}</b> {r.agent_stopped ? t("task.agentStopped", { why: r.agent_stopped }) : t("activity.round", { n: r.number, turns: r.turns })}
             {r.committed_by_kamar && <span className="faint"> · {t("task.committedByKamar")}</span>}
           </Event>
@@ -66,16 +66,23 @@ function Activity({ task }: { task: TaskView }) {
               <b>{t("activity.agentAsked")}</b>
             </Event>
           )}
+          {r.verified && (
+            <Event glyph={<MonitorCheck size={13} color="var(--accent)" />} note={<div className="note md-note"><Markdown text={r.verified} /></div>}>
+              <b>{t("activity.verified")}</b>
+            </Event>
+          )}
           {r.gates?.map((g) => (
             <Event
               key={g.name}
-              glyph={g.passed ? <CircleCheck size={13} color="var(--green)" /> : <CircleX size={13} color="var(--red)" />}
+              glyph={
+                g.flaky ? <CircleAlert size={13} color="var(--orange)" /> : g.passed ? <CircleCheck size={13} color="var(--green)" /> : <CircleX size={13} color="var(--red)" />
+              }
               note={g.output && <div className="gate-output">{g.output}</div>}
             >
               <b className="mono" style={{ fontSize: 12 }}>
                 {g.name}
               </b>{" "}
-              {g.passed ? t("activity.gatePassed") : g.timed_out ? t("activity.gateTimedOut") : t("activity.gateFailed")}
+              {g.flaky ? t("activity.gateFlaky") : g.passed ? t("activity.gatePassed") : g.timed_out ? t("activity.gateTimedOut") : t("activity.gateFailed")}
             </Event>
           ))}
           {r.review && (
@@ -490,5 +497,14 @@ function StartTask({ task }: { task: TaskView }) {
       </button>
     </div>
   );
+}
+
+// withoutVerified is an agent's summary without its "Verified:" line, which the activity shows on its own.
+function withoutVerified(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^\s*[-*•>]*\s*[*_]*\s*(verified|verificado)[^:\n]{0,40}:/i.test(line))
+    .join("\n")
+    .trim();
 }
 

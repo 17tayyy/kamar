@@ -500,12 +500,13 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
   const [release, setRelease] = useState(r.release);
   const [briefs, setBriefs] = useState(r.briefs || "");
   const [setup, setSetup] = useState(r.setup || "");
+  const [verify, setVerify] = useState(r.verify || "");
   const [busy, setBusy] = useState(false);
   const suggest = (r.suggest || []).filter((g) => !gates.includes(g));
 
   async function submit() {
     setBusy(true);
-    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, setup, linear, release, briefs }, t("settings.saved"));
+    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, setup, verify, linear, release, briefs }, t("settings.saved"));
     setBusy(false);
     if (ok) onClose();
   }
@@ -531,11 +532,15 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
         r={r}
         onUse={(sg) => {
           setSetup(sg.setup || "");
+          setVerify(sg.verify || "");
           setGates((sg.gates || []).map((g) => g.name + "= " + g.command));
         }}
       />
       <Field label={t("settings.setup")} desc={t("settings.setupDesc")} wide>
         <textarea className="textarea input mono" rows={3} value={setup} placeholder={t("settings.setupHint")} onChange={(e) => setSetup(e.target.value)} />
+      </Field>
+      <Field label={t("settings.verify")} desc={t("settings.verifyDesc")} wide>
+        <textarea className="textarea input" rows={3} value={verify} placeholder={t("settings.verifyHint")} onChange={(e) => setVerify(e.target.value)} />
       </Field>
       <Field label={t("secrets.title")} desc={t("secrets.desc")} wide>
         <RepoSecrets source={r.source} />

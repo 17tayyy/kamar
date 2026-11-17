@@ -10,6 +10,7 @@ export interface Suggestion {
   state: "detecting" | "ready" | "failed" | "dismissed" | "applied";
   setup?: string;
   gates?: { name: string; command: string; why: string }[];
+  verify?: string;
   notes?: string;
   error?: string;
   at: string;
@@ -75,7 +76,13 @@ export function SetupSuggestion({ s, onAdjust }: { s: SuggestionLine; onAdjust?:
             <code>{g.command}</code>
           </div>
         ))}
-        {!s.setup && !(s.gates || []).length && <p className="faint">{t("suggest.nothing")}</p>}
+        {s.verify && (
+          <div className="suggest-item">
+            <div className="suggest-label">{t("settings.verify")}</div>
+            <div>{s.verify}</div>
+          </div>
+        )}
+        {!s.setup && !(s.gates || []).length && !s.verify && <p className="faint">{t("suggest.nothing")}</p>}
       </div>
       <div className="suggest-foot">
         <button className="btn quiet" disabled={busy} onClick={() => decideSuggestion(s.source, "dismiss")}>

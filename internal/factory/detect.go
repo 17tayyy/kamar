@@ -16,9 +16,10 @@ import (
 // RepoSetup is what an agent that read a repository proposes for kamar's tasks on it: the command that readies a new
 // worktree, and the checks a change must pass, with why each, and a word on what it saw.
 type RepoSetup struct {
-	Setup string      `json:"setup"`
-	Gates []SetupGate `json:"gates"`
-	Notes string      `json:"notes"`
+	Setup  string      `json:"setup"`
+	Gates  []SetupGate `json:"gates"`
+	Verify string      `json:"verify"`
+	Notes  string      `json:"notes"`
 }
 
 // SetupGate is a check the agent proposes, as kamar writes one: a name and the command.
@@ -31,8 +32,8 @@ type SetupGate struct {
 // Spec is the gate as kamar's settings write it, "name= command".
 func (g SetupGate) Spec() string { return g.Name + "= " + g.Command }
 
-const detectSchema = `{"type":"object","additionalProperties":false,"required":["setup","gates","notes"],"properties":{` +
-	`"setup":{"type":"string"},` +
+const detectSchema = `{"type":"object","additionalProperties":false,"required":["setup","gates","verify","notes"],"properties":{` +
+	`"setup":{"type":"string"},"verify":{"type":"string"},` +
 	`"gates":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["name","command","why"],"properties":{"name":{"type":"string"},"command":{"type":"string"},"why":{"type":"string"}}}},` +
 	`"notes":{"type":"string"}}}`
 
@@ -41,7 +42,7 @@ worktree of it on the user's computer, where the user develops it and has its to
 on). Before an agent starts, kamar runs one setup command in the new worktree; after the agent's change, it runs the
 repository's gates, checks that must pass before the change goes up as a pull request.
 
-Read the repository and propose both. Look at its CI (.github/workflows, .gitlab-ci.yml and the like), its Makefile,
+Read the repository and propose them. Look at its CI (.github/workflows, .gitlab-ci.yml and the like), its Makefile,
 package.json scripts, pyproject.toml, go.mod, Cargo.toml, its README, CONTRIBUTING, AGENTS.md or CLAUDE.md. Do not
 run anything: only read.
 
@@ -53,6 +54,10 @@ run anything: only read.
   Prefer what the CI runs, scoped as the CI scopes it (the same folders); if the tests are slow and the repository
   already runs them in parallel or has a parallel runner, use it. Leave out deploys, docker builds, end-to-end tests
   and tests that need a database, a browser or a cloud account. A monorepo gets a gate per part.
+- verify: how a person tries a change in this repository end to end, beyond its tests, on that computer: what to
+  start (the dev server, the API, the command line tool) and how to reach it (a URL, a command), so that an agent can
+  go through the path a change touches and see it work. Two or three plain sentences, from what the README and the
+  repository's scripts say. Empty when nothing can be started without services, secrets or a device.
 - notes: two or three short sentences for the user: what you based it on, and anything they should check or that
   you left out on purpose.
 `
@@ -88,7 +93,7 @@ func (f Factory) DetectSetup(ctx context.Context, source, base string) (RepoSetu
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
 		return RepoSetup{}, err
 	}
-	out.Setup = strings.TrimSpace(out.Setup)
+	out.Setup, out.Verify = strings.TrimSpace(out.Setup), strings.TrimSpace(out.Verify)
 	var gates []SetupGate
 	for _, g := range out.Gates {
 		g.Name = strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(g.Name, "=", " ")), "-"))

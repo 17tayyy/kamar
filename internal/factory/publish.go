@@ -59,13 +59,14 @@ func (f Factory) PullRequest(r Report, t Task) github.PR {
 // prWords are the words of the text kamar adds to a pull request, in one language.
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
+	flaky                                                                                    string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
-	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s."}
+	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
-	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s."}
+	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -104,6 +105,8 @@ func prBody(r Report, t Task, language string) string {
 			state := w.passed
 			if !g.OK {
 				state = w.failed
+			} else if g.Flaky {
+				state = w.passed + " (" + w.flaky + ")"
 			}
 			fmt.Fprintf(&b, "- %s: `%s` %s\n", g.Gate.Name, g.Gate.Command, state)
 		}

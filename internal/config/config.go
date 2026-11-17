@@ -207,7 +207,10 @@ type Repo struct {
 	Gates   []string `yaml:"gates,omitempty" json:"gates"`
 	// Setup is a shell command that readies each new worktree before its agent starts, such as copying a .env and
 	// installing dependencies; it gets KAMAR_WORKTREE, KAMAR_CLONE, KAMAR_TASK and a free KAMAR_PORT.
-	Setup   string     `yaml:"setup,omitempty" json:"setup"`
+	Setup string `yaml:"setup,omitempty" json:"setup"`
+	// Verify says how to try a change end to end in this repository, as a person would, beyond its tests: what to
+	// start and what to look at. The agent does it before it finishes, and says what it saw.
+	Verify  string     `yaml:"verify,omitempty" json:"verify"`
 	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
 	Release Release    `yaml:"release,omitempty" json:"release"`
 	// Briefs says when kamar briefs the repository's pull requests: on its own (BriefsAuto), only when the user asks

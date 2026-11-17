@@ -44,6 +44,8 @@ type Task struct {
 	Inbox func() []string
 	// Setup readies a new worktree before the agent starts: the repository's setup command, if it has one.
 	Setup string
+	// Verify is how to try a change end to end in the repository, which the agent does before it finishes.
+	Verify string
 	// Secrets are the repository's secrets, name to value, which the setup, the agent and the gates get in their
 	// environment and every log and report of the run hides.
 	Secrets map[string]string
@@ -125,6 +127,8 @@ type Round struct {
 	// Changes are what the round changed, from the commit it started on to the one it ended on.
 	Changes []repo.Change `json:",omitempty"`
 	Asked   string        `json:",omitempty"`
+	// Verified is what the agent says it ran to try its change end to end, and what it saw.
+	Verified string `json:",omitempty"`
 }
 
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
@@ -256,7 +260,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			said = append(said, round.Told)
 			heardMu.Unlock()
 		case n == 1:
-			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, secretNames(t.Secrets))
+			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
@@ -297,6 +301,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			r.Rounds = append(r.Rounds, round)
 			break
 		}
+		round.Verified = verifiedOf(round.Agent.Text)
 		if round.Agent.IsError || len(r.Commits) == 0 {
 			r.Rounds = append(r.Rounds, round)
 			r.Why = "the agent left no changes"
@@ -305,7 +310,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 			break
 		}
-		round.Gates = gates.RunEnv(ctx, r.Worktree.Dir, t.Gates, f.limit(f.Limits.Gate, 15*time.Minute), secretEnv(t.Secrets))
+		round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
 		if !gates.Passed(round.Gates) {
 			r.Rounds = append(r.Rounds, round)
 			feedback = gateFeedback(round.Gates)
@@ -325,7 +330,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		heardMu.Lock()
 		told := append([]string(nil), said...)
 		heardMu.Unlock()
-		review, rerr := f.review(ctx, t, r.ID, round.Number, r.Worktree, reviewed, reviewedAt, told)
+		review, rerr := f.review(ctx, t, r.ID, round.Number, r.Worktree, reviewed, reviewedAt, told, round.Verified)
 		round.Review = &review
 		r.Rounds = append(r.Rounds, round)
 		if rerr != nil {
@@ -360,6 +365,33 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, r.Worktree)
 	}
 	return r, ctx.Err()
+}
+
+// runGates runs the task's gates, and runs again once the ones that failed, but for those that ran out of time: one
+// that passes the second time on the same change is flaky, and counts as passed, marked so for the user to see,
+// rather than costing the agent a round over something its change did not break.
+func (f Factory) runGates(ctx context.Context, dir string, t Task) []gates.Outcome {
+	limit, env := f.limit(f.Limits.Gate, 15*time.Minute), secretEnv(t.Secrets)
+	out := gates.RunEnv(ctx, dir, t.Gates, limit, env)
+	var again []gates.Gate
+	for _, o := range out {
+		if !o.OK && !o.TimedOut {
+			again = append(again, o.Gate)
+		}
+	}
+	if len(again) == 0 || ctx.Err() != nil {
+		return out
+	}
+	second := gates.RunEnv(ctx, dir, again, limit, env)
+	for i, o := range out {
+		for _, s := range second {
+			if !o.OK && s.OK && s.Gate == o.Gate {
+				s.Flaky = true
+				out[i] = s
+			}
+		}
+	}
+	return out
 }
 
 // goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in

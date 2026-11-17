@@ -49,7 +49,8 @@ export interface Round {
   committed_by_kamar?: boolean;
   user_said?: string;
   agent_asked?: string;
-  gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string }[];
+  verified?: string;
+  gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
   review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
 }
 
@@ -199,6 +200,7 @@ export interface RepoSetting {
   base: string;
   gates: string[];
   setup?: string;
+  verify?: string;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
   release: { tags: string; branch: string };

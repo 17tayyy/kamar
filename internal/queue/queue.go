@@ -41,7 +41,9 @@ type Exec struct {
 	SetupFor func(source string) string
 	// SecretsFor, when set, is the secrets of a task's repository, which its run gets in its environment.
 	SecretsFor func(source string) map[string]string
-	stopEvery  time.Duration
+	// VerifyFor, when set, is how to try a change end to end in a task's repository.
+	VerifyFor func(source string) string
+	stopEvery time.Duration
 }
 
 // Record is where a task's run is recorded: its plan usage, how it ended, its pull request, and whether someone
@@ -98,6 +100,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	ft := factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
 	if e.SetupFor != nil {
 		ft.Setup = e.SetupFor(t.Source)
+	}
+	if e.VerifyFor != nil {
+		ft.Verify = e.VerifyFor(t.Source)
 	}
 	if e.SecretsFor != nil {
 		ft.Secrets = e.SecretsFor(t.Source)

@@ -558,6 +558,8 @@ type roundView struct {
 	// UserSaid is what the user told the agent that started the round, and AgentAsked what it asked the user at its end.
 	UserSaid   string `json:"user_said,omitempty"`
 	AgentAsked string `json:"agent_asked,omitempty"`
+	// Verified is what the agent says it ran to try its change end to end, and what it saw.
+	Verified string `json:"verified,omitempty"`
 }
 
 type gateView struct {
@@ -565,6 +567,8 @@ type gateView struct {
 	Passed   bool   `json:"passed"`
 	TimedOut bool   `json:"timed_out,omitempty"`
 	Output   string `json:"output,omitempty"`
+	// Flaky says it failed, then passed when kamar ran it again on the same change.
+	Flaky bool `json:"flaky,omitempty"`
 }
 
 type reviewView struct {
@@ -623,12 +627,12 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked}
+			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified}
 		if rd.Agent.IsError {
 			rv.AgentStopped = rd.Agent.Subtype
 		}
 		for _, g := range rd.Gates {
-			gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut}
+			gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky}
 			if !g.OK {
 				gv.Output = tail(g.Output, 2000)
 			}

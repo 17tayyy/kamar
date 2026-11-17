@@ -136,9 +136,10 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	exec.Factory.Learn = func() bool { return ct.Learn }
 	if ct.Notes != "" {
 		exec.NotesFor = func(context.Context, store.Task) string { return ct.Notes }
-		exec.SetupFor = func(string) string { return ct.Setup }
-		exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
 	}
+	exec.SetupFor = func(string) string { return ct.Setup }
+	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
+	exec.VerifyFor = func(string) string { return ct.Verify }
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.
 		fresh := func(ctx context.Context) string {

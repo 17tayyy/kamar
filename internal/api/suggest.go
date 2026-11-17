@@ -21,12 +21,13 @@ import (
 
 // suggestion is what the agent proposed for a repository, and where it stands.
 type suggestion struct {
-	State string              `json:"state"` // detecting, ready, failed, dismissed or applied
-	Setup string              `json:"setup,omitempty"`
-	Gates []factory.SetupGate `json:"gates,omitempty"`
-	Notes string              `json:"notes,omitempty"`
-	Error string              `json:"error,omitempty"`
-	At    time.Time           `json:"at"`
+	State  string              `json:"state"` // detecting, ready, failed, dismissed or applied
+	Setup  string              `json:"setup,omitempty"`
+	Gates  []factory.SetupGate `json:"gates,omitempty"`
+	Verify string              `json:"verify,omitempty"`
+	Notes  string              `json:"notes,omitempty"`
+	Error  string              `json:"error,omitempty"`
+	At     time.Time           `json:"at"`
 }
 
 func suggestKey(source string) string { return "suggest:" + source }
@@ -76,7 +77,7 @@ func (s *Server) detect(ctx context.Context, rp config.Repo) {
 		s.setSuggestion(rp.Source, suggestion{State: "failed", Error: err.Error(), At: time.Now().UTC()})
 		return
 	}
-	s.setSuggestion(rp.Source, suggestion{State: "ready", Setup: got.Setup, Gates: got.Gates, Notes: got.Notes, At: time.Now().UTC()})
+	s.setSuggestion(rp.Source, suggestion{State: "ready", Setup: got.Setup, Gates: got.Gates, Verify: got.Verify, Notes: got.Notes, At: time.Now().UTC()})
 }
 
 func (s *Server) detectLater(rp config.Repo) {
@@ -153,6 +154,7 @@ func (s *Server) decideSuggestion(w http.ResponseWriter, r *http.Request) {
 		Action string   `json:"action"`
 		Setup  *string  `json:"setup"`
 		Gates  []string `json:"gates"`
+		Verify *string  `json:"verify"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -169,9 +171,12 @@ func (s *Server) decideSuggestion(w http.ResponseWriter, r *http.Request) {
 		s.setSuggestion(in.Source, sg)
 		reply(w, http.StatusOK, map[string]any{"state": sg.State})
 	case "accept":
-		setup := sg.Setup
+		setup, verify := sg.Setup, sg.Verify
 		if in.Setup != nil {
 			setup = strings.TrimSpace(*in.Setup)
+		}
+		if in.Verify != nil {
+			verify = strings.TrimSpace(*in.Verify)
 		}
 		gates := in.Gates
 		if gates == nil {
@@ -184,7 +189,7 @@ func (s *Server) decideSuggestion(w http.ResponseWriter, r *http.Request) {
 			if i < 0 {
 				return errors.New("kamar no longer follows that repository")
 			}
-			c.Repos[i].Setup = setup
+			c.Repos[i].Setup, c.Repos[i].Verify = setup, verify
 			c.Repos[i].Gates = nil
 			for _, g := range gates {
 				if g = strings.TrimSpace(g); g != "" {
