@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -187,25 +188,53 @@ type folderRepo struct {
 	Info   remote.SessionRepo
 }
 
-// reposIn are kamar's repositories among the folders of dir, as a session that starts above them, such as the one
-// Remote Control opens on a server, works on any of them.
+// reposIn are kamar's repositories among the folders of dir and their folders, such as ~/kamar and ~/Intake/intake
+// for a session that starts in the home folder, as the ones Remote Control opens do.
 func reposIn(ctx context.Context, c remote.Client, dir string) []folderRepo {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
+	var folders []string
+	var walk func(rel string, depth int)
+	walk = func(rel string, depth int) {
+		entries, err := os.ReadDir(filepath.Join(dir, rel))
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if !e.IsDir() || strings.HasPrefix(name, ".") || name == "node_modules" {
+				continue
+			}
+			sub := filepath.Join(rel, name)
+			if fileExists(filepath.Join(dir, sub, ".git")) {
+				folders = append(folders, sub)
+			} else if depth < 2 {
+				walk(sub, depth+1)
+			}
+		}
 	}
+	walk("", 1)
+	found := make([]*folderRepo, len(folders))
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 8)
+	for i, folder := range folders {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			origin := originOf(ctx, filepath.Join(dir, folder))
+			if origin == "" {
+				return
+			}
+			if info, err := c.SessionRepo(ctx, origin); err == nil && info.Repo != "" {
+				found[i] = &folderRepo{Folder: folder, Info: info}
+			}
+		}()
+	}
+	wg.Wait()
 	var out []folderRepo
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || !fileExists(filepath.Join(dir, e.Name(), ".git")) {
-			continue
-		}
-		origin := originOf(ctx, filepath.Join(dir, e.Name()))
-		if origin == "" {
-			continue
-		}
-		info, err := c.SessionRepo(ctx, origin)
-		if err == nil && info.Repo != "" {
-			out = append(out, folderRepo{Folder: e.Name(), Info: info})
+	for _, f := range found {
+		if f != nil {
+			out = append(out, *f)
 		}
 	}
 	return out

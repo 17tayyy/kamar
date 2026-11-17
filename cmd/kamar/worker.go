@@ -34,6 +34,9 @@ type workerConfig struct {
 	Token        string `yaml:"token"`
 	AccessID     string `yaml:"access_id,omitempty"`
 	AccessSecret string `yaml:"access_secret,omitempty"`
+	// RemoteControl is the folder kamar worker keeps Claude Code's Remote Control running in, for the Claude app to
+	// open sessions on this computer; empty when it is off.
+	RemoteControl string `yaml:"remote_control,omitempty"`
 }
 
 func workerFile() (string, error) {
@@ -137,9 +140,11 @@ func newWorkerCmd() *cobra.Command {
 			}
 			out := &lockedWriter{w: cmd.OutOrStdout()}
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			rc := &remoteControl{say: say}
+			update := selfUpdate(wc.client())
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
-				Version: release, Platform: runtime.GOOS + "/" + runtime.GOARCH, Update: selfUpdate(wc.client()),
+				Version: release, Platform: runtime.GOOS + "/" + runtime.GOARCH,
 				Exec: queue.Exec{Factory: f, Publisher: publishers(), Steer: true},
 				Identity: func(author string) (repo.Identity, bool) {
 					id, err := identity(author)
@@ -155,13 +160,29 @@ func newWorkerCmd() *cobra.Command {
 				defer cancel()
 				_ = wc.client().ShareAccess(sctx)
 			}()
+			if update != nil {
+				w.Update = func(ctx context.Context, version string) error {
+					rc.pause()
+					err := update(ctx, version)
+					rc.resume()
+					return err
+				}
+			}
 			go keepBrain(ctx, wc, say)
-			return w.Run(ctx)
+			controlled := make(chan struct{})
+			go func() {
+				defer close(controlled)
+				rc.run(ctx)
+			}()
+			err = w.Run(ctx)
+			stop()
+			<-controlled
+			return err
 		},
 	}
 	af.bind(cmd)
 	cmd.Flags().IntVar(&slots, "slots", 0, "the most tasks at once (default: as connected)")
-	cmd.AddCommand(newWorkerConnectCmd(), newWorkerJoinCmd(), newWorkerUpdateCmd())
+	cmd.AddCommand(newWorkerConnectCmd(), newWorkerJoinCmd(), newWorkerUpdateCmd(), newWorkerRemoteControlCmd())
 	return cmd
 }
 
