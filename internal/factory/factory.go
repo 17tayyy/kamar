@@ -279,6 +279,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if round.Agent.SessionID != "" {
 			session = round.Agent.SessionID
 		}
+		stopLeftovers(context.WithoutCancel(ctx), r.Worktree.Dir)
 		if round.CommittedBy, err = f.commitLeftovers(ctx, r.Worktree, t); err != nil {
 			return r, err
 		}
@@ -311,6 +312,27 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			break
 		}
 		round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
+		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
+			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session)
+			if terr != nil {
+				r.Rounds = append(r.Rounds, round)
+				return r, fmt.Errorf("the agent did not finish trying its change: %w", terr)
+			}
+			if trial.SessionID != "" {
+				session = trial.SessionID
+			}
+			if v := verifiedOf(trial.Text); v != "" {
+				round.Verified = v
+			} else if trial.IsError {
+				round.Verified = "not run: the agent stopped while trying it (" + trial.Subtype + ")"
+			}
+			if moved {
+				if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
+					return r, err
+				}
+				round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
+			}
+		}
 		if !gates.Passed(round.Gates) {
 			r.Rounds = append(r.Rounds, round)
 			feedback = gateFeedback(round.Gates)

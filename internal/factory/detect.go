@@ -55,9 +55,11 @@ run anything: only read.
   already runs them in parallel or has a parallel runner, use it. Leave out deploys, docker builds, end-to-end tests
   and tests that need a database, a browser or a cloud account. A monorepo gets a gate per part.
 - verify: how a person tries a change in this repository end to end, beyond its tests, on that computer: what to
-  start (the dev server, the API, the command line tool) and how to reach it (a URL, a command), so that an agent can
-  go through the path a change touches and see it work. Two or three plain sentences, from what the README and the
-  repository's scripts say. Empty when nothing can be started without services, secrets or a device.
+  start and how to reach it (a URL, a command), so that an agent can go through the path a change touches and see it
+  work. Kamar runs one trial at a time per computer, and the user may be running their own copy at the same time:
+  prefer starting only the part a change needs over the whole stack, say how to stop what it starts, and mention the
+  ports it uses. Two to four plain sentences, from what the README and the repository's scripts say. Empty when
+  nothing can be started without secrets or a device.
 - notes: two or three short sentences for the user: what you based it on, and anything they should check or that
   you left out on purpose.
 `

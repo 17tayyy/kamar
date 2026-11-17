@@ -1,0 +1,90 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"strings"
+	"text/template"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+// trialSlot lets one task at a time on this computer try its change end to end: each trial may start the whole
+// application, and a few at once would take more memory than the computer has, and fight over its ports.
+var trialSlot = make(chan struct{}, 1)
+
+var trialTemplate = template.Must(template.New("trial").Parse(`Your change passes its checks. Now try it end to end, as a person would. This repository says how: {{.Verify}}
+
+- Kamar gives this trial to one task at a time on this computer, and others wait for it: be quick, start only what the change needs, and stop everything you started before you finish, containers included.
+- Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, say you could not try it and why.
+- Go through the path your change touches and look at what happens. If the trial shows a problem in your change, fix it, run the checks that apply, commit, and try again.
+- Say what you could not try, such as what needs a secret, a service or a device you lack.
+
+End your reply with a line that starts with "Verified:" and says what you ran and what you saw, or "Verified: not run" and why.
+`))
+
+func trialPrompt(verify string) (string, error) {
+	verify = strings.TrimSpace(verify)
+	if verify != "" && !strings.HasSuffix(verify, ".") {
+		verify += "."
+	}
+	return execute(trialTemplate, map[string]string{"Verify": verify})
+}
+
+// trial has the task's agent try its change end to end, in its session, once it is this computer's turn, and stops
+// what the trial left running. It says what the agent saw, the session to go on in, and whether the change moved,
+// as when the trial found a problem and the agent fixed it.
+func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session string) (agent.Result, string, bool, error) {
+	select {
+	case trialSlot <- struct{}{}:
+	case <-ctx.Done():
+		return agent.Result{}, "", false, ctx.Err()
+	}
+	defer func() { <-trialSlot }()
+	defer stopLeftovers(context.WithoutCancel(ctx), w.Dir)
+	prompt, err := trialPrompt(t.Verify)
+	if err != nil {
+		return agent.Result{}, "", false, err
+	}
+	prompt += f.writeIn("Write your reply in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
+	started, _ := w.Head(ctx)
+	res, log, err := f.run(ctx, t, id, fmt.Sprintf("verify-%d", n), agent.Spec{
+		Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
+	}, w)
+	if err != nil {
+		return res, log, false, err
+	}
+	if _, err := f.commitLeftovers(ctx, w, t); err != nil {
+		return res, log, false, err
+	}
+	ended, _ := w.Head(ctx)
+	return res, log, started != "" && ended != started, nil
+}
+
+// stopLeftovers ends what an agent left running in a task's worktree: the Compose projects started from it, with
+// their containers and volumes, and the processes still working in it.
+func stopLeftovers(ctx context.Context, dir string) {
+	if dir == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "docker", "compose", "ls", "--all", "--format", "json").Output(); err == nil {
+		var projects []struct {
+			Name        string `json:"Name"`
+			ConfigFiles string `json:"ConfigFiles"`
+		}
+		if json.Unmarshal(out, &projects) == nil {
+			for _, p := range projects {
+				if strings.Contains(p.ConfigFiles, dir+"/") {
+					_ = exec.CommandContext(ctx, "docker", "compose", "-p", p.Name, "down", "--volumes", "--remove-orphans").Run()
+				}
+			}
+		}
+	}
+	stopProcessesIn(dir)
+}

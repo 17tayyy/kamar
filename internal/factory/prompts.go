@@ -19,7 +19,7 @@ How to work:
 - Work only inside this directory.
 - Make the change the task asks for, following the repository's own conventions, and its CLAUDE.md if it has one.
 - Run the project's checks that apply, and fix what your change breaks.
-- Before you finish, try the change as a person would, beyond the tests: {{if .Verify}}this repository says how: {{.Verify}}{{else}}start what it touches (the service, the page, the command) and go through the path it changes{{end}} If the repository has a verify skill, use it. Say what you could not try here, such as what needs a service, a device or a secret you lack.
+{{if .Verify}}- Do not start the whole application now: once your change passes its checks, kamar gives you a turn to try it end to end, as it does one task at a time on this computer.{{else}}- Beyond the tests, try what your change touches when that is quick and needs no services, such as a command or a script; do not start the whole application, since other tasks run on this computer too. If the repository has a verify skill, use it. Say what you could not try.{{end}}
 - Do not change the files that define the checks that judge your change (CI workflows, lint, type and test configuration, REVIEW.md, .claude/) unless the task is about them. Add tests where they help, but never weaken, skip or delete one to make it pass.
 - Write code, comments and commit messages in the language the repository already uses, whatever language the task is in.
 - Commit your work with git when it is done, with a message that says what changed and why. Do not push: kamar pushes the branch and opens the pull request.
@@ -27,13 +27,13 @@ How to work:
 
 - Secrets: never ask for a secret's value in your reply, and never print, echo, log or commit one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for. The user stores it in kamar, which gives it to you in your environment, and you go on.
 
-When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed and anything left open or decided on your own. End it with a line that starts with "Verified:" and says what you ran to try the change and what you saw, or "Verified: not run" and why. No introduction, no repeating the task, no closing remarks.
+When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed and anything left open or decided on your own. End it with a line that starts with "Verified:" and says what you ran to try the change beyond the checks and what you saw, or "Verified: not run" and why. No introduction, no repeating the task, no closing remarks.
 `))
 
 var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Branch}} needs another round.
 
 {{.Feedback}}
-Fix what needs fixing, run the checks that apply, try the change again as before, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
+Fix what needs fixing, run the checks that apply, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
 
 When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. End it with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
@@ -42,7 +42,7 @@ var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Answered}}T
 
 {{.Reply}}
 
-Go on with the task from where you are, on {{.Branch}}. The same rules as before hold: work only inside this directory, commit, do not push, try the change as a person would, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user again only if you must.
+Go on with the task from where you are, on {{.Branch}}. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user again only if you must.
 
 When you finish, reply with a short summary: at most five points, of one line each, saying what you changed and anything left open or decided on your own. End it with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
