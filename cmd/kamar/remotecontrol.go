@@ -73,9 +73,10 @@ func (rc *remoteControl) start(dir string) {
 	cmd := exec.Command(claude, "remote-control", "--spawn", "same-dir", "--no-create-session-in-dir")
 	cmd.Dir = dir
 	cmd.SysProcAttr = groupAttr()
+	// Its screen redraws every second: only what goes wrong is kept, in kamar's state folder.
 	if state, err := brainStateDir(); err == nil {
-		if f, err := os.OpenFile(filepath.Join(filepath.Dir(state), "remote-control.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
-			cmd.Stdout, cmd.Stderr = f, f
+		if f, err := os.OpenFile(filepath.Join(state, "remote-control.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
+			cmd.Stderr = f
 			defer f.Close()
 		}
 	}
