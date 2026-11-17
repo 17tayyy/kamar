@@ -167,6 +167,14 @@ function ModelMenu({ model, effort, fallback, onChange, onClose }: { model: stri
   );
 }
 
+// Command is something the composer does when the user writes / and its name; takes says it uses what follows.
+export interface Command {
+  name: string;
+  desc: string;
+  takes?: boolean;
+  run: (rest: string) => void;
+}
+
 // Composer is where the user writes to Strange: what they attach as chips, the model it answers with, and send, or
 // stop while it answers.
 export function Composer({
@@ -186,6 +194,7 @@ export function Composer({
   busyHint,
   queue = false,
   storeKey,
+  commands,
 }: {
   busy: boolean;
   onSend: (text: string, attached: Attached[]) => void;
@@ -206,7 +215,10 @@ export function Composer({
   queue?: boolean;
   // storeKey keeps what the user was writing, under this key, until they send it.
   storeKey?: string;
+  // commands are what the user can do by writing / and their name, with what follows it.
+  commands?: Command[];
 }) {
+  const [pick, setPick] = useState(0);
   const [text, setText] = useState(() => {
     if (!storeKey) return "";
     try {
@@ -243,6 +255,7 @@ export function Composer({
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
   }, [autoFocus]);
+  useEffect(() => setPick(0), [text]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
@@ -252,8 +265,20 @@ export function Composer({
     return () => window.removeEventListener("mousedown", close);
   }, [open]);
 
+  // The commands that fit what the user is writing, while it is a / and a word.
+  const slash = commands && /^\/\S*$/.test(text) ? commands.filter((c) => c.name.startsWith(text.slice(1).toLowerCase())) : [];
+  function runCommand(c: Command, rest: string) {
+    setText("");
+    c.run(rest.trim());
+  }
   function send() {
     if (!text.trim() || (busy && !queue) || rec.busy) return;
+    const called = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
+    const cmd = called && commands?.find((c) => c.name === called[1].toLowerCase());
+    if (cmd) {
+      runCommand(cmd, called![2]);
+      return;
+    }
     onSend(text.trim(), chosen);
     setText("");
     setChosen([]);
@@ -338,6 +363,28 @@ export function Composer({
             ))}
           </div>
         )}
+        {slash.length > 0 && (
+          <div className="slash-menu" role="listbox">
+            {slash.map((c, i) => (
+              <button
+                key={c.name}
+                role="option"
+                aria-selected={i === Math.min(pick, slash.length - 1)}
+                className={i === Math.min(pick, slash.length - 1) ? "on" : ""}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  if (c.takes) {
+                    setText("/" + c.name + " ");
+                    ref.current?.focus();
+                  } else runCommand(c, "");
+                }}
+              >
+                <span className="mono">/{c.name}</span>
+                <span className="faint">{c.desc}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           ref={ref}
           rows={1}
@@ -380,6 +427,18 @@ export function Composer({
               e.preventDefault();
               held.current = false;
               rec.cancel();
+              return;
+            }
+            if (slash.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+              e.preventDefault();
+              setPick((p) => (p + (e.key === "ArrowDown" ? 1 : slash.length - 1)) % slash.length);
+              return;
+            }
+            if (slash.length > 0 && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
+              e.preventDefault();
+              const c = slash[Math.min(pick, slash.length - 1)];
+              if (c.takes) setText("/" + c.name + " ");
+              else runCommand(c, "");
               return;
             }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

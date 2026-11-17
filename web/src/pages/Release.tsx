@@ -1,6 +1,6 @@
 import { RefreshCw, Rocket } from "lucide-react";
-import { useEffect, useRef } from "react";
-import { api, useData } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, useData, type Release as ReleaseLine } from "../api";
 import { Skeleton } from "../components/Skeleton";
 import { Tag } from "../components/Status";
 import { toast } from "../components/Toast";
@@ -157,6 +157,7 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
                 </div>
               </section>
             )}
+            <Compare repo={data.repo} name={data.name} at={data.at} />
             {data.pulls.length === 0 && commits.length > 0 && (
               <section className="release-pulls">
                 <h2>{t("release.commits")}</h2>
@@ -177,5 +178,52 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
         )}
       </div>
     </>
+  );
+}
+
+// Compare is what reached production between an older release and this one: the pull requests of every release in
+// between, and the whole diff on GitHub.
+function Compare({ repo, name, at }: { repo: string; name: string; at: string }) {
+  const { data: all } = useData<ReleaseLine[]>("/releases?limit=100&repo=" + encodeURIComponent(repo));
+  const [from, setFrom] = useState("");
+  const time = (s: string) => new Date(s).getTime();
+  const older = (all || []).filter((r) => r.repo === repo && time(r.at) < time(at));
+  if (older.length < 2) return null;
+  const base = older.find((r) => r.name === from);
+  const between = base ? (all || []).filter((r) => r.repo === repo && time(r.at) > time(base.at) && time(r.at) <= time(at)) : [];
+  const pulls = between.flatMap((r) => r.pulls.map((p) => ({ ...p, release: r.name })));
+  return (
+    <section className="release-pulls release-compare">
+      <h2>
+        {t("release.compare")}
+        <select className="select" value={from} onChange={(e) => setFrom(e.target.value)}>
+          <option value="">{t("release.compareWith")}</option>
+          {older.map((r) => (
+            <option key={r.name} value={r.name}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+        {base && (
+          <a className="link compare-link" href={`https://github.com/${repo}/compare/${encodeURIComponent(base.name)}...${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">
+            {t("release.compareOnGitHub")}
+          </a>
+        )}
+      </h2>
+      {base && (
+        <div className="boxed">
+          {pulls.length === 0 && <div className="row faint">{t("releases.noPulls")}</div>}
+          {pulls.map((p) => (
+            <a className="row" key={p.release + p.number} {...link(`/pulls/${repo}/${p.number}`)}>
+              <span className="id">#{p.number}</span>
+              <span className="lines">
+                <span className="title">{p.title || "#" + p.number}</span>
+              </span>
+              <span className="end faint mono">{p.release}</span>
+            </a>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

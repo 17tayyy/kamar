@@ -8932,3 +8932,114 @@ tr.ctx-on > td {
 .cd-bar-top .seg + .seg {
   margin-left: 4px;
 }
+
+/* The keyboard shortcuts dialog. */
+.dialog.shortcuts {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.shortcuts-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px 28px;
+}
+
+.shortcuts-body h3 {
+  margin: 4px 0 6px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: var(--w-semi);
+}
+
+.shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 13px;
+}
+
+.panel a.row:focus-visible,
+.panel a.conv:focus-visible,
+.panel a.tcard:focus-visible {
+  outline: none;
+  background: var(--active);
+}
+
+/* Code colours in diffs, quiet enough to read the change first. */
+.hl-k {
+  color: var(--purple);
+}
+
+.hl-s {
+  color: color-mix(in oklch, var(--green) 80%, var(--text));
+}
+
+.hl-n {
+  color: var(--orange);
+}
+
+.hl-c {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+/* The / commands, over the composer. */
+.composer-box {
+  position: relative;
+}
+
+.slash-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: min(360px, 100%);
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--elev);
+  box-shadow: var(--shadow-pop);
+}
+
+.slash-menu button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slash-menu button.on {
+  background: var(--hover);
+}
+
+.release-compare {
+  margin-top: 28px;
+}
+
+.release-compare h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.release-compare .select {
+  font-size: 12.5px;
+}
+
+.release-compare .compare-link {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: normal;
+}

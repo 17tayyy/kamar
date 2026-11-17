@@ -3,6 +3,7 @@ import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useSta
 import { api, useData } from "../api";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
+import { highlight, langOf } from "./highlight";
 import { Skeleton } from "./Skeleton";
 import { toast } from "./Toast";
 
@@ -220,6 +221,7 @@ function AddButton({ path, l }: { path: string; l: Line }) {
 }
 
 function Unified({ ls, path }: { ls: Line[]; path: string }) {
+  const lang = langOf(path);
   return (
     <table className="cd-table">
       <tbody>
@@ -239,7 +241,7 @@ function Unified({ ls, path }: { ls: Line[]; path: string }) {
                 <td className="code">
                   <AddButton path={path} l={l} />
                   <span className="sign">{l.op === "added" ? "+" : l.op === "removed" ? "−" : " "}</span>
-                  {l.text}
+                  {highlight(l.text, lang)}
                 </td>
               </tr>
               {side && <Thread path={path} side={side[0]} line={side[1]} code={l.text} cols={3} />}
@@ -253,6 +255,7 @@ function Unified({ ls, path }: { ls: Line[]; path: string }) {
 
 function Split({ ls, path }: { ls: Line[]; path: string }) {
   const rows = useMemo(() => split(ls), [ls]);
+  const lang = langOf(path);
   return (
     <table className="cd-table split">
       <colgroup>
@@ -276,12 +279,12 @@ function Split({ ls, path }: { ls: Line[]; path: string }) {
                 <td className={"num " + (r.left?.op || "blank")}>{r.left?.left ?? ""}</td>
                 <td className={"code " + (r.left ? r.left.op : "blank")}>
                   {left && <AddButton path={path} l={left} />}
-                  {r.left?.text ?? ""}
+                  {r.left ? highlight(r.left.text, lang) : ""}
                 </td>
                 <td className={"num " + (r.right?.op || "blank")}>{r.right?.right ?? ""}</td>
                 <td className={"code " + (r.right ? r.right.op : "blank")}>
                   {r.right && <AddButton path={path} l={r.right} />}
-                  {r.right?.text ?? ""}
+                  {r.right ? highlight(r.right.text, lang) : ""}
                 </td>
               </tr>
               {left?.left && <Thread path={path} side="old" line={left.left} code={left.text} cols={4} />}

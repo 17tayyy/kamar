@@ -28,6 +28,7 @@ import { Tasks } from "./pages/Tasks";
 import { link, match, navigate, usePath } from "./router";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { ContextMenuHost } from "./components/ContextMenu";
+import { moveInList, Shortcuts } from "./components/Shortcuts";
 import { scoped, useProject } from "./project";
 
 const nav = [
@@ -54,6 +55,8 @@ function Shell() {
   const [adding, setAdding] = useState(false);
   const [digest, setDigest] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [keysHelp, setKeysHelp] = useState(false);
+  const [taskText, setTaskText] = useState("");
   const [offline, setOffline] = useState(false);
   const pendingG = useRef(0);
   const section = path.split("?")[0].split("/")[1] || "";
@@ -98,7 +101,7 @@ function Shell() {
         navigate("/settings");
         return;
       }
-      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || digest || asking) return;
+      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || digest || asking || keysHelp) return;
       if (e.key === "Escape" && location.pathname.startsWith("/settings") && !document.querySelector(".dialog, .overlay")) {
         navigate(backTo.current);
         return;
@@ -117,11 +120,31 @@ function Shell() {
       } else if (k === "/") {
         e.preventDefault();
         setPalette(true);
+      } else if (e.key === "?") {
+        e.preventDefault();
+        setKeysHelp(true);
+      } else if ((k === "j" || k === "k") && !document.querySelector(".dialog, .overlay, .ctx-menu")) {
+        if (moveInList(k === "j" ? 1 : -1)) e.preventDefault();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette, adding, digest, asking]);
+  }, [palette, adding, digest, asking, keysHelp]);
+
+  // Pages ask for the app's dialogs with these, as the chat's / commands do.
+  useEffect(() => {
+    const task = (e: Event) => {
+      setTaskText((e as CustomEvent<string>).detail || "");
+      setAdding(true);
+    };
+    const digestNow = () => setDigest(true);
+    window.addEventListener("kamar:newtask", task);
+    window.addEventListener("kamar:digest", digestNow);
+    return () => {
+      window.removeEventListener("kamar:newtask", task);
+      window.removeEventListener("kamar:digest", digestNow);
+    };
+  }, []);
 
   const paused = !!status?.queue_paused_since;
   useEffect(() => {
@@ -232,8 +255,18 @@ function Shell() {
       )}
       {palette && <Palette onClose={() => setPalette(false)} onNewTask={newTask} onDigest={openDigest} onAsk={() => setAsking(true)} paused={paused} />}
       {asking && <QuickAsk onClose={() => setAsking(false)} />}
-      {adding && <NewTask repos={status?.repos.map((r) => r.repo) || []} onClose={() => setAdding(false)} />}
+      {adding && (
+        <NewTask
+          repos={status?.repos.map((r) => r.repo) || []}
+          initial={taskText}
+          onClose={() => {
+            setAdding(false);
+            setTaskText("");
+          }}
+        />
+      )}
       {digest && <DigestDialog onClose={() => setDigest(false)} />}
+      {keysHelp && <Shortcuts onClose={() => setKeysHelp(false)} />}
     </div>
   );
 }

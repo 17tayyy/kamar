@@ -1,7 +1,7 @@
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, LayoutGrid, Link2, SquareTerminal, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Download, Info, LayoutGrid, Link2, SquareTerminal, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, changed, useData, useLive, usePaged, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
-import { Chip, Composer, modelName } from "../components/Composer";
+import { Chip, Composer, modelName, type Command } from "../components/Composer";
 import { Orbit, StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
 import { Answer, withPart, Working } from "../components/Turn";
@@ -115,6 +115,52 @@ export async function arrange(c: ConversationLine, change: { title?: string; pin
   }
 }
 
+// chatCommands are what the user can do from Strange's composer with a / command.
+function chatCommands(c?: ConversationLine): Command[] {
+  const out: Command[] = [
+    { name: "nueva", desc: t("cmd.new"), run: () => navigate("/strange/new") },
+    { name: "trabajo", desc: t("cmd.task"), takes: true, run: (rest) => window.dispatchEvent(new CustomEvent("kamar:newtask", { detail: rest })) },
+    {
+      name: "sesion",
+      desc: t("cmd.session"),
+      takes: true,
+      run: (rest) => {
+        try {
+          if (rest) localStorage.setItem("kamar:draft:session:new", rest);
+        } catch {
+          /* the text just does not carry over */
+        }
+        navigate("/sessions/new");
+      },
+    },
+    { name: "resumen", desc: t("cmd.digest"), run: () => window.dispatchEvent(new Event("kamar:digest")) },
+  ];
+  if (c) out.push({ name: "exportar", desc: t("strange.export"), run: () => exportMarkdown(c) });
+  return out;
+}
+
+// exportMarkdown saves a conversation as a markdown file: who said what, and when.
+async function exportMarkdown(c: ConversationLine) {
+  try {
+    const full = await api<Conversation>("/conversations/" + c.id);
+    const who: Record<string, string> = { user: t("strange.you"), strange: "Strange", agent: t("strange.agentName"), kamar: "Kamar" };
+    const parts = [`# ${full.title || c.id}`, ""];
+    for (const m of full.messages) {
+      parts.push(`**${who[m.role] || m.role}** · ${new Date(m.at).toLocaleString()}`, "", m.text.trim(), "");
+    }
+    const blob = new Blob([parts.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (full.title || c.id).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60).toLowerCase() + ".md";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch (e) {
+    toast((e as Error).message, { kind: "error" });
+  }
+}
+
 // ConvItems are what a conversation or a session can do, in its menu and on a right click.
 export function ConvItems({ c, current, onRename, close }: { c: ConversationLine; current?: string; onRename: () => void; close: () => void }) {
   return (
@@ -145,6 +191,9 @@ export function ConvItems({ c, current, onRename, close }: { c: ConversationLine
       </button>
       <button role="menuitem" onClick={() => { close(); copyLink(home(c.kind) + "/" + c.id, () => toast(t("common.linkCopied"))); }}>
         <Link2 size={13} /> {t("common.copyLink")}
+      </button>
+      <button role="menuitem" onClick={() => { close(); exportMarkdown(c); }}>
+        <Download size={13} /> {t("strange.export")}
       </button>
       <button role="menuitem" className="danger" onClick={() => { close(); arrange(c, { delete: true }, current); }}>
         <Trash2 size={13} /> {t("strange.delete")}
@@ -532,7 +581,7 @@ export function Chat({
           {failed && <div className="error">{t("strange.error", { why: failed })}</div>}
         </div>
       </div>
-      <Composer busy={busy} queue storeKey={"strange:" + id} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} placeholder={hint} busyHint={c?.kind === "session" ? t("sessions.busyHint") : undefined} />
+      <Composer busy={busy} queue storeKey={"strange:" + id} onSend={send} onStop={stop} draft={draft} model={c?.model} effort={c?.effort} fallback={me?.strange?.model} onModel={choose} placeholder={hint} busyHint={c?.kind === "session" ? t("sessions.busyHint") : undefined} commands={c?.kind === "session" ? undefined : chatCommands(c)} />
       </>
       )}
     </div>
@@ -665,6 +714,7 @@ function Start() {
         effort={model.effort}
         fallback={me?.strange?.model}
         onModel={(m, e) => setModel({ model: m, effort: e })}
+        commands={chatCommands()}
       />
     </div>
   );

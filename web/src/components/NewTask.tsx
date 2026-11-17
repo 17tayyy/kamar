@@ -8,9 +8,9 @@ import { Keys } from "./Keys";
 import { toast } from "./Toast";
 
 // NewTask queues a task by hand, as the user: no proposal, since the user is the one asking.
-export function NewTask({ repos, onClose }: { repos: string[]; onClose: () => void }) {
+export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onClose: () => void; initial?: string }) {
   const [repo, setRepo] = useState(repos[0] || "");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   const [pr, setPR] = useState(true);
   const [base, setBase] = useState("");
   const [busy, setBusy] = useState(false);
