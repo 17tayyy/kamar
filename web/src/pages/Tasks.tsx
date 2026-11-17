@@ -115,7 +115,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   return (
     <>
       <Topbar crumbs={[t("nav.tasks")]}>
-        <div className="seg">
+        <div className="seg inline">
           <button className={view === "list" ? "on" : ""} onClick={() => choose("list")} aria-label={t("tasks.list")}>
             <List size={14} />
             <span className="desktop-only">{t("tasks.list")}</span>

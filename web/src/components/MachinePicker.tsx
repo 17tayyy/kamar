@@ -9,30 +9,63 @@ import { t, tn } from "../i18n";
 export function MachinePicker({ value, onChange, align = "left" }: { value: string; onChange: (machine: string) => void; align?: "left" | "right" }) {
   const { data: machines } = useData<Machine[]>("/machines");
   const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<React.CSSProperties>({});
   const ref = useRef<HTMLDivElement>(null);
+  // The list floats over the page, so that a dialog or a scrolling box does not cut it, below the button when it
+  // fits there and above it when not.
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const width = Math.min(300, window.innerWidth - 16);
+    const left = align === "right" ? Math.max(8, r.right - width) : Math.min(r.left, window.innerWidth - width - 8);
+    const below = window.innerHeight - r.bottom;
+    setAt(below > 260 || below > r.top ? { left, width, top: r.bottom + 4 } : { left, width, bottom: window.innerHeight - r.top + 4 });
+  };
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Escape closes the list, not the dialog it is in.
+      e.stopPropagation();
+      setOpen(false);
+    };
+    const shut = (e: Event) => {
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
+    window.addEventListener("keydown", esc, true);
+    window.addEventListener("resize", shut);
+    document.addEventListener("scroll", shut, true);
     return () => {
       document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
+      window.removeEventListener("keydown", esc, true);
+      window.removeEventListener("resize", shut);
+      document.removeEventListener("scroll", shut, true);
     };
   }, [open]);
   const chosen = machines?.find((m) => m.name === value);
   const options: { name: string; machine?: Machine }[] = [{ name: "" }, ...(machines || []).map((m) => ({ name: m.name, machine: m }))];
   return (
     <div className="mp" ref={ref}>
-      <button type="button" className="mp-btn" onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open}>
+      <button
+        type="button"
+        className="mp-btn"
+        onClick={() => {
+          place();
+          setOpen(!open);
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
         {value ? <Monitor size={14} /> : <Cloud size={14} />}
         <span className="mp-name">{value || t("where.server")}</span>
         {value && <span className={"mp-dot" + (chosen?.online ? " on" : "")} />}
         <ChevronDown size={13} className="faint" />
       </button>
       {open && (
-        <div className={"mp-pop " + align} role="listbox">
+        <div className="mp-pop" role="listbox" style={at}>
           {options.map((o) => {
             const m = o.machine;
             const sub = !m

@@ -24,6 +24,7 @@ import { api, useData, type Device, type Digest, type Machine, type KeyState, ty
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
+import { MachinePicker } from "../components/MachinePicker";
 import { Topbar } from "../components/Topbar";
 import { link } from "../router";
 import { ago } from "../format";
@@ -1318,22 +1319,13 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         <Field label={t("settings.learn")} desc={t("settings.learnDesc")}>
           <input type="checkbox" className="check" checked={s.learn} onChange={(e) => save("/settings", { learn: e.target.checked }, t("settings.saved"))} />
         </Field>
+        {data && data.length > 0 && (
+          <Field label={t("where.default")} desc={t("where.defaultDesc")}>
+            <MachinePicker value={s.machine} align="right" onChange={(m) => save("/settings", { machine: m || "server" }, t("settings.saved"))} />
+          </Field>
+        )}
       </div>
       {desktop && <ThisComputer machines={data} />}
-      {data && data.length > 0 && (
-        <Field label={t("where.default")} desc={t("where.defaultDesc")} wide>
-          <div className="seg wrap">
-            <button className={s.machine === "" ? "on" : ""} onClick={() => save("/settings", { machine: "server" }, t("settings.saved"))}>
-              <Cloud size={13} /> {t("where.server")}
-            </button>
-            {data.map((m) => (
-              <button key={m.name} className={s.machine === m.name ? "on" : ""} onClick={() => save("/settings", { machine: m.name }, t("settings.saved"))}>
-                <Monitor size={13} /> {m.name}
-              </button>
-            ))}
-          </div>
-        </Field>
-      )}
       <div className="boxed">
         {!data && <Skeleton rows={1} />}
         {data?.map((m) => (

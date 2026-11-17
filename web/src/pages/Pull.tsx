@@ -198,7 +198,7 @@ function AskBrief({ p, path, stale }: { p: PullView; path: string; stale: boolea
 export function Pull({ owner, name, number }: { owner: string; name: string; number: string }) {
   const { data: p, error } = useData<PullView>(`/pulls/${owner}/${name}/${number}`);
   const { data: open } = useData<PullLine[]>(p?.overlaps_with?.length ? "/pulls?state=open&limit=200" : null);
-  const { data: activity } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
+  const { data: activity, error: activityError } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
   const repo = `${owner}/${name}`;
   const crumbs = [{ to: "/pulls", label: t("nav.pulls") }, `${repo}#${number}`];
   if (error)
@@ -259,7 +259,13 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
         <div className="scroll">
           <div className="pa-page">
             <h1>{p.title}</h1>
-            {!activity ? <p className="faint">{t("common.loading")}</p> : <Conversation path={here.replace("/pulls", "/pulls")} a={activity} url={p.url} />}
+            {activity ? (
+              <Conversation path={here} a={activity} url={p.url} />
+            ) : activityError ? (
+              <div className="error">{t("common.error", { why: activityError })}</div>
+            ) : (
+              <p className="faint">{t("common.loading")}</p>
+            )}
           </div>
         </div>
       </>

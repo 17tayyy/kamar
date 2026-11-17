@@ -290,9 +290,9 @@ export function Task({ id }: { id: string }) {
                     </button>
                   </div>
                 </div>
-              ) : (
+              ) : task.asked.trim() !== task.task.trim() ? (
                 <div className="description pre">{task.asked}</div>
-              )}
+              ) : null}
               <div className="block-title">{t("task.activity")}</div>
               <Activity task={task} />
               <div className="block-title">

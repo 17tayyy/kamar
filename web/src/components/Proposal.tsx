@@ -4,6 +4,7 @@ import { api, useData, type Proposal, type TaskLine } from "../api";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
+import { Markdown } from "./Markdown";
 import { StrangeMark } from "./Orbit";
 import { StatusIcon } from "./Status";
 import { later, toast } from "./Toast";
@@ -13,7 +14,9 @@ function Text({ text }: { text: string }) {
   const long = text.split("\n").length > 3 || text.length > 240;
   return (
     <>
-      <div className={"text" + (long && !open ? " clamped" : "")}>{text}</div>
+      <div className={"text task-md" + (long && !open ? " folded" : "")}>
+        <Markdown text={text} />
+      </div>
       {long && (
         <button
           className="link"

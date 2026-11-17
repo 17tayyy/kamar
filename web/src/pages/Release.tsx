@@ -108,23 +108,23 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
             )}
             {notes && !notes.error && !data.writing && (
               <div className="release-notes">
-                <h1 className="release-headline">{notes.headline}</h1>
+                {notes.headline && <h1 className="release-headline">{notes.headline}</h1>}
                 <p className="release-summary">{notes.summary}</p>
-                {notes.groups.map((g) => (
+                {(notes.groups || []).map((g) => (
                   <section key={g.title} className="release-group">
                     <h2>{g.title}</h2>
                     <ul>
-                      {g.items.map((item, i) => (
+                      {(g.items || []).map((item, i) => (
                         <li key={i}>{item}</li>
                       ))}
                     </ul>
                   </section>
                 ))}
-                {notes.risks.length > 0 && (
+                {(notes.risks || []).length > 0 && (
                   <section className="release-group">
                     <h2>{t("release.watch")}</h2>
                     <ul className="release-risks">
-                      {notes.risks.map((r, i) => (
+                      {(notes.risks || []).map((r, i) => (
                         <li key={i}>
                           <Tag color={r.level === "high" ? "red" : r.level === "medium" ? "orange" : undefined}>{t(("release.risk." + r.level) as "release.risk.high")}</Tag>
                           <span>{r.what}</span>

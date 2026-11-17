@@ -344,7 +344,7 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
   return (
     <div className="memory-view">
       <Topbar crumbs={[{ to: "/memory", label: "Wong" }, { to: "/memory#shelf-" + n.shelf, label: shelfName(n.shelf) }, n.name]} back="/memory">
-        <div className="seg" role="group" aria-label={t("wong.view")}>
+        <div className="seg inline" role="group" aria-label={t("wong.view")}>
           <button className={raw ? "" : "on"} onClick={() => setRaw(false)} title={t("wong.page")}>
             <Eye size={13} /> <span className="desktop-only">{t("wong.page")}</span>
           </button>

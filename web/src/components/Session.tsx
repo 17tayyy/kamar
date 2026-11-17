@@ -96,6 +96,7 @@ function stepName(name: string): string {
   const [what, n] = name.split("-");
   if (what === "implement") return t("session.implement", { n: n || "1" });
   if (what === "review") return t("session.review", { n: n || "1" });
+  if (what === "learn") return t("session.learn");
   return name;
 }
 

@@ -222,7 +222,9 @@ export function drawGraph(
     cancelAnimationFrame(frame);
     const step = () => {
       tick();
-      draw();
+      // Until the user moves it, the graph keeps itself framed as it settles.
+      if (!touched && !drag) fit();
+      else draw();
       if (alpha > 0.005 || drag) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
@@ -294,6 +296,12 @@ export function drawGraph(
       if (!must && placed.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
       placed.push(box);
       ctx.globalAlpha = dim(n) ? 0.25 : 1;
+      // The background's colour behind a name keeps it readable where a line crosses it.
+      const a = ctx.globalAlpha;
+      ctx.globalAlpha = a * 0.88;
+      ctx.fillStyle = colors.bg;
+      ctx.fillRect(box[0], box[1] + 1, box[2] - box[0], box[3] - box[1] - 1);
+      ctx.globalAlpha = a;
       ctx.fillStyle = n === lit ? colors.text : colors.muted;
       ctx.fillText(name, x, y + offset);
     }
