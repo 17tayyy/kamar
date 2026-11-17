@@ -577,6 +577,8 @@ type taskView struct {
 	Worktree string      `json:"worktree,omitempty"`
 	// CanGoOn says whether answer_task can have its agent go on.
 	CanGoOn bool `json:"can_go_on,omitempty"`
+	// Setup is how the repository's setup command went in the task's new worktree, when it has one.
+	Setup *gateView `json:"setup,omitempty"`
 }
 
 type roundView struct {
@@ -627,6 +629,12 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	v.Commits, v.Changes, v.Worktree = r.Commits, r.DiffStat, r.Worktree.Dir
 	v.CanGoOn = canGoOn(t, r, s.prState(t)) == nil
+	if r.Setup != nil {
+		v.Setup = &gateView{Name: "setup", Passed: r.Setup.OK, TimedOut: r.Setup.TimedOut}
+		if !r.Setup.OK {
+			v.Setup.Output = tail(r.Setup.Output, 2000)
+		}
+	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked}

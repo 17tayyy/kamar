@@ -53,6 +53,7 @@ type ClaimedTurn struct {
 	Model     string `json:"model,omitempty"`
 	Effort    string `json:"effort,omitempty"`
 	Untrusted bool   `json:"untrusted,omitempty"`
+	Setup     string `json:"setup,omitempty"`
 	GitHub    string `json:"github,omitempty"`
 	Author    string `json:"author,omitempty"`
 	Title     string `json:"title,omitempty"`
@@ -226,7 +227,7 @@ func (s *Server) runSessionTurn(c store.Conversation, seq int, text string) erro
 		var used []strange.Used
 		model := ""
 		res, err := s.Sessions.Session(ctx, factory.SessionTurn{ID: c.ID, Source: c.Source, Base: c.Base, Text: text, Resume: c.Session,
-			Model: c.Model, Effort: c.Effort, Seq: seq, Untrusted: c.Untrusted, Inbox: inbox, OnEvent: func(e agent.Event) {
+			Model: c.Model, Effort: c.Effort, Seq: seq, Untrusted: c.Untrusted, Setup: s.setupFor(c.Source), Inbox: inbox, OnEvent: func(e agent.Event) {
 				collect(e, &texts, &used, &model)
 				on(e)
 			}})
@@ -344,6 +345,19 @@ func (s *Server) endRemoteTurn(id string, d TurnDone) {
 	}
 	s.Hub.Publish(Event{Type: "turn", Data: done})
 	s.goOnSession(id)
+}
+
+// setupFor is the setup command of a repository kamar follows, which readies a new worktree of it.
+func (s *Server) setupFor(source string) string {
+	if s.Config == nil {
+		return ""
+	}
+	for _, rp := range s.Config.Get().Repos {
+		if rp.Source == source {
+			return rp.Setup
+		}
+	}
+	return ""
 }
 
 // sessionOf is the session a request names.
@@ -535,7 +549,7 @@ func (s *Server) claimTurns(ctx context.Context, machine, device string) []Claim
 			continue
 		}
 		ct := ClaimedTurn{Seq: t.Seq, Action: t.Action, Session: c.ID, Message: t.Message, Source: c.Source, Base: c.Base, Text: t.Text,
-			Resume: c.Session, Model: c.Model, Effort: c.Effort, Untrusted: c.Untrusted, GitHub: s.tokenFor(ctx, c.Source)}
+			Resume: c.Session, Model: c.Model, Effort: c.Effort, Untrusted: c.Untrusted, Setup: s.setupFor(c.Source), GitHub: s.tokenFor(ctx, c.Source)}
 		if t.Action == "discard" {
 			ct.Text = ""
 		}

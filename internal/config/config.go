@@ -194,10 +194,13 @@ type Linear struct {
 // Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
 // gates that judge its tasks, and the Linear issues that are its tasks.
 type Repo struct {
-	Source  string     `yaml:"source,omitempty" json:"source"`
-	Project string     `yaml:"project,omitempty" json:"project"`
-	Base    string     `yaml:"base,omitempty" json:"base"`
-	Gates   []string   `yaml:"gates,omitempty" json:"gates"`
+	Source  string   `yaml:"source,omitempty" json:"source"`
+	Project string   `yaml:"project,omitempty" json:"project"`
+	Base    string   `yaml:"base,omitempty" json:"base"`
+	Gates   []string `yaml:"gates,omitempty" json:"gates"`
+	// Setup is a shell command that readies each new worktree before its agent starts, such as copying a .env and
+	// installing dependencies; it gets KAMAR_WORKTREE, KAMAR_CLONE, KAMAR_TASK and a free KAMAR_PORT.
+	Setup   string     `yaml:"setup,omitempty" json:"setup"`
 	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
 	Release Release    `yaml:"release,omitempty" json:"release"`
 	// Briefs says when kamar briefs the repository's pull requests: on its own (BriefsAuto), only when the user asks

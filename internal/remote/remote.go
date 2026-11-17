@@ -53,6 +53,7 @@ type ClaimedTask struct {
 	Language string     `json:"language"`
 	Notes    string     `json:"notes"`
 	Learn    bool       `json:"learn"`
+	Setup    string     `json:"setup"`
 }
 
 // ClaimedTurn is a turn of a session the server hands this computer: talk to its agent, or, as Action says, publish
@@ -69,6 +70,7 @@ type ClaimedTurn struct {
 	Model     string `json:"model"`
 	Effort    string `json:"effort"`
 	Untrusted bool   `json:"untrusted"`
+	Setup     string `json:"setup"`
 	GitHub    string `json:"github"`
 	Author    string `json:"author"`
 	Title     string `json:"title"`

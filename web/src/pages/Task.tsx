@@ -43,6 +43,14 @@ function Activity({ task }: { task: TaskView }) {
           {task.machine ? t("activity.startedOn", { name: task.machine }) : t("activity.started")} · <span className="when">{ago(task.started)}</span>
         </Event>
       )}
+      {task.setup && (
+        <Event
+          glyph={task.setup.passed ? <CircleCheck size={13} color="var(--green)" /> : <CircleX size={13} color="var(--red)" />}
+          note={task.setup.output && <div className="gate-output">{task.setup.output}</div>}
+        >
+          <b>{t("activity.setup")}</b> {task.setup.passed ? t("activity.setupOK") : task.setup.timed_out ? t("activity.gateTimedOut") : t("activity.setupFailed")}
+        </Event>
+      )}
       {task.rounds?.map((r) => (
         <div key={r.number}>
           {r.user_said && (

@@ -55,16 +55,21 @@ func Passed(outcomes []Outcome) bool {
 func Run(ctx context.Context, dir string, gs []Gate, timeout time.Duration) []Outcome {
 	outcomes := make([]Outcome, 0, len(gs))
 	for _, g := range gs {
-		outcomes = append(outcomes, run(ctx, dir, g, timeout))
+		outcomes = append(outcomes, run(ctx, dir, g, timeout, nil))
 	}
 	return outcomes
 }
 
-func run(ctx context.Context, dir string, g Gate, timeout time.Duration) Outcome {
+// Setup runs a repository's setup command in a new worktree, with env besides the clean environment.
+func Setup(ctx context.Context, dir, command string, timeout time.Duration, env []string) Outcome {
+	return run(ctx, dir, Gate{Name: "setup", Command: command}, timeout, env)
+}
+
+func run(ctx context.Context, dir string, g Gate, timeout time.Duration, env []string) Outcome {
 	o := Outcome{Gate: g, ExitCode: -1}
 	cmd := exec.Command("sh", "-c", g.Command)
 	cmd.Dir = dir
-	cmd.Env = proc.CleanEnv()
+	cmd.Env = append(proc.CleanEnv(), env...)
 	var out tail
 	cmd.Stdout, cmd.Stderr = &out, &out
 	proc.OwnGroup(cmd)

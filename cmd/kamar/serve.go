@@ -107,6 +107,7 @@ func newServeCmd() *cobra.Command {
 				st.Learned(ctx, id)
 			}
 			w.Exec.NotesFor = st.NotesFor
+			w.Exec.SetupFor = setupOf(cfg)
 			w.Exec.OnStart = in.Started
 			var ln net.Listener
 			if listen != "" {
@@ -283,4 +284,16 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+// setupOf is the setup command of a repository as kamar's settings say now, which readies its new worktrees.
+func setupOf(cfg *config.Live) func(source string) string {
+	return func(source string) string {
+		for _, rp := range cfg.Get().Repos {
+			if rp.Source == source {
+				return rp.Setup
+			}
+		}
+		return ""
+	}
 }

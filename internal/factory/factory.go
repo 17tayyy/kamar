@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +38,8 @@ type Task struct {
 	Prior *Report
 	// Inbox, when set, is what the user says to the task's agent while it implements, which it reads without stopping.
 	Inbox func() []string
+	// Setup readies a new worktree before the agent starts: the repository's setup command, if it has one.
+	Setup string
 }
 
 // Limits bound the work: turns and time for each agent run, time for each gate, and the rounds of implementing,
@@ -124,8 +127,10 @@ type Report struct {
 	Commits  []string
 	DiffStat string
 	// Log and Changes are the branch's commits and what it changes file by file, for the user to read on the task.
-	Log        []repo.Made   `json:",omitempty"`
-	Changes    []repo.Change `json:",omitempty"`
+	Log     []repo.Made   `json:",omitempty"`
+	Changes []repo.Change `json:",omitempty"`
+	// Setup is how the repository's setup command went in the new worktree, when it has one.
+	Setup      *gates.Outcome `json:",omitempty"`
 	NeedsHuman bool
 	Why        string
 	// Question is what the agent asks the user before it goes on; the task waits for the answer.
@@ -195,6 +200,13 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 		before, answered = len(r.Rounds), t.Prior.Question != ""
 	} else if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
+	} else if t.Setup != "" {
+		o := f.setup(ctx, t, r.ID, r.Worktree)
+		r.Setup = &o
+		if !o.OK {
+			r.NeedsHuman, r.Why = true, "the setup of its worktree failed"
+			return r, nil
+		}
 	}
 	// said is what the user told the agent besides the task, in earlier rounds, to go on and while it worked, for the
 	// reviewer to judge the change against.
@@ -386,6 +398,23 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 // worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
 func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
 	return f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), "kamar/"+id)
+}
+
+// setup runs the repository's setup command in a new worktree, with where it is, its clone, the task and a free
+// port, for an app the task runs to listen on without clashing with another task's.
+func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) gates.Outcome {
+	env := []string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + repo.CloneDir(f.Data, t.Source), "KAMAR_TASK=" + id}
+	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
+		env = append(env, fmt.Sprintf("KAMAR_PORT=%d", l.Addr().(*net.TCPAddr).Port))
+		l.Close()
+	}
+	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), env)
+	if o.OK {
+		if err := w.IgnoreUntracked(ctx); err != nil {
+			o.OK, o.Output = false, o.Output+"\nkamar could not keep what the setup made out of commits: "+err.Error()
+		}
+	}
+	return o
 }
 
 // worktreeAt makes a worktree at dir on a new branch from the task's base, in its clone brought up to date.

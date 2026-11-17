@@ -62,6 +62,8 @@ type ClaimedTask struct {
 	// Notes is what the user's brain says for the task, and Learn whether its agent says at the end what it learned.
 	Notes string `json:"notes,omitempty"`
 	Learn bool   `json:"learn,omitempty"`
+	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
+	Setup string `json:"setup,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +119,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				ct.Language = c.Strange.Language
 				ct.Learn = c.Learns()
 			}
+			ct.Setup = s.setupFor(t.Source)
 			if s.NotesFor != nil {
 				ct.Notes = s.NotesFor(r.Context(), t)
 			}

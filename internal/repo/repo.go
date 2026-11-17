@@ -421,6 +421,47 @@ func (w Worktree) Changes(ctx context.Context, limit int) ([]Change, error) {
 	return parseDiff(out, limit), nil
 }
 
+// IgnoreUntracked has git ignore, in this clone's worktrees, the files and folders no one tracks now, such as what a
+// setup made (a .env, the dependencies), so that nothing commits them.
+func (w Worktree) IgnoreUntracked(ctx context.Context) error {
+	out, err := git(ctx, w.Dir, "ls-files", "--others", "--exclude-standard", "--directory", "-z")
+	if err != nil || out == "" {
+		return err
+	}
+	file, err := git(ctx, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	if err != nil {
+		return err
+	}
+	have, _ := os.ReadFile(file)
+	known := map[string]bool{}
+	for _, l := range strings.Split(string(have), "\n") {
+		known[strings.TrimSpace(l)] = true
+	}
+	var add strings.Builder
+	for _, p := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+		if line := "/" + p; p != "" && !known[line] {
+			add.WriteString(line + "\n")
+			known[line] = true
+		}
+	}
+	if add.Len() == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if len(have) > 0 && !strings.HasSuffix(string(have), "\n") {
+		f.WriteString("\n")
+	}
+	_, err = f.WriteString(add.String())
+	return err
+}
+
 // WorkingChanges is what the worktree changes over its base, committed or not, new files included: what a session
 // left, which it may not have committed.
 func (w Worktree) WorkingChanges(ctx context.Context, limit int) ([]Change, error) {

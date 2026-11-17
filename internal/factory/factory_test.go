@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -286,4 +287,29 @@ func writeScript(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return bin
+}
+
+func TestANewWorktreeIsSetUpBeforeItsAgentStarts(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, true)
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Setup: `printf "%s %s" "$KAMAR_TASK" "$KAMAR_PORT" > .kamar-setup && test -d "$KAMAR_CLONE"`})
+	if err != nil || r.Setup == nil || !r.Setup.OK || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if commits, _ := r.Worktree.Changes(context.Background(), 1<<20); slices.ContainsFunc(commits, func(c repo.Change) bool { return c.Path == ".kamar-setup" }) {
+		t.Error("what the setup made was committed")
+	}
+	got, _ := os.ReadFile(filepath.Join(r.Worktree.Dir, ".kamar-setup"))
+	if f := strings.Fields(string(got)); len(f) != 2 || f[0] != r.ID || f[1] == "0" {
+		t.Errorf("the setup got %q", got)
+	}
+
+	r, err = f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Setup: "echo no venv here; exit 3"})
+	if err != nil || r.Setup == nil || r.Setup.OK || !r.NeedsHuman || !strings.Contains(r.Why, "setup") || len(r.Rounds) != 0 {
+		t.Fatalf("a failed setup: %+v, %v", r, err)
+	}
+	if !strings.Contains(r.Setup.Output, "no venv here") {
+		t.Errorf("the setup's output = %q", r.Setup.Output)
+	}
 }

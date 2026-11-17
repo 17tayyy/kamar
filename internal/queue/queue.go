@@ -36,7 +36,9 @@ type Exec struct {
 	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
 	NotesFor func(ctx context.Context, t store.Task) string
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
-	Steer     bool
+	Steer bool
+	// SetupFor, when set, is the setup command of a task's repository, which readies its new worktree.
+	SetupFor  func(source string) string
 	stopEvery time.Duration
 }
 
@@ -92,6 +94,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 	}
 	ft := factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
+	if e.SetupFor != nil {
+		ft.Setup = e.SetupFor(t.Source)
+	}
 	if e.Steer {
 		ft.Inbox = func() []string {
 			texts, _ := e.record().TakeMessages(t.ID)

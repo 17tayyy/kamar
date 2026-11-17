@@ -64,6 +64,7 @@ export interface TaskView extends TaskLine {
   changes?: string;
   worktree?: string;
   can_go_on?: boolean;
+  setup?: { name: string; passed: boolean; timed_out?: boolean; output?: string };
 }
 
 export interface Item {
@@ -195,6 +196,7 @@ export interface RepoSetting {
   suggest?: string[];
   base: string;
   gates: string[];
+  setup?: string;
   linear: { team: string; project: string; started: string; review: string };
   release: { tags: string; branch: string };
   briefs: "" | "auto" | "ask";

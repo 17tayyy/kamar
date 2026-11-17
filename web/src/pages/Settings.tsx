@@ -419,12 +419,13 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
   const [linear, setLinear] = useState(r.linear);
   const [release, setRelease] = useState(r.release);
   const [briefs, setBriefs] = useState(r.briefs || "");
+  const [setup, setSetup] = useState(r.setup || "");
   const [busy, setBusy] = useState(false);
   const suggest = (r.suggest || []).filter((g) => !gates.includes(g));
 
   async function submit() {
     setBusy(true);
-    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, linear, release, briefs }, t("settings.saved"));
+    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, setup, linear, release, briefs }, t("settings.saved"));
     setBusy(false);
     if (ok) onClose();
   }
@@ -445,6 +446,9 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
       </Field>
       <Field label={t("settings.base")} desc={t("settings.baseDesc")}>
         <input className="input" value={base} placeholder={r.branch || "main"} onChange={(e) => setBase(e.target.value)} />
+      </Field>
+      <Field label={t("settings.setup")} desc={t("settings.setupDesc")} wide>
+        <textarea className="textarea input mono" rows={3} value={setup} placeholder={t("settings.setupHint")} onChange={(e) => setSetup(e.target.value)} />
       </Field>
       <Field label={t("settings.gates")} desc={t("settings.gatesDesc")} wide>
         <div className="gates">

@@ -33,6 +33,8 @@ type SessionTurn struct {
 	OnEvent func(agent.Event)
 	// Inbox is what the user said meanwhile, which the agent reads in the same turn.
 	Inbox func() []string
+	// Setup readies the session's worktree the first time: the repository's setup command, if it has one.
+	Setup string
 	// Untrusted says the branch is someone else's, such as a teammate's pull request: the repository's own Claude
 	// Code settings, which that code carries, are not loaded, so its hooks and env never run.
 	Untrusted bool
@@ -60,7 +62,16 @@ func (f Factory) sessionWorktree(ctx context.Context, t SessionTurn) (repo.Workt
 		}
 		return repo.Worktree{Dir: dir, Branch: branch, Base: "origin/" + strings.TrimPrefix(base, "origin/")}, nil
 	}
-	return f.worktreeAt(ctx, Task{Source: t.Source, Base: t.Base}, dir, branch)
+	w, err := f.worktreeAt(ctx, Task{Source: t.Source, Base: t.Base}, dir, branch)
+	if err != nil || t.Setup == "" || t.Untrusted {
+		return w, err
+	}
+	if o := f.setup(ctx, Task{Source: t.Source, Setup: t.Setup}, "session-"+t.ID, w); !o.OK {
+		// The next turn makes the worktree again and sets it up anew, once the setup is fixed.
+		_ = f.DiscardSession(ctx, t)
+		return w, fmt.Errorf("the setup of its worktree failed (exit %d):\n%s", o.ExitCode, lastLines(o.Output, 30))
+	}
+	return w, nil
 }
 
 // Session runs one turn of a session.
