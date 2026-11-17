@@ -1,4 +1,4 @@
-import { Rocket } from "lucide-react";
+import { ExternalLink, Link2, Rocket } from "lucide-react";
 import { useState } from "react";
 import { useData, type PullLine, type Release } from "../api";
 import { More } from "../components/More";
@@ -8,8 +8,32 @@ import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { locale, t, tn } from "../i18n";
 import { scoped, useProject } from "../project";
-import { link } from "../router";
+import { link, navigate } from "../router";
+import { contextMenu } from "../components/ContextMenu";
+import { copyLink } from "../components/Menu";
+import { toast } from "../components/Toast";
 import { releasePath } from "./Release";
+
+// ReleaseItems are what a release can do, on a right click on it.
+function ReleaseItems({ r, close }: { r: Release; close: () => void }) {
+  const page = releasePath(r.repo, r.name);
+  return (
+    <>
+      <button role="menuitem" onClick={() => { close(); navigate(page); }}>
+        <ExternalLink size={13} /> {t("ctx.open")}
+      </button>
+      {r.repo.includes("/") && (
+        <a role="menuitem" className="menu-link" href={`https://github.com/${r.repo}/releases/tag/${encodeURIComponent(r.name)}`} target="_blank" rel="noreferrer" onClick={close}>
+          <ExternalLink size={13} /> {t("ctx.onGitHub")}
+        </a>
+      )}
+      <div className="menu-sep" />
+      <button role="menuitem" onClick={() => { close(); copyLink(page, () => toast(t("common.linkCopied"))); }}>
+        <Link2 size={13} /> {t("common.copyLink")}
+      </button>
+    </>
+  );
+}
 
 const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
 const hour = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
@@ -96,7 +120,7 @@ export function Releases() {
                 </div>
                 <div className={"tl-node" + (latest.get(r.repo) === r ? " current" : "")} />
                 <div className="tl-card">
-                  <a className="tl-head linked" {...link(releasePath(r.repo, r.name))}>
+                  <a className="tl-head linked" {...link(releasePath(r.repo, r.name))} {...contextMenu((close) => <ReleaseItems r={r} close={close} />)}>
                     <span className="name">{r.name}</span>
                     {many && <span className="faint">{r.repo}</span>}
                     <span className="faint tl-date">{day.format(new Date(r.at))}</span>

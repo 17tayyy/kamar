@@ -27,6 +27,7 @@ import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
 import { link, match, navigate, usePath } from "./router";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { ContextMenuHost } from "./components/ContextMenu";
 import { scoped, useProject } from "./project";
 
 const nav = [
@@ -223,6 +224,7 @@ function Shell() {
           })}
       </nav>
       <Toaster />
+      <ContextMenuHost />
       {offline && (
         <div className="offline">
           <WifiOff size={13} /> {t("live.off")}

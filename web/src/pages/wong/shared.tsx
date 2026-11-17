@@ -1,8 +1,10 @@
+import { Copy, ExternalLink, Link2, Trash2 } from "lucide-react";
 import { api, changed } from "../../api";
+import { copyLink } from "../../components/Menu";
 import { dismiss, toast } from "../../components/Toast";
 import { ago } from "../../format";
 import { t, type Key } from "../../i18n";
-import { link } from "../../router";
+import { link, navigate } from "../../router";
 
 // What wong's pages share: the shapes the server sends, and how a note, a change or a status reads.
 
@@ -199,5 +201,43 @@ export function Select({ value, options, onChange, label }: { value: string; opt
         </option>
       ))}
     </select>
+  );
+}
+
+// NoteItems are what a note can do, on a right click on it wherever it is listed.
+export function NoteItems({ n, close }: { n: { path: string; name: string }; close: () => void }) {
+  return (
+    <>
+      <button role="menuitem" onClick={() => { close(); navigate(notePath(n.path)); }}>
+        <ExternalLink size={13} /> {t("ctx.open")}
+      </button>
+      <button role="menuitem" onClick={() => { close(); copyLink(notePath(n.path), () => toast(t("common.linkCopied"))); }}>
+        <Link2 size={13} /> {t("common.copyLink")}
+      </button>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          navigator.clipboard?.writeText(n.path).then(() => toast(t("ctx.pathCopied")), () => {});
+        }}
+      >
+        <Copy size={13} /> {t("ctx.copyPath")}
+      </button>
+      <div className="menu-sep" />
+      <button
+        role="menuitem"
+        className="danger"
+        onClick={async () => {
+          close();
+          try {
+            await noteOp("delete", { path: n.path }, t("wong.deleted"), n.name);
+          } catch (e) {
+            toast((e as Error).message, { kind: "error" });
+          }
+        }}
+      >
+        <Trash2 size={13} /> {t("memory.remove")}
+      </button>
+    </>
   );
 }

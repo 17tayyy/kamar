@@ -1,13 +1,91 @@
-import { Monitor, Square } from "lucide-react";
+import { Copy, ExternalLink, GitPullRequest, Link2, Monitor, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type TaskLine } from "../api";
+import { api, changed, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
 import { ago, clock, shortRepo, whyText } from "../format";
 import { t } from "../i18n";
-import { link } from "../router";
+import { link, navigate } from "../router";
+import { contextMenu } from "./ContextMenu";
+import { copyLink } from "./Menu";
+import { Orbit } from "./Orbit";
 import { Pick, type Selection } from "./Selection";
 import { PullIcon, StatusIcon, Tag } from "./Status";
-import { toast } from "./Toast";
+import { later, toast } from "./Toast";
+
+const ended = (s: string) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(s);
+
+// TaskItems are what a task can do, on a right click on it wherever it is listed.
+export function TaskItems({ task, close }: { task: TaskLine; close: () => void }) {
+  const run = (what: () => Promise<unknown>) => async () => {
+    close();
+    try {
+      await what();
+      changed();
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    }
+  };
+  const pr = task.pr ? /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(task.pr) : null;
+  const removable = !["queued", "running", "waiting", "stopping"].includes(task.state);
+  return (
+    <>
+      <button role="menuitem" onClick={() => { close(); navigate("/tasks/" + task.id); }}>
+        <ExternalLink size={13} /> {t("ctx.open")}
+      </button>
+      {task.state === "backlog" && (
+        <button role="menuitem" onClick={run(() => api(`/tasks/${task.id}/start`, {}).then(() => toast(t("toast.taskQueued"), { sub: task.task })))}>
+          <Play size={13} /> {t("task.start")}
+        </button>
+      )}
+      {(task.state === "queued" || task.state === "running") && (
+        <button role="menuitem" className="danger" onClick={run(() => api(`/tasks/${task.id}/cancel`, {}).then(() => toast(task.state === "running" ? t("toast.stopping") : t("toast.cancelled"), { sub: task.task })))}>
+          <Square size={12} /> {task.state === "running" ? t("task.stop") : t("task.cancel")}
+        </button>
+      )}
+      {ended(task.state) && (
+        <button role="menuitem" onClick={run(() => api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start: true }).then((o) => toast(t("task.retried"), { open: () => navigate("/tasks/" + o.id) })))}>
+          <RotateCcw size={13} /> {t("task.retry")}
+        </button>
+      )}
+      {pr && (
+        <button role="menuitem" onClick={() => { close(); navigate(`/pulls/${pr[1]}/${pr[2]}/${pr[3]}`); }}>
+          <GitPullRequest size={13} /> {t("ctx.seePull")}
+        </button>
+      )}
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          navigate("/strange/new?ctx=" + encodeURIComponent(JSON.stringify([{ kind: "task", ref: task.id, title: task.task }])));
+        }}
+      >
+        <Orbit size={13} /> {t("strange.ask")}
+      </button>
+      <div className="menu-sep" />
+      <button role="menuitem" onClick={run(() => api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start: false }).then((o) => toast(t("task.duplicated"), { open: () => navigate("/tasks/" + o.id) })))}>
+        <Copy size={13} /> {t("task.duplicate")}
+      </button>
+      <button role="menuitem" onClick={() => { close(); copyLink("/tasks/" + task.id, () => toast(t("common.linkCopied"))); }}>
+        <Link2 size={13} /> {t("common.copyLink")}
+      </button>
+      {removable && (
+        <button
+          role="menuitem"
+          className="danger"
+          onClick={() => {
+            close();
+            later(t("task.deleting", { id: task.id }), async () => {
+              await api(`/tasks/${task.id}/delete`, {});
+              changed();
+            });
+          }}
+        >
+          <Trash2 size={13} /> {t("task.delete")}
+        </button>
+      )}
+    </>
+  );
+}
 
 // useTick re-renders every second while on, for clocks that run.
 export function useTick(on: boolean) {
@@ -31,7 +109,11 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
   const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
   const tall = !!(second || why);
   return (
-    <a className={"row" + (tall ? " tall" : "") + (sel?.has(task.id) ? " selected" : "")} {...link("/tasks/" + task.id)}>
+    <a
+      className={"row" + (tall ? " tall" : "") + (sel?.has(task.id) ? " selected" : "")}
+      {...link("/tasks/" + task.id)}
+      {...contextMenu((close) => <TaskItems task={task} close={close} />)}
+    >
       {verb && <span className="verb hot lead">{verb}</span>}
       <Pick id={task.id} sel={sel}>
         <StatusIcon state={task.state} />

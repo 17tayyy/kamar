@@ -10,7 +10,8 @@ import { LibraryPage } from "./Library";
 import { NewNote } from "./NewNote";
 import { NotePage } from "./Note";
 import { CorrectionsPage, SkillsPage, WeekPage } from "./Pages";
-import { notePath, shelfName, type Library, type LibNote } from "./shared";
+import { NoteItems, notePath, shelfName, type Library, type LibNote } from "./shared";
+import { contextMenu } from "../../components/ContextMenu";
 
 // Wong is the brain's librarian inside kamar, as wong's dashboard was: the library as a database with views, each
 // note as a page with its properties, links and history, the graph, the corrections, the history with undo, the week
@@ -110,7 +111,13 @@ function Rail({ lib, view, note }: { lib?: Library; view: string; note?: string 
                 {isOpen && (
                   <div className="wong-leaves">
                     {notes.map((n) => (
-                      <a key={n.path} className={"conv wong-leaf" + (n.path === note ? " on" : "")} {...link(notePath(n.path))} title={n.description}>
+                      <a
+                        key={n.path}
+                        className={"conv wong-leaf" + (n.path === note ? " on" : "")}
+                        {...link(notePath(n.path))}
+                        {...contextMenu((close) => <NoteItems n={n} close={close} />)}
+                        title={n.description}
+                      >
                         <FileText size={12} />
                         <span className="t">{n.name}</span>
                         {n.findings?.length ? <span className={"memory-flag" + (n.status === "stale" ? " stale" : "")} /> : null}

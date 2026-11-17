@@ -12,11 +12,12 @@ import { Empty } from "../components/Empty";
 import { Keys } from "../components/Keys";
 import { Skeleton } from "../components/Skeleton";
 import { PullIcon, StatusIcon, Tag } from "../components/Status";
-import { TaskRow } from "../components/TaskRow";
+import { TaskItems, TaskRow } from "../components/TaskRow";
 import { Topbar } from "../components/Topbar";
 import { ago, shortRepo } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
+import { contextMenu } from "../components/ContextMenu";
 
 // The columns go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
 // review, done once merged, and what stopped short, last.
@@ -46,7 +47,7 @@ function GroupIcon({ icon }: { icon: TaskState | "review" }) {
 
 function Card({ task }: { task: TaskLine }) {
   return (
-    <a className="tcard" {...link("/tasks/" + task.id)}>
+    <a className="tcard" {...link("/tasks/" + task.id)} {...contextMenu((close) => <TaskItems task={task} close={close} />)}>
       <div className="top">
         <StatusIcon state={task.state} size={12} />
         <span>{task.id}</span>

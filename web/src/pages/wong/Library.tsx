@@ -6,7 +6,8 @@ import { Topbar } from "../../components/Topbar";
 import { t, tn } from "../../i18n";
 import { link, navigate, query } from "../../router";
 import { corrections, ViewTabs } from "./Wong";
-import { asOf, day, KindTag, kindName, kinds, notePath, Select, shelfName, StatusPill, When, type Library, type LibNote } from "./shared";
+import { asOf, day, KindTag, kindName, kinds, NoteItems, notePath, Select, shelfName, StatusPill, When, type Library, type LibNote } from "./shared";
+import { contextMenu } from "../../components/ContextMenu";
 
 const filters = [
   { id: "", key: "wong.all" },
@@ -30,7 +31,7 @@ function libraryPath(params: Record<string, string>) {
 
 function Row({ n }: { n: LibNote }) {
   return (
-    <tr>
+    <tr {...contextMenu((close) => <NoteItems n={n} close={close} />)}>
       <td className="name">
         <a {...link(notePath(n.path))}>
           <FileText size={13} />

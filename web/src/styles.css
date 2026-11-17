@@ -7868,23 +7868,26 @@ select.input,
   position: relative;
 }
 
-.conv-menu {
-  position: absolute;
-  top: 5px;
-  right: 6px;
-  opacity: 0;
+.wong-menu-pop a.menu-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  text-decoration: none;
 }
 
-.conv:hover .conv-menu,
-.conv:focus-within .conv-menu,
-.conv-menu:has([aria-expanded="true"]) {
-  opacity: 1;
+.wong-menu-pop a.menu-link:hover {
+  background: var(--hover);
 }
 
-.conv-menu .btn.icon-only {
-  width: 24px;
-  height: 24px;
-  background: var(--elev);
+.wong-menu-pop .menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
 }
 
 .conv-rename {
@@ -7929,11 +7932,6 @@ select.input,
   color: var(--red);
 }
 
-@media (hover: none) {
-  .conv-menu {
-    opacity: 1;
-  }
-}
 
 .chat-rename {
   padding: 8px 20px;
@@ -8682,4 +8680,27 @@ select.input,
   max-height: 96px;
   overflow: hidden;
   mask-image: linear-gradient(to bottom, black 60%, transparent);
+}
+
+/* A context menu, where the user right-clicked or long-pressed. */
+.wong-menu-pop.ctx-menu {
+  position: fixed;
+  right: auto;
+  z-index: 300;
+}
+
+[data-ctx] {
+  -webkit-touch-callout: none;
+}
+
+.ctx-on,
+tr.ctx-on > td {
+  background: var(--hover);
+}
+
+@media (hover: none) {
+  [data-ctx] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }

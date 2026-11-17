@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, Link2, SquareTerminal, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, Info, LayoutGrid, Link2, SquareTerminal, MessageCircle, MoreHorizontal, Newspaper, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, changed, useData, useLive, usePaged, type Attached, type Conversation, type ConversationLine, type Part, type Proposal, type Status } from "../api";
 import { Chip, Composer, modelName } from "../components/Composer";
@@ -6,7 +6,9 @@ import { Orbit, StrangeMark } from "../components/Orbit";
 import { ProposalCard } from "../components/Proposal";
 import { Answer, withPart, Working } from "../components/Turn";
 import { dismiss, later, toast } from "../components/Toast";
+import { contextMenu } from "../components/ContextMenu";
 import { copyLink, Menu } from "../components/Menu";
+import { discardSession, sessionToTask } from "../components/sessionActions";
 import { More } from "../components/More";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
@@ -113,31 +115,48 @@ export async function arrange(c: ConversationLine, change: { title?: string; pin
   }
 }
 
-export function ConvMenu({ c, current, onRename, extra }: { c: ConversationLine; current?: string; onRename: () => void; extra?: (close: () => void) => React.ReactNode }) {
+// ConvItems are what a conversation or a session can do, in its menu and on a right click.
+export function ConvItems({ c, current, onRename, close }: { c: ConversationLine; current?: string; onRename: () => void; close: () => void }) {
   return (
-    <Menu label={t("strange.actions")} icon={<MoreHorizontal size={14} />}>
-      {(close) => (
+    <>
+      {c.kind === "session" && (
         <>
-          {extra?.(close)}
-          <button role="menuitem" onClick={() => { close(); onRename(); }}>
-            <Pencil size={13} /> {t("strange.rename")}
+          <button role="menuitem" onClick={() => { close(); sessionToTask(c); }}>
+            <LayoutGrid size={13} /> {t("sessions.toTask")}
           </button>
           {!c.archived && (
-            <button role="menuitem" onClick={() => { close(); arrange(c, { pinned: !c.pinned }, current); }}>
-              {c.pinned ? <PinOff size={13} /> : <Pin size={13} />} {c.pinned ? t("strange.unpin") : t("strange.pin")}
+            <button role="menuitem" className="danger" disabled={c.busy} onClick={() => { close(); discardSession(c, current); }}>
+              <Trash2 size={13} /> {t("sessions.discard")}
             </button>
           )}
-          <button role="menuitem" onClick={() => { close(); arrange(c, { archived: !c.archived }, current); }}>
-            {c.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {c.archived ? t("strange.unarchive") : t("strange.archive")}
-          </button>
-          <button role="menuitem" onClick={() => { close(); copyLink(home(c.kind) + "/" + c.id, () => toast(t("common.linkCopied"))); }}>
-            <Link2 size={13} /> {t("common.copyLink")}
-          </button>
-          <button role="menuitem" className="danger" onClick={() => { close(); arrange(c, { delete: true }, current); }}>
-            <Trash2 size={13} /> {t("strange.delete")}
-          </button>
+          <div className="menu-sep" />
         </>
       )}
+      <button role="menuitem" onClick={() => { close(); onRename(); }}>
+        <Pencil size={13} /> {t("strange.rename")}
+      </button>
+      {!c.archived && (
+        <button role="menuitem" onClick={() => { close(); arrange(c, { pinned: !c.pinned }, current); }}>
+          {c.pinned ? <PinOff size={13} /> : <Pin size={13} />} {c.pinned ? t("strange.unpin") : t("strange.pin")}
+        </button>
+      )}
+      <button role="menuitem" onClick={() => { close(); arrange(c, { archived: !c.archived }, current); }}>
+        {c.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {c.archived ? t("strange.unarchive") : t("strange.archive")}
+      </button>
+      <button role="menuitem" onClick={() => { close(); copyLink(home(c.kind) + "/" + c.id, () => toast(t("common.linkCopied"))); }}>
+        <Link2 size={13} /> {t("common.copyLink")}
+      </button>
+      <button role="menuitem" className="danger" onClick={() => { close(); arrange(c, { delete: true }, current); }}>
+        <Trash2 size={13} /> {t("strange.delete")}
+      </button>
+    </>
+  );
+}
+
+export function ConvMenu({ c, current, onRename }: { c: ConversationLine; current?: string; onRename: () => void }) {
+  return (
+    <Menu label={t("strange.actions")} icon={<MoreHorizontal size={14} />}>
+      {(close) => <ConvItems c={c} current={current} onRename={onRename} close={close} />}
     </Menu>
   );
 }
@@ -169,7 +188,21 @@ function Item({ c, id, project }: { c: ConversationLine; id?: string; project: s
       </div>
     );
   return (
-    <a className={"conv" + (c.id === id ? " on" : "")} {...link(home(c.kind) + "/" + c.id)}>
+    <a
+      className={"conv" + (c.id === id ? " on" : "")}
+      {...link(home(c.kind) + "/" + c.id)}
+      {...contextMenu((close) => (
+        <ConvItems
+          c={c}
+          current={id}
+          close={close}
+          onRename={() => {
+            setTitle(c.title);
+            setRenaming(true);
+          }}
+        />
+      ))}
+    >
       {c.busy ? <Orbit size={14} state="thinking" /> : c.kind === "digest" ? <Newspaper size={14} /> : c.pinned ? <Pin size={14} /> : c.kind === "session" ? <SquareTerminal size={14} /> : <MessageCircle size={14} />}
       <div className="lines">
         <div className="t">
@@ -183,9 +216,6 @@ function Item({ c, id, project }: { c: ConversationLine; id?: string; project: s
           {c.waiting > 0 && <span className="waiting">· {tn("strange.waiting", c.waiting)}</span>}
         </div>
       </div>
-      <span className="conv-menu" onClick={(e) => e.preventDefault()}>
-        <ConvMenu c={c} current={id} onRename={() => { setTitle(c.title); setRenaming(true); }} />
-      </span>
     </a>
   );
 }
@@ -300,14 +330,12 @@ function timeline(c: Conversation, since?: string): { before: Entry[]; during: {
 export function Chat({
   id,
   header,
-  menu,
   pane,
   strip,
   hint,
 }: {
   id: string;
   header?: (c: Conversation) => React.ReactNode;
-  menu?: (c: Conversation, close: () => void) => React.ReactNode;
   pane?: (c: Conversation) => React.ReactNode;
   strip?: (c: Conversation) => React.ReactNode;
   hint?: string;
@@ -429,7 +457,7 @@ export function Chat({
     <div className="chat">
       <Topbar crumbs={[{ to: home(c?.kind), label: c?.kind === "session" ? t("nav.sessions") : t("nav.strange") }, c?.title || "…"]} back={home(c?.kind)}>
         {c && header?.(c)}
-        {c && <ConvMenu c={c} current={id} onRename={() => setRenaming(c.title || "")} extra={menu ? (close) => menu(c, close) : undefined} />}
+        {c && <ConvMenu c={c} current={id} onRename={() => setRenaming(c.title || "")} />}
       </Topbar>
       {c && strip?.(c)}
       {renaming !== undefined && c && (

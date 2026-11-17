@@ -1,7 +1,12 @@
+import { ExternalLink, LayoutGrid, Link2 } from "lucide-react";
 import type { PullLine } from "../api";
 import { ago, hoursSince } from "../format";
 import { t, tn } from "../i18n";
-import { link } from "../router";
+import { link, navigate } from "../router";
+import { contextMenu } from "./ContextMenu";
+import { copyLink } from "./Menu";
+import { Orbit } from "./Orbit";
+import { toast } from "./Toast";
 import { Diffstat } from "./Diffstat";
 import { Avatar } from "./People";
 import { Pick, type Selection } from "./Selection";
@@ -17,6 +22,39 @@ export function needsLook(p: PullLine): boolean {
   return highRisks(p) > 0 || !!p.overlaps_with?.length || p.brief_status === "stale" || p.brief_status === "failed";
 }
 
+// PullItems are what a pull request can do, on a right click on it wherever it is listed.
+export function PullItems({ p, close }: { p: PullLine; close: () => void }) {
+  const page = "/pulls/" + p.pull.replace("#", "/");
+  return (
+    <>
+      <button role="menuitem" onClick={() => { close(); navigate(page); }}>
+        <ExternalLink size={13} /> {t("ctx.open")}
+      </button>
+      <a role="menuitem" className="menu-link" href={p.url} target="_blank" rel="noreferrer" onClick={close}>
+        <ExternalLink size={13} /> {t("ctx.onGitHub")}
+      </a>
+      {p.task && (
+        <button role="menuitem" onClick={() => { close(); navigate("/tasks/" + p.task); }}>
+          <LayoutGrid size={13} /> {t("ctx.seeTask")}
+        </button>
+      )}
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          navigate("/strange/new?ctx=" + encodeURIComponent(JSON.stringify([{ kind: "pull", ref: p.pull, title: p.title }])));
+        }}
+      >
+        <Orbit size={13} /> {t("strange.ask")}
+      </button>
+      <div className="menu-sep" />
+      <button role="menuitem" onClick={() => { close(); copyLink(page, () => toast(t("common.linkCopied"))); }}>
+        <Link2 size={13} /> {t("common.copyLink")}
+      </button>
+    </>
+  );
+}
+
 // PullRow is a pull request in a list: what it is, its brief in a line, what to mind, how big, whose and how old;
 // the age turns amber after a day waiting and red after three.
 export function PullRow({ p, verb, sel }: { p: PullLine; verb?: string; sel?: Selection }) {
@@ -24,7 +62,11 @@ export function PullRow({ p, verb, sel }: { p: PullLine; verb?: string; sel?: Se
   const age = hoursSince(p.created);
   const late = waiting && age > 72 ? " late" : waiting && age > 24 ? " warn" : "";
   return (
-    <a className={"row tall" + (sel?.has(p.pull) ? " selected" : "")} {...link("/pulls/" + p.pull.replace("#", "/"))}>
+    <a
+      className={"row tall" + (sel?.has(p.pull) ? " selected" : "")}
+      {...link("/pulls/" + p.pull.replace("#", "/"))}
+      {...contextMenu((close) => <PullItems p={p} close={close} />)}
+    >
       {verb && <span className="verb hot lead">{verb}</span>}
       <Pick id={p.pull} sel={sel}>
         <PullIcon state={p.state} size={14} />

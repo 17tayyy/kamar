@@ -1,11 +1,11 @@
-import { Box, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, GitPullRequestDraft, LayoutGrid, MessagesSquare, ShieldAlert, SquareTerminal, Trash2, X } from "lucide-react";
+import { Box, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, GitPullRequestDraft, MessagesSquare, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useState } from "react";
 import { api, changed, useData, type Attached, type Conversation, type ConversationLine, type PullLine, type Status } from "../api";
 import { ChangesView } from "../components/Changes";
 import { Composer } from "../components/Composer";
 import { MachinePicker } from "../components/MachinePicker";
 import { Skeleton } from "../components/Skeleton";
-import { later, toast } from "../components/Toast";
+import { toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { t } from "../i18n";
 import { scoped, useProject } from "../project";
@@ -42,24 +42,6 @@ function Session({ id }: { id: string }) {
   const { data: state, reload } = useData<SessionChanges>(`/sessions/${id}/changes`);
   const files = state?.files.length || 0;
 
-  async function toTask(c: Conversation) {
-    try {
-      const out = await api<{ id: string }>(`/sessions/${c.id}/task`, {});
-      changed();
-      toast(t("sessions.madeTask"), { open: () => navigate("/tasks/" + out.id) });
-    } catch (e) {
-      toast((e as Error).message, { kind: "error" });
-    }
-  }
-
-  function discard(c: Conversation) {
-    later(t("sessions.discarding"), async () => {
-      await api(`/sessions/${c.id}/discard`, {});
-      changed();
-      navigate("/sessions", true);
-    });
-  }
-
   return (
     <>
       <Chat
@@ -95,18 +77,6 @@ function Session({ id }: { id: string }) {
             </>
           );
         }}
-        menu={(c, close) => (
-          <>
-            <button role="menuitem" onClick={() => { close(); toTask(c); }}>
-              <LayoutGrid size={13} /> {t("sessions.toTask")}
-            </button>
-            {!c.archived && (
-              <button role="menuitem" className="danger" disabled={c.busy} onClick={() => { close(); discard(c); }}>
-                <Trash2 size={13} /> {t("sessions.discard")}
-              </button>
-            )}
-          </>
-        )}
         pane={tab === "changes" ? (c) => <Changes c={c} state={state} /> : undefined}
         strip={(c) => <Where c={c} />}
       />
