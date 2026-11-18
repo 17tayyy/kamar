@@ -1,0 +1,74 @@
+Some of kamar's skills are adapted from github.com/cursor/plugins at commit
+93b916d4a1e806507e22f4716b352fa91f2b227e (pstack 0.15.43), changed for Claude Code
+and kamar: paths under .claude/skills/, skill names under kamar:, subagents and
+kamar's tasks and gates in place of Cursor's. Each carries a line that says where it
+comes from. The rest of kamar's skills (strange, maintain-brain) are kamar's own.
+
+From pstack/skills/, MIT, Copyright (c) 2026 Lauren Tan:
+
+  create-verification-skill (with references/feature-map-example/)
+  maintain-verification-skill
+  correct
+  principle-prove-it-works
+  principle-build-the-lever
+  principle-encode-lessons-in-structure
+  principle-fix-root-causes
+  principle-test-behavior-not-implementation
+  principle-sequence-verifiable-units
+  principle-separate-before-serializing-shared-state
+  principle-guard-the-context-window
+
+From cursor-team-kit/skills/, MIT, Copyright (c) 2026 Cursor:
+
+  control-ui
+  control-cli
+
+-------------------------------------------------------------------------------
+pstack/LICENSE
+
+MIT License
+
+Copyright (c) 2026 Lauren Tan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+cursor-team-kit/LICENSE
+
+MIT License
+
+Copyright (c) 2026 Cursor
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

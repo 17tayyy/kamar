@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,47 @@ func TestKamarCarriesItsPluginForClaudeCode(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil || !strings.Contains(string(data), want) {
 			t.Errorf("%s lacks %q: %v\n%s", file, want, err, data)
+		}
+	}
+}
+
+func TestThePluginCarriesTheVerificationAndRuleRecipes(t *testing.T) {
+	dir := t.TempDir()
+	if err := writePlugin(dir); err != nil {
+		t.Fatal(err)
+	}
+	skills := filepath.Join(dir, "kamar", "skills")
+	for _, name := range []string{
+		"create-verification-skill", "maintain-verification-skill", "correct",
+		"principle-prove-it-works", "principle-build-the-lever", "principle-encode-lessons-in-structure",
+		"principle-fix-root-causes", "principle-test-behavior-not-implementation",
+		"principle-sequence-verifiable-units", "principle-separate-before-serializing-shared-state",
+		"principle-guard-the-context-window", "control-ui", "control-cli",
+	} {
+		data, err := os.ReadFile(filepath.Join(skills, name, "SKILL.md"))
+		if err != nil {
+			t.Errorf("the plugin lacks the skill %s: %v", name, err)
+			continue
+		}
+		front, ok := strings.CutPrefix(string(data), "---\n")
+		front, _, closed := strings.Cut(front, "\n---\n")
+		lines := strings.Split(front, "\n")
+		described := slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "description: ") })
+		if !ok || !closed || !slices.Contains(lines, "name: "+name) || !described {
+			t.Errorf("%s has no frontmatter with its name and a description:\n%s", name, front)
+		}
+		if !strings.Contains(string(data), "93b916d") {
+			t.Errorf("%s does not say where it comes from", name)
+		}
+	}
+	for _, file := range []string{
+		"NOTICE",
+		"create-verification-skill/references/feature-map-example/README.md",
+		"create-verification-skill/references/feature-map-example/create-note.md",
+		"create-verification-skill/references/feature-map-example/search.md",
+	} {
+		if _, err := os.Stat(filepath.Join(skills, file)); err != nil {
+			t.Errorf("the plugin lacks %s: %v", file, err)
 		}
 	}
 }
