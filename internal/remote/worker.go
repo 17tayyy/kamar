@@ -154,6 +154,13 @@ func (w *Worker) Run(ctx context.Context) error {
 				_ = os.RemoveAll(filepath.Join(w.Exec.Factory.Data, "evidence", cl.ID))
 			}()
 		}
+		for _, ct := range c.Publish {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				w.publish(tasks, ct)
+			}()
+		}
 		for _, ct := range c.Tasks {
 			t := ct.Task
 			tctx, cancel := context.WithCancelCause(tasks)
@@ -258,15 +265,10 @@ func (w *Worker) outdated(c Claimed) bool {
 }
 
 func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
-	t, author, token, language := ct.Task, ct.Author, ct.GitHub, ct.Language
+	t, author := ct.Task, ct.Author
 	w.say(t.ID + " started: " + firstLine(t.Text))
-	exec := w.Exec
-	exec.Record = Recorder{Client: w.Client}
-	if language != "" {
-		exec.Factory.Language = func() string { return language }
-	}
+	exec := w.exec(ctx, ct)
 	exec.Factory.Learn = func() bool { return ct.Learn }
-	exec.Factory.Address = func() string { return w.address(ct) }
 	ev := &evidenceSent{sent: map[string]int64{}}
 	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
 	if ct.Notes != "" {
@@ -275,25 +277,6 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	exec.SetupFor = func(string) string { return ct.Setup }
 	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
 	exec.VerifyFor = func(string) string { return ct.Verify }
-	if token != "" {
-		// The server's tokens may last less than the task, so each use asks for a fresh one.
-		fresh := func(ctx context.Context) string {
-			fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-			if t, err := w.Client.GitHubToken(fctx, t.ID); err == nil && t != "" {
-				return t
-			}
-			return token
-		}
-		exec.Factory.Token = func(string) string { return fresh(ctx) }
-		exec.Publisher = func(ctx context.Context, source string) (factory.Publisher, error) {
-			r, err := github.Upstream(ctx, source)
-			if err != nil {
-				return nil, err
-			}
-			return github.Publisher{Repo: r, Client: github.Client{Token: fresh(ctx)}}, nil
-		}
-	}
 	if author != "" && w.Identity != nil {
 		if id, ok := w.Identity(author); ok {
 			exec.IdentityFor = func(string) (repo.Identity, bool) { return id, true }
@@ -317,6 +300,61 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	default:
 		w.say(t.ID + " ended")
 	}
+}
+
+// publishTimeout is the most pushing a task's branch and opening its pull request may take.
+const publishTimeout = 10 * time.Minute
+
+// publish pushes the branch of a task this computer ran, from its worktree here, and opens its pull request, with no
+// agent, as kamar's server asked; then it tells the server how that went.
+func (w *Worker) publish(ctx context.Context, ct ClaimedTask) {
+	t := ct.Task
+	w.say(t.ID + ": pushing its branch and opening its pull request")
+	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+	defer cancel()
+	pr, err := w.exec(ctx, ct).Publish(ctx, t)
+	failure := ""
+	if err != nil {
+		failure = "publishing: " + err.Error()
+		w.say(t.ID + ": " + failure)
+	} else {
+		w.say(t.ID + ": opened " + pr.URL)
+	}
+	if err := (Recorder{Client: w.Client}).Published(t.ID, failure); err != nil {
+		w.say(t.ID + ": telling kamar's server how publishing went: " + err.Error())
+	}
+}
+
+// exec is how this computer runs, and publishes, a task the server handed it: recorded on the server, in the user's
+// language, with the GitHub token the server lends for it.
+func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
+	t, token, language := ct.Task, ct.GitHub, ct.Language
+	exec := w.Exec
+	exec.Record = Recorder{Client: w.Client}
+	if language != "" {
+		exec.Factory.Language = func() string { return language }
+	}
+	exec.Factory.Address = func() string { return w.address(ct) }
+	if token != "" {
+		// The server's tokens may last less than the task, so each use asks for a fresh one.
+		fresh := func(ctx context.Context) string {
+			fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			if t, err := w.Client.GitHubToken(fctx, t.ID); err == nil && t != "" {
+				return t
+			}
+			return token
+		}
+		exec.Factory.Token = func(string) string { return fresh(ctx) }
+		exec.Publisher = func(ctx context.Context, source string) (factory.Publisher, error) {
+			r, err := github.Upstream(ctx, source)
+			if err != nil {
+				return nil, err
+			}
+			return github.Publisher{Repo: r, Client: github.Client{Token: fresh(ctx)}}, nil
+		}
+	}
+	return exec
 }
 
 // syncLogs sends the server the logs of a task's runs as they grow, whole lines at a time, until done, and then what

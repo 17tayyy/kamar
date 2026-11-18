@@ -64,6 +64,8 @@ type Task struct {
 	Lease  time.Time
 	// Reply is what the user said for a task that ended short to go on with, until it runs again.
 	Reply string `json:",omitempty"`
+	// Publishing says its pull request waits to be opened by the computer that ran it, which has its worktree.
+	Publishing bool `json:",omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -274,7 +276,8 @@ CREATE TABLE follows (
 	created_at TEXT NOT NULL,
 	PRIMARY KEY (session, kind, target)
 );
-CREATE INDEX follows_target ON follows(kind, target);`}
+CREATE INDEX follows_target ON follows(kind, target);`, `
+ALTER TABLE tasks ADD COLUMN publish TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -611,17 +614,18 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u, parse(at), nil
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish`
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
-	var g, report, created, started, finished, stop, lease string
+	var g, report, created, started, finished, stop, lease, publish string
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply); err != nil {
+		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish); err != nil {
 		return t, err
 	}
+	t.Publishing = publish != ""
 	t.Lease = parse(lease)
 	if err := json.Unmarshal([]byte(g), &t.Gates); err != nil {
 		return t, err

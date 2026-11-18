@@ -208,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
+	paired("POST /api/worker/tasks/{id}/published", s.workPublished)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
