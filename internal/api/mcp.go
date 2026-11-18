@@ -18,15 +18,17 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, errors.New("this kamar serves no tools"))
 		return
 	}
+	ctx := mcp.WithSession(r.Context(), r.Header.Get(mcp.SessionHeader))
 	if d, ok := r.Context().Value(deviceKey{}).(store.Device); ok {
 		_ = s.Store.TouchMachine(d.ID)
+		ctx = mcp.WithMachine(ctx, d.Name)
 	}
 	message, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	answer, err := s.Tools.Handle(mcp.WithSession(r.Context(), r.Header.Get(mcp.SessionHeader)), message)
+	answer, err := s.Tools.Handle(ctx, message)
 	switch {
 	case err != nil:
 		fail(w, http.StatusBadRequest, err)

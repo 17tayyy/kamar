@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -67,7 +70,7 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 		}
 	}
 	pulls, err := s.Pulls(got.Repo, false, 10)
-	if err != nil || len(pulls) != 3 {
+	if err != nil || len(pulls) != 5 {
 		t.Fatalf("pulls = %+v, %v", pulls, err)
 	}
 	seven, err := s.GetPull(got.Repo, 7)
@@ -77,6 +80,25 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 	rel, err := s.GetRelease(got.Repo, got.Release)
 	if err != nil || len(rel.Pulls) != 1 || rel.Pulls[0] != 6 || len(rel.Notes) == 0 {
 		t.Errorf("release = %+v, %v", rel, err)
+	}
+	rels, _ := s.Releases(got.Repo, 10)
+	var next []int
+	for _, p := range mcp.NextPulls(pulls, rels, "main") {
+		next = append(next, p.Pull.Number)
+	}
+	if !slices.Equal(next, got.Next) || !slices.Equal(next, []int{10, 9}) {
+		t.Errorf("the next release carries %v, the seed says %v", next, got.Next)
+	}
+	nine, _ := s.GetPull(got.Repo, 9)
+	if secs := mcp.Sections(nine.Pull.Body, []string{"Tested in the app", "Steps to deploy"}); len(secs) != 2 || !strings.Contains(secs[1].Text, "fill-greetings.sh") {
+		t.Errorf("the sections of #9 = %+v", secs)
+	}
+	if files := mcp.Matching(nine.Files, []string{"scripts/**"}); len(files) != 1 {
+		t.Errorf("the scripts of #9 = %+v", files)
+	}
+	notes, err := memory.Brain{Store: s}.Notes("demo", false, "")
+	if err != nil || len(notes) != 1 || notes[0].Pending != "release" || notes[0].Path != got.Note {
+		t.Errorf("the brain's notes = %+v, %v", notes, err)
 	}
 }
 

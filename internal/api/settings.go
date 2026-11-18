@@ -593,9 +593,27 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		c.Repos[i].Verify = strings.TrimSpace(in.Verify)
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}
-		c.Repos[i].Release = config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch)}
+		rel := config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch), Sections: c.Repos[i].Release.Sections, Files: c.Repos[i].Release.Files}
+		if in.Release.Sections != nil {
+			rel.Sections = nonEmpty(in.Release.Sections)
+		}
+		if in.Release.Files != nil {
+			rel.Files = nonEmpty(in.Release.Files)
+		}
+		c.Repos[i].Release = rel
 		return nil
 	})
+}
+
+// nonEmpty is the lines given, trimmed, without the empty ones.
+func nonEmpty(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // defaultProject names the project of a new repository after the folder it lives in under the home folder, such as

@@ -39,9 +39,11 @@ Launch, from nothing:
    `server/` and a `worker/` computer, each with its own home, data folder, brain and temporary folder.
 3. Makes the demo repository kamar works on, `$RUN/src/demo` (`greet.sh`, `test.sh`, branch `main`, origin
    `https://github.com/verify-kamar-seed/demo.git`, which is never fetched or pushed), and the server's `kamar.yaml`:
-   that repository with the gate `test=sh test.sh`, `learn: false`, `brain: {off: true}`.
+   that repository with the gate `test=sh test.sh`, the release sections `Tested in the app` and `Steps to deploy`
+   and files `scripts/**`, `learn: false`, `brain: {off: true}`.
 4. Seeds the server's data with `kamar-seed` (see `cmd/kamar-seed`): five tasks, three pull requests with briefs,
-   a release with notes, and the device the browser signs in with. `$V seed` prints what it made, ids included.
+   a release with notes, two pull requests merged after it with a note of the brain left for the next release, and
+   the device the browser signs in with. `$V seed` prints what it made, ids included.
 5. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 --agents 1 --claude <double> --author "Kamar Verify
    <verify@kamar.invalid>"` and a headless Chromium with `--remote-debugging-port=<free port>`, each in a process
    group of its own.
@@ -138,6 +140,9 @@ $V mcp <name> <tool> '<json arguments>'            # kamar mcp of the server, on
 $V mcp --worker <name> <tool> '<json arguments>'   # kamar mcp of the worker, which bridges to the server
 ```
 
+`--session <id>` calls it as that Claude Code session (its `CLAUDE_CODE_SESSION_ID`), for the tools that need one,
+such as following tasks or holding a release; without it, kamar mcp knows no session.
+
 It sends `initialize`, `notifications/initialized` and one `tools/call`, prints the tool's text and keeps
 `terminal-<name>.md`; it fails when the tool answers an error. `--worker` is the path a Claude Code session on one of
 the user's computers takes.
@@ -215,7 +220,7 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 - `verify-kamar doctor` says whether the instance is worth driving.
 - `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
 - `verify-kamar cli [--worker] <name> -- kamar <args>` runs a kamar command as the server or the worker.
-- `verify-kamar mcp [--worker] <name> <tool> '<json>'` calls an MCP tool of kamar mcp.
+- `verify-kamar mcp [--worker] [--session <id>] <name> <tool> '<json>'` calls an MCP tool of kamar mcp.
 - `verify-kamar api <METHOD> <path> [json]` reads the API as the browser's device.
 - `verify-kamar seed` prints what kamar-seed made: the token, the task ids by kind, the repository, pulls and release.
 - `verify-kamar log "<line>"` adds a line to log.md.

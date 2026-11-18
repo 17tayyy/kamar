@@ -1,6 +1,6 @@
 import { ExternalLink, Link2, Rocket } from "lucide-react";
 import { useState } from "react";
-import { useData, type PullLine, type Release } from "../api";
+import { useData, type PullLine, type Release, type Status } from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { Empty } from "../components/Empty";
@@ -14,6 +14,7 @@ import { contextMenu } from "../components/ContextMenu";
 import { copyLink } from "../components/Menu";
 import { toast } from "../components/Toast";
 import { releasePath } from "./Release";
+import { actorName, nextPath } from "./NextRelease";
 
 // ReleaseItems are what a release can do, on a right click on it.
 function ReleaseItems({ r, close }: { r: Release; close: () => void }) {
@@ -56,8 +57,15 @@ export function Releases() {
     const last = latest.get(p.pull.split("#")[0]);
     return last && !released.has(p.pull) && new Date(p.merged || 0).getTime() > new Date(last.at).getTime();
   });
-  const pending = [...latest.keys()].map((repo) => ({ repo, pulls: waiting.filter((p) => p.pull.startsWith(repo + "#")) })).filter((g) => g.pulls.length > 0);
-  const many = latest.size > 1;
+  const { data: status } = useData<Status>(scoped("/status", project));
+  const followed = (status?.repos || []).map((r) => r.repo).filter((r) => r.includes("/") && (!repo || r === repo));
+  const nextRepos = [...new Set([...latest.keys(), ...followed])];
+  const pending = nextRepos.map((repo) => ({
+    repo,
+    pulls: waiting.filter((p) => p.pull.startsWith(repo + "#")),
+    holder: status?.releases_held?.find((h) => h.repo === repo)?.holder,
+  }));
+  const many = nextRepos.length > 1;
   return (
     <>
       <Topbar crumbs={[t("nav.releases")]} back="/pulls">
@@ -68,23 +76,25 @@ export function Releases() {
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
         {!data && !error && <Skeleton />}
-        {data?.length === 0 && <Empty kind="shipped" title={t("releases.empty")} desc={t("releases.none")} />}
-        {data && data.length > 0 && (
+        {data?.length === 0 && pending.length === 0 && <Empty kind="shipped" title={t("releases.empty")} desc={t("releases.none")} />}
+        {data && (data.length > 0 || pending.length > 0) && (
           <div className="timeline">
-            <div className="prod-now">
-              {[...latest.values()].map((r) => (
-                <a className="prod-repo" key={r.repo} {...link(releasePath(r.repo, r.name))}>
-                  <span className="faint prod-repo-name">{r.repo}</span>
-                  <span className="prod-release">
-                    <Rocket size={14} color="var(--purple)" />
-                    <b className="mono">{r.name}</b>
-                  </span>
-                  <span className="faint">
-                    {t("releases.inProduction")} {ago(r.at)}
-                  </span>
-                </a>
-              ))}
-            </div>
+            {latest.size > 0 && (
+              <div className="prod-now">
+                {[...latest.values()].map((r) => (
+                  <a className="prod-repo" key={r.repo} {...link(releasePath(r.repo, r.name))}>
+                    <span className="faint prod-repo-name">{r.repo}</span>
+                    <span className="prod-release">
+                      <Rocket size={14} color="var(--purple)" />
+                      <b className="mono">{r.name}</b>
+                    </span>
+                    <span className="faint">
+                      {t("releases.inProduction")} {ago(r.at)}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            )}
             {pending.length > 0 && (
               <div className="tl-item">
                 <div className="tl-when">{t("releases.next")}</div>
@@ -96,7 +106,11 @@ export function Releases() {
                   </div>
                   {pending.map((g) => (
                     <div key={g.repo}>
-                      {many && <div className="tl-repo faint">{g.repo}</div>}
+                      <a className="tl-repo faint" {...link(nextPath(g.repo))}>
+                        {many && g.repo + " · "}
+                        {g.holder && t("next.heldBy", { who: actorName(g.holder.by, g.holder.you) }) + " · "}
+                        {t("next.open")} ›
+                      </a>
                       {g.pulls.map((p) => (
                         <a className="tl-pull" key={p.pull} {...link("/pulls/" + p.pull.replace("#", "/"))}>
                           <span className="faint num">#{p.pull.split("#")[1]}</span> <span className="tl-title">{p.title}</span>

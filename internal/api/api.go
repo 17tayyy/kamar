@@ -215,6 +215,10 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)
+	paired("GET /api/next/{owner}/{name}", s.asUser(s.tool("get_next_release", repoPath)))
+	paired("POST /api/next/{owner}/{name}/take", s.asUser(s.tool("take_release", repoPath)))
+	paired("POST /api/next/{owner}/{name}/drop", s.asUser(s.tool("drop_release", repoPath)))
+	paired("POST /api/next/{owner}/{name}/check", s.asUser(s.tool("check_release_item", repoPathAnd)))
 	paired("GET /api/issues", s.listIssues)
 	paired("GET /api/memory", s.memoryShelves)
 	paired("GET /api/memory/notes", s.memoryNotes)
@@ -581,6 +585,8 @@ func (s *Server) tool(name string, args func(*http.Request) (map[string]any, err
 		switch {
 		case errors.Is(err, store.ErrNotFound) || errors.Is(err, mcp.ErrUnknownTool):
 			fail(w, http.StatusNotFound, err)
+		case errors.As(err, new(store.HeldError)):
+			fail(w, http.StatusConflict, err)
 		case err != nil:
 			fail(w, http.StatusBadRequest, err)
 		default:
@@ -614,6 +620,27 @@ func query(names ...string) func(*http.Request) (map[string]any, error) {
 
 func path(name string) func(*http.Request) (map[string]any, error) {
 	return func(r *http.Request) (map[string]any, error) { return map[string]any{name: r.PathValue(name)}, nil }
+}
+
+// asUser has a tool act as the user, from the device that asks, rather than as a Claude Code session.
+func (s *Server) asUser(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h(w, r.WithContext(mcp.AsUser(r.Context(), writer(r))))
+	}
+}
+
+func repoPath(r *http.Request) (map[string]any, error) {
+	return map[string]any{"repo": r.PathValue("owner") + "/" + r.PathValue("name")}, nil
+}
+
+// repoPathAnd is a request's JSON body with the repository of the path added to it.
+func repoPathAnd(r *http.Request) (map[string]any, error) {
+	in := map[string]any{}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	in["repo"] = r.PathValue("owner") + "/" + r.PathValue("name")
+	return in, nil
 }
 
 func pull(r *http.Request) (map[string]any, error) {
