@@ -1,0 +1,359 @@
+#!/usr/bin/env bash
+# verify-kamar: start a kamar built from this checkout in isolation, drive it as the user does and keep the evidence.
+# Run `verify-kamar help` for the commands. Nothing here reads or changes the user's own kamar.
+set -euo pipefail
+
+SKILL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$(git -C "$SKILL" rev-parse --show-toplevel)"
+REAL_HOME="$HOME"
+RUN="${VERIFY_KAMAR_RUN:-/tmp/verify-kamar-$(id -u)/$(printf %s "$REPO" | sha1sum | cut -c1-10)}"
+STATE="$RUN/state.env"
+MACHINE="verify-worker"
+AUTHOR="Kamar Verify <verify@kamar.invalid>"
+
+die() { echo "verify-kamar: $*" >&2; exit 1; }
+say() { echo "verify-kamar: $*" >&2; }
+
+evidence_dir() {
+	if [ -n "${KAMAR_EVIDENCE:-}" ]; then
+		echo "$KAMAR_EVIDENCE"
+	else
+		echo "$REAL_HOME/capturas/kamar/$(git -C "$REPO" rev-parse --abbrev-ref HEAD | tr '/' '-')"
+	fi
+}
+
+load() {
+	[ -f "$STATE" ] || die "no isolated kamar runs for this checkout: verify-kamar launch first"
+	# shellcheck disable=SC1090
+	. "$STATE"
+}
+
+free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'; }
+
+# iso runs a command as one of the two computers of the isolated kamar, server or worker: its own HOME, XDG folders,
+# data folder, brain and temporary folder, nothing of the user's environment, and the agent double first in PATH.
+# With ISO_EXEC=1 it replaces the shell, so that a command started with & has the pid $! says.
+iso() {
+	local role="$1"; shift
+	local h="$RUN/$role/home"
+	${ISO_EXEC:+exec} env -i \
+		PATH="$RUN/bin:/usr/local/bin:/usr/bin:/bin" \
+		HOME="$h" USER="${USER:-verify}" LOGNAME="${LOGNAME:-verify}" SHELL=/bin/sh \
+		LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" \
+		XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" XDG_CACHE_HOME="$h/.cache" \
+		KAMAR_DATA="$RUN/$role/data" WONG_BRAIN="$RUN/$role/brain" TMPDIR="$RUN/$role/tmp" \
+		GIT_CONFIG_NOSYSTEM=1 VERIFY_KAMAR_RUN="$RUN" \
+		"$@"
+}
+
+api() { # api METHOD PATH [JSON]
+	curl -fsS -X "$1" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+		${3:+--data "$3"} "http://127.0.0.1:$PORT/api$2"
+}
+
+# ours says whether pid is a process this run started: its environment carries this run's marker.
+ours() { grep -qxzF "VERIFY_KAMAR_RUN=$RUN" "/proc/$1/environ" 2>/dev/null; }
+
+has_env() { grep -qxzF "$2" "/proc/$1/environ" 2>/dev/null; }
+
+alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+
+# guard_snapshot records what the user's own kamar looks like, from file metadata and the process table only: it never
+# opens a file of ~/.config/kamar.
+guard_snapshot() {
+	echo "## ~/.config/kamar (names, sizes, modification times)"
+	if [ -d "$REAL_HOME/.config/kamar" ]; then
+		find "$REAL_HOME/.config/kamar" -printf '%P %s %T@\n' 2>/dev/null | sort
+	else
+		echo "(none)"
+	fi
+	echo "## ~/.local/bin/kamar (size, modification time)"
+	stat -c '%s %Y' "$REAL_HOME/.local/bin/kamar" 2>/dev/null || echo "(none)"
+	echo "## the user's kamar worker processes (pid, start time)"
+	local p
+	for p in $(pgrep -f "^$REAL_HOME/.local/bin/kamar worker" || true); do
+		echo "$p $(cut -d' ' -f22 "/proc/$p/stat" 2>/dev/null)"
+	done
+}
+
+terminal_md() { # terminal_md NAME TITLE CMD... : runs CMD, prints and keeps its output as terminal-NAME.md
+	local name="$1" title="$2"; shift 2
+	local out code=0
+	out="$("$@" 2>&1)" || code=$?
+	printf '%s\n' "$out"
+	{
+		echo "# $title"
+		echo
+		echo '```console'
+		echo "\$ ${CMDLINE:-$*}"
+		printf '%s\n' "$out"
+		echo '```'
+		echo
+		echo "Exit code: $code"
+	} > "$EVID/terminal-$name.md"
+	return "$code"
+}
+
+cmd_launch() {
+	local web=1
+	[ "${1:-}" = "--no-web" ] && web=0
+	if [ -f "$STATE" ]; then
+		load
+		alive "${SERVER_PID:-}" && die "an isolated kamar of this checkout runs already at http://127.0.0.1:$PORT: verify-kamar cleanup first"
+		say "a stopped run was left in $RUN: cleaning it up first"
+		cmd_cleanup >/dev/null
+	fi
+	mkdir -p "$RUN"/{bin,logs,agent,chrome,tmp} "$RUN"/server/{home,data,brain,tmp} "$RUN"/worker/{home,data,brain,tmp}
+	EVID="$(evidence_dir)"
+	mkdir -p "$EVID"
+	guard_snapshot > "$RUN/guard-before.txt"
+
+	local version
+	version="verify-$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD || echo -dirty)"
+	if [ "$web" = 1 ]; then
+		say "building the interface (web/)"
+		(cd "$REPO/web" && pnpm install --frozen-lockfile --silent && VITE_KAMAR_VERSION="$version" pnpm run build >/dev/null) || die "building web/ failed"
+	fi
+	say "building kamar $version and kamar-seed"
+	(cd "$REPO" && go build -tags webui -ldflags "-X main.release=$version" -o "$RUN/bin/kamar" ./cmd/kamar \
+		&& go build -o "$RUN/bin/kamar-seed" ./cmd/kamar-seed) || die "go build failed"
+	cp "$SKILL/bin/claude" "$RUN/bin/claude"
+
+	local src="$RUN/src/demo"
+	mkdir -p "$src"
+	git -C "$src" init -q -b main
+	printf 'echo hello\necho\necho hello again\n' > "$src/greet.sh"
+	printf 'sh greet.sh >/dev/null && echo "ok: greet runs"\n' > "$src/test.sh"
+	git -C "$src" add -A
+	git -C "$src" -c user.name="Kamar Verify" -c user.email=verify@kamar.invalid commit -qm "the demo kamar works on"
+	git -C "$src" remote add origin https://github.com/verify-kamar-seed/demo.git
+
+	mkdir -p "$RUN/server/home/.config/kamar"
+	cat > "$RUN/server/home/.config/kamar/kamar.yaml" <<YAML
+repos:
+  - source: $src
+    gates: ["test=sh test.sh"]
+learn: false
+brain: {off: true}
+YAML
+	iso server kamar-seed --data "$RUN/server/data" --repo "$src" --machine "$MACHINE" > "$RUN/seed.json" || die "seeding failed"
+	TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$RUN/seed.json")"
+	PORT="$(free_port)"
+	CDP_PORT="$(free_port)"
+
+	ISO_EXEC=1 iso server setsid kamar serve --listen "127.0.0.1:$PORT" --watch 0 --agents 1 --claude "$RUN/bin/claude" --author "$AUTHOR" \
+		> "$RUN/logs/server.log" 2>&1 < /dev/null &
+	SERVER_PID=$!
+	local chrome
+	chrome="$(ls -d "$REAL_HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
+	[ -x "$chrome" ] || die "no Chromium in ~/.cache/ms-playwright: the browser recipe needs one"
+	VERIFY_KAMAR_RUN="$RUN" setsid "$chrome" --headless=new --remote-debugging-port="$CDP_PORT" --remote-debugging-address=127.0.0.1 \
+		--user-data-dir="$RUN/chrome" --no-first-run --no-default-browser-check --disable-gpu --lang=en-US about:blank \
+		> "$RUN/logs/chrome.log" 2>&1 < /dev/null &
+	CHROME_PID=$!
+	cat > "$STATE" <<STATE
+PORT=$PORT
+CDP_PORT=$CDP_PORT
+TOKEN=$TOKEN
+SERVER_PID=$SERVER_PID
+CHROME_PID=$CHROME_PID
+WORKER_PID=
+VERSION=$version
+EVID='$EVID'
+STATE
+	chmod 600 "$STATE"
+	local i
+	for i in $(seq 1 60); do
+		if grep -q "kamar's apps reach it at" "$RUN/logs/server.log" && api GET /status >/dev/null 2>&1 \
+			&& curl -fsS "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1; then
+			break
+		fi
+		alive "$SERVER_PID" || { cat "$RUN/logs/server.log" >&2; die "kamar serve exited"; }
+		sleep 0.5
+	done
+	[ "$i" -lt 60 ] || die "kamar or Chromium did not get ready in 30 s: see $RUN/logs"
+	[ -f "$EVID/log.md" ] || printf '# verify-kamar\n\n' > "$EVID/log.md"
+	printf -- '- %s launch: kamar %s at http://127.0.0.1:%s, data in %s, seeded tasks %s\n' "$(date +%H:%M:%S)" "$version" "$PORT" "$RUN/server/data" \
+		"$(python3 -c 'import json,sys; print(", ".join(k+"="+v for k,v in json.load(open(sys.argv[1]))["tasks"].items()))' "$RUN/seed.json")" >> "$EVID/log.md"
+	echo "kamar $version ready at http://127.0.0.1:$PORT"
+	echo "seed: $RUN/seed.json"
+	echo "evidence: $EVID"
+}
+
+cmd_worker() {
+	load
+	alive "${WORKER_PID:-}" && { echo "the worker runs already (pid $WORKER_PID)"; return; }
+	if [ ! -f "$RUN/worker/home/.config/kamar/worker.yaml" ]; then
+		local cmd code
+		cmd="$(api POST /machines/join "{\"name\":\"$MACHINE\"}")" || die "the server would not give the command to connect a computer"
+		code="$(printf %s "$cmd" | python3 -c 'import json,sys,re; print(re.search(r"/api/join/([a-z0-9]+)", json.load(sys.stdin)["command"]).group(1))')"
+		iso worker kamar worker join "http://127.0.0.1:$PORT" "$code" > "$RUN/logs/worker-join.log" 2>&1 || { cat "$RUN/logs/worker-join.log" >&2; die "kamar worker join failed"; }
+	fi
+	ISO_EXEC=1 iso worker setsid kamar worker --claude "$RUN/bin/claude" --author "$AUTHOR" > "$RUN/logs/worker.log" 2>&1 < /dev/null &
+	WORKER_PID=$!
+	sed -i "s/^WORKER_PID=.*/WORKER_PID=$WORKER_PID/" "$STATE"
+	local i
+	for i in $(seq 1 40); do
+		if grep -q "running here, as" "$RUN/logs/worker.log" && api GET /machines | grep -q "\"$MACHINE\""; then
+			echo "kamar worker runs as \"$MACHINE\" (pid $WORKER_PID), connected to http://127.0.0.1:$PORT"
+			return
+		fi
+		alive "$WORKER_PID" || { cat "$RUN/logs/worker.log" >&2; die "kamar worker exited"; }
+		sleep 0.5
+	done
+	die "kamar worker did not connect in 20 s: see $RUN/logs/worker.log"
+}
+
+cmd_doctor() {
+	load
+	local bad=0 v
+	check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; fi; }
+	check "kamar serve runs (pid $SERVER_PID) and was started by this run" "alive $SERVER_PID && ours $SERVER_PID"
+	check "port $PORT is kamar serve's" "ss -ltnpH 'sport = :$PORT' 2>/dev/null | grep -q 'pid=$SERVER_PID,'"
+	check "the seeded device is paired (GET /api/me)" "api GET /me >/dev/null"
+	v="$(api GET /session/repo 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || true)"
+	check "it is the build of this checkout ($VERSION; it says ${v:-nothing})" "[ '$v' = '$VERSION' ]"
+	check "the interface is built in (GET / is the app)" "curl -fsS http://127.0.0.1:$PORT/ | grep -q '<div id=\"root\"'"
+	check "its HOME and data folder are the run's, not the user's" \
+		"has_env $SERVER_PID 'HOME=$RUN/server/home' && has_env $SERVER_PID 'KAMAR_DATA=$RUN/server/data'"
+	check "Chromium (pid $CHROME_PID) answers CDP on port $CDP_PORT" "ours $CHROME_PID && curl -fsS http://127.0.0.1:$CDP_PORT/json/version >/dev/null"
+	if [ -n "${WORKER_PID:-}" ]; then
+		check "kamar worker runs (pid $WORKER_PID), started by this run, with a HOME of its own" \
+			"alive $WORKER_PID && ours $WORKER_PID && has_env $WORKER_PID 'HOME=$RUN/worker/home'"
+		check "the server sees $MACHINE online" "api GET /machines | python3 -c 'import json,sys; sys.exit(0 if any(m[\"name\"]==\"$MACHINE\" and m.get(\"online\") for m in json.load(sys.stdin)) else 1)'"
+	fi
+	check "the user's own kamar is as it was at launch" "guard_snapshot | diff -q '$RUN/guard-before.txt' - >/dev/null"
+	echo "evidence: $EVID"
+	return $bad
+}
+
+cmd_cli() { # cli [--worker] NAME -- kamar ARGS...
+	load
+	local role=server
+	[ "${1:-}" = "--worker" ] && { role=worker; shift; }
+	local name="${1:?name the transcript}"; shift
+	[ "${1:-}" = "--" ] && shift
+	[ "${1:-}" = "kamar" ] || die "cli runs kamar commands only: verify-kamar cli NAME -- kamar ARGS..."
+	shift
+	CMDLINE="kamar $*    # on the $role" terminal_md "$name" "kamar $1, on the $role" iso "$role" kamar "$@"
+}
+
+mcp_call() { # mcp_call ROLE TOOL JSON
+	printf '%s\n%s\n%s\n' \
+		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify-kamar","version":"1"}}}' \
+		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" |
+		iso "$1" kamar mcp | python3 -c '
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("id") != 2:
+        continue
+    if "error" in m:
+        print(json.dumps(m["error"], indent=2)); sys.exit(1)
+    r = m["result"]
+    for c in r.get("content", []):
+        print(c.get("text", ""))
+    sys.exit(1 if r.get("isError") else 0)
+sys.exit("no answer to tools/call")'
+}
+
+cmd_mcp() { # mcp [--worker] NAME TOOL [JSON]
+	load
+	local role=server
+	[ "${1:-}" = "--worker" ] && { role=worker; shift; }
+	local name="${1:?name the transcript}" tool="${2:?name the tool}" args="${3:-}"
+	[ -n "$args" ] || args='{}'
+	CMDLINE="kamar mcp    # on the $role: tools/call $tool $args" terminal_md "$name" "MCP $tool, on the $role" mcp_call "$role" "$tool" "$args"
+}
+
+cmd_browse() { # browse JOURNEY STEP...
+	load
+	local mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
+	if [ ! -d "$mods/node_modules/playwright-core" ]; then
+		say "putting playwright-core in $mods, once"
+		mkdir -p "$mods" && npm install --prefix "$mods" --no-save --silent playwright-core@1.58 >/dev/null || die "npm could not install playwright-core"
+	fi
+	mkdir -p "$RUN/tmp"
+	NODE_PATH="$mods/node_modules" SCRATCH="$RUN/tmp" BASE="http://127.0.0.1:$PORT" CDP="http://127.0.0.1:$CDP_PORT" TOKEN="$TOKEN" EVID="$EVID" \
+		node "$SKILL/bin/browse.mjs" "$@"
+}
+
+cmd_log() {
+	load
+	printf -- '- %s %s\n' "$(date +%H:%M:%S)" "$*" >> "$EVID/log.md"
+}
+
+cmd_seed() { load; cat "$RUN/seed.json"; }
+
+cmd_api() { load; api "$@"; echo; }
+
+stop_group() { # stop_group PID: TERM, then KILL after 10 s, the process group it leads, if it is this run's
+	local pid="${1:-}"
+	alive "$pid" && ours "$pid" || return 0
+	kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+	local i
+	for i in $(seq 1 20); do alive "$pid" || return 0; sleep 0.5; done
+	kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+}
+
+# ours_left lists what is left of the run: processes with its marker, and those working in its folder, such as an
+# agent kamar started with an environment of its own.
+ours_left() {
+	local p cwd
+	for p in /proc/[0-9]*; do
+		p="${p#/proc/}"
+		[ "$p" = "$$" ] || [ "$p" = "$BASHPID" ] && continue
+		cwd="$(readlink "/proc/$p/cwd" 2>/dev/null || true)"
+		if ours "$p" || [ "${cwd#"$RUN"/}" != "$cwd" ] || [ "$cwd" = "$RUN" ]; then echo "$p"; fi
+	done
+	true
+}
+
+cmd_cleanup() {
+	if [ ! -f "$STATE" ]; then
+		echo "nothing to clean up in $RUN"
+		return 0
+	fi
+	load
+	stop_group "${WORKER_PID:-}"
+	stop_group "${SERVER_PID:-}"
+	stop_group "${CHROME_PID:-}"
+	# What kamar or Chromium started in process groups of their own still carries this run's marker.
+	local p left ports="" port guard=same
+	for p in $(ours_left); do kill -KILL "$p" 2>/dev/null || true; done
+	sleep 0.5
+	left="$(ours_left | tr '\n' ' ')"
+	for port in "$PORT" "$CDP_PORT"; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
+	guard_snapshot > "$RUN/guard-after.txt"
+	diff -u "$RUN/guard-before.txt" "$RUN/guard-after.txt" > "$RUN/guard.diff" || guard=changed
+	{
+		echo "# The user's own kamar, before and after this run"
+		echo
+		echo "From file metadata and the process table only; no file of ~/.config/kamar was opened."
+		echo
+		echo "Result: **$guard**"
+		echo
+		echo '```'
+		cat "$RUN/guard-after.txt"
+		echo '```'
+		[ "$guard" = same ] || { echo; echo '```diff'; cat "$RUN/guard.diff"; echo '```'; }
+	} > "$EVID/guard.md"
+	printf -- "- %s cleanup: processes of the run left: %s; ports still listening: %s; the user's kamar: %s\n" "$(date +%H:%M:%S)" \
+		"${left:-none}" "${ports:-none}" "$guard" >> "$EVID/log.md"
+	[ -z "$left" ] || die "processes of this run are still alive: $left"
+	[ -z "$ports" ] || die "ports still listening:$ports"
+	chmod -R u+w "$RUN" 2>/dev/null || true
+	find "$RUN" -mindepth 1 -delete
+	rmdir "$RUN"
+	echo "cleaned up: no process of the run left, ports $PORT and $CDP_PORT free, the user's kamar $guard"
+	echo "evidence kept in $EVID"
+	[ "$guard" = same ]
+}
+
+cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d'; }
+
+case "${1:-help}" in
+launch | worker | doctor | cli | mcp | browse | log | seed | api | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
+*) die "unknown command $1: verify-kamar help" ;;
+esac

@@ -1,0 +1,51 @@
+#!/bin/sh
+# Agent double: stands where Claude Code would for the kamar under test, so that no run touches the user's plan.
+# verify-kamar launch copies it into the run's bin/, and it keeps each call's prompt and arguments in the run's agent/.
+# As the implementer it commits a line to double.txt, or, when the task says [ask] and it has not asked in that
+# worktree yet, asks the user instead. As the reviewer (a call with --json-schema) it approves; told "The work is
+# over", it learned nothing.
+RUN="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
+S="$RUN/agent"
+mkdir -p "$S"
+case "$1" in
+--version | -v) echo "0.0.0 (verify-kamar agent double)"; exit 0 ;;
+plugin)
+	case "$*" in *"list --json"*) echo "[]" ;; esac
+	exit 0 ;;
+remote-control | mcp | auth | update | config) exit 0 ;;
+esac
+n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
+printf '%s\n' "$@" > "$S/args-$n"
+pwd > "$S/dir-$n"
+case " $* " in
+*" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;;
+*) cat > "$S/prompt-$n" ;;
+esac
+result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"double-%s","num_turns":1%s}\n' "$1" "$(basename "$PWD")" "$2"; }
+if grep -q "The work is over" "$S/prompt-$n"; then
+	result "learned nothing" ',"structured_output":{"notes":[]}'
+	exit 0
+fi
+case " $* " in
+*" --json-schema "*)
+	case "$*" in
+	*'"findings"'*) result "reviewed" ',"structured_output":{"summary":"The agent double approves.","findings":[]}' ;;
+	*) result "nothing to say" ',"structured_output":{}' ;;
+	esac
+	exit 0 ;;
+esac
+if [ -n "$KAMAR_EVIDENCE" ]; then
+	printf '# Agent double\n\nNothing real was tried: the double only wrote this log.\n' > "$KAMAR_EVIDENCE/log.md"
+	result "Verified: the agent double wrote a log; nothing real was tried."
+	exit 0
+fi
+asked="$S/asked-$(basename "$PWD")"
+if grep -q '\[ask\]' "$S/prompt-$n" && [ ! -f "$asked" ]; then
+	touch "$asked"
+	result 'The task leaves one thing open.\n\nQUESTION FOR THE USER\nShould double.txt say yes or no? I would pick yes.'
+	exit 0
+fi
+echo "round $n of the agent double" >> double.txt
+git add double.txt && git commit --quiet -m "double: round $n"
+result 'Wrote a line to double.txt.\n\nVerified: the agent double ran; nothing real was tried.'
