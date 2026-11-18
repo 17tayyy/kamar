@@ -236,7 +236,8 @@ func newPauseCmd(pause bool) *cobra.Command {
 	if pause {
 		use, short = "pause", "Stop queued tasks from starting; the running ones go on"
 	}
-	return &cobra.Command{
+	var status bool
+	cmd := &cobra.Command{
 		Use:   use,
 		Short: short,
 		Args:  cobra.NoArgs,
@@ -246,6 +247,18 @@ func newPauseCmd(pause bool) *cobra.Command {
 				return err
 			}
 			defer k.Close()
+			if status {
+				paused, since, err := k.store.Paused()
+				if err != nil {
+					return err
+				}
+				if paused {
+					fmt.Fprintf(cmd.OutOrStdout(), "paused since %s\n", since.Local().Format(time.RFC3339))
+				} else {
+					fmt.Fprintln(cmd.OutOrStdout(), "not paused")
+				}
+				return nil
+			}
 			if err := k.store.SetPaused(pause); err != nil {
 				return err
 			}
@@ -257,4 +270,8 @@ func newPauseCmd(pause bool) *cobra.Command {
 			return nil
 		},
 	}
+	if pause {
+		cmd.Flags().BoolVar(&status, "status", false, "only say whether the queue is paused: \"paused since <time>\" or \"not paused\"")
+	}
+	return cmd
 }

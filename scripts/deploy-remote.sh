@@ -45,10 +45,21 @@ check)
 		exit 3
 	fi
 	;;
-pause-and-wait)
-	as_service "$bin" pause
-	# A worker may have claimed a task just before the pause; give its claim a moment to land.
-	sleep "${KAMAR_DEPLOY_SETTLE:-5}"
+paused)
+	# Exits with 0 when the queue is paused already, and with 4 when it is not.
+	now=$(as_service "$bin" pause --status) || fail "$bin cannot say whether the queue is paused"
+	case $now in
+	"paused since"*) printf 'the queue is %s, and stays paused after the deploy\n' "$now" ;;
+	"not paused") exit 4 ;;
+	*) fail "$bin pause --status said \"$now\"" ;;
+	esac
+	;;
+pause-and-wait | wait)
+	if [ "$1" = pause-and-wait ]; then
+		as_service "$bin" pause
+		# A worker may have claimed a task just before the pause; give its claim a moment to land.
+		sleep "${KAMAR_DEPLOY_SETTLE:-5}"
+	fi
 	while :; do
 		now=$(running)
 		[ -n "$now" ] || break
@@ -63,6 +74,15 @@ install)
 	version=${2:?the version}
 	group=$(id -gn "$user")
 	data=$(as_service sh -c 'printf %s "${KAMAR_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/kamar}"')
+	sudo test -f "$data/kamar.db" || fail "the data folder of $service came out as $data, which has no kamar.db: nothing installed"
+	# Tasks may have started during the build; with the queue paused none can, and check is not asked for.
+	if [ "${3:-}" = check ]; then
+		now=$(running)
+		if [ -n "$now" ]; then
+			printf 'running now:\n%s\n' "$now"
+			exit 3
+		fi
+	fi
 	sudo install -m 755 "$dir/kamar-linux-amd64" "$bin" || fail "installing $bin"
 	sudo install -d -o "$user" -g "$group" -m 755 "$data/dist" || fail "making $data/dist"
 	for f in "$dir"/dist/*; do
@@ -76,6 +96,6 @@ install)
 	printf '%s is active and runs kamar %s\n' "$service" "$version"
 	;;
 *)
-	fail "usage: deploy-remote.sh check | pause-and-wait | resume | install <version>"
+	fail "usage: deploy-remote.sh check | paused | pause-and-wait | wait | resume | install <version> [check]"
 	;;
 esac

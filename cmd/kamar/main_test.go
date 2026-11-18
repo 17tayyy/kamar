@@ -149,6 +149,14 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	if out, err := execute(t, "tasks", "--running"); err != nil || out != "" {
 		t.Errorf("tasks --running with none running = %q, %v", out, err)
 	}
+	if out, err := execute(t, "pause", "--status"); err != nil || out != "not paused\n" {
+		t.Errorf("pause --status before pausing = %q, %v", out, err)
+	}
+	execute(t, "pause")
+	if out, err := execute(t, "pause", "--status"); err != nil || !strings.HasPrefix(out, "paused since ") {
+		t.Errorf("pause --status once paused = %q, %v", out, err)
+	}
+	execute(t, "resume")
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	out, err := executeCtx(t, ctx, "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1")

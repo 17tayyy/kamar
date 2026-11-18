@@ -30,6 +30,15 @@ remote() {
 	ssh $tty "$dest" sh "$remote_dir/deploy-remote.sh" "$@"
 }
 
+busy="tasks are running, and deploying would cut them: wait for them, or run make deploy WAIT=1 to pause the queue and deploy once they end"
+refuse_running() {
+	case $1 in
+	0) ;;
+	3) fail "$busy" ;;
+	*) exit "$1" ;;
+	esac
+}
+
 finish() {
 	status=$?
 	trap - EXIT INT TERM
@@ -77,18 +86,25 @@ if [ -n "$force" ]; then
 	say "==> FORCE=1: not looking at the running tasks"
 elif [ -n "$wait" ]; then
 	begin "pausing the queue and waiting for the running tasks"
-	paused=1
-	remote pause-and-wait
+	# paused exits with 4 when the queue is not paused; only then does the deploy pause it, and resume it at the end.
+	status=0
+	remote paused || status=$?
+	case $status in
+	0) ;;
+	4) paused=1 ;;
+	*) exit "$status" ;;
+	esac
+	if [ -n "$paused" ]; then
+		remote pause-and-wait
+	else
+		remote wait
+	fi
 else
 	begin "looking for running tasks"
 	# check exits with 3 when tasks run; its output is not captured, so that sudo can ask for a password.
 	status=0
 	remote check || status=$?
-	case $status in
-	0) ;;
-	3) fail "tasks are running, and deploying would cut them: wait for them, or run make deploy WAIT=1 to pause the queue and deploy once they end" ;;
-	*) exit "$status" ;;
-	esac
+	refuse_running "$status"
 fi
 
 begin "make server"
@@ -101,7 +117,14 @@ begin "uploading the binaries to $dest"
 scp -q -r build/kamar-linux-amd64 build/dist "$dest:$remote_dir/"
 
 begin "installing and restarting kamar on $dest"
-remote install "$version"
+# Without WAIT or FORCE, install looks at the tasks again, since some may have started while make server ran.
+recheck=""
+if [ -z "$force" ] && [ -z "$wait" ]; then
+	recheck=check
+fi
+status=0
+remote install "$version" $recheck || status=$?
+refuse_running "$status"
 
 step=""
 say "deployed kamar $version to $dest"

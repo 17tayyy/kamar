@@ -41,8 +41,12 @@ printf '#!/bin/sh\ncase $1 in version) echo kamar %s ;; *) exec "$FAKE/kamar-tas
 chmod +x build/kamar-linux-amd64
 echo mac > build/dist/kamar-darwin-arm64`,
 	"kamar-tasks": `echo "kamar $* as KAMAR_DATA=$KAMAR_DATA" >> "$FAKE/log"
-case $1 in
-tasks)
+case "$*" in
+"pause --status")
+	if [ -f "$FAKE/paused" ]; then echo "paused since 2026-11-18T10:00:00+01:00"; else echo "not paused"; fi ;;
+pause) touch "$FAKE/paused" ;;
+resume) rm -f "$FAKE/paused" ;;
+tasks*)
 	if [ -s "$FAKE/running" ]; then
 		head -n 1 "$FAKE/running"
 		tail -n +2 "$FAKE/running" > "$FAKE/rest"
@@ -71,6 +75,7 @@ func setup(t *testing.T) deploy {
 	bin := filepath.Join(d.fake, "bin")
 	os.MkdirAll(bin, 0o755)
 	os.MkdirAll(filepath.Join(d.fake, "data"), 0o755)
+	os.WriteFile(filepath.Join(d.fake, "data", "kamar.db"), nil, 0o644)
 	for name, body := range fakes {
 		path := filepath.Join(bin, name)
 		if name == "kamar-tasks" {
@@ -203,7 +208,7 @@ func TestDeployWaitsForTheRunningTasks(t *testing.T) {
 		t.Fatalf("deploy with WAIT=1: %v\n%s", err, out)
 	}
 	log := d.log()
-	pause, restart, resume := strings.Index(log, "kamar pause"), strings.Index(log, "restart kamar"), strings.Index(log, "kamar resume")
+	pause, restart, resume := strings.Index(log, "kamar pause as"), strings.Index(log, "restart kamar"), strings.Index(log, "kamar resume")
 	if pause < 0 || restart < pause || resume < restart {
 		t.Errorf("it did not pause, deploy and resume, in that order:\n%s", log)
 	}
@@ -227,5 +232,49 @@ func TestDeployForcedDoesNotLookAtTheTasks(t *testing.T) {
 	out, err := d.run(t, "FORCE=1")
 	if err != nil || !strings.Contains(out, "deployed kamar") || strings.Contains(d.log(), "tasks --running") {
 		t.Errorf("deploy with FORCE=1: %v\n%s\nlog:\n%s", err, out, d.log())
+	}
+}
+
+func TestDeployLooksAgainBeforeRestarting(t *testing.T) {
+	d := setup(t)
+	d.running(t, "", "ef56ab78 on kamar's server, since 1m: Started during the build")
+	out, err := d.run(t)
+	if err == nil || !strings.Contains(out, "ef56ab78 on kamar's server") || !strings.Contains(out, "tasks are running") ||
+		!strings.Contains(out, "failed at: installing and restarting kamar") {
+		t.Errorf("with a task started during the build: %v\n%s", err, out)
+	}
+	if strings.Contains(d.log(), "restart") || d.version(t) != "kamar old" {
+		t.Errorf("it installed or restarted anyway:\n%s", d.log())
+	}
+	if _, err := os.Stat(filepath.Join(d.fake, "data", "dist")); err == nil {
+		t.Error("it installed the binaries of dist")
+	}
+}
+
+func TestDeployLeavesAPausedQueuePaused(t *testing.T) {
+	d := setup(t)
+	os.WriteFile(filepath.Join(d.fake, "paused"), nil, 0o644)
+	d.running(t, "ab12cd34 on desktop, since 5m: Fix the pager")
+	out, err := d.run(t, "WAIT=1")
+	if err != nil || !strings.Contains(out, "stays paused after the deploy") || !strings.Contains(out, "deployed kamar") {
+		t.Fatalf("deploy with WAIT=1 and the queue paused: %v\n%s", err, out)
+	}
+	if log := d.log(); strings.Contains(log, "kamar resume") || strings.Contains(log, "kamar pause as") {
+		t.Errorf("it paused or resumed a queue it had not paused:\n%s", log)
+	}
+	if _, err := os.Stat(filepath.Join(d.fake, "paused")); err != nil {
+		t.Error("the queue is no longer paused")
+	}
+}
+
+func TestDeployRefusesADataFolderWithoutTheDatabase(t *testing.T) {
+	d := setup(t)
+	os.Remove(filepath.Join(d.fake, "data", "kamar.db"))
+	out, err := d.run(t)
+	if err == nil || !strings.Contains(out, "came out as "+filepath.Join(d.fake, "data")+", which has no kamar.db") {
+		t.Errorf("without kamar.db: %v\n%s", err, out)
+	}
+	if strings.Contains(d.log(), "restart") || d.version(t) != "kamar old" {
+		t.Errorf("it installed or restarted anyway:\n%s", d.log())
 	}
 }
