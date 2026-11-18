@@ -207,6 +207,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/worker/tasks/{id}/evidence/{round}/{name}", s.paired(s.putEvidence))
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
+	paired("POST /api/worker/tasks/{id}/report", s.workReport)
 	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)

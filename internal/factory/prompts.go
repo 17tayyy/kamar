@@ -38,7 +38,9 @@ Fix what needs fixing, run the lint, the type checks and the tests of what you c
 When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. End it with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
-var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Answered}}The user answered your question:{{else}}The user read how the task went, and tells you how to go on:{{end}}
+var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Cut}}Your last run was cut short before it finished: the kamar running it stopped. Whatever you had changed is still in this worktree; check where you were with git status and git log before going on.
+
+{{end}}{{if .Answered}}The user answered your question:{{else}}The user read how the task went, and tells you how to go on:{{end}}
 
 {{.Reply}}
 
@@ -119,8 +121,8 @@ func secretAsked(reply string) (says, name, why string) {
 	return reply, "", ""
 }
 
-func replyPrompt(w repo.Worktree, reply string, answered bool) (string, error) {
-	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered})
+func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, error) {
+	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered, "Cut": cut})
 }
 
 var ranOutTemplate = template.Must(template.New("ran-out").Parse(`You ran out of {{.What}} before you finished. What you changed so far is still in this worktree, on {{.Branch}}.

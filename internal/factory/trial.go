@@ -75,6 +75,24 @@ func stopLeftovers(ctx context.Context, dir string) {
 	if dir == "" {
 		return
 	}
+	stopComposeIn(ctx, dir)
+	stopProcessesIn(dir, false)
+}
+
+// stopCutRound ends what a round that was cut left working in a task's worktree, its agent among them, as when the
+// kamar that ran it died and they did not, and fails when something of it still runs there.
+func stopCutRound(ctx context.Context, dir string) error {
+	if dir == "" {
+		return nil
+	}
+	stopComposeIn(ctx, dir)
+	if left := stopProcessesIn(dir, true); len(left) > 0 {
+		return fmt.Errorf("processes of the round that was cut still run in its worktree and could not be stopped: %v", left)
+	}
+	return nil
+}
+
+func stopComposeIn(ctx context.Context, dir string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, "docker", "compose", "ls", "--all", "--format", "json").Output(); err == nil {
@@ -90,5 +108,4 @@ func stopLeftovers(ctx context.Context, dir string) {
 			}
 		}
 	}
-	stopProcessesIn(dir)
 }

@@ -372,6 +372,12 @@ func (r Recorder) Finish(id string, state store.State, report json.RawMessage, f
 	})
 }
 
+func (r Recorder) Progress(id string, report json.RawMessage) error {
+	return r.retry(func(ctx context.Context) (int, error) {
+		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/report", map[string]any{"report": report}, nil)
+	})
+}
+
 func (r Recorder) SetPR(id string, number int, address string) error {
 	return r.retry(func(ctx context.Context) (int, error) {
 		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/pr", map[string]any{"number": number, "url": address}, nil)

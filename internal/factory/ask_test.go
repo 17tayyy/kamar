@@ -110,9 +110,12 @@ func TestATaskWhoseWorktreeIsGoneCannotGoOn(t *testing.T) {
 	if err := os.RemoveAll(r.Worktree.Dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Prior: &r, Reply: "A"}); err == nil ||
-		!strings.Contains(err.Error(), "worktree is gone") {
+	again, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Prior: &r, Reply: "A"})
+	if err == nil || !strings.Contains(err.Error(), "worktree is gone") || !strings.Contains(err.Error(), "a new task is the way") {
 		t.Errorf("Run = %v", err)
+	}
+	if !strings.Contains(again.Lost, "is gone from the computer that ran it") {
+		t.Errorf("the report does not say why it cannot go on: %q", again.Lost)
 	}
 }
 

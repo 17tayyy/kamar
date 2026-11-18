@@ -300,6 +300,33 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
+// workReport keeps the report so far of a task a computer runs, as soon as it has a worktree and each agent's session,
+// for the task to go on there if the computer stops answering before it says how the task ended.
+func (s *Server) workReport(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Report json.RawMessage `json:"report"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err := dec.Decode(&in); err != nil || len(in.Report) == 0 || in.Report[0] != '{' {
+		fail(w, http.StatusBadRequest, errors.New("send the task's report so far as a JSON object in report"))
+		return
+	}
+	if t.State != store.Running {
+		fail(w, http.StatusConflict, fmt.Errorf("task %s is not running", t.ID))
+		return
+	}
+	if err := s.Store.Progress(t.ID, in.Report); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{})
+}
+
 func (s *Server) workPR(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.workTask(w, r)
 	if !ok {

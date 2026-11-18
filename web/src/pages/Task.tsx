@@ -61,6 +61,7 @@ function Activity({ task }: { task: TaskView }) {
           <Event glyph={<Bot size={13} />} note={r.agent_said && <div className="note md-note"><Markdown text={r.verified ? withoutVerified(r.agent_said) : r.agent_said} /></div>}>
             <b>{t("activity.agent")}</b> {r.agent_stopped ? t("task.agentStopped", { why: r.agent_stopped }) : t("activity.round", { n: r.number, turns: r.turns })}
             {r.committed_by_kamar && <span className="faint"> · {t("task.committedByKamar")}</span>}
+            {r.cut && task.state !== "running" && task.state !== "stopping" && <span className="faint"> · {t("task.roundCut")}</span>}
           </Event>
           {r.agent_asked && (
             <Event glyph={<MessageCircleQuestionMark size={13} color="var(--accent)" />} note={<div className="note md-note"><Markdown text={r.agent_asked} /></div>}>
