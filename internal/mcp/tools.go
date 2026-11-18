@@ -767,7 +767,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, Cut: rd.Cut}
+			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped,
+			Cut: rd.Cut && t.State != store.Running}
 		if rd.Tried {
 			rv.Evidence = s.evidence(t.ID, rd.Number)
 		}

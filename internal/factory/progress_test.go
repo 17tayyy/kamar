@@ -3,6 +3,8 @@ package factory
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -79,5 +81,36 @@ func TestOnlyARoundWhoseKamarStoppedIsCut(t *testing.T) {
 				t.Errorf("going on, the agent was told:\n%s", told)
 			}
 		})
+	}
+}
+
+func TestARoundCutWhileItsGatesRunIsLeftCut(t *testing.T) {
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	f.Limits.Rounds = 2
+	gating := filepath.Join(fk.state, "gating")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	go func() {
+		for range 400 {
+			if _, err := os.Stat(gating); err == nil {
+				cancel(ErrCut)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	var last Report
+	r, err := f.Run(ctx, Task{Source: source(t), Text: "Add work.txt", Progress: func(r Report) { last = r },
+		Gates: []gates.Gate{{Name: "slow", Command: "touch " + gating + " && sleep 30"}}})
+	if !errors.Is(err, ErrCut) || len(r.Rounds) != 1 || r.Rounds[0].Number != 1 || !r.Rounds[0].Cut || r.Rounds[0].Gates != nil ||
+		r.Rounds[0].Agent.SessionID != "impl-1" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if len(last.Rounds) != 1 || !last.Rounds[0].Cut {
+		t.Errorf("the last report so far = %+v", last)
+	}
+	if calls := strings.TrimSpace(fk.get(t, "count")); calls != "1" {
+		t.Errorf("after the cut, the agent was run %s times", calls)
 	}
 }

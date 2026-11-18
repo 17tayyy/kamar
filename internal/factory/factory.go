@@ -266,6 +266,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		r.Rounds = append(r.Rounds, rd)
 		progress()
 	}
+	// cutAt ends the task with the round left cut where its kamar stopped, for its agent to go on from there.
+	cutAt := func(rd Round) (Report, error) {
+		rd.Cut = true
+		end(rd)
+		return r, fmt.Errorf("the round was cut: %w", context.Cause(ctx))
+	}
 	if t.Progress != nil {
 		on := t.OnEvent
 		if on == nil {
@@ -323,6 +329,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 	}
 	for n := 1; n <= f.rounds(); n++ {
+		if cutShort(ctx) {
+			return r, context.Cause(ctx)
+		}
 		round := Round{Number: before + n}
 		var prompt string
 		var perr error
@@ -362,12 +371,18 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		stopLeftovers(context.WithoutCancel(ctx), r.Worktree.Dir)
 		if round.CommittedBy, err = f.commitLeftovers(ctx, r.Worktree, t); err != nil {
+			if cutShort(ctx) {
+				return cutAt(round)
+			}
 			return r, err
 		}
 		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" && ended != started {
 			round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
 		}
 		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
+			if cutShort(ctx) {
+				return cutAt(round)
+			}
 			return r, err
 		}
 		if says, name, why := secretAsked(round.Agent.Text); name != "" && !round.Agent.IsError {
@@ -393,6 +408,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			break
 		}
 		round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
+		if cutShort(ctx) {
+			// The gates were stopped with it: what they say is not about the change.
+			round.Gates = nil
+			return cutAt(round)
+		}
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
 			evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 			if eerr != nil {
@@ -422,9 +442,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 			if moved {
 				if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
+					if cutShort(ctx) {
+						return cutAt(round)
+					}
 					return r, err
 				}
 				round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
+				if cutShort(ctx) {
+					round.Gates = nil
+					return cutAt(round)
+				}
 			}
 		}
 		if !gates.Passed(round.Gates) {
@@ -441,6 +468,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		head, herr := r.Worktree.Head(ctx)
 		if herr != nil {
+			if cutShort(ctx) {
+				return cutAt(round)
+			}
 			return r, herr
 		}
 		heardMu.Lock()

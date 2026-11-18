@@ -145,6 +145,9 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 			}
 		}
 		k.token = person
+		if code, body := k.do("GET", "/api/tasks/"+task.ID, ""); code != http.StatusOK || strings.Contains(body, `"cut":true`) {
+			t.Errorf("the running task = %d %s", code, body)
+		}
 		for range 50 {
 			if n, _ := k.s.Store.Lapse(0, "the computer running it stopped answering"); n > 0 {
 				break
