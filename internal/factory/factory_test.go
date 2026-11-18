@@ -248,6 +248,62 @@ func TestAMajorFindingAfterTheMinorRoundGoesBackAsBefore(t *testing.T) {
 	}
 }
 
+func TestTheMinorRoundCannotSpendTheLastRound(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
+		Gates: []gates.Gate{{Name: "not-two", Command: "test $(wc -l < work.txt) -ne 2 || { echo two lines; exit 1; }"}}})
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 3 || !r.Rounds[1].Minors || gates.Passed(r.Rounds[1].Gates) {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if fix := fk.get(t, "prompt-4"); !strings.Contains(fix, "These checks failed") || !strings.Contains(fix, "needs another round") {
+		t.Errorf("the minor round's broken gates went back as:\n%s", fix)
+	}
+}
+
+func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "verdict-2", "major")
+	fk.set(t, "says-3", `Left one.\nNot fixed: the minor problem, for now.\nVerified: ran it.`)
+	fk.set(t, "says-5", `Fixed both.\nVerified: ran it.`)
+	f := fk.factory(t, true)
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Rounds) != 3 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if fix := fk.get(t, "prompt-5"); !strings.Contains(fix, "[minor] work.txt:1: the minor problem") || !strings.Contains(fix, `"Not fixed:"`) {
+		t.Errorf("the round after the minor one was not asked what it still leaves:\n%s", fix)
+	}
+	if body := f.PullRequest(r, task).Body; strings.Contains(body, "chose not to fix") {
+		t.Errorf("the body lists what a later round fixed:\n%s", body)
+	}
+
+	fk = newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "says-3", `Looking at them.\nQUESTION FOR THE USER\nKeep the name?`)
+	fk.set(t, "says-4", `Kept the name.\nNot fixed: the minor problem, as the user said.\nVerified: ran it.`)
+	f = fk.factory(t, true)
+	r, err = f.Run(context.Background(), task)
+	if err != nil || r.Question != "Keep the name?" || !r.Rounds[1].Minors {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	task.Prior, task.Reply = &r, "Keep it."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || len(r2.Rounds) != 3 {
+		t.Fatalf("after the answer: %+v, %v", r2, err)
+	}
+	if goOn := fk.get(t, "prompt-4"); !strings.Contains(goOn, "[minor] work.txt:1: the minor problem") {
+		t.Errorf("the round that went on was not reminded of the minor findings:\n%s", goOn)
+	}
+	if body := f.PullRequest(r2, task).Body; !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, as the user said.\n") {
+		t.Errorf("the body lacks what the agent left after going on:\n%s", body)
+	}
+}
+
 func TestTheReviewerJudgesAgainstTheTask(t *testing.T) {
 	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", nil, "")
 	if err != nil {

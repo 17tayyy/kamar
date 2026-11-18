@@ -158,7 +158,7 @@ type Round struct {
 	// its session.
 	Cut bool `json:",omitempty"`
 	// Minors says the round was the agent's one turn at the minor findings of a review that approved the change, and
-	// Left is what of them it chose not to fix, each with why.
+	// Left is what of them the agent says it leaves unfixed as of this round, each with why.
 	Minors bool     `json:",omitempty"`
 	Left   []string `json:",omitempty"`
 }
@@ -348,19 +348,22 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		case minors:
 			minors = false
 			prompt, perr = minorPrompt(r.Worktree, feedback)
-		case n == 1 && t.Prior != nil:
+		case n+extra == 1 && t.Prior != nil:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
 			round.Told = strings.TrimSpace(t.Reply)
 			heardMu.Lock()
 			said = append(said, round.Told)
 			heardMu.Unlock()
-		case n == 1:
+		case n+extra == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
 		if perr != nil {
 			return r, perr
+		}
+		if minorsHad && !round.Minors {
+			prompt += minorsReminder(minorFindings(r.Rounds))
 		}
 		prompt += f.writeIn(summaryIn)
 		started, _ := r.Worktree.Head(ctx)
@@ -411,7 +414,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			break
 		}
 		round.Verified = verifiedOf(round.Agent.Text)
-		if round.Minors {
+		if minorsHad {
 			round.Left = notFixedOf(round.Agent.Text)
 		}
 		if round.Agent.IsError || len(r.Commits) == 0 {
@@ -472,6 +475,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if !gates.Passed(round.Gates) {
 			end(round)
 			feedback = gateFeedback(round.Gates)
+			if n == f.rounds() && round.Minors {
+				// The round at the minor findings does not count, so it cannot spend the last one: its fix gets a round.
+				extra++
+				n--
+				continue
+			}
 			if n == f.rounds() {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds", n)
 			}
@@ -750,6 +759,29 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 		return false, err
 	}
 	return true, w.CommitAll(ctx, f.Identity, leftoversSubject+"\n\nTask: "+firstLine(t.Text))
+}
+
+// minorFindings are the minor findings that went back to the agent in the task's round at them, or none.
+func minorFindings(rounds []Round) []Finding {
+	i := slices.IndexFunc(rounds, func(rd Round) bool { return rd.Minors })
+	if i < 1 || rounds[i-1].Review == nil {
+		return nil
+	}
+	return rounds[i-1].Review.Findings
+}
+
+// stillLeft is what the agent says it leaves unfixed of the minor findings, as of the last round since its round at
+// them that ended with its say: one cut short, or that asked the user, leaves it to the round that goes on.
+func stillLeft(rounds []Round) []string {
+	var left []string
+	had := false
+	for _, rd := range rounds {
+		had = had || rd.Minors
+		if had && !rd.Cut && rd.Asked == "" && !rd.Agent.IsError {
+			left = rd.Left
+		}
+	}
+	return left
 }
 
 // leftoversSubject is the subject of the commit kamar makes of what an agent left uncommitted.

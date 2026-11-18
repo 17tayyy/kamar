@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/github"
@@ -116,7 +117,7 @@ func prBody(r Report, t Task, language, address string) string {
 	if last.Verified != "" {
 		summary = withoutVerified(summary)
 	}
-	if last.Minors {
+	if slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors }) {
 		summary = withoutNotFixed(summary)
 	}
 	if summary != "" {
@@ -125,11 +126,7 @@ func prBody(r Report, t Task, language, address string) string {
 	if last.Verified != "" {
 		b.WriteString("\n## " + w.verified + "\n\n" + last.Verified + "\n")
 	}
-	var left []string
-	for _, rd := range r.Rounds {
-		left = append(left, rd.Left...)
-	}
-	if len(left) > 0 {
+	if left := stillLeft(r.Rounds); len(left) > 0 {
 		b.WriteString("\n## " + w.notFixed + "\n\n")
 		for _, l := range left {
 			b.WriteString("- " + l + "\n")

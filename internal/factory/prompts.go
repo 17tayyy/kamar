@@ -151,6 +151,14 @@ func notFixedLine(line string) string {
 	return strings.TrimSpace(strings.Trim(line[len(notFixedMarker):], " *_"))
 }
 
+// minorsReminder has an agent that went on after its round at the minor findings say again which of them it still
+// leaves, for the pull request to list only those.
+func minorsReminder(findings []Finding) string {
+	return "\nA reviewer's minor findings came back to you once, for you to fix each or say why not:\n" + listFindings(findings) +
+		"In your summary, give again a line that starts with \"" + notFixedMarker + "\" for each of them you still leave, with why, " +
+		"even if you said so before, and none for those that are fixed: only those lines reach the pull request.\n"
+}
+
 func minorPrompt(w repo.Worktree, findings string) (string, error) {
 	return execute(minorTemplate, map[string]string{"Branch": w.Branch, "Findings": findings, "Marker": notFixedMarker})
 }
