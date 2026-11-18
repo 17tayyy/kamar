@@ -47,6 +47,11 @@ Write it in the language you talk with the user in; its agent writes code, comme
 repository already does. One task per change that can be reviewed on its own; when the user asks for a lot, split it
 into tasks that do not touch the same files, and say which could clash.
 
+Point a task at the plugin's recipes when it fits: `kamar:create-verification-skill` when a repository has no
+`verify-<app>` skill to drive its app and prove changes in it, `kamar:maintain-verification-skill` to keep that skill
+and its feature map true after the app changed, and `kamar:correct` to turn a mistake agents keep repeating into a
+rule that blocks it.
+
 Show the user the task and add it with `add_task` once they agree: `issue` set when it comes from one, `start: true`
 when they want it running now (otherwise it waits in the backlog). Each task runs agents on the user's Claude plan:
 mind it when queueing many at once.
