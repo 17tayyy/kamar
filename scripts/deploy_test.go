@@ -11,7 +11,8 @@ import (
 
 // fakes stand in for the tools make deploy calls: ssh and scp run on this computer, in place of the server; sudo
 // drops its options; systemctl answers for a kamar service; go and make only say they ran, and make leaves a fake
-// kamar that prints its version and the running tasks the test names.
+// kamar that prints its version and the running tasks the test names, and makes kamar.db when there is none, as
+// kamar's store does.
 var fakes = map[string]string{
 	"ssh": `while [ "${1#-}" != "$1" ]; do shift; done
 shift
@@ -41,6 +42,7 @@ printf '#!/bin/sh\ncase $1 in version) echo kamar %s ;; *) exec "$FAKE/kamar-tas
 chmod +x build/kamar-linux-amd64
 echo mac > build/dist/kamar-darwin-arm64`,
 	"kamar-tasks": `echo "kamar $* as KAMAR_DATA=$KAMAR_DATA" >> "$FAKE/log"
+mkdir -p "$KAMAR_DATA" && touch "$KAMAR_DATA/kamar.db"
 case "$*" in
 "pause --status")
 	if [ -f "$FAKE/paused" ]; then echo "paused since 2026-11-18T10:00:00+01:00"; else echo "not paused"; fi ;;
@@ -268,13 +270,21 @@ func TestDeployLeavesAPausedQueuePaused(t *testing.T) {
 }
 
 func TestDeployRefusesADataFolderWithoutTheDatabase(t *testing.T) {
-	d := setup(t)
-	os.Remove(filepath.Join(d.fake, "data", "kamar.db"))
-	out, err := d.run(t)
-	if err == nil || !strings.Contains(out, "came out as "+filepath.Join(d.fake, "data")+", which has no kamar.db") {
-		t.Errorf("without kamar.db: %v\n%s", err, out)
-	}
-	if strings.Contains(d.log(), "restart") || d.version(t) != "kamar old" {
-		t.Errorf("it installed or restarted anyway:\n%s", d.log())
+	for _, mode := range []string{"", "WAIT=1", "FORCE=1"} {
+		t.Run("with "+mode, func(t *testing.T) {
+			d := setup(t)
+			db := filepath.Join(d.fake, "data", "kamar.db")
+			os.Remove(db)
+			out, err := d.run(t, mode)
+			if err == nil || !strings.Contains(out, "came out as "+filepath.Join(d.fake, "data")+", which has no kamar.db") {
+				t.Errorf("without kamar.db: %v\n%s", err, out)
+			}
+			if log := d.log(); strings.Contains(log, " as KAMAR_DATA=") || strings.Contains(log, "restart") || d.version(t) != "kamar old" {
+				t.Errorf("it ran kamar, installed or restarted anyway:\n%s", log)
+			}
+			if _, err := os.Stat(db); err == nil {
+				t.Error("something made an empty kamar.db")
+			}
+		})
 	}
 }

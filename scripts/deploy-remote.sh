@@ -37,6 +37,11 @@ running() {
 	as_service "$bin" tasks --running || fail "$bin cannot list the running tasks; look at them with kamar tasks, and deploy with FORCE=1 if none runs"
 }
 
+# kamar creates an empty database where it finds none, so the folder is checked before anything runs kamar: a folder
+# that came out wrong would otherwise look like a server with no tasks, and get the binaries of dist.
+data=$(as_service sh -c 'printf %s "${KAMAR_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/kamar}"')
+sudo test -f "$data/kamar.db" || fail "the data folder of $service came out as $data, which has no kamar.db: nothing done"
+
 case "${1:-}" in
 check)
 	now=$(running)
@@ -73,8 +78,6 @@ resume)
 install)
 	version=${2:?the version}
 	group=$(id -gn "$user")
-	data=$(as_service sh -c 'printf %s "${KAMAR_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/kamar}"')
-	sudo test -f "$data/kamar.db" || fail "the data folder of $service came out as $data, which has no kamar.db: nothing installed"
 	# Tasks may have started during the build; with the queue paused none can, and check is not asked for.
 	if [ "${3:-}" = check ]; then
 		now=$(running)
