@@ -94,32 +94,17 @@ func (w *Worker) Run(ctx context.Context) error {
 		if draining.Load() {
 			slots, claimWait = 0, 0
 		}
-		// A drain cuts short the claim that waits for work, so that the server gives no task to a worker told to take
-		// none, and asks again at once with no slots.
-		var drain <-chan struct{}
-		if !draining.Load() {
-			drain = w.Drain
-		}
-		claimCtx, cancelClaim := context.WithCancel(ctx)
-		claimed := make(chan struct{})
-		go func() {
-			select {
-			case <-drain:
-				cancelClaim()
-			case <-claimed:
-			}
-		}()
-		c, err := w.Client.Claim(claimCtx, w.Machine, slots, ids, claimWait)
-		close(claimed)
-		cut := claimCtx.Err() != nil
-		cancelClaim()
+		// A drain does not cut short a claim that waits for work: the server may have given it a task already, which
+		// would be lost. The worker runs what it brings, and asks with no slots from then on.
+		c, err := w.Client.Claim(ctx, w.Machine, slots, ids, claimWait)
 		if ctx.Err() != nil {
 			break
 		}
-		if err != nil && cut {
-			continue
-		}
 		if err != nil {
+			var drain <-chan struct{}
+			if !draining.Load() {
+				drain = w.Drain
+			}
 			if !failing {
 				w.say("kamar's server cannot be reached: " + err.Error())
 				failing = true

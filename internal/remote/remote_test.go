@@ -273,6 +273,15 @@ func TestAComputerWaitsLongerEachTimeAnUpdateFails(t *testing.T) {
 // folder, with the computer's worker for it.
 func slowTask(t *testing.T, st *store.Store, url, token string) (store.Task, *Worker, string) {
 	t.Helper()
+	src, w, release := slowWorker(t, url, token)
+	task, _ := st.Add(store.Task{Source: src, Text: "Take long", Machine: "desk"})
+	return task, w, release
+}
+
+// slowWorker is the desk's worker for tasks of a repository it gives, whose agents run until they find the file
+// release.
+func slowWorker(t *testing.T, url, token string) (string, *Worker, string) {
+	t.Helper()
 	src := t.TempDir()
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
@@ -284,12 +293,11 @@ echo '{"type":"system","subtype":"init","session_id":"s"}'
 while [ ! -e "`+release+`" ]; do sleep 0.05; done
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Nothing to do.","session_id":"s","num_turns":1}'
 `), 0o755)
-	task, _ := st.Add(store.Task{Source: src, Text: "Take long", Machine: "desk"})
 	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
 		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin, Grace: 200 * time.Millisecond},
 			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
 		LogEvery: 50 * time.Millisecond, Wait: time.Second, DrainEvery: 50 * time.Millisecond}
-	return task, w, release
+	return src, w, release
 }
 
 func waitState(t *testing.T, st *store.Store, id string, until func(store.Task) bool) store.Task {
@@ -357,24 +365,55 @@ func TestAComputerAskedToDrainFinishesItsTasksFirst(t *testing.T) {
 }
 
 func TestAComputerDrainsAtOnceWithNoTasks(t *testing.T) {
-	_, st, url, token := server(t)
+	_, _, url, token := server(t)
 	drain := make(chan struct{})
-	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: 20 * time.Second, Drain: drain}
+	close(drain)
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: time.Second, Drain: drain}
 	done := make(chan error, 1)
 	go func() { done <- w.Run(context.Background()) }()
-	// The worker waits for work with the server, which has none, when it is asked to drain.
-	for range 100 {
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("an idle worker asked to drain kept running")
+	}
+}
+
+func TestAComputerDrainingRunsTheTaskItsClaimBrings(t *testing.T) {
+	_, st, url, token := server(t)
+	src, w, release := slowWorker(t, url, token)
+	os.WriteFile(release, nil, 0o644)
+	w.Wait = 6 * time.Second
+	drain := make(chan struct{})
+	var mu sync.Mutex
+	var said []string
+	w.Drain = drain
+	w.Say = func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }
+	done := make(chan error, 1)
+	go func() { done <- w.Run(context.Background()) }()
+	// The worker waits for work with the server, which has none yet, when it is asked to drain and the task comes.
+	for range 200 {
 		if ms, _ := st.Machines(); len(ms) == 1 {
 			break
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	close(drain)
+	task, _ := st.Add(store.Task{Source: src, Text: "Come while draining", Machine: "desk"})
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("an idle worker asked to drain kept waiting for work")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the worker did not stop once the task its claim brought ended")
+	}
+	got, _ := st.Get(task.ID)
+	if got.Worker == "" || got.State == store.Queued || got.State == store.Running || got.State == store.Failed || got.State == store.Cancelled {
+		t.Errorf("the task the claim brought while draining is %s: %q", got.State, got.Error)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	all := strings.Join(said, "\n")
+	if !strings.Contains(all, task.ID+" started") || !strings.Contains(all, task.ID+" ended while stopping") {
+		t.Errorf("the worker said:\n%s", all)
 	}
 }
 
