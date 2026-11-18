@@ -229,6 +229,30 @@ func (w Worktree) Dirty(ctx context.Context) (bool, error) {
 	return out != "", err
 }
 
+// Snapshot is the tree of everything in the worktree now, committed or not, untracked files too but not ignored ones:
+// two snapshots are the same when nothing changed in between. It leaves the worktree's own index alone.
+func (w Worktree) Snapshot(ctx context.Context) (string, error) {
+	index, err := git(ctx, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.MkdirTemp("", "kamar-snapshot-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
+	if data, err := os.ReadFile(index); err == nil {
+		if err := os.WriteFile(filepath.Join(tmp, "index"), data, 0o600); err != nil {
+			return "", err
+		}
+	}
+	if _, err := gitEnv(ctx, w.Dir, env, "add", "--all"); err != nil {
+		return "", err
+	}
+	return gitEnv(ctx, w.Dir, env, "write-tree")
+}
+
 // Identity is who commits: a name and an email, as git takes them.
 type Identity struct {
 	Name  string

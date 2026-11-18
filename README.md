@@ -142,7 +142,7 @@ user slice.
   machines.
 - **The factory is code, not a model.** Each task moves through fixed steps: admission,
   plan, reproduce, implement, gates, review, draft pull request, learn. Code decides
-  what runs, in what order and within which limits: agents at once, turns per step, and
+  what runs, in what order and within which limits: agents at once, time per step, and
   two review rounds before a person takes over.
 - **Agents are Claude Code.** Each step is `claude -p` in the task's worktree, with
   stream-json output, a session id and narrow permissions. Lint, types and tests run

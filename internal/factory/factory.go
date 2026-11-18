@@ -51,8 +51,9 @@ type Task struct {
 	Secrets map[string]string
 }
 
-// Limits bound the work: turns and time for each agent run, time for each gate, and the rounds of implementing,
-// checking and reviewing before a person takes over.
+// Limits bound the work: time for each agent run and, when set, its turns; time for each gate; and the rounds of
+// implementing, checking and reviewing before a person takes over. Without MaxTurns an agent run takes as many turns as
+// it needs within its time.
 type Limits struct {
 	MaxTurns int
 	Agent    time.Duration
@@ -270,9 +271,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if perr != nil {
 			return r, perr
 		}
-		prompt += f.writeIn("Write your final summary in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
+		prompt += f.writeIn(summaryIn)
 		started, _ := r.Worktree.Head(ctx)
-		round.Agent, round.Log, err = f.run(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
+		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
 			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: inbox,
 		}, r.Worktree)
 		if err != nil {
@@ -482,6 +483,62 @@ func goOn(prior Report, reply string) (Report, string, error) {
 	return r, session, nil
 }
 
+// summaryIn is the line of an implementing prompt that has the agent write its summary in the user's language.
+const summaryIn = "Write your final summary in %s. Write code, comments and commit messages as the repository does, whatever language that is."
+
+// goOns is how many times an implementing agent that ran out of turns or time goes on in its session, as long as it
+// changed something in the worktree since it started or last went on.
+const goOns = 3
+
+// implement runs an implementing agent and, when it runs out of turns or time while it is still changing the worktree,
+// has it go on in its session, up to goOns times. Each time is logged as <name>-2, <name>-3 and so on, and the result
+// adds up their turns, cost and time.
+func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
+	before, _ := w.Snapshot(ctx)
+	res, log, err := f.run(ctx, t, id, name, s, w)
+	for n := 2; n <= goOns+1; n++ {
+		what := ranOut(ctx, res, err)
+		if what == "" || res.SessionID == "" {
+			break
+		}
+		now, serr := w.Snapshot(ctx)
+		if serr != nil || now == before {
+			break
+		}
+		before = now
+		prompt, perr := ranOutPrompt(w, what)
+		if perr != nil {
+			return res, log, perr
+		}
+		s.Prompt, s.Resume = prompt+f.writeIn(summaryIn), res.SessionID
+		prior := res
+		res, log, err = f.run(ctx, t, id, fmt.Sprintf("%s-%d", name, n), s, w)
+		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, res.CostUSD+prior.CostUSD, res.Denials+prior.Denials
+		res.Duration += prior.Duration
+		if res.SessionID == "" {
+			res.SessionID = prior.SessionID
+		}
+		if res.Usage.Status == "" {
+			res.Usage = prior.Usage
+		}
+	}
+	return res, log, err
+}
+
+// ranOut is what an agent's run ran out of, "turns" or "time", or nothing when it ended otherwise. Time is the run's
+// own limit: ctx ending stops the task instead.
+func ranOut(ctx context.Context, res agent.Result, err error) string {
+	switch {
+	case ctx.Err() != nil:
+		return ""
+	case err == nil && res.Subtype == "error_max_turns":
+		return "turns"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "time"
+	}
+	return ""
+}
+
 // run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.
 func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
 	path := filepath.Join(f.Data, "runs", id, name+".jsonl")
@@ -584,10 +641,7 @@ func (f Factory) limit(d, otherwise time.Duration) time.Duration {
 }
 
 func (f Factory) maxTurns() int {
-	if f.Limits.MaxTurns > 0 {
-		return f.Limits.MaxTurns
-	}
-	return 60
+	return max(f.Limits.MaxTurns, 0)
 }
 
 func (f Factory) rounds() int {

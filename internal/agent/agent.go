@@ -101,7 +101,8 @@ type Runner struct {
 var ErrNoResult = errors.New("claude ended without a result")
 
 // Run runs the spec until Claude Code ends or ctx does. A run that ends with an error result, such as running out of
-// turns, returns that result and no error; a run cut short before its result returns ctx's error.
+// turns, returns that result and no error; a run cut short before its result returns ctx's error, with the session it
+// started, to go on in.
 func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	bin := r.Binary
 	if bin == "" {
@@ -365,6 +366,13 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 		r.OnEvent(Event{Type: head.Type, Subtype: head.Subtype, Raw: append(json.RawMessage(nil), line...)})
 	}
 	switch head.Type {
+	case "system":
+		var e struct {
+			SessionID string `json:"session_id"`
+		}
+		if head.Subtype == "init" && json.Unmarshal(line, &e) == nil && !*found {
+			res.SessionID = e.SessionID
+		}
 	case "rate_limit_event":
 		var e rateLimitEvent
 		if json.Unmarshal(line, &e) == nil {

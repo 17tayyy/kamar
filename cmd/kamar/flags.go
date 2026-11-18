@@ -65,7 +65,7 @@ type agentFlags struct {
 }
 
 func (f *agentFlags) bind(cmd *cobra.Command) {
-	cmd.Flags().IntVar(&f.maxTurns, "max-turns", 0, "the most turns an agent may take (default 60)")
+	cmd.Flags().IntVar(&f.maxTurns, "max-turns", 0, "the most turns an agent may take (default: no limit but --timeout)")
 	cmd.Flags().DurationVar(&f.agentTime, "timeout", 0, "the most time an agent may take (default 30m)")
 	cmd.Flags().DurationVar(&f.gateTime, "gate-timeout", 0, "the most time each gate may take (default 15m)")
 	cmd.Flags().IntVar(&f.rounds, "rounds", 0, "the most rounds of implementing, checking and reviewing before a task needs a human (default 2)")
