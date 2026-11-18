@@ -70,15 +70,41 @@ func TestATaskThatNeedsAHumanGetsAMarkedDraft(t *testing.T) {
 	}
 }
 
-func TestAPullRequestOfSeveralCommitsIsTitledAsTheTask(t *testing.T) {
-	r := doneReport()
-	r.Commits = []string{"one", "two"}
-	p := &fakePublisher{}
-	if _, err := (Factory{}).Publish(context.Background(), r, Task{Text: strings.Repeat("Make the README say hello ", 5)}, p); err != nil {
-		t.Fatal(err)
+func TestAPullRequestIsTitledAsItsFirstCommitWhole(t *testing.T) {
+	fk := newFake(t)
+	subject := "feat(factory): " + strings.TrimSpace(strings.Repeat("a subject longer than a pull request title used to be ", 2))
+	fk.set(t, "implementer", `n=$(cat "`+fk.state+`/count"); echo "change $n" >> work.txt && git add work.txt && `+
+		`if [ "$n" = 1 ]; then git commit --quiet -m "`+subject+`"; else git commit --quiet -m "fix(factory): what review $n found"; fi`)
+	fk.set(t, "verdict-1", "major")
+	f := fk.factory(t, true)
+	task := Task{Source: source(t), Text: "Make the README say hello\n\nWith detail."}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Commits) != 2 {
+		t.Fatalf("report = %+v, %v", r, err)
 	}
-	if !strings.HasPrefix(p.pr.Title, "Make the README say hello") || len([]rune(p.pr.Title)) > 72 || !strings.HasSuffix(p.pr.Title, "…") {
-		t.Errorf("title = %q", p.pr.Title)
+	if title := f.PullRequest(r, task).Title; title != subject {
+		t.Errorf("title = %q", title)
+	}
+
+	task.Prior, task.Reply = &r, "Add one more line."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || len(r2.Commits) != 3 {
+		t.Fatalf("after going on: %+v, %v", r2, err)
+	}
+	if title := f.PullRequest(r2, task).Title; title != subject {
+		t.Errorf("after going on, title = %q", title)
+	}
+	r2.NeedsHuman = true
+	if title := f.PullRequest(r2, task).Title; title != "[needs human] "+subject {
+		t.Errorf("needing a human, title = %q", title)
+	}
+}
+
+func TestAPullRequestOfOnlyKamarsCommitsIsTitledAsTheTask(t *testing.T) {
+	r := doneReport()
+	r.Commits = []string{leftoversSubject}
+	if title := (Factory{}).PullRequest(r, Task{Text: "Make the README say hello\nmore"}).Title; title != "Make the README say hello" {
+		t.Errorf("title = %q", title)
 	}
 }
 
