@@ -6,12 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -25,9 +27,16 @@ type deskPublisher struct {
 	mu     sync.Mutex
 	pushed []string
 	opened []github.PR
+	// pushing, when set, hears each push as it starts, which then waits for release.
+	pushing chan struct{}
+	release chan struct{}
 }
 
 func (p *deskPublisher) Push(_ context.Context, w repo.Worktree) error {
+	if p.pushing != nil {
+		p.pushing <- struct{}{}
+		<-p.release
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, err := os.Stat(w.Dir); err != nil {
@@ -46,7 +55,7 @@ func (p *deskPublisher) OpenPR(_ context.Context, pr github.PR) (github.Opened, 
 
 // remoteDone is a task the desk ran and finished without a pull request, the server set to publish it through
 // publish_task, and a worker for the desk whose GitHub is pub. The server publishes nothing itself: it fails the test.
-func remoteDone(t *testing.T) (*store.Store, Client, store.Task, func() *Worker, *deskPublisher) {
+func remoteDone(t *testing.T) (*api.Server, *store.Store, Client, store.Task, func() *Worker, *deskPublisher) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -85,7 +94,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	if got.State != store.Done || got.PRURL != "" {
 		t.Fatalf("the desk's task = %s, %q, %s", got.State, got.PRURL, got.Error)
 	}
-	return st, Client{Server: url, Token: token}, got, worker, pub
+	return s, st, Client{Server: url, Token: token}, got, worker, pub
 }
 
 // run runs a worker until the function it returns stops it.
@@ -116,7 +125,7 @@ func worktreeOf(t *testing.T, task store.Task) string {
 }
 
 func TestPublishingATaskOfAComputerHasThatComputerPushIt(t *testing.T) {
-	st, c, task, worker, pub := remoteDone(t)
+	_, st, c, task, worker, pub := remoteDone(t)
 	run(t, worker())
 
 	p, err := c.Publish(context.Background(), task.ID)
@@ -141,7 +150,7 @@ func TestPublishingATaskOfAComputerHasThatComputerPushIt(t *testing.T) {
 }
 
 func TestPublishingATaskOfAComputerThatIsOffWaitsForIt(t *testing.T) {
-	st, c, task, worker, pub := remoteDone(t)
+	_, st, c, task, worker, pub := remoteDone(t)
 	if _, err := st.DB().Exec(`UPDATE devices SET worked_at = ?`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
 	}
@@ -169,5 +178,48 @@ func TestPublishingATaskOfAComputerThatIsOffWaitsForIt(t *testing.T) {
 	defer pub.mu.Unlock()
 	if len(pub.pushed) != 1 || pub.pushed[0] != worktreeOf(t, task) || len(pub.opened) != 1 {
 		t.Errorf("the desk pushed %v and opened %d pull requests", pub.pushed, len(pub.opened))
+	}
+}
+
+func TestAComputerUpdatesOnlyOnceItsPublishesEnd(t *testing.T) {
+	s, st, _, task, worker, pub := remoteDone(t)
+	if err := st.AskPublish(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.Version = "v2"
+	pub.pushing, pub.release = make(chan struct{}), make(chan struct{})
+	updated := make(chan store.Task, 1)
+	w := worker()
+	w.Wait, w.Version, w.Platform = 100*time.Millisecond, "v1", runtime.GOOS+"/"+runtime.GOARCH
+	w.Update = func(context.Context, string) error {
+		got, _ := st.Get(task.ID)
+		select {
+		case updated <- got:
+		default:
+		}
+		return errors.New("not in a test")
+	}
+	run(t, w)
+	var once sync.Once
+	release := func() { once.Do(func() { close(pub.release) }) }
+	t.Cleanup(release)
+	select {
+	case <-pub.pushing:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the desk was not handed the publishing")
+	}
+	select {
+	case got := <-updated:
+		t.Fatalf("the desk updated with a push under way: %+v", got)
+	case <-time.After(time.Second):
+	}
+	release()
+	select {
+	case got := <-updated:
+		if got.PRURL == "" || got.Publishing {
+			t.Errorf("the desk updated before its publishing was settled: %+v", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the desk never updated once its publishing ended")
 	}
 }

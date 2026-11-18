@@ -35,11 +35,12 @@ func (s *Store) AskPublish(id string) error {
 }
 
 // TakePublishes are the tasks whose pull requests the computer called machine is to open now, by the paired device
-// worker, which from now on is the one that records how they go. One not settled within PublishLease is handed again.
+// worker, which from now on is the one that records how they go: only those done or waiting for a person, whose
+// branches are worth one. One not settled within PublishLease is handed again.
 func (s *Store) TakePublishes(machine, worker string) ([]Task, error) {
 	now := time.Now()
 	r, err := s.db.Query(`UPDATE tasks SET publish = ?, worker = ? WHERE machine = ? AND machine != '' AND publish != '' AND publish <= ?
-		RETURNING `+columns, stamp(now.Add(PublishLease)), worker, machine, stamp(now))
+		AND state IN (?, ?) RETURNING `+columns, stamp(now.Add(PublishLease)), worker, machine, stamp(now), Done, NeedsHuman)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +56,8 @@ func (s *Store) TakePublishes(machine, worker string) ([]Task, error) {
 	return tasks, r.Err()
 }
 
-// Published settles the publishing of a task: it opened its pull request, or failed, which its error says.
+// Published settles the publishing of a task: it opened its pull request, or failed, which its error says unless the
+// task went on meanwhile.
 func (s *Store) Published(id, failure string) error {
 	if failure == "" {
 		_, err := s.db.Exec(`UPDATE tasks SET publish = '' WHERE id = ?`, id)
@@ -64,6 +66,6 @@ func (s *Store) Published(id, failure string) error {
 	if !strings.HasPrefix(failure, "publishing: ") {
 		failure = "publishing: " + failure
 	}
-	_, err := s.db.Exec(`UPDATE tasks SET publish = '', error = ? WHERE id = ?`, failure, id)
+	_, err := s.db.Exec(`UPDATE tasks SET publish = '', error = ? WHERE id = ? AND state IN (?, ?)`, failure, id, Done, NeedsHuman)
 	return err
 }

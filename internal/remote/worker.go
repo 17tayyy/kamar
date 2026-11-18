@@ -72,6 +72,8 @@ func (w *Worker) Run(ctx context.Context) error {
 		return ids
 	}
 	var draining atomic.Bool
+	// publishing counts the publishes the worker was handed and has not settled: like tasks, they keep it busy.
+	var publishing atomic.Int32
 	backoff, failing := time.Second, false
 	var tried time.Time
 	triedVersion, wait := "", time.Duration(0)
@@ -87,7 +89,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 		ids := runningIDs()
-		if draining.Load() && len(ids) == 0 {
+		if draining.Load() && len(ids) == 0 && publishing.Load() == 0 {
 			w.say("no task runs here any more: stopping")
 			break
 		}
@@ -123,7 +125,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			failing = false
 		}
 		backoff = time.Second
-		idle := len(ids) == 0 && len(c.Tasks) == 0
+		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0
 		if idle && !draining.Load() && w.outdated(c) && (c.Version != triedVersion || time.Since(tried) >= wait) {
 			if c.Version != triedVersion {
 				triedVersion, wait = c.Version, w.retry()
@@ -156,9 +158,15 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		for _, ct := range c.Publish {
 			wg.Add(1)
+			publishing.Add(1)
 			go func() {
 				defer wg.Done()
 				w.publish(tasks, ct)
+				publishing.Add(-1)
+				select {
+				case ended <- struct{}{}:
+				default:
+				}
 			}()
 		}
 		for _, ct := range c.Tasks {

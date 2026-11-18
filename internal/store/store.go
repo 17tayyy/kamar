@@ -439,10 +439,10 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 }
 
 // Answer has a task that ended short go on with what the user says: the answer to its agent's question, or how to go
-// on. The task is queued again, to run where it ran before, as the same agent's next step. A task that is done, or
-// has not ended, cannot.
+// on. The task is queued again, to run where it ran before, as the same agent's next step, and a publishing it waited
+// for is dropped: its run publishes it, if it ends so. A task that has not ended cannot.
 func (s *Store) Answer(id, reply string) error {
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', finished_at = '', lease = ''
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', finished_at = '', lease = '', publish = ''
 		WHERE id = ? AND state IN (?, ?, ?, ?, ?, ?)`, Queued, reply, id, Waiting, NeedsHuman, NotDone, Failed, Cancelled, Done)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return err
