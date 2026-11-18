@@ -62,7 +62,8 @@ func init() {
 			Name:  "check_release_item",
 			Title: "Check a thing to do on deploying",
 			Description: "Mark one item of the next release's checklist, as get_next_release lists it, as done, or as not done " +
-				"with done false; kamar records who and when. Check only what was really done, and take the release first.",
+				"with done false; kamar records who and when. Check only what was really done. Only the session that holds the " +
+				"release may check its items: take it first; when another holds it, this fails and says who.",
 			InputSchema: object([]string{"item"}, map[string]any{
 				"repo": repoProp["repo"],
 				"item": str("The item, as the checklist of get_next_release names it."),
@@ -523,6 +524,17 @@ func checkReleaseItem(ctx context.Context, s *Server, args json.RawMessage) (any
 	}
 	if !slices.ContainsFunc(v.Checklist, func(c checkView) bool { return c.Item == a.Item }) {
 		return nil, fmt.Errorf("the next release of %s has no item %q: get_next_release lists its checklist", v.Repo, a.Item)
+	}
+	if !by.User {
+		h, held, err := s.Store.ReleaseHolder(v.Repo)
+		switch {
+		case err != nil:
+			return nil, err
+		case !held:
+			return nil, fmt.Errorf("nobody holds the next release of %s: take it with take_release before checking what is done", v.Repo)
+		case !h.By.Same(by):
+			return nil, store.HeldError{Hold: h}
+		}
 	}
 	done := a.Done == nil || *a.Done
 	c, err := s.Store.CheckRelease(v.Repo, a.Item, by, done)

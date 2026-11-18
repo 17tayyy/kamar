@@ -233,6 +233,7 @@ func TestANewTagLetsTheReleaseGo(t *testing.T) {
 func TestCheckingAnItemKeepsWhoAndWhen(t *testing.T) {
 	s := nextWorld(t, intakeLike)
 	before := time.Now().Add(-time.Second)
+	asOK(t, s, "s-1", "take_release", `{}`, nil)
 	asOK(t, s, "s-1", "check_release_item", `{"item":"section:2:pasos al desplegar"}`, nil)
 	if _, err := s.Call(AsUser(t.Context(), "phone"), "check_release_item", json.RawMessage(`{"item":"note:projects/api/precios-pre.md"}`)); err != nil {
 		t.Fatal(err)
@@ -257,5 +258,26 @@ func TestCheckingAnItemKeepsWhoAndWhen(t *testing.T) {
 	}
 	if text, failed := as(t, s, "s-1", "check_release_item", `{"item":"file:9:x"}`); !failed || !strings.Contains(text, "no item") {
 		t.Errorf("an unknown item: %s", text)
+	}
+}
+
+func TestOnlyWhoHoldsTheReleaseChecksItsItems(t *testing.T) {
+	s := nextWorld(t, intakeLike)
+	item := `{"item":"file:2:backend/scripts/fill.py"}`
+	if text, failed := as(t, s, "s-2", "check_release_item", item); !failed || !strings.Contains(text, "take it with take_release") {
+		t.Errorf("a session checked a release nobody holds: %s", text)
+	}
+	asOK(t, s, "s-1", "take_release", `{}`, nil)
+	if text, failed := as(t, s, "s-2", "check_release_item", item); !failed || !strings.Contains(text, "held by Claude Code session s-1 since ") {
+		t.Errorf("another session checked a held release: %s", text)
+	}
+	if text, failed := as(t, s, "s-2", "check_release_item", `{"item":"file:2:backend/scripts/fill.py","done":false}`); !failed {
+		t.Errorf("another session unchecked a held release: %s", text)
+	}
+	if checks, _ := s.Store.ReleaseChecks("acme/api"); len(checks) != 0 {
+		t.Errorf("checks = %+v", checks)
+	}
+	if _, err := s.Call(AsUser(t.Context(), "phone"), "check_release_item", json.RawMessage(item)); err != nil {
+		t.Errorf("the user could not check it: %v", err)
 	}
 }
