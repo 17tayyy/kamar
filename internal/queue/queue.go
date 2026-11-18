@@ -396,6 +396,11 @@ func (w *Worker) Run(ctx context.Context) error {
 
 func (w *Worker) run(ctx context.Context, t store.Task) {
 	w.say("%s started: %s", t.ID, firstLine(t.Text))
+	// A kamar that stops leaves the round in flight cut, for its agent to go on from where it was.
+	parent := ctx
+	ctx, cut := context.WithCancelCause(context.WithoutCancel(parent))
+	defer cut(nil)
+	defer context.AfterFunc(parent, func() { cut(factory.ErrCut) })()
 	var onEvent func(agent.Event)
 	if w.OnEvent != nil {
 		onEvent = func(e agent.Event) { w.OnEvent(t.ID, e) }

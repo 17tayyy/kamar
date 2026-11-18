@@ -204,11 +204,12 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
-// WorkerStopped is why a task ends cancelled when kamar worker, which ran it, is stopped while it runs, as by SIGTERM.
+// WorkerStopped is why a task ends cancelled when kamar worker, which ran it, is stopped while it runs, as by SIGTERM:
+// its round in flight is left cut.
 type WorkerStopped struct{ Machine string }
 
-func (e WorkerStopped) Error() string { return "kamar worker was stopped on " + e.Machine }
-func (e WorkerStopped) Unwrap() error { return queue.ErrStopped }
+func (e WorkerStopped) Error() string   { return "kamar worker was stopped on " + e.Machine }
+func (e WorkerStopped) Unwrap() []error { return []error{queue.ErrStopped, factory.ErrCut} }
 
 func (w *Worker) report(ids []string, draining bool) {
 	if w.Running == nil {

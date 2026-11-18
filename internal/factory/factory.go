@@ -244,18 +244,30 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	var reviewed *Review
 	before, answered, cut := 0, false, false
 	var err error
-	// inFlight is the round whose implementing agent runs, for Progress to hear of the session it starts.
+	// inFlight is the round whose implementing agent runs, for Progress to hear of the session it starts, and sent
+	// the session Progress last heard of for it.
 	var inFlight *Round
-	progress := func(rounds ...Round) {
+	var sent string
+	// progress has Progress hear the report so far, with the round in flight, if any, marked cut: if the run dies,
+	// that is the last kamar knows of it.
+	progress := func(inFlight ...Round) {
 		if t.Progress == nil {
 			return
 		}
 		snap := r
-		snap.Rounds = append(slices.Clone(r.Rounds), rounds...)
+		snap.Rounds = slices.Clone(r.Rounds)
+		for _, rd := range inFlight {
+			rd.Cut = true
+			snap.Rounds = append(snap.Rounds, rd)
+		}
 		t.Progress(redactReport(snap, t.Secrets))
 	}
+	end := func(rd Round) {
+		r.Rounds = append(r.Rounds, rd)
+		progress()
+	}
 	if t.Progress != nil {
-		sent, on := "", t.OnEvent
+		on := t.OnEvent
 		if on == nil {
 			on = f.Runner.OnEvent
 		}
@@ -263,7 +275,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			if id := sessionStarted(e); id != "" && inFlight != nil && id != sent {
 				sent = id
 				rd := *inFlight
-				rd.Agent.SessionID, rd.Cut = id, true
+				rd.Agent.SessionID = id
 				progress(rd)
 			}
 			if on != nil {
@@ -331,7 +343,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		prompt += f.writeIn(summaryIn)
 		started, _ := r.Worktree.Head(ctx)
-		round.Agent.SessionID, inFlight = session, &round
+		round.Agent.SessionID, inFlight, sent = session, &round, session
+		progress(round)
 		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
 			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: inbox,
 		}, r.Worktree)
@@ -340,8 +353,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			if round.Agent.SessionID == "" {
 				round.Agent.SessionID = session
 			}
-			round.Cut = true
-			r.Rounds = append(r.Rounds, round)
+			round.Cut = cutShort(ctx)
+			end(round)
 			return r, fmt.Errorf("the agent did not finish: %w", err)
 		}
 		if round.Agent.SessionID != "" {
@@ -362,17 +375,17 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			if r.Question == "" {
 				r.Question = name
 			}
-			r.Rounds = append(r.Rounds, round)
+			end(round)
 			break
 		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
 			round.Agent.Text, round.Asked, r.Question = says, q, q
-			r.Rounds = append(r.Rounds, round)
+			end(round)
 			break
 		}
 		round.Verified = verifiedOf(round.Agent.Text)
 		if round.Agent.IsError || len(r.Commits) == 0 {
-			r.Rounds = append(r.Rounds, round)
+			end(round)
 			r.Why = "the agent left no changes"
 			if round.Agent.IsError {
 				r.Why = "the agent stopped: " + round.Agent.Subtype
@@ -383,7 +396,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
 			evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 			if eerr != nil {
-				r.Rounds = append(r.Rounds, round)
+				end(round)
 				return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
 			}
 			inFlight = &round
@@ -395,8 +408,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 				round.Dropped = append(round.Dropped, f.OnEvidence(r.ID, round.Number, evidence)...)
 			}
 			if terr != nil {
-				round.Cut = true
-				r.Rounds = append(r.Rounds, round)
+				round.Cut = cutShort(ctx)
+				end(round)
 				return r, fmt.Errorf("the agent did not finish trying its change: %w", terr)
 			}
 			if trial.SessionID != "" {
@@ -415,7 +428,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 		}
 		if !gates.Passed(round.Gates) {
-			r.Rounds = append(r.Rounds, round)
+			end(round)
 			feedback = gateFeedback(round.Gates)
 			if n == f.rounds() {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds", n)
@@ -423,7 +436,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			continue
 		}
 		if !f.Review {
-			r.Rounds = append(r.Rounds, round)
+			end(round)
 			break
 		}
 		head, herr := r.Worktree.Head(ctx)
@@ -435,8 +448,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		heardMu.Unlock()
 		review, rerr := f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round)
 		round.Review = &review
-		round.Cut = rerr != nil
-		r.Rounds = append(r.Rounds, round)
+		round.Cut = rerr != nil && cutShort(ctx)
+		end(round)
 		if rerr != nil {
 			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
 		}
@@ -560,6 +573,16 @@ func goOn(prior Report, reply string) (Report, string, error) {
 	r.Rounds = slices.Clone(prior.Rounds)
 	r.NeedsHuman, r.Why, r.Question = false, "", ""
 	return r, session, nil
+}
+
+// ErrCut, as the cause that ends a task's run, or wrapped in it, says the process running the task is stopping, as
+// kamar worker or kamar's server when they are stopped: the round in flight is left cut, for its agent to go on from
+// where it was once the user says so.
+var ErrCut = errors.New("the kamar running it stopped")
+
+// cutShort says the task's run ends because the process running it is stopping, not for anything of the task's own.
+func cutShort(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), ErrCut)
 }
 
 // sessionStarted is the session an agent's run starts, from its init event, or nothing for any other event.

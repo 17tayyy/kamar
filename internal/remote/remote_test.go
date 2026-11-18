@@ -426,7 +426,9 @@ func TestAComputerStoppedWithTasksRecordsThemCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
-	if got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State == store.Running }); got.State != store.Running {
+	if got := waitState(t, st, task.ID, func(t store.Task) bool {
+		return t.State == store.Running && strings.Contains(string(t.Report), `"SessionID":"s"`)
+	}); got.State != store.Running {
 		t.Fatalf("the task did not start: %s", got.State)
 	}
 	cancel()
@@ -434,6 +436,9 @@ func TestAComputerStoppedWithTasksRecordsThemCancelled(t *testing.T) {
 	got, _ := st.Get(task.ID)
 	if got.State != store.Cancelled || got.Error != "kamar worker was stopped on desk" {
 		t.Errorf("after stopping the worker, the task is %s: %q", got.State, got.Error)
+	}
+	if !strings.Contains(string(got.Report), `"Cut":true`) {
+		t.Errorf("the round the stopped worker ran is not cut: %s", got.Report)
 	}
 	mu.Lock()
 	defer mu.Unlock()
