@@ -123,6 +123,18 @@ func replyPrompt(w repo.Worktree, reply string, answered bool) (string, error) {
 	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered})
 }
 
+var ranOutTemplate = template.Must(template.New("ran-out").Parse(`You ran out of {{.What}} before you finished. What you changed so far is still in this worktree, on {{.Branch}}.
+
+Go on from where you left it, without redoing what is done. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user only if you must.
+
+When you finish, reply with the summary you were asked for, ending with its "Verified:" line. No introduction and no closing remarks.
+`))
+
+// ranOutPrompt has an agent that ran out of turns or time go on in its session.
+func ranOutPrompt(w repo.Worktree, what string) (string, error) {
+	return execute(ranOutTemplate, map[string]string{"Branch": w.Branch, "What": what})
+}
+
 var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
 
 The task it was given:
