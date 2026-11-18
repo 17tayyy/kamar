@@ -41,7 +41,8 @@ func source(t *testing.T) string {
 
 // fake is a claude that is the implementer, or the reviewer when it gets a schema. It keeps each call's prompt and
 // arguments in its state folder. The implementer commits a change to work.txt, unless state/implementer says to do
-// something else, and says what state/says-<n> holds, as JSON string content, for the n-th call. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
+// something else, and says what state/says-<n> holds, as JSON string content, for the n-th call, which ends in error
+// with the subtype in state/error-<n> when there is one. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
 // "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict.
 type fake struct {
 	bin   string
@@ -75,7 +76,9 @@ case " $* " in
 *)
 	if [ -f "$S/implementer" ]; then sh "$S/implementer"; else echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"; fi
 	res=$(cat "$S/says-$n" 2>/dev/null || echo "Did it.")
-	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"'"$res"'","session_id":"impl-1","num_turns":2}' ;;
+	sub=success; err=false
+	if [ -f "$S/error-$n" ]; then sub=$(cat "$S/error-$n"); err=true; fi
+	printf '%s\n' '{"type":"result","subtype":"'"$sub"'","is_error":'"$err"',"result":"'"$res"'","session_id":"impl-1","num_turns":2}' ;;
 esac
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -276,6 +279,29 @@ func TestTheMinorRoundCannotSpendTheLastRound(t *testing.T) {
 	}
 	if fix := fk.get(t, "prompt-4"); !strings.Contains(fix, "These checks failed") || !strings.Contains(fix, "needs another round") {
 		t.Errorf("the minor round's broken gates went back as:\n%s", fix)
+	}
+}
+
+func TestAnAgentThatStopsInTheMinorRoundGetsARoundToFinish(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "error-3", "error_during_execution")
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() || r.NeedsHuman || r.Why != "" || len(r.Rounds) != 3 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if rd := r.Rounds[1]; !rd.Minors || !rd.Agent.IsError || rd.Gates != nil || rd.Review != nil {
+		t.Errorf("the minor round = %+v", rd)
+	}
+	fix := fk.get(t, "prompt-4")
+	if !strings.Contains(fix, "needs another round") || !strings.Contains(fix, "stopped before it finished (error_during_execution)") ||
+		!strings.Contains(fix, "[minor] work.txt:1: the minor problem") {
+		t.Errorf("the round to finish was asked as:\n%s", fix)
+	}
+	if rd := r.Rounds[2]; rd.Minors || rd.Review == nil || !rd.Review.Approved() {
+		t.Errorf("the round to finish = %+v", rd)
 	}
 }
 
