@@ -66,7 +66,7 @@ func (f Factory) PullRequest(r Report, t Task) github.PR {
 		Title: title,
 		Head:  r.Worktree.Branch,
 		Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-		Body:  prBody(r, t, f.language()),
+		Body:  prBody(r, t, f.language(), f.address()),
 		Draft: true,
 	}
 }
@@ -74,14 +74,16 @@ func (f Factory) PullRequest(r Report, t Task) github.PR {
 // prWords are the words of the text kamar adds to a pull request, in one language.
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
-	flaky                                                                                    string
+	flaky, verified, page                                                                    string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
-	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again"}
+	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
+	"Verified", "The evidence of the trial and the whole task, in kamar: %s"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
-	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla"}
+	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
+	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -92,7 +94,9 @@ func wordsFor(language string) prWords {
 	return english
 }
 
-func prBody(r Report, t Task, language string) string {
+// prBody is the text of a task's pull request. Its evidence stays in kamar, which address links to: the pull request
+// carries only what the agent says it verified.
+func prBody(r Report, t Task, language, address string) string {
 	w := wordsFor(language)
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(t.Text) + "\n")
@@ -100,8 +104,15 @@ func prBody(r Report, t Task, language string) string {
 	if r.NeedsHuman {
 		b.WriteString("\n## " + w.needsHuman + "\n\n" + upper(r.Why) + ".\n")
 	}
-	if summary := strings.TrimSpace(last.Agent.Text); summary != "" {
+	summary := strings.TrimSpace(last.Agent.Text)
+	if last.Verified != "" {
+		summary = withoutVerified(summary)
+	}
+	if summary != "" {
 		b.WriteString("\n## " + w.agentSays + "\n\n" + summary + "\n")
+	}
+	if last.Verified != "" {
+		b.WriteString("\n## " + w.verified + "\n\n" + last.Verified + "\n")
 	}
 	if v := last.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
@@ -131,6 +142,9 @@ func prBody(r Report, t Task, language string) string {
 		rounds = fmt.Sprintf(w.rounds, len(r.Rounds))
 	}
 	fmt.Fprintf(&b, "\n"+w.footer+"\n", r.ID, r.Worktree.Branch, strings.TrimPrefix(r.Worktree.Base, "origin/"), rounds)
+	if address != "" {
+		fmt.Fprintf(&b, "\n"+w.page+"\n", address+"/tasks/"+r.ID)
+	}
 	return b.String()
 }
 
@@ -146,4 +160,15 @@ func clip(s string, n int) string {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// withoutVerified is an agent's summary without its "Verified:" lines, which the pull request says on their own.
+func withoutVerified(summary string) string {
+	var kept []string
+	for _, line := range strings.Split(summary, "\n") {
+		if verifiedOf(line) == "" {
+			kept = append(kept, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }

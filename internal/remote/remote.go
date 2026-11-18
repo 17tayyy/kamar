@@ -67,6 +67,7 @@ type ClaimedTask struct {
 	Setup    string            `json:"setup"`
 	Secrets  map[string]string `json:"secrets"`
 	Verify   string            `json:"verify"`
+	Address  string            `json:"address"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.
@@ -320,6 +321,36 @@ func (c Client) AppendLog(ctx context.Context, task, step string, offset int64, 
 		return out.Size, ErrOffset
 	}
 	return 0, fmt.Errorf("sending the log of %s: the server answered %s", task, res.Status)
+}
+
+// ErrTooBig is how PutEvidence says the server keeps no more of a task's evidence, or no file that big.
+var ErrTooBig = errors.New("more than the server keeps of a task's evidence")
+
+// PutEvidence sends the server a file of the evidence of a task's round.
+func (c Client) PutEvidence(ctx context.Context, task string, round int, name string, body io.Reader, size int64) error {
+	path := "/api/worker/tasks/" + url.PathEscape(task) + "/evidence/" + strconv.Itoa(round) + "/" + url.PathEscape(name)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(c.Server, "/")+path, body)
+	if err != nil {
+		return err
+	}
+	req.ContentLength = size
+	req.Header.Set("Content-Type", "application/octet-stream")
+	c.sign(req)
+	hc := c.client()
+	hc.Timeout = 0
+	res, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+	switch res.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusRequestEntityTooLarge:
+		return ErrTooBig
+	}
+	return fmt.Errorf("sending the evidence of %s: the server answered %s", task, res.Status)
 }
 
 // Recorder records a task's run on kamar's server, as the store does for the server's own tasks. What says how a task

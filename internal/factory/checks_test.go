@@ -111,11 +111,12 @@ func TestTheAgentIsToldHowToTryTheChange(t *testing.T) {
 	if p, _ := implementPrompt(w, "Fix the pager", "", "", nil); !strings.Contains(p, "quick and needs no services") {
 		t.Error("without a recipe, the agent is not told to try what is quick to try")
 	}
-	trial, err := trialPrompt("make dev, then open /pager and page twice")
+	trial, err := trialPrompt("make dev, then open /pager and page twice", "/data/evidence/t1/1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"This repository says how: make dev, then open /pager and page twice.", "one task at a time", "stop everything you started", "Verified:"} {
+	for _, want := range []string{"This repository says how: make dev, then open /pager and page twice.", "one task at a time", "stop everything you started", "Verified:",
+		"KAMAR_EVIDENCE, /data/evidence/t1/1,", "png or jpg", "webm or mp4", "log.md"} {
 		if !strings.Contains(trial, want) {
 			t.Errorf("the trial's prompt lacks %q", want)
 		}

@@ -93,6 +93,10 @@ type Server struct {
 	// Session is the Claude Code session this server answers, when it serves only one; WithSession names it for
 	// each request instead.
 	Session string
+	// Data is kamar's data folder, where the evidence of tasks' trials is, and Address, when set, where the user opens
+	// kamar, for the evidence's links.
+	Data    string
+	Address func() string
 
 	now   func() time.Time
 	mu    sync.Mutex

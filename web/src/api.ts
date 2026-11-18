@@ -41,6 +41,13 @@ export interface Finding {
   fix?: string;
 }
 
+export interface EvidenceFile {
+  name: string;
+  kind: "image" | "video" | "log";
+  size: number;
+  url: string;
+}
+
 export interface Round {
   number: number;
   agent_said?: string;
@@ -50,6 +57,9 @@ export interface Round {
   user_said?: string;
   agent_asked?: string;
   verified?: string;
+  tried?: boolean;
+  evidence?: EvidenceFile[];
+  evidence_dropped?: string[];
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
   review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
 }

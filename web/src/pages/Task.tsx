@@ -13,11 +13,12 @@ import { Session } from "../components/Session";
 import { StatusIcon, stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
 import { later, toast } from "../components/Toast";
+import { Evidence } from "../components/Evidence";
 import { Findings } from "../components/Findings";
 import { Markdown } from "../components/Markdown";
 import { Topbar } from "../components/Topbar";
 import { ago, at, clock, lasted, whyText } from "../format";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 
 function Event({ glyph, children, note }: { glyph: ReactNode; children: ReactNode; note?: ReactNode }) {
   return (
@@ -66,9 +67,18 @@ function Activity({ task }: { task: TaskView }) {
               <b>{t("activity.agentAsked")}</b>
             </Event>
           )}
-          {r.verified && (
-            <Event glyph={<MonitorCheck size={13} color="var(--accent)" />} note={<div className="note md-note"><Markdown text={r.verified} /></div>}>
+          {(r.verified || r.tried) && (
+            <Event
+              glyph={<MonitorCheck size={13} color="var(--accent)" />}
+              note={
+                <div className="note md-note">
+                  {r.verified && <Markdown text={r.verified} />}
+                  {r.tried && <Evidence task={task.id} round={r.number} files={r.evidence} dropped={r.evidence_dropped} />}
+                </div>
+              }
+            >
               <b>{t("activity.verified")}</b>
+              {!!r.evidence?.length && <span className="faint"> · {tn("evidence.count", r.evidence.length)}</span>}
             </Event>
           )}
           {r.gates?.map((g) => (

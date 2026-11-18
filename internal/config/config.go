@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,6 +39,9 @@ type Config struct {
 	CIFix *bool `yaml:"ci_fix,omitempty" json:"ci_fix"`
 	// Brain is how kamar keeps the user's brain true.
 	Brain BrainUpkeep `yaml:"brain,omitempty" json:"brain"`
+	// Address is where the user opens kamar from anywhere, such as https://kamar.example.com, which pull requests
+	// link their tasks' pages with.
+	Address string `yaml:"address,omitempty" json:"address"`
 }
 
 // Learns says whether the agents of tasks say at the end what they learned.
@@ -331,6 +335,11 @@ func (c *Config) check() error {
 	if c.Linear.Every != "" {
 		if d, err := time.ParseDuration(c.Linear.Every); err != nil || d < 30*time.Second {
 			return fmt.Errorf("linear.every %q: give a duration of at least 30s, such as 2m", c.Linear.Every)
+		}
+	}
+	if a := c.Address; a != "" {
+		if u, err := url.Parse(a); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || strings.Trim(u.Path, "/") != "" {
+			return fmt.Errorf("address %q: give where kamar is opened, such as https://kamar.example.com", a)
 		}
 	}
 	if u := c.Voice.URL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {

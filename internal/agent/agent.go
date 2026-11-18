@@ -39,7 +39,9 @@ type Spec struct {
 	Settings     string
 	Schema       string
 	Env          []string
-	Log          io.Writer
+	// Dirs are folders outside Dir the agent's tools may reach too.
+	Dirs []string
+	Log  io.Writer
 	// Untrusted says the run reads code kamar did not write nor the user chose, such as someone's pull request: the
 	// project's own Claude Code settings, which that code carries, are not loaded, so its hooks and env never run.
 	Untrusted bool
@@ -235,6 +237,9 @@ func (s Spec) args() []string {
 		if f.value != "" {
 			a = append(a, f.flag, f.value)
 		}
+	}
+	for _, d := range s.Dirs {
+		a = append(a, "--add-dir", d)
 	}
 	if s.MaxTurns > 0 {
 		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
