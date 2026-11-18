@@ -7,7 +7,8 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
 
 - A kamar launched by this run: `$V launch`, then `$V doctor` with every line `ok` (`V=.claude/skills/verify-kamar/bin/verify-kamar`).
 - The seed of that launch: `$V seed` gives the ids of the tasks `done`, `asks`, `needs_human`, `failed` and `backlog`,
-  the repository `verify-kamar-seed/demo`, the pull requests 6, 7 and 8 and the release `v0.2.0`.
+  the repository `verify-kamar-seed/demo`, the pull requests 6, 7 and 8, the release `v0.2.0`, and after it the
+  merged pull requests 9 and 10 and a note of the brain left for the next release.
 - The worker, `verify-worker`, only for the features that say so: `$V worker`.
 - Never drive a kamar this run did not start, and never the user's.
 
@@ -42,5 +43,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   the web.
 - [A pull request's page](./pull-request-page.md): the list of pull requests and one's brief, risks and overlaps.
 - [Releases](./releases.md): what reached production and a release's notes.
+- [The next release](./next-release.md): what the next release carries and leaves to do on deploying, who holds it,
+  and its checklist, in the web and the MCP tools.
 - [A task on the worker, end to end](./worker-end-to-end.md): a task that runs on the user's computer, asks, is
   answered, goes on and ends done, with the agent double.

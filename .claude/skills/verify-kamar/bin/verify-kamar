@@ -158,6 +158,9 @@ cmd_launch() {
 repos:
   - source: $src
     gates: ["test=sh test.sh"]
+    release:
+      sections: ["Tested in the app", "Steps to deploy"]
+      files: ["scripts/**"]
 learn: false
 brain: {off: true}
 YAML
@@ -255,12 +258,12 @@ cmd_cli() { # cli [--worker] NAME -- kamar ARGS...
 	CMDLINE="kamar $*    # on the $role" terminal_md "$name" "kamar $1, on the $role" iso "$role" kamar "$@"
 }
 
-mcp_call() { # mcp_call ROLE TOOL JSON
+mcp_call() { # mcp_call ROLE TOOL JSON [SESSION]
 	printf '%s\n%s\n%s\n' \
 		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify-kamar","version":"1"}}}' \
 		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
 		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" |
-		iso "$1" kamar mcp | python3 -c '
+		iso "$1" ${4:+CLAUDE_CODE_SESSION_ID="$4"} kamar mcp | python3 -c '
 import json, sys
 for line in sys.stdin:
     m = json.loads(line)
@@ -275,13 +278,20 @@ for line in sys.stdin:
 sys.exit("no answer to tools/call")'
 }
 
-cmd_mcp() { # mcp [--worker] NAME TOOL [JSON]
+cmd_mcp() { # mcp [--worker] [--session ID] NAME TOOL [JSON]
 	load
-	local role=server
-	[ "${1:-}" = "--worker" ] && { role=worker; shift; }
+	local role=server session=""
+	while :; do
+		case "${1:-}" in
+		--worker) role=worker; shift ;;
+		--session) session="${2:?name the session}"; shift 2 ;;
+		*) break ;;
+		esac
+	done
 	local name="${1:?name the transcript}" tool="${2:?name the tool}" args="${3:-}"
 	[ -n "$args" ] || args='{}'
-	CMDLINE="kamar mcp    # on the $role: tools/call $tool $args" terminal_md "$name" "MCP $tool, on the $role" mcp_call "$role" "$tool" "$args"
+	CMDLINE="${session:+CLAUDE_CODE_SESSION_ID=$session }kamar mcp    # on the $role: tools/call $tool $args" \
+		terminal_md "$name" "MCP $tool, on the $role${session:+, as session $session}" mcp_call "$role" "$tool" "$args" "$session"
 }
 
 cmd_browse() { # browse JOURNEY STEP...

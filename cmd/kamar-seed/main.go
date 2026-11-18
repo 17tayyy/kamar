@@ -1,6 +1,7 @@
 // Command kamar-seed fills an empty kamar data folder with tasks, pull requests and a release to try kamar on: a done
 // task with two rounds, its gates, reviews, evidence and pull request, one that asks the user something, one that needs
-// a person, one that failed and one in the backlog, and a device the browser signs in with.
+// a person, one that failed and one in the backlog, two pull requests merged since the release with what they leave to
+// do on deploying, a note of the brain left for the next release, and a device the browser signs in with.
 package main
 
 import (
@@ -33,6 +34,10 @@ type Seeded struct {
 	Repo    string            `json:"repo"`
 	Pulls   []int             `json:"pulls"`
 	Release string            `json:"release"`
+	// Next are the pull requests merged since the release, which wait for the next one, and Note the brain's note
+	// left for it.
+	Next []int  `json:"next"`
+	Note string `json:"note"`
 }
 
 func main() {
@@ -219,7 +224,61 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err := s.SetReleaseNotes(name, got.Release, notes); err != nil {
 		return got, err
 	}
+	if err := seedNext(s, &got, source, now); err != nil {
+		return got, err
+	}
 	return got, s.SetSynced(name, now)
+}
+
+// fillBody is the description of a pull request that leaves work for the deploy, in sections that the demo's
+// kamar.yaml asks the page of the next release to show.
+const fillBody = `Fills the table of greetings the script reads.
+
+## Tested in the app
+Ran sh greet.sh against a filled table: it printed hola and bonjour.
+
+## Steps to deploy
+Run the script once on production, after the deploy:
+
+` + "```sh\nsh scripts/fill-greetings.sh\n```" + `
+
+## Review
+Fine.
+`
+
+// seedNext merges two pull requests after the release, #9 with sections and a script to run on deploying and #10
+// with neither, and leaves a note on the repository's shelf of the brain for the next release.
+func seedNext(s *store.Store, got *Seeded, source string, now time.Time) error {
+	name := got.Repo
+	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
+	nine, ten := now.Add(-2*time.Hour), now.Add(-time.Hour)
+	for _, p := range []store.Pull{
+		{Repo: name, Pull: github.Pull{Number: 9, Title: "Fill the greetings table", Author: "teammate", State: "closed", Body: fillBody,
+			Head: "fill", HeadSHA: "h9", Base: "main", URL: pr(9), MergeCommit: "m9", Created: nine.Add(-time.Hour), Updated: nine, Merged: &nine},
+			Files: []github.File{{Path: "scripts/fill-greetings.sh", Status: "added", Additions: 4}, {Path: "greet.sh", Status: "modified", Additions: 1, Deletions: 1}}},
+		{Repo: name, Pull: github.Pull{Number: 10, Title: "Greet louder", Author: "teammate", State: "closed", Body: "Says the greeting with an exclamation mark.",
+			Head: "louder", HeadSHA: "h10", Base: "main", URL: pr(10), MergeCommit: "m10", Created: ten.Add(-time.Hour), Updated: ten, Merged: &ten},
+			Files: []github.File{{Path: "greet.sh", Status: "modified", Additions: 1, Deletions: 1}}},
+	} {
+		if err := s.SavePull(p); err != nil {
+			return err
+		}
+		got.Pulls = append(got.Pulls, p.Pull.Number)
+	}
+	got.Next = []int{10, 9}
+	brief, err := json.Marshal(factory.Brief{SHA: "h9", Summary: "Reads the greetings from a table, which a script fills.", Why: "The greetings grow past two.",
+		Risks: []factory.BriefRisk{{Level: "high", Area: "deploy", What: "until the script runs on production, greet.sh prints nothing"}}})
+	if err != nil {
+		return err
+	}
+	if err := s.SetBrief(name, 9, "h9", brief); err != nil {
+		return err
+	}
+	got.Note = "projects/" + repo.Name(source) + "/greetings-on-production.md"
+	note := "---\nname: greetings-on-production\ndescription: Tell the support team the greetings changed once the next release is out\n" +
+		"kind: project\npending: release\n---\nOnce the next release is out, tell the support team that the greeting now ends with an exclamation mark.\n"
+	_, err = s.PutBrain(got.Note, []byte(note), "", "kamar-seed", "seed")
+	return err
 }
 
 // writeEvidence leaves in dir what a round's agent leaves when it tries its change: a screenshot and a log.
