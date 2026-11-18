@@ -127,7 +127,8 @@ var tools = []tool{
 		Name:  "get_task",
 		Title: "Read a task",
 		Description: "A task whole: what it asked for, each round of its agent with what the agent said, what the user told " +
-			"it and what it asked the user, the gates and the reviewer's verdict and findings, its commits, its pull request " +
+			"it and what it asked the user, the gates and the reviewer's verdict and findings, the evidence its agent left when it tried the change " +
+			"(screenshots, videos and a log, each with the URL a paired device reads it at), its commits, its pull request " +
 			"and, when it stopped short, why. A task in the state waiting has a question for the user. With short, only where " +
 			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request " +
 			"and the question it waits on, without the rounds.",
@@ -662,6 +663,37 @@ type roundView struct {
 	AgentAsked string `json:"agent_asked,omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:"verified,omitempty"`
+	// Tried says the agent had a turn to try its change end to end; Evidence is what it left to show it, and
+	// EvidenceDropped what kamar did not keep of it, and why.
+	Tried           bool           `json:"tried,omitempty"`
+	Evidence        []evidenceView `json:"evidence,omitempty"`
+	EvidenceDropped []string       `json:"evidence_dropped,omitempty"`
+}
+
+// evidenceView is a file of a round's evidence, with where a paired device reads it.
+type evidenceView struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Size int64  `json:"size"`
+	URL  string `json:"url"`
+}
+
+// evidence is what kamar keeps of a round's evidence here, as its trial left it or as the computer that ran it sent it.
+func (s *Server) evidence(id string, round int) []evidenceView {
+	if s.Data == "" {
+		return nil
+	}
+	address := ""
+	if s.Address != nil {
+		address = strings.TrimRight(s.Address(), "/")
+	}
+	kept, _ := factory.Evidence(factory.EvidenceDir(s.Data, id, round), factory.EvidenceTaskMax)
+	out := make([]evidenceView, 0, len(kept))
+	for _, f := range kept {
+		out = append(out, evidenceView{Name: f.Name, Kind: f.Kind, Size: f.Size,
+			URL: fmt.Sprintf("%s/api/tasks/%s/evidence/%d/%s", address, id, round, f.Name)})
+	}
+	return out
 }
 
 type gateView struct {
@@ -733,7 +765,10 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified}
+			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped}
+		if rd.Tried {
+			rv.Evidence = s.evidence(t.ID, rd.Number)
+		}
 		if rd.Agent.IsError {
 			rv.AgentStopped = rd.Agent.Subtype
 		}

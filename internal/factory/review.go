@@ -61,7 +61,8 @@ var (
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
 // first review, the next one reads the fix, from the commit the last one read up to now. Whatever the reviewer
 // changes in the worktree is undone.
-func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Worktree, last *Review, lastAt string, said []string, verified string) (Review, error) {
+func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt string, said []string, round Round) (Review, error) {
+	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)
 	if err != nil {
 		return Review{}, err
@@ -95,10 +96,16 @@ func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Wo
 		prompt += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
+	var dirs []string
+	if round.Tried {
+		dir := EvidenceDir(f.Data, id, n)
+		dirs = []string{dir}
+		prompt += evidencePrompt(dir, round.Evidence, round.Dropped)
+	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
 	}, w)
 	if after, herr := w.Head(ctx); herr == nil {
 		dirty, derr := w.Dirty(ctx)
@@ -128,4 +135,28 @@ func (f Factory) review(ctx context.Context, t Task, id string, n int, w repo.Wo
 		v.Summary, v.Findings = verdict.Summary, verdict.Findings
 	}
 	return v, nil
+}
+
+// evidencePrompt is the part of a reviewer's prompt on the evidence the agent left of trying its change: where it is
+// and what, for the reviewer to judge whether it shows the task done.
+func evidencePrompt(dir string, files []EvidenceFile, dropped []string) string {
+	var b strings.Builder
+	b.WriteString("\nThis repository says how to try a change end to end, and the agent had a turn to do it. What it left to show " +
+		"what it saw is in " + dir + ", outside the worktree")
+	if len(files) == 0 {
+		b.WriteString(", and it is empty. Say so as a finding on the file \"evidence\": major, unless the agent said why it " +
+			"could not try the change, which makes it minor.\n")
+	} else {
+		b.WriteString(":\n")
+		for _, f := range files {
+			fmt.Fprintf(&b, "- %s (%s, %s)\n", f.Name, f.Kind, size(f.Size))
+		}
+		b.WriteString("Read the images and the log with Read; a video you cannot watch, so judge it by its name and the log. " +
+			"Say in the summary whether the evidence shows what the task says it is done when, and, when it falls short, " +
+			"what it lacks as a finding on the file \"evidence\".\n")
+	}
+	if len(dropped) > 0 {
+		b.WriteString("kamar removed what could not be kept: " + strings.Join(dropped, "; ") + ".\n")
+	}
+	return b.String()
 }

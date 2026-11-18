@@ -93,13 +93,13 @@ func TestPublishRefusesATaskThatIsNotDone(t *testing.T) {
 func TestThePullRequestSpeaksTheUsersLanguage(t *testing.T) {
 	r := Report{ID: "t1", Worktree: repo.Worktree{Branch: "kamar/t1", Base: "origin/main"},
 		Rounds: []Round{{Number: 1, Agent: agent.Result{Text: "Cambié el paginador."}, Review: &Review{Summary: "Bien."}}}}
-	es := prBody(r, Task{Text: "Arregla el paginador"}, "español")
+	es := prBody(r, Task{Text: "Arregla el paginador"}, "español", "")
 	for _, want := range []string{"## Lo que dice el agente", "Cambié el paginador.", "## Revisión", "Sin hallazgos.", "Trabajo de kamar t1, rama kamar/t1 desde main, en 1 ronda."} {
 		if !strings.Contains(es, want) {
 			t.Errorf("in Spanish, the body lacks %q:\n%s", want, es)
 		}
 	}
-	if en := prBody(r, Task{Text: "Fix the pager"}, ""); !strings.Contains(en, "## What the agent says") || !strings.Contains(en, "in 1 round.") {
+	if en := prBody(r, Task{Text: "Fix the pager"}, "", ""); !strings.Contains(en, "## What the agent says") || !strings.Contains(en, "in 1 round.") {
 		t.Errorf("with no language, the body is not in English:\n%s", en)
 	}
 	f := Factory{Language: func() string { return "español" }}

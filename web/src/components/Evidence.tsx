@@ -1,0 +1,88 @@
+import { FileJson, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import type { EvidenceFile } from "../api";
+import { t } from "../i18n";
+import { Markdown } from "./Markdown";
+
+// Evidence shows what a task's agent left when it tried its change: its screenshots in a gallery, its videos with a
+// player and its log as Markdown, each read from kamar with the device's session.
+export function Evidence({ task, round, files, dropped }: { task: string; round: number; files?: EvidenceFile[]; dropped?: string[] }) {
+  const [open, setOpen] = useState<string>();
+  const url = (name: string) => `/api/tasks/${encodeURIComponent(task)}/evidence/${round}/${encodeURIComponent(name)}`;
+  const shots = files?.filter((f) => f.kind === "image") || [];
+  const videos = files?.filter((f) => f.kind === "video") || [];
+  const logs = files?.filter((f) => f.kind === "log") || [];
+  return (
+    <div className="evidence">
+      {!files?.length && <div className="faint">{t("evidence.none")}</div>}
+      {shots.length > 0 && (
+        <div className="evidence-shots">
+          {shots.map((f) => (
+            <button key={f.name} className="evidence-shot" title={f.name} onClick={() => setOpen(f.name)}>
+              <img src={url(f.name)} alt={f.name} loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+      {videos.map((f) => (
+        <figure key={f.name} className="evidence-video">
+          <video src={url(f.name)} controls preload="metadata" />
+          <figcaption className="faint mono">{f.name}</figcaption>
+        </figure>
+      ))}
+      {logs.map((f) => (
+        <EvidenceLog key={f.name} name={f.name} url={url(f.name)} />
+      ))}
+      {!!dropped?.length && (
+        <div className="evidence-dropped faint">
+          {t("evidence.dropped")}
+          <ul>
+            {dropped.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {open &&
+        createPortal(
+          <div className="overlay evidence-view" onMouseDown={() => setOpen(undefined)} onKeyDown={(e) => e.key === "Escape" && setOpen(undefined)}>
+            <button className="icon-btn" aria-label={t("common.close")} title={t("common.close")} autoFocus onClick={() => setOpen(undefined)}>
+              <X size={15} />
+            </button>
+            <img src={url(open)} alt={open} onMouseDown={(e) => e.stopPropagation()} />
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+function EvidenceLog({ name, url }: { name: string; url: string }) {
+  const [text, setText] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch(url, { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText))))
+      .then((body) => live && setText(body), () => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  const json = name.toLowerCase().endsWith(".json");
+  return (
+    <div className="evidence-log">
+      <div className="evidence-log-head faint mono">
+        {json && <FileJson size={12} />} {name}
+      </div>
+      {failed ? (
+        <div className="faint">{t("evidence.unreadable")}</div>
+      ) : text === undefined ? null : json ? (
+        <pre className="gate-output">{text}</pre>
+      ) : (
+        <Markdown text={text} />
+      )}
+    </div>
+  );
+}

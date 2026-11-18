@@ -77,6 +77,7 @@ func newServeCmd() *cobra.Command {
 			}
 			f.Language = func() string { return cfg.Get().Strange.Language }
 			f.Learn = func() bool { return cfg.Get().Learns() }
+			f.Address = func() string { return api.SavedAddress(k.data) }
 			e := k.exec(f)
 			e.Steer = true
 			e.IdentityFor = func(source string) (repo.Identity, bool) {
@@ -137,7 +138,7 @@ func newServeCmd() *cobra.Command {
 			}
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
 				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
-				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release,
+				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor
 			apps.Notes = f.ReleaseNotes

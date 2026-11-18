@@ -84,6 +84,7 @@ type Server struct {
 	detecting    map[string]bool
 	writingNotes writing
 	joining      joins
+	address      string
 }
 
 const cookie = "kamar_token"
@@ -173,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/tasks", s.tool("add_task", body))
 	paired("GET /api/tasks/{id}", s.tool("get_task", path("id")))
 	paired("GET /api/tasks/{id}/log", s.taskLog)
+	paired("GET /api/tasks/{id}/evidence/{round}/{name}", s.taskEvidence)
 	paired("GET /api/tasks/{id}/changes", s.taskChanges)
 	paired("POST /api/tasks/{id}/duplicate", s.duplicateTask)
 	paired("POST /api/tasks/{id}/edit", s.editTask)
@@ -202,6 +204,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/worker/kamar", s.workerBinary)
 	paired("GET /api/worker/tasks/{id}/github", s.workGitHub)
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
+	mux.Handle("POST /api/worker/tasks/{id}/evidence/{round}/{name}", s.paired(s.putEvidence))
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
@@ -363,6 +366,9 @@ func (s *Server) paired(h http.HandlerFunc) http.HandlerFunc {
 		if err != nil {
 			fail(w, http.StatusUnauthorized, errors.New("this device is not paired: pair it again"))
 			return
+		}
+		if _, err := r.Cookie(cookie); err == nil {
+			s.reached(r)
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, d)))
 	}

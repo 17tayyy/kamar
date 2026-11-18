@@ -23,22 +23,25 @@ var trialTemplate = template.Must(template.New("trial").Parse(`Your change passe
 - Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, say you could not try it and why.
 - Go through the path your change touches and look at what happens. If the trial shows a problem in your change, fix it, run the lint, the type checks and the tests of what you changed, commit, and try again.
 - Say what you could not try, such as what needs a secret, a service or a device you lack.
+- Leave the evidence of what you saw in the empty folder in the environment variable KAMAR_EVIDENCE, {{.Evidence}}, directly in it, not in subfolders, for the user and the reviewer to look at: screenshots of each state that matters (png or jpg), a short video of the walk through when the change moves on screen (webm or mp4), and a log in log.md saying what you did step by step and what you saw, with json files beside it if they help. Nothing else is kept, a file may take {{.FileMax}} and the task {{.TaskMax}} in all. Do not commit them.
 
 End your reply with a line that starts with "Verified:" and says what you ran and what you saw, or "Verified: not run" and why.
 `))
 
-func trialPrompt(verify string) (string, error) {
+func trialPrompt(verify, evidence string) (string, error) {
 	verify = strings.TrimSpace(verify)
 	if verify != "" && !strings.HasSuffix(verify, ".") {
 		verify += "."
 	}
-	return execute(trialTemplate, map[string]string{"Verify": verify})
+	return execute(trialTemplate, map[string]string{"Verify": verify, "Evidence": evidence,
+		"FileMax": size(EvidenceFileMax), "TaskMax": size(EvidenceTaskMax)})
 }
 
 // trial has the task's agent try its change end to end, in its session, once it is this computer's turn, and stops
 // what the trial left running. It says what the agent saw, the session to go on in, and whether the change moved,
-// as when the trial found a problem and the agent fixed it.
-func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session string) (agent.Result, string, bool, error) {
+// as when the trial found a problem and the agent fixed it. The agent leaves its evidence in evidence, which only it
+// gets in its environment.
+func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session, evidence string) (agent.Result, string, bool, error) {
 	select {
 	case trialSlot <- struct{}{}:
 	case <-ctx.Done():
@@ -46,7 +49,7 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	}
 	defer func() { <-trialSlot }()
 	defer stopLeftovers(context.WithoutCancel(ctx), w.Dir)
-	prompt, err := trialPrompt(t.Verify)
+	prompt, err := trialPrompt(t.Verify, evidence)
 	if err != nil {
 		return agent.Result{}, "", false, err
 	}
@@ -54,6 +57,7 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	started, _ := w.Head(ctx)
 	res, log, err := f.run(ctx, t, id, fmt.Sprintf("verify-%d", n), agent.Spec{
 		Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
+		Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence},
 	}, w)
 	if err != nil {
 		return res, log, false, err

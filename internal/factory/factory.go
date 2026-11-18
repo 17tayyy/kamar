@@ -85,6 +85,19 @@ type Factory struct {
 	// Learn, when it says so, has the agent of a task that ended done or needing a person say at the end what it
 	// learned that is worth keeping, as notes for the user's brain, which the user approves before they are kept.
 	Learn func() bool
+	// Address, when set, is where the user opens kamar, such as https://kamar.example.com, for the pull request to
+	// link to the task's page; read each time.
+	Address func() string
+	// OnEvidence, when set, gets the folder of a round's evidence once its trial ends and kamar kept in it only what
+	// may be evidence, as a worker does to send it to kamar's server.
+	OnEvidence func(id string, round int, dir string)
+}
+
+func (f Factory) address() string {
+	if f.Address == nil {
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(f.Address()), "/")
 }
 
 func (f Factory) language() string {
@@ -133,6 +146,11 @@ type Round struct {
 	Asked   string        `json:",omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:",omitempty"`
+	// Tried says the agent had a turn to try its change end to end, and Evidence is what it left to show it, with
+	// what kamar removed from it and why in Dropped.
+	Tried    bool           `json:",omitempty"`
+	Evidence []EvidenceFile `json:",omitempty"`
+	Dropped  []string       `json:",omitempty"`
 }
 
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
@@ -317,7 +335,17 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
-			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session)
+			evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
+			if eerr != nil {
+				r.Rounds = append(r.Rounds, round)
+				return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
+			}
+			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence)
+			round.Tried = true
+			round.Evidence, round.Dropped = keepEvidence(evidence, EvidenceLeft(f.Data, r.ID, round.Number), t.Secrets)
+			if f.OnEvidence != nil {
+				f.OnEvidence(r.ID, round.Number, evidence)
+			}
 			if terr != nil {
 				r.Rounds = append(r.Rounds, round)
 				return r, fmt.Errorf("the agent did not finish trying its change: %w", terr)
@@ -356,7 +384,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		heardMu.Lock()
 		told := append([]string(nil), said...)
 		heardMu.Unlock()
-		review, rerr := f.review(ctx, t, r.ID, round.Number, r.Worktree, reviewed, reviewedAt, told, round.Verified)
+		review, rerr := f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round)
 		round.Review = &review
 		r.Rounds = append(r.Rounds, round)
 		if rerr != nil {
@@ -566,7 +594,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			}
 		}
 	}
-	s.Dir, s.Log, s.Settings, s.Env = w.Dir, out, agentSettings, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets))
+	s.Dir, s.Log, s.Settings, s.Env = w.Dir, out, agentSettings, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)
 	if s.Untrusted {
 		s.Settings = untrustedSettings
 	}

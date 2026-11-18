@@ -149,6 +149,8 @@ func (w *Worker) Run(ctx context.Context) error {
 				if err := w.Exec.Factory.Cleanup(ctx, cl.Source, cl.ID); err != nil {
 					w.say("removing the worktree of task " + cl.ID + ": " + err.Error())
 				}
+				// The server keeps the evidence it was sent; this computer's copy only served the task's reviewer.
+				_ = os.RemoveAll(filepath.Join(w.Exec.Factory.Data, "evidence", cl.ID))
 			}()
 		}
 		for _, ct := range c.Tasks {
@@ -263,6 +265,9 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		exec.Factory.Language = func() string { return language }
 	}
 	exec.Factory.Learn = func() bool { return ct.Learn }
+	exec.Factory.Address = func() string { return w.Client.Server }
+	ev := &evidenceSent{sent: map[string]int64{}}
+	exec.Factory.OnEvidence = func(id string, round int, dir string) { w.sendEvidence(ctx, ev, id, round, dir) }
 	if ct.Notes != "" {
 		exec.NotesFor = func(context.Context, store.Task) string { return ct.Notes }
 	}
@@ -302,6 +307,7 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	_, err := exec.Run(ctx, t, nil)
 	close(done)
 	<-synced
+	w.resendEvidence(context.WithoutCancel(ctx), ev, t.ID)
 	switch {
 	case errors.Is(err, queue.ErrStopped):
 		w.say(t.ID + " stopped")
@@ -363,6 +369,62 @@ func (w *Worker) sendLogs(ctx context.Context, id, dir string, sent map[string]i
 			break
 		}
 	}
+}
+
+// evidenceSent is the evidence of a task the server has, by path and size, and what of it to send again.
+type evidenceSent struct {
+	mu     sync.Mutex
+	sent   map[string]int64
+	failed map[int]string
+}
+
+// sendEvidence sends the server the evidence a task's trial left in dir, once kamar kept in it only what may be
+// evidence; what the server does not take is said. What could not be sent goes again once the task ends.
+func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, round int, dir string) {
+	ev.mu.Lock()
+	defer ev.mu.Unlock()
+	kept, _ := factory.Evidence(dir, factory.EvidenceTaskMax)
+	for _, f := range kept {
+		path := filepath.Join(dir, f.Name)
+		if ev.sent[path] == f.Size {
+			continue
+		}
+		err := w.putEvidence(ctx, id, round, path, f.Size)
+		switch {
+		case errors.Is(err, ErrTooBig):
+			w.say(fmt.Sprintf("%s: kamar's server keeps no more of its evidence, so %s stays here only", id, f.Name))
+			ev.sent[path] = f.Size
+		case err != nil:
+			w.say(fmt.Sprintf("%s: sending its evidence %s: %v", id, f.Name, err))
+			if ev.failed == nil {
+				ev.failed = map[int]string{}
+			}
+			ev.failed[round] = dir
+		default:
+			ev.sent[path] = f.Size
+		}
+	}
+}
+
+func (w *Worker) resendEvidence(ctx context.Context, ev *evidenceSent, id string) {
+	ev.mu.Lock()
+	failed := ev.failed
+	ev.failed = nil
+	ev.mu.Unlock()
+	for round, dir := range failed {
+		w.sendEvidence(ctx, ev, id, round, dir)
+	}
+}
+
+func (w *Worker) putEvidence(ctx context.Context, id string, round int, path string, size int64) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	return w.Client.PutEvidence(ctx, id, round, filepath.Base(path), io.LimitReader(f, size), size)
 }
 
 func readFrom(path string, offset int64) ([]byte, error) {

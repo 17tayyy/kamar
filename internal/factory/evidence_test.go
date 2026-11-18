@@ -1,0 +1,182 @@
+package factory
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/gates"
+)
+
+// evidenceImplementer is a fake implementer that keeps the KAMAR_EVIDENCE each run gets, commits a change when it
+// implements, and leaves evidence when it tries the change: a screenshot, a video, a log, and what may not be kept.
+const evidenceImplementer = `n=$(cat "$S/count")
+printf '%s' "${KAMAR_EVIDENCE-unset}" > "$S/evidence-$n"
+if grep -q "Now try it end to end" "$S/prompt-$n"; then
+	printf 'png' > "$KAMAR_EVIDENCE/home.png"
+	printf 'webm' > "$KAMAR_EVIDENCE/walk.webm"
+	printf '# Log\nOpened the pager with the key sk-live-123.\n' > "$KAMAR_EVIDENCE/log.md"
+	printf 'zip' > "$KAMAR_EVIDENCE/trace.zip"
+	mkdir "$KAMAR_EVIDENCE/more"
+else
+	echo change >> work.txt && git add work.txt && git commit --quiet -m work
+fi
+`
+
+func TestTheEvidenceFolderReachesOnlyTheAgentThatTriesTheChange(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "implementer", "S=\""+fk.state+"\"\n"+evidenceImplementer)
+	fk.set(t, "says-2", `Tried it.\nVerified: opened the pager and paged twice; it showed page 2.`)
+	f := fk.factory(t, true)
+	var told []string
+	f.OnEvidence = func(id string, round int, dir string) { told = append(told, dir) }
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Fix the pager", Verify: "make dev, then open /pager",
+		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}, Secrets: map[string]string{"KEY": "sk-live-123"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := EvidenceDir(f.Data, r.ID, 1)
+	if got := fk.get(t, "evidence-1"); got != "unset" {
+		t.Errorf("the implementing agent got KAMAR_EVIDENCE=%q", got)
+	}
+	if got := fk.get(t, "evidence-2"); got != dir {
+		t.Errorf("the agent trying the change got KAMAR_EVIDENCE=%q, not %q", got, dir)
+	}
+	if args := fk.get(t, "args-2"); !strings.Contains(args, "--add-dir\n"+dir+"\n") {
+		t.Errorf("the trial cannot reach its folder: %s", args)
+	}
+	if strings.HasPrefix(dir, r.Worktree.Dir) || !strings.HasPrefix(dir, f.Data) {
+		t.Errorf("the evidence is in %s, with the worktree in %s", dir, r.Worktree.Dir)
+	}
+	rd := r.Rounds[0]
+	var names []string
+	for _, e := range rd.Evidence {
+		names = append(names, e.Name+":"+e.Kind)
+	}
+	if !rd.Tried || strings.Join(names, " ") != "home.png:image log.md:log walk.webm:video" || len(rd.Dropped) != 2 {
+		t.Errorf("evidence = %v, dropped = %v", names, rd.Dropped)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "trace.zip")); !os.IsNotExist(err) {
+		t.Errorf("what may not be evidence stays: %v", err)
+	}
+	if log, _ := os.ReadFile(filepath.Join(dir, "log.md")); strings.Contains(string(log), "sk-live-123") {
+		t.Errorf("the log keeps a secret: %s", log)
+	}
+	if len(told) != 1 || told[0] != dir {
+		t.Errorf("OnEvidence heard %v", told)
+	}
+	review := fk.get(t, "prompt-3")
+	for _, want := range []string{dir, "- home.png (image", "- walk.webm (video", "opened the pager and paged twice",
+		"whether the evidence shows", "trace.zip"} {
+		if !strings.Contains(review, want) {
+			t.Errorf("the reviewer's prompt lacks %q:\n%s", want, review)
+		}
+	}
+	if args := fk.get(t, "args-3"); !strings.Contains(args, "--add-dir\n"+dir+"\n") {
+		t.Errorf("the reviewer cannot read the evidence: %s", args)
+	}
+}
+
+func TestTheReviewerFlagsATrialWithoutEvidence(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, true)
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Fix the pager", Verify: "make dev",
+		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := fk.get(t, "prompt-3")
+	if !strings.Contains(review, EvidenceDir(f.Data, r.ID, 1)) || !strings.Contains(review, "it is empty. Say so as a finding") {
+		t.Errorf("the reviewer's prompt:\n%s", review)
+	}
+}
+
+func TestNoTrialNoEvidence(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Fix the pager",
+		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Rounds[0].Tried || strings.Contains(fk.get(t, "prompt-2"), "evidence") {
+		t.Errorf("a repository without verify asks for evidence: %+v", r.Rounds[0])
+	}
+}
+
+func TestEvidenceKeepsItsTypesAndSizes(t *testing.T) {
+	dir := t.TempDir()
+	for name, n := range map[string]int{"a.png": 10, "b.JPG": 10, "c.mp4": 30, "d.json": 5, "e.svg": 1, "f.html": 1, ".hidden.png": 1, "g.webm": 60} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, n), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Symlink("/etc/passwd", filepath.Join(dir, "link.md"))
+	kept, dropped := Evidence(dir, 60)
+	var names []string
+	var total int64
+	for _, f := range kept {
+		names = append(names, f.Name)
+		total += f.Size
+	}
+	if strings.Join(names, " ") != "a.png b.JPG c.mp4 d.json" || total != 55 {
+		t.Errorf("kept %v", names)
+	}
+	joined := strings.Join(dropped, "\n")
+	for _, want := range []string{"e.svg: only", "f.html: only", ".hidden.png: only", "g.webm: 1 KB", "past the 200 MB", "link.md: not a file"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("dropped lacks %q:\n%s", want, joined)
+		}
+	}
+	big := filepath.Join(t.TempDir(), "big.mp4")
+	f, _ := os.Create(big)
+	f.Truncate(EvidenceFileMax + 1)
+	f.Close()
+	if kept, dropped := Evidence(filepath.Dir(big), EvidenceTaskMax); len(kept) != 0 || len(dropped) != 1 || !strings.Contains(dropped[0], "more than the 100 MB") {
+		t.Errorf("a file too big: %v %v", kept, dropped)
+	}
+}
+
+func TestATaskKeepsAtMostItsShareOfEvidence(t *testing.T) {
+	data := t.TempDir()
+	for round, n := range map[int]int64{1: 90 << 20, 2: 70 << 20} {
+		dir := EvidenceDir(data, "t1", round)
+		os.MkdirAll(dir, 0o700)
+		f, _ := os.Create(filepath.Join(dir, "walk.mp4"))
+		f.Truncate(n)
+		f.Close()
+	}
+	if left := EvidenceLeft(data, "t1", 3); left != 40<<20 {
+		t.Errorf("left = %d MB", left>>20)
+	}
+	if left := EvidenceLeft(data, "t1", 1); left != 130<<20 {
+		t.Errorf("left besides round 1 = %d MB", left>>20)
+	}
+}
+
+func TestThePullRequestSaysWhatWasVerifiedAndLinksTheTask(t *testing.T) {
+	r := doneReport()
+	r.Rounds[0].Agent.Text = "Added x.\nVerified: opened the page; it says hello."
+	r.Rounds[0].Verified = "opened the page; it says hello."
+	pr := Factory{Address: func() string { return "https://kamar.example.com/" }}.PullRequest(r, Task{Text: "Add x"})
+	for _, want := range []string{"## What the agent says\n\nAdded x.\n", "## Verified\n\nopened the page; it says hello.",
+		"in kamar: https://kamar.example.com/tasks/ab12"} {
+		if !strings.Contains(pr.Body, want) {
+			t.Errorf("the body lacks %q:\n%s", want, pr.Body)
+		}
+	}
+	if strings.Count(pr.Body, "it says hello") != 1 || strings.Contains(pr.Body, ".png") {
+		t.Errorf("the body:\n%s", pr.Body)
+	}
+	if body := (Factory{}).PullRequest(r, Task{Text: "Add x"}).Body; strings.Contains(body, "/tasks/") {
+		t.Errorf("without an address, the body links:\n%s", body)
+	}
+	es := prBody(r, Task{Text: "Añade x"}, "español", "https://k.example")
+	if !strings.Contains(es, "## Verificado") || !strings.Contains(es, "en kamar: https://k.example/tasks/ab12") {
+		t.Errorf("in Spanish:\n%s", es)
+	}
+}
