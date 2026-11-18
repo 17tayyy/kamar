@@ -1,0 +1,140 @@
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// deskWorker is the desk's worker for the tasks of the tests here, with its data in data and Claude Code at bin.
+func deskWorker(url, token, data, bin string) *Worker {
+	return &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
+		Exec: queue.Exec{Factory: factory.Factory{Data: data, Runner: agent.Runner{Binary: bin, Grace: 200 * time.Millisecond},
+			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+		LogEvery: 50 * time.Millisecond, Wait: time.Second}
+}
+
+// TestDeskWorkerProcess is the desk's kamar worker in a process of its own, for a test to kill it.
+func TestDeskWorkerProcess(t *testing.T) {
+	url := os.Getenv("KAMAR_TEST_DESK_SERVER")
+	if url == "" {
+		t.Skip("started by TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThere")
+	}
+	deskWorker(url, os.Getenv("KAMAR_TEST_DESK_TOKEN"), os.Getenv("KAMAR_TEST_DESK_DATA"), os.Getenv("KAMAR_TEST_DESK_CLAUDE")).
+		Run(context.Background())
+}
+
+func TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThere(t *testing.T) {
+	if _, err := os.Stat("/proc/self/cwd"); err != nil {
+		t.Skip("kamar finds what a cut round left running through /proc")
+	}
+	s, st, url, token := server(t)
+	s.Config = config.Fixed(config.Config{})
+	src := t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+
+	// Its first run commits, starts its session and works on until it is killed, even once its worker is gone; going
+	// on in that session, it says whether the first is still alive, where it runs and with what.
+	seen := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+cat > /dev/null
+case " $* " in
+*" --resume s-cut "*)
+	kill -0 "$(cat '`+seen+`/first')" 2>/dev/null && echo alive > '`+seen+`/first-alive'
+	pwd > '`+seen+`/dir'
+	echo "$*" > '`+seen+`/args'
+	echo '{"type":"system","subtype":"init","session_id":"s-cut"}'
+	echo second > second.txt
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"Went on.","session_id":"s-cut","num_turns":1}'
+	exit 0;;
+esac
+echo $$ > '`+seen+`/first'
+echo first > first.txt
+git add first.txt && git commit --quiet -m "First half"
+echo '{"type":"system","subtype":"init","session_id":"s-cut"}'
+while true; do sleep 0.05; done
+`), 0o755)
+	t.Cleanup(func() {
+		if raw, err := os.ReadFile(filepath.Join(seen, "first")); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+				syscall.Kill(-pid, syscall.SIGKILL)
+				syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	task, _ := st.Add(store.Task{Source: src, Text: "Make two files", Machine: "desk"})
+	data := t.TempDir()
+
+	desk := exec.Command(os.Args[0], "-test.run=^TestDeskWorkerProcess$")
+	desk.Env = append(os.Environ(), "KAMAR_TEST_DESK_SERVER="+url, "KAMAR_TEST_DESK_TOKEN="+token,
+		"KAMAR_TEST_DESK_DATA="+data, "KAMAR_TEST_DESK_CLAUDE="+bin)
+	if err := desk.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { desk.Process.Kill(); desk.Wait() })
+	running := waitState(t, st, task.ID, func(t store.Task) bool {
+		return t.State == store.Running && strings.Contains(string(t.Report), `"SessionID":"s-cut"`)
+	})
+	if !strings.Contains(string(running.Report), `"SessionID":"s-cut"`) {
+		t.Fatalf("the server never heard of the session of the running task: %s %s", running.State, running.Report)
+	}
+	desk.Process.Kill()
+	desk.Wait()
+
+	for range 100 {
+		if n, _ := st.Lapse(0, "the computer running it stopped answering"); n > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	lapsed, _ := st.Get(task.ID)
+	var r factory.Report
+	json.Unmarshal(lapsed.Report, &r)
+	if lapsed.State != store.Failed || r.Worktree.Dir == "" || len(r.Rounds) != 1 || !r.Rounds[0].Cut || r.Rounds[0].Agent.SessionID != "s-cut" {
+		t.Fatalf("the lapsed task is %s with %s", lapsed.State, lapsed.Report)
+	}
+
+	tools := &mcp.Server{Store: st, Config: s.Config}
+	if _, err := tools.Call(context.Background(), "answer_task", json.RawMessage(`{"id":"`+task.ID+`","answer":"Go on"}`)); err != nil {
+		t.Fatalf("answering the cut task: %v", err)
+	}
+	w := deskWorker(url, token, data, bin)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
+	cancel()
+	<-done
+	if got.State != store.Done {
+		t.Fatalf("the task went on to %s: %s", got.State, got.Error)
+	}
+	args, _ := os.ReadFile(filepath.Join(seen, "args"))
+	dir, _ := os.ReadFile(filepath.Join(seen, "dir"))
+	if !strings.Contains(string(args), "--resume s-cut") || strings.TrimSpace(string(dir)) != r.Worktree.Dir {
+		t.Errorf("its agent went on with %q in %q, not in %s", args, dir, r.Worktree.Dir)
+	}
+	if _, err := os.Stat(filepath.Join(seen, "first-alive")); err == nil {
+		t.Error("the agent of the cut round still ran in the worktree when the task went on")
+	}
+	json.Unmarshal(got.Report, &r)
+	if len(r.Rounds) != 2 || !r.Rounds[0].Cut || r.Rounds[1].Cut || r.Rounds[1].Told != "Go on" || len(r.Commits) != 2 {
+		t.Errorf("the report once it went on: %s", got.Report)
+	}
+}

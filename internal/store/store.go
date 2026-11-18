@@ -435,6 +435,12 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	return err
 }
 
+// Progress keeps the report so far of a task while it runs, which stays as its report if the run dies.
+func (s *Store) Progress(id string, report json.RawMessage) error {
+	res, err := s.db.Exec(`UPDATE tasks SET report = ? WHERE id = ? AND state = ?`, string(report), id, Running)
+	return affected(res, err, fmt.Errorf("task %s is not running", id))
+}
+
 // Answer has a task that ended short go on with what the user says: the answer to its agent's question, or how to go
 // on. The task is queued again, to run where it ran before, as the same agent's next step. A task that is done, or
 // has not ended, cannot.

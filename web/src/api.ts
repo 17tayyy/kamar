@@ -60,6 +60,7 @@ export interface Round {
   tried?: boolean;
   evidence?: EvidenceFile[];
   evidence_dropped?: string[];
+  cut?: boolean;
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
   review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
 }
