@@ -1,0 +1,56 @@
+# Answer or go on
+
+When a task's agent asks the user something, the task waits; the user answers from the web and the same agent goes
+on where it was, on the computer that ran it. A task that ended short, or a done one, takes the same box to be told how
+to go on or what to change.
+
+## Sub-features
+
+- `ask-card` shows the waiting question on Now, with a box to answer it.
+- `ask-page` shows the question in the task's activity, with the box in its sidebar.
+- `answer-send` sends the answer: the task is queued again, where it ran, and once the next round runs the answer
+  shows as `You` in the activity.
+- `go-on` tells a stopped or done task how to go on, from the same box.
+- `answer-mcp` answers with the MCP tool `answer_task`.
+
+## How to get to it (user POV)
+
+- Now, at `/`, the card of the task that asks.
+- The task's page, `/tasks/<id>`: the box in the sidebar.
+- `answer_task` from a Claude Code session.
+
+## Driving it with verify-kamar
+
+Preconditions:
+
+- A fresh launch with `$V doctor` all `ok`, and `$V worker` running, since the seeded task that asks ran on
+  `verify-worker`.
+- `A` holds the id of the seeded `asks` task, and `H` that of `needs_human` (`$V seed`).
+- For a real round trip, a task made by [the worker journey](./worker-end-to-end.md) that waits for an answer.
+
+- **The question on Now.** `$V browse ask-now goto=/ "expect=.ask-card::Should the farewell say adiós or hasta luego?" shot=now`.
+  The card names the task and shows the question.
+- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::Asked you" "expect=.feed::adiós" shot=asks`.
+- **Answer.** Continue the same journey with `"fill=.go-on textarea::adiós" shot=typed "click=.go-on button.primary" "expect=.props::verify-worker" shot=answered`.
+  The box empties and the task is queued again for `verify-worker`.
+- **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s
+  `$RUN/logs/worker.log` says `<id> started` on the worker, which shows the answer reached the computer that ran it.
+  The seeded task then fails with `the task's worktree is gone` (see Gotchas).
+- **Go on with a stopped task.** `$V browse go-on goto=/tasks/$H "fill=.go-on textarea::Read TZ." "click=.go-on button.primary" shot=after`.
+  The server, with an agent free, takes it within a second: `$RUN/logs/server.log` says `<id> started` and then
+  `failed: the task's worktree is gone`, and `$V cli go-on -- kamar task $H` says `failed` with that error (seen
+  2026-11-18). That the server took it again proves the go-on reached it; the round itself cannot run (see Gotchas).
+- **MCP.** `$V mcp answer answer_task "{\"id\":\"$A\",\"answer\":\"adiós\"}"` answers without the web; the second
+  view is `kamar task $A`.
+
+## Gotchas
+
+- A seeded task has a report but no worktree: once answered it is queued, taken where it ran, and fails with
+  `the task's worktree is gone` (seen 2026-11-18). That is kamar's answer for a removed worktree, not a fault of the
+  journey; the full round trip, answer included, is [the worker journey](./worker-end-to-end.md)'s.
+- The answer shows as `You` only once the next round ran, attached to that round.
+- Going on with the seeded `needs_human` task races the server: it runs with `--agents 1` and nothing else queued, so
+  the task is `queued` for well under a second and then `failed`. Do not assert `queued`; read the server log.
+- The double asks only when the task's text has `[ask]`, once per worktree.
+- The send button stays disabled until the box has text; `Control+Enter` in the box sends too.
+- Answering an `asks` task with no worker running leaves it queued for `verify-worker`, which the page says.
