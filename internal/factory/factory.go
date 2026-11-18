@@ -249,7 +249,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	var reviewed *Review
 	before, answered, cut := 0, false, false
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
-	// says comes next and minorsHad that the task already had.
+	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
 	extra, minors, minorsHad := 0, false, false
 	var err error
 	// inFlight is the round whose implementing agent runs, for Progress to hear of the session it starts, and sent
@@ -417,6 +417,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if minorsHad {
 			round.Left = notFixedOf(round.Agent.Text)
 		}
+		if round.Agent.IsError && round.Minors {
+			end(round)
+			feedback = "Your last run stopped before it finished (" + round.Agent.Subtype + "). Check where you were with git " +
+				"status and git log, and finish it.\n"
+			extra++
+			n--
+			continue
+		}
 		if round.Agent.IsError || len(r.Commits) == 0 {
 			end(round)
 			r.Why = "the agent left no changes"
@@ -475,8 +483,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if !gates.Passed(round.Gates) {
 			end(round)
 			feedback = gateFeedback(round.Gates)
-			if n == f.rounds() && round.Minors {
-				// The round at the minor findings does not count, so it cannot spend the last one: its fix gets a round.
+			if round.Minors {
+				// The round at the minor findings does not count, nor does the fix of what it broke.
 				extra++
 				n--
 				continue
@@ -512,6 +520,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			r.NeedsHuman, r.Why = true, "the reviewer changed files, which kamar undid"
 		case review.Invalid != "":
 			r.NeedsHuman, r.Why = true, "the reviewer gave no verdict: "+review.Invalid
+		case !review.Approved() && round.Minors:
+			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			extra++
+			n--
+			continue
 		case !review.Approved() && n == f.rounds():
 			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
 		case !review.Approved():

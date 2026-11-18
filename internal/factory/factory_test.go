@@ -242,9 +242,25 @@ func TestAMajorFindingAfterTheMinorRoundGoesBackAsBefore(t *testing.T) {
 	fk.set(t, "verdict-1", "minor")
 	fk.set(t, "verdict-2", "major")
 	fk.set(t, "verdict-3", "major")
+	fk.set(t, "verdict-4", "major")
 	r, err = fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
-	if err != nil || r.Done() || !r.NeedsHuman || len(r.Rounds) != 3 || !strings.Contains(r.Why, "after 2 rounds") {
+	if err != nil || r.Done() || !r.NeedsHuman || len(r.Rounds) != 4 || !strings.Contains(r.Why, "after 2 rounds") {
 		t.Errorf("report = %+v, %v", r, err)
+	}
+}
+
+func TestAMajorAfterTheMinorRoundDoesNotSpendTheLastRound(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "verdict-2", "major")
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 3 || r.Rounds[1].Review.Approved() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if fix := fk.get(t, "prompt-5"); !strings.Contains(fix, "needs another round") || !strings.Contains(fix, "[major] work.txt:1: the major problem") {
+		t.Errorf("the major finding went back as:\n%s", fix)
 	}
 }
 
@@ -260,6 +276,16 @@ func TestTheMinorRoundCannotSpendTheLastRound(t *testing.T) {
 	}
 	if fix := fk.get(t, "prompt-4"); !strings.Contains(fix, "These checks failed") || !strings.Contains(fix, "needs another round") {
 		t.Errorf("the minor round's broken gates went back as:\n%s", fix)
+	}
+}
+
+func TestTheFixOfWhatTheMinorRoundBrokeDoesNotCount(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
+		Gates: []gates.Gate{{Name: "not-2-or-3", Command: "l=$(wc -l < work.txt); test $l -ne 2 -a $l -ne 3 || { echo $l lines; exit 1; }"}}})
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 4 {
+		t.Fatalf("report = %+v, %v", r, err)
 	}
 }
 
