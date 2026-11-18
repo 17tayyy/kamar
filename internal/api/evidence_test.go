@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -80,11 +80,11 @@ func TestTheEvidenceOfATaskIsServedOnlyToAPairedDevice(t *testing.T) {
 	if code != http.StatusOK || len(view.Rounds) != 1 || !view.Rounds[0].Tried || len(view.Rounds[0].Evidence) != 3 || len(view.Rounds[0].Dropped) != 1 {
 		t.Fatalf("get_task = %d %s", code, got)
 	}
-	if e := view.Rounds[0].Evidence[0]; e.Name != "home.png" || e.Kind != "image" || e.URL != k.url+png {
+	if e := view.Rounds[0].Evidence[0]; e.Name != "home.png" || e.Kind != "image" || e.URL != png {
 		t.Errorf("the screenshot in get_task = %+v", e)
 	}
-	if !strings.HasPrefix(k.s.Address(), "http://127.0.0.1:") || SavedAddress(k.s.Data) != k.s.Address() {
-		t.Errorf("the address = %q, saved %q", k.s.Address(), SavedAddress(k.s.Data))
+	if k.s.Address() != "" || SavedAddress(k.s.Data) != "" {
+		t.Errorf("kamar opened on this machine keeps its address: %q, saved %q", k.s.Address(), SavedAddress(k.s.Data))
 	}
 }
 
@@ -102,5 +102,39 @@ func TestOnlyTheComputerRunningATaskSendsItsEvidence(t *testing.T) {
 	}
 	if _, err := os.Stat(factory.EvidenceDir(k.s.Data, task.ID, 1)); !os.IsNotExist(err) {
 		t.Errorf("the server kept evidence it should not have: %v", err)
+	}
+}
+
+func TestTheAddressOfKamarIsOneOthersReach(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	saved := filepath.Join(k.s.Data, "address")
+	for _, host := range []string{"127.0.0.1:7473", "localhost:7473", "192.168.1.20:7473", "100.101.102.103", "pc-casa:7473", "kamar.local"} {
+		k.do("GET", "/api/me", "", "Host", host)
+		if _, err := os.Stat(saved); !os.IsNotExist(err) || k.s.Address() != "" {
+			t.Fatalf("opened at %s, kamar keeps %q", host, k.s.Address())
+		}
+	}
+	k.do("GET", "/api/me", "", "Host", "kamar.example.com")
+	if k.s.Address() != "http://kamar.example.com" || SavedAddress(k.s.Data) != "http://kamar.example.com" {
+		t.Fatalf("opened at a public address, kamar keeps %q, saved %q", k.s.Address(), SavedAddress(k.s.Data))
+	}
+	before, _ := os.Stat(saved)
+	k.do("GET", "/api/me", "", "Host", "other.example.com")
+	k.do("GET", "/api/me", "", "Host", "kamar.example.com")
+	if after, _ := os.Stat(saved); !after.ModTime().Equal(before.ModTime()) || k.s.Address() != "http://kamar.example.com" {
+		t.Errorf("each request rewrites the address: now %q", k.s.Address())
+	}
+	k.s.Config.Update(func(c *config.Config) error { c.Address = "https://kamar.bytay.example/"; return nil })
+	if got := k.s.Address(); got != "https://kamar.bytay.example" {
+		t.Errorf("with kamar.yaml's address, Address = %q", got)
+	}
+	if got := PublicAddress(k.s.Config, k.s.Data); got != "https://kamar.bytay.example" {
+		t.Errorf("PublicAddress = %q", got)
+	}
+	for _, bad := range []string{"kamar.example.com", "https://kamar.example.com/tasks", "ftp://kamar.example.com"} {
+		if err := k.s.Config.Update(func(c *config.Config) error { c.Address = bad; return nil }); err == nil {
+			t.Errorf("kamar.yaml takes %q as its address", bad)
+		}
 	}
 }

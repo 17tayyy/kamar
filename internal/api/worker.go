@@ -73,6 +73,8 @@ type ClaimedTask struct {
 	Secrets map[string]string `json:"secrets,omitempty"`
 	// Verify is how to try a change end to end in the repository.
 	Verify string `json:"verify,omitempty"`
+	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
+	Address string `json:"address,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +130,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
-			ct := ClaimedTask{Task: t, GitHub: s.tokenFor(r.Context(), t.Source)}
+			ct := ClaimedTask{Task: t, GitHub: s.tokenFor(r.Context(), t.Source), Address: s.Address()}
 			if s.Config != nil {
 				c := s.Config.Get()
 				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author

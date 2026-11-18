@@ -47,7 +47,10 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 	var lines []string
 	w := &Worker{Client: c, Machine: "desk", Exec: queue.Exec{Factory: factory.Factory{Data: data}},
 		Say: func(l string) { lines = append(lines, l) }}
-	w.sendEvidence(context.Background(), &evidenceSent{sent: map[string]int64{}}, task.ID, 2, dir)
+	dropped := w.sendEvidence(context.Background(), &evidenceSent{sent: map[string]int64{}}, task.ID, 2, dir)
+	if len(dropped) != 1 || dropped[0] != "long.webm: 30 MB, past the 200 MB kamar's server keeps of a task" {
+		t.Errorf("what the server would not keep, for the round to say = %q", dropped)
+	}
 
 	kept, _ := factory.Evidence(factory.EvidenceDir(s.Data, task.ID, 2), factory.EvidenceTaskMax)
 	var names []string
@@ -76,5 +79,20 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(factory.EvidenceDir(s.Data, other.ID, 1), "big.png")); !os.IsNotExist(err) {
 		t.Errorf("the server kept a file too big: %v", err)
+	}
+}
+
+func TestAPullRequestLinksTheTaskOnlyWhereOthersReachKamar(t *testing.T) {
+	for _, c := range []struct{ given, server, want string }{
+		{"https://kamar.example.com", "http://127.0.0.1:7473", "https://kamar.example.com"},
+		{"", "https://kamar.example.com/", "https://kamar.example.com"},
+		{"", "http://127.0.0.1:7473", ""},
+		{"", "http://192.168.1.20:7473", ""},
+		{"", "http://pc-casa:7473", ""},
+	} {
+		w := &Worker{Client: Client{Server: c.server}}
+		if got := w.address(ClaimedTask{Address: c.given}); got != c.want {
+			t.Errorf("given %q, with the server at %q: %q, not %q", c.given, c.server, got, c.want)
+		}
 	}
 }

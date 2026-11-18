@@ -77,7 +77,7 @@ func newServeCmd() *cobra.Command {
 			}
 			f.Language = func() string { return cfg.Get().Strange.Language }
 			f.Learn = func() bool { return cfg.Get().Learns() }
-			f.Address = func() string { return api.SavedAddress(k.data) }
+			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 			e := k.exec(f)
 			e.Steer = true
 			e.IdentityFor = func(source string) (repo.Identity, bool) {

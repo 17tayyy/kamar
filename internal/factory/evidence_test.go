@@ -32,7 +32,10 @@ func TestTheEvidenceFolderReachesOnlyTheAgentThatTriesTheChange(t *testing.T) {
 	fk.set(t, "says-2", `Tried it.\nVerified: opened the pager and paged twice; it showed page 2.`)
 	f := fk.factory(t, true)
 	var told []string
-	f.OnEvidence = func(id string, round int, dir string) { told = append(told, dir) }
+	f.OnEvidence = func(id string, round int, dir string) []string {
+		told = append(told, dir)
+		return []string{"walk.webm: past what kamar's server keeps of the task's evidence"}
+	}
 	r, err := f.Run(context.Background(), Task{Source: src, Text: "Fix the pager", Verify: "make dev, then open /pager",
 		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}, Secrets: map[string]string{"KEY": "sk-live-123"}})
 	if err != nil {
@@ -56,7 +59,8 @@ func TestTheEvidenceFolderReachesOnlyTheAgentThatTriesTheChange(t *testing.T) {
 	for _, e := range rd.Evidence {
 		names = append(names, e.Name+":"+e.Kind)
 	}
-	if !rd.Tried || strings.Join(names, " ") != "home.png:image log.md:log walk.webm:video" || len(rd.Dropped) != 2 {
+	if !rd.Tried || strings.Join(names, " ") != "home.png:image log.md:log walk.webm:video" || len(rd.Dropped) != 3 ||
+		rd.Dropped[2] != "walk.webm: past what kamar's server keeps of the task's evidence" {
 		t.Errorf("evidence = %v, dropped = %v", names, rd.Dropped)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "trace.zip")); !os.IsNotExist(err) {

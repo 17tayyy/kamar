@@ -89,8 +89,8 @@ type Factory struct {
 	// link to the task's page; read each time.
 	Address func() string
 	// OnEvidence, when set, gets the folder of a round's evidence once its trial ends and kamar kept in it only what
-	// may be evidence, as a worker does to send it to kamar's server.
-	OnEvidence func(id string, round int, dir string)
+	// may be evidence, as a worker does to send it to kamar's server, and says what of it was not kept there and why.
+	OnEvidence func(id string, round int, dir string) []string
 }
 
 func (f Factory) address() string {
@@ -344,7 +344,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			round.Tried = true
 			round.Evidence, round.Dropped = keepEvidence(evidence, EvidenceLeft(f.Data, r.ID, round.Number), t.Secrets)
 			if f.OnEvidence != nil {
-				f.OnEvidence(r.ID, round.Number, evidence)
+				round.Dropped = append(round.Dropped, f.OnEvidence(r.ID, round.Number, evidence)...)
 			}
 			if terr != nil {
 				r.Rounds = append(r.Rounds, round)

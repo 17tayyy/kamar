@@ -55,7 +55,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			defer k.Close()
 			exec := k.exec(factory.Factory{})
 			s := &mcp.Server{Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"),
-				Data: k.data, Address: func() string { return api.SavedAddress(k.data) },
+				Data: k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},

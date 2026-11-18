@@ -4,12 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 )
 
@@ -115,9 +118,14 @@ func (s *Server) putEvidence(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"kept": filepath.Base(path)})
 }
 
-// Address is where the user last opened kamar's pages from, kept in the data folder across restarts, or nothing
-// before they ever did: what a pull request links its task's page with.
+// Address is where the user opens kamar, which pull requests link their tasks' pages with: kamar.yaml's address,
+// or else the first public one a page of kamar's was opened at, or nothing.
 func (s *Server) Address() string {
+	if s.Config != nil {
+		if a := s.Config.Get().Address; a != "" {
+			return strings.TrimRight(a, "/")
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.address == "" {
@@ -126,28 +134,73 @@ func (s *Server) Address() string {
 	return s.address
 }
 
-// SavedAddress is where the user last opened the pages of the kamar whose data folder is data, or nothing.
+// PublicAddress is Address for the kamar whose settings are cfg and whose data folder is data, without its server.
+func PublicAddress(cfg *config.Live, data string) string {
+	if cfg != nil {
+		if a := cfg.Get().Address; a != "" {
+			return strings.TrimRight(a, "/")
+		}
+	}
+	return SavedAddress(data)
+}
+
+// SavedAddress is the public address a page of the kamar whose data folder is data was first opened at, or nothing.
 func SavedAddress(data string) string {
 	if data == "" {
 		return ""
 	}
 	raw, err := os.ReadFile(filepath.Join(data, "address"))
-	if err != nil {
-		return ""
+	if a := strings.TrimSpace(string(raw)); err == nil && Public(a) {
+		return a
 	}
-	return strings.TrimSpace(string(raw))
+	return ""
 }
 
-// reached remembers the address a page of kamar's was opened at, as its request came.
+// reached keeps the address a page of kamar's was opened at, when kamar.yaml names none and none is kept yet, and it
+// is one others could reach too: not this machine nor an address of a private network.
 func (s *Server) reached(r *http.Request) {
-	base := s.publicBase(r)
-	if s.Address() == base {
+	if s.Config != nil && s.Config.Get().Address != "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.address == "" {
+		s.address = SavedAddress(s.Data)
+	}
+	if s.address != "" {
+		return
+	}
+	base := s.publicBase(r)
+	if !Public(base) {
+		return
+	}
 	s.address = base
 	if s.Data != "" {
 		_ = os.WriteFile(filepath.Join(s.Data, "address"), []byte(base+"\n"), 0o600)
 	}
+}
+
+// cgnat holds the shared addresses carriers and Tailscale hand out, which reach no one outside their network.
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+// Public says whether address names a host others could reach kamar at: not this machine, not an address of a
+// private network, not a name only a local network knows.
+func Public(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if ip := net.ParseIP(host); ip != nil {
+		return !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() && !cgnat.Contains(ip)
+	}
+	if !strings.Contains(host, ".") || host == "localhost" {
+		return false
+	}
+	for _, local := range []string{".localhost", ".local", ".internal", ".lan", ".home", ".arpa", ".localdomain"} {
+		if strings.HasSuffix(host, local) {
+			return false
+		}
+	}
+	return true
 }

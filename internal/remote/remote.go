@@ -67,6 +67,7 @@ type ClaimedTask struct {
 	Setup    string            `json:"setup"`
 	Secrets  map[string]string `json:"secrets"`
 	Verify   string            `json:"verify"`
+	Address  string            `json:"address"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.

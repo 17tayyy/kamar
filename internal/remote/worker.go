@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -265,9 +266,9 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		exec.Factory.Language = func() string { return language }
 	}
 	exec.Factory.Learn = func() bool { return ct.Learn }
-	exec.Factory.Address = func() string { return w.Client.Server }
+	exec.Factory.Address = func() string { return w.address(ct) }
 	ev := &evidenceSent{sent: map[string]int64{}}
-	exec.Factory.OnEvidence = func(id string, round int, dir string) { w.sendEvidence(ctx, ev, id, round, dir) }
+	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
 	if ct.Notes != "" {
 		exec.NotesFor = func(context.Context, store.Task) string { return ct.Notes }
 	}
@@ -371,6 +372,18 @@ func (w *Worker) sendLogs(ctx context.Context, id, dir string, sent map[string]i
 	}
 }
 
+// address is where the user opens kamar, for a task's pull request to link its page: the one the server gives with
+// the task, or else the server's, when others could reach it there too.
+func (w *Worker) address(ct ClaimedTask) string {
+	if ct.Address != "" {
+		return ct.Address
+	}
+	if server := strings.TrimRight(w.Client.Server, "/"); api.Public(server) {
+		return server
+	}
+	return ""
+}
+
 // evidenceSent is the evidence of a task the server has, by path and size, and what of it to send again.
 type evidenceSent struct {
 	mu     sync.Mutex
@@ -379,10 +392,12 @@ type evidenceSent struct {
 }
 
 // sendEvidence sends the server the evidence a task's trial left in dir, once kamar kept in it only what may be
-// evidence; what the server does not take is said. What could not be sent goes again once the task ends.
-func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, round int, dir string) {
+// evidence, and returns what the server would not keep and why, for the round to say. What could not be sent goes
+// again once the task ends.
+func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, round int, dir string) []string {
 	ev.mu.Lock()
 	defer ev.mu.Unlock()
+	var dropped []string
 	kept, _ := factory.Evidence(dir, factory.EvidenceTaskMax)
 	for _, f := range kept {
 		path := filepath.Join(dir, f.Name)
@@ -393,6 +408,8 @@ func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, 
 		switch {
 		case errors.Is(err, ErrTooBig):
 			w.say(fmt.Sprintf("%s: kamar's server keeps no more of its evidence, so %s stays here only", id, f.Name))
+			dropped = append(dropped, fmt.Sprintf("%s: %s, past the %d MB kamar's server keeps of a task", f.Name,
+				sizeOf(f.Size), factory.EvidenceTaskMax>>20))
 			ev.sent[path] = f.Size
 		case err != nil:
 			w.say(fmt.Sprintf("%s: sending its evidence %s: %v", id, f.Name, err))
@@ -404,6 +421,14 @@ func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, 
 			ev.sent[path] = f.Size
 		}
 	}
+	return dropped
+}
+
+func sizeOf(n int64) string {
+	if n >= 1<<20 {
+		return fmt.Sprintf("%d MB", n>>20)
+	}
+	return fmt.Sprintf("%d KB", max(n>>10, 1))
 }
 
 func (w *Worker) resendEvidence(ctx context.Context, ev *evidenceSent, id string) {
@@ -412,7 +437,7 @@ func (w *Worker) resendEvidence(ctx context.Context, ev *evidenceSent, id string
 	ev.failed = nil
 	ev.mu.Unlock()
 	for round, dir := range failed {
-		w.sendEvidence(ctx, ev, id, round, dir)
+		_ = w.sendEvidence(ctx, ev, id, round, dir)
 	}
 }
 
