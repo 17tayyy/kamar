@@ -85,7 +85,8 @@ var tools = []tool{
 		Title: "What is going on",
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
-			"repository, how much of the Claude plan is used, and when each repository was last read from GitHub.",
+			"repository and who holds the next one while preparing it, how much of the Claude plan is used, and when each " +
+			"repository was last read from GitHub.",
 		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg)}),
 		Annotations: readOnly,
 		scoped:      true,
@@ -270,7 +271,8 @@ var tools = []tool{
 		Name:  "list_releases",
 		Title: "List what reached production",
 		Description: "The releases of the repositories, newest first, each with the pull requests it was the first to " +
-			"carry and why each was made: what reached production, and why.",
+			"carry and why each was made: what reached production, and why. The latest of each repository says who holds " +
+			"the next one, if anyone; get_next_release says what it carries.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
@@ -417,6 +419,7 @@ type statusView struct {
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
 	Releases  []releaseLine  `json:"latest_releases"`
+	Held      []heldLine     `json:"releases_held,omitempty"`
 	Plan      *planView      `json:"plan,omitempty"`
 	Repos     []repoView     `json:"repos"`
 	Paused    *time.Time     `json:"queue_paused_since,omitempty"`
@@ -470,6 +473,12 @@ type releaseLine struct {
 	Name  string     `json:"name"`
 	At    *time.Time `json:"at"`
 	Pulls []int      `json:"pulls"`
+}
+
+// heldLine is a repository whose next release someone holds while preparing it.
+type heldLine struct {
+	Repo   string      `json:"repo"`
+	Holder *holderView `json:"holder"`
 }
 
 type planView struct {
@@ -563,6 +572,15 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		if !seen[r.Repo] {
 			seen[r.Repo] = true
 			v.Releases = append(v.Releases, releaseLine{Repo: r.Repo, Name: r.Name, At: at(r.At), Pulls: r.Pulls})
+		}
+	}
+	holds, err := s.Store.ReleaseHolds()
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range holds {
+		if s.inScope(ctx, "", h.Repo) {
+			v.Held = append(v.Held, heldLine{Repo: h.Repo, Holder: s.holderView(ctx, h)})
 		}
 	}
 	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
@@ -1193,6 +1211,8 @@ type releaseView struct {
 	At    *time.Time     `json:"at"`
 	SHA   string         `json:"sha"`
 	Pulls []releasedPull `json:"pulls"`
+	// NextHolder, on the latest release of each repository, is who holds the next one while preparing it.
+	NextHolder *holderView `json:"next_release_held_by,omitempty"`
 }
 
 type releasedPull struct {
@@ -1217,6 +1237,7 @@ func listReleases(ctx context.Context, s *Server, args json.RawMessage) (any, er
 		return nil, err
 	}
 	out := []releaseView{}
+	seen := map[string]bool{}
 	for _, r := range rels {
 		if len(out) == limit(a.Limit, 10) {
 			break
@@ -1224,7 +1245,16 @@ func listReleases(ctx context.Context, s *Server, args json.RawMessage) (any, er
 		if (a.Repo != "" && !refers(a.Repo, r.Repo, r.Repo)) || !s.inScope(ctx, "", r.Repo) {
 			continue
 		}
-		out = append(out, s.releaseView(r))
+		v := s.releaseView(r)
+		if !seen[r.Repo] {
+			seen[r.Repo] = true
+			if h, held, err := s.Store.ReleaseHolder(r.Repo); err != nil {
+				return nil, err
+			} else if held {
+				v.NextHolder = s.holderView(ctx, h)
+			}
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

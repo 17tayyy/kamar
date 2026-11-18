@@ -492,12 +492,19 @@ function RepoSuggestion({ r, onUse }: { r: RepoSetting; onUse: (s: Suggestion) =
   );
 }
 
+// lines are the lines of a text, trimmed, without the empty ones.
+function lines(text: string) {
+  return text.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
 function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: string[]; save: Save; onClose: () => void }) {
   const [project, setProject] = useState(r.project);
   const [base, setBase] = useState(r.base);
   const [gates, setGates] = useState<string[]>(r.gates.length ? r.gates : []);
   const [linear, setLinear] = useState(r.linear);
   const [release, setRelease] = useState(r.release);
+  const [sections, setSections] = useState((r.release.sections || []).join("\n"));
+  const [files, setFiles] = useState((r.release.files || []).join("\n"));
   const [briefs, setBriefs] = useState(r.briefs || "");
   const [setup, setSetup] = useState(r.setup || "");
   const [verify, setVerify] = useState(r.verify || "");
@@ -506,7 +513,7 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
 
   async function submit() {
     setBusy(true);
-    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, setup, verify, linear, release, briefs }, t("settings.saved"));
+    const ok = await save("/settings/repos/update", { source: r.source, project, base, gates, setup, verify, linear, release: { ...release, sections: lines(sections), files: lines(files) }, briefs }, t("settings.saved"));
     setBusy(false);
     if (ok) onClose();
   }
@@ -597,6 +604,12 @@ function RepoEditor({ r, projects, save, onClose }: { r: RepoSetting; projects: 
         <div className="grid2">
           <input className="input mono" placeholder={t("settings.tags")} value={release.tags} onChange={(e) => setRelease({ ...release, tags: e.target.value })} />
           <input className="input mono" placeholder={t("settings.releaseBranch")} value={release.branch} onChange={(e) => setRelease({ ...release, branch: e.target.value })} />
+        </div>
+      </Field>
+      <Field label={t("settings.deploy")} desc={t("settings.deployDesc")} wide>
+        <div className="grid2">
+          <textarea className="textarea input" rows={3} placeholder={t("settings.deploySections")} value={sections} onChange={(e) => setSections(e.target.value)} />
+          <textarea className="textarea input mono" rows={3} placeholder={t("settings.deployFiles")} value={files} onChange={(e) => setFiles(e.target.value)} />
         </div>
       </Field>
       <div className="repo-editor-foot">

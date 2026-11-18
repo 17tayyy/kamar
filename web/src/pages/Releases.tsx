@@ -14,6 +14,7 @@ import { contextMenu } from "../components/ContextMenu";
 import { copyLink } from "../components/Menu";
 import { toast } from "../components/Toast";
 import { releasePath } from "./Release";
+import { actorName, nextPath } from "./NextRelease";
 
 // ReleaseItems are what a release can do, on a right click on it.
 function ReleaseItems({ r, close }: { r: Release; close: () => void }) {
@@ -96,7 +97,11 @@ export function Releases() {
                   </div>
                   {pending.map((g) => (
                     <div key={g.repo}>
-                      {many && <div className="tl-repo faint">{g.repo}</div>}
+                      <a className="tl-repo faint" {...link(nextPath(g.repo))}>
+                        {many && g.repo + " · "}
+                        {latest.get(g.repo)?.next_release_held_by && t("next.heldBy", { who: actorName(latest.get(g.repo)!.next_release_held_by!.by, latest.get(g.repo)!.next_release_held_by!.you) }) + " · "}
+                        {t("next.open")} ›
+                      </a>
                       {g.pulls.map((p) => (
                         <a className="tl-pull" key={p.pull} {...link("/pulls/" + p.pull.replace("#", "/"))}>
                           <span className="faint num">#{p.pull.split("#")[1]}</span> <span className="tl-title">{p.title}</span>

@@ -17,6 +17,7 @@ import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
 import { Pulls } from "./pages/Pulls";
+import { NextRelease } from "./pages/NextRelease";
 import { Release } from "./pages/Release";
 import { Releases } from "./pages/Releases";
 import { Settings, SettingsNav } from "./pages/Settings";
@@ -167,6 +168,7 @@ function Shell() {
   else if (match("/tasks", path)) page = <Tasks onNewTask={newTask} />;
   else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;
   else if (match("/pulls", path)) page = <Pulls />;
+  else if ((m = match("/releases/next/:owner/:name", path))) page = <NextRelease owner={m.owner} name={m.name} key={path} />;
   else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;

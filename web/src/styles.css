@@ -2683,6 +2683,14 @@ span.lines {
   font-weight: var(--w-medium);
 }
 
+a.tl-repo {
+  display: block;
+}
+
+a.tl-repo:hover {
+  color: var(--text);
+}
+
 .tl-repo + .tl-pull {
   border-top: none;
 }

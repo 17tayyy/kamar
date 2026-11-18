@@ -47,7 +47,10 @@ folder, which you can also write by hand; kamar reads it again when it changes:
 repos:
   - source: ~/code/myproject      # a checkout, or a URL git can clone
     gates: ["go vet ./...", "go test ./..."]
-    release: {tags: "v*"}         # or {branch: main}: what reaching production means
+    release:
+      tags: "v*"                  # or branch: main: what reaching production means
+      sections: ["Steps to deploy"]   # optional: sections of each PR's description to show
+      files: ["scripts/**"]           # optional: files each PR touches to show
 ```
 
 - Nothing starts on its own. Tasks made in the app or Claude Code, or taken from Linear, wait
@@ -66,6 +69,13 @@ repos:
   a brief whole, and `kamar releases` shows what reached production and why. `kamar sync`
   reads the pull requests and releases and briefs them at once, as `kamar serve` does every few
   minutes; it was called `kamar watch` before, a name that now follows tasks.
+- Each repository's next release has a page under Production: the pull requests merged since
+  its latest release with their briefs and risks, the sections of their descriptions and the
+  files that `release.sections` and `release.files` pick, the brain's notes with
+  `pending: release`, and a checklist that records who checked each thing and when. One
+  Claude Code session, or you from the app, holds the release while preparing it; another
+  that tries gets told who holds it and since when. It is let go by hand, or on its own when
+  the new tag appears. Kamar never tags nor deploys.
 - Kamar's plugin for Claude Code (`claude plugin marketplace add <this repository>`, then
   `claude plugin install kamar@kamar`) gives every session the same: what is going on, the
   tasks, the pull requests and their briefs, the releases, and work to queue, answer, stop
