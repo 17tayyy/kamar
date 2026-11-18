@@ -136,6 +136,24 @@ each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
 user slice.
 
+### Deploying the server
+
+`KAMAR_DEPLOY_SSH=<user@host> make deploy` updates a server that runs kamar as the systemd
+service `kamar`. It refuses a tree with uncommitted changes, runs `go vet` and `go test`, and
+asks the server for the tasks running anywhere, the server or your computers: while there are
+some, it lists them and where they run, and stops. Then it runs `make server`, installs the
+Linux binary as `/usr/local/bin/kamar` and those of `build/dist/` in the `dist` folder of the
+service's data, owned by its user, restarts the service, and checks it is active and says the
+version just built. If a step fails it stops and says which.
+
+- `WAIT=1` pauses the queue instead of refusing, waits for the running tasks to end, deploys,
+  and resumes the queue at the end, also when the deploy fails.
+- `FORCE=1` deploys without looking at the tasks.
+
+The ssh user needs `sudo` on the server; it asks for a password when you run it at a terminal.
+The first deploy onto a kamar older than `kamar tasks --running` cannot list the tasks: check
+them with `kamar tasks` there and deploy with `FORCE=1`.
+
 ## How it is meant to work
 
 - **One Go program.** `kamar serve` runs the factory and the API on one SQLite database,

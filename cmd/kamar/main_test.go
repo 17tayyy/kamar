@@ -146,6 +146,9 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	if !strings.Contains(out, ids[0]+"  queued") || !strings.Contains(out, ids[1]+"  cancelled") {
 		t.Errorf("tasks before serving:\n%s", out)
 	}
+	if out, err := execute(t, "tasks", "--running"); err != nil || out != "" {
+		t.Errorf("tasks --running with none running = %q, %v", out, err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	out, err := executeCtx(t, ctx, "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1")

@@ -583,6 +583,24 @@ func (s *Store) List(limit int) ([]Task, error) {
 	return tasks, rows.Err()
 }
 
+// Running returns the tasks running now, on kamar's server or on any computer, oldest first.
+func (s *Store) Running() ([]Task, error) {
+	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks WHERE state = ? ORDER BY started_at, rowid`, Running)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []Task
+	for rows.Next() {
+		t, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, t)
+	}
+	return tasks, rows.Err()
+}
+
 // SetUsage keeps the plan's usage as the latest run reported it.
 func (s *Store) SetUsage(u agent.Usage) error {
 	data, err := json.Marshal(u)

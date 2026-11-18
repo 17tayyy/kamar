@@ -1,0 +1,231 @@
+package scripts
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// fakes stand in for the tools make deploy calls: ssh and scp run on this computer, in place of the server; sudo
+// drops its options; systemctl answers for a kamar service; go and make only say they ran, and make leaves a fake
+// kamar that prints its version and the running tasks the test names.
+var fakes = map[string]string{
+	"ssh": `while [ "${1#-}" != "$1" ]; do shift; done
+shift
+echo "ssh $*" >> "$FAKE/log"
+exec sh -c "$*"`,
+	"scp": `files=""
+while [ $# -gt 1 ]; do
+	case $1 in -*) ;; *) files="$files $1" ;; esac
+	shift
+done
+echo "scp$files" >> "$FAKE/log"
+cp -r $files "${1#*:}"`,
+	"sudo": `while [ $# -gt 0 ]; do case $1 in -u) shift 2 ;; -*) shift ;; *) break ;; esac; done
+exec "$@"`,
+	"systemctl": `echo "systemctl $*" >> "$FAKE/log"
+case "$*" in
+"show -p User --value kamar") id -un ;;
+"show -p MainPID --value kamar") echo 0 ;;
+"show -p Environment --value kamar") echo "KAMAR_DATA=$FAKE/data LANG=C" ;;
+"is-active --quiet kamar") [ ! -f "$FAKE/inactive" ] ;;
+esac`,
+	"go": `echo "go $*" >> "$FAKE/log"`,
+	"make": `echo "make $*" >> "$FAKE/log"
+version=${2#VERSION=}
+mkdir -p build/dist
+printf '#!/bin/sh\ncase $1 in version) echo kamar %s ;; *) exec "$FAKE/kamar-tasks" "$@" ;; esac\n' "$version" > build/kamar-linux-amd64
+chmod +x build/kamar-linux-amd64
+echo mac > build/dist/kamar-darwin-arm64`,
+	"kamar-tasks": `echo "kamar $* as KAMAR_DATA=$KAMAR_DATA" >> "$FAKE/log"
+case $1 in
+tasks)
+	if [ -s "$FAKE/running" ]; then
+		head -n 1 "$FAKE/running"
+		tail -n +2 "$FAKE/running" > "$FAKE/rest"
+		mv "$FAKE/rest" "$FAKE/running"
+	fi ;;
+esac`,
+}
+
+type deploy struct {
+	repo, fake string
+	env        []string
+}
+
+func setup(t *testing.T) deploy {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("make deploy runs on a Unix shell")
+	}
+	// Reading the scripts makes go test's cache depend on them, since it does not see what a test runs.
+	for _, f := range []string{"deploy.sh", "deploy-remote.sh"} {
+		if _, err := os.ReadFile(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := deploy{repo: t.TempDir(), fake: t.TempDir()}
+	bin := filepath.Join(d.fake, "bin")
+	os.MkdirAll(bin, 0o755)
+	os.MkdirAll(filepath.Join(d.fake, "data"), 0o755)
+	for name, body := range fakes {
+		path := filepath.Join(bin, name)
+		if name == "kamar-tasks" {
+			path = filepath.Join(d.fake, name)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := "#!/bin/sh\ncase $1 in version) echo kamar old ;; *) exec \"$FAKE/kamar-tasks\" \"$@\" ;; esac\n"
+	if err := os.WriteFile(filepath.Join(d.fake, "kamar"), []byte(server), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "FAKE="+d.fake, "KAMAR_DEPLOY_BIN="+filepath.Join(d.fake, "kamar"),
+		"KAMAR_DEPLOY_SETTLE=0", "KAMAR_DEPLOY_POLL=0", "KAMAR_DEPLOY_SSH=deploy@kamar.test", "WAIT=", "FORCE=",
+		"HOME="+d.fake, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd.Dir, cmd.Env = d.repo, d.env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	os.WriteFile(filepath.Join(d.repo, ".gitignore"), []byte("/build/\n"), 0o644)
+	git("add", ".")
+	git("commit", "-q", "-m", "first")
+	return d
+}
+
+func (d deploy) run(t *testing.T, env ...string) (string, error) {
+	t.Helper()
+	script, err := filepath.Abs("deploy.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", script)
+	cmd.Dir, cmd.Env = d.repo, append(d.env, env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (d deploy) log() string {
+	b, _ := os.ReadFile(filepath.Join(d.fake, "log"))
+	return string(b)
+}
+
+func (d deploy) running(t *testing.T, lines ...string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(d.fake, "running"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (d deploy) version(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command(filepath.Join(d.fake, "kamar"), "version").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestDeployNeedsTheServer(t *testing.T) {
+	d := setup(t)
+	out, err := d.run(t, "KAMAR_DEPLOY_SSH=")
+	if err == nil || !strings.Contains(out, "KAMAR_DEPLOY_SSH is not set") || d.log() != "" {
+		t.Errorf("without KAMAR_DEPLOY_SSH: %v\n%s\nlog:\n%s", err, out, d.log())
+	}
+}
+
+func TestDeployRefusesAnUncommittedTree(t *testing.T) {
+	d := setup(t)
+	os.WriteFile(filepath.Join(d.repo, "new.go"), []byte("package x\n"), 0o644)
+	out, err := d.run(t)
+	if err == nil || !strings.Contains(out, "uncommitted changes") || !strings.Contains(out, "failed at: checking the tree is committed") || d.log() != "" {
+		t.Errorf("with a dirty tree: %v\n%s\nlog:\n%s", err, out, d.log())
+	}
+}
+
+func TestDeployRefusesWhileTasksRun(t *testing.T) {
+	d := setup(t)
+	d.running(t, "ab12cd34 on desktop, since 5m: Fix the pager")
+	out, err := d.run(t)
+	if err == nil || !strings.Contains(out, "ab12cd34 on desktop, since 5m: Fix the pager") || !strings.Contains(out, "tasks are running") {
+		t.Errorf("with a task running: %v\n%s", err, out)
+	}
+	log := d.log()
+	if !strings.Contains(log, "go vet ./...") || !strings.Contains(log, "go test ./...") || strings.Contains(log, "make") || strings.Contains(log, "restart") {
+		t.Errorf("it checked the code and then built or restarted anyway:\n%s", log)
+	}
+	if d.version(t) != "kamar old" {
+		t.Error("it installed kamar")
+	}
+}
+
+func TestDeployInstallsAndChecksTheVersion(t *testing.T) {
+	d := setup(t)
+	out, err := d.run(t)
+	if err != nil || !strings.Contains(out, "deployed kamar") {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	head, _ := exec.Command("git", "-C", d.repo, "rev-parse", "--short", "HEAD").Output()
+	want := "kamar " + strings.TrimSpace(string(head))
+	if got := d.version(t); got != want {
+		t.Errorf("installed %q, want %q", got, want)
+	}
+	if b, err := os.ReadFile(filepath.Join(d.fake, "data", "dist", "kamar-darwin-arm64")); err != nil || string(b) != "mac\n" {
+		t.Errorf("dist in the data folder: %q, %v", b, err)
+	}
+	log := d.log()
+	for _, want := range []string{"kamar tasks --running as KAMAR_DATA=" + d.fake + "/data", "make server VERSION=", "systemctl restart kamar", "systemctl is-active --quiet kamar"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the log lacks %q:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "pause") || strings.Contains(log, "resume") {
+		t.Errorf("it paused the queue without WAIT:\n%s", log)
+	}
+	if strings.Index(log, "go test") > strings.Index(log, "tasks --running") || strings.Index(log, "tasks --running") > strings.Index(log, "make server") {
+		t.Errorf("the steps ran out of order:\n%s", log)
+	}
+}
+
+func TestDeployWaitsForTheRunningTasks(t *testing.T) {
+	d := setup(t)
+	d.running(t, "ab12cd34 on desktop, since 5m: Fix the pager", "ab12cd34 on desktop, since 6m: Fix the pager")
+	out, err := d.run(t, "WAIT=1")
+	if err != nil || !strings.Contains(out, "waiting for:\nab12cd34 on desktop") || !strings.Contains(out, "deployed kamar") {
+		t.Fatalf("deploy with WAIT=1: %v\n%s", err, out)
+	}
+	log := d.log()
+	pause, restart, resume := strings.Index(log, "kamar pause"), strings.Index(log, "restart kamar"), strings.Index(log, "kamar resume")
+	if pause < 0 || restart < pause || resume < restart {
+		t.Errorf("it did not pause, deploy and resume, in that order:\n%s", log)
+	}
+}
+
+func TestDeployResumesTheQueueWhenItFails(t *testing.T) {
+	d := setup(t)
+	os.WriteFile(filepath.Join(d.fake, "inactive"), nil, 0o644)
+	out, err := d.run(t, "WAIT=1")
+	if err == nil || !strings.Contains(out, "kamar is not active after the restart") || !strings.Contains(out, "failed at: installing and restarting kamar") {
+		t.Errorf("with the service down after the restart: %v\n%s", err, out)
+	}
+	if !strings.Contains(d.log(), "kamar resume") {
+		t.Errorf("the queue stayed paused:\n%s", d.log())
+	}
+}
+
+func TestDeployForcedDoesNotLookAtTheTasks(t *testing.T) {
+	d := setup(t)
+	d.running(t, "ab12cd34 on desktop, since 5m: Fix the pager")
+	out, err := d.run(t, "FORCE=1")
+	if err != nil || !strings.Contains(out, "deployed kamar") || strings.Contains(d.log(), "tasks --running") {
+		t.Errorf("deploy with FORCE=1: %v\n%s\nlog:\n%s", err, out, d.log())
+	}
+}
