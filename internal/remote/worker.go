@@ -94,16 +94,41 @@ func (w *Worker) Run(ctx context.Context) error {
 		if draining.Load() {
 			slots, claimWait = 0, 0
 		}
-		c, err := w.Client.Claim(ctx, w.Machine, slots, ids, claimWait)
+		// A drain cuts short the claim that waits for work, so that the server gives no task to a worker told to take
+		// none, and asks again at once with no slots.
+		var drain <-chan struct{}
+		if !draining.Load() {
+			drain = w.Drain
+		}
+		claimCtx, cancelClaim := context.WithCancel(ctx)
+		claimed := make(chan struct{})
+		go func() {
+			select {
+			case <-drain:
+				cancelClaim()
+			case <-claimed:
+			}
+		}()
+		c, err := w.Client.Claim(claimCtx, w.Machine, slots, ids, claimWait)
+		close(claimed)
+		cut := claimCtx.Err() != nil
+		cancelClaim()
 		if ctx.Err() != nil {
 			break
+		}
+		if err != nil && cut {
+			continue
 		}
 		if err != nil {
 			if !failing {
 				w.say("kamar's server cannot be reached: " + err.Error())
 				failing = true
 			}
-			sleep(ctx, backoff)
+			select {
+			case <-ctx.Done():
+			case <-drain:
+			case <-time.After(backoff):
+			}
 			backoff = min(backoff*2, time.Minute)
 			continue
 		}
@@ -377,13 +402,6 @@ func (w *Worker) wait() time.Duration {
 func (w *Worker) say(line string) {
 	if w.Say != nil {
 		w.Say(line)
-	}
-}
-
-func sleep(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
 	}
 }
 

@@ -32,9 +32,11 @@ type workerState struct {
 	Hostname string `json:"hostname"`
 	Running  bool   `json:"running"`
 	Problem  string `json:"problem,omitempty"`
-	// Tasks is how many tasks stopping it would cancel, when the page asked to stop it and it runs some.
+	// Tasks is how many tasks stopping it would cancel, when the page asked to stop it and it runs some; -1 when it
+	// runs and cannot say.
 	Tasks int `json:"tasks,omitempty"`
-	// Updating says the app updates itself once kamar worker finishes the UpdateWaits tasks it runs, and stops.
+	// Updating says the app updates itself once kamar worker finishes the UpdateWaits tasks it runs, and stops; -1
+	// when kamar worker has not yet taken the ask to.
 	Updating    bool `json:"updating,omitempty"`
 	UpdateWaits int  `json:"updateWaits,omitempty"`
 }
@@ -78,6 +80,9 @@ func handleWorker(raw string, s *settings, w *keeper.Keeper) (workerState, error
 			var b keeper.Busy
 			if errors.As(err, &b) {
 				busy = b.Tasks
+				if b.Unknown {
+					busy = -1
+				}
 			}
 			break
 		}

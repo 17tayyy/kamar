@@ -18,6 +18,7 @@ type worker struct {
 	stopped  bool
 	asked    []string
 	noDrain  bool
+	noState  bool
 	started  int
 }
 
@@ -35,6 +36,9 @@ func (w *worker) State() (Report, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.asked = append(w.asked, "state")
+	if w.noState {
+		return Report{}, errors.New(`unknown command "state" for "kamar worker"`)
+	}
 	return Report{Running: !w.stopped, Tasks: w.tasks, Draining: w.draining}, nil
 }
 
@@ -128,8 +132,11 @@ func TestAnUpdateWaitsForTheTasksToEnd(t *testing.T) {
 		t.Fatal("the app updated before kamar worker's tasks ended")
 	case <-time.After(100 * time.Millisecond):
 	}
-	if n, _ := k.AfterDrain(func() { close(updated) }); n != 2 {
-		t.Errorf("asked again, the keeper waits for %d tasks", n)
+	if n, _ := k.AfterDrain(func() { close(updated) }); n != 1 {
+		t.Errorf("asked again with one task left, the keeper waits for %d tasks", n)
+	}
+	if _, _, _, waiting := k.State(); waiting != 1 {
+		t.Errorf("with one task left, the keeper says it waits for %d", waiting)
 	}
 	w.end()
 	select {
@@ -170,14 +177,53 @@ func TestAnUpdateWithNoTasksGoesAhead(t *testing.T) {
 	}
 }
 
-func TestAnUpdateSaysWhenTheWorkerCannotDrain(t *testing.T) {
-	w := &worker{tasks: 1, noDrain: true}
+func TestAnUpdateWaitsForAWorkerThatCannotDrainYet(t *testing.T) {
+	w := &worker{tasks: 1, noDrain: true, noState: true}
 	k := running(t, w)
-	if _, err := k.AfterDrain(func() { t.Error("updated") }); err == nil {
-		t.Fatal("an old kamar worker, which cannot drain, did not stop the wait")
+	k.DrainAgain = 20 * time.Millisecond
+	updated := make(chan struct{})
+	if _, err := k.AfterDrain(func() { close(updated) }); err == nil {
+		t.Fatal("an old kamar worker, which cannot drain, did not say so")
 	}
-	if on, _, draining, _ := k.State(); !on || draining {
-		t.Errorf("after a drain that failed, running %v, draining %v", on, draining)
+	if _, err := k.AfterDrain(func() { close(updated) }); err == nil {
+		t.Error("asked again, the keeper did not say kamar worker has not taken the drain yet")
+	}
+	if on, _, draining, waiting := k.State(); !on || !draining || waiting != -1 {
+		t.Errorf("waiting for an old kamar worker: running %v, draining %v, waiting %d", on, draining, waiting)
+	}
+	select {
+	case <-updated:
+		t.Fatal("the app updated, cancelling the task of a kamar worker that could not drain")
+	case <-time.After(200 * time.Millisecond):
+	}
+	// kamar worker updates itself once it runs no task, and the new one drains.
+	w.mu.Lock()
+	w.noDrain, w.noState = false, false
+	w.mu.Unlock()
+	time.Sleep(200 * time.Millisecond)
+	if _, _, _, waiting := k.State(); waiting != 1 {
+		t.Errorf("once kamar worker drains, the keeper waits for %d tasks", waiting)
+	}
+	w.end()
+	select {
+	case <-updated:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app did not update once kamar worker drained")
+	}
+	if said := w.said(); slices.Contains(said, "terminate") || slices.Contains(said, "kill") {
+		t.Errorf("updating, the app cut kamar worker short: %v", said)
+	}
+}
+
+func TestStoppingByHandWhenTheWorkerCannotSaySaysSoFirst(t *testing.T) {
+	w := &worker{tasks: 1, noState: true}
+	k := running(t, w)
+	var busy Busy
+	if err := k.Stop(false); !errors.As(err, &busy) || !busy.Unknown {
+		t.Fatalf("stopping a kamar worker that cannot say what it runs = %v", err)
+	}
+	if on, _, _, _ := k.State(); !on {
+		t.Error("kamar worker stopped before the user said so")
 	}
 }
 

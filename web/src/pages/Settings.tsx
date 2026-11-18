@@ -1047,7 +1047,7 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [asked, setAsked] = useState(0);
-  // cancels is how many tasks stopping kamar worker here would cancel, once the app said so.
+  // cancels is how many tasks stopping kamar worker here would cancel, once the app said so; -1 when it cannot say.
   const [cancels, setCancels] = useState(0);
   useEffect(() => {
     setError(undefined);
@@ -1125,9 +1125,11 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
           <span className="sub wrap">
             {state.enabled
               ? state.updating
-                ? state.updateWaits
+                ? state.updateWaits && state.updateWaits > 0
                   ? tn("where.thisUpdating", state.updateWaits)
-                  : t("app.updating")
+                  : state.updateWaits
+                    ? t("where.thisUpdatingSome")
+                    : t("app.updating")
                 : online
                   ? t("where.thisWorking", { name: state.machine })
                   : state.problem || t("where.thisStarting", { name: state.machine })
@@ -1136,13 +1138,13 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
         </span>
         {state.enabled && (
           <span className="end">
-            {cancels > 0 ? (
+            {cancels !== 0 ? (
               <>
                 <button className="btn quiet" disabled={busy} onClick={() => setCancels(0)}>
                   {t("common.cancel")}
                 </button>
                 <button className="btn danger" disabled={busy} onClick={() => disable(true)}>
-                  {tn("where.thisOffAnyway", cancels)}
+                  {cancels < 0 ? t("where.thisOffAnywaySome") : tn("where.thisOffAnyway", cancels)}
                 </button>
               </>
             ) : (
@@ -1177,7 +1179,11 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
           </div>
         </div>
       )}
-      {state.enabled && cancels > 0 && <div className="error" style={{ margin: "0 14px 12px" }}>{tn("where.thisBusy", cancels)}</div>}
+      {state.enabled && cancels !== 0 && (
+        <div className="error" style={{ margin: "0 14px 12px" }}>
+          {cancels < 0 ? t("where.thisBusySome") : tn("where.thisBusy", cancels)}
+        </div>
+      )}
       {state.enabled && error && <div className="error" style={{ margin: "0 14px 12px" }}>{error}</div>}
     </div>
   );
