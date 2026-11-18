@@ -58,6 +58,16 @@ has_env() { grep -qxzF "$2" "/proc/$1/environ" 2>/dev/null; }
 
 alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 
+# set_state records one value of the run in state.env as soon as it is known, so that cleanup finds what a launch
+# started even when the launch dies halfway.
+set_state() { # set_state KEY VALUE
+	local tmp="$STATE.new"
+	grep -v "^$1=" "$STATE" > "$tmp" || true
+	printf "%s='%s'\n" "$1" "$2" >> "$tmp"
+	chmod 600 "$tmp"
+	mv "$tmp" "$STATE"
+}
+
 # guard_snapshot records what the user's own kamar looks like, from file metadata and the process table only: it never
 # opens a file of ~/.config/kamar.
 guard_snapshot() {
@@ -99,13 +109,28 @@ cmd_launch() {
 	[ "${1:-}" = "--no-web" ] && web=0
 	if [ -f "$STATE" ]; then
 		load
-		alive "${SERVER_PID:-}" && die "an isolated kamar of this checkout runs already at http://127.0.0.1:$PORT: verify-kamar cleanup first"
-		say "a stopped run was left in $RUN: cleaning it up first"
-		cmd_cleanup >/dev/null
+		alive "${SERVER_PID:-}" && die "an isolated kamar of this checkout runs already at http://127.0.0.1:${PORT:-?}: verify-kamar cleanup first"
 	fi
+	if [ -d "$RUN" ]; then
+		say "a stopped run was left in $RUN: cleaning it up first"
+		local rc=0
+		cmd_cleanup >/dev/null || rc=$?
+		# 3 is only the guard seeing the user's kamar change, which the run left behind did not cause by itself: say
+		# so and go on. Anything else left processes, ports or the folder behind: stop.
+		case $rc in
+		0) ;;
+		3) say "the user's kamar changed while that run was left (see guard.md in the evidence): launching anyway" ;;
+		*) die "cleaning up the run left in $RUN failed: run verify-kamar cleanup and read what it says" ;;
+		esac
+	fi
+	local chrome
+	chrome="$(ls -d "$REAL_HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
+	[ -x "$chrome" ] || die "no Chromium in ~/.cache/ms-playwright: the browser recipe needs one"
 	mkdir -p "$RUN"/{bin,logs,agent,chrome,tmp} "$RUN"/server/{home,data,brain,tmp} "$RUN"/worker/{home,data,brain,tmp}
 	EVID="$(evidence_dir)"
 	mkdir -p "$EVID"
+	: > "$STATE"
+	set_state EVID "$EVID"
 	guard_snapshot > "$RUN/guard-before.txt"
 
 	local version
@@ -138,30 +163,22 @@ brain: {off: true}
 YAML
 	iso server kamar-seed --data "$RUN/server/data" --repo "$src" --machine "$MACHINE" > "$RUN/seed.json" || die "seeding failed"
 	TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$RUN/seed.json")"
+	set_state TOKEN "$TOKEN"
 	PORT="$(free_port)"
 	CDP_PORT="$(free_port)"
+	set_state PORT "$PORT"
+	set_state CDP_PORT "$CDP_PORT"
+	set_state VERSION "$version"
 
 	ISO_EXEC=1 iso server setsid kamar serve --listen "127.0.0.1:$PORT" --watch 0 --agents 1 --claude "$RUN/bin/claude" --author "$AUTHOR" \
 		> "$RUN/logs/server.log" 2>&1 < /dev/null &
 	SERVER_PID=$!
-	local chrome
-	chrome="$(ls -d "$REAL_HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
-	[ -x "$chrome" ] || die "no Chromium in ~/.cache/ms-playwright: the browser recipe needs one"
+	set_state SERVER_PID "$SERVER_PID"
 	VERIFY_KAMAR_RUN="$RUN" setsid "$chrome" --headless=new --remote-debugging-port="$CDP_PORT" --remote-debugging-address=127.0.0.1 \
 		--user-data-dir="$RUN/chrome" --no-first-run --no-default-browser-check --disable-gpu --lang=en-US about:blank \
 		> "$RUN/logs/chrome.log" 2>&1 < /dev/null &
 	CHROME_PID=$!
-	cat > "$STATE" <<STATE
-PORT=$PORT
-CDP_PORT=$CDP_PORT
-TOKEN=$TOKEN
-SERVER_PID=$SERVER_PID
-CHROME_PID=$CHROME_PID
-WORKER_PID=
-VERSION=$version
-EVID='$EVID'
-STATE
-	chmod 600 "$STATE"
+	set_state CHROME_PID "$CHROME_PID"
 	local i
 	for i in $(seq 1 60); do
 		if grep -q "kamar's apps reach it at" "$RUN/logs/server.log" && api GET /status >/dev/null 2>&1 \
@@ -191,7 +208,7 @@ cmd_worker() {
 	fi
 	ISO_EXEC=1 iso worker setsid kamar worker --claude "$RUN/bin/claude" --author "$AUTHOR" > "$RUN/logs/worker.log" 2>&1 < /dev/null &
 	WORKER_PID=$!
-	sed -i "s/^WORKER_PID=.*/WORKER_PID=$WORKER_PID/" "$STATE"
+	set_state WORKER_PID "$WORKER_PID"
 	local i
 	for i in $(seq 1 40); do
 		if grep -q "running here, as" "$RUN/logs/worker.log" && api GET /machines | grep -q "\"$MACHINE\""; then
@@ -310,12 +327,19 @@ ours_left() {
 	true
 }
 
+# cleanup returns 0 when all is clean, 2 when processes or ports of the run are left (and keeps the run's folder, to
+# look at), and 3 when it cleaned up but the guard saw the user's kamar change.
 cmd_cleanup() {
-	if [ ! -f "$STATE" ]; then
+	if [ ! -d "$RUN" ]; then
 		echo "nothing to clean up in $RUN"
 		return 0
 	fi
-	load
+	PORT="" CDP_PORT="" SERVER_PID="" CHROME_PID="" WORKER_PID="" EVID=""
+	# shellcheck disable=SC1090
+	[ -f "$STATE" ] && . "$STATE"
+	[ -n "$EVID" ] || EVID="$(evidence_dir)"
+	mkdir -p "$EVID"
+	[ -f "$EVID/log.md" ] || printf '# verify-kamar\n\n' > "$EVID/log.md"
 	stop_group "${WORKER_PID:-}"
 	stop_group "${SERVER_PID:-}"
 	stop_group "${CHROME_PID:-}"
@@ -324,8 +348,9 @@ cmd_cleanup() {
 	for p in $(ours_left); do kill -KILL "$p" 2>/dev/null || true; done
 	sleep 0.5
 	left="$(ours_left | tr '\n' ' ')"
-	for port in "$PORT" "$CDP_PORT"; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
+	for port in $PORT $CDP_PORT; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
 	guard_snapshot > "$RUN/guard-after.txt"
+	[ -f "$RUN/guard-before.txt" ] || cp "$RUN/guard-after.txt" "$RUN/guard-before.txt"
 	diff -u "$RUN/guard-before.txt" "$RUN/guard-after.txt" > "$RUN/guard.diff" || guard=changed
 	{
 		echo "# The user's own kamar, before and after this run"
@@ -341,14 +366,14 @@ cmd_cleanup() {
 	} > "$EVID/guard.md"
 	printf -- "- %s cleanup: processes of the run left: %s; ports still listening: %s; the user's kamar: %s\n" "$(date +%H:%M:%S)" \
 		"${left:-none}" "${ports:-none}" "$guard" >> "$EVID/log.md"
-	[ -z "$left" ] || die "processes of this run are still alive: $left"
-	[ -z "$ports" ] || die "ports still listening:$ports"
+	[ -z "$left" ] || { say "processes of this run are still alive: $left"; return 2; }
+	[ -z "$ports" ] || { say "ports still listening:$ports"; return 2; }
 	chmod -R u+w "$RUN" 2>/dev/null || true
 	find "$RUN" -mindepth 1 -delete
 	rmdir "$RUN"
-	echo "cleaned up: no process of the run left, ports $PORT and $CDP_PORT free, the user's kamar $guard"
+	echo "cleaned up: no process of the run left, ports ${PORT:-none} ${CDP_PORT:-} free, the user's kamar $guard"
 	echo "evidence kept in $EVID"
-	[ "$guard" = same ]
+	[ "$guard" = same ] || return 3
 }
 
 cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d'; }

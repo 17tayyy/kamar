@@ -37,6 +37,18 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 			t.Errorf("%s = %+v, %v; want %s", key, task, err, state)
 		}
 	}
+	for _, key := range []string{"done", "asks", "needs_human"} {
+		task, _ := s.Get(got.Tasks[key])
+		var r factory.Report
+		if err := json.Unmarshal(task.Report, &r); err != nil || len(r.Rounds) == 0 || r.Worktree.Dir == "" {
+			t.Fatalf("%s's report = %+v, %v", key, r, err)
+		}
+		for _, rd := range r.Rounds {
+			if rd.Agent.SessionID == "" {
+				t.Errorf("round %d of %s has no agent session, so the app offers no way to go on with it", rd.Number, key)
+			}
+		}
+	}
 	if asks, _ := s.Get(got.Tasks["asks"]); asks.Machine != "laptop" {
 		t.Errorf("the task that asks ran on %q", asks.Machine)
 	}

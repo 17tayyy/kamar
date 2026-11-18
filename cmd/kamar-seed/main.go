@@ -148,10 +148,10 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	}
 
 	human := factory.Report{NeedsHuman: true, Why: "the reviewer still blocks it after 2 rounds", Rounds: []factory.Round{
-		{Number: 1, Agent: agent.Result{Text: "Added the date to the greeting.", Turns: 5}, Gates: []gates.Outcome{passed},
+		{Number: 1, Agent: agent.Result{Text: "Added the date to the greeting.", Turns: 5, SessionID: "seed-needs-human"}, Gates: []gates.Outcome{passed},
 			Review: &factory.Review{Summary: "It prints the date in the server's zone.",
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "the date ignores the user's time zone"}}}},
-		{Number: 2, Agent: agent.Result{Text: "Used UTC.", Turns: 3}, Gates: []gates.Outcome{passed},
+		{Number: 2, Agent: agent.Result{Text: "Used UTC.", Turns: 3, SessionID: "seed-needs-human"}, Gates: []gates.Outcome{passed},
 			Review: &factory.Review{Summary: "UTC is not the user's zone either.",
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "UTC is not the user's time zone", Fix: "read TZ"}}}},
 	}}

@@ -196,9 +196,11 @@ $V cleanup
 Stops what this run started and nothing else: the worker, the server and Chromium by the process groups launch
 recorded, each only if its environment carries this run's marker (TERM, then KILL after 10 s); then any process left
 with that marker or working inside `$RUN`, such as an agent. It checks that no such process is left and that both
-ports are free, writes `guard.md` and a line in `log.md`, and deletes `$RUN`. The evidence folder stays. It exits
-non-zero when a process or a port is left, or when the user's kamar changed. Run it after every attempt, failed ones
-too.
+ports are free, writes `guard.md` and a line in `log.md`, and deletes `$RUN`. The evidence folder stays. It exits 2
+when a process or a port is left (and keeps `$RUN` to look at), and 3 when it cleaned up but the user's kamar changed.
+Run it after every attempt, failed ones too: launch records each pid in `$RUN/state.env` as soon as it starts it, so
+a launch that died halfway is cleaned up whole, and a `$RUN` with no pids at all is still deleted. Launch itself
+cleans up a run it finds left, goes on with a warning when only the guard saw a change, and stops otherwise.
 
 The guard compares, from before launch to cleanup, the names, sizes and modification times of `~/.config/kamar/`
 (no file there is opened), the size and time of `~/.local/bin/kamar`, and the pid and start time of the user's

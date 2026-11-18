@@ -36,8 +36,10 @@ Preconditions:
 - **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s
   `$RUN/logs/worker.log` says `<id> started` on the worker, which shows the answer reached the computer that ran it.
   The seeded task then fails with `the task's worktree is gone` (see Gotchas).
-- **Go on with a stopped task.** `$V browse go-on goto=/tasks/$H "fill=.go-on textarea::Read TZ." "click=.go-on button.primary" shot=after`,
-  then `$V cli go-on -- kamar task $H` says it is queued again, on the server.
+- **Go on with a stopped task.** `$V browse go-on goto=/tasks/$H "fill=.go-on textarea::Read TZ." "click=.go-on button.primary" shot=after`.
+  The server, with an agent free, takes it within a second: `$RUN/logs/server.log` says `<id> started` and then
+  `failed: the task's worktree is gone`, and `$V cli go-on -- kamar task $H` says `failed` with that error (seen
+  2026-11-18). That the server took it again proves the go-on reached it; the round itself cannot run (see Gotchas).
 - **MCP.** `$V mcp answer answer_task "{\"id\":\"$A\",\"answer\":\"adiós\"}"` answers without the web; the second
   view is `kamar task $A`.
 
@@ -47,6 +49,8 @@ Preconditions:
   `the task's worktree is gone` (seen 2026-11-18). That is kamar's answer for a removed worktree, not a fault of the
   journey; the full round trip, answer included, is [the worker journey](./worker-end-to-end.md)'s.
 - The answer shows as `You` only once the next round ran, attached to that round.
+- Going on with the seeded `needs_human` task races the server: it runs with `--agents 1` and nothing else queued, so
+  the task is `queued` for well under a second and then `failed`. Do not assert `queued`; read the server log.
 - The double asks only when the task's text has `[ask]`, once per worktree.
 - The send button stays disabled until the box has text; `Control+Enter` in the box sends too.
 - Answering an `asks` task with no worker running leaves it queued for `verify-worker`, which the page says.
