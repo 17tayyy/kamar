@@ -100,6 +100,14 @@ func TestTheAgentIsToldHowToTryTheChange(t *testing.T) {
 			t.Errorf("the prompt lacks %q", want)
 		}
 	}
+	for _, verify := range []string{"", "make dev"} {
+		p, _ := implementPrompt(w, "Add a skill", "", verify, nil)
+		for _, want := range []string{"The exception is .claude/skills/: when the task is about skills", "use the terminal, with mkdir -p and cat > .claude/skills/<name>/SKILL.md <<'EOF'", "Leave the rest of .claude/ alone."} {
+			if !strings.Contains(p, want) {
+				t.Errorf("with verify %q, the prompt lacks %q", verify, want)
+			}
+		}
+	}
 	if p, _ := implementPrompt(w, "Fix the pager", "", "", nil); !strings.Contains(p, "quick and needs no services") {
 		t.Error("without a recipe, the agent is not told to try what is quick to try")
 	}
