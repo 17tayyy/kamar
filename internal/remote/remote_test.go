@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -264,5 +266,131 @@ func TestAComputerWaitsLongerEachTimeAnUpdateFails(t *testing.T) {
 	}
 	if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "tries again in 200ms") }) {
 		t.Errorf("said %q", said)
+	}
+}
+
+// slowTask is a task for the desk that runs until its agent is stopped or until it finds the file release in its
+// folder, with the computer's worker for it.
+func slowTask(t *testing.T, st *store.Store, url, token string) (store.Task, *Worker, string) {
+	t.Helper()
+	src := t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	release := filepath.Join(t.TempDir(), "release")
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+cat > /dev/null
+echo '{"type":"system","subtype":"init","session_id":"s"}'
+while [ ! -e "`+release+`" ]; do sleep 0.05; done
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Nothing to do.","session_id":"s","num_turns":1}'
+`), 0o755)
+	task, _ := st.Add(store.Task{Source: src, Text: "Take long", Machine: "desk"})
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
+		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin, Grace: 200 * time.Millisecond},
+			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+		LogEvery: 50 * time.Millisecond, Wait: time.Second, DrainEvery: 50 * time.Millisecond}
+	return task, w, release
+}
+
+func waitState(t *testing.T, st *store.Store, id string, until func(store.Task) bool) store.Task {
+	t.Helper()
+	var got store.Task
+	for range 400 {
+		if got, _ = st.Get(id); until(got) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return got
+}
+
+func TestAComputerAskedToDrainFinishesItsTasksFirst(t *testing.T) {
+	_, st, url, token := server(t)
+	task, w, release := slowTask(t, st, url, token)
+	drain := make(chan struct{})
+	var mu sync.Mutex
+	var said []string
+	var states []string
+	w.Drain = drain
+	w.Say = func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }
+	w.Running = func(ids []string, draining bool) {
+		mu.Lock()
+		states = append(states, fmt.Sprintf("%v %v", ids, draining))
+		mu.Unlock()
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.Run(context.Background()) }()
+	if got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State == store.Running }); got.State != store.Running {
+		t.Fatalf("the task did not start: %s", got.State)
+	}
+	close(drain)
+	more, _ := st.Add(store.Task{Source: task.Source, Text: "Wait for the next run", Machine: "desk"})
+	select {
+	case <-done:
+		t.Fatal("the worker stopped before its task ended")
+	case <-time.After(time.Second):
+	}
+	if got, _ := st.Get(task.ID); got.State != store.Running {
+		t.Fatalf("while draining, the task is %s: %s", got.State, got.Error)
+	}
+	os.WriteFile(release, nil, 0o644)
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the worker did not stop once its task ended")
+	}
+	if got, _ := st.Get(task.ID); got.State == store.Running || got.State == store.Failed || got.State == store.Cancelled {
+		t.Errorf("the task the worker ran while draining is %s: %s", got.State, got.Error)
+	}
+	if got, _ := st.Get(more.ID); got.State != store.Queued {
+		t.Errorf("a draining worker took a new task: %s", got.State)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	all := strings.Join(said, "\n")
+	if !strings.Contains(all, "it waits for 1 task to end: "+task.ID) {
+		t.Errorf("the worker did not say what it waits for:\n%s", all)
+	}
+	if !slices.Contains(states, fmt.Sprintf("[%s] true", task.ID)) || states[len(states)-1] != "[] true" {
+		t.Errorf("the worker's states: %q", states)
+	}
+}
+
+func TestAComputerDrainsAtOnceWithNoTasks(t *testing.T) {
+	_, _, url, token := server(t)
+	drain := make(chan struct{})
+	close(drain)
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: time.Second, Drain: drain}
+	done := make(chan error, 1)
+	go func() { done <- w.Run(context.Background()) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("an idle worker asked to drain kept running")
+	}
+}
+
+func TestAComputerStoppedWithTasksRecordsThemCancelled(t *testing.T) {
+	_, st, url, token := server(t)
+	task, w, _ := slowTask(t, st, url, token)
+	var mu sync.Mutex
+	var said []string
+	w.Say = func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	if got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State == store.Running }); got.State != store.Running {
+		t.Fatalf("the task did not start: %s", got.State)
+	}
+	cancel()
+	<-done
+	got, _ := st.Get(task.ID)
+	if got.State != store.Cancelled || got.Error != "kamar worker was stopped on desk" {
+		t.Errorf("after stopping the worker, the task is %s: %q", got.State, got.Error)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "stopped with 1 task running: "+task.ID+" end cancelled") {
+		t.Errorf("the worker did not say it cancelled its task:\n%s", all)
 	}
 }

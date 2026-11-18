@@ -124,8 +124,9 @@ func newWorkerCmd() *cobra.Command {
 		Short: "Run on this computer the tasks kamar's server has for it",
 		Long: "Run on this computer the tasks kamar's server has for it, up to --slots at once, with this computer's\n" +
 			"Claude, clones and GitHub token. The server keeps everything else; its apps show how the tasks go, logs\n" +
-			"included. Connect the computer first with kamar worker connect. Ctrl-C stops it, and the tasks it runs\n" +
-			"end stopped.",
+			"included. Connect the computer first with kamar worker connect. Ctrl-C or SIGTERM stops it, and the tasks\n" +
+			"it runs end cancelled; SIGUSR1, as kamar worker drain sends, has it take no new tasks and stop once those\n" +
+			"it runs end.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			wc, err := loadWorker()
@@ -170,7 +171,15 @@ func newWorkerCmd() *cobra.Command {
 					id, err := identity(author)
 					return id, err == nil
 				},
+				Drain: drainSignal(),
+				Running: func(ids []string, draining bool) {
+					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining}).save(); err != nil {
+						say("keeping this worker's state for the desktop app: " + err.Error())
+					}
+				},
 			}
+			w.Running(nil, false)
+			defer forgetWorkerState()
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			say(fmt.Sprintf("running here, as %q, the tasks kamar's server at %s has for this computer, up to %d at once; Ctrl-C stops it",
@@ -195,7 +204,8 @@ func newWorkerCmd() *cobra.Command {
 	}
 	af.bind(cmd)
 	cmd.Flags().IntVar(&slots, "slots", 0, "the most tasks at once (default: as connected)")
-	cmd.AddCommand(newWorkerConnectCmd(), newWorkerJoinCmd(), newWorkerUpdateCmd(), newWorkerRemoteControlCmd())
+	cmd.AddCommand(newWorkerConnectCmd(), newWorkerJoinCmd(), newWorkerUpdateCmd(), newWorkerRemoteControlCmd(),
+		newWorkerStateCmd(), newWorkerDrainCmd())
 	return cmd
 }
 

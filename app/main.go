@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/app/selfupdate"
@@ -127,7 +128,10 @@ func main() {
 	var app *application.App
 	var show func(url string)
 	var updates selfupdate.Updater
-	var hands worker
+	hands := newKeeper()
+	var asked sync.Mutex
+	var pendingMu sync.Mutex
+	pending := ""
 
 	shell := http.NewServeMux()
 	shell.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
@@ -164,7 +168,7 @@ func main() {
 		Description: "Your software factory",
 		Icon:        icon,
 		Assets:      application.AssetOptions{Handler: shell, DisableLogging: true},
-		OnShutdown:  func() { hands.stop() },
+		OnShutdown:  func() { hands.Shutdown() },
 		RawMessageHandler: func(_ application.Window, message string, origin *application.OriginInfo) {
 			if origin == nil || !selfupdate.FromServer(origin.Origin, origin.TopOrigin, s.Server) {
 				if origin != nil && strings.HasPrefix(message, "kamar:") {
@@ -173,15 +177,20 @@ func main() {
 				return
 			}
 			if rest, ok := strings.CutPrefix(message, "kamar:worker:"); ok {
-				state, err := handleWorker(rest, &s, &hands)
-				detail := map[string]any{"state": state}
-				if err != nil {
-					detail["error"] = err.Error()
-				}
-				data, _ := json.Marshal(detail)
-				if window != nil {
-					window.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
-				}
+				// Stopping kamar worker waits for it to stop, and asking WSL takes a while: the window goes on meanwhile.
+				go func() {
+					asked.Lock()
+					state, err := handleWorker(rest, &s, hands)
+					asked.Unlock()
+					detail := map[string]any{"state": state}
+					if err != nil {
+						detail["error"] = err.Error()
+					}
+					data, _ := json.Marshal(detail)
+					if w := window; w != nil {
+						w.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
+					}
+				}()
 				return
 			}
 			if link, ok := strings.CutPrefix(message, "kamar:open:"); ok {
@@ -199,21 +208,58 @@ func main() {
 			if strings.Contains(rest, `"kind":"begin"`) {
 				log.Printf("update: from %s, which says %.200s", origin.Origin, rest)
 			}
-			path, err := updates.Take(rest, version)
-			if err == nil && path != "" {
-				log.Printf("update: whole and checked, putting it in place")
-				if err = applyUpdate(path, window == nil || !window.IsVisible()); err == nil {
-					log.Printf("update: in place, starting over")
-					quit(app, 3*time.Second)
-					return
+			failed := func(err error) {
+				log.Printf("update: %v", err)
+				if w := window; w != nil {
+					why, _ := json.Marshal(err.Error())
+					w.ExecJS("window.kamar && window.kamar.updateFailed && window.kamar.updateFailed(" + string(why) + ")")
 				}
 			}
+			path, err := updates.Take(rest, version)
 			if err != nil {
-				log.Printf("update: %v", err)
+				failed(err)
+				return
 			}
-			if err != nil && window != nil {
-				why, _ := json.Marshal(err.Error())
-				window.ExecJS("window.kamar && window.kamar.updateFailed && window.kamar.updateFailed(" + string(why) + ")")
+			if path == "" {
+				return
+			}
+			pendingMu.Lock()
+			if pending != "" && pending != path {
+				_ = os.Remove(pending)
+			}
+			pending = path
+			pendingMu.Unlock()
+			// The update waits for kamar worker to finish the tasks it runs, which quitting would cancel.
+			install := func() {
+				pendingMu.Lock()
+				path := pending
+				pending = ""
+				pendingMu.Unlock()
+				if path == "" {
+					return
+				}
+				log.Printf("update: putting it in place")
+				if err := applyUpdate(path, window == nil || !window.IsVisible()); err != nil {
+					failed(err)
+					if s.Worker {
+						hands.Start()
+					}
+					return
+				}
+				log.Printf("update: in place, starting over")
+				quit(app, 3*time.Second)
+			}
+			log.Printf("update: whole and checked")
+			n, err := hands.AfterDrain(install)
+			switch {
+			case err != nil:
+				log.Printf("update: kamar worker cannot stop once its tasks end (%v): updating now, which cancels them", err)
+				go install()
+			case n > 0:
+				log.Printf("update: updating when kamar worker's %d tasks end", n)
+				if w := window; w != nil {
+					w.ExecJS(fmt.Sprintf("window.kamar && window.kamar.updateWaits && window.kamar.updateWaits(%d)", n))
+				}
 			}
 		},
 		SingleInstance: &application.SingleInstanceOptions{
@@ -228,7 +274,7 @@ func main() {
 	})
 
 	if s.Worker {
-		go hands.start()
+		go hands.Start()
 	}
 	// The window is made when the user opens it and goes when they close it, so that Kamar in the tray holds no web
 	// view, hundreds of megabytes nobody looks at; started with Windows, in the background, it starts without one.
@@ -313,7 +359,24 @@ func main() {
 		})
 	}
 	menu.AddSeparator()
-	menu.Add("Quit Kamar").OnClick(func(*application.Context) { quit(app, 5*time.Second) })
+	menu.Add("Quit Kamar").OnClick(func(*application.Context) {
+		go func() {
+			n := hands.Tasks()
+			if n == 0 {
+				quit(app, 20*time.Second)
+				return
+			}
+			what, them := "a task", "it"
+			if n > 1 {
+				what, them = fmt.Sprintf("%d tasks", n), "them"
+			}
+			d := app.Dialog.Question().SetTitle("Quit Kamar").
+				SetMessage("kamar worker is running " + what + " here. Quitting Kamar stops it, and cancels " + them + ".")
+			d.AddButton("Quit and cancel " + them).OnClick(func() { quit(app, 20*time.Second) })
+			d.SetDefaultButton(d.AddButton("Keep Kamar open").SetAsCancel())
+			d.Show()
+		}()
+	})
 	tray.SetMenu(menu)
 	tray.OnClick(func() { show("") })
 

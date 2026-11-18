@@ -9,7 +9,7 @@ import { Keys } from "./components/Keys";
 import { PlanRings } from "./components/Plan";
 import { Activity, setPaused } from "./components/Queue";
 import { toast, Toaster } from "./components/Toast";
-import { startDesktop, updateDesktop } from "./desktop";
+import { startDesktop, updateDesktop, updateWaits } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
 import { Wong } from "./pages/wong/Wong";
@@ -136,6 +136,7 @@ function Shell() {
       newTask: () => setAdding(true),
       togglePause: () => setPaused(!paused),
       updateFailed: (why: string) => toast(t("app.updateFailed"), { sub: why, kind: "error" }),
+      updateWaits: (n: number) => updateWaits(n),
     };
   }, [paused]);
   useEffect(() => {

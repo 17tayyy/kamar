@@ -62,6 +62,7 @@ const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^the reviewer still finds problems after (\d+) rounds$/, (m) => t("why.reviewer", { n: m[1] })],
   [/^the computer running it stopped answering$/, () => t("why.computerGone")],
   [/^stopped on request$/, () => t("why.stopped")],
+  [/^kamar worker was stopped on (.+)$/, (m) => t("why.workerStopped", { name: m[1] })],
 ];
 
 // whyText is why a task stopped short, in the apps' language when kamar knows the reason.

@@ -123,7 +123,8 @@ On Windows, Settings offers the desktop app for download. Opened once, it instal
 you, without asking for an administrator: in the Start menu and among your apps, starting with
 Windows in the tray. It updates itself from kamar's server, which carries the latest one when built
 with `make server`; the page downloads it through Access and the app checks its SHA-256 before
-putting it in place.
+putting it in place. When the app runs tasks on its computer, the update waits for them: kamar
+worker takes no new ones and stops once those it runs end, and only then does the app update.
 
 Your computers can run tasks too, with their own Claude, clones and GitHub token, while kamar's
 server keeps everything in sync and runs the rest. On each, `kamar worker connect
