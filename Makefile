@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --always --dirty --exclude='*')
 
-.PHONY: build web test app server dist
+.PHONY: build web test app server dist deploy
 
 # build makes kamar with its interface inside: the pages of web/, built first.
 build: web
@@ -42,3 +42,8 @@ dist:
 		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -ldflags "-s -w -X main.release=$(VERSION)" \
 			-o build/dist/kamar-$${p%/*}-$${p#*/} ./cmd/kamar || exit 1; \
 	done
+
+# deploy builds kamar from a clean, tested tree and installs it on the server KAMAR_DEPLOY_SSH names (an ssh
+# destination), refusing while tasks run: WAIT=1 pauses the queue and deploys once they end, FORCE=1 does not look.
+deploy:
+	KAMAR_DEPLOY_SSH="$(KAMAR_DEPLOY_SSH)" WAIT="$(WAIT)" FORCE="$(FORCE)" sh scripts/deploy.sh

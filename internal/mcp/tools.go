@@ -226,7 +226,8 @@ var tools = []tool{
 		Name:  "publish_task",
 		Title: "Open a task's pull request",
 		Description: "Push a done task's branch and open its draft pull request on GitHub, as when it did not want one " +
-			"or opening it failed. It runs no agent. A task that has one already gets it back.",
+			"or opening it failed. It runs no agent. A task that has one already gets it back. A task another computer " +
+			"ran is published by that computer, where its branch is: once it is on, if it is off now.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
 		Annotations: pushes,
 		run:         publishTask,
@@ -337,6 +338,8 @@ type taskLine struct {
 	Why     string     `json:"why,omitempty"`
 	// Machine is the user's computer it runs on; empty for kamar's server.
 	Machine string `json:"machine,omitempty"`
+	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
+	Publishing bool `json:"publishing,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
 	Question string `json:"question,omitempty"`
 	// Secret is the name of a secret its agent asked for, which the user stores in kamar for it to go on.
@@ -357,7 +360,8 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
-		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine}
+		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
+		Publishing: t.Publishing && t.PRURL == ""}
 	if t.State == store.Done {
 		l.Why = t.Error
 	} else {
@@ -686,6 +690,8 @@ type roundView struct {
 	Tried           bool           `json:"tried,omitempty"`
 	Evidence        []evidenceView `json:"evidence,omitempty"`
 	EvidenceDropped []string       `json:"evidence_dropped,omitempty"`
+	// Cut says the round was cut short before it ended, as when the computer running it stopped.
+	Cut bool `json:"cut,omitempty"`
 }
 
 // evidenceView is a file of a round's evidence, with where a paired device reads it.
@@ -783,7 +789,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped}
+			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped,
+			Cut: rd.Cut && t.State != store.Running}
 		if rd.Tried {
 			rv.Evidence = s.evidence(t.ID, rd.Number)
 		}
@@ -984,7 +991,8 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 }
 
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
-// short, and its agent left a session and a worktree.
+// short, even cut before its first round ended, and its agent left a session and a worktree, which it goes on in on
+// the computer that has them.
 func canGoOn(t store.Task, r factory.Report, prState string) error {
 	switch t.State {
 	case store.Waiting, store.NeedsHuman, store.NotDone, store.Failed, store.Cancelled:
@@ -996,8 +1004,13 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 	default:
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 	}
-	if r.Worktree.Dir == "" || !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }) {
-		return fmt.Errorf("task %s has no agent to go on: it never got to work, so a new task is the way", t.ID)
+	switch {
+	case r.Lost != "":
+		return fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost)
+	case r.Worktree.Dir == "":
+		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID)
+	case !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }):
+		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
 	}
 	return nil
 }
@@ -1017,10 +1030,59 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 		return nil, err
 	}
 	pr, err := s.Publish(ctx, t)
+	var away store.Elsewhere
+	if errors.As(err, &away) {
+		return s.publishedElsewhere(ctx, t.ID, away.Machine)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"id": t.ID, "pr": pr.Number, "url": pr.URL}, nil
+}
+
+// publishWait is how long publish_task waits for a computer that is on to open the pull request of a task it ran.
+const publishWait = time.Minute
+
+// publishedElsewhere waits a while for the computer that ran a task to open its pull request, when that computer is
+// on, and says how it stands: open, failed, or to be opened once that computer is on.
+func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (any, error) {
+	on := false
+	if ms, err := s.Store.Machines(); err == nil {
+		for _, m := range ms {
+			on = on || m.Name == machine && m.Online(s.clock())
+		}
+	}
+	pending := map[string]any{"id": id, "machine": machine, "publishing": true,
+		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and opens the pull request once it is on; get_task " + id + " says when it is open"}
+	if !on {
+		return pending, nil
+	}
+	pending["note"] = machine + " pushes its branch and opens the pull request; get_task " + id + " says when it is open"
+	wait := s.PublishWait
+	if wait <= 0 {
+		wait = publishWait
+	}
+	tick := time.NewTicker(min(wait/10, time.Second))
+	defer tick.Stop()
+	deadline := time.After(wait)
+	for {
+		select {
+		case <-ctx.Done():
+			return pending, nil
+		case <-deadline:
+			return pending, nil
+		case <-tick.C:
+		}
+		t, err := s.Store.Get(id)
+		switch {
+		case err != nil:
+			return nil, err
+		case t.PRURL != "":
+			return map[string]any{"id": t.ID, "pr": t.PRNumber, "url": t.PRURL, "machine": machine}, nil
+		case !t.Publishing:
+			return nil, fmt.Errorf("task %s: %s could not open its pull request: %s", id, machine, t.Error)
+		}
+	}
 }
 
 type pullLine struct {

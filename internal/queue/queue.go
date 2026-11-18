@@ -55,6 +55,8 @@ type Record interface {
 	StopAsked(id string) (bool, error)
 	// TakeMessages is what the user said to the task's agent since it last asked.
 	TakeMessages(id string) ([]string, error)
+	// Progress keeps the report so far of a task that still runs, for it to outlast a run that dies.
+	Progress(id string, report json.RawMessage) error
 }
 
 func (e Exec) record() Record {
@@ -124,7 +126,10 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 		ft.Reply, ft.Prior = t.Reply, &prior
 	}
+	p := startProgress(e.record(), t.ID)
+	ft.Progress = p.send
 	r, err := f.Run(ctx, ft)
+	p.stop()
 	if u := r.Usage(); u.Status != "" {
 		if uerr := e.record().SetUsage(u); uerr != nil {
 			return r, uerr
@@ -176,6 +181,54 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	return r, nil
 }
 
+// progress records the report so far of a running task away from its run, the latest only, so that a slow server
+// does not hold its agents.
+type progress struct {
+	record Record
+	id     string
+	mu     sync.Mutex
+	next   json.RawMessage
+	wake   chan struct{}
+	done   chan struct{}
+}
+
+func startProgress(record Record, id string) *progress {
+	p := &progress{record: record, id: id, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	go func() {
+		defer close(p.done)
+		for range p.wake {
+			p.mu.Lock()
+			data := p.next
+			p.next = nil
+			p.mu.Unlock()
+			if data != nil {
+				_ = p.record.Progress(p.id, data)
+			}
+		}
+	}()
+	return p
+}
+
+func (p *progress) send(r factory.Report) {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return
+	}
+	p.mu.Lock()
+	p.next = data
+	p.mu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+// stop waits for what is left to record, before the task's end is.
+func (p *progress) stop() {
+	close(p.wake)
+	<-p.done
+}
+
 // publishTimeout is the most publishing a finished task, or updating its pull request, may take.
 const publishTimeout = 10 * time.Minute
 
@@ -201,13 +254,19 @@ func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCause
 }
 
 // Publish opens the pull request of a done task, or of one that needs a person, that has none yet, as when publishing
-// failed the first time.
+// failed the first time. A task another computer ran is published there, where its worktree is: the store asks that
+// computer to, and Publish returns store.Elsewhere.
 func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) {
 	switch {
 	case t.State != store.Done && t.State != store.NeedsHuman:
 		return github.Opened{}, fmt.Errorf("task %s is %s, not done", t.ID, t.State)
 	case t.PRURL != "":
 		return github.Opened{Number: t.PRNumber, URL: t.PRURL}, nil
+	case t.Machine != "" && e.Record == nil:
+		if err := e.Store.AskPublish(t.ID); err != nil {
+			return github.Opened{}, err
+		}
+		return github.Opened{}, store.Elsewhere{Machine: t.Machine}
 	}
 	var r factory.Report
 	if err := json.Unmarshal(t.Report, &r); err != nil {
@@ -343,6 +402,11 @@ func (w *Worker) Run(ctx context.Context) error {
 
 func (w *Worker) run(ctx context.Context, t store.Task) {
 	w.say("%s started: %s", t.ID, firstLine(t.Text))
+	// A kamar that stops leaves the round in flight cut, for its agent to go on from where it was.
+	parent := ctx
+	ctx, cut := context.WithCancelCause(context.WithoutCancel(parent))
+	defer cut(nil)
+	defer context.AfterFunc(parent, func() { cut(factory.ErrCut) })()
 	var onEvent func(agent.Event)
 	if w.OnEvent != nil {
 		onEvent = func(e agent.Event) { w.OnEvent(t.ID, e) }

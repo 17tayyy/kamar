@@ -35,11 +35,57 @@ func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
 	defer server.Process.Kill()
 	defer user.Process.Kill()
 	time.Sleep(200 * time.Millisecond)
-	stopProcessesIn(dir)
+	stopProcessesIn(dir, false)
 	select {
 	case <-serverDone:
 	case <-time.After(5 * time.Second):
 		t.Error("what the agent left running still runs")
+	}
+	select {
+	case <-userDone:
+		t.Error("the user's Claude Code was stopped")
+	default:
+	}
+}
+
+func TestWhatACutRoundLeftStopsWithItsAgentButTheUsersClaude(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nwhile true; do sleep 0.05; done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := func(args ...string) (*exec.Cmd, chan struct{}) {
+		cmd := exec.Command(bin, args...)
+		cmd.Dir = dir
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() { cmd.Wait(); close(done) }()
+		return cmd, done
+	}
+	agent, agentDone := start("-p", "--output-format", "stream-json")
+	user, userDone := start("--resume", "s1")
+	defer agent.Process.Kill()
+	defer user.Process.Kill()
+	time.Sleep(200 * time.Millisecond)
+	if stopProcessesIn(dir, false); func() bool {
+		select {
+		case <-agentDone:
+			return true
+		default:
+			return false
+		}
+	}() {
+		t.Fatal("after a round that ended, its agent's Claude Code was stopped")
+	}
+	if err := stopCutRound(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-agentDone:
+	case <-time.After(5 * time.Second):
+		t.Error("the agent of the cut round still runs")
 	}
 	select {
 	case <-userDone:

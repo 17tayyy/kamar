@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -17,6 +19,7 @@ import (
 
 func newTasksCmd() *cobra.Command {
 	var limit int
+	var running bool
 	cmd := &cobra.Command{
 		Use:   "tasks",
 		Short: "List the latest tasks and how they stand",
@@ -27,6 +30,9 @@ func newTasksCmd() *cobra.Command {
 				return err
 			}
 			defer k.Close()
+			if running {
+				return listRunning(cmd.OutOrStdout(), k.store)
+			}
 			tasks, err := k.store.List(limit)
 			if err != nil {
 				return err
@@ -48,7 +54,24 @@ func newTasksCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVarP(&limit, "limit", "n", 20, "how many tasks to list")
+	cmd.Flags().BoolVar(&running, "running", false, "list only the running tasks, one a line with where each runs, and nothing when none is")
 	return cmd
+}
+
+// listRunning prints the running tasks, one a line, for scripts such as make deploy to read: nothing when none runs.
+func listRunning(out io.Writer, s *store.Store) error {
+	tasks, err := s.Running()
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		where := "kamar's server"
+		if t.Machine != "" {
+			where = t.Machine
+		}
+		fmt.Fprintf(out, "%s on %s, since %s: %s\n", t.ID, where, age(t.Started), clip(firstLine(t.Text), 60))
+	}
+	return nil
 }
 
 func newTaskCmd() *cobra.Command {
@@ -73,11 +96,34 @@ func newTaskCmd() *cobra.Command {
 }
 
 func newPublishCmd() *cobra.Command {
-	return &cobra.Command{
+	var local bool
+	cmd := &cobra.Command{
 		Use:   "publish <id>",
 		Short: "Push a done task's branch and open its draft pull request, without running its agent again",
-		Args:  cobra.ExactArgs(1),
+		Long: `Push a done task's branch and open its draft pull request, without running its agent again.
+
+On a computer connected to a kamar server with kamar worker connect, it asks that server, whose tasks they are;
+--local publishes a task of this computer's own kamar instead. A task another computer ran is published by that
+computer, where its branch is, once it is on.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			out := cmd.OutOrStdout()
+			if !local {
+				if wc, err := loadWorker(); err == nil {
+					c := wc.client()
+					c.HTTP = &http.Client{Timeout: 3 * time.Minute}
+					p, err := c.Publish(cmd.Context(), args[0])
+					switch {
+					case err != nil:
+						return err
+					case p.URL != "":
+						fmt.Fprintf(out, "draft pull request #%d: %s\n", p.PR, p.URL)
+					default:
+						fmt.Fprintf(out, "%s: %s\n", p.ID, p.Note)
+					}
+					return nil
+				}
+			}
 			k, err := open()
 			if err != nil {
 				return err
@@ -88,13 +134,21 @@ func newPublishCmd() *cobra.Command {
 				return err
 			}
 			pr, err := k.exec(factory.Factory{}).Publish(cmd.Context(), t)
+			var away store.Elsewhere
+			if errors.As(err, &away) {
+				fmt.Fprintf(out, "%s: its branch is on %s, which pushes it and opens the pull request once it is on; kamar task %s says when it is open\n",
+					t.ID, away.Machine, t.ID)
+				return nil
+			}
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "draft pull request #%d: %s\n", pr.Number, pr.URL)
+			fmt.Fprintf(out, "draft pull request #%d: %s\n", pr.Number, pr.URL)
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&local, "local", false, "publish a task of this computer's kamar, even when it is connected to a server")
+	return cmd
 }
 
 func newCancelCmd() *cobra.Command {
@@ -187,6 +241,8 @@ func describe(out io.Writer, t store.Task) {
 	}
 	if t.PRURL != "" {
 		fmt.Fprintf(out, "draft pull request #%d: %s\n", t.PRNumber, t.PRURL)
+	} else if t.Publishing {
+		fmt.Fprintf(out, "pull request: %s opens it once it is on\n", t.Machine)
 	}
 	if len(t.Report) > 0 {
 		var r factory.Report
@@ -215,7 +271,8 @@ func newPauseCmd(pause bool) *cobra.Command {
 	if pause {
 		use, short = "pause", "Stop queued tasks from starting; the running ones go on"
 	}
-	return &cobra.Command{
+	var status bool
+	cmd := &cobra.Command{
 		Use:   use,
 		Short: short,
 		Args:  cobra.NoArgs,
@@ -225,6 +282,18 @@ func newPauseCmd(pause bool) *cobra.Command {
 				return err
 			}
 			defer k.Close()
+			if status {
+				paused, since, err := k.store.Paused()
+				if err != nil {
+					return err
+				}
+				if paused {
+					fmt.Fprintf(cmd.OutOrStdout(), "paused since %s\n", since.Local().Format(time.RFC3339))
+				} else {
+					fmt.Fprintln(cmd.OutOrStdout(), "not paused")
+				}
+				return nil
+			}
 			if err := k.store.SetPaused(pause); err != nil {
 				return err
 			}
@@ -236,4 +305,8 @@ func newPauseCmd(pause bool) *cobra.Command {
 			return nil
 		},
 	}
+	if pause {
+		cmd.Flags().BoolVar(&status, "status", false, "only say whether the queue is paused: \"paused since <time>\" or \"not paused\"")
+	}
+	return cmd
 }

@@ -1,0 +1,238 @@
+---
+name: verify-kamar
+description: "Prove a change to kamar works by running it: start a kamar built from this checkout in isolation (its own HOME, data, ports and seed data, a kamar serve with the web interface and, when needed, a kamar worker connected to it), drive the web over CDP, the terminal and the MCP tools as the user would, and keep screenshots, webm videos, terminal transcripts and log.md. Use it to try any change to kamar's server, worker, web, CLI or MCP before calling it done."
+---
+
+# verify-kamar
+
+Kamar's checks (`go test ./...`, `pnpm run check`) say the code compiles and its units hold. This skill says whether the
+change works: it builds kamar from this checkout, runs it apart from everything else on the computer, and drives it
+the way the user does, leaving evidence a person can look at.
+
+Everything goes through one helper, `.claude/skills/verify-kamar/bin/verify-kamar` (below, `V`):
+
+```sh
+V=.claude/skills/verify-kamar/bin/verify-kamar   # from the repository's root
+```
+
+**Never touch the user's own kamar.** On this computer the user's real worker runs (`~/.local/bin/kamar worker`,
+configured in `~/.config/kamar/`) against their real server. The isolated kamar has its own `HOME`, XDG folders,
+`KAMAR_DATA`, `WONG_BRAIN`, `TMPDIR` and ports, starts from an empty environment (`env -i`), has no GitHub token, no
+Linear key and no Claude: an agent double (`bin/claude`) stands where Claude Code would. Do not read or change
+`~/.config/kamar/`, do not run `~/.local/bin/kamar`, do not connect to the user's server or to kamar.bytay.dev, do not
+use the user's GitHub tokens or Claude plan, and never kill a process by name. If you need to run the isolated kamar
+by hand, go through `V cli`, never with your own environment.
+
+## Launch
+
+```sh
+$V launch            # builds web/ and kamar; about a minute the first time, seconds after
+$V launch --no-web   # when web/ did not change since the last launch: reuses internal/web/dist
+```
+
+Launch, from nothing:
+
+1. Builds the interface (`pnpm install --frozen-lockfile && pnpm run build` in `web/`) and then
+   `go build -tags webui -ldflags "-X main.release=verify-<sha>[-dirty]"` of `./cmd/kamar` and `./cmd/kamar-seed`
+   into the run's `bin/`, with the agent double beside them.
+2. Makes the run's folder, `/tmp/verify-kamar-<uid>/<hash of this checkout>/` (`$RUN`), one per checkout, with a
+   `server/` and a `worker/` computer, each with its own home, data folder, brain and temporary folder.
+3. Makes the demo repository kamar works on, `$RUN/src/demo` (`greet.sh`, `test.sh`, branch `main`, origin
+   `https://github.com/verify-kamar-seed/demo.git`, which is never fetched or pushed), and the server's `kamar.yaml`:
+   that repository with the gate `test=sh test.sh`, `learn: false`, `brain: {off: true}`.
+4. Seeds the server's data with `kamar-seed` (see `cmd/kamar-seed`): five tasks, three pull requests with briefs,
+   a release with notes, and the device the browser signs in with. `$V seed` prints what it made, ids included.
+5. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 --agents 1 --claude <double> --author "Kamar Verify
+   <verify@kamar.invalid>"` and a headless Chromium with `--remote-debugging-port=<free port>`, each in a process
+   group of its own.
+
+Ready means usable: launch returns once the server log says `kamar's apps reach it at`, `GET /api/status` answers with
+the seeded device's token and Chromium answers CDP. It prints the address, the seed file and the evidence folder.
+A second launch while one runs refuses; one left stopped is cleaned up first.
+
+A journey between two computers also needs the worker:
+
+```sh
+$V worker
+```
+
+It asks the server for the command that connects a computer (`POST /api/machines/join`, as Settings, Computers does),
+runs `kamar worker join http://127.0.0.1:<port> <code>` as the `worker` computer, and starts `kamar worker` there with
+the agent double. Ready when the worker log says `running here, as "verify-worker"` and the server lists the machine.
+Both computers are on this machine but share nothing but the server's address.
+
+## Doctor
+
+```sh
+$V doctor
+```
+
+Read-only. Run it first, and whenever anything looks off. Every line must be `ok`:
+
+- `kamar serve` runs, with this run's marker in its environment, and owns the port;
+- the seeded device is paired (`GET /api/me`);
+- it is this checkout's build: `GET /api/session/repo` says the version launch built;
+- the interface is built in (`GET /` is the app);
+- its `HOME` and `KAMAR_DATA` are the run's;
+- Chromium is this run's and answers CDP;
+- with a worker: it runs, is this run's, has its own `HOME`, and the server sees `verify-worker` online;
+- the user's own kamar is as it was at launch (see Evidence, guard).
+
+A `FAIL` means do not drive: read `$RUN/logs/{server,worker,worker-join,chrome}.log`, then `$V cleanup` and launch again.
+
+## Drive
+
+Pick the journey from [`features/README.md`](features/README.md); each feature file has the exact steps. Start from a
+fresh launch unless the feature says otherwise: the seeded ids change with every launch, so read them with `$V seed`.
+
+### The web: `V browse`
+
+The recipe of `plugin/skills/control-ui`: a browser over CDP, driven by `bin/browse.mjs` with playwright-core
+(installed once into `~/.cache/verify-kamar/node`, outside the repository). One call is one journey, recorded whole as
+`<journey>.webm`; the browser signs in with the seeded device's cookie, in `en-US` at 1280×800.
+
+```sh
+$V browse <journey> <step> <step>...
+```
+
+Steps run in order and stop at the first that fails, which leaves `<journey>-failed.png`:
+
+| step | does |
+| --- | --- |
+| `goto=/tasks` | opens a route of the app and waits for it to render |
+| `wait=<selector>` / `gone=<selector>` | waits for an element to be there / to leave |
+| `click=<selector>` | clicks the first match |
+| `fill=<selector>::<text>` | types into a field |
+| `press=<key>` | presses a key, such as `Escape` or `Control+Enter` |
+| `expect=<selector>::<text>[::<seconds>]` | waits up to 10 s, or the seconds given, for the element's text to contain the text, else fails |
+| `url=<path>` | waits for the address to be that path |
+| `scroll=<selector>` | scrolls an element into view, before a screenshot of the lower part of a page |
+| `shot=<name>` | keeps a screenshot as `<journey>-<name>.png` |
+| `sleep=<ms>` | waits; only before a screenshot of something animated |
+
+Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/tasks`,
+`/tasks/<id>`, `/tasks/<id>?tab=session|changes`, `/pulls`, `/pulls/<owner>/<name>/<n>`, `/releases`,
+`/releases/<owner>/<name>/<tag>`, `/settings`), links by `href` (`a.row[href="/tasks/<id>"]`), and the page's
+landmarks: `h1`, `.feed` (a task's activity), `.props` (its properties), `.go-on` (the box to answer or go on),
+`.evidence`, `.scroll` (the page's content). Assert text in English: the interface follows the browser's language.
+
+### The terminal: `V cli`
+
+The recipe of `plugin/skills/control-cli`, for commands that end on their own: the isolated environment, the output
+printed and kept as `terminal-<name>.md` with the command and its exit code.
+
+```sh
+$V cli <name> -- kamar tasks
+$V cli <name> -- kamar task <id>
+$V cli --worker <name> -- kamar publish <id>      # as the worker computer
+```
+
+Only `kamar` runs this way. For something that keeps running, such as `kamar watch`, use a tmux session started
+under the same environment (`tmux new-session -d -s vk-watch -- env -i … kamar watch`, with the variables `iso` sets in
+`bin/verify-kamar`), `tmux capture-pane -pt vk-watch` into a `terminal-<name>.md`, and `tmux kill-session` before cleanup.
+
+### The MCP tools: `V mcp`
+
+```sh
+$V mcp <name> <tool> '<json arguments>'            # kamar mcp of the server, on its own store
+$V mcp --worker <name> <tool> '<json arguments>'   # kamar mcp of the worker, which bridges to the server
+```
+
+It sends `initialize`, `notifications/initialized` and one `tools/call`, prints the tool's text and keeps
+`terminal-<name>.md`; it fails when the tool answers an error. `--worker` is the path a Claude Code session on one of
+the user's computers takes.
+
+### Reading state: `V api`
+
+`$V api GET /tasks/<id>` reads the API as the browser does, to check a side effect after an action. Use it to observe,
+not to act: actions go through the web, the terminal or the MCP tools, as the user's do.
+
+### The agent double
+
+`bin/claude`, copied into the run's `bin/`, answers every `claude -p` of the isolated kamar in under a second and
+keeps each call's prompt and arguments in `$RUN/agent/`:
+
+- as the implementer it commits a line to `double.txt` and says `Verified: …`;
+- if the task's text says `[ask]`, its first round in a worktree asks `Should double.txt say yes or no?` instead,
+  ending with `QUESTION FOR THE USER`, so the task waits for an answer;
+- as the reviewer it approves; asked what it learned, nothing.
+
+It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
+work. Nothing else stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at
+`publishing: github: connect GitHub in kamar's settings`, before any request leaves the computer.
+
+## Evidence
+
+Everything goes directly into one folder, no subfolders:
+
+- `$KAMAR_EVIDENCE` when it is set, as kamar sets it while an agent tries a change;
+- otherwise `~/capturas/kamar/<branch, with / as ->/` of the user's real home.
+
+What a run leaves there:
+
+- `<journey>.webm`, the whole of each browser journey, and `<journey>-<name>.png` for each `shot`;
+- `browse-<journey>.md`, each step and whether it passed;
+- `terminal-<name>.md`, each `cli` and `mcp` call with its output and exit code;
+- `log.md`: launch and cleanup append a line each; add one line per thing you did and checked with
+  `$V log "<what you did and what you saw>"`;
+- `guard.md`, written by cleanup: the user's kamar before and after.
+
+Proof standards:
+
+- Drive the real path: the page, the command, the tool. Seeded data stands for history, never for the action under test.
+- Capture the action and the resulting state: a `shot` before and after, and the journey's video.
+- Check side effects from a second view: after acting in the web, read it back with `$V cli … kamar task <id>` or
+  `$V api GET …`; after acting on the worker, from the server.
+- The double stands only where Claude Code and GitHub would be. Say so when a proof stops at that boundary, as
+  publishing does.
+- A journey that fails because the seed lacks something reports the failure and why; do not change the journey to pass.
+
+## Cleanup
+
+```sh
+$V cleanup
+```
+
+Stops what this run started and nothing else: the worker, the server and Chromium by the process groups launch
+recorded, each only if its environment carries this run's marker (TERM, then KILL after 10 s); then any process left
+with that marker or working inside `$RUN`, such as an agent. It checks that no such process is left and that both
+ports are free, writes `guard.md` and a line in `log.md`, and deletes `$RUN`. The evidence folder stays. It exits 2
+when a process or a port is left (and keeps `$RUN` to look at), and 3 when it cleaned up but the user's kamar changed.
+Run it after every attempt, failed ones too: launch records each pid in `$RUN/state.env` as soon as it starts it, so
+a launch that died halfway is cleaned up whole, and a `$RUN` with no pids at all is still deleted. Launch itself
+cleans up a run it finds left, goes on with a warning when only the guard saw a change, and stops otherwise.
+
+The guard compares, from before launch to cleanup, the names, sizes and modification times of `~/.config/kamar/`
+(no file there is opened), the size and time of `~/.local/bin/kamar`, and the pid and start time of the user's
+`kamar worker` processes.
+
+## Helpers
+
+`.claude/skills/verify-kamar/bin/`:
+
+- `verify-kamar launch [--no-web]` builds and starts the isolated kamar and Chromium.
+- `verify-kamar worker` connects and starts a kamar worker, `verify-worker`, to it.
+- `verify-kamar doctor` says whether the instance is worth driving.
+- `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
+- `verify-kamar cli [--worker] <name> -- kamar <args>` runs a kamar command as the server or the worker.
+- `verify-kamar mcp [--worker] <name> <tool> '<json>'` calls an MCP tool of kamar mcp.
+- `verify-kamar api <METHOD> <path> [json]` reads the API as the browser's device.
+- `verify-kamar seed` prints what kamar-seed made: the token, the task ids by kind, the repository, pulls and release.
+- `verify-kamar log "<line>"` adds a line to log.md.
+- `verify-kamar cleanup` stops everything the run started and keeps the evidence.
+- `browse.mjs` is what `browse` runs; `claude` is the agent double. Neither is run by hand.
+
+## Gotchas
+
+- The run's folder is per checkout: two worktrees can each run one at once, on different ports; one checkout cannot.
+- `launch --no-web` serves whatever `internal/web/dist` holds: after changing `web/`, launch without it.
+- Every launch seeds anew, with new ids: read them with `$V seed`, never from an earlier run's evidence.
+- Times on the pages are relative to the seed: "24 seconds ago", not fixed dates.
+- `kamar pair` refuses to run under an agent, by design: the browser signs in with the device `kamar-seed` made, and
+  the worker joins with the code the server gives, as Settings, Computers does.
+- The worker runs with `slots: 1` and no memory limit, so it never touches systemd's `kamar.slice` of the user's worker.
+- A seeded task has a report but no worktree: answered or told to go on, it is queued again where it ran and then
+  fails with `the task's worktree is gone`, as any task whose worktree was removed. For a real round trip, make a
+  task with `[ask]` on the worker (features/worker-end-to-end.md).
+- The worker's claim for work waits on the server up to 25 seconds, and a task queued meanwhile can wait that long: after an action the worker takes, give `expect` the
+  time, such as `expect=.props::Done::90`.

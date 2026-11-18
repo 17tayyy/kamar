@@ -124,3 +124,65 @@ func TestTheBrainsUpkeepAndItsSettings(t *testing.T) {
 		t.Errorf("checking now = %d %s", code, body)
 	}
 }
+
+func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var desk struct{ Token string }
+	json.Unmarshal([]byte(body), &desk)
+	person := k.token
+	lapse := func(text, report string) string {
+		t.Helper()
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: text, Machine: "desk"})
+		k.token = desk.Token
+		if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, task.ID) {
+			t.Fatalf("the computer got %s", body)
+		}
+		if report != "" {
+			if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/report", `{"report":`+report+`}`); code != http.StatusOK {
+				t.Fatalf("sending the report so far = %d %s", code, body)
+			}
+		}
+		k.token = person
+		if code, body := k.do("GET", "/api/tasks/"+task.ID, ""); code != http.StatusOK || strings.Contains(body, `"cut":true`) {
+			t.Errorf("the running task = %d %s", code, body)
+		}
+		for range 50 {
+			if n, _ := k.s.Store.Lapse(0, "the computer running it stopped answering"); n > 0 {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if got, _ := k.s.Store.Get(task.ID); got.State != store.Failed {
+			t.Fatalf("the task did not lapse: %s", got.State)
+		}
+		return task.ID
+	}
+
+	early := lapse("Cut while cloning", "")
+	if code, body := k.do("POST", "/api/tasks/"+early+"/answer", `{"answer":"go on"}`); code != http.StatusBadRequest ||
+		!strings.Contains(body, "never got to work") || !strings.Contains(body, "before it had a worktree") || !strings.Contains(body, "a new task is the way") {
+		t.Errorf("going on with a task cut before it had a worktree = %d %s", code, body)
+	}
+
+	started := lapse("Cut while its agent worked", `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`)
+	gone := lapse("Cut, and its worktree went", `{"Worktree":{"Dir":"/w/y"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s2"},"Cut":true}],`+
+		`"Lost":"its worktree, /w/y, is gone from the computer that ran it"}`)
+	if code, body := k.do("GET", "/api/tasks/"+started, ""); !strings.Contains(body, `"can_go_on":true`) || !strings.Contains(body, `"cut":true`) {
+		t.Errorf("the cut task = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+started+"/answer", `{"answer":"go on"}`); code != http.StatusOK || !strings.Contains(body, "desk") {
+		t.Errorf("going on with a task cut with its worktree and session = %d %s", code, body)
+	}
+
+	if code, body := k.do("POST", "/api/tasks/"+gone+"/answer", `{"answer":"go on"}`); code != http.StatusBadRequest ||
+		!strings.Contains(body, "is gone from the computer that ran it, so a new task is the way") {
+		t.Errorf("going on with a task whose worktree is gone = %d %s", code, body)
+	}
+
+	k.token = desk.Token
+	if code, _ := k.do("POST", "/api/worker/tasks/"+gone+"/report", `{"report":{}}`); code != http.StatusConflict {
+		t.Errorf("a report so far of a task that does not run = %d", code)
+	}
+}

@@ -146,9 +146,20 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	if !strings.Contains(out, ids[0]+"  queued") || !strings.Contains(out, ids[1]+"  cancelled") {
 		t.Errorf("tasks before serving:\n%s", out)
 	}
+	if out, err := execute(t, "tasks", "--running"); err != nil || out != "" {
+		t.Errorf("tasks --running with none running = %q, %v", out, err)
+	}
+	if out, err := execute(t, "pause", "--status"); err != nil || out != "not paused\n" {
+		t.Errorf("pause --status before pausing = %q, %v", out, err)
+	}
+	execute(t, "pause")
+	if out, err := execute(t, "pause", "--status"); err != nil || !strings.HasPrefix(out, "paused since ") {
+		t.Errorf("pause --status once paused = %q, %v", out, err)
+	}
+	execute(t, "resume")
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := executeCtx(t, ctx, "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1")
+	out, err := executeCtx(t, ctx, "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0")
 	if err != nil || !strings.Contains(out, ids[0]+" started: Add done.txt") || !strings.Contains(out, ids[0]+" done in 1 round") {
 		t.Errorf("serve = %v\n%s", err, out)
 	}

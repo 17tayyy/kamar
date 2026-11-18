@@ -5,6 +5,7 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -148,6 +149,10 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			return "not published: " + err.Error(), ""
 		}
 		pr, err := s.Publish(ctx, t)
+		var away store.Elsewhere
+		if errors.As(err, &away) {
+			return "handed to " + away.Machine + ", which has its branch: it opens the pull request once it is on", ""
+		}
 		if err != nil {
 			return "not published: " + err.Error(), ""
 		}
