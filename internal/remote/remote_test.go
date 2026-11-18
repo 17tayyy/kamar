@@ -357,16 +357,24 @@ func TestAComputerAskedToDrainFinishesItsTasksFirst(t *testing.T) {
 }
 
 func TestAComputerDrainsAtOnceWithNoTasks(t *testing.T) {
-	_, _, url, token := server(t)
+	_, st, url, token := server(t)
 	drain := make(chan struct{})
-	close(drain)
-	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: time.Second, Drain: drain}
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: 20 * time.Second, Drain: drain}
 	done := make(chan error, 1)
 	go func() { done <- w.Run(context.Background()) }()
+	// The worker waits for work with the server, which has none, when it is asked to drain.
+	for range 100 {
+		if ms, _ := st.Machines(); len(ms) == 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	close(drain)
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("an idle worker asked to drain kept running")
+	case <-time.After(3 * time.Second):
+		t.Fatal("an idle worker asked to drain kept waiting for work")
 	}
 }
 

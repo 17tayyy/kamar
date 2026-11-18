@@ -251,15 +251,14 @@ func main() {
 			}
 			log.Printf("update: whole and checked")
 			n, err := hands.AfterDrain(install)
-			switch {
-			case err != nil:
-				log.Printf("update: kamar worker cannot stop once its tasks end (%v): updating now, which cancels them", err)
-				go install()
-			case n > 0:
+			if err != nil {
+				log.Printf("update: waiting, since kamar worker cannot yet stop once its tasks end, and asking it again: %v", err)
+				n = -1
+			} else if n > 0 {
 				log.Printf("update: updating when kamar worker's %d tasks end", n)
-				if w := window; w != nil {
-					w.ExecJS(fmt.Sprintf("window.kamar && window.kamar.updateWaits && window.kamar.updateWaits(%d)", n))
-				}
+			}
+			if w := window; w != nil && n != 0 {
+				w.ExecJS(fmt.Sprintf("window.kamar && window.kamar.updateWaits && window.kamar.updateWaits(%d)", n))
 			}
 		},
 		SingleInstance: &application.SingleInstanceOptions{
@@ -361,17 +360,23 @@ func main() {
 	menu.AddSeparator()
 	menu.Add("Quit Kamar").OnClick(func(*application.Context) {
 		go func() {
-			n := hands.Tasks()
-			if n == 0 {
+			n, err := hands.Tasks()
+			if err == nil && n == 0 {
 				quit(app, 20*time.Second)
 				return
 			}
-			what, them := "a task", "it"
-			if n > 1 {
-				what, them = fmt.Sprintf("%d tasks", n), "them"
+			message := "kamar worker may be running tasks here, and cannot say. Quitting Kamar stops it, and cancels any it runs."
+			them := "them"
+			if err == nil {
+				what := "a task"
+				if n == 1 {
+					them = "it"
+				} else {
+					what = fmt.Sprintf("%d tasks", n)
+				}
+				message = "kamar worker is running " + what + " here. Quitting Kamar stops it, and cancels " + them + "."
 			}
-			d := app.Dialog.Question().SetTitle("Quit Kamar").
-				SetMessage("kamar worker is running " + what + " here. Quitting Kamar stops it, and cancels " + them + ".")
+			d := app.Dialog.Question().SetTitle("Quit Kamar").SetMessage(message)
 			d.AddButton("Quit and cancel " + them).OnClick(func() { quit(app, 20*time.Second) })
 			d.SetDefaultButton(d.AddButton("Keep Kamar open").SetAsCancel())
 			d.Show()

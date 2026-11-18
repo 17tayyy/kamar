@@ -3,6 +3,7 @@
 package keeper
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -35,10 +36,17 @@ type Report struct {
 	Draining bool `json:"draining"`
 }
 
-// Busy is why the keeper does not stop kamar worker when asked to, unless forced: it runs tasks.
-type Busy struct{ Tasks int }
+// Busy is why the keeper does not stop kamar worker when asked to, unless forced: it runs tasks, or may run some
+// and cannot say, as Unknown says.
+type Busy struct {
+	Tasks   int
+	Unknown bool
+}
 
 func (e Busy) Error() string {
+	if e.Unknown {
+		return "kamar worker may be running tasks here, and cannot say: stopping it now cancels any it runs"
+	}
 	if e.Tasks == 1 {
 		return "kamar worker is running a task here: stopping it now cancels the task"
 	}
@@ -53,6 +61,9 @@ type Keeper struct {
 	Grace time.Duration
 	// Again is how long after kamar worker stops the keeper starts it again; 5s when zero, a minute after a short run.
 	Again time.Duration
+	// DrainAgain is how often the keeper asks kamar worker again to drain when it could not, as an old kamar worker
+	// that updates itself only once it runs no task; 30s when zero.
+	DrainAgain time.Duration
 
 	mu      sync.Mutex
 	want    bool
@@ -60,8 +71,10 @@ type Keeper struct {
 	exited  chan struct{}
 	since   time.Time
 	problem string
-	// waiting is how many tasks a drain waits for, and then what runs once kamar worker stops.
+	// draining says the keeper waits for kamar worker to stop and then runs then; asked, that kamar worker took the
+	// drain, and waiting, how many tasks it last said it runs.
 	draining bool
+	asked    bool
 	waiting  int
 	then     func()
 }
@@ -102,7 +115,7 @@ func (k *Keeper) launch() {
 		}
 		then := k.then
 		if k.draining {
-			k.draining, k.waiting, k.then = false, 0, nil
+			k.draining, k.asked, k.waiting, k.then = false, false, 0, nil
 		}
 		k.mu.Unlock()
 		if then != nil {
@@ -131,8 +144,9 @@ func (k *Keeper) retry(after time.Duration) {
 
 // AfterDrain has kamar worker take no new tasks and stop once those it runs end, and then runs then, as the app does
 // before it updates itself; it says how many tasks it waits for. When kamar worker does not run, then runs at once.
-// Asked again while it waits, it keeps waiting and runs the latest then. Start, as when then fails, runs kamar worker
-// again.
+// When kamar worker cannot drain, as an old one, AfterDrain says why and keeps waiting: it asks again every
+// DrainAgain, and never runs then while kamar worker runs. Asked again while it waits, it runs the latest then. Start,
+// as when then fails, runs kamar worker again.
 func (k *Keeper) AfterDrain(then func()) (int, error) {
 	k.mu.Lock()
 	if k.proc == nil {
@@ -140,33 +154,80 @@ func (k *Keeper) AfterDrain(then func()) (int, error) {
 		go then()
 		return 0, nil
 	}
+	k.then = then
 	if k.draining {
-		k.then = then
-		n := k.waiting
+		asked := k.asked
 		k.mu.Unlock()
-		return n, nil
+		if !asked {
+			return 0, errNotYet
+		}
+		return k.remaining(), nil
 	}
+	k.draining = true
 	k.mu.Unlock()
+	n, err := k.drain()
+	if err != nil {
+		go k.drainLater()
+	}
+	return n, err
+}
+
+var errNotYet = errors.New("kamar worker has not yet taken the ask to stop once its tasks end")
+
+// drain asks kamar worker to drain once.
+func (k *Keeper) drain() (int, error) {
 	r, err := k.Host.Drain()
-	k.mu.Lock()
-	defer k.mu.Unlock()
 	if err != nil {
 		return 0, err
 	}
-	if k.proc == nil {
-		go then()
-		return 0, nil
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.draining && k.proc != nil {
+		k.asked, k.waiting = true, r.Tasks
+		k.log("kamar worker stops once its %s end", tasks(r.Tasks))
 	}
-	k.draining, k.waiting, k.then = true, r.Tasks, then
-	k.log("kamar worker stops once its %s end", tasks(r.Tasks))
 	return r.Tasks, nil
+}
+
+func (k *Keeper) drainLater() {
+	every := k.DrainAgain
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	for {
+		time.Sleep(every)
+		k.mu.Lock()
+		still := k.draining && !k.asked && k.proc != nil
+		k.mu.Unlock()
+		if !still {
+			return
+		}
+		if _, err := k.drain(); err == nil {
+			return
+		}
+	}
+}
+
+// remaining is how many tasks a draining kamar worker still runs, as it says now, or as it last said.
+func (k *Keeper) remaining() int {
+	r, err := k.Host.State()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err == nil && k.draining {
+		k.waiting = r.Tasks
+	}
+	return k.waiting
 }
 
 // Stop stops kamar worker and keeps it stopped. Unless forced, it does not when kamar worker runs tasks, and says how
 // many with Busy; forced, it stops it at once and the tasks end cancelled.
 func (k *Keeper) Stop(force bool) error {
 	if !force {
-		if n := k.Tasks(); n > 0 {
+		n, err := k.Tasks()
+		if err != nil {
+			return Busy{Unknown: true}
+		}
+		if n > 0 {
 			return Busy{Tasks: n}
 		}
 	}
@@ -214,28 +275,38 @@ func (k *Keeper) terminate() {
 	}
 }
 
-// Tasks is how many tasks kamar worker runs here: none when it does not run, or cannot say.
-func (k *Keeper) Tasks() int {
+// Tasks is how many tasks kamar worker runs here, none when it does not run; an error says it runs and cannot say.
+func (k *Keeper) Tasks() (int, error) {
 	k.mu.Lock()
 	running := k.proc != nil
 	k.mu.Unlock()
 	if !running {
-		return 0
+		return 0, nil
 	}
 	r, err := k.Host.State()
 	if err != nil {
 		k.log("asking kamar worker how many tasks it runs: %v", err)
-		return 0
+		return 0, err
 	}
-	return r.Tasks
+	return r.Tasks, nil
 }
 
-// State is what the page shows of kamar worker here: whether it runs, what keeps it from running, and how many tasks
-// it finishes before it stops, when it was asked to.
+// State is what the page shows of kamar worker here: whether it runs, what keeps it from running, and, when the
+// keeper waits for it to stop, how many tasks it still runs, -1 when it has not yet taken the ask to drain.
 func (k *Keeper) State() (running bool, problem string, draining bool, waiting int) {
 	k.mu.Lock()
+	draining, asked := k.draining, k.asked
+	k.mu.Unlock()
+	if draining && asked {
+		k.remaining()
+	}
+	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.proc != nil, k.problem, k.draining, k.waiting
+	waiting = k.waiting
+	if k.draining && !k.asked {
+		waiting = -1
+	}
+	return k.proc != nil, k.problem, k.draining, waiting
 }
 
 func (k *Keeper) log(format string, args ...any) {

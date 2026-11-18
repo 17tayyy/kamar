@@ -119,10 +119,10 @@ export async function updateDesktop(asked?: unknown) {
 }
 
 // updateWaits is the desktop app saying it updates itself once the n tasks its kamar worker runs end, rather than
-// cancel them: the update did not get stuck.
+// cancel them, -1 when it cannot yet say how many: the update did not get stuck.
 export function updateWaits(n: number) {
   window.clearTimeout(stuck);
-  toast(tn("app.updateWaits", n), { sub: t("app.updateWaitsSub"), kind: "info", ms: 8000 });
+  toast(n < 0 ? t("app.updateWaitsSome") : tn("app.updateWaits", n), { sub: t("app.updateWaitsSub"), kind: "info", ms: 8000 });
 }
 
 function base64(bytes: Uint8Array): string {
