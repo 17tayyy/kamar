@@ -206,6 +206,9 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 	if err != nil || !ok || got.ID != desk.ID || got.Worker != "dev-desk" || got.Lease.IsZero() || got.State != Running {
 		t.Fatalf("the desktop claimed %+v, %v, %v", got, ok, err)
 	}
+	if running, err := s.Running(); err != nil || len(running) != 2 || running[0].ID != cloud.ID || running[1].Machine != "desktop" {
+		t.Errorf("Running = %+v, %v", running, err)
+	}
 	if !s.Mine(desk.ID, "dev-desk") || s.Mine(desk.ID, "dev-laptop") {
 		t.Error("Mine does not tell who runs the task")
 	}
