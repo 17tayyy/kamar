@@ -43,6 +43,8 @@ type Claimed struct {
 	Stop  []string      `json:"stop"`
 	// Clean are tasks the computer ran whose pull requests are merged or closed: their worktrees and branches can go.
 	Clean []Cleanup `json:"clean,omitempty"`
+	// Publish are tasks the computer ran whose branches it is to push, opening their pull requests, with no agent.
+	Publish []ClaimedTask `json:"publish,omitempty"`
 	// Version and Platform are this kamar's, for a computer that runs it too to update itself.
 	Version  string `json:"version,omitempty"`
 	Platform string `json:"platform,omitempty"`
@@ -121,6 +123,14 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	free := in.Slots - (len(in.Running) - len(stop))
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
+		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		for _, t := range ts {
+			out.Publish = append(out.Publish, s.claimed(r.Context(), t))
+		}
 		for free > 0 && !s.holding() {
 			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID)
 			if err != nil {
@@ -130,11 +140,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
-			ct := ClaimedTask{Task: t, GitHub: s.tokenFor(r.Context(), t.Source), Address: s.Address()}
+			ct := s.claimed(r.Context(), t)
 			if s.Config != nil {
 				c := s.Config.Get()
 				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
-				ct.Language = c.Strange.Language
 				ct.Learn = c.Learns()
 			}
 			ct.Setup, ct.Secrets, ct.Verify = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source)
@@ -151,7 +160,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				}(t.ID)
 			}
 		}
-		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || !time.Now().Before(deadline) {
+		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || len(out.Publish) > 0 || !time.Now().Before(deadline) {
 			break
 		}
 		select {
@@ -164,6 +173,16 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// claimed is a task as a computer gets it, with what pushing its branch and opening its pull request take: the GitHub
+// token, the language its text is in, and where its page is.
+func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
+	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address()}
+	if s.Config != nil {
+		ct.Language = s.Config.Get().Strange.Language
+	}
+	return ct
 }
 
 // holding says whether no task may start now: the queue is paused, or the Claude plan nears its limits.
@@ -341,6 +360,28 @@ func (s *Server) workPR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SetPR(t.ID, in.Number, clip(in.URL, 300)); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{})
+}
+
+// workPublished settles the publishing of a task the computer was handed: it opened its pull request, which it said
+// already, or failed, and why.
+func (s *Server) workPublished(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Failure string `json:"failure"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.Store.Published(t.ID, clip(in.Failure, 4000)); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

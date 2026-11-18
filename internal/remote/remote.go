@@ -47,6 +47,8 @@ type Claimed struct {
 		ID     string `json:"id"`
 		Source string `json:"source"`
 	} `json:"clean"`
+	// Publish are tasks this computer ran whose branches it pushes, opening their pull requests, with no agent.
+	Publish []ClaimedTask `json:"publish"`
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
@@ -241,6 +243,24 @@ func (c Client) ShareAccess(ctx context.Context) error {
 	return c.post(ctx, "/api/worker/access", map[string]string{"id": c.AccessID, "secret": c.AccessSecret}, nil)
 }
 
+// Published is how asking kamar's server to publish a task went: its pull request, or, when the computer that ran
+// it has yet to open it, that computer and what the server says of it.
+type Published struct {
+	ID         string `json:"id"`
+	PR         int    `json:"pr"`
+	URL        string `json:"url"`
+	Machine    string `json:"machine"`
+	Publishing bool   `json:"publishing"`
+	Note       string `json:"note"`
+}
+
+// Publish asks kamar's server to push a done task's branch and open its pull request, where the task's worktree is.
+func (c Client) Publish(ctx context.Context, task string) (Published, error) {
+	var out Published
+	err := c.post(ctx, "/api/tasks/"+url.PathEscape(task)+"/publish", map[string]any{}, &out)
+	return out, err
+}
+
 // GitHubToken is a fresh token for the repository of a task this computer runs.
 func (c Client) GitHubToken(ctx context.Context, task string) (string, error) {
 	var out struct {
@@ -381,6 +401,14 @@ func (r Recorder) Progress(id string, report json.RawMessage) error {
 func (r Recorder) SetPR(id string, number int, address string) error {
 	return r.retry(func(ctx context.Context) (int, error) {
 		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/pr", map[string]any{"number": number, "url": address}, nil)
+	})
+}
+
+// Published tells the server how publishing a task it handed went: failure says why it failed, empty when the pull
+// request is open.
+func (r Recorder) Published(id, failure string) error {
+	return r.retry(func(ctx context.Context) (int, error) {
+		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/published", map[string]any{"failure": failure}, nil)
 	})
 }
 

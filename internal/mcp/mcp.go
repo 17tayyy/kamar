@@ -98,6 +98,10 @@ type Server struct {
 	Data    string
 	Address func() string
 
+	// PublishWait is how long publish_task waits for another computer that is on to open a task's pull request; a
+	// minute when zero.
+	PublishWait time.Duration
+
 	now   func() time.Time
 	mu    sync.Mutex
 	names map[string]string
@@ -255,7 +259,8 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 
 // scoped is the server for one project's work.
 func (s *Server) scoped(project string) *Server {
-	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Issues: s.Issues, Project: project, Session: s.Session, now: s.now}
+	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Issues: s.Issues, Project: project, Session: s.Session, now: s.now,
+		PublishWait: s.PublishWait}
 }
 
 // call runs a tool and turns what it returns, or why it refused, into a tool result.

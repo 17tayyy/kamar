@@ -16,6 +16,8 @@ export interface TaskLine {
   ended?: string;
   why?: string;
   machine?: string;
+  // publishing says its pull request waits for the computer that ran it, which opens it once it is on.
+  publishing?: boolean;
   // question is what the agent of a waiting task asks the user.
   question?: string;
   // secret is the name of a secret it asks for, which the user stores in kamar for it to go on.

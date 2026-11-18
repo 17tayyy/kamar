@@ -254,13 +254,19 @@ func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCause
 }
 
 // Publish opens the pull request of a done task, or of one that needs a person, that has none yet, as when publishing
-// failed the first time.
+// failed the first time. A task another computer ran is published there, where its worktree is: the store asks that
+// computer to, and Publish returns store.Elsewhere.
 func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) {
 	switch {
 	case t.State != store.Done && t.State != store.NeedsHuman:
 		return github.Opened{}, fmt.Errorf("task %s is %s, not done", t.ID, t.State)
 	case t.PRURL != "":
 		return github.Opened{Number: t.PRNumber, URL: t.PRURL}, nil
+	case t.Machine != "" && e.Record == nil:
+		if err := e.Store.AskPublish(t.ID); err != nil {
+			return github.Opened{}, err
+		}
+		return github.Opened{}, store.Elsewhere{Machine: t.Machine}
 	}
 	var r factory.Report
 	if err := json.Unmarshal(t.Report, &r); err != nil {
