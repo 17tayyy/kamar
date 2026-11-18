@@ -168,8 +168,9 @@ export function Task({ id }: { id: string }) {
   async function act(what: "cancel" | "publish") {
     setBusy(true);
     try {
-      await api(`/tasks/${task!.id}/${what}`, {});
-      toast(what === "cancel" ? (task!.state === "running" ? t("toast.stopping") : t("toast.cancelled")) : t("toast.published"), { sub: task!.task });
+      const out = await api<{ url?: string; publishing?: boolean; machine?: string }>(`/tasks/${task!.id}/${what}`, {});
+      const published = out?.publishing && !out.url ? t("toast.publishing", { machine: out.machine || "" }) : t("toast.published");
+      toast(what === "cancel" ? (task!.state === "running" ? t("toast.stopping") : t("toast.cancelled")) : published, { sub: task!.task });
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
     } finally {
@@ -337,7 +338,7 @@ export function Task({ id }: { id: string }) {
             {(task.state === "queued" || task.state === "running" || (task.state === "done" && !task.pr)) && (
               <div className="block next">
                 <div className="label">{t("pull.next")}</div>
-                <div className="what">{task.state === "done" ? t("task.next.publish") : task.state === "running" ? t("task.next.running") : t("task.next.queued")}</div>
+                <div className="what">{task.state === "done" ? (task.publishing ? t("task.next.publishing", { machine: task.machine || "" }) : t("task.next.publish")) : task.state === "running" ? t("task.next.running") : t("task.next.queued")}</div>
                 {task.state === "done" ? (
                   <button className="btn primary" disabled={busy} onClick={() => act("publish")}>
                     <Upload size={13} /> {t("task.publish")}

@@ -1,0 +1,549 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// The next release of a repository: what its main branch has since its latest release, what each of its pull
+// requests leaves to do on deploying, as the repository's release settings in kamar.yaml pick it, the notes of the
+// brain left for the release, who prepares it, and what is done.
+
+func init() {
+	repoProp := map[string]any{"repo": str(repoArg + " It may be left out when kamar follows one repository.")}
+	tools = append(tools,
+		tool{
+			Name:  "get_next_release",
+			Title: "Read what the next release carries",
+			Description: "The next release of a repository: the pull requests merged into its main branch since its latest release, " +
+				"each with its brief, its risks, the sections of its description and the files it touches that the repository " +
+				"says matter on deploying (such as steps to deploy or scripts to run); the notes of the user's brain left for " +
+				"the release (pending: release); a checklist of each of those with who checked it as done and when; and who " +
+				"holds the release. Prepare a release only after taking it with take_release.",
+			InputSchema: object(nil, repoProp),
+			Annotations: readOnly,
+			run:         getNextRelease,
+		},
+		tool{
+			Name:  "take_release",
+			Title: "Take the next release",
+			Description: "Hold the next release of a repository while you prepare it: a release is prepared only after taking " +
+				"it, and by one session at a time. When another session or the user holds it, this fails and says who and " +
+				"since when: then do not prepare it, and tell the user. It is let go with drop_release, or on its own when " +
+				"the new release's tag appears. kamar never tags nor deploys.",
+			InputSchema: object(nil, repoProp),
+			Annotations: idempotent,
+			run:         takeRelease,
+		},
+		tool{
+			Name:        "drop_release",
+			Title:       "Let go of the next release",
+			Description: "Let go of the next release of a repository this session holds, such as when it gives up preparing it.",
+			InputSchema: object(nil, repoProp),
+			Annotations: idempotent,
+			run:         dropRelease,
+		},
+		tool{
+			Name:  "check_release_item",
+			Title: "Check a thing to do on deploying",
+			Description: "Mark one item of the next release's checklist, as get_next_release lists it, as done, or as not done " +
+				"with done false; kamar records who and when. Check only what was really done. Only the session that holds the " +
+				"release may check its items: take it first; when another holds it, this fails and says who.",
+			InputSchema: object([]string{"item"}, map[string]any{
+				"repo": repoProp["repo"],
+				"item": str("The item, as the checklist of get_next_release names it."),
+				"done": boolean("Whether it is done; true when left out."),
+			}),
+			Annotations: idempotent,
+			run:         checkReleaseItem,
+		},
+	)
+}
+
+type userKey struct{}
+type machineKey struct{}
+
+// AsUser marks a request as the user's own, from kamar's app, on the device named, rather than a session's.
+func AsUser(ctx context.Context, device string) context.Context {
+	return context.WithValue(WithMachine(ctx, device), userKey{}, true)
+}
+
+// WithMachine names the computer a request comes from.
+func WithMachine(ctx context.Context, machine string) context.Context {
+	return context.WithValue(ctx, machineKey{}, machine)
+}
+
+// actor is who a request comes from, or errNoSession when it is neither the user nor a session.
+func (s *Server) actor(ctx context.Context) (store.Actor, error) {
+	machine, _ := ctx.Value(machineKey{}).(string)
+	if user, _ := ctx.Value(userKey{}).(bool); user {
+		return store.Actor{User: true, Machine: machine}, nil
+	}
+	session := s.session(ctx)
+	if session == "" {
+		return store.Actor{}, errNoSession
+	}
+	return store.Actor{Session: session, Machine: machine}, nil
+}
+
+type holderView struct {
+	Who   string      `json:"who"`
+	By    store.Actor `json:"by"`
+	Since *time.Time  `json:"since"`
+	After string      `json:"after,omitempty"`
+	// You says the release is held by whoever asks.
+	You bool `json:"you,omitempty"`
+}
+
+func (s *Server) holderView(ctx context.Context, h store.ReleaseHold) *holderView {
+	v := &holderView{Who: h.By.String(), By: h.By, Since: at(h.Since), After: h.Base}
+	if me, err := s.actor(ctx); err == nil {
+		v.You = me.Same(h.By)
+	}
+	return v
+}
+
+type checkView struct {
+	Item string              `json:"item"`
+	What string              `json:"what"`
+	Done *store.ReleaseCheck `json:"done,omitempty"`
+}
+
+type sectionView struct {
+	Item    string              `json:"item"`
+	Heading string              `json:"heading"`
+	Text    string              `json:"text"`
+	Done    *store.ReleaseCheck `json:"done,omitempty"`
+}
+
+type fileView struct {
+	Item   string              `json:"item"`
+	Path   string              `json:"path"`
+	Status string              `json:"status,omitempty"`
+	Done   *store.ReleaseCheck `json:"done,omitempty"`
+}
+
+type nextPull struct {
+	Number   int                 `json:"number"`
+	Title    string              `json:"title"`
+	Author   string              `json:"author"`
+	URL      string              `json:"url,omitempty"`
+	Task     string              `json:"task,omitempty"`
+	Merged   *time.Time          `json:"merged"`
+	Summary  string              `json:"summary,omitempty"`
+	Why      string              `json:"why,omitempty"`
+	Risks    []factory.BriefRisk `json:"risks,omitempty"`
+	Sections []sectionView       `json:"sections,omitempty"`
+	Files    []fileView          `json:"files,omitempty"`
+}
+
+type noteView struct {
+	Item        string              `json:"item"`
+	Path        string              `json:"path"`
+	Name        string              `json:"name"`
+	Description string              `json:"description"`
+	Done        *store.ReleaseCheck `json:"done,omitempty"`
+}
+
+type nextReleaseView struct {
+	Repo    string      `json:"repo"`
+	After   string      `json:"after,omitempty"`
+	AfterAt *time.Time  `json:"after_at,omitempty"`
+	Branch  string      `json:"branch,omitempty"`
+	Holder  *holderView `json:"holder,omitempty"`
+	Pulls   []nextPull  `json:"pulls"`
+	Notes   []noteView  `json:"notes"`
+	// Sections and Files are what the repository's release settings pick from each pull request.
+	Sections  []string    `json:"sections,omitempty"`
+	Files     []string    `json:"files,omitempty"`
+	Checklist []checkView `json:"checklist"`
+	Left      int         `json:"left_to_do"`
+}
+
+// releaseRepo is the one of kamar's repositories a reference names, with its owner/name.
+func (s *Server) releaseRepo(ctx context.Context, ref string) (config.Repo, string, error) {
+	repos := s.repos()
+	if strings.TrimSpace(ref) == "" {
+		if len(repos) == 1 {
+			return repos[0], s.repoOf(ctx, repos[0].Source), nil
+		}
+		return config.Repo{}, "", errors.New("say which repository in repo")
+	}
+	for _, r := range repos {
+		if name := s.repoOf(ctx, r.Source); refers(ref, r.Source, name) {
+			return r, name, nil
+		}
+	}
+	return config.Repo{}, "", fmt.Errorf("%q is not one of kamar's repositories", ref)
+}
+
+// branchOf is the main branch of a repository, where its next release gathers, or empty when kamar cannot tell.
+func (s *Server) branchOf(ctx context.Context, r config.Repo) string {
+	if r.Base != "" {
+		return r.Base
+	}
+	if s.Data == "" {
+		return ""
+	}
+	dir := repo.CloneDir(s.Data, r.Source)
+	if _, err := os.Stat(dir); err != nil {
+		return ""
+	}
+	return repo.DefaultBranchOf(ctx, dir)
+}
+
+// NextPulls are the pull requests merged into branch, any branch when empty, that no release carries yet and that
+// came after the latest release, newest first. A pull request came after it when it merged later than the last one
+// the latest release carried, or than the release itself when it carried none.
+func NextPulls(pulls []store.Pull, releases []store.Release, branch string) []store.Pull {
+	released := map[int]bool{}
+	for _, r := range releases {
+		for _, n := range r.Pulls {
+			released[n] = true
+		}
+	}
+	var after time.Time
+	if len(releases) > 0 {
+		latest := releases[0]
+		after = latest.At
+		var last time.Time
+		for _, p := range pulls {
+			if slices.Contains(latest.Pulls, p.Pull.Number) && p.Pull.Merged != nil && p.Pull.Merged.After(last) {
+				last = *p.Pull.Merged
+			}
+		}
+		if !last.IsZero() {
+			after = last
+		}
+	}
+	var out []store.Pull
+	for _, p := range pulls {
+		if p.Pull.Merged == nil || released[p.Pull.Number] || (branch != "" && p.Pull.Base != branch) || !p.Pull.Merged.After(after) {
+			continue
+		}
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Pull.Merged.After(*out[j].Pull.Merged) })
+	return out
+}
+
+// Section is a section of a pull request's description: the heading it was asked for, the heading as written, and
+// what it says.
+type Section struct {
+	Asked, Heading, Text string
+}
+
+var (
+	commentRE     = regexp.MustCompile(`(?s)<!--.*?-->`)
+	headingRE     = regexp.MustCompile(`^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$`)
+	boldHeadingRE = regexp.MustCompile(`^\s*\*\*([^*]+?):?\*\*:?\s*$`)
+	foldAccents   = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n", "à", "a", "è", "e", "ò", "o", "ç", "c")
+)
+
+func foldText(s string) string {
+	return strings.TrimSpace(strings.TrimRight(strings.TrimSpace(foldAccents.Replace(strings.ToLower(s))), ":"))
+}
+
+// heading reads a line as a heading of markdown, # to ######, or a line all in bold, which goes under any heading.
+func heading(line string) (level int, text string, ok bool) {
+	if m := headingRE.FindStringSubmatch(line); m != nil {
+		return len(m[1]), m[2], true
+	}
+	if m := boldHeadingRE.FindStringSubmatch(line); m != nil {
+		return 7, m[1], true
+	}
+	return 0, "", false
+}
+
+// Sections are the sections of a description whose headings start with those asked, accents and capitals aside, in
+// the order asked; the first of each, and none that says nothing.
+func Sections(body string, asked []string) []Section {
+	lines := strings.Split(strings.ReplaceAll(commentRE.ReplaceAllString(body, ""), "\r\n", "\n"), "\n")
+	var out []Section
+	for _, a := range asked {
+		want := foldText(a)
+		if want == "" {
+			continue
+		}
+		fence := false
+		for i := 0; i < len(lines); i++ {
+			if strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
+				fence = !fence
+			}
+			level, text, ok := heading(lines[i])
+			if fence || !ok || !strings.HasPrefix(foldText(text), want) {
+				continue
+			}
+			var body []string
+			inner := false
+			for _, l := range lines[i+1:] {
+				if strings.HasPrefix(strings.TrimSpace(l), "```") {
+					inner = !inner
+				}
+				if lv, _, ok := heading(l); ok && !inner && lv <= level {
+					break
+				}
+				body = append(body, l)
+			}
+			if t := strings.TrimSpace(strings.Join(body, "\n")); t != "" {
+				out = append(out, Section{Asked: a, Heading: strings.TrimSpace(text), Text: t})
+			}
+			break
+		}
+	}
+	return out
+}
+
+// glob turns a pattern of paths into a regular expression: * spans a name, ** folders too, and a pattern that ends
+// in / takes all that folder holds.
+func glob(pattern string) *regexp.Regexp {
+	if strings.HasSuffix(pattern, "/") {
+		pattern += "**"
+	}
+	var b strings.Builder
+	b.WriteString("^")
+	for i := 0; i < len(pattern); {
+		switch {
+		case strings.HasPrefix(pattern[i:], "**/"):
+			b.WriteString("(?:.*/)?")
+			i += 3
+		case strings.HasPrefix(pattern[i:], "**"):
+			b.WriteString(".*")
+			i += 2
+		case pattern[i] == '*':
+			b.WriteString("[^/]*")
+			i++
+		case pattern[i] == '?':
+			b.WriteString("[^/]")
+			i++
+		default:
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
+			i++
+		}
+	}
+	b.WriteString("$")
+	return regexp.MustCompile(b.String())
+}
+
+// Matching are the files that match any of the patterns, but those removed.
+func Matching(files []github.File, patterns []string) []github.File {
+	var res []*regexp.Regexp
+	for _, p := range patterns {
+		if p = strings.TrimSpace(p); p != "" {
+			res = append(res, glob(strings.TrimPrefix(p, "/")))
+		}
+	}
+	var out []github.File
+	for _, f := range files {
+		if f.Status != "removed" && slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.MatchString(f.Path) }) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// releaseNotes are the notes of the repository's shelves in the brain that leave work for the next release.
+func (s *Server) releaseNotes(r config.Repo, name string) ([]memory.Summary, error) {
+	b := memory.Brain{Store: s.Store}
+	shelves := b.ShelvesOf([]string{name})
+	for _, n := range []string{s.Config.Get().ProjectOf(r.Source), repo.Name(r.Source)} {
+		if id, err := memory.Stem(strings.ToLower(n)); err == nil && !slices.Contains(shelves, id) {
+			if _, err := memory.Folder(id); err == nil {
+				shelves = append(shelves, id)
+			}
+		}
+	}
+	var out []memory.Summary
+	for _, shelf := range shelves {
+		notes, err := b.Notes(shelf, false, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range notes {
+			if n.Pending == "release" {
+				out = append(out, n)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, error) {
+	r, name, err := s.releaseRepo(ctx, ref)
+	if err != nil {
+		return nextReleaseView{}, err
+	}
+	v := nextReleaseView{Repo: name, Pulls: []nextPull{}, Notes: []noteView{}, Checklist: []checkView{},
+		Sections: r.Release.Sections, Files: r.Release.Files, Branch: s.branchOf(ctx, r)}
+	rels, err := s.Store.Releases(name, 5000)
+	if err != nil {
+		return v, err
+	}
+	if len(rels) > 0 {
+		v.After, v.AfterAt = rels[0].Name, at(rels[0].At)
+	}
+	if h, held, err := s.Store.ReleaseHolder(name); err != nil {
+		return v, err
+	} else if held {
+		v.Holder = s.holderView(ctx, h)
+	}
+	checks, err := s.Store.ReleaseChecks(name)
+	if err != nil {
+		return v, err
+	}
+	done := func(item string) *store.ReleaseCheck {
+		if c, ok := checks[item]; ok {
+			return &c
+		}
+		return nil
+	}
+	add := func(item, what string) *store.ReleaseCheck {
+		d := done(item)
+		v.Checklist = append(v.Checklist, checkView{Item: item, What: what, Done: d})
+		if d == nil {
+			v.Left++
+		}
+		return d
+	}
+	pulls, err := s.Store.Pulls(name, false, 5000)
+	if err != nil {
+		return v, err
+	}
+	for _, p := range NextPulls(pulls, rels, v.Branch) {
+		np := nextPull{Number: p.Pull.Number, Title: p.Pull.Title, Author: p.Pull.Author, URL: p.Pull.URL, Task: p.TaskID, Merged: at(*p.Pull.Merged)}
+		if b, ok := brief(p); ok && b.Error == "" {
+			np.Summary, np.Why, np.Risks = b.Summary, b.Why, b.Risks
+		}
+		for _, sec := range Sections(p.Pull.Body, r.Release.Sections) {
+			item := fmt.Sprintf("section:%d:%s", p.Pull.Number, sec.Asked)
+			d := add(item, fmt.Sprintf("#%d %s: %s", p.Pull.Number, sec.Heading, clip(firstLine(sec.Text), 120)))
+			np.Sections = append(np.Sections, sectionView{Item: item, Heading: sec.Heading, Text: sec.Text, Done: d})
+		}
+		for _, f := range Matching(p.Files, r.Release.Files) {
+			item := fmt.Sprintf("file:%d:%s", p.Pull.Number, f.Path)
+			d := add(item, fmt.Sprintf("#%d %s", p.Pull.Number, f.Path))
+			np.Files = append(np.Files, fileView{Item: item, Path: f.Path, Status: f.Status, Done: d})
+		}
+		v.Pulls = append(v.Pulls, np)
+	}
+	notes, err := s.releaseNotes(r, name)
+	if err != nil {
+		return v, err
+	}
+	for _, n := range notes {
+		item := "note:" + n.Path
+		d := add(item, "note "+n.Name+": "+n.Description)
+		v.Notes = append(v.Notes, noteView{Item: item, Path: n.Path, Name: n.Name, Description: n.Description, Done: d})
+	}
+	return v, nil
+}
+
+type repoArgs struct {
+	Repo string `json:"repo"`
+}
+
+func getNextRelease(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a repoArgs
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	return s.nextRelease(ctx, a.Repo)
+}
+
+func takeRelease(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a repoArgs
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	by, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, name, err := s.releaseRepo(ctx, a.Repo)
+	if err != nil {
+		return nil, err
+	}
+	h, err := s.Store.TakeRelease(name, by)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"repo": name, "holder": s.holderView(ctx, h)}, nil
+}
+
+func dropRelease(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a repoArgs
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	by, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, name, err := s.releaseRepo(ctx, a.Repo)
+	if err != nil {
+		return nil, err
+	}
+	dropped, err := s.Store.DropRelease(name, by)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"repo": name, "let_go": dropped}, nil
+}
+
+func checkReleaseItem(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Repo string `json:"repo"`
+		Item string `json:"item"`
+		Done *bool  `json:"done"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	by, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.nextRelease(ctx, a.Repo)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(v.Checklist, func(c checkView) bool { return c.Item == a.Item }) {
+		return nil, fmt.Errorf("the next release of %s has no item %q: get_next_release lists its checklist", v.Repo, a.Item)
+	}
+	if !by.User {
+		h, held, err := s.Store.ReleaseHolder(v.Repo)
+		switch {
+		case err != nil:
+			return nil, err
+		case !held:
+			return nil, fmt.Errorf("nobody holds the next release of %s: take it with take_release before checking what is done", v.Repo)
+		case !h.By.Same(by):
+			return nil, store.HeldError{Hold: h}
+		}
+	}
+	done := a.Done == nil || *a.Done
+	c, err := s.Store.CheckRelease(v.Repo, a.Item, by, done)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"repo": v.Repo, "item": a.Item, "done": done}
+	if done {
+		out["by"], out["at"] = c.By, c.At
+	}
+	return out, nil
+}

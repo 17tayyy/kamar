@@ -85,7 +85,8 @@ var tools = []tool{
 		Title: "What is going on",
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
-			"repository, how much of the Claude plan is used, and when each repository was last read from GitHub.",
+			"repository and who holds the next one while preparing it, how much of the Claude plan is used, and when each " +
+			"repository was last read from GitHub.",
 		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg)}),
 		Annotations: readOnly,
 		scoped:      true,
@@ -225,7 +226,8 @@ var tools = []tool{
 		Name:  "publish_task",
 		Title: "Open a task's pull request",
 		Description: "Push a done task's branch and open its draft pull request on GitHub, as when it did not want one " +
-			"or opening it failed. It runs no agent. A task that has one already gets it back.",
+			"or opening it failed. It runs no agent. A task that has one already gets it back. A task another computer " +
+			"ran is published by that computer, where its branch is: once it is on, if it is off now.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
 		Annotations: pushes,
 		run:         publishTask,
@@ -270,7 +272,8 @@ var tools = []tool{
 		Name:  "list_releases",
 		Title: "List what reached production",
 		Description: "The releases of the repositories, newest first, each with the pull requests it was the first to " +
-			"carry and why each was made: what reached production, and why.",
+			"carry and why each was made: what reached production, and why. The latest of each repository says who holds " +
+			"the next one, if anyone; get_next_release says what it carries.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
@@ -335,6 +338,8 @@ type taskLine struct {
 	Why     string     `json:"why,omitempty"`
 	// Machine is the user's computer it runs on; empty for kamar's server.
 	Machine string `json:"machine,omitempty"`
+	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
+	Publishing bool `json:"publishing,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
 	Question string `json:"question,omitempty"`
 	// Secret is the name of a secret its agent asked for, which the user stores in kamar for it to go on.
@@ -355,7 +360,8 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
-		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine}
+		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
+		Publishing: t.Publishing && t.PRURL == ""}
 	if t.State == store.Done {
 		l.Why = t.Error
 	} else {
@@ -417,6 +423,7 @@ type statusView struct {
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
 	Releases  []releaseLine  `json:"latest_releases"`
+	Held      []heldLine     `json:"releases_held,omitempty"`
 	Plan      *planView      `json:"plan,omitempty"`
 	Repos     []repoView     `json:"repos"`
 	Paused    *time.Time     `json:"queue_paused_since,omitempty"`
@@ -470,6 +477,12 @@ type releaseLine struct {
 	Name  string     `json:"name"`
 	At    *time.Time `json:"at"`
 	Pulls []int      `json:"pulls"`
+}
+
+// heldLine is a repository whose next release someone holds while preparing it.
+type heldLine struct {
+	Repo   string      `json:"repo"`
+	Holder *holderView `json:"holder"`
 }
 
 type planView struct {
@@ -563,6 +576,15 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		if !seen[r.Repo] {
 			seen[r.Repo] = true
 			v.Releases = append(v.Releases, releaseLine{Repo: r.Repo, Name: r.Name, At: at(r.At), Pulls: r.Pulls})
+		}
+	}
+	holds, err := s.Store.ReleaseHolds()
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range holds {
+		if s.inScope(ctx, "", h.Repo) {
+			v.Held = append(v.Held, heldLine{Repo: h.Repo, Holder: s.holderView(ctx, h)})
 		}
 	}
 	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
@@ -1008,10 +1030,59 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 		return nil, err
 	}
 	pr, err := s.Publish(ctx, t)
+	var away store.Elsewhere
+	if errors.As(err, &away) {
+		return s.publishedElsewhere(ctx, t.ID, away.Machine)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"id": t.ID, "pr": pr.Number, "url": pr.URL}, nil
+}
+
+// publishWait is how long publish_task waits for a computer that is on to open the pull request of a task it ran.
+const publishWait = time.Minute
+
+// publishedElsewhere waits a while for the computer that ran a task to open its pull request, when that computer is
+// on, and says how it stands: open, failed, or to be opened once that computer is on.
+func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (any, error) {
+	on := false
+	if ms, err := s.Store.Machines(); err == nil {
+		for _, m := range ms {
+			on = on || m.Name == machine && m.Online(s.clock())
+		}
+	}
+	pending := map[string]any{"id": id, "machine": machine, "publishing": true,
+		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and opens the pull request once it is on; get_task " + id + " says when it is open"}
+	if !on {
+		return pending, nil
+	}
+	pending["note"] = machine + " pushes its branch and opens the pull request; get_task " + id + " says when it is open"
+	wait := s.PublishWait
+	if wait <= 0 {
+		wait = publishWait
+	}
+	tick := time.NewTicker(min(wait/10, time.Second))
+	defer tick.Stop()
+	deadline := time.After(wait)
+	for {
+		select {
+		case <-ctx.Done():
+			return pending, nil
+		case <-deadline:
+			return pending, nil
+		case <-tick.C:
+		}
+		t, err := s.Store.Get(id)
+		switch {
+		case err != nil:
+			return nil, err
+		case t.PRURL != "":
+			return map[string]any{"id": t.ID, "pr": t.PRNumber, "url": t.PRURL, "machine": machine}, nil
+		case !t.Publishing:
+			return nil, fmt.Errorf("task %s: %s could not open its pull request: %s", id, machine, t.Error)
+		}
+	}
 }
 
 type pullLine struct {
@@ -1202,6 +1273,8 @@ type releaseView struct {
 	At    *time.Time     `json:"at"`
 	SHA   string         `json:"sha"`
 	Pulls []releasedPull `json:"pulls"`
+	// NextHolder, on the latest release of each repository, is who holds the next one while preparing it.
+	NextHolder *holderView `json:"next_release_held_by,omitempty"`
 }
 
 type releasedPull struct {
@@ -1226,6 +1299,7 @@ func listReleases(ctx context.Context, s *Server, args json.RawMessage) (any, er
 		return nil, err
 	}
 	out := []releaseView{}
+	seen := map[string]bool{}
 	for _, r := range rels {
 		if len(out) == limit(a.Limit, 10) {
 			break
@@ -1233,7 +1307,16 @@ func listReleases(ctx context.Context, s *Server, args json.RawMessage) (any, er
 		if (a.Repo != "" && !refers(a.Repo, r.Repo, r.Repo)) || !s.inScope(ctx, "", r.Repo) {
 			continue
 		}
-		out = append(out, s.releaseView(r))
+		v := s.releaseView(r)
+		if !seen[r.Repo] {
+			seen[r.Repo] = true
+			if h, held, err := s.Store.ReleaseHolder(r.Repo); err != nil {
+				return nil, err
+			} else if held {
+				v.NextHolder = s.holderView(ctx, h)
+			}
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

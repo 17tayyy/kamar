@@ -230,10 +230,14 @@ const (
 )
 
 // Release says how a repository reaches production: with a tag that matches Tags, "v*" when neither is set, or with
-// every merge into Branch.
+// every merge into Branch. Sections and Files say what the page of the next release shows of each pull request: the
+// sections of its description with these headings, such as the steps to deploy, and the files it touches that match
+// these patterns, where ** spans folders, such as scripts to run.
 type Release struct {
-	Tags   string `yaml:"tags,omitempty" json:"tags"`
-	Branch string `yaml:"branch,omitempty" json:"branch"`
+	Tags     string   `yaml:"tags,omitempty" json:"tags"`
+	Branch   string   `yaml:"branch,omitempty" json:"branch"`
+	Sections []string `yaml:"sections,omitempty" json:"sections"`
+	Files    []string `yaml:"files,omitempty" json:"files"`
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review

@@ -1,0 +1,283 @@
+package mcp
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+const deployBody = `Rellena los precios.
+
+**Centro de ayuda:**
+Nada que cambiar.
+
+**Por qué**
+Faltaban.
+
+## Qué cambia
+Rellena los precios.
+
+<!-- Rellena esto antes de pedir revisión -->
+## Probado en la app
+Abrí el panel en PRE y cargan.
+
+### Detalle
+Con el usuario demo.
+
+## Pasos al desplegar
+` + "```sh\n# no es un título\npython backend/scripts/fill.py\n```" + `
+
+**En PRO**
+Después del despliegue.
+
+## Revisión
+Bien.
+`
+
+// nextWorld is a repository released as v1.0.0 with #1, then #2, #3 and #4 merged into main after it, #5 merged into
+// another branch, and a note of its project's left for the release.
+func nextWorld(t *testing.T, rel config.Release) *Server {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	now := time.Now().UTC().Truncate(time.Second)
+	ago := func(h int) *time.Time { at := now.Add(-time.Duration(h) * time.Hour); return &at }
+	for _, p := range []store.Pull{
+		{Pull: github.Pull{Number: 1, Title: "One", Base: "main", Merged: ago(10)}},
+		{Pull: github.Pull{Number: 2, Title: "Prices", Author: "ann", Base: "main", Merged: ago(3), Body: deployBody},
+			Files: []github.File{{Path: "backend/scripts/fill.py", Status: "added"}, {Path: "backend/scripts/old.py", Status: "removed"}, {Path: "backend/app.py"}}},
+		{Pull: github.Pull{Number: 3, Title: "Pager", Base: "main", Merged: ago(2)}, Files: []github.File{{Path: "backend/scripts/sub/x.sql"}}},
+		{Pull: github.Pull{Number: 4, Title: "Open", Base: "main", State: "open"}},
+		{Pull: github.Pull{Number: 5, Title: "Elsewhere", Base: "feature", Merged: ago(1)}},
+	} {
+		p.Repo = "acme/api"
+		if err := s.SavePull(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	brief, _ := json.Marshal(factory.Brief{Summary: "Fills the prices.", SHA: "h2", Risks: []factory.BriefRisk{{Level: "high", What: "wrong prices"}}})
+	s.SetBrief("acme/api", 2, "h2", brief)
+	s.SaveRelease(store.Release{Repo: "acme/api", Name: "v1.0.0", SHA: "m1", At: now.Add(-9 * time.Hour), Pulls: []int{1}})
+	note := "---\nname: precios-pre\ndescription: Correr el script de precios en PRO\nkind: project\npending: release\n---\nCorrerlo.\n"
+	if _, err := s.PutBrain("projects/api/precios-pre.md", []byte(note), "", "test", "test"); err != nil {
+		t.Fatal(err)
+	}
+	done := "---\nname: hecho\ndescription: Nada pendiente\nkind: project\n---\nYa.\n"
+	s.PutBrain("projects/api/hecho.md", []byte(done), "", "test", "test")
+	cfg := config.Config{Repos: []config.Repo{{Source: src, Base: "main", Release: rel}}}
+	return &Server{Store: s, Config: config.Fixed(cfg), Version: "test"}
+}
+
+var intakeLike = config.Release{Sections: []string{"Probado en la app", "Centro de ayuda", "pasos al desplegar"}, Files: []string{"backend/scripts/**"}}
+
+func numbers(v nextReleaseView) []int {
+	var out []int
+	for _, p := range v.Pulls {
+		out = append(out, p.Number)
+	}
+	return out
+}
+
+func TestTheNextReleaseCarriesWhatMergedSinceTheLatestTag(t *testing.T) {
+	s := nextWorld(t, config.Release{})
+	var v nextReleaseView
+	asOK(t, s, "", "get_next_release", `{}`, &v)
+	if v.Repo != "acme/api" || v.After != "v1.0.0" || v.Branch != "main" || !reflect.DeepEqual(numbers(v), []int{3, 2}) {
+		t.Fatalf("next release = %+v", v)
+	}
+	if p := v.Pulls[1]; p.Summary != "Fills the prices." || len(p.Risks) != 1 || len(p.Sections) != 0 || len(p.Files) != 0 {
+		t.Errorf("without settings #2 = %+v", p)
+	}
+	if len(v.Notes) != 1 || v.Notes[0].Name != "precios-pre" || len(v.Checklist) != 1 || v.Left != 1 || v.Holder != nil {
+		t.Errorf("notes = %+v, checklist = %+v", v.Notes, v.Checklist)
+	}
+}
+
+func TestNextPullsWithoutAnyReleaseOrBranch(t *testing.T) {
+	now := time.Now()
+	pulls := []store.Pull{
+		{Pull: github.Pull{Number: 1, Base: "main", Merged: &now}},
+		{Pull: github.Pull{Number: 2, Base: "dev", Merged: &now}},
+		{Pull: github.Pull{Number: 3, Base: "main", State: "open"}},
+	}
+	if got := NextPulls(pulls, nil, ""); len(got) != 2 {
+		t.Errorf("any branch = %+v", got)
+	}
+	if got := NextPulls(pulls, nil, "main"); len(got) != 1 || got[0].Pull.Number != 1 {
+		t.Errorf("main = %+v", got)
+	}
+}
+
+func TestTheSectionsAndFilesTheSettingsAskFor(t *testing.T) {
+	s := nextWorld(t, intakeLike)
+	var v nextReleaseView
+	asOK(t, s, "", "get_next_release", `{"repo":"api"}`, &v)
+	two := v.Pulls[1]
+	var headings []string
+	for _, sec := range two.Sections {
+		headings = append(headings, sec.Heading)
+	}
+	if !reflect.DeepEqual(headings, []string{"Probado en la app", "Centro de ayuda", "Pasos al desplegar"}) {
+		t.Fatalf("sections = %+v", two.Sections)
+	}
+	if got := two.Sections[0].Text; got != "Abrí el panel en PRE y cargan.\n\n### Detalle\nCon el usuario demo." {
+		t.Errorf("Probado en la app = %q", got)
+	}
+	if got := two.Sections[1].Text; got != "Nada que cambiar." {
+		t.Errorf("Centro de ayuda = %q", got)
+	}
+	if got := two.Sections[2].Text; !strings.Contains(got, "python backend/scripts/fill.py") || !strings.Contains(got, "En PRO") || strings.Contains(got, "Bien") {
+		t.Errorf("Pasos al desplegar = %q", got)
+	}
+	if len(two.Files) != 1 || two.Files[0].Path != "backend/scripts/fill.py" || two.Files[0].Item != "file:2:backend/scripts/fill.py" {
+		t.Errorf("files of #2 = %+v", two.Files)
+	}
+	if three := v.Pulls[0]; len(three.Files) != 1 || three.Files[0].Path != "backend/scripts/sub/x.sql" {
+		t.Errorf("files of #3 = %+v", three.Files)
+	}
+	if len(v.Checklist) != 6 || v.Left != 6 || v.Checklist[0].Item != "file:3:backend/scripts/sub/x.sql" || v.Checklist[5].Item != "note:projects/api/precios-pre.md" {
+		t.Errorf("checklist = %+v", v.Checklist)
+	}
+}
+
+func TestGlobs(t *testing.T) {
+	for _, c := range []struct {
+		pattern, path string
+		match         bool
+	}{
+		{"backend/scripts/**", "backend/scripts/a/b.py", true},
+		{"backend/scripts/", "backend/scripts/b.py", true},
+		{"backend/scripts/*", "backend/scripts/a/b.py", false},
+		{"**/migrations/*.sql", "db/migrations/1.sql", true},
+		{"**/migrations/*.sql", "migrations/1.sql", true},
+		{"*.md", "docs/a.md", false},
+	} {
+		if got := glob(c.pattern).MatchString(c.path); got != c.match {
+			t.Errorf("%s ~ %s = %v", c.pattern, c.path, got)
+		}
+	}
+}
+
+func TestTakingAHeldReleaseSaysWhoHoldsIt(t *testing.T) {
+	s := nextWorld(t, intakeLike)
+	var took struct{ Holder holderView }
+	asOK(t, s, "s-1", "take_release", `{"repo":"acme/api"}`, &took)
+	if !took.Holder.You || took.Holder.By.Session != "s-1" || took.Holder.After != "v1.0.0" {
+		t.Fatalf("take_release = %+v", took)
+	}
+	text, failed := as(t, s, "s-2", "take_release", `{}`)
+	if !failed || !strings.Contains(text, "held by Claude Code session s-1 since ") {
+		t.Fatalf("a second session took it: %s", text)
+	}
+	if text, failed := as(t, s, "s-2", "drop_release", `{}`); !failed || !strings.Contains(text, "s-1") {
+		t.Errorf("a second session let go of it: %s", text)
+	}
+	if text, failed := as(t, s, "", "take_release", `{}`); !failed || !strings.Contains(text, "not a Claude Code session") {
+		t.Errorf("no session took it: %s", text)
+	}
+
+	var v nextReleaseView
+	asOK(t, s, "s-2", "get_next_release", `{}`, &v)
+	if v.Holder == nil || v.Holder.You || v.Holder.By.Session != "s-1" {
+		t.Errorf("holder = %+v", v.Holder)
+	}
+	var st statusView
+	asOK(t, s, "s-2", "status", `{}`, &st)
+	if len(st.Held) != 1 || st.Held[0].Repo != "acme/api" || st.Held[0].Holder.By.Session != "s-1" {
+		t.Errorf("status = %+v", st.Held)
+	}
+	var rels []releaseView
+	asOK(t, s, "s-2", "list_releases", `{}`, &rels)
+	if len(rels) != 1 || rels[0].NextHolder == nil || rels[0].NextHolder.By.Session != "s-1" {
+		t.Errorf("list_releases = %+v", rels)
+	}
+
+	if _, err := s.Call(AsUser(t.Context(), "phone"), "take_release", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "s-1") {
+		t.Errorf("the user took a release a session holds: %v", err)
+	}
+	var dropped struct {
+		LetGo bool `json:"let_go"`
+	}
+	asOK(t, s, "s-1", "drop_release", `{}`, &dropped)
+	if !dropped.LetGo {
+		t.Error("the holder could not let go of it")
+	}
+	asOK(t, s, "s-2", "take_release", `{}`, nil)
+}
+
+func TestANewTagLetsTheReleaseGo(t *testing.T) {
+	s := nextWorld(t, intakeLike)
+	asOK(t, s, "s-1", "take_release", `{}`, nil)
+	asOK(t, s, "s-1", "check_release_item", `{"item":"file:2:backend/scripts/fill.py"}`, nil)
+	s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1.1.0", SHA: "m3", At: time.Now(), Pulls: []int{2, 3}})
+
+	var v nextReleaseView
+	asOK(t, s, "s-2", "get_next_release", `{}`, &v)
+	if v.Holder != nil || v.After != "v1.1.0" || len(v.Pulls) != 0 || len(v.Checklist) != 1 || v.Checklist[0].Done != nil {
+		t.Fatalf("after the tag = %+v", v)
+	}
+	asOK(t, s, "s-2", "take_release", `{}`, nil)
+}
+
+func TestCheckingAnItemKeepsWhoAndWhen(t *testing.T) {
+	s := nextWorld(t, intakeLike)
+	before := time.Now().Add(-time.Second)
+	asOK(t, s, "s-1", "take_release", `{}`, nil)
+	asOK(t, s, "s-1", "check_release_item", `{"item":"section:2:pasos al desplegar"}`, nil)
+	if _, err := s.Call(AsUser(t.Context(), "phone"), "check_release_item", json.RawMessage(`{"item":"note:projects/api/precios-pre.md"}`)); err != nil {
+		t.Fatal(err)
+	}
+	var v nextReleaseView
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	steps := v.Pulls[1].Sections[2].Done
+	if steps == nil || steps.By.Session != "s-1" || steps.At.Before(before) {
+		t.Errorf("steps = %+v", steps)
+	}
+	if n := v.Notes[0].Done; n == nil || !n.By.User || n.By.Machine != "phone" || n.At.Before(before) {
+		t.Errorf("note = %+v", n)
+	}
+	if v.Left != 4 {
+		t.Errorf("left = %d", v.Left)
+	}
+	asOK(t, s, "s-1", "check_release_item", `{"item":"section:2:pasos al desplegar","done":false}`, nil)
+	v = nextReleaseView{}
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if v.Pulls[1].Sections[2].Done != nil || v.Left != 5 {
+		t.Errorf("unchecked = %+v", v.Pulls[1].Sections[2])
+	}
+	if text, failed := as(t, s, "s-1", "check_release_item", `{"item":"file:9:x"}`); !failed || !strings.Contains(text, "no item") {
+		t.Errorf("an unknown item: %s", text)
+	}
+}
+
+func TestOnlyWhoHoldsTheReleaseChecksItsItems(t *testing.T) {
+	s := nextWorld(t, intakeLike)
+	item := `{"item":"file:2:backend/scripts/fill.py"}`
+	if text, failed := as(t, s, "s-2", "check_release_item", item); !failed || !strings.Contains(text, "take it with take_release") {
+		t.Errorf("a session checked a release nobody holds: %s", text)
+	}
+	asOK(t, s, "s-1", "take_release", `{}`, nil)
+	if text, failed := as(t, s, "s-2", "check_release_item", item); !failed || !strings.Contains(text, "held by Claude Code session s-1 since ") {
+		t.Errorf("another session checked a held release: %s", text)
+	}
+	if text, failed := as(t, s, "s-2", "check_release_item", `{"item":"file:2:backend/scripts/fill.py","done":false}`); !failed {
+		t.Errorf("another session unchecked a held release: %s", text)
+	}
+	if checks, _ := s.Store.ReleaseChecks("acme/api"); len(checks) != 0 {
+		t.Errorf("checks = %+v", checks)
+	}
+	if _, err := s.Call(AsUser(t.Context(), "phone"), "check_release_item", json.RawMessage(item)); err != nil {
+		t.Errorf("the user could not check it: %v", err)
+	}
+}

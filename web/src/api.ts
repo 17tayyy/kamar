@@ -16,6 +16,8 @@ export interface TaskLine {
   ended?: string;
   why?: string;
   machine?: string;
+  // publishing says its pull request waits for the computer that ran it, which opens it once it is on.
+  publishing?: boolean;
   // question is what the agent of a waiting task asks the user.
   question?: string;
   // secret is the name of a secret it asks for, which the user stores in kamar for it to go on.
@@ -173,6 +175,53 @@ export interface Release {
   at: string;
   sha: string;
   pulls: { number: number; title: string; author: string; task?: string; summary?: string; why?: string }[];
+  next_release_held_by?: ReleaseHolder;
+}
+
+export interface Actor {
+  session?: string;
+  machine?: string;
+  user?: boolean;
+}
+
+export interface ReleaseHolder {
+  who: string;
+  by: Actor;
+  since: string;
+  after?: string;
+  you?: boolean;
+}
+
+export interface ReleaseCheck {
+  item: string;
+  by: Actor;
+  at: string;
+}
+
+export interface NextRelease {
+  repo: string;
+  after?: string;
+  after_at?: string;
+  branch?: string;
+  holder?: ReleaseHolder;
+  pulls: {
+    number: number;
+    title: string;
+    author: string;
+    url?: string;
+    task?: string;
+    merged: string;
+    summary?: string;
+    why?: string;
+    risks?: Risk[];
+    sections?: { item: string; heading: string; text: string; done?: ReleaseCheck }[];
+    files?: { item: string; path: string; status?: string; done?: ReleaseCheck }[];
+  }[];
+  notes: { item: string; path: string; name: string; description: string; done?: ReleaseCheck }[];
+  sections?: string[];
+  files?: string[];
+  checklist: { item: string; what: string; done?: ReleaseCheck }[];
+  left_to_do: number;
 }
 
 export interface Plan {
@@ -193,6 +242,7 @@ export interface Status {
   proposals_waiting?: Proposal[];
   pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };
   latest_releases: { repo: string; name: string; at: string; pulls: number[] }[];
+  releases_held?: { repo: string; holder: ReleaseHolder }[];
   plan?: Plan;
   repos: { repo: string; source: string; project?: string; last_read_from_github?: string }[];
   queue_paused_since?: string;
@@ -214,7 +264,7 @@ export interface RepoSetting {
   verify?: string;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
-  release: { tags: string; branch: string };
+  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null };
   briefs: "" | "auto" | "ask";
   visibility?: "public" | "private";
 }

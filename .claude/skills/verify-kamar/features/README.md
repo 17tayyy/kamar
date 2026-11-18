@@ -1,0 +1,49 @@
+# Kamar verification map
+
+This directory is the maintained source for verifying what the user does with kamar. Read this index before driving,
+then use the matching feature file as the recipe. Keep it true as kamar changes (`/kamar:maintain-verification-skill`).
+
+## Baseline preconditions
+
+- A kamar launched by this run: `$V launch`, then `$V doctor` with every line `ok` (`V=.claude/skills/verify-kamar/bin/verify-kamar`).
+- The seed of that launch: `$V seed` gives the ids of the tasks `done`, `asks`, `needs_human`, `failed` and `backlog`,
+  the repository `verify-kamar-seed/demo`, the pull requests 6, 7 and 8, the release `v0.2.0`, and after it the
+  merged pull requests 9 and 10 and a note of the brain left for the next release.
+- The worker, `verify-worker`, only for the features that say so: `$V worker`.
+- Never drive a kamar this run did not start, and never the user's.
+
+## Driving conventions
+
+- Browser actions go through `$V browse <journey> <steps>`, one journey per user path, so each has its own video.
+- Terminal actions go through `$V cli <name> -- kamar <args>`, MCP calls through `$V mcp <name> <tool> '<json>'`;
+  `--worker` for the worker computer.
+- Stable handles only: routes, `href`s, the landmarks named in SKILL.md, visible English text.
+- After a mutation, read the result from a second view: the terminal, the MCP tools or `$V api GET`.
+- Note each check with `$V log "…"`.
+
+## Proof and skip reporting
+
+- The video of each journey, a screenshot before and after each action, and the transcripts of the second views.
+- Record the feature and entry point with each artifact: the journey's name says them.
+- An entry point you could not drive is reported as not verified, with the command and what was missing; never as
+  verified through another path.
+- Where the agent double or the missing GitHub stops a journey, say so in log.md.
+
+## Feature entry contract
+
+Each feature file starts with an H1 title and a paragraph of what the user sees, then exactly four H2 sections:
+`Sub-features`, `How to get to it (user POV)`, `Driving it with verify-kamar` (starting with `Preconditions:`, then
+labeled bullets pairing each action with its exact command and what proves it) and `Gotchas`.
+
+## Features
+
+- [Tasks and a task's page](./tasks-and-task-page.md): the list of tasks, and a task's rounds, gates, review and
+  evidence, in the web, the terminal and the MCP tools.
+- [Answer or go on](./answer-and-go-on.md): answering a task's question, or telling a stopped task how to go on, from
+  the web.
+- [A pull request's page](./pull-request-page.md): the list of pull requests and one's brief, risks and overlaps.
+- [Releases](./releases.md): what reached production and a release's notes.
+- [The next release](./next-release.md): what the next release carries and leaves to do on deploying, who holds it,
+  and its checklist, in the web and the MCP tools.
+- [A task on the worker, end to end](./worker-end-to-end.md): a task that runs on the user's computer, asks, is
+  answered, goes on and ends done, with the agent double.
