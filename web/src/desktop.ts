@@ -1,6 +1,6 @@
 import { api, signedOut } from "./api";
 import { toast } from "./components/Toast";
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 
 // The desktop app opens kamar with ?app=Kamar desktop&v=<its version>. That is kept for the page's life, as the
 // router drops the query, so that the page can tell it runs inside the app and which version that is.
@@ -69,6 +69,7 @@ export interface DesktopApp {
 }
 
 let updating = false;
+let stuck: number | undefined;
 
 // updateDesktop has the desktop app this page runs in update itself when kamar's server carries another version of
 // it: the page downloads it with its own session, which the app's code could not pass through Cloudflare Access,
@@ -108,12 +109,20 @@ export async function updateDesktop(asked?: unknown) {
       post({ kind: "chunk", seq, data: base64(body.subarray(at, at + piece)) });
     }
     post({ kind: "end" });
-    window.setTimeout(() => toast(t("app.updateStuck"), { kind: "error" }), 45000);
+    window.clearTimeout(stuck);
+    stuck = window.setTimeout(() => toast(t("app.updateStuck"), { kind: "error" }), 45000);
   } catch (e) {
     toast(t("app.updateFailed"), { sub: (e as Error).message, kind: "error" });
   } finally {
     updating = false;
   }
+}
+
+// updateWaits is the desktop app saying it updates itself once the n tasks its kamar worker runs end, rather than
+// cancel them: the update did not get stuck.
+export function updateWaits(n: number) {
+  window.clearTimeout(stuck);
+  toast(tn("app.updateWaits", n), { sub: t("app.updateWaitsSub"), kind: "info", ms: 8000 });
 }
 
 function base64(bytes: Uint8Array): string {
@@ -141,6 +150,9 @@ export interface WorkerState {
   hostname: string;
   running: boolean;
   problem?: string;
+  tasks?: number;
+  updating?: boolean;
+  updateWaits?: number;
 }
 
 // askWorker asks the desktop app for something about its kamar worker, and resolves with what it answers.

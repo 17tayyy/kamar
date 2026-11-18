@@ -2,15 +2,18 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
+
+	"github.com/17tayyy/kamar/app/keeper"
 )
 
 // The app can have this computer run tasks for kamar: it keeps kamar worker running in WSL, where the user's Claude,
@@ -90,14 +93,10 @@ func writeWorkerConfig(server, token, machine string, slots int, accessID, acces
 	return nil
 }
 
-// worker is kamar worker as the app runs it.
-type worker struct {
-	mu      sync.Mutex
-	want    bool
-	cmd     *exec.Cmd
-	since   time.Time
-	problem string
-}
+// wsl runs kamar worker in WSL, for the keeper.
+type wsl struct{}
+
+func newKeeper() *keeper.Keeper { return &keeper.Keeper{Host: wsl{}, Log: log.Printf} }
 
 func workerLog() string {
 	dir, err := os.UserCacheDir()
@@ -107,92 +106,77 @@ func workerLog() string {
 	return filepath.Join(dir, "Kamar", "worker.log")
 }
 
-// start runs kamar worker until stop, starting it again a while after it stops.
-func (w *worker) start() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.want = true
-	if w.cmd == nil {
-		w.launch()
-	}
-}
+func (wsl) Ready() string { return workerReady() }
 
-// launch starts kamar worker once; the lock is held.
-func (w *worker) launch() {
-	if why := workerReady(); why != "" {
-		w.problem = why
-		go w.retry(time.Minute)
-		return
-	}
+func (wsl) Start() (keeper.Process, error) {
 	_ = os.MkdirAll(filepath.Dir(workerLog()), 0o700)
-	log, err := os.OpenFile(workerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	out, err := os.OpenFile(workerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		w.problem = err.Error()
-		return
+		return nil, err
 	}
 	cmd := wslCommand(`exec "$HOME/.local/bin/kamar" worker`)
-	cmd.Stdout, cmd.Stderr = log, log
+	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {
-		log.Close()
-		w.problem = err.Error()
-		go w.retry(time.Minute)
-		return
+		out.Close()
+		return nil, err
 	}
-	w.cmd, w.since, w.problem = cmd, time.Now(), ""
-	go func() {
-		err := cmd.Wait()
-		log.Close()
-		w.mu.Lock()
-		w.cmd = nil
-		ran := time.Since(w.since)
-		if w.want && err != nil {
-			w.problem = "kamar worker stopped: " + err.Error()
-		}
-		w.mu.Unlock()
-		wait := 5 * time.Second
-		if ran < 30*time.Second {
-			wait = time.Minute
-		}
-		w.retry(wait)
-	}()
+	return wslProcess{cmd, out}, nil
 }
 
-func (w *worker) retry(after time.Duration) {
-	time.Sleep(after)
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.want && w.cmd == nil {
-		w.launch()
-	}
+func (wsl) State() (keeper.Report, error) {
+	return report(`exec "$HOME/.local/bin/kamar" worker state`)
+}
+func (wsl) Drain() (keeper.Report, error) {
+	return report(`exec "$HOME/.local/bin/kamar" worker drain`)
 }
 
-// stop stops kamar worker, and keeps it stopped.
-func (w *worker) stop() {
-	w.mu.Lock()
-	w.want = false
-	if w.cmd != nil && w.cmd.Process != nil {
-		_ = w.cmd.Process.Kill()
+func (wsl) Terminate() error {
+	_, err := within(wslCommand(`pkill -TERM -f "$HOME/.local/bin/kamar worker"; true`), 10*time.Second)
+	return err
+}
+
+// report runs a kamar worker command that prints its report, as the last line of what it says.
+func report(line string) (keeper.Report, error) {
+	var r keeper.Report
+	out, err := within(wslCommand(line), 20*time.Second)
+	said := strings.TrimSpace(string(out))
+	if err != nil {
+		return r, fmt.Errorf("%v %s", err, said)
 	}
-	w.mu.Unlock()
-	kill := wslCommand(`pkill -f "$HOME/.local/bin/kamar worker"; pkill -f "kamar/[w]hisper.py"`)
-	if kill.Start() != nil {
-		return
+	last := said[strings.LastIndexByte(said, '\n')+1:]
+	if err := json.Unmarshal([]byte(last), &r); err != nil {
+		return r, fmt.Errorf("kamar worker said %q", said)
 	}
-	done := make(chan struct{})
-	go func() {
-		_ = kill.Wait()
-		close(done)
-	}()
+	return r, nil
+}
+
+// within runs cmd, and kills it when it takes longer than limit.
+func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
 	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		_ = kill.Process.Kill()
+	case err := <-done:
+		return out.Bytes(), err
+	case <-time.After(limit):
+		_ = cmd.Process.Kill()
+		return out.Bytes(), fmt.Errorf("it took longer than %s", limit)
 	}
 }
 
-// state is what the page shows of kamar worker here.
-func (w *worker) state() (running bool, problem string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.cmd != nil, w.problem
+type wslProcess struct {
+	cmd *exec.Cmd
+	out *os.File
 }
+
+func (p wslProcess) Wait() error {
+	err := p.cmd.Wait()
+	p.out.Close()
+	return err
+}
+
+func (p wslProcess) Kill() error { return p.cmd.Process.Kill() }

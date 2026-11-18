@@ -1047,6 +1047,8 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [asked, setAsked] = useState(0);
+  // cancels is how many tasks stopping kamar worker here would cancel, once the app said so.
+  const [cancels, setCancels] = useState(0);
   useEffect(() => {
     setError(undefined);
     askWorker({ action: "status" }, 4000)
@@ -1076,11 +1078,17 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
       setBusy(false);
     }
   }
-  async function disable() {
+  async function disable(force = false) {
     setBusy(true);
+    setError(undefined);
     try {
-      const r = await askWorker({ action: "disable" });
+      // Stopping waits for kamar worker to record its tasks cancelled.
+      const r = await askWorker({ action: "disable", force }, 45000);
       setState(r.state);
+      setCancels(r.state.tasks || 0);
+      if (r.error && !r.state.tasks) setError(r.error);
+    } catch (e) {
+      setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -1116,17 +1124,32 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
           </span>
           <span className="sub wrap">
             {state.enabled
-              ? online
-                ? t("where.thisWorking", { name: state.machine })
-                : state.problem || t("where.thisStarting", { name: state.machine })
+              ? state.updating
+                ? state.updateWaits
+                  ? tn("where.thisUpdating", state.updateWaits)
+                  : t("app.updating")
+                : online
+                  ? t("where.thisWorking", { name: state.machine })
+                  : state.problem || t("where.thisStarting", { name: state.machine })
               : t("where.thisDesc")}
           </span>
         </span>
         {state.enabled && (
           <span className="end">
-            <button className="btn quiet" disabled={busy} onClick={disable}>
-              {t("where.thisOff")}
-            </button>
+            {cancels > 0 ? (
+              <>
+                <button className="btn quiet" disabled={busy} onClick={() => setCancels(0)}>
+                  {t("common.cancel")}
+                </button>
+                <button className="btn danger" disabled={busy} onClick={() => disable(true)}>
+                  {tn("where.thisOffAnyway", cancels)}
+                </button>
+              </>
+            ) : (
+              <button className="btn quiet" disabled={busy} onClick={() => disable()}>
+                {t("where.thisOff")}
+              </button>
+            )}
           </span>
         )}
       </div>
@@ -1154,6 +1177,7 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
           </div>
         </div>
       )}
+      {state.enabled && cancels > 0 && <div className="error" style={{ margin: "0 14px 12px" }}>{tn("where.thisBusy", cancels)}</div>}
       {state.enabled && error && <div className="error" style={{ margin: "0 14px 12px" }}>{error}</div>}
     </div>
   );

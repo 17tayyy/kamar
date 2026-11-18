@@ -2,19 +2,27 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/17tayyy/kamar/app/keeper"
+)
 
 // Elsewhere than on Windows the app does not run kamar worker yet.
 
-type worker struct{}
+type nowhere struct{}
 
-func (w *worker) start()                {}
-func (w *worker) stop()                 {}
-func (w *worker) state() (bool, string) { return false, "running tasks here is for Windows" }
-func workerReady() string               { return "running tasks here is for Windows" }
+func newKeeper() *keeper.Keeper { return &keeper.Keeper{Host: nowhere{}} }
+
+var errNotHere = errors.New("running tasks here is for Windows")
+
+func (nowhere) Ready() string                  { return errNotHere.Error() }
+func (nowhere) Start() (keeper.Process, error) { return nil, errNotHere }
+func (nowhere) State() (keeper.Report, error)  { return keeper.Report{}, errNotHere }
+func (nowhere) Drain() (keeper.Report, error)  { return keeper.Report{}, errNotHere }
+func (nowhere) Terminate() error               { return nil }
+func workerReady() string                      { return errNotHere.Error() }
 func writeWorkerConfig(string, string, string, int, string, string) error {
-	return errors.New("running tasks here is for Windows")
+	return errNotHere
 }
-func installKamar(string, string, string, string) error {
-	return errors.New("running tasks here is for Windows")
-}
+func installKamar(string, string, string, string) error { return errNotHere }

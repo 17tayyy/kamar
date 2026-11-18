@@ -64,7 +64,7 @@ func (e Exec) record() Record {
 	return e.Store
 }
 
-// ErrStopped is how a task ends when someone asks to stop it while it runs.
+// ErrStopped is how a task ends when someone asks to stop it while it runs; a cause that wraps it says who did.
 var ErrStopped = errors.New("stopped on request")
 
 // Run runs a task the store has marked running, records how it ended, the plan's usage and its report, and opens
@@ -133,7 +133,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	state, failure := store.NotDone, r.Why
 	switch {
 	case errors.Is(context.Cause(ctx), ErrStopped):
-		state, failure, err = store.Cancelled, ErrStopped.Error(), ErrStopped
+		err = context.Cause(ctx)
+		state, failure = store.Cancelled, err.Error()
 	case err != nil:
 		state, failure = store.Failed, err.Error()
 	case r.Question != "":

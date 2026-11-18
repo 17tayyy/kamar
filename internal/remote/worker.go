@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
@@ -40,25 +42,59 @@ type Worker struct {
 	Update   func(ctx context.Context, version string) error
 	// RetryUpdate is how long after an update that failed it is first tried again, doubling each time; a minute when zero.
 	RetryUpdate time.Duration
+	// Drain, when it closes, has the worker take no new tasks and return once those it runs end, as the desktop app
+	// asks before it updates itself. DrainEvery is how often it then tells the server it is alive; 5 seconds when zero.
+	Drain      <-chan struct{}
+	DrainEvery time.Duration
+	// Running, when set, hears the tasks the worker runs, and whether it is stopping once they end, as they change.
+	Running   func(ids []string, draining bool)
+	reporting sync.Mutex
 }
 
-// Run works until ctx ends, then lets the running tasks stop, which records them as stopped, and returns.
+// Run works until ctx ends, then stops the running tasks, which records them cancelled because kamar worker was
+// stopped, and returns. Once Drain closes it takes no new tasks and returns when those it runs end.
 func (w *Worker) Run(ctx context.Context) error {
 	var mu sync.Mutex
 	running := map[string]context.CancelCauseFunc{}
+	ended := make(chan struct{}, 1)
 	var wg sync.WaitGroup
-	defer wg.Wait()
-	backoff, failing := time.Second, false
-	var tried time.Time
-	triedVersion, wait := "", time.Duration(0)
-	for ctx.Err() == nil {
+	// Tasks outlive ctx so that, when it ends, the worker stops them with a cause the server is told.
+	tasks := context.WithoutCancel(ctx)
+	runningIDs := func() []string {
 		mu.Lock()
+		defer mu.Unlock()
 		ids := make([]string, 0, len(running))
 		for id := range running {
 			ids = append(ids, id)
 		}
-		mu.Unlock()
-		c, err := w.Client.Claim(ctx, w.Machine, w.Slots, ids, w.wait())
+		slices.Sort(ids)
+		return ids
+	}
+	var draining atomic.Bool
+	backoff, failing := time.Second, false
+	var tried time.Time
+	triedVersion, wait := "", time.Duration(0)
+	for ctx.Err() == nil {
+		if !draining.Load() && w.Drain != nil {
+			select {
+			case <-w.Drain:
+				draining.Store(true)
+				ids := runningIDs()
+				w.say("asked to stop once its tasks end: it takes no new ones, and " + waitingFor(ids))
+				w.report(ids, true)
+			default:
+			}
+		}
+		ids := runningIDs()
+		if draining.Load() && len(ids) == 0 {
+			w.say("no task runs here any more: stopping")
+			break
+		}
+		slots, claimWait := w.Slots, w.wait()
+		if draining.Load() {
+			slots, claimWait = 0, 0
+		}
+		c, err := w.Client.Claim(ctx, w.Machine, slots, ids, claimWait)
 		if ctx.Err() != nil {
 			break
 		}
@@ -76,10 +112,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			failing = false
 		}
 		backoff = time.Second
-		mu.Lock()
-		idle := len(running) == 0 && len(c.Tasks) == 0
-		mu.Unlock()
-		if idle && w.outdated(c) && (c.Version != triedVersion || time.Since(tried) >= wait) {
+		idle := len(ids) == 0 && len(c.Tasks) == 0
+		if idle && !draining.Load() && w.outdated(c) && (c.Version != triedVersion || time.Since(tried) >= wait) {
 			if c.Version != triedVersion {
 				triedVersion, wait = c.Version, w.retry()
 			} else {
@@ -109,7 +143,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		for _, ct := range c.Tasks {
 			t := ct.Task
-			tctx, cancel := context.WithCancelCause(ctx)
+			tctx, cancel := context.WithCancelCause(tasks)
 			mu.Lock()
 			running[t.ID] = cancel
 			mu.Unlock()
@@ -121,10 +155,76 @@ func (w *Worker) Run(ctx context.Context) error {
 				mu.Lock()
 				delete(running, t.ID)
 				mu.Unlock()
+				ids := runningIDs()
+				if draining.Load() {
+					w.say(t.ID + " ended while stopping: " + waitingFor(ids))
+				}
+				w.report(ids, draining.Load())
+				select {
+				case ended <- struct{}{}:
+				default:
+				}
 			}()
 		}
+		if len(c.Tasks) > 0 {
+			w.report(runningIDs(), draining.Load())
+		}
+		if draining.Load() {
+			// Asked often enough to keep the server's lease on the tasks, and at once when one ends.
+			select {
+			case <-ctx.Done():
+			case <-ended:
+			case <-time.After(w.drainEvery()):
+			}
+		}
 	}
+	if ids := runningIDs(); len(ids) > 0 && ctx.Err() != nil {
+		w.say(fmt.Sprintf("stopped with %s running: %s end cancelled, as kamar worker was stopped", plural(len(ids), "task"), strings.Join(ids, ", ")))
+		mu.Lock()
+		for _, cancel := range running {
+			cancel(WorkerStopped{Machine: w.Machine})
+		}
+		mu.Unlock()
+	}
+	wg.Wait()
+	w.report(nil, draining.Load())
 	return nil
+}
+
+// WorkerStopped is why a task ends cancelled when kamar worker, which ran it, is stopped while it runs, as by SIGTERM.
+type WorkerStopped struct{ Machine string }
+
+func (e WorkerStopped) Error() string { return "kamar worker was stopped on " + e.Machine }
+func (e WorkerStopped) Unwrap() error { return queue.ErrStopped }
+
+func (w *Worker) report(ids []string, draining bool) {
+	if w.Running == nil {
+		return
+	}
+	w.reporting.Lock()
+	defer w.reporting.Unlock()
+	w.Running(ids, draining)
+}
+
+func (w *Worker) drainEvery() time.Duration {
+	if w.DrainEvery > 0 {
+		return w.DrainEvery
+	}
+	return 5 * time.Second
+}
+
+func waitingFor(ids []string) string {
+	if len(ids) == 0 {
+		return "no task runs here"
+	}
+	return fmt.Sprintf("it waits for %s to end: %s", plural(len(ids), "task"), strings.Join(ids, ", "))
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // maxRetryUpdate is the longest the worker waits to try again an update that keeps failing.
