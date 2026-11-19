@@ -75,7 +75,7 @@ function Activity({ task }: { task: TaskView }) {
                 <div className="note md-note">
                   {r.verified && <Markdown text={r.verified} />}
                   {(r.tried || !!r.evidence?.length || !!r.evidence_dropped?.length) && (
-                    <Evidence task={task.id} round={r.number} tried={r.tried} files={r.evidence} dropped={r.evidence_dropped} />
+                    <Evidence task={task.id} round={r.number} tried={r.tried} files={r.evidence} dropped={r.evidence_dropped} flattened={r.evidence_flattened} />
                   )}
                 </div>
               }

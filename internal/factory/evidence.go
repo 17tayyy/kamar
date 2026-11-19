@@ -109,12 +109,23 @@ func newEvidenceDir(data, id string, round int) (string, error) {
 }
 
 // keepEvidence leaves in a round's folder only what may be evidence, with the logs' secrets hidden, and says what
-// it removed and why.
-func keepEvidence(dir string, left int64, secrets map[string]string) ([]EvidenceFile, []string) {
-	kept, dropped := Evidence(dir, left)
-	for _, d := range dropped {
-		name, _, _ := strings.Cut(d, ":")
+// it removed and why, and what it moved there from a subfolder, and as what.
+func keepEvidence(dir string, left int64, secrets map[string]string) ([]EvidenceFile, []string, []string) {
+	from, dropped := flattenEvidence(dir)
+	kept, more := Evidence(dir, left)
+	for _, d := range more {
+		name, why, _ := strings.Cut(d, ":")
 		_ = os.RemoveAll(filepath.Join(dir, name))
+		if orig, ok := from[name]; ok {
+			d = orig + ":" + why
+		}
+		dropped = append(dropped, d)
+	}
+	var flattened []string
+	for _, f := range kept {
+		if orig, ok := from[f.Name]; ok {
+			flattened = append(flattened, orig+": kept as "+f.Name)
+		}
 	}
 	if len(secrets) > 0 {
 		for _, f := range kept {
@@ -130,7 +141,73 @@ func keepEvidence(dir string, left int64, secrets map[string]string) ([]Evidence
 		}
 		kept, _ = Evidence(dir, left)
 	}
-	return kept, dropped
+	return kept, dropped, flattened
+}
+
+// flattenEvidence moves the files in a round's subfolders, at any depth, to the round's folder, with their path in
+// their name (before/run-01.txt becomes before-run-01.txt) and without overwriting any other, and removes the
+// subfolders. It neither follows links nor keeps what may not be evidence by its name, and says what each moved file
+// was, by its new name, and what it removed and why.
+func flattenEvidence(dir string) (map[string]string, []string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil
+	}
+	from := map[string]string{}
+	var dropped []string
+	for _, top := range entries {
+		if !top.IsDir() {
+			continue
+		}
+		sub := filepath.Join(dir, top.Name())
+		_ = filepath.WalkDir(sub, func(path string, d os.DirEntry, err error) error {
+			rel, _ := filepath.Rel(dir, path)
+			rel = filepath.ToSlash(rel)
+			switch {
+			case err != nil:
+				dropped = append(dropped, rel+": could not be read")
+				return nil
+			case d.IsDir():
+				return nil
+			case !d.Type().IsRegular():
+				dropped = append(dropped, rel+": not a file")
+				return nil
+			}
+			name := strings.ReplaceAll(rel, "/", "-")
+			if EvidenceKind(name) == "" {
+				dropped = append(dropped, rel+": only png, jpg, webm, mp4, md, json, txt and log files are kept, with a name of letters, digits, dots, dashes and underscores")
+				return nil
+			}
+			name = freeName(dir, name)
+			if name == "" || os.Rename(path, filepath.Join(dir, name)) != nil {
+				dropped = append(dropped, rel+": could not be moved out of its folder")
+				return nil
+			}
+			from[name] = rel
+			return nil
+		})
+		_ = os.RemoveAll(sub)
+	}
+	return from, dropped
+}
+
+// freeName is name, or name with a number before its extension, such that no file in dir has it, or nothing when
+// every such name is taken or too long to be evidence.
+func freeName(dir, name string) string {
+	ext := filepath.Ext(name)
+	for i := 1; i < 100; i++ {
+		try := name
+		if i > 1 {
+			try = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(name, ext), i, ext)
+		}
+		if EvidenceKind(try) == "" {
+			return ""
+		}
+		if _, err := os.Lstat(filepath.Join(dir, try)); os.IsNotExist(err) {
+			return try
+		}
+	}
+	return ""
 }
 
 func size(n int64) string {

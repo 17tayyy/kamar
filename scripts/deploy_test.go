@@ -10,7 +10,8 @@ import (
 )
 
 // fakes stand in for the tools make deploy calls: ssh and scp run on this computer, in place of the server; sudo
-// drops its options; systemctl answers for a kamar service; go and make only say they ran, and make leaves a fake
+// drops its options; systemctl answers for a kamar service; go and make only say they ran, go test fails with what
+// $FAKE/go-test holds when there is one, and make leaves a fake
 // kamar that prints its version and the running tasks the test names, and makes kamar.db when there is none, as
 // kamar's store does.
 var fakes = map[string]string{
@@ -34,7 +35,9 @@ case "$*" in
 "show -p Environment --value kamar") echo "KAMAR_DATA=$FAKE/data LANG=C" ;;
 "is-active --quiet kamar") [ ! -f "$FAKE/inactive" ] ;;
 esac`,
-	"go": `echo "go $*" >> "$FAKE/log"`,
+	"go": `echo "go $*" >> "$FAKE/log"
+if [ "$1" = test ] && [ -f "$FAKE/go-test" ]; then cat "$FAKE/go-test"; exit 1; fi
+echo "ran go $*"`,
 	"make": `echo "make $*" >> "$FAKE/log"
 version=${2#VERSION=}
 mkdir -p build/dist
@@ -286,5 +289,60 @@ func TestDeployRefusesADataFolderWithoutTheDatabase(t *testing.T) {
 				t.Error("something made an empty kamar.db")
 			}
 		})
+	}
+}
+
+func TestDeploySaysWhichTestsFailedAndKeepsTheirOutput(t *testing.T) {
+	d := setup(t)
+	output := "ok  \tgithub.com/17tayyy/kamar/internal/agent\t0.2s\n" +
+		"--- FAIL: TestThePager (0.01s)\n    pager_test.go:12: page 2 is empty\n" +
+		"--- FAIL: TestTheQueue (0.02s)\n    --- FAIL: TestTheQueue/paused (0.00s)\n" +
+		"FAIL\n" + "FAIL\tgithub.com/17tayyy/kamar/internal/pager\t0.3s\n" + strings.Repeat("noise\n", 500)
+	os.WriteFile(filepath.Join(d.fake, "go-test"), []byte(output), 0o644)
+	out, err := d.run(t)
+	if err == nil || !strings.Contains(out, "failed at: go test ./...") {
+		t.Fatalf("with a failing test: %v\n%s", err, out)
+	}
+	at := strings.LastIndex(out, "deploy: go test ./... failed:")
+	if at < 0 {
+		t.Fatalf("it does not say which tests failed:\n%s", out)
+	}
+	tail := out[at:]
+	for _, want := range []string{"--- FAIL: TestThePager (0.01s)", "--- FAIL: TestTheQueue (0.02s)", "    --- FAIL: TestTheQueue/paused"} {
+		if !strings.Contains(tail, want) {
+			t.Errorf("the end of the output lacks %q:\n%s", want, tail)
+		}
+	}
+	if strings.Contains(tail, "noise") {
+		t.Errorf("the end of the output repeats the whole run:\n%s", tail)
+	}
+	files, _ := filepath.Glob(filepath.Join(d.repo, "build", "deploy", "checks-*.log"))
+	if len(files) != 1 || !strings.Contains(tail, "its whole output is in "+files[0]) {
+		t.Fatalf("the output's files %v, and the end of the output:\n%s", files, tail)
+	}
+	saved, _ := os.ReadFile(files[0])
+	if !strings.Contains(string(saved), "ran go vet ./...") || !strings.Contains(string(saved), output) {
+		t.Errorf("the file lacks the whole output:\n%s", saved)
+	}
+	if strings.Contains(d.log(), "make") || strings.Contains(d.log(), "ssh") {
+		t.Errorf("it went on after the tests failed:\n%s", d.log())
+	}
+	if status, _ := exec.Command("git", "-C", d.repo, "status", "--porcelain").Output(); len(status) != 0 {
+		t.Errorf("the file is not ignored by git: %s", status)
+	}
+}
+
+func TestDeployKeepsTheOutputOfChecksThatPass(t *testing.T) {
+	d := setup(t)
+	if out, err := d.run(t); err != nil {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	files, _ := filepath.Glob(filepath.Join(d.repo, "build", "deploy", "checks-*.log"))
+	if len(files) != 1 {
+		t.Fatalf("the output's files: %v", files)
+	}
+	saved, _ := os.ReadFile(files[0])
+	if !strings.Contains(string(saved), "ran go vet ./...") || !strings.Contains(string(saved), "ran go test ./...") {
+		t.Errorf("the file:\n%s", saved)
 	}
 }

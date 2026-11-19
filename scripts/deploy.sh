@@ -72,10 +72,36 @@ if [ -n "$dirty" ]; then
 fi
 version=$(git describe --always --dirty --exclude='*')
 
-begin "go vet ./..."
-go vet ./...
-begin "go test ./..."
-go test ./...
+# The checks' whole output goes to a file under build/, which git ignores, besides the terminal, so that what failed
+# is still there once the terminal is gone.
+mkdir -p build/deploy
+checks="$(pwd)/build/deploy/checks-$(date -u +%Y%m%dT%H%M%SZ)-$version.log"
+: >"$checks"
+# check runs a check, with its output in $checks too, and on failure says which tests failed and where the output is.
+check() {
+	begin "$*"
+	say "==> $*" >>"$checks"
+	code="$checks.status"
+	{
+		status=0
+		"$@" 2>&1 || status=$?
+		echo "$status" >"$code"
+	} | tee -a "$checks"
+	status=$(cat "$code")
+	rm -f "$code"
+	[ "$status" -eq 0 ] && return 0
+	failed=$(grep -e '--- FAIL' "$checks" || true)
+	if [ -z "$failed" ]; then
+		failed=$(grep -e '^FAIL' "$checks" || true)
+	fi
+	if [ -n "$failed" ]; then
+		say "deploy: $* failed:" >&2
+		say "$failed" >&2
+	fi
+	fail "$* failed; its whole output is in $checks"
+}
+check go vet ./...
+check go test ./...
 
 begin "copying the deploy helper to $dest"
 remote_dir=$(ssh "$dest" mktemp -d /tmp/kamar-deploy.XXXXXX)
