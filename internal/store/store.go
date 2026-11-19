@@ -295,7 +295,10 @@ CREATE TABLE release_checks (
 	user    INTEGER NOT NULL DEFAULT 0,
 	at      TEXT NOT NULL,
 	PRIMARY KEY (repo, base, item)
-);`}
+);`, `
+ALTER TABLE proposals ADD COLUMN task TEXT NOT NULL DEFAULT '';
+ALTER TABLE proposals ADD COLUMN replaced_by TEXT NOT NULL DEFAULT '';
+CREATE INDEX proposals_task ON proposals(task, state);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

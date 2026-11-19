@@ -74,6 +74,9 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	if err != nil {
 		return p, err
 	}
+	if p.State == store.Superseded {
+		return p, fmt.Errorf("proposal %s was replaced by %s, which carries its items: %w", p.ID, p.ReplacedBy, store.ErrDecided)
+	}
 	for _, n := range keep {
 		if n < 1 || n > len(p.Items) {
 			return p, fmt.Errorf("proposal %s has items 1 to %d, not %d", p.ID, len(p.Items), n)

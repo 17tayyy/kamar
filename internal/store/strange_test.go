@@ -181,3 +181,35 @@ func TestConversationsPageSearchPinArchiveAndDelete(t *testing.T) {
 		t.Error("a deleted conversation's messages are still there")
 	}
 }
+
+func TestATaskKeepsOneProposalWaiting(t *testing.T) {
+	s, _ := open(t)
+	note := []Item{{Kind: ItemNote, Shelf: "me", Note: "n"}}
+	first, err := s.ReplacePending(Proposal{Task: "t1", Why: "w", Items: note}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReplacePending(Proposal{Task: "t1", Why: "w", Items: note}, nil); !errors.Is(err, ErrStale) {
+		t.Errorf("a second proposal beside the one waiting: %v", err)
+	}
+	second, err := s.ReplacePending(Proposal{Task: "t1", Why: "w2", Items: note}, []string{first.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps, _ := s.PendingOf("t1"); len(ps) != 1 || ps[0].ID != second.ID || ps[0].Task != "t1" {
+		t.Errorf("pending = %+v", ps)
+	}
+	if old, _ := s.GetProposal(first.ID); old.State != Superseded || old.ReplacedBy != second.ID {
+		t.Errorf("the replaced one = %+v", old)
+	}
+	if err := s.Decide(first.ID, Rejected); !errors.Is(err, ErrDecided) {
+		t.Errorf("rejecting a replaced proposal: %v", err)
+	}
+	s.Decide(second.ID, Approved)
+	if _, err := s.ReplacePending(Proposal{Task: "t1", Why: "w3", Items: note}, []string{second.ID}); !errors.Is(err, ErrStale) {
+		t.Errorf("replacing one decided meanwhile: %v", err)
+	}
+	if got, _ := s.GetProposal(second.ID); got.State != Approved {
+		t.Errorf("a decided proposal was replaced: %+v", got)
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
@@ -221,6 +222,34 @@ var tools = []tool{
 		}),
 		Annotations: writes,
 		run:         answerTask,
+	},
+	{
+		Name:  "get_proposal",
+		Title: "Read a proposal",
+		Description: "A proposal whole, as status lists it short: why it was made, the task it comes from, where it stands, " +
+			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain. " +
+			"Show the user what they decide on before decide_proposal.",
+		InputSchema: object([]string{"id"}, map[string]any{"id": str("The proposal's id, or the start of it.")}),
+		Annotations: readOnly,
+		run:         getProposal,
+	},
+	{
+		Name:  "decide_proposal",
+		Title: "Approve or reject a proposal",
+		Description: "Settle a proposal that waits for the user, as they decided it: approve it whole, or only the items " +
+			"they name, numbered as get_proposal numbers them, or reject it, and nothing of it runs. Approved notes are " +
+			"written in the user's brain and approved tasks go to the backlog, or are queued with start. Only on the " +
+			"user's own words, once they told you what to approve or that they reject it: never decide for the user, " +
+			"even when you think you know what they would say. A decision is final.",
+		InputSchema: object([]string{"id", "decision"}, map[string]any{
+			"id":       str("The proposal's id, or the start of it."),
+			"decision": enum("What the user decided.", "approve", "reject"),
+			"items": map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1},
+				"description": "To approve only these items, numbered from 1 as get_proposal numbers them; the rest are dropped. Default all."},
+			"start": boolean("Queue the tasks it approves at once instead of leaving them in the backlog."),
+		}),
+		Annotations: writes,
+		run:         decideProposal,
 	},
 	{
 		Name:  "publish_task",
@@ -430,11 +459,37 @@ type statusView struct {
 }
 
 type proposalLine struct {
-	ID           string       `json:"id"`
-	Conversation string       `json:"conversation,omitempty"`
-	Why          string       `json:"why"`
-	Created      *time.Time   `json:"created"`
-	Items        []store.Item `json:"items"`
+	ID           string     `json:"id"`
+	Conversation string     `json:"conversation,omitempty"`
+	Task         string     `json:"task,omitempty"`
+	Why          string     `json:"why"`
+	Created      *time.Time `json:"created"`
+	Items        []itemLine `json:"items"`
+}
+
+// itemLine is an item of a proposal in short: a note by its name and description, without its text.
+type itemLine struct {
+	N           int    `json:"n"`
+	Kind        string `json:"kind"`
+	Repo        string `json:"repo,omitempty"`
+	Issue       string `json:"issue,omitempty"`
+	Task        string `json:"task,omitempty"`
+	Target      string `json:"target,omitempty"`
+	Shelf       string `json:"shelf,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+func shortItem(i int, it store.Item) itemLine {
+	l := itemLine{N: i + 1, Kind: it.Kind, Repo: it.Repo, Issue: it.Issue, Target: it.Target, Shelf: it.Shelf, Path: it.Path}
+	if it.Kind == store.ItemNote {
+		l.Name, l.Description = strange.NoteHead(it)
+		l.Description = clip(firstLine(l.Description), 300)
+		return l
+	}
+	l.Task = clip(firstLine(it.Task), 120)
+	return l
 }
 
 func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
@@ -444,18 +499,24 @@ func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
 		if !s.proposalInScope(ctx, p) {
 			continue
 		}
-		for i := range p.Items {
-			p.Items[i].Source, p.Items[i].Task = "", clip(firstLine(p.Items[i].Task), 120)
+		l := proposalLine{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, Created: at(p.Created), Items: []itemLine{}}
+		for i, it := range p.Items {
+			l.Items = append(l.Items, shortItem(i, it))
 		}
-		out = append(out, proposalLine{ID: p.ID, Conversation: p.Conversation, Why: p.Why, Created: at(p.Created), Items: p.Items})
+		out = append(out, l)
 	}
 	return out, err
 }
 
-// proposalInScope says whether a proposal asks for work on the server's project.
+// proposalInScope says whether a proposal asks for work on the server's project, or comes from a task of it.
 func (s *Server) proposalInScope(ctx context.Context, p store.Proposal) bool {
 	if s.Project == "" {
 		return true
+	}
+	if p.Task != "" {
+		if t, err := s.Store.Get(p.Task); err == nil && s.inScope(ctx, t.Source, "") {
+			return true
+		}
 	}
 	for _, it := range p.Items {
 		if it.Source != "" && s.inScope(ctx, it.Source, "") {
@@ -1013,6 +1074,106 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
 	}
 	return nil
+}
+
+type proposalView struct {
+	ID           string       `json:"id"`
+	State        string       `json:"state"`
+	Conversation string       `json:"conversation,omitempty"`
+	Task         string       `json:"task,omitempty"`
+	ReplacedBy   string       `json:"replaced_by,omitempty"`
+	Why          string       `json:"why"`
+	Created      *time.Time   `json:"created"`
+	Decided      *time.Time   `json:"decided,omitempty"`
+	Items        []itemDetail `json:"items"`
+}
+
+type itemDetail struct {
+	N int `json:"n"`
+	store.Item
+}
+
+func (s *Server) proposal(ctx context.Context, id string) (store.Proposal, error) {
+	p, err := s.Store.GetProposal(strings.TrimSpace(id))
+	if err != nil {
+		return p, err
+	}
+	if !s.proposalInScope(ctx, p) {
+		return p, fmt.Errorf("no such proposal: %s", id)
+	}
+	return p, nil
+}
+
+func viewProposal(p store.Proposal) proposalView {
+	v := proposalView{ID: p.ID, State: string(p.State), Conversation: p.Conversation, Task: p.Task, ReplacedBy: p.ReplacedBy,
+		Why: p.Why, Created: at(p.Created), Decided: at(p.Decided), Items: []itemDetail{}}
+	for i, it := range p.Items {
+		it.Source = ""
+		v.Items = append(v.Items, itemDetail{N: i + 1, Item: it})
+	}
+	return v
+}
+
+func getProposal(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	p, err := s.proposal(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	return viewProposal(p), nil
+}
+
+func decideProposal(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID       string `json:"id"`
+		Decision string `json:"decision"`
+		Items    []int  `json:"items"`
+		Start    bool   `json:"start"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if s.Decide == nil {
+		return nil, errors.New("this kamar cannot decide proposals here: decide it in kamar's app")
+	}
+	p, err := s.proposal(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	var keep []int
+	switch a.Decision {
+	case "approve":
+		keep = slices.Clone(a.Items)
+		if len(keep) == 0 {
+			for i := range p.Items {
+				keep = append(keep, i+1)
+			}
+		}
+		slices.Sort(keep)
+		keep = slices.Compact(keep)
+	case "reject":
+		if len(a.Items) > 0 {
+			return nil, errors.New("a rejected proposal runs none of its items: to keep only some, approve those")
+		}
+	default:
+		return nil, errors.New("decision is approve or reject")
+	}
+	decided, err := s.Decide(ctx, p.ID, keep, a.Start)
+	if err != nil {
+		return nil, err
+	}
+	v := viewProposal(decided)
+	for i := range v.Items {
+		if v.Items[i].Kind == store.ItemNote {
+			v.Items[i].Note = ""
+		}
+	}
+	return v, nil
 }
 
 func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
