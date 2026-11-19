@@ -8814,3 +8814,212 @@ tr.ctx-on > td {
   right: 14px;
   color: #fff;
 }
+
+/* Trust: how far kamar's work goes without a person */
+
+.metrics {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 22px 24px 48px;
+}
+
+.m-week {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 2px 12px;
+}
+
+.m-week-name {
+  font-size: 15px;
+  font-weight: var(--w-semi);
+}
+
+.m-cards {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+.m-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.m-label {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: var(--w-medium);
+}
+
+.m-value {
+  font-size: 26px;
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.m-card.main .m-value {
+  font-size: 34px;
+}
+
+.m-sub {
+  font-size: 12px;
+}
+
+.m-delta {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.m-delta.up {
+  color: var(--green);
+}
+
+.m-delta.down {
+  color: var(--red);
+}
+
+.m-table {
+  overflow-x: auto;
+}
+
+.m-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.m-table th,
+.m-table td {
+  padding: 8px 14px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.m-table th {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+}
+
+.m-table .r {
+  text-align: right;
+}
+
+.m-table .strong {
+  font-weight: var(--w-semi);
+}
+
+.m-table tbody td {
+  border-top: var(--hair) solid var(--line);
+}
+
+.m-table tr.pick {
+  cursor: pointer;
+}
+
+.m-table tr.pick:hover td {
+  background: var(--hover);
+}
+
+.m-table tr.pick.on td {
+  background: var(--active);
+}
+
+.m-split {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+.m-break {
+  padding: 12px 14px;
+}
+
+.m-break-head {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: var(--w-semi);
+}
+
+.m-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+}
+
+.m-line .num {
+  font-variant-numeric: tabular-nums;
+}
+
+.m-none,
+.m-times {
+  padding-top: 6px;
+  font-size: 12px;
+}
+
+.m-why {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-task {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.m-task-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.m-task-sub {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-task-tags {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+@media (max-width: 760px) {
+  .metrics {
+    padding: 14px 12px 40px;
+  }
+
+  .m-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .m-card.main {
+    grid-column: 1 / -1;
+  }
+
+  .m-split {
+    grid-template-columns: 1fr;
+  }
+
+  .m-task-tags {
+    display: none;
+  }
+}

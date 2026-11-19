@@ -1,0 +1,474 @@
+// Package metrics measures how far kamar's work goes without a person: the rounds each task took and why, the times
+// a person stepped in, how it ended and how long it took, and the same by repository and week.
+package metrics
+
+import (
+	"encoding/json"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Why each round was needed.
+const (
+	// ForTask is the first round, at the task itself.
+	ForTask = "task"
+	// ForGates is a round that fixes the gates the round before broke.
+	ForGates = "gates"
+	// ForReview is a round that fixes the blocker or major findings of the reviewer.
+	ForReview = "review"
+	// ForMinors is the round at the minor findings of a review that approved the change.
+	ForMinors = "minors"
+	// ForPerson is a round a person started, by answering the agent or telling it how to go on.
+	ForPerson = "person"
+	// ForKamar is a round kamar started on its own after the task ended, as for a failing CI.
+	ForKamar = "kamar"
+	// ForUnfinished is a round that finishes what the agent's run before left when it stopped short.
+	ForUnfinished = "unfinished"
+)
+
+// Prefixes of what kamar itself says to a task's agent to have it go on, by which tasks of before replies were
+// recorded tell who had them go on.
+const (
+	ciFix        = "Kamar: the CI of your pull request"
+	secretStored = "Kamar: the user stored the secret"
+)
+
+// Input is a task as the store has it, with the repository it is on, every time it went on, how many times the user
+// said something to its agent while it worked, and when its pull request merged, zero when it did not or kamar does
+// not know.
+type Input struct {
+	Task     store.Task
+	Repo     string
+	Replies  []store.Reply
+	Messages int
+	Merged   time.Time
+}
+
+// Interventions count the times a person stepped in on a task: answering its agent's question, telling it something
+// after it finished, having it go on after it was cut short or failed, and telling it something while it worked.
+// Kamar is the times kamar had it go on on its own, which are not a person's.
+type Interventions struct {
+	Answered int `json:"answered"`
+	After    int `json:"after_end"`
+	Resumed  int `json:"after_stop"`
+	Said     int `json:"while_working"`
+	Total    int `json:"total"`
+	Kamar    int `json:"by_kamar,omitempty"`
+}
+
+func (i *Interventions) add(o Interventions) {
+	i.Answered += o.Answered
+	i.After += o.After
+	i.Resumed += o.Resumed
+	i.Said += o.Said
+	i.Total += o.Total
+	i.Kamar += o.Kamar
+}
+
+// Task is what one task measures.
+type Task struct {
+	ID      string    `json:"id"`
+	Repo    string    `json:"repo"`
+	Task    string    `json:"task"`
+	Created time.Time `json:"created"`
+	Week    string    `json:"week"`
+	State   string    `json:"state"`
+	// Why is why it ended as it did, when it did not end done, or what went wrong after, such as publishing.
+	Why string `json:"why,omitempty"`
+	// Ended says it is not in the backlog, queued or running: the rates count only the tasks that ended.
+	Ended   bool     `json:"ended"`
+	Rounds  int      `json:"rounds"`
+	Reasons []string `json:"round_reasons"`
+	// FirstPass says its first round's change was approved: its gates passed and the reviewer, if any, approved.
+	FirstPass bool `json:"first_pass"`
+	// Autonomous says it ended done with its pull request, when it wanted one, without a person stepping in.
+	Autonomous    bool          `json:"autonomous"`
+	PR            string        `json:"pr,omitempty"`
+	Interventions Interventions `json:"interventions"`
+	// Queued, Worked and ToMerge are seconds: from created to its first start, at work in its runs, and from when it
+	// last ended to when its pull request merged.
+	Queued  *int64 `json:"queued_seconds,omitempty"`
+	Worked  *int64 `json:"worked_seconds,omitempty"`
+	ToMerge *int64 `json:"to_merge_seconds,omitempty"`
+}
+
+// Why is how many tasks ended in a state for one reason.
+type Why struct {
+	State string `json:"state"`
+	Why   string `json:"why"`
+	N     int    `json:"n"`
+}
+
+// Summary is what the tasks created in a week on a repository, or on all of them when Repo is empty, measure.
+type Summary struct {
+	Repo  string `json:"repo,omitempty"`
+	Week  string `json:"week"`
+	Tasks int    `json:"tasks"`
+	Ended int    `json:"ended"`
+	// Autonomous are the tasks that ended done with their pull request without a person stepping in, the main figure,
+	// and AutonomousRate their part of the ones that ended.
+	Autonomous     int      `json:"autonomous"`
+	AutonomousRate *float64 `json:"autonomous_rate,omitempty"`
+	FirstPass      int      `json:"first_pass"`
+	FirstPassRate  *float64 `json:"first_pass_rate,omitempty"`
+	MedianRounds   *float64 `json:"median_rounds,omitempty"`
+	// Rounds is how many rounds there were for each reason.
+	Rounds        map[string]int `json:"round_reasons"`
+	Done          int            `json:"done"`
+	NeedsHuman    int            `json:"needs_human"`
+	Failed        int            `json:"failed"`
+	Cancelled     int            `json:"cancelled"`
+	Waiting       int            `json:"waiting"`
+	NotDone       int            `json:"not_done"`
+	Whys          []Why          `json:"whys"`
+	Interventions Interventions  `json:"interventions"`
+	// Intervened are the tasks a person stepped in on at least once.
+	Intervened   int    `json:"intervened"`
+	Merged       int    `json:"merged"`
+	MedianMerge  *int64 `json:"median_to_merge_seconds,omitempty"`
+	MedianQueued *int64 `json:"median_queued_seconds,omitempty"`
+	MedianWorked *int64 `json:"median_worked_seconds,omitempty"`
+}
+
+// Report is the weeks measured, the latest first, the summaries of each, of all repositories first and then of each,
+// and the tasks they count.
+type Report struct {
+	Now       time.Time `json:"now"`
+	Weeks     []string  `json:"weeks"`
+	Summaries []Summary `json:"summaries"`
+	Tasks     []Task    `json:"tasks,omitempty"`
+}
+
+// Measure measures one task, with its week in loc.
+func Measure(in Input, loc *time.Location) Task {
+	t := in.Task
+	m := Task{ID: t.ID, Repo: in.Repo, Task: firstLine(t.Text), Created: t.Created, Week: WeekOf(t.Created, loc).Format(time.DateOnly),
+		State: string(t.State), PR: t.PRURL}
+	m.Ended = !slices.Contains([]store.State{store.Backlog, store.Queued, store.Running}, t.State)
+	var r factory.Report
+	if len(t.Report) > 0 {
+		_ = json.Unmarshal(t.Report, &r)
+	}
+	m.Rounds = len(r.Rounds)
+	m.Reasons = []string{}
+
+	told := []int{}
+	for i, rd := range r.Rounds {
+		if rd.Told != "" && i > 0 {
+			told = append(told, i)
+		}
+	}
+	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
+	legacy := max(len(told)-len(in.Replies), 0)
+	byKamar := map[int]bool{}
+	for k, i := range told {
+		if k < legacy {
+			rd, before := r.Rounds[i], r.Rounds[i-1]
+			switch {
+			case strings.HasPrefix(rd.Told, ciFix):
+				m.Interventions.Kamar++
+				byKamar[i] = true
+			case before.Asked != "" || strings.HasPrefix(rd.Told, secretStored):
+				m.Interventions.Answered++
+			case before.Cut:
+				m.Interventions.Resumed++
+			default:
+				m.Interventions.After++
+			}
+			continue
+		}
+		byKamar[i] = in.Replies[k-legacy].By == store.ByKamar
+	}
+	for _, rp := range in.Replies {
+		switch {
+		case rp.By == store.ByKamar:
+			m.Interventions.Kamar++
+		case rp.After == store.Waiting:
+			m.Interventions.Answered++
+		case rp.After == store.Failed || rp.After == store.Cancelled:
+			m.Interventions.Resumed++
+		default:
+			m.Interventions.After++
+		}
+	}
+	m.Interventions.Said = in.Messages
+	m.Interventions.Total = m.Interventions.Answered + m.Interventions.After + m.Interventions.Resumed + m.Interventions.Said
+
+	for i := range r.Rounds {
+		m.Reasons = append(m.Reasons, reasonOf(r.Rounds, i, byKamar[i]))
+	}
+	if len(r.Rounds) > 0 {
+		m.FirstPass = approved(r.Rounds[0], len(r.Rounds) == 1 && t.State == store.Done)
+	}
+	switch t.State {
+	case store.Done:
+		m.Why = t.Error
+	case store.NeedsHuman, store.NotDone:
+		m.Why = r.Why
+		if m.Why == "" {
+			m.Why = t.Error
+		}
+	case store.Waiting:
+		m.Why = r.Question
+	default:
+		m.Why = t.Error
+	}
+	m.Autonomous = t.State == store.Done && (t.PRURL != "" || !t.WantsPR) && m.Interventions.Total == 0
+
+	start := t.FirstStarted
+	if start.IsZero() {
+		start = t.Started
+	}
+	if !start.IsZero() && !t.Created.IsZero() {
+		m.Queued = seconds(start.Sub(t.Created))
+	}
+	switch {
+	case t.Worked > 0:
+		m.Worked = seconds(t.Worked)
+	case m.Ended && !t.Started.IsZero() && t.Finished.After(t.Started):
+		// A task that ended before kamar kept its time at work: its last run is what it knows.
+		m.Worked = seconds(t.Finished.Sub(t.Started))
+	}
+	if !in.Merged.IsZero() && !t.Finished.IsZero() {
+		m.ToMerge = seconds(in.Merged.Sub(t.Finished))
+	}
+	return m
+}
+
+// reasonOf is why the round i of rounds was needed.
+func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
+	rd := rounds[i]
+	switch {
+	case i == 0:
+		return ForTask
+	case rd.Told != "" && byKamar:
+		return ForKamar
+	case rd.Told != "":
+		return ForPerson
+	case rd.Minors:
+		return ForMinors
+	}
+	before := rounds[i-1]
+	switch {
+	case len(before.Gates) > 0 && !gates.Passed(before.Gates):
+		return ForGates
+	case before.Review != nil && !before.Review.Approved():
+		return ForReview
+	}
+	return ForUnfinished
+}
+
+// approved says a round's change was approved: the reviewer approved it or, without one, its gates passed. A round
+// with neither was approved when the task ended done with it.
+func approved(rd factory.Round, doneWithIt bool) bool {
+	switch {
+	case rd.Cut || rd.Asked != "" || rd.Agent.IsError:
+		return false
+	case rd.Review != nil:
+		return gates.Passed(rd.Gates) && rd.Review.Approved()
+	case len(rd.Gates) > 0:
+		return gates.Passed(rd.Gates)
+	}
+	return doneWithIt
+}
+
+// WeekOf is the Monday, at its start in loc, of the week t falls in.
+func WeekOf(t time.Time, loc *time.Location) time.Time {
+	t = t.In(loc)
+	d := (int(t.Weekday()) + 6) % 7
+	return time.Date(t.Year(), t.Month(), t.Day()-d, 0, 0, 0, 0, loc)
+}
+
+// Weekly measures every task created in the weeks from the one now falls in back to weeks of them, but those of the
+// backlog, and sums them by week, for all the repositories and for each.
+func Weekly(ins []Input, now time.Time, weeks int, loc *time.Location) Report {
+	weeks = max(weeks, 1)
+	this := WeekOf(now, loc)
+	rep := Report{Now: now, Weeks: []string{}, Summaries: []Summary{}, Tasks: []Task{}}
+	in := map[string]bool{}
+	for i := range weeks {
+		w := this.AddDate(0, 0, -7*i).Format(time.DateOnly)
+		rep.Weeks = append(rep.Weeks, w)
+		in[w] = true
+	}
+	byWeek := map[string][]Task{}
+	repos := map[string]bool{}
+	for _, i := range ins {
+		if i.Task.State == store.Backlog {
+			// Nobody started it yet: there is nothing of kamar's to measure.
+			continue
+		}
+		m := Measure(i, loc)
+		if !in[m.Week] {
+			continue
+		}
+		rep.Tasks = append(rep.Tasks, m)
+		byWeek[m.Week] = append(byWeek[m.Week], m)
+		repos[m.Repo] = true
+	}
+	sort.SliceStable(rep.Tasks, func(a, b int) bool { return rep.Tasks[a].Created.After(rep.Tasks[b].Created) })
+	names := make([]string, 0, len(repos))
+	for r := range repos {
+		names = append(names, r)
+	}
+	sort.Strings(names)
+	for _, w := range rep.Weeks {
+		ts := byWeek[w]
+		rep.Summaries = append(rep.Summaries, Summarize("", w, ts))
+		for _, r := range names {
+			var of []Task
+			for _, t := range ts {
+				if t.Repo == r {
+					of = append(of, t)
+				}
+			}
+			if len(of) > 0 {
+				rep.Summaries = append(rep.Summaries, Summarize(r, w, of))
+			}
+		}
+	}
+	return rep
+}
+
+// Summarize sums the tasks of a week on a repository.
+func Summarize(repo, week string, tasks []Task) Summary {
+	s := Summary{Repo: repo, Week: week, Tasks: len(tasks), Rounds: map[string]int{}, Whys: []Why{}}
+	var rounds []float64
+	var merge, queued, worked []int64
+	whys := map[Why]int{}
+	for _, t := range tasks {
+		for _, r := range t.Reasons {
+			s.Rounds[r]++
+		}
+		s.Interventions.add(t.Interventions)
+		if t.Interventions.Total > 0 {
+			s.Intervened++
+		}
+		if t.Queued != nil {
+			queued = append(queued, *t.Queued)
+		}
+		if t.ToMerge != nil {
+			s.Merged++
+			merge = append(merge, *t.ToMerge)
+		}
+		if !t.Ended {
+			continue
+		}
+		s.Ended++
+		if t.Worked != nil {
+			worked = append(worked, *t.Worked)
+		}
+		if t.Autonomous {
+			s.Autonomous++
+		}
+		if t.FirstPass {
+			s.FirstPass++
+		}
+		if t.Rounds > 0 {
+			rounds = append(rounds, float64(t.Rounds))
+		}
+		switch store.State(t.State) {
+		case store.Done:
+			s.Done++
+		case store.NeedsHuman:
+			s.NeedsHuman++
+		case store.Failed:
+			s.Failed++
+		case store.Cancelled:
+			s.Cancelled++
+		case store.Waiting:
+			s.Waiting++
+		case store.NotDone:
+			s.NotDone++
+		}
+		switch store.State(t.State) {
+		case store.NeedsHuman, store.Failed, store.NotDone:
+			whys[Why{State: t.State, Why: Reason(t.Why)}]++
+		}
+	}
+	if s.Ended > 0 {
+		s.AutonomousRate = rate(s.Autonomous, s.Ended)
+		s.FirstPassRate = rate(s.FirstPass, s.Ended)
+	}
+	if len(rounds) > 0 {
+		m := median(rounds)
+		s.MedianRounds = &m
+	}
+	s.MedianMerge, s.MedianQueued, s.MedianWorked = medianSeconds(merge), medianSeconds(queued), medianSeconds(worked)
+	for w, n := range whys {
+		w.N = n
+		s.Whys = append(s.Whys, w)
+	}
+	sort.Slice(s.Whys, func(a, b int) bool {
+		x, y := s.Whys[a], s.Whys[b]
+		if x.N != y.N {
+			return x.N > y.N
+		}
+		if x.State != y.State {
+			return x.State < y.State
+		}
+		return x.Why < y.Why
+	})
+	return s
+}
+
+var digits = regexp.MustCompile(`\d+`)
+
+// Reason is why a task ended short, without what is particular to that task, for the tasks that ended for the same
+// reason to count together: what comes before its first ": ", with its numbers as N.
+func Reason(why string) string {
+	why = strings.TrimSpace(firstLine(why))
+	if before, _, ok := strings.Cut(why, ": "); ok {
+		why = before
+	}
+	if why == "" {
+		return "unknown"
+	}
+	return digits.ReplaceAllString(why, "N")
+}
+
+func rate(n, of int) *float64 {
+	r := float64(n) / float64(of)
+	return &r
+}
+
+func median(xs []float64) float64 {
+	s := slices.Clone(xs)
+	slices.Sort(s)
+	if len(s)%2 == 1 {
+		return s[len(s)/2]
+	}
+	return (s[len(s)/2-1] + s[len(s)/2]) / 2
+}
+
+func medianSeconds(xs []int64) *int64 {
+	if len(xs) == 0 {
+		return nil
+	}
+	f := make([]float64, len(xs))
+	for i, x := range xs {
+		f[i] = float64(x)
+	}
+	m := int64(median(f))
+	return &m
+}
+
+func seconds(d time.Duration) *int64 {
+	s := max(int64(d/time.Second), 0)
+	return &s
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}

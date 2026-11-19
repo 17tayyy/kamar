@@ -1,7 +1,8 @@
 // Command kamar-seed fills an empty kamar data folder with tasks, pull requests and a release to try kamar on: a done
 // task with two rounds, its gates, reviews, evidence and pull request, one that asks the user something, one that needs
 // a person, one that failed and one in the backlog, two pull requests merged since the release with what they leave to
-// do on deploying, a note of the brain left for the next release, and a device the browser signs in with.
+// do on deploying, a note of the brain left for the next release, the tasks the page of trust measures, and a device
+// the browser signs in with.
 package main
 
 import (
@@ -227,7 +228,145 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err := seedNext(s, &got, source, now); err != nil {
 		return got, err
 	}
+	if err := seedTrust(s, &got, data, source, now); err != nil {
+		return got, err
+	}
 	return got, s.SetSynced(name, now)
+}
+
+// seedTrust adds the tasks the page of trust measures besides the others: one approved at its first round and one
+// with a round at its minor findings, both with their pull requests merged; one a person gave something back to after
+// it ended, one whose question the user answered, one cut short and gone on with, and one of the week before. They
+// are backdated, to have times to measure, and their pull requests merged before the release, to leave the next one
+// as it is.
+func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) error {
+	name := got.Repo
+	test := gates.Gate{Name: "test", Command: "sh test.sh"}
+	passed := []gates.Outcome{{Gate: test, OK: true, Output: "ok: 3 checks", Duration: 2 * time.Second}}
+	broken := []gates.Outcome{{Gate: test, ExitCode: 1, Output: "FAIL: greet() says \"hello\"", Duration: 2 * time.Second}}
+	approved := &factory.Review{Summary: "Does what the task asks."}
+	minor := &factory.Review{Summary: "Does what the task asks.", Findings: []factory.Finding{{File: "greet.sh", Line: 1, Severity: "minor", Problem: "a comment still says hello"}}}
+	said := func(text string) agent.Result { return agent.Result{Text: text, Turns: 3, SessionID: "seed-trust"} }
+	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
+
+	type step struct {
+		state   store.State
+		rounds  []factory.Round
+		failure string
+		reply   string
+	}
+	// run takes a task through its steps as kamar would, the user going on between them, and backdates it: created
+	// ago, at work for worked in all, ended a minute after.
+	run := func(key, text string, ago, worked time.Duration, steps ...step) (string, error) {
+		t, err := s.Add(store.Task{Source: source, Text: text, Gates: []gates.Gate{test}, WantsPR: true})
+		if err != nil {
+			return "", err
+		}
+		for i, st := range steps {
+			if i > 0 {
+				if err := s.Answer(t.ID, st.reply); err != nil {
+					return "", err
+				}
+			}
+			if err := s.Start(t.ID); err != nil {
+				return "", err
+			}
+			r := factory.Report{ID: t.ID, Rounds: st.rounds, Commits: []string{"feat: " + strings.ToLower(firstLine(text))},
+				Worktree: repo.Worktree{Dir: filepath.Join(data, "worktrees", t.ID), Branch: "kamar/" + t.ID, Base: "main"}}
+			if n := len(st.rounds); n > 0 && st.rounds[n-1].Asked != "" {
+				r.Question = st.rounds[n-1].Asked
+			}
+			report, err := json.Marshal(r)
+			if err != nil {
+				return "", err
+			}
+			if err := s.Finish(t.ID, st.state, report, st.failure); err != nil {
+				return "", err
+			}
+		}
+		created := now.Add(-ago)
+		started := created.Add(3 * time.Minute)
+		at := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+		if _, err := s.DB().Exec(`UPDATE tasks SET created_at = ?, first_started_at = ?, started_at = ?, finished_at = ?, worked = ? WHERE id = ?`,
+			at(created), at(started), at(started), at(started.Add(worked+time.Minute)), int64(worked/time.Second), t.ID); err != nil {
+			return "", err
+		}
+		got.Tasks[key] = t.ID
+		return t.ID, nil
+	}
+	merge := func(id string, n int, after time.Duration) error {
+		t, err := s.Get(id)
+		if err != nil {
+			return err
+		}
+		if err := s.SetPR(id, n, pr(n)); err != nil {
+			return err
+		}
+		at := t.Finished.Add(after)
+		got.Pulls = append(got.Pulls, n)
+		return s.SavePull(store.Pull{Repo: name, TaskID: id, Pull: github.Pull{Number: n, Title: firstLine(t.Text), Author: "kamar-bot", State: "closed",
+			Head: "kamar/" + id, HeadSHA: fmt.Sprintf("h%d", n), Base: "main", URL: pr(n), MergeCommit: fmt.Sprintf("m%d", n),
+			Created: t.Finished, Updated: at, Merged: &at}, Files: []github.File{{Path: "greet.sh", Status: "modified", Additions: 1, Deletions: 1}}})
+	}
+
+	first, err := run("first_pass", "Greet in Catalan", 40*time.Hour, 20*time.Minute,
+		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said bon dia."), Gates: passed, Review: approved}}})
+	if err != nil {
+		return err
+	}
+	if err := merge(first, 11, 3*time.Hour); err != nil {
+		return err
+	}
+	minors, err := run("minors", "Greet in Basque", 38*time.Hour, 30*time.Minute,
+		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said kaixo."), Gates: passed, Review: minor},
+			{Number: 2, Minors: true, Agent: said("Fixed the comment."), Gates: passed, Review: approved}}})
+	if err != nil {
+		return err
+	}
+	if err := merge(minors, 12, 5*time.Hour); err != nil {
+		return err
+	}
+	one := factory.Round{Number: 1, Agent: said("Said olá."), Gates: passed, Review: approved}
+	returned, err := run("returned", "Greet in Portuguese", 30*time.Hour, 50*time.Minute,
+		step{state: store.Done, rounds: []factory.Round{one}},
+		step{state: store.Done, reply: "It should say olá also in the second line", rounds: []factory.Round{one,
+			{Number: 2, Told: "It should say olá also in the second line", Agent: said("Both lines say olá."), Gates: passed, Review: approved}}})
+	if err != nil {
+		return err
+	}
+	if err := s.SetPR(returned, 13, pr(13)); err != nil {
+		return err
+	}
+	question := "Should it say ciao or buongiorno?"
+	asked := factory.Round{Number: 1, Asked: question, Agent: said("QUESTION FOR THE USER\n" + question)}
+	answered, err := run("answered", "Greet in Italian", 20*time.Hour, 25*time.Minute,
+		step{state: store.Waiting, rounds: []factory.Round{asked}},
+		step{state: store.Done, reply: "ciao", rounds: []factory.Round{asked,
+			{Number: 2, Told: "ciao", Agent: said("Said ciao."), Gates: passed, Review: approved}}})
+	if err != nil {
+		return err
+	}
+	if err := s.SetPR(answered, 14, pr(14)); err != nil {
+		return err
+	}
+	cut := factory.Round{Number: 1, Cut: true, Agent: said("")}
+	resumed, err := run("resumed", "Greet in German", 10*time.Hour, 40*time.Minute,
+		step{state: store.Failed, rounds: []factory.Round{cut}, failure: "the round was cut: the kamar running it stopped"},
+		step{state: store.Done, reply: "Go on", rounds: []factory.Round{cut,
+			{Number: 2, Told: "Go on", Agent: said("Said hallo."), Gates: passed, Review: approved}}})
+	if err != nil {
+		return err
+	}
+	if err := s.SetPR(resumed, 15, pr(15)); err != nil {
+		return err
+	}
+	before, err := run("last_week", "Greet in Dutch", 7*24*time.Hour, 35*time.Minute,
+		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said hallo."), Gates: broken},
+			{Number: 2, Agent: said("Said hoi."), Gates: passed, Review: approved}}})
+	if err != nil {
+		return err
+	}
+	return s.SetPR(before, 16, pr(16))
 }
 
 // fillBody is the description of a pull request that leaves work for the deploy, in sections that the demo's

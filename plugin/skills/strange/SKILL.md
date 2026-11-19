@@ -17,6 +17,8 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
 - `list_issues` for the open issues of the user's repositories, from Linear and GitHub, with the task kamar already
   has for each; `without_task` leaves out the ones kamar is on.
 - `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production.
+- `get_metrics` for how far kamar's work goes without the user, week by week: the part of its tasks that reached an
+  approved pull request with nobody stepping in, rounds and why, and how they ended.
 - `get_next_release` for what the next release of a repository carries and what is left to do on deploying. Before
   preparing a release, take it with `take_release`; when another session holds it, tell the user who and since when,
   and leave it. Check each thing done with `check_release_item`, and let it go with `drop_release` if you give up.

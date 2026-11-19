@@ -1,4 +1,4 @@
-import { Brain, GitPullRequest, LayoutGrid, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
+import { Brain, Gauge, GitPullRequest, LayoutGrid, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
 import { notice, startNotices, type Notice } from "./notify";
@@ -13,6 +13,7 @@ import { startDesktop, updateDesktop, updateWaits } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
 import { Wong } from "./pages/wong/Wong";
+import { Metrics } from "./pages/Metrics";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
@@ -35,6 +36,7 @@ const nav = [
   { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p", phone: true },
   { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r", phone: true },
   { to: "/memory", key: "nav.memory", icon: Brain, section: "memory", jump: "m", phone: true },
+  { to: "/metrics", key: "nav.metrics", icon: Gauge, section: "metrics", jump: "f", phone: false },
 ] as const;
 
 function typing(e: KeyboardEvent): boolean {
@@ -171,6 +173,7 @@ function Shell() {
   else if ((m = match("/releases/next/:owner/:name", path))) page = <NextRelease owner={m.owner} name={m.name} key={path} />;
   else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
+  else if (match("/metrics", path)) page = <Metrics />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;

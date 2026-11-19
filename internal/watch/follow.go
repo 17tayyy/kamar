@@ -120,7 +120,7 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 			}
 		}
 	}
-	if err := w.Store.Answer(t.ID, b.String()); err != nil {
+	if err := w.Store.GoOnForKamar(t.ID, b.String()); err != nil {
 		return err
 	}
 	if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", n+1, p.Pull.HeadSHA)); err != nil {

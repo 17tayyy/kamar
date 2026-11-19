@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -70,7 +73,7 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 		}
 	}
 	pulls, err := s.Pulls(got.Repo, false, 10)
-	if err != nil || len(pulls) != 5 {
+	if err != nil || len(pulls) != 7 {
 		t.Fatalf("pulls = %+v, %v", pulls, err)
 	}
 	seven, err := s.GetPull(got.Repo, 7)
@@ -114,5 +117,90 @@ func TestSeedLeavesAnExistingKamarAlone(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(db); string(b) != "mine" {
 		t.Errorf("kamar.db became %q", b)
+	}
+}
+
+func TestTheSeededTasksMeasureWhatTheirCasesSay(t *testing.T) {
+	data := t.TempDir()
+	var out bytes.Buffer
+	if err := run([]string{"--data", data, "--repo", "/src/demo"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var got Seeded
+	json.Unmarshal(out.Bytes(), &got)
+	s, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	srv := &mcp.Server{Store: s, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: "/src/demo"}}})}
+	raw, err := srv.Call(context.Background(), "get_metrics", json.RawMessage(`{"weeks":2,"tasks":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := raw.(metrics.Report)
+	byID := map[string]metrics.Task{}
+	for _, m := range rep.Tasks {
+		byID[m.ID] = m
+	}
+	for key, want := range map[string]struct {
+		reasons             []string
+		first, alone        bool
+		answered, after, on int
+	}{
+		"first_pass": {reasons: []string{"task"}, first: true, alone: true},
+		"minors":     {reasons: []string{"task", "minors"}, first: true, alone: true},
+		"done":       {reasons: []string{"task", "gates"}, alone: true},
+		"returned":   {reasons: []string{"task", "person"}, first: true, after: 1},
+		"answered":   {reasons: []string{"task", "person"}, answered: 1},
+		"resumed":    {reasons: []string{"task", "person"}, on: 1},
+		"last_week":  {reasons: []string{"task", "gates"}, alone: true},
+		"failed":     {reasons: []string{}},
+	} {
+		m, ok := byID[got.Tasks[key]]
+		if !ok {
+			t.Errorf("%s is not measured", key)
+			continue
+		}
+		i := m.Interventions
+		if !slices.Equal(m.Reasons, want.reasons) || m.FirstPass != want.first || m.Autonomous != want.alone ||
+			i.Answered != want.answered || i.After != want.after || i.Resumed != want.on || i.Total != want.answered+want.after+want.on {
+			t.Errorf("%s = %+v", key, m)
+		}
+	}
+	if _, ok := byID[got.Tasks["backlog"]]; ok {
+		t.Error("a task of the backlog is measured")
+	}
+	if m := byID[got.Tasks["first_pass"]]; m.Queued == nil || *m.Queued != 180 || *m.Worked != 1200 || *m.ToMerge != 3*3600 {
+		t.Errorf("first_pass times = %v %v %v", m.Queued, m.Worked, m.ToMerge)
+	}
+
+	// The weeks together, whichever day the seed ran: all of them but one are of this week or the one before.
+	var sum metrics.Summary
+	var rounds []string
+	for _, x := range rep.Summaries {
+		if x.Repo != "" {
+			continue
+		}
+		sum.Tasks += x.Tasks
+		sum.Ended += x.Ended
+		sum.Autonomous += x.Autonomous
+		sum.FirstPass += x.FirstPass
+		sum.Failed += x.Failed
+		sum.NeedsHuman += x.NeedsHuman
+		sum.Waiting += x.Waiting
+		sum.Merged += x.Merged
+		sum.Intervened += x.Intervened
+		for _, w := range x.Whys {
+			rounds = append(rounds, w.State+": "+w.Why)
+		}
+	}
+	if sum.Tasks != 10 || sum.Ended != 10 || sum.Autonomous != 4 || sum.FirstPass != 3 || sum.Failed != 1 || sum.NeedsHuman != 1 ||
+		sum.Waiting != 1 || sum.Merged != 2 || sum.Intervened != 3 {
+		t.Errorf("the weeks = %+v", sum)
+	}
+	slices.Sort(rounds)
+	if !slices.Equal(rounds, []string{"failed: the computer running it stopped answering", "needs_human: the reviewer still blocks it after N rounds"}) {
+		t.Errorf("whys = %v", rounds)
 	}
 }

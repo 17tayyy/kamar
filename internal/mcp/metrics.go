@@ -1,0 +1,88 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/metrics"
+)
+
+func init() {
+	tools = append(tools, tool{
+		Name:  "get_metrics",
+		Title: "How far kamar's work goes without a person",
+		Description: "How much kamar's work can be trusted, by week, the current one first, for all the repositories and " +
+			"for each: of the tasks created that week and ended, the part that reached an approved change, with its pull " +
+			"request when it wanted one, without a person stepping in (autonomous_rate, the main figure); the part " +
+			"approved at the first round; the median of rounds and why each round was needed (task, gates, review, " +
+			"minors, person, kamar, unfinished); the times a person stepped in: answering a question, telling it " +
+			"something after it ended, having it go on after it was cut short or failed, and while it worked; how many " +
+			"ended done, needs_human, failed, waiting or cancelled, and why; and the medians of the time queued, at " +
+			"work and from ended to its pull request merged, in seconds. With tasks, each task's own figures.",
+		InputSchema: object(nil, map[string]any{
+			"project": str(projArg),
+			"repo":    str(repoArg),
+			"weeks":   integer("How many weeks, the current one and those before it. Default 4, at most 52."),
+			"tasks":   boolean("Also each task's own figures."),
+		}),
+		Annotations: readOnly,
+		scoped:      true,
+		run:         getMetrics,
+	})
+}
+
+func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Repo  string `json:"repo"`
+		Weeks int    `json:"weeks"`
+		Tasks bool   `json:"tasks"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	switch {
+	case a.Weeks <= 0:
+		a.Weeks = 4
+	case a.Weeks > 52:
+		a.Weeks = 52
+	}
+	now := s.clock()
+	since := metrics.WeekOf(now, time.Local).AddDate(0, 0, -7*(a.Weeks-1))
+	tasks, err := s.Store.List(50000)
+	if err != nil {
+		return nil, err
+	}
+	replies, err := s.Store.Replies()
+	if err != nil {
+		return nil, err
+	}
+	said, err := s.Store.MessageCounts()
+	if err != nil {
+		return nil, err
+	}
+	byTask, byURL, err := s.Store.Merges()
+	if err != nil {
+		return nil, err
+	}
+	var ins []metrics.Input
+	for _, t := range tasks {
+		if t.Created.Before(since) {
+			break
+		}
+		name := s.repoOf(ctx, t.Source)
+		if (a.Repo != "" && !refers(a.Repo, t.Source, name)) || !s.inScope(ctx, t.Source, name) {
+			continue
+		}
+		merged, ok := byTask[t.ID]
+		if !ok && t.PRURL != "" {
+			merged = byURL[t.PRURL]
+		}
+		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged})
+	}
+	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
+	if !a.Tasks {
+		rep.Tasks = nil
+	}
+	return rep, nil
+}

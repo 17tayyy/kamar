@@ -56,10 +56,10 @@ export function hoursSince(when?: string): number {
 const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^the agent left no changes$/, () => t("why.noChanges")],
   [/^the agent stopped: (.+)$/, (m) => t("why.agentStopped", { what: m[1] })],
-  [/^the gates still fail after (\d+) rounds$/, (m) => t("why.gates", { n: m[1] })],
+  [/^the gates still fail after (\d+|N) rounds$/, (m) => t("why.gates", { n: m[1] })],
   [/^the reviewer changed files, which kamar undid$/, () => t("why.reviewerChanged")],
   [/^the reviewer gave no verdict: (.+)$/, (m) => t("why.noVerdict", { what: m[1] })],
-  [/^the reviewer still finds problems after (\d+) rounds$/, (m) => t("why.reviewer", { n: m[1] })],
+  [/^the reviewer still finds problems after (\d+|N) rounds$/, (m) => t("why.reviewer", { n: m[1] })],
   [/^the computer running it stopped answering$/, () => t("why.computerGone")],
   [/^stopped on request$/, () => t("why.stopped")],
   [/^kamar worker was stopped on (.+)$/, (m) => t("why.workerStopped", { name: m[1] })],

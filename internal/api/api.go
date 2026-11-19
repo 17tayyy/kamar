@@ -170,6 +170,7 @@ func (s *Server) Handler() http.Handler {
 
 	paired("GET /api/status", s.tool("status", query("project")))
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project")))
+	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks")))
 	paired("GET /api/tasks", s.tool("list_tasks", query("state", "repo", "limit", "project", "q", "after")))
 	paired("POST /api/tasks", s.tool("add_task", body))
 	paired("GET /api/tasks/{id}", s.tool("get_task", path("id")))
@@ -595,7 +596,7 @@ func (s *Server) tool(name string, args func(*http.Request) (map[string]any, err
 	}
 }
 
-// query takes a tool's arguments from the query string; limit and number are numbers.
+// query takes a tool's arguments from the query string; limit, number and weeks are numbers, and tasks says yes or no.
 func query(names ...string) func(*http.Request) (map[string]any, error) {
 	return func(r *http.Request) (map[string]any, error) {
 		in := map[string]any{}
@@ -604,7 +605,11 @@ func query(names ...string) func(*http.Request) (map[string]any, error) {
 			if v == "" {
 				continue
 			}
-			if n == "limit" || n == "number" {
+			if n == "tasks" {
+				in[n] = v == "true" || v == "1"
+				continue
+			}
+			if n == "limit" || n == "number" || n == "weeks" {
 				i, err := strconv.Atoi(v)
 				if err != nil {
 					return nil, fmt.Errorf("%s is a number, not %q", n, v)
