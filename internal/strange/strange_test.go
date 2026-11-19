@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -156,5 +157,142 @@ func TestWhatATaskLearnedWaitsForTheUser(t *testing.T) {
 	s.Learned(context.Background(), quiet.ID)
 	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
 		t.Errorf("a task that learned nothing proposed: %+v", ps)
+	}
+}
+
+func lessons(t *testing.T, ls ...string) json.RawMessage {
+	t.Helper()
+	var parts []string
+	for _, l := range ls {
+		name, body, _ := strings.Cut(l, "=")
+		parts = append(parts, fmt.Sprintf(`{"name":%q,"description":"About %s","kind":"pitfall","body":%q,"everywhere":true}`, name, name, body))
+	}
+	return json.RawMessage(`{"Learned":[` + strings.Join(parts, ",") + `]}`)
+}
+
+func noteText(p store.Proposal) map[string]string {
+	out := map[string]string{}
+	for _, it := range p.Items {
+		name, _ := NoteHead(it)
+		out[name] = it.Note
+	}
+	return out
+}
+
+func TestATaskThatEndsTwiceLeavesOneProposal(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	task, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Retry webhooks"})
+	s.Store.Finish(task.ID, store.Done, lessons(t, "retry-budget=First text.", "old-only=Only the first time."), "")
+	s.Learned(ctx, task.ID)
+	first, _ := s.Store.Proposals("", true, 10)
+	if len(first) != 1 || first[0].Task != task.ID {
+		t.Fatalf("first proposals: %+v", first)
+	}
+
+	s.Store.Finish(task.ID, store.Done, lessons(t, "retry-budget=Second text.", "new-only=Only the second time."), "")
+	s.Learned(ctx, task.ID)
+	ps, _ := s.Store.Proposals("", true, 10)
+	if len(ps) != 1 || ps[0].ID == first[0].ID || ps[0].Task != task.ID {
+		t.Fatalf("pending after the second end: %+v", ps)
+	}
+	notes := noteText(ps[0])
+	if len(notes) != 3 || !strings.Contains(notes["retry-budget"], "Second text.") || strings.Contains(notes["retry-budget"], "First text.") ||
+		!strings.Contains(notes["old-only"], "Only the first time.") || !strings.Contains(notes["new-only"], "Only the second time.") {
+		t.Errorf("the notes of the proposal that waits: %+v", notes)
+	}
+
+	old, _ := s.Store.GetProposal(first[0].ID)
+	if old.State != store.Superseded || old.State == store.Rejected || old.ReplacedBy != ps[0].ID || old.Decided.IsZero() {
+		t.Errorf("the replaced proposal: %+v", old)
+	}
+	if _, err := s.Decide(ctx, old.ID, []int{1}, false); !errors.Is(err, store.ErrDecided) || !strings.Contains(err.Error(), "replaced by "+ps[0].ID) {
+		t.Errorf("deciding the replaced proposal: %v", err)
+	}
+
+	if _, err := s.Decide(ctx, ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	s.Learned(ctx, task.ID)
+	if again, _ := s.Store.Proposals("", true, 10); len(again) != 1 || len(again[0].Items) != 1 || noteText(again[0])["new-only"] == "" {
+		t.Errorf("once decided, the task's next proposal stands alone, without the note now in the brain: %+v", again)
+	}
+}
+
+func TestJoiningTheProposalsThatWait(t *testing.T) {
+	s, _ := setup(t)
+	s.Config = config.Fixed(config.Config{Strange: config.Strange{Language: "español"}})
+	one, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "One"})
+	two, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Two"})
+	note := func(name, body string) store.Item {
+		_, content, err := memory.Lesson{Name: name, Description: "About " + name, Kind: "pitfall", Body: body, Everywhere: true}.Note("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.Item{Kind: store.ItemNote, Shelf: "me", Note: string(content), Task: name + ": About " + name}
+	}
+	var made []store.Proposal
+	for _, p := range []store.Proposal{
+		{Why: "Lo que aprendió el trabajo " + one.ID + " (One), para guardarlo en tu cerebro.", Items: []store.Item{note("a", "A1."), note("b", "B1.")}},
+		{Why: "What task " + one.ID + " (One) learned, to keep in your brain.", Items: []store.Item{note("a", "A2.")}},
+		{Why: "Lo que aprendió el trabajo " + two.ID + " (Two), para guardarlo en tu cerebro.", Items: []store.Item{note("c", "C1.")}},
+		{Why: "Lo que aprendió el trabajo " + one.ID + " (One), para guardarlo en tu cerebro.", Items: []store.Item{note("a", "A3."), note("d", "D3.")}},
+		{Conversation: "chat", Why: "Lo que aprendió el trabajo " + one.ID + " (One)", Items: []store.Item{note("e", "E.")}},
+	} {
+		got, err := s.Store.Propose(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made = append(made, got)
+	}
+	decided, _ := s.Store.Propose(store.Proposal{Why: "What task " + one.ID + " (One) learned", Items: []store.Item{note("z", "Z.")}})
+	s.Store.Decide(decided.ID, store.Rejected)
+
+	n, err := s.JoinPending()
+	if err != nil || n != 2 {
+		t.Fatalf("joined %d, %v", n, err)
+	}
+	ps, _ := s.Store.Proposals("", true, 20)
+	if len(ps) != 3 {
+		t.Fatalf("pending: %+v", ps)
+	}
+	byID := map[string]store.Proposal{}
+	for _, p := range ps {
+		byID[p.ID] = p
+	}
+	newest, ok := byID[made[3].ID]
+	if !ok || newest.Task != one.ID {
+		t.Fatalf("the newest of the task does not wait: %+v", ps)
+	}
+	notes := noteText(newest)
+	if len(notes) != 3 || !strings.Contains(notes["a"], "A3.") || !strings.Contains(notes["b"], "B1.") || !strings.Contains(notes["d"], "D3.") {
+		t.Errorf("the joined notes: %+v", notes)
+	}
+	if p, ok := byID[made[2].ID]; !ok || p.Task != two.ID || len(p.Items) != 1 {
+		t.Errorf("the only proposal of another task: %+v", ps)
+	}
+	if p, ok := byID[made[4].ID]; !ok || p.Task != "" {
+		t.Errorf("a proposal of a conversation: %+v", ps)
+	}
+	for _, i := range []int{0, 1} {
+		if p, _ := s.Store.GetProposal(made[i].ID); p.State != store.Superseded || p.ReplacedBy != made[3].ID {
+			t.Errorf("proposal %d: %+v", i, p)
+		}
+	}
+	if p, _ := s.Store.GetProposal(decided.ID); p.State != store.Rejected || p.Task != "" {
+		t.Errorf("a decided proposal changed: %+v", p)
+	}
+
+	if n, err := s.JoinPending(); err != nil || n != 0 {
+		t.Errorf("joining again: %d, %v", n, err)
+	}
+	again, _ := s.Store.Proposals("", true, 20)
+	if len(again) != len(ps) {
+		t.Fatalf("joining again changed the pending ones: %+v", again)
+	}
+	for _, p := range again {
+		if b := byID[p.ID]; b.State != p.State || len(b.Items) != len(p.Items) || fmt.Sprint(noteText(b)) != fmt.Sprint(noteText(p)) {
+			t.Errorf("joining again changed %s: %+v", p.ID, p)
+		}
 	}
 }

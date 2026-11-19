@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -72,6 +73,9 @@ const (
 	Pending  ProposalState = "pending"
 	Approved ProposalState = "approved"
 	Rejected ProposalState = "rejected"
+	// Superseded is a proposal its task took the place of with a newer one, which carries its items: the user did
+	// not decide it.
+	Superseded ProposalState = "superseded"
 )
 
 // What an item proposes.
@@ -108,10 +112,13 @@ type Item struct {
 	Sha   string `json:"sha,omitempty"`
 }
 
-// Proposal is work Strange proposes in a conversation, which runs only once the user approves it.
+// Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task
+// whose agent learned what it proposes, if any, and ReplacedBy the proposal that superseded it.
 type Proposal struct {
 	ID           string
 	Conversation string
+	Task         string
+	ReplacedBy   string
 	Why          string
 	Items        []Item
 	State        ProposalState
@@ -345,8 +352,8 @@ func (s *Store) Propose(p Proposal) (Proposal, error) {
 	p.State, p.Created = Pending, time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		p.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO proposals (id, conversation, why, items, state, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			p.ID, p.Conversation, p.Why, string(items), p.State, stamp(p.Created))
+		_, err = s.db.Exec(`INSERT INTO proposals (id, conversation, task, why, items, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, p.Conversation, p.Task, p.Why, string(items), p.State, stamp(p.Created))
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -354,12 +361,97 @@ func (s *Store) Propose(p Proposal) (Proposal, error) {
 	return p, err
 }
 
-const proposalColumns = `id, conversation, why, items, state, created_at, decided_at`
+// ErrStale marks a change made on what is no longer so, as proposals of a task that changed since they were read.
+var ErrStale = errors.New("changed meanwhile")
+
+// PendingOf returns the proposals of a task that wait for the user, the oldest first.
+func (s *Store) PendingOf(task string) ([]Proposal, error) {
+	return many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE task = ? AND state = ? ORDER BY created_at, rowid`,
+		scanProposal, task, Pending)
+}
+
+// ReplacePending keeps p as the only pending proposal of its task, p.Task, in place of the proposals replaced, which
+// it supersedes: a new one when p has no id, or one of them with p's items. replaced, with p's id, must be all the
+// pending proposals of the task; when they are not, as when one was decided meanwhile, nothing changes and it returns
+// ErrStale.
+func (s *Store) ReplacePending(p Proposal, replaced []string) (Proposal, error) {
+	if p.Task == "" {
+		return p, errors.New("a proposal for a task needs its task")
+	}
+	items, err := json.Marshal(p.Items)
+	if err != nil {
+		return p, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return p, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT id FROM proposals WHERE task = ? AND state = ?`, p.Task, Pending)
+	if err != nil {
+		return p, err
+	}
+	var pending []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return p, err
+		}
+		pending = append(pending, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return p, err
+	}
+	want := slices.Clone(replaced)
+	if p.ID != "" {
+		want = append(want, p.ID)
+	}
+	slices.Sort(pending)
+	slices.Sort(want)
+	if !slices.Equal(pending, want) {
+		return p, fmt.Errorf("the proposals of task %s: %w", p.Task, ErrStale)
+	}
+	if p.ID != "" {
+		if _, err := tx.Exec(`UPDATE proposals SET items = ? WHERE id = ?`, string(items), p.ID); err != nil {
+			return p, err
+		}
+	} else {
+		p.State, p.Created = Pending, time.Now().UTC().Truncate(time.Second)
+		for range 5 {
+			p.ID = newID()
+			_, err = tx.Exec(`INSERT INTO proposals (id, conversation, task, why, items, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				p.ID, p.Conversation, p.Task, p.Why, string(items), p.State, stamp(p.Created))
+			if err == nil || !isUnique(err) {
+				break
+			}
+		}
+		if err != nil {
+			return p, err
+		}
+	}
+	for _, id := range replaced {
+		if _, err := tx.Exec(`UPDATE proposals SET state = ?, replaced_by = ?, decided_at = ? WHERE id = ? AND state = ?`,
+			Superseded, p.ID, stamp(time.Now()), id, Pending); err != nil {
+			return p, err
+		}
+	}
+	return p, tx.Commit()
+}
+
+// SetProposalTask names the task of a proposal that had none.
+func (s *Store) SetProposalTask(id, task string) error {
+	res, err := s.db.Exec(`UPDATE proposals SET task = ? WHERE id = ? AND task = ''`, task, id)
+	return affected(res, err, fmt.Errorf("proposal %s has a task already, or is not there", id))
+}
+
+const proposalColumns = `id, conversation, task, replaced_by, why, items, state, created_at, decided_at`
 
 func scanProposal(row scanner) (Proposal, error) {
 	var p Proposal
 	var items, created, decided string
-	if err := row.Scan(&p.ID, &p.Conversation, &p.Why, &items, &p.State, &created, &decided); err != nil {
+	if err := row.Scan(&p.ID, &p.Conversation, &p.Task, &p.ReplacedBy, &p.Why, &items, &p.State, &created, &decided); err != nil {
 		return p, err
 	}
 	p.Created, p.Decided = parse(created), parse(decided)

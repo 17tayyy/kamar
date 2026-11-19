@@ -100,6 +100,11 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if n, err := st.JoinPending(); err != nil {
+				say("joining the proposals of each task: " + err.Error())
+			} else if n > 0 {
+				say(fmt.Sprintf("joined %d proposals into the newer one of their task", n))
+			}
 			in := &liveLinear{store: k.store, cfg: cfg, say: say}
 			w.Intake, w.PollEvery = in, 30*time.Second
 			w.Exec.OnFinish = func(ctx context.Context, id string) {
@@ -138,7 +143,7 @@ func newServeCmd() *cobra.Command {
 			}
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
 				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
-				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address,
+				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor
 			apps.Notes = f.ReleaseNotes

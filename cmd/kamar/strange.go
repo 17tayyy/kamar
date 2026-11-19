@@ -109,6 +109,10 @@ func outcomes(out io.Writer, p store.Proposal) {
 		fmt.Fprintf(out, "rejected %s: nothing of it runs\n", p.ID)
 		return
 	}
+	if p.State == store.Superseded {
+		fmt.Fprintf(out, "replaced by %s, which carries its items\n", p.ReplacedBy)
+		return
+	}
 	for i, it := range p.Items {
 		what := "dropped"
 		if it.Kept {
