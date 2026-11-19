@@ -42,7 +42,8 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 	os.MkdirAll(dir, 0o700)
 	os.WriteFile(filepath.Join(dir, "home.png"), []byte("png"), 0o600)
 	os.WriteFile(filepath.Join(dir, "log.md"), []byte("# Log\n"), 0o600)
-	os.WriteFile(filepath.Join(dir, "trace.zip"), []byte("zip"), 0o600)
+	os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(`{"organization_name":"Acme"}`+"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "trace.zip"), []byte("PK\x03\x04\x00"), 0o600)
 	sized(t, filepath.Join(dir, "long.webm"), 30<<20)
 	var lines []string
 	w := &Worker{Client: c, Machine: "desk", Exec: queue.Exec{Factory: factory.Factory{Data: data}},
@@ -57,14 +58,23 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 	for _, f := range kept {
 		names = append(names, f.Name)
 	}
-	if strings.Join(names, " ") != "home.png log.md" {
+	if strings.Join(names, " ") != "events.jsonl home.png log.md" {
 		t.Errorf("the server keeps %v", names)
 	}
 	if said := strings.Join(lines, "\n"); !strings.Contains(said, "keeps no more of its evidence, so long.webm stays here only") {
 		t.Errorf("the worker said %v", lines)
 	}
-	if err := c.PutEvidence(context.Background(), task.ID, 2, "trace.zip", strings.NewReader("zip"), 3); err == nil || errors.Is(err, ErrTooBig) {
-		t.Errorf("a file of another type = %v", err)
+	if err := c.PutEvidence(context.Background(), task.ID, 2, "trace.zip", strings.NewReader("PK\x03\x04\x00"), 5); !errors.Is(err, ErrNotEvidence) {
+		t.Errorf("a binary file that is not an image nor a video = %v", err)
+	}
+	if err := c.PutEvidence(context.Background(), task.ID, 2, ".hidden.txt", strings.NewReader("x"), 1); err == nil || errors.Is(err, ErrNotEvidence) {
+		t.Errorf("a file whose name may not be evidence's = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(factory.EvidenceDir(s.Data, task.ID, 2), "trace.zip")); !os.IsNotExist(err) {
+		t.Errorf("the server kept a binary file: %v", err)
+	}
+	if entries, _ := os.ReadDir(factory.EvidenceDir(s.Data, task.ID, 2)); len(entries) != 3 {
+		t.Errorf("the server's folder holds %d entries, an upload left behind", len(entries))
 	}
 	other, _ := st.Add(store.Task{Source: "/code/api", Text: "Fix the menu", Machine: "desk"})
 	if got, err := c.Claim(context.Background(), "desk", 2, []string{task.ID}, 0); err != nil || len(got.Tasks) != 1 {

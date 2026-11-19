@@ -6,20 +6,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
 // evidenceImplementer is a fake implementer that keeps the KAMAR_EVIDENCE each run gets, commits a change when it
 // implements, leaving the outputs it ran beside it, and leaves evidence when it tries the change: a screenshot, a video,
-// a log, and what may not be kept.
+// a log, the events it saw as jsonl, and what may not be kept.
 const evidenceImplementer = `n=$(cat "$S/count")
 printf '%s' "${KAMAR_EVIDENCE-unset}" > "$S/evidence-$n"
 if grep -q "Now try it end to end" "$S/prompt-$n"; then
 	printf 'png' > "$KAMAR_EVIDENCE/home.png"
 	printf 'webm' > "$KAMAR_EVIDENCE/walk.webm"
 	printf '# Log\nOpened the pager with the key sk-live-123.\n' > "$KAMAR_EVIDENCE/log.md"
-	printf 'zip' > "$KAMAR_EVIDENCE/trace.zip"
+	printf '{"organization_name":"Acme","key":"sk-live-123"}\n' > "$KAMAR_EVIDENCE/events.jsonl"
+	printf 'PK\003\004\000\000' > "$KAMAR_EVIDENCE/trace.zip"
 	mkdir -p "$KAMAR_EVIDENCE/more/runs"
 	printf 'ok again, key sk-live-123\n' > "$KAMAR_EVIDENCE/more/runs/run-01.txt"
 else
@@ -74,7 +76,7 @@ func TestTheEvidenceFolderReachesTheRoundsAgentAndItsTrial(t *testing.T) {
 	for _, e := range rd.Evidence {
 		names = append(names, e.Name+":"+e.Kind)
 	}
-	if !rd.Tried || strings.Join(names, " ") != "go-test.txt:log home.png:image log.md:log more-runs-run-01.txt:log uptime.log:log walk.webm:video" ||
+	if !rd.Tried || strings.Join(names, " ") != "events.jsonl:log go-test.txt:log home.png:image log.md:log more-runs-run-01.txt:log uptime.log:log walk.webm:video" ||
 		len(rd.Dropped) != 2 || rd.Dropped[1] != "walk.webm: past what kamar's server keeps of the task's evidence" ||
 		strings.Join(rd.Flattened, "; ") != "more/runs/run-01.txt: kept as more-runs-run-01.txt" {
 		t.Errorf("evidence = %v, dropped = %v, flattened = %v", names, rd.Dropped, rd.Flattened)
@@ -82,7 +84,7 @@ func TestTheEvidenceFolderReachesTheRoundsAgentAndItsTrial(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "trace.zip")); !os.IsNotExist(err) {
 		t.Errorf("what may not be evidence stays: %v", err)
 	}
-	for _, name := range []string{"log.md", "go-test.txt", "more-runs-run-01.txt"} {
+	for _, name := range []string{"log.md", "go-test.txt", "more-runs-run-01.txt", "events.jsonl"} {
 		if log, _ := os.ReadFile(filepath.Join(dir, name)); len(log) == 0 || strings.Contains(string(log), "sk-live-123") {
 			t.Errorf("%s keeps a secret, or is gone: %q", name, log)
 		}
@@ -93,7 +95,7 @@ func TestTheEvidenceFolderReachesTheRoundsAgentAndItsTrial(t *testing.T) {
 	review := fk.get(t, "prompt-3")
 	for _, want := range []string{dir, "- home.png (image", "- walk.webm (video", "- go-test.txt (log", "- uptime.log (log",
 		"opened the pager and paged twice",
-		"whether the evidence shows", "trace.zip", "- more-runs-run-01.txt (log", "more/runs/run-01.txt: kept as more-runs-run-01.txt"} {
+		"whether the evidence shows", "trace.zip: binary", "- events.jsonl (log", "- more-runs-run-01.txt (log", "more/runs/run-01.txt: kept as more-runs-run-01.txt"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the reviewer's prompt lacks %q:\n%s", want, review)
 		}
@@ -135,7 +137,7 @@ func TestWhatTheAgentLeavesWithoutATrialIsKept(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "implementer", `n=$(cat "`+fk.state+`/count")
-if [ "$n" = 1 ]; then printf 'FAIL before, key sk-live-123\n' > "$KAMAR_EVIDENCE/before.txt"; printf 'zip' > "$KAMAR_EVIDENCE/a.zip"; fi
+if [ "$n" = 1 ]; then printf 'FAIL before, key sk-live-123\n' > "$KAMAR_EVIDENCE/before.txt"; printf 'PK\003\004\000' > "$KAMAR_EVIDENCE/a.zip"; fi
 echo change >> work.txt && git add work.txt && git commit --quiet -m work
 `)
 	fk.set(t, "verdict-1", "major")
@@ -147,7 +149,7 @@ echo change >> work.txt && git add work.txt && git commit --quiet -m work
 	}
 	first := r.Rounds[0]
 	if first.Tried || len(first.Evidence) != 1 || first.Evidence[0].Name != "before.txt" || first.Evidence[0].Kind != "log" ||
-		len(first.Dropped) != 1 || !strings.Contains(first.Dropped[0], "a.zip: only") {
+		len(first.Dropped) != 1 || !strings.Contains(first.Dropped[0], "a.zip: binary") {
 		t.Errorf("the first round's evidence = %+v, dropped = %v", first.Evidence, first.Dropped)
 	}
 	dir := EvidenceDir(f.Data, r.ID, 1)
@@ -161,24 +163,27 @@ echo change >> work.txt && git add work.txt && git commit --quiet -m work
 
 func TestEvidenceKeepsItsTypesAndSizes(t *testing.T) {
 	dir := t.TempDir()
-	for name, n := range map[string]int{"a.png": 10, "b.JPG": 10, "c.mp4": 30, "d.json": 5, "d.txt": 0, "d.LOG": 0, "e.svg": 1, "f.html": 1, ".hidden.png": 1, "g.webm": 60} {
-		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, n), 0o600); err != nil {
+	for name, body := range map[string]string{"a.png": strings.Repeat("\x00", 10), "b.JPG": strings.Repeat("\x00", 10),
+		"c.mp4": strings.Repeat("\x00", 30), "d.json": "{}\n", "d.txt": "", "d.LOG": "", "e.svg": "<svg/>", "f.html": "<b>x</b>",
+		".hidden.png": "x", "g.webm": strings.Repeat("\x00", 60), "h.zip": "PK\x03\x04\x00", "i.txt": "caf\xe9"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	os.Symlink("/etc/passwd", filepath.Join(dir, "link.md"))
-	kept, dropped := Evidence(dir, 60)
+	kept, dropped := Evidence(dir, 75)
 	var names []string
 	var total int64
 	for _, f := range kept {
-		names = append(names, f.Name)
+		names = append(names, f.Name+":"+f.Kind)
 		total += f.Size
 	}
-	if strings.Join(names, " ") != "a.png b.JPG c.mp4 d.LOG d.json d.txt" || total != 55 {
-		t.Errorf("kept %v", names)
+	if strings.Join(names, " ") != "a.png:image b.JPG:image c.mp4:video d.LOG:log d.json:log d.txt:log e.svg:log f.html:log" || total != 67 {
+		t.Errorf("kept %v, %d bytes", names, total)
 	}
 	joined := strings.Join(dropped, "\n")
-	for _, want := range []string{"e.svg: only", "f.html: only", ".hidden.png: only", "g.webm: 1 KB", "past the 200 MB", "link.md: not a file"} {
+	for _, want := range []string{"h.zip: binary, and only images (png, jpg), videos (webm, mp4) and text files are kept", "i.txt: binary",
+		".hidden.png: only names", "g.webm: 1 KB", "past the 200 MB", "link.md: not a file"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("dropped lacks %q:\n%s", want, joined)
 		}
@@ -189,6 +194,59 @@ func TestEvidenceKeepsItsTypesAndSizes(t *testing.T) {
 	f.Close()
 	if kept, dropped := Evidence(filepath.Dir(big), EvidenceTaskMax); len(kept) != 0 || len(dropped) != 1 || !strings.Contains(dropped[0], "more than the 100 MB") {
 		t.Errorf("a file too big: %v %v", kept, dropped)
+	}
+}
+
+func TestAnyTextFileIsALog(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"events.jsonl":  `{"organization_name":"Acme","key":"sk-live-123"}` + "\n",
+		"events.ndjson": "{}\n{}\n",
+		"rows.csv":      "a,b\n1,2\n",
+		"config.yaml":   "key: sk-live-123\n",
+		"page.html":     "<script>alert(1)</script>",
+		"change.diff":   "--- a\n+++ b\n",
+		"query.sql":     "select 1;\n",
+		"README":        "sin extensión, ñ y 日本語\n",
+		"trace.har":     strings.Repeat("{\"log\":\"ü\"}", 10000),
+		"core":          "\x7fELF\x02\x01\x01\x00",
+		"latin1.txt":    "ma\xf1ana",
+		"cut.txt":       "\xe6\x97",
+	}
+	for name, body := range files {
+		write(t, filepath.Join(dir, name), body)
+	}
+	kept, dropped, _ := keepEvidence(dir, EvidenceTaskMax, map[string]string{"KEY": "sk-live-123"})
+	var names []string
+	for _, f := range kept {
+		names = append(names, f.Name+":"+f.Kind)
+	}
+	if strings.Join(names, " ") != "README:log change.diff:log config.yaml:log events.jsonl:log events.ndjson:log page.html:log query.sql:log rows.csv:log trace.har:log" {
+		t.Errorf("kept %v", names)
+	}
+	if strings.Join(dropped, "\n") != "core: "+binary+"\ncut.txt: "+binary+"\nlatin1.txt: "+binary {
+		t.Errorf("dropped %q", dropped)
+	}
+	for _, name := range []string{"core", "latin1.txt", "cut.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("the binary %s stays: %v", name, err)
+		}
+	}
+	for _, name := range []string{"events.jsonl", "config.yaml"} {
+		if log, _ := os.ReadFile(filepath.Join(dir, name)); strings.Contains(string(log), "sk-live-123") || !strings.Contains(string(log), "[secret KEY]") {
+			t.Errorf("%s = %q", name, log)
+		}
+	}
+}
+
+func TestTextIsReadAPieceAtATime(t *testing.T) {
+	// A rune cut by the end of one 64 KB piece is whole once the next one comes.
+	body := strings.Repeat("a", 64<<10-1) + "日本" + strings.Repeat("ü", 70<<10)
+	if !isText(iotest.OneByteReader(strings.NewReader(body))) || !isText(strings.NewReader(body)) {
+		t.Error("UTF-8 text across pieces is not text")
+	}
+	if isText(strings.NewReader(body + "\x00")) || isText(strings.NewReader(body[:len(body)-1])) {
+		t.Error("a null byte or a cut rune at the end is text")
 	}
 }
 
@@ -271,7 +329,7 @@ func TestEvidenceInSubfoldersIsFlattened(t *testing.T) {
 
 func TestFlattenedEvidenceKeepsTheRules(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "a", "trace.zip"), "zip")
+	write(t, filepath.Join(dir, "a", "trace.zip"), "PK\x03\x04\x00")
 	write(t, filepath.Join(dir, "a", strings.Repeat("x", 99)+".txt"), "long")
 	write(t, filepath.Join(dir, "b", "walk.mp4"), strings.Repeat("v", 50))
 	write(t, filepath.Join(dir, "c", "out.txt"), strings.Repeat("o", 20))
@@ -280,7 +338,7 @@ func TestFlattenedEvidenceKeepsTheRules(t *testing.T) {
 		t.Errorf("kept %+v, flattened %v", kept, flattened)
 	}
 	joined := strings.Join(dropped, "\n")
-	for _, want := range []string{"a/trace.zip: only", "a/" + strings.Repeat("x", 99) + ".txt: only", "b/walk.mp4: 1 KB, past the 200 MB"} {
+	for _, want := range []string{"a/trace.zip: binary", "a/" + strings.Repeat("x", 99) + ".txt: only names", "b/walk.mp4: 1 KB, past the 200 MB"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("dropped lacks %q:\n%s", want, joined)
 		}

@@ -346,6 +346,10 @@ func (c Client) AppendLog(ctx context.Context, task, step string, offset int64, 
 // ErrTooBig is how PutEvidence says the server keeps no more of a task's evidence, or no file that big.
 var ErrTooBig = errors.New("more than the server keeps of a task's evidence")
 
+// ErrNotEvidence is how PutEvidence says the server keeps no such file as evidence, such as a binary one that is not an
+// image nor a video.
+var ErrNotEvidence = errors.New("binary, and kamar's server keeps only images (png, jpg), videos (webm, mp4) and text files")
+
 // PutEvidence sends the server a file of the evidence of a task's round.
 func (c Client) PutEvidence(ctx context.Context, task string, round int, name string, body io.Reader, size int64) error {
 	path := "/api/worker/tasks/" + url.PathEscape(task) + "/evidence/" + strconv.Itoa(round) + "/" + url.PathEscape(name)
@@ -369,6 +373,8 @@ func (c Client) PutEvidence(ctx context.Context, task string, round int, name st
 		return nil
 	case http.StatusRequestEntityTooLarge:
 		return ErrTooBig
+	case http.StatusUnprocessableEntity:
+		return ErrNotEvidence
 	}
 	return fmt.Errorf("sending the evidence of %s: the server answered %s", task, res.Status)
 }

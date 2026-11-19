@@ -458,6 +458,10 @@ func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, 
 			dropped = append(dropped, fmt.Sprintf("%s: %s, past the %d MB kamar's server keeps of a task", f.Name,
 				sizeOf(f.Size), factory.EvidenceTaskMax>>20))
 			ev.sent[path] = f.Size
+		case errors.Is(err, ErrNotEvidence):
+			w.say(fmt.Sprintf("%s: kamar's server does not keep %s, so it stays here only", id, f.Name))
+			dropped = append(dropped, f.Name+": "+ErrNotEvidence.Error())
+			ev.sent[path] = f.Size
 		case err != nil:
 			w.say(fmt.Sprintf("%s: sending its evidence %s: %v", id, f.Name, err))
 			if ev.failed == nil {
