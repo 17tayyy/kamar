@@ -81,7 +81,7 @@ func (s *Server) putEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	left := factory.EvidenceLeft(s.Data, t.ID, round)
-	kept, _ := factory.Evidence(filepath.Dir(path), factory.EvidenceTaskMax)
+	kept := factory.KeptEvidence(filepath.Dir(path))
 	for _, f := range kept {
 		if f.Name != filepath.Base(path) {
 			left -= f.Size

@@ -49,7 +49,9 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 	w := &Worker{Client: c, Machine: "desk", Exec: queue.Exec{Factory: factory.Factory{Data: data}},
 		Say: func(l string) { lines = append(lines, l) }}
 	dropped := w.sendEvidence(context.Background(), &evidenceSent{sent: map[string]int64{}}, task.ID, 2, dir)
-	if len(dropped) != 1 || dropped[0] != "long.webm: 30 MB, past the 200 MB kamar's server keeps of a task" {
+	// trace.zip stands for a binary file kamar did not filter out on this computer, as an older kamar would leave.
+	if len(dropped) != 2 || dropped[0] != "long.webm: 30 MB, past the 200 MB kamar's server keeps of a task" ||
+		dropped[1] != "trace.zip: "+ErrNotEvidence.Error() {
 		t.Errorf("what the server would not keep, for the round to say = %q", dropped)
 	}
 
@@ -61,7 +63,8 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 	if strings.Join(names, " ") != "events.jsonl home.png log.md" {
 		t.Errorf("the server keeps %v", names)
 	}
-	if said := strings.Join(lines, "\n"); !strings.Contains(said, "keeps no more of its evidence, so long.webm stays here only") {
+	if said := strings.Join(lines, "\n"); !strings.Contains(said, "keeps no more of its evidence, so long.webm stays here only") ||
+		!strings.Contains(said, "does not keep trace.zip, so it stays here only") {
 		t.Errorf("the worker said %v", lines)
 	}
 	if err := c.PutEvidence(context.Background(), task.ID, 2, "trace.zip", strings.NewReader("PK\x03\x04\x00"), 5); !errors.Is(err, ErrNotEvidence) {

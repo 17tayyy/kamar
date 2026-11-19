@@ -245,7 +245,7 @@ func TestTextIsReadAPieceAtATime(t *testing.T) {
 	if !isText(iotest.OneByteReader(strings.NewReader(body))) || !isText(strings.NewReader(body)) {
 		t.Error("UTF-8 text across pieces is not text")
 	}
-	if isText(strings.NewReader(body + "\x00")) || isText(strings.NewReader(body[:len(body)-1])) {
+	if isText(strings.NewReader(body+"\x00")) || isText(strings.NewReader(body[:len(body)-1])) {
 		t.Error("a null byte or a cut rune at the end is text")
 	}
 }
@@ -405,5 +405,21 @@ func TestFlatteningDoesNotFollowLinks(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(outside, "secret.txt")); err != nil || string(b) != "outside" {
 		t.Errorf("what is outside the folder changed: %q, %v", b, err)
+	}
+}
+
+func TestKeptEvidenceDoesNotReadTheFilesAgain(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "home.png"), "png")
+	write(t, filepath.Join(dir, "events.jsonl"), "{}\n")
+	write(t, filepath.Join(dir, "unreadable.log"), "secret")
+	os.Chmod(filepath.Join(dir, "unreadable.log"), 0o200)
+	write(t, filepath.Join(dir, ".upload-123"), "half")
+	var names []string
+	for _, f := range KeptEvidence(dir) {
+		names = append(names, f.Name+":"+f.Kind)
+	}
+	if strings.Join(names, " ") != "events.jsonl:log home.png:image unreadable.log:log" {
+		t.Errorf("kept %v", names)
 	}
 }

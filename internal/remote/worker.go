@@ -445,7 +445,7 @@ func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, 
 	ev.mu.Lock()
 	defer ev.mu.Unlock()
 	var dropped []string
-	kept, _ := factory.Evidence(dir, factory.EvidenceTaskMax)
+	kept := factory.KeptEvidence(dir)
 	for _, f := range kept {
 		path := filepath.Join(dir, f.Name)
 		if ev.sent[path] == f.Size {

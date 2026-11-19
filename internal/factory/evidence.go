@@ -127,6 +127,18 @@ type EvidenceFile struct {
 // binary file that is not an image nor a video, one too big, or one past what the task may keep: what is left of the task's EvidenceTaskMax
 // once its other rounds take theirs.
 func Evidence(dir string, left int64) ([]EvidenceFile, []string) {
+	return evidence(dir, left, true)
+}
+
+// KeptEvidence is the evidence a round's folder holds once kamar kept in it only what may be evidence, as
+// keepEvidence and an upload to the server do: by name and size, without reading the files again, as any one that is
+// not an image nor a video was kept because it is text.
+func KeptEvidence(dir string) []EvidenceFile {
+	kept, _ := evidence(dir, EvidenceTaskMax, false)
+	return kept
+}
+
+func evidence(dir string, left int64, read bool) ([]EvidenceFile, []string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil
@@ -140,7 +152,14 @@ func Evidence(dir string, left int64) ([]EvidenceFile, []string) {
 		}
 		kind := ""
 		if info.Mode().IsRegular() && EvidenceName(e.Name()) && info.Size() <= EvidenceFileMax {
-			kind = fileKind(e.Name(), filepath.Join(dir, e.Name()))
+			switch {
+			case read:
+				kind = fileKind(e.Name(), filepath.Join(dir, e.Name()))
+			case MediaKind(e.Name()) != "":
+				kind = MediaKind(e.Name())
+			default:
+				kind = "log"
+			}
 		}
 		switch {
 		case !info.Mode().IsRegular():
@@ -169,8 +188,7 @@ func EvidenceLeft(data, id string, skip int) int64 {
 		if n, err := strconv.Atoi(rd.Name()); err != nil || n == skip {
 			continue
 		}
-		kept, _ := Evidence(filepath.Join(data, "evidence", id, rd.Name()), EvidenceTaskMax)
-		for _, f := range kept {
+		for _, f := range KeptEvidence(filepath.Join(data, "evidence", id, rd.Name())) {
 			left -= f.Size
 		}
 	}
@@ -218,7 +236,7 @@ func keepEvidence(dir string, left int64, secrets map[string]string) ([]Evidence
 				}
 			}
 		}
-		kept, _ = Evidence(dir, left)
+		kept = KeptEvidence(dir)
 	}
 	return kept, dropped, flattened
 }

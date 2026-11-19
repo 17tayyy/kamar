@@ -773,7 +773,7 @@ func (s *Server) evidence(id string, round int) []evidenceView {
 	if s.Address != nil {
 		address = strings.TrimRight(s.Address(), "/")
 	}
-	kept, _ := factory.Evidence(factory.EvidenceDir(s.Data, id, round), factory.EvidenceTaskMax)
+	kept := factory.KeptEvidence(factory.EvidenceDir(s.Data, id, round))
 	out := make([]evidenceView, 0, len(kept))
 	for _, f := range kept {
 		out = append(out, evidenceView{Name: f.Name, Kind: f.Kind, Size: f.Size,
