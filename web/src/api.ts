@@ -594,3 +594,69 @@ export function usePaged<T>(path: string | null, after: (last: T) => string, pag
   }, [path, items, more, loading, pageSize, after]);
   return { items, more, loading, error, loadMore, reload: load };
 }
+
+// Interventions are the times a person stepped in on tasks, by how; by_kamar the times kamar had one go on itself.
+export interface Interventions {
+  answered: number;
+  after_end: number;
+  after_stop: number;
+  while_working: number;
+  total: number;
+  by_kamar?: number;
+}
+
+export type RoundReason = "task" | "gates" | "review" | "minors" | "person" | "kamar" | "unfinished";
+
+export interface MetricsTask {
+  id: string;
+  repo: string;
+  task: string;
+  created: string;
+  week: string;
+  state: TaskState;
+  why?: string;
+  ended: boolean;
+  rounds: number;
+  round_reasons: RoundReason[];
+  first_pass: boolean;
+  autonomous: boolean;
+  pr?: string;
+  interventions: Interventions;
+  queued_seconds?: number;
+  worked_seconds?: number;
+  to_merge_seconds?: number;
+}
+
+// MetricsSummary is what the tasks created in a week measure, on one repository or, without repo, on all.
+export interface MetricsSummary {
+  repo?: string;
+  week: string;
+  tasks: number;
+  ended: number;
+  autonomous: number;
+  autonomous_rate?: number;
+  first_pass: number;
+  first_pass_rate?: number;
+  median_rounds?: number;
+  round_reasons: Partial<Record<RoundReason, number>>;
+  done: number;
+  needs_human: number;
+  failed: number;
+  cancelled: number;
+  waiting: number;
+  not_done: number;
+  whys: { state: TaskState; why: string; n: number }[];
+  interventions: Interventions;
+  intervened: number;
+  merged: number;
+  median_to_merge_seconds?: number;
+  median_queued_seconds?: number;
+  median_worked_seconds?: number;
+}
+
+export interface Metrics {
+  now: string;
+  weeks: string[];
+  summaries: MetricsSummary[];
+  tasks?: MetricsTask[];
+}

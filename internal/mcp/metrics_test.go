@@ -1,0 +1,76 @@
+package mcp
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/metrics"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func TestMetricsSayWhatPartOfTheWorkWentWithoutAPerson(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	passed := []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: true}}
+	approved := &factory.Review{Summary: "Fine."}
+	run := func(text string, state store.State, failure string, rounds ...factory.Round) string {
+		task, err := st.Add(store.Task{Source: src, Text: text, WantsPR: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Start(task.ID)
+		r, _ := json.Marshal(factory.Report{Rounds: rounds, Commits: []string{"c"}})
+		st.Finish(task.ID, state, r, failure)
+		return task.ID
+	}
+	alone := run("Alone", store.Done, "", factory.Round{Number: 1, Gates: passed, Review: approved})
+	st.SetPR(alone, 7, "https://github.com/acme/api/pull/7")
+	merged := time.Now().Add(time.Hour)
+	st.SavePull(store.Pull{Repo: "acme/api", TaskID: alone, Pull: github.Pull{Number: 7, State: "closed", URL: "https://github.com/acme/api/pull/7", Merged: &merged}})
+
+	asked := run("Asked", store.Waiting, "", factory.Round{Number: 1, Asked: "Which table?"})
+	if err := st.Answer(asked, "The new one"); err != nil {
+		t.Fatal(err)
+	}
+	st.Start(asked)
+	r, _ := json.Marshal(factory.Report{Commits: []string{"c"}, Rounds: []factory.Round{{Number: 1, Asked: "Which table?"},
+		{Number: 2, Told: "The new one", Gates: passed, Review: approved}}})
+	st.Finish(asked, store.Done, r, "")
+	st.SetPR(asked, 8, "https://github.com/acme/api/pull/8")
+	run("Failed", store.Failed, "the agent did not finish: exit status 2", factory.Round{Number: 1})
+
+	s := &Server{Store: st, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src}}})}
+	var rep metrics.Report
+	callOK(t, s, "get_metrics", `{"weeks":2,"tasks":true,"repo":"acme/api"}`, &rep)
+	if len(rep.Weeks) != 2 || len(rep.Summaries) != 3 || len(rep.Tasks) != 3 {
+		t.Fatalf("get_metrics = %+v", rep)
+	}
+	all, api := rep.Summaries[0], rep.Summaries[1]
+	if all.Repo != "" || api.Repo != "acme/api" || all.Week != rep.Weeks[0] || rep.Summaries[2].Tasks != 0 {
+		t.Fatalf("summaries = %+v", rep.Summaries)
+	}
+	if all.Tasks != 3 || all.Autonomous != 1 || all.FirstPass != 1 || all.Interventions.Answered != 1 || all.Failed != 1 ||
+		len(all.Whys) != 1 || all.Whys[0].Why != "the agent did not finish" || all.Merged != 1 || all.MedianMerge == nil {
+		t.Errorf("this week = %+v", all)
+	}
+
+	var short map[string]any
+	callOK(t, s, "get_metrics", `{}`, &short)
+	if short["tasks"] != nil || len(short["weeks"].([]any)) != 4 {
+		t.Errorf("without tasks = %v", short)
+	}
+	var none metrics.Report
+	callOK(t, s, "get_metrics", `{"repo":"acme/web"}`, &none)
+	if none.Summaries[0].Tasks != 0 {
+		t.Errorf("another repository = %+v", none.Summaries[0])
+	}
+}

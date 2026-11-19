@@ -23,6 +23,7 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
         [["G", "P"], t("nav.pulls")],
         [["G", "R"], t("nav.releases")],
         [["G", "M"], t("nav.memory")],
+        [["G", "F"], t("nav.metrics")],
       ],
     },
     {

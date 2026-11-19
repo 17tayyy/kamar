@@ -1,0 +1,90 @@
+package store
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/github"
+)
+
+// Who had a task go on with Answer: the user, or kamar on its own.
+const (
+	ByUser  = "user"
+	ByKamar = "kamar"
+)
+
+// Reply is one time a task that ended short went on: the state it had ended in, who had it go on and when.
+type Reply struct {
+	Task  string
+	After State
+	By    string
+	At    time.Time
+}
+
+// Replies are every time a task went on, by task, in order.
+func (s *Store) Replies() (map[string][]Reply, error) {
+	all, err := many(s.db, `SELECT task, after, by, at FROM task_replies ORDER BY seq`, func(row scanner) (Reply, error) {
+		var r Reply
+		var at string
+		err := row.Scan(&r.Task, &r.After, &r.By, &at)
+		r.At = parse(at)
+		return r, err
+	})
+	out := map[string][]Reply{}
+	for _, r := range all {
+		out[r.Task] = append(out[r.Task], r)
+	}
+	return out, err
+}
+
+// MessageCounts is how many times the user said something to each task's agent while it worked.
+func (s *Store) MessageCounts() (map[string]int, error) {
+	type count struct {
+		task string
+		n    int
+	}
+	all, err := many(s.db, `SELECT task, count(*) FROM task_messages GROUP BY task`, func(row scanner) (count, error) {
+		var c count
+		return c, row.Scan(&c.task, &c.n)
+	})
+	out := map[string]int{}
+	for _, c := range all {
+		out[c.task] = c.n
+	}
+	return out, err
+}
+
+// Merges are when the pull requests kamar follows merged, by the task they came from and by their address, for the
+// merged ones only.
+func (s *Store) Merges() (byTask, byURL map[string]time.Time, err error) {
+	type merge struct {
+		task, url string
+		at        time.Time
+	}
+	all, err := many(s.db, `SELECT task_id, pull FROM pulls WHERE json_extract(pull, '$.merged') IS NOT NULL`, func(row scanner) (merge, error) {
+		var m merge
+		var raw string
+		if err := row.Scan(&m.task, &raw); err != nil {
+			return m, err
+		}
+		var p github.Pull
+		if err := json.Unmarshal([]byte(raw), &p); err != nil || p.Merged == nil {
+			return m, err
+		}
+		m.url, m.at = p.URL, *p.Merged
+		return m, nil
+	})
+	byTask, byURL = map[string]time.Time{}, map[string]time.Time{}
+	for _, m := range all {
+		if m.at.IsZero() {
+			continue
+		}
+		if m.task != "" {
+			byTask[m.task] = m.at
+		}
+		if m.url != "" {
+			byURL[m.url] = m.at
+		}
+	}
+	return byTask, byURL, err
+}

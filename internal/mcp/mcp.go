@@ -44,7 +44,7 @@ const instructions = `kamar is the user's software factory, and these tools reac
 	`follows. kamar also follows every pull request and release of the user's repositories and briefs each one.
 
 Look before you answer: status for what is going on and what waits for the user, what_happened for a period, ` +
-	`get_task and get_pull for the detail, list_issues for the open issues to choose from. Queue work with add_task only when the user asks or agrees, and only work ` +
+	`get_task and get_pull for the detail, list_issues for the open issues to choose from, get_metrics for how far kamar's work goes without the user, week by week. Queue work with add_task only when the user asks or agrees, and only work ` +
 	`ready for an agent: what to change, why, when it is done and what to leave alone; show the user the task before ` +
 	`you add it. When a task waits with a question, tell the user the question as its agent put it and never answer ` +
 	`it yourself; pass their answer with answer_task. Each session hears of the tasks it queued or follows: follow and ` +
