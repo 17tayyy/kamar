@@ -451,6 +451,7 @@ func TestWatchTellsADoneTaskWithThePullRequestThatOpensAfter(t *testing.T) {
 	p := newPRServer(t, doneTask(true))
 	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute)
 	changes := make(chan struct{}, 1)
+	start := time.Now()
 	go func() {
 		time.Sleep(2 * time.Second)
 		if got := out.String(); got != "" {
@@ -459,7 +460,6 @@ func TestWatchTellsADoneTaskWithThePullRequestThatOpensAfter(t *testing.T) {
 		p.set("pr", "https://github.com/acme/api/pull/7")
 		changes <- struct{}{}
 	}()
-	start := time.Now()
 	if !runFor(t, w, changes, 20*time.Second) {
 		t.Fatal("the watch did not end once the pull request opened")
 	}
@@ -472,9 +472,10 @@ func TestWatchTellsADoneTaskWithThePullRequestThatOpensAfter(t *testing.T) {
 }
 
 func TestWatchTellsADoneTaskWithoutThePullRequestThatNeverOpens(t *testing.T) {
+	// The watch waits from the task's ended, so the wait is measured from before it.
+	start := time.Now()
 	p := newPRServer(t, doneTask(true))
 	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), 2*time.Second)
-	start := time.Now()
 	if !runFor(t, w, make(chan struct{}), 20*time.Second) {
 		t.Fatal("the watch did not end once it stopped waiting for the pull request")
 	}
