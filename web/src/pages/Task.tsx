@@ -80,7 +80,7 @@ function Activity({ task }: { task: TaskView }) {
                 </div>
               }
             >
-              <b>{t(r.tried || r.verified ? "activity.verified" : "activity.evidence")}</b>
+              <b>{t(!r.tried && (r.evidence?.length || r.evidence_dropped?.length) ? "activity.evidence" : "activity.verified")}</b>
               {!!r.evidence?.length && <span className="faint"> · {tn("evidence.count", r.evidence.length)}</span>}
             </Event>
           )}
