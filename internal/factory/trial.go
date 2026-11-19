@@ -23,7 +23,7 @@ var trialTemplate = template.Must(template.New("trial").Parse(`Your change passe
 - Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, say you could not try it and why.
 - Go through the path your change touches and look at what happens. If the trial shows a problem in your change, fix it, run the lint, the type checks and the tests of what you changed, commit, and try again.
 - Say what you could not try, such as what needs a secret, a service or a device you lack.
-- Leave the evidence of what you saw in the folder in the environment variable KAMAR_EVIDENCE, {{.Evidence}}, directly in it, not in subfolders, beside what you left there while working, for the user and the reviewer to look at: screenshots of each state that matters (png or jpg), a short video of the walk through when the change moves on screen (webm or mp4), and a log in log.md saying what you did step by step and what you saw, with json, txt or log files beside it if they help, such as the output of a command you ran. Nothing else is kept, a file may take {{.FileMax}} and the task {{.TaskMax}} in all. Do not commit them.
+- Leave the evidence of what you saw in the folder in the environment variable KAMAR_EVIDENCE, {{.Evidence}}, beside what you left there while working, for the user and the reviewer to look at: screenshots of each state that matters (png or jpg), a short video of the walk through when the change moves on screen (webm or mp4), and a log in log.md saying what you did step by step and what you saw, with json, txt or log files beside it if they help, such as the output of a command you ran. Nothing else is kept, a file may take {{.FileMax}} and the task {{.TaskMax}} in all. What you leave in a subfolder is moved to the folder with its path in its name, so before/run-01.txt becomes before-run-01.txt. Do not commit them.
 
 End your reply with a line that starts with "Verified:" and says what you ran and what you saw, or "Verified: not run" and why.
 `))
@@ -40,8 +40,9 @@ func trialPrompt(verify, evidence string) (string, error) {
 // evidenceNote is the part of a round's prompt that tells its agent where to leave what shows its change works.
 func evidenceNote(dir string) string {
 	return "\nKamar keeps what you leave in the folder in the environment variable KAMAR_EVIDENCE, " + dir + ", as evidence " +
-		"for the user and the reviewer: put there, directly and without committing them, the outputs that show your change " +
-		"works, such as a test run with and without it, in txt or log files (png or jpg for screenshots). The folder is this " +
+		"for the user and the reviewer: put there, without committing them, the outputs that show your change works, such " +
+		"as a test run with and without it, in txt or log files (png or jpg for screenshots). What you leave in a subfolder is " +
+		"moved to the folder with its path in its name, so before/run-01.txt becomes before-run-01.txt. The folder is this " +
 		"round's only, and a file may take " + size(EvidenceFileMax) + ".\n"
 }
 

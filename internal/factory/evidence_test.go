@@ -20,7 +20,8 @@ if grep -q "Now try it end to end" "$S/prompt-$n"; then
 	printf 'webm' > "$KAMAR_EVIDENCE/walk.webm"
 	printf '# Log\nOpened the pager with the key sk-live-123.\n' > "$KAMAR_EVIDENCE/log.md"
 	printf 'zip' > "$KAMAR_EVIDENCE/trace.zip"
-	mkdir "$KAMAR_EVIDENCE/more"
+	mkdir -p "$KAMAR_EVIDENCE/more/runs"
+	printf 'ok again, key sk-live-123\n' > "$KAMAR_EVIDENCE/more/runs/run-01.txt"
 else
 	printf 'ok  pager  0.1s, key sk-live-123\n' > "$KAMAR_EVIDENCE/go-test.txt"
 	printf 'load 4.2\n' > "$KAMAR_EVIDENCE/uptime.log"
@@ -54,6 +55,11 @@ func TestTheEvidenceFolderReachesTheRoundsAgentAndItsTrial(t *testing.T) {
 	if prompt := fk.get(t, "prompt-1"); !strings.Contains(prompt, "KAMAR_EVIDENCE, "+dir+",") {
 		t.Errorf("the implementing agent is not told of its folder:\n%s", prompt)
 	}
+	for _, n := range []string{"1", "2"} {
+		if prompt := fk.get(t, "prompt-"+n); !strings.Contains(prompt, "before/run-01.txt becomes before-run-01.txt") {
+			t.Errorf("agent %s is not told its subfolders are flattened:\n%s", n, prompt)
+		}
+	}
 	if got := fk.get(t, "evidence-2"); got != dir {
 		t.Errorf("the agent trying the change got KAMAR_EVIDENCE=%q, not %q", got, dir)
 	}
@@ -68,14 +74,15 @@ func TestTheEvidenceFolderReachesTheRoundsAgentAndItsTrial(t *testing.T) {
 	for _, e := range rd.Evidence {
 		names = append(names, e.Name+":"+e.Kind)
 	}
-	if !rd.Tried || strings.Join(names, " ") != "go-test.txt:log home.png:image log.md:log uptime.log:log walk.webm:video" || len(rd.Dropped) != 3 ||
-		rd.Dropped[2] != "walk.webm: past what kamar's server keeps of the task's evidence" {
-		t.Errorf("evidence = %v, dropped = %v", names, rd.Dropped)
+	if !rd.Tried || strings.Join(names, " ") != "go-test.txt:log home.png:image log.md:log more-runs-run-01.txt:log uptime.log:log walk.webm:video" ||
+		len(rd.Dropped) != 2 || rd.Dropped[1] != "walk.webm: past what kamar's server keeps of the task's evidence" ||
+		strings.Join(rd.Flattened, "; ") != "more/runs/run-01.txt: kept as more-runs-run-01.txt" {
+		t.Errorf("evidence = %v, dropped = %v, flattened = %v", names, rd.Dropped, rd.Flattened)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "trace.zip")); !os.IsNotExist(err) {
 		t.Errorf("what may not be evidence stays: %v", err)
 	}
-	for _, name := range []string{"log.md", "go-test.txt"} {
+	for _, name := range []string{"log.md", "go-test.txt", "more-runs-run-01.txt"} {
 		if log, _ := os.ReadFile(filepath.Join(dir, name)); len(log) == 0 || strings.Contains(string(log), "sk-live-123") {
 			t.Errorf("%s keeps a secret, or is gone: %q", name, log)
 		}
@@ -86,7 +93,7 @@ func TestTheEvidenceFolderReachesTheRoundsAgentAndItsTrial(t *testing.T) {
 	review := fk.get(t, "prompt-3")
 	for _, want := range []string{dir, "- home.png (image", "- walk.webm (video", "- go-test.txt (log", "- uptime.log (log",
 		"opened the pager and paged twice",
-		"whether the evidence shows", "trace.zip"} {
+		"whether the evidence shows", "trace.zip", "- more-runs-run-01.txt (log", "more/runs/run-01.txt: kept as more-runs-run-01.txt"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the reviewer's prompt lacks %q:\n%s", want, review)
 		}
@@ -222,5 +229,123 @@ func TestThePullRequestSaysWhatWasVerifiedAndLinksTheTask(t *testing.T) {
 	es := prBody(r, Task{Text: "Añade x"}, "español", "https://k.example")
 	if !strings.Contains(es, "## Verificado") || !strings.Contains(es, "en kamar: https://k.example/tasks/ab12") {
 		t.Errorf("in Spanish:\n%s", es)
+	}
+}
+
+func write(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEvidenceInSubfoldersIsFlattened(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "before", "run-01.txt"), "FAIL with sk-live-123\n")
+	write(t, filepath.Join(dir, "by-package", "factory", "run-02.log"), "ok\n")
+	write(t, filepath.Join(dir, "log.md"), "# Log\n")
+	kept, dropped, flattened := keepEvidence(dir, EvidenceTaskMax, map[string]string{"KEY": "sk-live-123"})
+	var names []string
+	for _, f := range kept {
+		names = append(names, f.Name+":"+f.Kind)
+	}
+	if strings.Join(names, " ") != "before-run-01.txt:log by-package-factory-run-02.log:log log.md:log" || len(dropped) != 0 {
+		t.Errorf("kept %v, dropped %v", names, dropped)
+	}
+	if strings.Join(flattened, "\n") != "before/run-01.txt: kept as before-run-01.txt\nby-package/factory/run-02.log: kept as by-package-factory-run-02.log" {
+		t.Errorf("flattened %q", flattened)
+	}
+	if log, _ := os.ReadFile(filepath.Join(dir, "before-run-01.txt")); !strings.Contains(string(log), "FAIL with") || strings.Contains(string(log), "sk-live-123") {
+		t.Errorf("before-run-01.txt = %q", log)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.IsDir() {
+			t.Errorf("the subfolder %s stays", e.Name())
+		}
+	}
+}
+
+func TestFlattenedEvidenceKeepsTheRules(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "a", "trace.zip"), "zip")
+	write(t, filepath.Join(dir, "a", strings.Repeat("x", 99)+".txt"), "long")
+	write(t, filepath.Join(dir, "b", "walk.mp4"), strings.Repeat("v", 50))
+	write(t, filepath.Join(dir, "c", "out.txt"), strings.Repeat("o", 20))
+	kept, dropped, flattened := keepEvidence(dir, 30, nil)
+	if len(kept) != 1 || kept[0].Name != "c-out.txt" || len(flattened) != 1 {
+		t.Errorf("kept %+v, flattened %v", kept, flattened)
+	}
+	joined := strings.Join(dropped, "\n")
+	for _, want := range []string{"a/trace.zip: only", "a/" + strings.Repeat("x", 99) + ".txt: only", "b/walk.mp4: 1 KB, past the 200 MB"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("dropped lacks %q:\n%s", want, joined)
+		}
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("the folder keeps %d entries", len(entries))
+	}
+	big := t.TempDir()
+	write(t, filepath.Join(big, "sub", "keep.txt"), "")
+	g, _ := os.Create(filepath.Join(big, "sub", "big.mp4"))
+	g.Truncate(EvidenceFileMax + 1)
+	g.Close()
+	if kept, dropped, _ := keepEvidence(big, EvidenceTaskMax, nil); len(kept) != 1 || len(dropped) != 1 || !strings.HasPrefix(dropped[0], "sub/big.mp4: ") ||
+		!strings.Contains(dropped[0], "more than the 100 MB") {
+		t.Errorf("a file too big in a subfolder: %v %v", kept, dropped)
+	}
+}
+
+func TestFlattenedNamesDoNotOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "a-b.txt"), "top")
+	write(t, filepath.Join(dir, "a", "b.txt"), "a/b")
+	write(t, filepath.Join(dir, "a-b", ".keep"), "")
+	write(t, filepath.Join(dir, "x", "y-z.txt"), "x/y-z")
+	write(t, filepath.Join(dir, "x-y", "z.txt"), "x-y/z")
+	kept, _, flattened := keepEvidence(dir, EvidenceTaskMax, nil)
+	got := map[string]string{}
+	for _, f := range kept {
+		b, _ := os.ReadFile(filepath.Join(dir, f.Name))
+		got[f.Name] = string(b)
+	}
+	want := map[string]string{"a-b.txt": "top", "a-b-2.txt": "a/b", "x-y-z.txt": "x/y-z", "x-y-z-2.txt": "x-y/z"}
+	if len(got) != len(want) {
+		t.Errorf("kept %v", got)
+	}
+	for name, body := range want {
+		if got[name] != body {
+			t.Errorf("%s = %q, want %q (kept %v)", name, got[name], body, got)
+		}
+	}
+	if len(flattened) != 3 {
+		t.Errorf("flattened %v", flattened)
+	}
+}
+
+func TestFlatteningDoesNotFollowLinks(t *testing.T) {
+	outside := t.TempDir()
+	write(t, filepath.Join(outside, "secret.txt"), "outside")
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "sub", "ok.txt"), "ok")
+	os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(dir, "sub", "link.txt"))
+	os.Symlink(outside, filepath.Join(dir, "sub", "out"))
+	os.Symlink(outside, filepath.Join(dir, "away"))
+	kept, dropped, _ := keepEvidence(dir, EvidenceTaskMax, nil)
+	if len(kept) != 1 || kept[0].Name != "sub-ok.txt" {
+		t.Errorf("kept %+v", kept)
+	}
+	joined := strings.Join(dropped, "\n")
+	for _, want := range []string{"sub/link.txt: not a file", "sub/out: not a file", "away: not a file"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("dropped lacks %q:\n%s", want, joined)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(outside, "secret.txt")); err != nil || string(b) != "outside" {
+		t.Errorf("what is outside the folder changed: %q, %v", b, err)
 	}
 }

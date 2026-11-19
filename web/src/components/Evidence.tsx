@@ -7,7 +7,7 @@ import { Markdown } from "./Markdown";
 
 // Evidence shows what a task's agent left when it tried its change: its screenshots in a gallery, its videos with a
 // player, its log as Markdown and its json and text outputs as they are, each read from kamar with the device's session.
-export function Evidence({ task, round, tried, files, dropped }: { task: string; round: number; tried?: boolean; files?: EvidenceFile[]; dropped?: string[] }) {
+export function Evidence({ task, round, tried, files, dropped, flattened }: { task: string; round: number; tried?: boolean; files?: EvidenceFile[]; dropped?: string[]; flattened?: string[] }) {
   const [open, setOpen] = useState<string>();
   const url = (name: string) => `/api/tasks/${encodeURIComponent(task)}/evidence/${round}/${encodeURIComponent(name)}`;
   const shots = files?.filter((f) => f.kind === "image") || [];
@@ -34,6 +34,16 @@ export function Evidence({ task, round, tried, files, dropped }: { task: string;
       {logs.map((f) => (
         <EvidenceLog key={f.name} name={f.name} url={url(f.name)} />
       ))}
+      {!!flattened?.length && (
+        <div className="evidence-dropped faint">
+          {t("evidence.flattened")}
+          <ul>
+            {flattened.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!!dropped?.length && (
         <div className="evidence-dropped faint">
           {t("evidence.dropped")}

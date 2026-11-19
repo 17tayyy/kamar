@@ -100,7 +100,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	if round.Tried {
 		dir := EvidenceDir(f.Data, id, n)
 		dirs = []string{dir}
-		prompt += evidencePrompt(dir, round.Evidence, round.Dropped)
+		prompt += evidencePrompt(dir, round.Evidence, round.Dropped, round.Flattened)
 	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
@@ -139,7 +139,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 
 // evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and trying its
 // change: where it is and what, for the reviewer to judge whether it shows the task done.
-func evidencePrompt(dir string, files []EvidenceFile, dropped []string) string {
+func evidencePrompt(dir string, files []EvidenceFile, dropped, flattened []string) string {
 	var b strings.Builder
 	b.WriteString("\nThis repository says how to try a change end to end, and the agent had a turn to do it. What it left " +
 		"while working and trying it, to show what it saw, is in " + dir + ", outside the worktree")
@@ -154,6 +154,9 @@ func evidencePrompt(dir string, files []EvidenceFile, dropped []string) string {
 		b.WriteString("Read the images and the log with Read; a video you cannot watch, so judge it by its name and the log. " +
 			"Say in the summary whether the evidence shows what the task says it is done when, and, when it falls short, " +
 			"what it lacks as a finding on the file \"evidence\".\n")
+	}
+	if len(flattened) > 0 {
+		b.WriteString("kamar moved what was in subfolders to the folder, with its path in its name: " + strings.Join(flattened, "; ") + ".\n")
 	}
 	if len(dropped) > 0 {
 		b.WriteString("kamar removed what could not be kept: " + strings.Join(dropped, "; ") + ".\n")

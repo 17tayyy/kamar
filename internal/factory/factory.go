@@ -150,10 +150,11 @@ type Round struct {
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:",omitempty"`
 	// Tried says the agent had a turn to try its change end to end, and Evidence is what it left to show it, with
-	// what kamar removed from it and why in Dropped.
-	Tried    bool           `json:",omitempty"`
-	Evidence []EvidenceFile `json:",omitempty"`
-	Dropped  []string       `json:",omitempty"`
+	// what kamar removed from it and why in Dropped, and what it moved out of a subfolder, and as what, in Flattened.
+	Tried     bool           `json:",omitempty"`
+	Evidence  []EvidenceFile `json:",omitempty"`
+	Dropped   []string       `json:",omitempty"`
+	Flattened []string       `json:",omitempty"`
 	// Cut says the round was cut short before it ended, as when the kamar running it stopped; its agent goes on in
 	// its session.
 	Cut bool `json:",omitempty"`
@@ -277,7 +278,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if entries, err := os.ReadDir(dir); err != nil || (len(entries) == 0 && !rd.Tried) {
 			return
 		}
-		rd.Evidence, rd.Dropped = keepEvidence(dir, EvidenceLeft(f.Data, r.ID, rd.Number), t.Secrets)
+		rd.Evidence, rd.Dropped, rd.Flattened = keepEvidence(dir, EvidenceLeft(f.Data, r.ID, rd.Number), t.Secrets)
 		if f.OnEvidence != nil {
 			rd.Dropped = append(rd.Dropped, f.OnEvidence(r.ID, rd.Number, dir)...)
 		}
