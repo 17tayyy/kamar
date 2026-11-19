@@ -16,8 +16,10 @@ func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
 	if err != nil {
 		t.Skip("no sleep")
 	}
+	// A script, not a link to sleep: where sleep is a multicall coreutils, as in Ubuntu 26.04, a link named claude
+	// refuses to run.
 	claude := filepath.Join(t.TempDir(), "claude")
-	if err := os.Symlink(sleep, claude); err != nil {
+	if err := os.WriteFile(claude, []byte("#!/bin/sh\nwhile true; do sleep 0.05; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	start := func(bin string) (*exec.Cmd, chan struct{}) {

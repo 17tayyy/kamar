@@ -168,6 +168,18 @@ The first deploy onto a kamar older than `kamar tasks --running` and `kamar paus
 cannot look at the tasks: check
 them with `kamar tasks` there and deploy with `FORCE=1`.
 
+## Checks
+
+Every pull request to `main` and every push to `main` runs `.github/workflows/ci.yml`: on a
+pull request it tests the merge with `main` as it is then. `make test` runs the same at home,
+which is, one by one:
+
+```sh
+go vet ./...
+go test ./...
+cd web && pnpm install --frozen-lockfile && pnpm run check
+```
+
 ## How it is meant to work
 
 - **One Go program.** `kamar serve` runs the factory and the API on one SQLite database,
