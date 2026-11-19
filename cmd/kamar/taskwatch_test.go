@@ -303,20 +303,54 @@ func TestWatchPrintsAsTasksChange(t *testing.T) {
 	}
 	defer k.Close()
 	cfgServer := mcpServer(t, k)
-	w.call = localCall(cfgServer, "a")
-	changes := make(chan struct{})
-	done := make(chan error)
-	go func() { done <- w.run(context.Background(), changes) }()
-	changes <- struct{}{}
-	finish(t, st, one, store.Done, approved, "")
-	changes <- struct{}{}
-	select {
-	case err := <-done:
-		if err != nil || !strings.HasPrefix(out.String(), "kamar task "+one+" done") {
-			t.Errorf("run = %v, %q", err, out.String())
+	// The task ends only once the watch has read it after the first change: had it read the task done then, it would
+	// end and nothing would take the second change.
+	call, listed := localCall(cfgServer, "a"), make(chan struct{}, 3)
+	w.call = func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
+		raw, err := call(ctx, tool, args)
+		if tool == "list_tasks" {
+			listed <- struct{}{}
 		}
+		return raw, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changes := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- w.run(ctx, changes) }()
+	within(t, "the watch's first look at its tasks", listed)
+	send(t, "the watch to take the first change", changes, done)
+	within(t, "the watch's look at its tasks after the first change", listed)
+	finish(t, st, one, store.Done, approved, "")
+	send(t, "the watch to take the change of the task that was done", changes, done)
+	err = within(t, "the watch to end once its task was done", done)
+	if err != nil || !strings.HasPrefix(out.String(), "kamar task "+one+" done") {
+		t.Errorf("run = %v, %q", err, out.String())
+	}
+}
+
+// within waits for what c brings, and fails at once, saying what it waited for, if it does not come in 5 seconds.
+func within[T any](t *testing.T, what string, c <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-c:
+		return v
 	case <-time.After(5 * time.Second):
-		t.Fatal("the watch did not end once its task was done")
+		t.Fatal("still waiting for " + what)
+	}
+	var zero T
+	return zero
+}
+
+// send hands the watch a change, and fails at once if the watch ended instead or does not take it in 5 seconds.
+func send(t *testing.T, what string, changes chan<- struct{}, done <-chan error) {
+	t.Helper()
+	select {
+	case changes <- struct{}{}:
+	case err := <-done:
+		t.Fatalf("the watch ended (%v) while waiting for %s", err, what)
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting for " + what)
 	}
 }
 
