@@ -157,7 +157,9 @@ not to act: actions go through the web, the terminal or the MCP tools, as the us
 `bin/claude`, copied into the run's `bin/`, answers every `claude -p` of the isolated kamar in under a second and
 keeps each call's prompt and arguments in `$RUN/agent/`:
 
-- as the implementer it commits a line to `double.txt` and says `Verified: …`;
+- as the implementer it leaves what `sh test.sh` printed in its round's evidence (`double-test-<n>.txt`), commits a
+  line to `double.txt` and says `Verified: …`;
+- trying the change, when the repository says how, it leaves `log.md` and a one-pixel `double.png` as evidence;
 - if the task's text says `[ask]`, its first round in a worktree asks `Should double.txt say yes or no?` instead,
   ending with `QUESTION FOR THE USER`, so the task waits for an answer;
 - as the reviewer it approves; asked what it learned, nothing.
@@ -170,7 +172,7 @@ work. Nothing else stands for GitHub: the isolated kamar has no token, so publis
 
 Everything goes directly into one folder, no subfolders:
 
-- `$KAMAR_EVIDENCE` when it is set, as kamar sets it while an agent tries a change;
+- `$KAMAR_EVIDENCE` when it is set, as kamar sets it while an agent works on a change and tries it;
 - otherwise `~/capturas/kamar/<branch, with / as ->/` of the user's real home.
 
 What a run leaves there:

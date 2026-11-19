@@ -270,7 +270,22 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		t.Progress(redactReport(snap, t.Secrets))
 	}
+	// keep leaves in a round's evidence only what may be evidence, once its trial ends or, when it has none, once it
+	// ends, and has OnEvidence hear of it.
+	keep := func(rd *Round) {
+		dir := EvidenceDir(f.Data, r.ID, rd.Number)
+		if entries, err := os.ReadDir(dir); err != nil || (len(entries) == 0 && !rd.Tried) {
+			return
+		}
+		rd.Evidence, rd.Dropped = keepEvidence(dir, EvidenceLeft(f.Data, r.ID, rd.Number), t.Secrets)
+		if f.OnEvidence != nil {
+			rd.Dropped = append(rd.Dropped, f.OnEvidence(r.ID, rd.Number, dir)...)
+		}
+	}
 	end := func(rd Round) {
+		if !rd.Tried && rd.Evidence == nil && rd.Dropped == nil {
+			keep(&rd)
+		}
 		r.Rounds = append(r.Rounds, rd)
 		progress()
 	}
@@ -365,12 +380,18 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if minorsHad && !round.Minors {
 			prompt += minorsReminder(minorFindings(r.Rounds))
 		}
+		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
+		if eerr != nil {
+			return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
+		}
+		prompt += evidenceNote(evidence)
 		prompt += f.writeIn(summaryIn)
 		started, _ := r.Worktree.Head(ctx)
 		round.Agent.SessionID, inFlight, sent = session, &round, session
 		progress(round)
 		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
 			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: inbox,
+			Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence},
 		}, r.Worktree)
 		inFlight = nil
 		if err != nil {
@@ -440,19 +461,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			return cutAt(round)
 		}
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
-			evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
-			if eerr != nil {
-				end(round)
-				return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
-			}
 			inFlight = &round
 			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence)
 			inFlight = nil
 			round.Tried = true
-			round.Evidence, round.Dropped = keepEvidence(evidence, EvidenceLeft(f.Data, r.ID, round.Number), t.Secrets)
-			if f.OnEvidence != nil {
-				round.Dropped = append(round.Dropped, f.OnEvidence(r.ID, round.Number, evidence)...)
-			}
+			keep(&round)
 			if terr != nil {
 				round.Cut = cutShort(ctx)
 				end(round)
@@ -479,6 +492,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 					return cutAt(round)
 				}
 			}
+		}
+		if !round.Tried {
+			keep(&round)
 		}
 		if !gates.Passed(round.Gates) {
 			end(round)

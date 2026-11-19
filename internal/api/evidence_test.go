@@ -28,7 +28,9 @@ func TestTheEvidenceOfATaskIsServedOnlyToAPairedDevice(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "home.png"), []byte("\x89PNG fake"), 0o600)
 	os.WriteFile(filepath.Join(dir, "walk.webm"), []byte("0123456789"), 0o600)
 	os.WriteFile(filepath.Join(dir, "log.md"), []byte("# Log\n"), 0o600)
-	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("no"), 0o600)
+	os.WriteFile(filepath.Join(dir, "go-test.txt"), []byte("<script>alert(1)</script>\nok pager\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "load.log"), []byte("load 4.2\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "notes.html"), []byte("<b>no</b>"), 0o600)
 	png := "/api/tasks/" + task.ID + "/evidence/1/home.png"
 
 	if code, _ := k.do("GET", png, ""); code != http.StatusUnauthorized {
@@ -51,6 +53,19 @@ func TestTheEvidenceOfATaskIsServedOnlyToAPairedDevice(t *testing.T) {
 		res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("the screenshot = %d %q %v", res.StatusCode, body, res.Header)
 	}
+	for _, name := range []string{"go-test.txt", "load.log"} {
+		req, _ := http.NewRequest("GET", k.url+"/api/tasks/"+task.ID+"/evidence/1/"+name, nil)
+		req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
+		res, err := k.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "text/plain; charset=utf-8" ||
+			res.Header.Get("X-Content-Type-Options") != "nosniff" || res.Header.Get("Content-Security-Policy") != "default-src 'none'; sandbox" {
+			t.Errorf("%s = %d %v", name, res.StatusCode, res.Header)
+		}
+	}
 	req, _ = http.NewRequest("GET", k.url+"/api/tasks/"+task.ID+"/evidence/1/walk.webm", nil)
 	req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
 	req.Header.Set("Range", "bytes=2-4")
@@ -59,7 +74,7 @@ func TestTheEvidenceOfATaskIsServedOnlyToAPairedDevice(t *testing.T) {
 	} else {
 		res.Body.Close()
 	}
-	for _, path := range []string{"/evidence/1/notes.txt", "/evidence/x/home.png", "/evidence/0/home.png", "/evidence/1/..png"} {
+	for _, path := range []string{"/evidence/1/notes.html", "/evidence/1/notes.svg", "/evidence/x/home.png", "/evidence/0/home.png", "/evidence/1/..png"} {
 		if code, _ := k.do("GET", "/api/tasks/"+task.ID+path, ""); code != http.StatusBadRequest {
 			t.Errorf("%s = %d", path, code)
 		}
@@ -77,10 +92,10 @@ func TestTheEvidenceOfATaskIsServedOnlyToAPairedDevice(t *testing.T) {
 		}
 	}
 	json.Unmarshal([]byte(got), &view)
-	if code != http.StatusOK || len(view.Rounds) != 1 || !view.Rounds[0].Tried || len(view.Rounds[0].Evidence) != 3 || len(view.Rounds[0].Dropped) != 1 {
+	if code != http.StatusOK || len(view.Rounds) != 1 || !view.Rounds[0].Tried || len(view.Rounds[0].Evidence) != 5 || len(view.Rounds[0].Dropped) != 1 {
 		t.Fatalf("get_task = %d %s", code, got)
 	}
-	if e := view.Rounds[0].Evidence[0]; e.Name != "home.png" || e.Kind != "image" || e.URL != png {
+	if e := view.Rounds[0].Evidence[1]; e.Name != "home.png" || e.Kind != "image" || e.URL != png {
 		t.Errorf("the screenshot in get_task = %+v", e)
 	}
 	if k.s.Address() != "" || SavedAddress(k.s.Data) != "" {

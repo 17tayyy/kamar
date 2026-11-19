@@ -11,8 +11,9 @@ import (
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
-// EvidenceEnv is the environment variable that tells the agent trying a change where to leave what shows it: the
-// screenshots, the videos of the walk through and a log. Repositories' verify skills read it too.
+// EvidenceEnv is the environment variable that tells a round's agent, while it works and when it tries its change,
+// where to leave what shows it: the screenshots, the videos of the walk through, a log and the outputs of what it ran.
+// Repositories' verify skills read it too.
 const EvidenceEnv = "KAMAR_EVIDENCE"
 
 const (
@@ -25,7 +26,7 @@ const (
 var evidenceKinds = map[string]string{
 	".png": "image", ".jpg": "image", ".jpeg": "image",
 	".webm": "video", ".mp4": "video",
-	".md": "log", ".json": "log",
+	".md": "log", ".json": "log", ".txt": "log", ".log": "log",
 }
 
 var evidenceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
@@ -68,7 +69,7 @@ func Evidence(dir string, left int64) ([]EvidenceFile, []string) {
 		case !info.Mode().IsRegular():
 			dropped = append(dropped, e.Name()+": not a file")
 		case EvidenceKind(e.Name()) == "":
-			dropped = append(dropped, e.Name()+": only png, jpg, webm, mp4, md and json files are kept")
+			dropped = append(dropped, e.Name()+": only png, jpg, webm, mp4, md, json, txt and log files are kept")
 		case info.Size() > EvidenceFileMax:
 			dropped = append(dropped, fmt.Sprintf("%s: %s, more than the %s a file may take", e.Name(), size(info.Size()), size(EvidenceFileMax)))
 		case info.Size() > left:
@@ -97,7 +98,8 @@ func EvidenceLeft(data, id string, skip int) int64 {
 	return max(left, 0)
 }
 
-// newEvidenceDir makes the empty folder the trial of a task's round leaves its evidence in.
+// newEvidenceDir makes the empty folder a task's round leaves its evidence in, from when its agent starts to when its
+// trial ends: what an earlier run of the round left there does not stay.
 func newEvidenceDir(data, id string, round int) (string, error) {
 	dir := EvidenceDir(data, id, round)
 	if err := os.RemoveAll(dir); err != nil {
