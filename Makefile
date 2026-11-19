@@ -9,9 +9,11 @@ build: web
 web:
 	cd web && pnpm install --frozen-lockfile && VITE_KAMAR_VERSION=$(VERSION) pnpm run build
 
+# test runs what .github/workflows/ci.yml runs.
 test:
+	go vet ./...
 	go test ./...
-	cd web && pnpm run check
+	cd web && pnpm install --frozen-lockfile && pnpm run check
 
 
 # app makes the desktop app for Windows; it shows kamar serve's interface, so it needs no build of web/. Wails drops
