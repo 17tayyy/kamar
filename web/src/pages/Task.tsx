@@ -68,13 +68,13 @@ function Activity({ task }: { task: TaskView }) {
               <b>{t("activity.agentAsked")}</b>
             </Event>
           )}
-          {(r.verified || r.tried) && (
+          {(r.verified || r.tried || !!r.evidence?.length) && (
             <Event
               glyph={<MonitorCheck size={13} color="var(--accent)" />}
               note={
                 <div className="note md-note">
                   {r.verified && <Markdown text={r.verified} />}
-                  {r.tried && <Evidence task={task.id} round={r.number} files={r.evidence} dropped={r.evidence_dropped} />}
+                  {(r.tried || !!r.evidence?.length) && <Evidence task={task.id} round={r.number} files={r.evidence} dropped={r.evidence_dropped} />}
                 </div>
               }
             >

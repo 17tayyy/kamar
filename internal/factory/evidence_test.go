@@ -11,7 +11,8 @@ import (
 )
 
 // evidenceImplementer is a fake implementer that keeps the KAMAR_EVIDENCE each run gets, commits a change when it
-// implements, and leaves evidence when it tries the change: a screenshot, a video, a log, and what may not be kept.
+// implements, leaving the outputs it ran beside it, and leaves evidence when it tries the change: a screenshot, a video,
+// a log, and what may not be kept.
 const evidenceImplementer = `n=$(cat "$S/count")
 printf '%s' "${KAMAR_EVIDENCE-unset}" > "$S/evidence-$n"
 if grep -q "Now try it end to end" "$S/prompt-$n"; then
@@ -21,11 +22,13 @@ if grep -q "Now try it end to end" "$S/prompt-$n"; then
 	printf 'zip' > "$KAMAR_EVIDENCE/trace.zip"
 	mkdir "$KAMAR_EVIDENCE/more"
 else
+	printf 'ok  pager  0.1s, key sk-live-123\n' > "$KAMAR_EVIDENCE/go-test.txt"
+	printf 'load 4.2\n' > "$KAMAR_EVIDENCE/uptime.log"
 	echo change >> work.txt && git add work.txt && git commit --quiet -m work
 fi
 `
 
-func TestTheEvidenceFolderReachesOnlyTheAgentThatTriesTheChange(t *testing.T) {
+func TestTheEvidenceFolderReachesTheRoundsAgentAndItsTrial(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "implementer", "S=\""+fk.state+"\"\n"+evidenceImplementer)
@@ -42,8 +45,14 @@ func TestTheEvidenceFolderReachesOnlyTheAgentThatTriesTheChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := EvidenceDir(f.Data, r.ID, 1)
-	if got := fk.get(t, "evidence-1"); got != "unset" {
-		t.Errorf("the implementing agent got KAMAR_EVIDENCE=%q", got)
+	if got := fk.get(t, "evidence-1"); got != dir {
+		t.Errorf("the implementing agent got KAMAR_EVIDENCE=%q, not %q", got, dir)
+	}
+	if args := fk.get(t, "args-1"); !strings.Contains(args, "--add-dir\n"+dir+"\n") {
+		t.Errorf("the implementing agent cannot reach its folder: %s", args)
+	}
+	if prompt := fk.get(t, "prompt-1"); !strings.Contains(prompt, "KAMAR_EVIDENCE, "+dir+",") {
+		t.Errorf("the implementing agent is not told of its folder:\n%s", prompt)
 	}
 	if got := fk.get(t, "evidence-2"); got != dir {
 		t.Errorf("the agent trying the change got KAMAR_EVIDENCE=%q, not %q", got, dir)
@@ -59,21 +68,24 @@ func TestTheEvidenceFolderReachesOnlyTheAgentThatTriesTheChange(t *testing.T) {
 	for _, e := range rd.Evidence {
 		names = append(names, e.Name+":"+e.Kind)
 	}
-	if !rd.Tried || strings.Join(names, " ") != "home.png:image log.md:log walk.webm:video" || len(rd.Dropped) != 3 ||
+	if !rd.Tried || strings.Join(names, " ") != "go-test.txt:log home.png:image log.md:log uptime.log:log walk.webm:video" || len(rd.Dropped) != 3 ||
 		rd.Dropped[2] != "walk.webm: past what kamar's server keeps of the task's evidence" {
 		t.Errorf("evidence = %v, dropped = %v", names, rd.Dropped)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "trace.zip")); !os.IsNotExist(err) {
 		t.Errorf("what may not be evidence stays: %v", err)
 	}
-	if log, _ := os.ReadFile(filepath.Join(dir, "log.md")); strings.Contains(string(log), "sk-live-123") {
-		t.Errorf("the log keeps a secret: %s", log)
+	for _, name := range []string{"log.md", "go-test.txt"} {
+		if log, _ := os.ReadFile(filepath.Join(dir, name)); len(log) == 0 || strings.Contains(string(log), "sk-live-123") {
+			t.Errorf("%s keeps a secret, or is gone: %q", name, log)
+		}
 	}
 	if len(told) != 1 || told[0] != dir {
 		t.Errorf("OnEvidence heard %v", told)
 	}
 	review := fk.get(t, "prompt-3")
-	for _, want := range []string{dir, "- home.png (image", "- walk.webm (video", "opened the pager and paged twice",
+	for _, want := range []string{dir, "- home.png (image", "- walk.webm (video", "- go-test.txt (log", "- uptime.log (log",
+		"opened the pager and paged twice",
 		"whether the evidence shows", "trace.zip"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the reviewer's prompt lacks %q:\n%s", want, review)
@@ -112,9 +124,44 @@ func TestNoTrialNoEvidence(t *testing.T) {
 	}
 }
 
+func TestWhatTheAgentLeavesWithoutATrialIsKeptAndReviewed(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "implementer", `n=$(cat "`+fk.state+`/count")
+if [ "$n" = 1 ]; then printf 'FAIL before, key sk-live-123\n' > "$KAMAR_EVIDENCE/before.txt"; printf 'zip' > "$KAMAR_EVIDENCE/a.zip"; fi
+echo change >> work.txt && git add work.txt && git commit --quiet -m work
+`)
+	fk.set(t, "verdict-1", "major")
+	f := fk.factory(t, true)
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Fix the pager",
+		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}, Secrets: map[string]string{"KEY": "sk-live-123"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := r.Rounds[0]
+	if first.Tried || len(first.Evidence) != 1 || first.Evidence[0].Name != "before.txt" || first.Evidence[0].Kind != "log" ||
+		len(first.Dropped) != 1 || !strings.Contains(first.Dropped[0], "a.zip: only") {
+		t.Errorf("the first round's evidence = %+v, dropped = %v", first.Evidence, first.Dropped)
+	}
+	dir := EvidenceDir(f.Data, r.ID, 1)
+	if log, _ := os.ReadFile(filepath.Join(dir, "before.txt")); !strings.Contains(string(log), "FAIL before") || strings.Contains(string(log), "sk-live-123") {
+		t.Errorf("before.txt = %q", log)
+	}
+	review := fk.get(t, "prompt-2")
+	if !strings.Contains(review, "What the agent left while working") || !strings.Contains(review, "- before.txt (log") {
+		t.Errorf("the reviewer's prompt:\n%s", review)
+	}
+	if args := fk.get(t, "args-2"); !strings.Contains(args, "--add-dir\n"+dir+"\n") {
+		t.Errorf("the reviewer cannot read the evidence: %s", args)
+	}
+	if len(r.Rounds) < 2 || len(r.Rounds[1].Evidence) != 0 || strings.Contains(fk.get(t, "prompt-4"), "What the agent left") {
+		t.Errorf("the next round carries the first one's evidence: %+v", r.Rounds)
+	}
+}
+
 func TestEvidenceKeepsItsTypesAndSizes(t *testing.T) {
 	dir := t.TempDir()
-	for name, n := range map[string]int{"a.png": 10, "b.JPG": 10, "c.mp4": 30, "d.json": 5, "e.svg": 1, "f.html": 1, ".hidden.png": 1, "g.webm": 60} {
+	for name, n := range map[string]int{"a.png": 10, "b.JPG": 10, "c.mp4": 30, "d.json": 5, "d.txt": 0, "d.LOG": 0, "e.svg": 1, "f.html": 1, ".hidden.png": 1, "g.webm": 60} {
 		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, n), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +174,7 @@ func TestEvidenceKeepsItsTypesAndSizes(t *testing.T) {
 		names = append(names, f.Name)
 		total += f.Size
 	}
-	if strings.Join(names, " ") != "a.png b.JPG c.mp4 d.json" || total != 55 {
+	if strings.Join(names, " ") != "a.png b.JPG c.mp4 d.LOG d.json d.txt" || total != 55 {
 		t.Errorf("kept %v", names)
 	}
 	joined := strings.Join(dropped, "\n")

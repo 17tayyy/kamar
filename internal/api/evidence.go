@@ -22,7 +22,7 @@ func (s *Server) evidencePath(r *http.Request, id string) (string, int, error) {
 	round, err := strconv.Atoi(r.PathValue("round"))
 	name := r.PathValue("name")
 	if err != nil || round < 1 || factory.EvidenceKind(name) == "" {
-		return "", 0, errors.New("name a round and a png, jpg, webm, mp4, md or json file of it")
+		return "", 0, errors.New("name a round and a png, jpg, webm, mp4, md, json, txt or log file of it")
 	}
 	return filepath.Join(factory.EvidenceDir(s.Data, id, round), name), round, nil
 }
@@ -51,7 +51,8 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctype := map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webm": "video/webm",
-		".mp4": "video/mp4", ".md": "text/plain; charset=utf-8", ".json": "application/json"}[strings.ToLower(filepath.Ext(path))]
+		".mp4": "video/mp4", ".md": "text/plain; charset=utf-8", ".json": "application/json",
+		".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8"}[strings.ToLower(filepath.Ext(path))]
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")

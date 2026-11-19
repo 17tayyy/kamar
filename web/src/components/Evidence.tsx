@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { Markdown } from "./Markdown";
 
 // Evidence shows what a task's agent left when it tried its change: its screenshots in a gallery, its videos with a
-// player and its log as Markdown, each read from kamar with the device's session.
+// player, its log as Markdown and its json and text outputs as they are, each read from kamar with the device's session.
 export function Evidence({ task, round, files, dropped }: { task: string; round: number; files?: EvidenceFile[]; dropped?: string[] }) {
   const [open, setOpen] = useState<string>();
   const url = (name: string) => `/api/tasks/${encodeURIComponent(task)}/evidence/${round}/${encodeURIComponent(name)}`;
@@ -71,6 +71,7 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
     };
   }, [url]);
   const json = name.toLowerCase().endsWith(".json");
+  const plain = json || /\.(txt|log)$/i.test(name);
   return (
     <div className="evidence-log">
       <div className="evidence-log-head faint mono">
@@ -78,7 +79,7 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
       </div>
       {failed ? (
         <div className="faint">{t("evidence.unreadable")}</div>
-      ) : text === undefined ? null : json ? (
+      ) : text === undefined ? null : plain ? (
         <pre className="gate-output">{text}</pre>
       ) : (
         <Markdown text={text} />
