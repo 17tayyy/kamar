@@ -8923,15 +8923,15 @@ tr.ctx-on > td {
   border-top: var(--hair) solid var(--line);
 }
 
-.m-table tr.pick {
+.m-table tr.m-row {
   cursor: pointer;
 }
 
-.m-table tr.pick:hover td {
+.m-table tr.m-row:hover td {
   background: var(--hover);
 }
 
-.m-table tr.pick.on td {
+.m-table tr.m-row.on td {
   background: var(--active);
 }
 

@@ -120,7 +120,7 @@ export function Metrics() {
                       const s = total(w);
                       return (
                         s && (
-                          <tr key={w} className={"pick" + (w === week ? " on" : "")} onClick={() => setPicked(w)}>
+                          <tr key={w} className={"m-row" + (w === week ? " on" : "")} onClick={() => setPicked(w)}>
                             <td>{weekName(w, data.weeks)}</td>
                             <td className="r">{s.ended}/{s.tasks}</td>
                             <td className="r strong">{pct(s.autonomous_rate)}</td>
