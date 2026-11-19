@@ -1,4 +1,4 @@
-import { Bot, CircleAlert, CircleCheck, CircleX, MonitorCheck, Cloud, Copy, Link2, MessagesSquare, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
+import { Bot, CircleAlert, ListChecks, CircleCheck, CircleX, MonitorCheck, Cloud, Copy, Link2, MessagesSquare, CornerDownRight, ExternalLink, FileText, GitCompareArrows, GitPullRequest, MessageCircleQuestionMark, Monitor, MoreHorizontal, Pencil, Plus, Play, RotateCcw, ScanEye, Square, Trash2, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
@@ -15,6 +15,7 @@ import { useTick } from "../components/TaskRow";
 import { later, toast } from "../components/Toast";
 import { Evidence } from "../components/Evidence";
 import { Findings } from "../components/Findings";
+import { Proofs } from "../components/Proofs";
 import { Markdown } from "../components/Markdown";
 import { Topbar } from "../components/Topbar";
 import { ago, at, clock, lasted, whyText } from "../format";
@@ -82,6 +83,19 @@ function Activity({ task }: { task: TaskView }) {
             >
               <b>{t(!r.tried && (r.evidence?.length || r.evidence_dropped?.length) ? "activity.evidence" : "activity.verified")}</b>
               {!!r.evidence?.length && <span className="faint"> · {tn("evidence.count", r.evidence.length)}</span>}
+            </Event>
+          )}
+          {!!r.proofs?.length && (
+            <Event
+              glyph={<ListChecks size={13} color={r.unproven?.length ? "var(--orange)" : "var(--accent)"} />}
+              note={
+                <div className="note">
+                  <Proofs task={task.id} round={r.number} proofs={r.proofs} unproven={r.unproven} files={r.evidence} />
+                </div>
+              }
+            >
+              <b>{t("proofs.title")}</b>
+              {!!r.unproven?.length && <span className="faint"> · {t("proofs.sentBack")}</span>}
             </Event>
           )}
           {r.gates?.map((g) => (

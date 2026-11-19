@@ -29,6 +29,8 @@ const (
 	ForPerson = "person"
 	// ForKamar is a round kamar started on its own after the task ended, as for a failing CI.
 	ForKamar = "kamar"
+	// ForEvidence is a round that gives the evidence the round before's map lacked, which kamar sent back before a review.
+	ForEvidence = "evidence"
 	// ForUnfinished is a round that finishes what the agent's run before left when it stopped short.
 	ForUnfinished = "unfinished"
 )
@@ -260,6 +262,8 @@ func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
 	switch {
 	case len(before.Gates) > 0 && !gates.Passed(before.Gates):
 		return ForGates
+	case len(before.Unproven) > 0:
+		return ForEvidence
 	case before.Review != nil && !before.Review.Approved():
 		return ForReview
 	}
@@ -270,7 +274,7 @@ func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
 // with neither was approved when the task ended done with it.
 func approved(rd factory.Round, doneWithIt bool) bool {
 	switch {
-	case rd.Cut || rd.Asked != "" || rd.Agent.IsError:
+	case rd.Cut || rd.Asked != "" || rd.Agent.IsError || len(rd.Unproven) > 0:
 		return false
 	case rd.Review != nil:
 		return gates.Passed(rd.Gates) && rd.Review.Approved()

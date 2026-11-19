@@ -10,7 +10,7 @@ import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link } from "../router";
 
-const reasons: RoundReason[] = ["task", "gates", "review", "minors", "person", "kamar", "unfinished"];
+const reasons: RoundReason[] = ["task", "gates", "review", "minors", "person", "kamar", "evidence", "unfinished"];
 const ways: (keyof Interventions)[] = ["answered", "after_end", "after_stop", "while_working"];
 
 const dayMonth = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
