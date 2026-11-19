@@ -514,7 +514,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			keep(&round)
 		}
 		if len(points) > 0 {
-			round.Proofs = mapProofs(points, given)
+			round.Proofs = mapProofs(points, given, round, evidence)
 		}
 		if !gates.Passed(round.Gates) {
 			end(round)

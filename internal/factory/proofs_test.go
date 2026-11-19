@@ -150,7 +150,7 @@ func TestAWholeMapReachesTheReviewer(t *testing.T) {
 	}
 	want := []Proof{
 		{Point: "The pager shows page 2.", Files: []string{"go-test.txt"}},
-		{Point: "There are tests that: the first page is 1; the last one stops.", Files: []string{"go-test.txt", "before/run.txt"}},
+		{Point: "There are tests that: the first page is 1; the last one stops.", Files: []string{"go-test.txt", "before-run.txt"}},
 		{Point: "`go test ./...` passes.", NotDone: "CI runs after the pull request"},
 	}
 	if got := r.Rounds[0].Proofs; len(got) != 3 || got[0].Point != want[0].Point || !slices.Equal(got[1].Files, want[1].Files) || got[2].NotDone != want[2].NotDone {
@@ -159,7 +159,7 @@ func TestAWholeMapReachesTheReviewer(t *testing.T) {
 	dir := EvidenceDir(f.Data, r.ID, 1)
 	rev := fk.get(t, "prompt-2")
 	for _, s := range []string{"The agent's evidence map", dir, "1. The pager shows page 2.\n   go-test.txt\n",
-		"   go-test.txt, before/run.txt\n", "   not possible: CI runs after the pull request\n", "judge whether it shows its point"} {
+		"   go-test.txt, before-run.txt\n", "   not possible: CI runs after the pull request\n", "judge whether it shows its point"} {
 		if !strings.Contains(rev, s) {
 			t.Errorf("the reviewer's prompt lacks %q:\n%s", s, rev)
 		}
@@ -221,5 +221,18 @@ fi
 	}
 	if p := fk.get(t, "prompt-2"); !strings.Contains(p, "Now try it end to end") || !strings.Contains(p, "EVIDENCE MAP") {
 		t.Errorf("the trial was not asked for the map:\n%s", p)
+	}
+}
+
+func TestTheMapNamesTheFilesAsTheEvidenceKeepsThem(t *testing.T) {
+	dir := "/data/evidence/abc/1"
+	rd := Round{Evidence: []EvidenceFile{{Name: "go-test.txt", Size: 3}, {Name: "before-run.txt", Size: 5}, {Name: "after-run-2.txt", Size: 4}},
+		Flattened: []string{"before/run.txt: kept as before-run.txt", "after/run.txt: kept as after-run-2.txt"}}
+	got := mapProofs([]string{"one"}, map[int]Proof{1: {Files: []string{dir + "/go-test.txt", "$KAMAR_EVIDENCE/before/run.txt", "after/run.txt", "gone/x.txt"}}}, rd, dir)
+	if want := []string{"go-test.txt", "before-run.txt", "after-run-2.txt", "gone/x.txt"}; !slices.Equal(got[0].Files, want) {
+		t.Errorf("files = %q, want %q", got[0].Files, want)
+	}
+	if lacks := unproven(got, rd, dir); len(lacks) != 1 || !strings.HasSuffix(lacks[0], "gone/x.txt is not in this round's evidence") {
+		t.Errorf("unproven = %q", lacks)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -152,14 +153,45 @@ func proofsOf(reply string) (string, map[int]Proof) {
 }
 
 // mapProofs is the evidence map of a round over the task's points: each point with what the agent said of it, nothing
-// when it said nothing.
-func mapProofs(points []string, given map[int]Proof) []Proof {
+// when it said nothing. A file it cites that the round's evidence keeps under another name, as one cited by its path
+// or moved out of a subfolder, goes by that name, for the page and the reviewer to find it.
+func mapProofs(points []string, given map[int]Proof, rd Round, dir string) []Proof {
+	sizes, flattened := evidenceSizes(rd), flattenedNames(rd)
 	out := make([]Proof, len(points))
 	for i, p := range points {
 		out[i] = given[i+1]
 		out[i].Point = p
+		if len(out[i].Files) > 0 {
+			out[i].Files = slices.Clone(out[i].Files)
+		}
+		for j, f := range out[i].Files {
+			if name := evidenceNameOf(f, dir, flattened); name != f {
+				if _, ok := sizes[name]; ok {
+					out[i].Files[j] = name
+				}
+			}
+		}
 	}
 	return out
+}
+
+func evidenceSizes(rd Round) map[string]int64 {
+	sizes := map[string]int64{}
+	for _, f := range rd.Evidence {
+		sizes[f.Name] = f.Size
+	}
+	return sizes
+}
+
+// flattenedNames are the names a round's evidence keeps the files moved out of a subfolder with, by their path.
+func flattenedNames(rd Round) map[string]string {
+	flattened := map[string]string{}
+	for _, f := range rd.Flattened {
+		if orig, kept, ok := strings.Cut(f, ": kept as "); ok {
+			flattened[orig] = kept
+		}
+	}
+	return flattened
 }
 
 // evidenceNameOf is the name under which a round's evidence keeps a file an agent cites: as it left it, out of its
@@ -178,16 +210,8 @@ func evidenceNameOf(cited, dir string, flattened map[string]string) string {
 // unproven is what a round's evidence map lacks: each point it does not cover, and each file it cites that the
 // round's evidence does not have or has empty. Nothing when the task does not say when it is done.
 func unproven(proofs []Proof, rd Round, dir string) []string {
-	sizes := map[string]int64{}
-	for _, f := range rd.Evidence {
-		sizes[f.Name] = f.Size
-	}
-	flattened := map[string]string{}
-	for _, f := range rd.Flattened {
-		if orig, kept, ok := strings.Cut(f, ": kept as "); ok {
-			flattened[orig] = kept
-		}
-	}
+	sizes := evidenceSizes(rd)
+	flattened := flattenedNames(rd)
 	var lacks []string
 	for i, p := range proofs {
 		switch {
