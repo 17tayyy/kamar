@@ -82,7 +82,8 @@ type Task struct {
 	State   string    `json:"state"`
 	// Why is why it ended as it did, when it did not end done, or what went wrong after, such as publishing.
 	Why string `json:"why,omitempty"`
-	// Ended says it is not in the backlog, queued or running: the rates count only the tasks that ended.
+	// Ended says it is not in the backlog, queued, running or waiting for an answer: the rates count only the tasks
+	// that ended. One that waits is not done yet, and would leave the rates the moment a person answers it.
 	Ended   bool     `json:"ended"`
 	Rounds  int      `json:"rounds"`
 	Reasons []string `json:"round_reasons"`
@@ -151,7 +152,7 @@ func Measure(in Input, loc *time.Location) Task {
 	t := in.Task
 	m := Task{ID: t.ID, Repo: in.Repo, Task: firstLine(t.Text), Created: t.Created, Week: WeekOf(t.Created, loc).Format(time.DateOnly),
 		State: string(t.State), PR: t.PRURL}
-	m.Ended = !slices.Contains([]store.State{store.Backlog, store.Queued, store.Running}, t.State)
+	m.Ended = !slices.Contains([]store.State{store.Backlog, store.Queued, store.Running, store.Waiting}, t.State)
 	var r factory.Report
 	if len(t.Report) > 0 {
 		_ = json.Unmarshal(t.Report, &r)
@@ -358,6 +359,9 @@ func Summarize(repo, week string, tasks []Task) Summary {
 			s.Merged++
 			merge = append(merge, *t.ToMerge)
 		}
+		if store.State(t.State) == store.Waiting {
+			s.Waiting++
+		}
 		if !t.Ended {
 			continue
 		}
@@ -383,8 +387,6 @@ func Summarize(repo, week string, tasks []Task) Summary {
 			s.Failed++
 		case store.Cancelled:
 			s.Cancelled++
-		case store.Waiting:
-			s.Waiting++
 		case store.NotDone:
 			s.NotDone++
 		}

@@ -275,15 +275,16 @@ func TestWeeksSumTheTasksOfEachRepositoryAndOfAll(t *testing.T) {
 	if all == nil || api == nil || web == nil || before == nil || rep.Summaries[0].Repo != "" {
 		t.Fatalf("summaries = %+v", rep.Summaries)
 	}
-	// Seven tasks this week, six of them ended: first and minors went without anyone, returned had a person.
-	if all.Tasks != 7 || all.Ended != 6 || all.Autonomous != 2 || *all.AutonomousRate != 2.0/6 {
+	// Seven tasks this week, five of them ended, without the queued one and the one that waits for an answer: first
+	// and minors went without anyone, returned had a person.
+	if all.Tasks != 7 || all.Ended != 5 || all.Autonomous != 2 || *all.AutonomousRate != 2.0/5 {
 		t.Errorf("autonomous %d of %d (%d tasks), rate %v", all.Autonomous, all.Ended, all.Tasks, *all.AutonomousRate)
 	}
-	if all.FirstPass != 3 || *all.FirstPassRate != 0.5 {
+	if all.FirstPass != 3 || *all.FirstPassRate != 0.6 {
 		t.Errorf("first pass %d, rate %v", all.FirstPass, *all.FirstPassRate)
 	}
-	// Rounds of the ended ones: 1, 2, 2, 1, 1, 3.
-	if *all.MedianRounds != 1.5 {
+	// Rounds of the ended ones: 1, 2, 2, 1, 3.
+	if *all.MedianRounds != 2 {
 		t.Errorf("median rounds %v", *all.MedianRounds)
 	}
 	if all.Done != 3 || all.Waiting != 1 || all.Failed != 1 || all.NeedsHuman != 1 {
@@ -339,5 +340,24 @@ func TestReasonsCountTogetherWithoutWhatIsTheirOwn(t *testing.T) {
 		if got := Reason(in); got != want {
 			t.Errorf("Reason(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestAnsweringATaskThatWaitsDoesNotRaiseTheRates(t *testing.T) {
+	alone := Measure(Input{Task: withPR(seeded(t, "alone", store.Done, []factory.Round{{Number: 1, Gates: passed, Review: approve}}, ""))}, time.UTC)
+	stuck := Measure(Input{Task: seeded(t, "stuck", store.NeedsHuman, []factory.Round{{Number: 1, Gates: broken}}, "the gates still fail after 1 rounds")}, time.UTC)
+	asked := []factory.Round{{Number: 1, Asked: "Which?"}}
+	waits := Measure(Input{Task: seeded(t, "asked", store.Waiting, asked, "")}, time.UTC)
+	answered := Measure(Input{Task: seeded(t, "asked", store.Queued, asked, ""), Replies: []store.Reply{{After: store.Waiting, By: store.ByUser}}}, time.UTC)
+	if waits.Ended || answered.Ended {
+		t.Fatalf("a task that waits ended %v, answered %v", waits.Ended, answered.Ended)
+	}
+	before := Summarize("", "2026-11-16", []Task{alone, stuck, waits})
+	after := Summarize("", "2026-11-16", []Task{alone, stuck, answered})
+	if *before.AutonomousRate != 0.5 || *after.AutonomousRate != 0.5 || *before.FirstPassRate != *after.FirstPassRate || before.Ended != 2 {
+		t.Errorf("before answering %d ended, rate %v; after %v", before.Ended, *before.AutonomousRate, *after.AutonomousRate)
+	}
+	if before.Waiting != 1 || after.Waiting != 0 || after.Interventions.Answered != 1 || after.Intervened != 1 {
+		t.Errorf("before: waiting %d; after: waiting %d, %+v", before.Waiting, after.Waiting, after.Interventions)
 	}
 }

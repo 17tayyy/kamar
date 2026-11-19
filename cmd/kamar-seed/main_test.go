@@ -195,7 +195,7 @@ func TestTheSeededTasksMeasureWhatTheirCasesSay(t *testing.T) {
 			rounds = append(rounds, w.State+": "+w.Why)
 		}
 	}
-	if sum.Tasks != 10 || sum.Ended != 10 || sum.Autonomous != 4 || sum.FirstPass != 3 || sum.Failed != 1 || sum.NeedsHuman != 1 ||
+	if sum.Tasks != 10 || sum.Ended != 9 || sum.Autonomous != 4 || sum.FirstPass != 3 || sum.Failed != 1 || sum.NeedsHuman != 1 ||
 		sum.Waiting != 1 || sum.Merged != 2 || sum.Intervened != 3 {
 		t.Errorf("the weeks = %+v", sum)
 	}

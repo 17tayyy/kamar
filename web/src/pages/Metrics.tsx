@@ -187,7 +187,7 @@ export function Metrics() {
                   <Line key={r} label={t(("metrics.reason." + r) as Key)} n={now.round_reasons[r] || 0} />
                 ))}
               </Breakdown>
-              <Breakdown title={t("metrics.ended")} n={now.ended}>
+              <Breakdown title={t("metrics.ended")} n={now.ended + now.waiting}>
                 {(["done", "needs_human", "failed", "waiting", "not_done", "cancelled"] as const).map((s) => (
                   <Line key={s} label={stateName(s)} n={now[s]} />
                 ))}
