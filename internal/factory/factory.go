@@ -157,6 +157,10 @@ type Round struct {
 	// Cut says the round was cut short before it ended, as when the kamar running it stopped; its agent goes on in
 	// its session.
 	Cut bool `json:",omitempty"`
+	// Minors says the round was the agent's one turn at the minor findings of a review that approved the change, and
+	// Left is what of them the agent says it leaves unfixed as of this round, each with why.
+	Minors bool     `json:",omitempty"`
+	Left   []string `json:",omitempty"`
 }
 
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
@@ -228,8 +232,9 @@ var (
 // Run works a task in rounds: an agent makes the change in a worktree of kamar's clone, kamar commits what it left
 // uncommitted, the gates judge the branch, and a reviewer reads it. When a gate fails or the reviewer asks for
 // changes, the same agent fixes it in the next round; once the rounds run out, the task needs a person. When the
-// agent asks the user something, the task stops there and waits for the answer, which goes on with it as t.Reply. A
-// run that stops short, by its limits or ctx, returns the report so far and the error.
+// reviewer approves with minor findings, the agent has one more round, once per task and outside the limit, to fix
+// them or say why not. When the agent asks the user something, the task stops there and waits for the answer, which
+// goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	r, err := f.runTask(ctx, t)
 	return redactReport(r, t.Secrets), err
@@ -243,6 +248,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	var session, feedback, reviewedAt string
 	var reviewed *Review
 	before, answered, cut := 0, false, false
+	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
+	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
+	extra, minors, minorsHad := 0, false, false
 	var err error
 	// inFlight is the round whose implementing agent runs, for Progress to hear of the session it starts, and sent
 	// the session Progress last heard of for it.
@@ -309,6 +317,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			return r, nil
 		}
 	}
+	minorsHad = slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors })
 	// said is what the user told the agent besides the task, in earlier rounds, to go on and while it worked, for the
 	// reviewer to judge the change against.
 	var said []string
@@ -332,23 +341,29 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
 		}
-		round := Round{Number: before + n}
+		round := Round{Number: before + n + extra, Minors: minors}
 		var prompt string
 		var perr error
 		switch {
-		case n == 1 && t.Prior != nil:
+		case minors:
+			minors = false
+			prompt, perr = minorPrompt(r.Worktree, feedback)
+		case n+extra == 1 && t.Prior != nil:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
 			round.Told = strings.TrimSpace(t.Reply)
 			heardMu.Lock()
 			said = append(said, round.Told)
 			heardMu.Unlock()
-		case n == 1:
+		case n+extra == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
 		if perr != nil {
 			return r, perr
+		}
+		if minorsHad && !round.Minors {
+			prompt += minorsReminder(minorFindings(r.Rounds))
 		}
 		prompt += f.writeIn(summaryIn)
 		started, _ := r.Worktree.Head(ctx)
@@ -399,6 +414,17 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			break
 		}
 		round.Verified = verifiedOf(round.Agent.Text)
+		if minorsHad {
+			round.Left = notFixedOf(round.Agent.Text)
+		}
+		if round.Agent.IsError && round.Minors {
+			end(round)
+			feedback = "Your last run stopped before it finished (" + round.Agent.Subtype + "). Check where you were with git " +
+				"status and git log, and finish it.\n"
+			extra++
+			n--
+			continue
+		}
 		if round.Agent.IsError || len(r.Commits) == 0 {
 			end(round)
 			r.Why = "the agent left no changes"
@@ -457,6 +483,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if !gates.Passed(round.Gates) {
 			end(round)
 			feedback = gateFeedback(round.Gates)
+			if round.Minors {
+				// The round at the minor findings does not count, nor does the fix of what it broke.
+				extra++
+				n--
+				continue
+			}
 			if n == f.rounds() {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds", n)
 			}
@@ -488,10 +520,22 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			r.NeedsHuman, r.Why = true, "the reviewer changed files, which kamar undid"
 		case review.Invalid != "":
 			r.NeedsHuman, r.Why = true, "the reviewer gave no verdict: "+review.Invalid
+		case !review.Approved() && round.Minors:
+			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			extra++
+			n--
+			continue
 		case !review.Approved() && n == f.rounds():
 			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
 		case !review.Approved():
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			continue
+		case !minorsHad && len(review.Findings) > 0:
+			// The minor findings go back to the agent once, in a round of their own that does not count.
+			feedback, reviewed, reviewedAt = listFindings(review.Findings), &review, head
+			minors, minorsHad = true, true
+			extra++
+			n--
 			continue
 		}
 		break
@@ -727,8 +771,34 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	if err != nil || !dirty {
 		return false, err
 	}
-	return true, w.CommitAll(ctx, f.Identity, "Uncommitted work of the agent\n\nTask: "+firstLine(t.Text))
+	return true, w.CommitAll(ctx, f.Identity, leftoversSubject+"\n\nTask: "+firstLine(t.Text))
 }
+
+// minorFindings are the minor findings that went back to the agent in the task's round at them, or none.
+func minorFindings(rounds []Round) []Finding {
+	i := slices.IndexFunc(rounds, func(rd Round) bool { return rd.Minors })
+	if i < 1 || rounds[i-1].Review == nil {
+		return nil
+	}
+	return rounds[i-1].Review.Findings
+}
+
+// stillLeft is what the agent says it leaves unfixed of the minor findings, as of the last round since its round at
+// them that ended with its say: one cut short, or that asked the user, leaves it to the round that goes on.
+func stillLeft(rounds []Round) []string {
+	var left []string
+	had := false
+	for _, rd := range rounds {
+		had = had || rd.Minors
+		if had && !rd.Cut && rd.Asked == "" && !rd.Agent.IsError {
+			left = rd.Left
+		}
+	}
+	return left
+}
+
+// leftoversSubject is the subject of the commit kamar makes of what an agent left uncommitted.
+const leftoversSubject = "Uncommitted work of the agent"
 
 // worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
 func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {

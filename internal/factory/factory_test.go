@@ -41,7 +41,8 @@ func source(t *testing.T) string {
 
 // fake is a claude that is the implementer, or the reviewer when it gets a schema. It keeps each call's prompt and
 // arguments in its state folder. The implementer commits a change to work.txt, unless state/implementer says to do
-// something else, and says what state/says-<n> holds, as JSON string content, for the n-th call. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
+// something else, and says what state/says-<n> holds, as JSON string content, for the n-th call, which ends in error
+// with the subtype in state/error-<n> when there is one. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
 // "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict.
 type fake struct {
 	bin   string
@@ -75,7 +76,9 @@ case " $* " in
 *)
 	if [ -f "$S/implementer" ]; then sh "$S/implementer"; else echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"; fi
 	res=$(cat "$S/says-$n" 2>/dev/null || echo "Did it.")
-	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"'"$res"'","session_id":"impl-1","num_turns":2}' ;;
+	sub=success; err=false
+	if [ -f "$S/error-$n" ]; then sub=$(cat "$S/error-$n"); err=true; fi
+	printf '%s\n' '{"type":"result","subtype":"'"$sub"'","is_error":'"$err"',"result":"'"$res"'","session_id":"impl-1","num_turns":2}' ;;
 esac
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -182,12 +185,190 @@ func TestATaskTheReviewerKeepsRejectingNeedsAHuman(t *testing.T) {
 	}
 }
 
-func TestMinorFindingsDoNotBlock(t *testing.T) {
+func TestMinorFindingsGoBackToTheAgentOnce(t *testing.T) {
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "verdict-2", "minor")
+	fk.set(t, "says-3", `Fixed the name.\n- **Not fixed:** the minor problem, since the task wants it so.\nVerified: ran it.`)
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Rounds) != 2 || len(r.Commits) != 2 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if rd := r.Rounds[1]; !rd.Minors || rd.Number != 2 || !slices.Equal(rd.Left, []string{"the minor problem, since the task wants it so."}) ||
+		rd.Review == nil || !rd.Review.Approved() || r.Rounds[0].Minors {
+		t.Errorf("the round at the minor findings = %+v", rd)
+	}
+	minor := fk.get(t, "prompt-3")
+	if !strings.Contains(minor, "approved it, with these minor findings") || !strings.Contains(minor, "[minor] work.txt:1: the minor problem Fix: do it right") ||
+		!strings.Contains(minor, `"Not fixed:"`) {
+		t.Errorf("the minor findings went back as:\n%s", minor)
+	}
+	if again := fk.get(t, "prompt-4"); !strings.Contains(again, "already read this change") || !strings.Contains(again, "..HEAD") {
+		t.Errorf("the review after the minor round was asked as:\n%s", again)
+	}
+	if n := strings.TrimSpace(fk.get(t, "count")); n != "4" {
+		t.Errorf("the minor findings of the second review opened another round: %s runs", n)
+	}
+
+	body := f.PullRequest(r, task).Body
+	if !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, since the task wants it so.\n") {
+		t.Errorf("the body does not say what the agent left:\n%s", body)
+	}
+	if !strings.Contains(body, "## What the agent says\n\nFixed the name.\n") {
+		t.Errorf("the body repeats what the agent left in its summary:\n%s", body)
+	}
+
+	fk.set(t, "verdict-3", "minor")
+	task.Prior, task.Reply = &r, "Also add a second line."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || len(r2.Rounds) != 3 || r2.Rounds[2].Minors {
+		t.Fatalf("after going on, the minor findings went back again: %+v, %v", r2, err)
+	}
+}
+
+func TestAMajorFindingAfterTheMinorRoundGoesBackAsBefore(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "verdict-2", "major")
 	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
-	if err != nil || !r.Done() || len(r.Rounds) != 1 || len(r.Rounds[0].Review.Findings) != 1 {
+	if err != nil || !r.Done() || len(r.Rounds) != 3 || !r.Rounds[1].Minors || r.Rounds[1].Review.Approved() || r.Rounds[2].Minors {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if fix := fk.get(t, "prompt-5"); !strings.Contains(fix, "needs another round") || !strings.Contains(fix, "[major] work.txt:1: the major problem") {
+		t.Errorf("the major finding went back as:\n%s", fix)
+	}
+
+	fk = newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "verdict-2", "major")
+	fk.set(t, "verdict-3", "major")
+	fk.set(t, "verdict-4", "major")
+	r, err = fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || r.Done() || !r.NeedsHuman || len(r.Rounds) != 4 || !strings.Contains(r.Why, "after 2 rounds") {
 		t.Errorf("report = %+v, %v", r, err)
+	}
+}
+
+func TestAMajorAfterTheMinorRoundDoesNotSpendTheLastRound(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "verdict-2", "major")
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 3 || r.Rounds[1].Review.Approved() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if fix := fk.get(t, "prompt-5"); !strings.Contains(fix, "needs another round") || !strings.Contains(fix, "[major] work.txt:1: the major problem") {
+		t.Errorf("the major finding went back as:\n%s", fix)
+	}
+}
+
+func TestTheMinorRoundCannotSpendTheLastRound(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
+		Gates: []gates.Gate{{Name: "not-two", Command: "test $(wc -l < work.txt) -ne 2 || { echo two lines; exit 1; }"}}})
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 3 || !r.Rounds[1].Minors || gates.Passed(r.Rounds[1].Gates) {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if fix := fk.get(t, "prompt-4"); !strings.Contains(fix, "These checks failed") || !strings.Contains(fix, "needs another round") {
+		t.Errorf("the minor round's broken gates went back as:\n%s", fix)
+	}
+}
+
+func TestAnAgentThatStopsInTheMinorRoundGetsARoundToFinish(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "error-3", "error_during_execution")
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() || r.NeedsHuman || r.Why != "" || len(r.Rounds) != 3 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if rd := r.Rounds[1]; !rd.Minors || !rd.Agent.IsError || rd.Gates != nil || rd.Review != nil {
+		t.Errorf("the minor round = %+v", rd)
+	}
+	fix := fk.get(t, "prompt-4")
+	if !strings.Contains(fix, "needs another round") || !strings.Contains(fix, "stopped before it finished (error_during_execution)") ||
+		!strings.Contains(fix, "[minor] work.txt:1: the minor problem") {
+		t.Errorf("the round to finish was asked as:\n%s", fix)
+	}
+	if rd := r.Rounds[2]; rd.Minors || rd.Review == nil || !rd.Review.Approved() {
+		t.Errorf("the round to finish = %+v", rd)
+	}
+}
+
+func TestTheFixOfWhatTheMinorRoundBrokeDoesNotCount(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
+		Gates: []gates.Gate{{Name: "not-2-or-3", Command: "l=$(wc -l < work.txt); test $l -ne 2 -a $l -ne 3 || { echo $l lines; exit 1; }"}}})
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 4 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+}
+
+func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "verdict-2", "major")
+	fk.set(t, "says-3", `Left one.\nNot fixed: the minor problem, for now.\nVerified: ran it.`)
+	fk.set(t, "says-5", `Fixed both.\nVerified: ran it.`)
+	f := fk.factory(t, true)
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Rounds) != 3 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if fix := fk.get(t, "prompt-5"); !strings.Contains(fix, "[minor] work.txt:1: the minor problem") || !strings.Contains(fix, `"Not fixed:"`) {
+		t.Errorf("the round after the minor one was not asked what it still leaves:\n%s", fix)
+	}
+	if body := f.PullRequest(r, task).Body; strings.Contains(body, "chose not to fix") {
+		t.Errorf("the body lists what a later round fixed:\n%s", body)
+	}
+
+	fk = newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "says-3", `Looking at them.\nQUESTION FOR THE USER\nKeep the name?`)
+	fk.set(t, "says-4", `Kept the name.\nNot fixed: the minor problem, as the user said.\nVerified: ran it.`)
+	f = fk.factory(t, true)
+	r, err = f.Run(context.Background(), task)
+	if err != nil || r.Question != "Keep the name?" || !r.Rounds[1].Minors {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	task.Prior, task.Reply = &r, "Keep it."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || len(r2.Rounds) != 3 {
+		t.Fatalf("after the answer: %+v, %v", r2, err)
+	}
+	if goOn := fk.get(t, "prompt-4"); !strings.Contains(goOn, "[minor] work.txt:1: the minor problem") {
+		t.Errorf("the round that went on was not reminded of the minor findings:\n%s", goOn)
+	}
+	if body := f.PullRequest(r2, task).Body; !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, as the user said.\n") {
+		t.Errorf("the body lacks what the agent left after going on:\n%s", body)
+	}
+}
+
+func TestTheReviewerJudgesAgainstTheTask(t *testing.T) {
+	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"goes against what the task asks", "or against what the user said after it, is at least major",
+		"do not make up problems"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the reviewer's prompt lacks %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "would be nice but need not") {
+		t.Errorf("the reviewer is still told minor findings need not be fixed:\n%s", p)
 	}
 }
 

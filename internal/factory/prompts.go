@@ -38,6 +38,13 @@ Fix what needs fixing, run the lint, the type checks and the tests of what you c
 When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. End it with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
+var minorTemplate = template.Must(template.New("minor").Parse(`A reviewer read your change on {{.Branch}} and approved it, with these minor findings:
+{{.Findings}}
+You have one round for them, and no more after it: fix each one, or leave it when you have a good reason. Run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must.
+
+When you finish, reply with a short summary: at most three points, of one line each, saying what you changed. Then, for each finding you left, a line that starts with "{{.Marker}}", in these words whatever language you write in, and says the finding in a few words and why you left it; the user reads those lines in the pull request. End with a "Verified:" line, as before. No introduction and no closing remarks.
+`))
+
 var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Cut}}Your last run was cut short before it finished: the kamar running it stopped. Whatever you had changed is still in this worktree; check where you were with git status and git log before going on.
 
 {{end}}{{if .Answered}}The user answered your question:{{else}}The user read how the task went, and tells you how to go on:{{end}}
@@ -121,6 +128,41 @@ func secretAsked(reply string) (says, name, why string) {
 	return reply, "", ""
 }
 
+// notFixedMarker starts each line with which an agent says a minor finding it chose not to fix, and why.
+const notFixedMarker = "Not fixed:"
+
+// notFixedOf are the minor findings an agent says it chose not to fix, each with why, from the lines of its reply that
+// start with notFixedMarker.
+func notFixedOf(reply string) []string {
+	var left []string
+	for _, line := range strings.Split(reply, "\n") {
+		if what := notFixedLine(line); what != "" {
+			left = append(left, what)
+		}
+	}
+	return left
+}
+
+func notFixedLine(line string) string {
+	line = strings.TrimLeft(strings.TrimSpace(line), "-*•> _")
+	if len(line) < len(notFixedMarker) || !strings.EqualFold(line[:len(notFixedMarker)], notFixedMarker) {
+		return ""
+	}
+	return strings.TrimSpace(strings.Trim(line[len(notFixedMarker):], " *_"))
+}
+
+// minorsReminder has an agent that went on after its round at the minor findings say again which of them it still
+// leaves, for the pull request to list only those.
+func minorsReminder(findings []Finding) string {
+	return "\nA reviewer's minor findings came back to you once, for you to fix each or say why not:\n" + listFindings(findings) +
+		"In your summary, give again a line that starts with \"" + notFixedMarker + "\" for each of them you still leave, with why, " +
+		"even if you said so before, and none for those that are fixed: only those lines reach the pull request.\n"
+}
+
+func minorPrompt(w repo.Worktree, findings string) (string, error) {
+	return execute(minorTemplate, map[string]string{"Branch": w.Branch, "Findings": findings, "Marker": notFixedMarker})
+}
+
 func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, error) {
 	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered, "Cut": cut})
 }
@@ -149,14 +191,14 @@ The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..H
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
 Judge the change against the task:
-- Does it do what the task asks, all of it, and nothing the task does not ask for?
+- Does it do what the task asks, all of it, and nothing the task does not ask for? A problem that goes against what the task asks, its why, what to do and when it is done, or against what the user said after it, is at least major, however small it looks.
 - Is it correct? Look for bugs, cases it misses, and behaviour it breaks elsewhere.
 - Were tests changed only where the task is about them? Were any weakened so they pass?
 - Does it follow the repository's conventions, and its CLAUDE.md if it has one?
 
 The checks (build, lint, tests) already passed: do not run them again. What was already wrong before this change is not part of this review.
 
-Report only real problems, each with its file and line, what is wrong and what would fix it. A blocker or major finding is something that must change before this merges; a minor one would be nice but need not. No findings is a fine answer: do not make up problems to have something to say.
+Report only real problems, each with its file and line, what is wrong and what would fix it. A blocker or major finding is something that must change before this merges; a minor one is worth fixing, and the agent gets one round to fix it or say why not. No findings is a fine answer: do not make up problems to have something to say.
 
 How to write it: the summary in one or two sentences on the change as a whole. At most six findings, the ones that matter most first, folding together those that share a cause; each problem in one or two sentences that say what is wrong and what it breaks, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))

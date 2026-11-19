@@ -27,7 +27,7 @@ func (r Report) Publishable() bool {
 }
 
 // Publish pushes the branch of a done task, or of one that needs a person, and opens a draft pull request for it. Its
-// title is the task's one commit, or the first line of the task, marked when a person has to take over.
+// title is the subject of the branch's first commit, marked when a person has to take over.
 func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, error) {
 	if !r.Publishable() {
 		return github.Opened{}, ErrNotDone
@@ -55,12 +55,9 @@ func pushed(ctx context.Context, r Report, p Publisher) bool {
 
 // PullRequest is the draft pull request of a task's branch as its report stands.
 func (f Factory) PullRequest(r Report, t Task) github.PR {
-	title := clip(firstLine(t.Text), 72)
-	if len(r.Commits) == 1 && !slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.CommittedBy }) {
-		title = r.Commits[0]
-	}
+	title := prTitle(r, t)
 	if r.NeedsHuman {
-		title = clip("[needs human] "+title, 80)
+		title = "[needs human] " + title
 	}
 	return github.PR{
 		Title: title,
@@ -71,19 +68,31 @@ func (f Factory) PullRequest(r Report, t Task) github.PR {
 	}
 }
 
+// prTitle is the subject of the branch's first commit, the one of its main change, whole: the next ones tend to be
+// fixes. Commits kamar made of what an agent left uncommitted do not count; with no other, it is the first line of the
+// task.
+func prTitle(r Report, t Task) string {
+	for _, c := range r.Commits {
+		if !strings.HasPrefix(c, leftoversSubject) {
+			return c
+		}
+	}
+	return clip(firstLine(t.Text), 72)
+}
+
 // prWords are the words of the text kamar adds to a pull request, in one language.
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
-	flaky, verified, page                                                                    string
+	flaky, verified, page, notFixed                                                          string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
 	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
-	"Verified", "The evidence of the trial and the whole task, in kamar: %s"}
+	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
-	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s"}
+	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -108,11 +117,20 @@ func prBody(r Report, t Task, language, address string) string {
 	if last.Verified != "" {
 		summary = withoutVerified(summary)
 	}
+	if slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors }) {
+		summary = withoutNotFixed(summary)
+	}
 	if summary != "" {
 		b.WriteString("\n## " + w.agentSays + "\n\n" + summary + "\n")
 	}
 	if last.Verified != "" {
 		b.WriteString("\n## " + w.verified + "\n\n" + last.Verified + "\n")
+	}
+	if left := stillLeft(r.Rounds); len(left) > 0 {
+		b.WriteString("\n## " + w.notFixed + "\n\n")
+		for _, l := range left {
+			b.WriteString("- " + l + "\n")
+		}
 	}
 	if v := last.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
@@ -160,6 +178,18 @@ func clip(s string, n int) string {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// withoutNotFixed is an agent's summary without the lines that say what it chose not to fix, which the pull request
+// says on their own.
+func withoutNotFixed(summary string) string {
+	var kept []string
+	for _, line := range strings.Split(summary, "\n") {
+		if notFixedLine(line) == "" {
+			kept = append(kept, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // withoutVerified is an agent's summary without its "Verified:" lines, which the pull request says on their own.
