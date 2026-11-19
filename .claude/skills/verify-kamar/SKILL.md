@@ -162,6 +162,9 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
 - trying the change, when the repository says how, it leaves `log.md` and a one-pixel `double.png` as evidence;
 - if the task's text says `[ask]`, its first round in a worktree asks `Should double.txt say yes or no?` instead,
   ending with `QUESTION FOR THE USER`, so the task waits for an answer;
+- asked for an evidence map, as for a task with a «Hecho cuando» or "Done when" list, it cites what it left for every
+  point; if the task's text says `[skip-proof]`, its first round in a worktree leaves the last point out, so kamar
+  sends that round back to it without a review;
 - as the reviewer it approves; asked what it learned, nothing.
 
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's

@@ -51,7 +51,7 @@ func evidenceNote(dir string) string {
 // what the trial left running. It says what the agent saw, the session to go on in, and whether the change moved,
 // as when the trial found a problem and the agent fixed it. The agent leaves its evidence in evidence, the round's
 // folder, beside what it left there while working.
-func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session, evidence string) (agent.Result, string, bool, error) {
+func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session, evidence string, points []string) (agent.Result, string, bool, error) {
 	select {
 	case trialSlot <- struct{}{}:
 	case <-ctx.Done():
@@ -62,6 +62,9 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	prompt, err := trialPrompt(t.Verify, evidence)
 	if err != nil {
 		return agent.Result{}, "", false, err
+	}
+	if len(points) > 0 {
+		prompt += proofsAsk(points)
 	}
 	prompt += f.writeIn("Write your reply in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
 	started, _ := w.Head(ctx)

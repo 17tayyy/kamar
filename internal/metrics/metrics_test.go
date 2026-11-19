@@ -77,6 +77,15 @@ func TestEachTaskSaysItsRoundsWhyAndWhoSteppedIn(t *testing.T) {
 			autonomous: true,
 		},
 		{
+			name: "sent back for its evidence map before the review",
+			in: Input{Task: withPR(seeded(t, "unproven", store.Done, []factory.Round{
+				{Number: 1, Gates: passed, Unproven: []string{`point 2, "tests": the map cites no file for it`}},
+				{Number: 2, Gates: passed, Review: approve},
+			}, ""))},
+			reasons:    []string{ForTask, ForEvidence},
+			autonomous: true,
+		},
+		{
 			name: "with findings a person gave back after it finished",
 			in: Input{Task: withPR(seeded(t, "returned", store.Done, []factory.Round{
 				{Number: 1, Gates: passed, Review: approve},

@@ -754,6 +754,10 @@ type roundView struct {
 	EvidenceFlattened []string       `json:"evidence_flattened,omitempty"`
 	// Cut says the round was cut short before it ended, as when the computer running it stopped.
 	Cut bool `json:"cut,omitempty"`
+	// Proofs is the agent's evidence map, each point of when the task is done with the files that show it or why it
+	// could not, and Unproven what kamar found it lacks, which sent the round back to the agent without a review.
+	Proofs   []factory.Proof `json:"proofs,omitempty"`
+	Unproven []string        `json:"unproven,omitempty"`
 }
 
 // evidenceView is a file of a round's evidence, with where a paired device reads it.
@@ -852,7 +856,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
-			Cut: rd.Cut && t.State != store.Running}
+			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven}
 		if rd.Tried || len(rd.Evidence) > 0 {
 			rv.Evidence = s.evidence(t.ID, rd.Number)
 		}

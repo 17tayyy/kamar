@@ -94,6 +94,7 @@ func world(t *testing.T) (*Server, map[string]string) {
 	s.Start(ids["done"])
 	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's"}, Rounds: []factory.Round{{Number: 1,
 		Agent:  agent.Result{Text: "Retried the webhooks.", Turns: 4, SessionID: "s-42"},
+		Proofs: []factory.Proof{{Point: "It retries", Files: []string{"go-test.txt"}}, {Point: "CI passes", NotDone: "it runs on the PR"}},
 		Review: &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}}}}})
 	s.Finish(ids["done"], store.Done, r, "")
 	s.SetPR(ids["done"], 7, "https://github.com/acme/api/pull/7")
@@ -224,6 +225,9 @@ func TestTasksAndWhatCameOfThem(t *testing.T) {
 	if v.Asked != "Make it done\nwith detail" || len(v.Rounds) != 1 || v.Rounds[0].AgentSaid != "Retried the webhooks." ||
 		v.Rounds[0].Review == nil || !v.Rounds[0].Review.Approved || len(v.Rounds[0].Review.Findings) != 1 || v.Commits[0] != "feat: retry" {
 		t.Errorf("get_task = %+v", v)
+	}
+	if p := v.Rounds[0].Proofs; len(p) != 2 || p[0].Files[0] != "go-test.txt" || p[1].NotDone != "it runs on the PR" {
+		t.Errorf("the evidence map = %+v", p)
 	}
 	if v.Resume != `cd '/w/it'\''s' && claude --resume s-42` || v.ResumeOn != "server" {
 		t.Errorf("going on in Claude Code: %q on %q", v.Resume, v.ResumeOn)

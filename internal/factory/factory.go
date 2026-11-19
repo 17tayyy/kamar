@@ -162,6 +162,11 @@ type Round struct {
 	// Left is what of them the agent says it leaves unfixed as of this round, each with why.
 	Minors bool     `json:",omitempty"`
 	Left   []string `json:",omitempty"`
+	// Proofs is the agent's evidence map, each point of when the task is done with the files of the round's evidence
+	// that show it, when the task says when it is done; Unproven is what kamar found it lacks, which sent the round back
+	// to the agent before any review.
+	Proofs   []Proof  `json:",omitempty"`
+	Unproven []string `json:",omitempty"`
 }
 
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
@@ -217,12 +222,12 @@ func (r Report) Usage() agent.Usage {
 	return u
 }
 
-// Done reports whether the task is finished: its last round's agent ended well, left commits, every gate passed and
-// the reviewer, when there is one, approved.
+// Done reports whether the task is finished: its last round's agent ended well, left commits, every gate passed, its
+// evidence map lacked nothing and the reviewer, when there is one, approved.
 func (r Report) Done() bool {
 	l := r.Last()
 	return len(r.Rounds) > 0 && !r.NeedsHuman && r.Question == "" && !l.Agent.IsError && len(r.Commits) > 0 &&
-		gates.Passed(l.Gates) && (l.Review == nil || l.Review.Approved())
+		gates.Passed(l.Gates) && len(l.Unproven) == 0 && (l.Review == nil || l.Review.Approved())
 }
 
 var (
@@ -353,6 +358,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			return texts
 		}
 	}
+	points := donePoints(t.Text)
 	for n := 1; n <= f.rounds(); n++ {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
@@ -384,6 +390,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 		if eerr != nil {
 			return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
+		}
+		if len(points) > 0 {
+			prompt += proofsAsk(points)
 		}
 		prompt += evidenceNote(evidence)
 		prompt += f.writeIn(summaryIn)
@@ -435,6 +444,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			end(round)
 			break
 		}
+		var given map[int]Proof
+		if len(points) > 0 {
+			round.Agent.Text, given = proofsOf(round.Agent.Text)
+		}
 		round.Verified = verifiedOf(round.Agent.Text)
 		if minorsHad {
 			round.Left = notFixedOf(round.Agent.Text)
@@ -463,7 +476,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
 			inFlight = &round
-			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence)
+			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points)
 			inFlight = nil
 			round.Tried = true
 			keep(&round)
@@ -474,6 +487,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 			if trial.SessionID != "" {
 				session = trial.SessionID
+			}
+			if _, g := proofsOf(trial.Text); g != nil && len(points) > 0 {
+				given = g
 			}
 			if v := verifiedOf(trial.Text); v != "" {
 				round.Verified = v
@@ -497,6 +513,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if !round.Tried {
 			keep(&round)
 		}
+		if len(points) > 0 {
+			round.Proofs = mapProofs(points, given, round, evidence)
+		}
 		if !gates.Passed(round.Gates) {
 			end(round)
 			feedback = gateFeedback(round.Gates)
@@ -514,6 +533,20 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if !f.Review {
 			end(round)
 			break
+		}
+		// What can be checked without judgement goes back to the agent before a reviewer reads the change.
+		if round.Unproven = unproven(round.Proofs, round, evidence); len(round.Unproven) > 0 {
+			end(round)
+			feedback = proofsFeedback(round.Unproven, evidence)
+			if round.Minors {
+				extra++
+				n--
+				continue
+			}
+			if n == f.rounds() {
+				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)
+			}
+			continue
 		}
 		head, herr := r.Worktree.Head(ctx)
 		if herr != nil {

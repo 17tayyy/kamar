@@ -50,6 +50,12 @@ export interface EvidenceFile {
   url: string;
 }
 
+export interface Proof {
+  point: string;
+  files?: string[];
+  not_done?: string;
+}
+
 export interface Round {
   number: number;
   agent_said?: string;
@@ -64,6 +70,8 @@ export interface Round {
   evidence_dropped?: string[];
   evidence_flattened?: string[];
   cut?: boolean;
+  proofs?: Proof[];
+  unproven?: string[];
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
   review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
 }
@@ -605,7 +613,7 @@ export interface Interventions {
   by_kamar?: number;
 }
 
-export type RoundReason = "task" | "gates" | "review" | "minors" | "person" | "kamar" | "unfinished";
+export type RoundReason = "task" | "gates" | "review" | "minors" | "person" | "kamar" | "evidence" | "unfinished";
 
 export interface MetricsTask {
   id: string;

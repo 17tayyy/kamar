@@ -97,10 +97,13 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			"checks do not reach, say so as a finding.\n"
 	}
 	var dirs []string
+	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
-		dir := EvidenceDir(f.Data, id, n)
-		dirs = []string{dir}
 		prompt += evidencePrompt(dir, round.Evidence, round.Dropped, round.Flattened)
+	}
+	if round.Tried || len(round.Proofs) > 0 {
+		dirs = []string{dir}
+		prompt += proofsPrompt(round.Proofs, dir)
 	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
