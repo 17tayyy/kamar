@@ -45,7 +45,7 @@ func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
 	}
 	select {
 	case <-userDone:
-		t.Error("the user's Claude Code was stopped")
+		t.Errorf("the user's Claude Code was stopped: %v (pid %d)", user.ProcessState, user.Process.Pid)
 	default:
 	}
 }
