@@ -448,7 +448,7 @@ func writeEvidence(dir, what string) ([]factory.EvidenceFile, error) {
 		if err := os.WriteFile(filepath.Join(dir, f.name), f.data, 0o600); err != nil {
 			return nil, err
 		}
-		files = append(files, factory.EvidenceFile{Name: f.name, Kind: factory.EvidenceKind(f.name), Size: int64(len(f.data))})
+		files = append(files, factory.EvidenceFile{Name: f.name, Kind: factory.EvidenceKind(f.name, bytes.NewReader(f.data)), Size: int64(len(f.data))})
 	}
 	return files, nil
 }

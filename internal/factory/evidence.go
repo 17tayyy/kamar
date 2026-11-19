@@ -1,12 +1,15 @@
 package factory
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -22,21 +25,90 @@ const (
 	EvidenceTaskMax int64 = 200 << 20
 )
 
-// evidenceKinds are the files a trial may leave as evidence, by extension, and what they are.
-var evidenceKinds = map[string]string{
+// mediaKinds are the images and videos a trial may leave as evidence, by extension. Any other file is evidence when
+// it is UTF-8 text, a log.
+var mediaKinds = map[string]string{
 	".png": "image", ".jpg": "image", ".jpeg": "image",
 	".webm": "video", ".mp4": "video",
-	".md": "log", ".json": "log", ".txt": "log", ".log": "log",
 }
 
 var evidenceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 
-// EvidenceKind is what a file of evidence is, image, video or log, by its name, or nothing when it may not be one.
-func EvidenceKind(name string) string {
-	if !evidenceName.MatchString(name) {
+const (
+	badName = "only names of up to 100 letters, digits, dots, dashes and underscores, starting with a letter or a digit, are kept"
+	binary  = "binary, and only images (png, jpg), videos (webm, mp4) and text files are kept"
+)
+
+// EvidenceName says whether a file of evidence may be called name.
+func EvidenceName(name string) bool {
+	return evidenceName.MatchString(name)
+}
+
+// MediaKind is image or video when name is one by its extension, or nothing.
+func MediaKind(name string) string {
+	return mediaKinds[strings.ToLower(filepath.Ext(name))]
+}
+
+// EvidenceKind is what a file of evidence called name is, image, video or log, the last one when content is UTF-8
+// text without null bytes whatever its name, or nothing when it may not be evidence.
+func EvidenceKind(name string, content io.Reader) string {
+	if !EvidenceName(name) {
 		return ""
 	}
-	return evidenceKinds[strings.ToLower(filepath.Ext(name))]
+	if kind := MediaKind(name); kind != "" {
+		return kind
+	}
+	if isText(content) {
+		return "log"
+	}
+	return ""
+}
+
+// isText says whether r holds valid UTF-8 without null bytes, read a piece at a time.
+func isText(r io.Reader) bool {
+	buf := make([]byte, 64<<10)
+	carry := 0
+	for {
+		n, err := r.Read(buf[carry:])
+		chunk := buf[:carry+n]
+		if bytes.IndexByte(chunk[carry:], 0) >= 0 {
+			return false
+		}
+		end := len(chunk)
+		if err == nil {
+			// A rune cut by the end of the piece is read whole with the next one.
+			for i := 1; i <= utf8.UTFMax-1 && i <= len(chunk); i++ {
+				if utf8.RuneStart(chunk[len(chunk)-i]) {
+					if !utf8.FullRune(chunk[len(chunk)-i:]) {
+						end = len(chunk) - i
+					}
+					break
+				}
+			}
+		}
+		if !utf8.Valid(chunk[:end]) {
+			return false
+		}
+		carry = copy(buf, chunk[end:])
+		switch {
+		case err == io.EOF:
+			return true
+		case err != nil:
+			return false
+		}
+	}
+}
+
+func fileKind(name, path string) string {
+	if MediaKind(name) != "" {
+		return MediaKind(name)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	return EvidenceKind(name, f)
 }
 
 // EvidenceDir is where the evidence of a task's round is, under kamar's data.
@@ -52,9 +124,21 @@ type EvidenceFile struct {
 }
 
 // Evidence is the evidence a round's folder holds, by name, with what in it may not be evidence and why, such as a
-// file of another type, one too big, or one past what the task may keep: what is left of the task's EvidenceTaskMax
+// binary file that is not an image nor a video, one too big, or one past what the task may keep: what is left of the task's EvidenceTaskMax
 // once its other rounds take theirs.
 func Evidence(dir string, left int64) ([]EvidenceFile, []string) {
+	return evidence(dir, left, true)
+}
+
+// KeptEvidence is the evidence a round's folder holds once kamar kept in it only what may be evidence, as
+// keepEvidence and an upload to the server do: by name and size, without reading the files again, as any one that is
+// not an image nor a video was kept because it is text.
+func KeptEvidence(dir string) []EvidenceFile {
+	kept, _ := evidence(dir, EvidenceTaskMax, false)
+	return kept
+}
+
+func evidence(dir string, left int64, read bool) ([]EvidenceFile, []string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil
@@ -63,20 +147,34 @@ func Evidence(dir string, left int64) ([]EvidenceFile, []string) {
 	var dropped []string
 	for _, e := range entries {
 		info, err := e.Info()
-		switch {
-		case err != nil:
+		if err != nil {
 			continue
+		}
+		kind := ""
+		if info.Mode().IsRegular() && EvidenceName(e.Name()) && info.Size() <= EvidenceFileMax {
+			switch {
+			case read:
+				kind = fileKind(e.Name(), filepath.Join(dir, e.Name()))
+			case MediaKind(e.Name()) != "":
+				kind = MediaKind(e.Name())
+			default:
+				kind = "log"
+			}
+		}
+		switch {
 		case !info.Mode().IsRegular():
 			dropped = append(dropped, e.Name()+": not a file")
-		case EvidenceKind(e.Name()) == "":
-			dropped = append(dropped, e.Name()+": only png, jpg, webm, mp4, md, json, txt and log files are kept")
+		case !EvidenceName(e.Name()):
+			dropped = append(dropped, e.Name()+": "+badName)
 		case info.Size() > EvidenceFileMax:
 			dropped = append(dropped, fmt.Sprintf("%s: %s, more than the %s a file may take", e.Name(), size(info.Size()), size(EvidenceFileMax)))
+		case kind == "":
+			dropped = append(dropped, e.Name()+": "+binary)
 		case info.Size() > left:
 			dropped = append(dropped, fmt.Sprintf("%s: %s, past the %s a task may keep", e.Name(), size(info.Size()), size(EvidenceTaskMax)))
 		default:
 			left -= info.Size()
-			kept = append(kept, EvidenceFile{Name: e.Name(), Kind: EvidenceKind(e.Name()), Size: info.Size()})
+			kept = append(kept, EvidenceFile{Name: e.Name(), Kind: kind, Size: info.Size()})
 		}
 	}
 	return kept, dropped
@@ -90,8 +188,7 @@ func EvidenceLeft(data, id string, skip int) int64 {
 		if n, err := strconv.Atoi(rd.Name()); err != nil || n == skip {
 			continue
 		}
-		kept, _ := Evidence(filepath.Join(data, "evidence", id, rd.Name()), EvidenceTaskMax)
-		for _, f := range kept {
+		for _, f := range KeptEvidence(filepath.Join(data, "evidence", id, rd.Name())) {
 			left -= f.Size
 		}
 	}
@@ -139,7 +236,7 @@ func keepEvidence(dir string, left int64, secrets map[string]string) ([]Evidence
 				}
 			}
 		}
-		kept, _ = Evidence(dir, left)
+		kept = KeptEvidence(dir)
 	}
 	return kept, dropped, flattened
 }
@@ -174,8 +271,8 @@ func flattenEvidence(dir string) (map[string]string, []string) {
 				return nil
 			}
 			name := strings.ReplaceAll(rel, "/", "-")
-			if EvidenceKind(name) == "" {
-				dropped = append(dropped, rel+": only png, jpg, webm, mp4, md, json, txt and log files are kept, with a name of letters, digits, dots, dashes and underscores")
+			if strings.HasPrefix(d.Name(), ".") || !EvidenceName(name) {
+				dropped = append(dropped, rel+": "+badName)
 				return nil
 			}
 			name = freeName(dir, name)
@@ -200,7 +297,7 @@ func freeName(dir, name string) string {
 		if i > 1 {
 			try = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(name, ext), i, ext)
 		}
-		if EvidenceKind(try) == "" {
+		if !EvidenceName(try) {
 			return ""
 		}
 		if _, err := os.Lstat(filepath.Join(dir, try)); os.IsNotExist(err) {

@@ -445,7 +445,7 @@ func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, 
 	ev.mu.Lock()
 	defer ev.mu.Unlock()
 	var dropped []string
-	kept, _ := factory.Evidence(dir, factory.EvidenceTaskMax)
+	kept := factory.KeptEvidence(dir)
 	for _, f := range kept {
 		path := filepath.Join(dir, f.Name)
 		if ev.sent[path] == f.Size {
@@ -457,6 +457,10 @@ func (w *Worker) sendEvidence(ctx context.Context, ev *evidenceSent, id string, 
 			w.say(fmt.Sprintf("%s: kamar's server keeps no more of its evidence, so %s stays here only", id, f.Name))
 			dropped = append(dropped, fmt.Sprintf("%s: %s, past the %d MB kamar's server keeps of a task", f.Name,
 				sizeOf(f.Size), factory.EvidenceTaskMax>>20))
+			ev.sent[path] = f.Size
+		case errors.Is(err, ErrNotEvidence):
+			w.say(fmt.Sprintf("%s: kamar's server does not keep %s, so it stays here only", id, f.Name))
+			dropped = append(dropped, f.Name+": "+ErrNotEvidence.Error())
 			ev.sent[path] = f.Size
 		case err != nil:
 			w.say(fmt.Sprintf("%s: sending its evidence %s: %v", id, f.Name, err))

@@ -21,13 +21,15 @@ import (
 func (s *Server) evidencePath(r *http.Request, id string) (string, int, error) {
 	round, err := strconv.Atoi(r.PathValue("round"))
 	name := r.PathValue("name")
-	if err != nil || round < 1 || factory.EvidenceKind(name) == "" {
-		return "", 0, errors.New("name a round and a png, jpg, webm, mp4, md, json, txt or log file of it")
+	if err != nil || round < 1 || !factory.EvidenceName(name) {
+		return "", 0, errors.New("name a round and a file of it, of letters, digits, dots, dashes and underscores")
 	}
 	return filepath.Join(factory.EvidenceDir(s.Data, id, round), name), round, nil
 }
 
-// taskEvidence sends a file of the evidence a task's agent left when it tried its change, to a paired device only.
+// taskEvidence sends a file of the evidence a task's agent left when it tried its change, to a paired device only:
+// its images and videos as such, and any other file, which kamar kept because it is text, as plain text, never as a
+// page or a script the browser may run, html and svg included.
 func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 	t, err := s.Store.Get(r.PathValue("id"))
 	if err != nil {
@@ -50,9 +52,11 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, fmt.Errorf("task %s has no such evidence", t.ID))
 		return
 	}
-	ctype := map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webm": "video/webm",
-		".mp4": "video/mp4", ".md": "text/plain; charset=utf-8", ".json": "application/json",
-		".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8"}[strings.ToLower(filepath.Ext(path))]
+	ctype, ok := map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webm": "video/webm",
+		".mp4": "video/mp4"}[strings.ToLower(filepath.Ext(path))]
+	if !ok {
+		ctype = "text/plain; charset=utf-8"
+	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -61,7 +65,7 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 }
 
 // putEvidence keeps a file of the evidence of a task a computer runs, once its trial ends, within what a file and the
-// task may take.
+// task may take, when it is an image, a video or text.
 func (s *Server) putEvidence(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.workTask(w, r)
 	if !ok {
@@ -77,7 +81,7 @@ func (s *Server) putEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	left := factory.EvidenceLeft(s.Data, t.ID, round)
-	kept, _ := factory.Evidence(filepath.Dir(path), factory.EvidenceTaskMax)
+	kept := factory.KeptEvidence(filepath.Dir(path))
 	for _, f := range kept {
 		if f.Name != filepath.Base(path) {
 			left -= f.Size
@@ -110,6 +114,19 @@ func (s *Server) putEvidence(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, http.StatusBadRequest, err)
 		return
+	}
+	if factory.MediaKind(path) == "" {
+		f, err := os.Open(tmp.Name())
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		kind := factory.EvidenceKind(filepath.Base(path), f)
+		f.Close()
+		if kind == "" {
+			fail(w, http.StatusUnprocessableEntity, fmt.Errorf("%s is binary, and kamar keeps only images (png, jpg), videos (webm, mp4) and text files", filepath.Base(path)))
+			return
+		}
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		fail(w, http.StatusInternalServerError, err)
