@@ -83,6 +83,9 @@ type Store struct {
 // DB is the database itself, for what keeps tables of its own in it, such as the vault of secrets.
 func (s *Store) DB() *sql.DB { return s.db }
 
+// migrations are the steps that make the database, in order; one applied steps up PRAGMA user_version. A published
+// step is never edited, as databases that ran it would not run it again: what changes goes in a new step at the end,
+// which TestPublishedMigrationsAreNotEdited enforces.
 var migrations = []string{`
 CREATE TABLE tasks (
 	id          TEXT PRIMARY KEY,
@@ -312,7 +315,15 @@ CREATE TABLE task_replies (
 	by    TEXT NOT NULL,
 	at    TEXT NOT NULL
 );
-CREATE INDEX task_replies_task ON task_replies(task, seq);`}
+CREATE INDEX task_replies_task ON task_replies(task, seq);`, `
+CREATE TABLE IF NOT EXISTS task_messages (
+	seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+	task      TEXT NOT NULL,
+	text      TEXT NOT NULL,
+	at        TEXT NOT NULL,
+	delivered TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS task_messages_task ON task_messages(task, seq);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
