@@ -97,10 +97,10 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			"checks do not reach, say so as a finding.\n"
 	}
 	var dirs []string
-	if round.Tried || len(round.Evidence) > 0 {
+	if round.Tried {
 		dir := EvidenceDir(f.Data, id, n)
 		dirs = []string{dir}
-		prompt += evidencePrompt(dir, round.Tried, round.Evidence, round.Dropped)
+		prompt += evidencePrompt(dir, round.Evidence, round.Dropped)
 	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
@@ -137,16 +137,12 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	return v, nil
 }
 
-// evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and, when tried, of
-// trying its change: where it is and what, for the reviewer to judge whether it shows the task done.
-func evidencePrompt(dir string, tried bool, files []EvidenceFile, dropped []string) string {
+// evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and trying its
+// change: where it is and what, for the reviewer to judge whether it shows the task done.
+func evidencePrompt(dir string, files []EvidenceFile, dropped []string) string {
 	var b strings.Builder
-	if tried {
-		b.WriteString("\nThis repository says how to try a change end to end, and the agent had a turn to do it. What it left " +
-			"while working and trying it, to show what it saw, is in " + dir + ", outside the worktree")
-	} else {
-		b.WriteString("\nWhat the agent left while working, to show what it saw, is in " + dir + ", outside the worktree")
-	}
+	b.WriteString("\nThis repository says how to try a change end to end, and the agent had a turn to do it. What it left " +
+		"while working and trying it, to show what it saw, is in " + dir + ", outside the worktree")
 	if len(files) == 0 {
 		b.WriteString(", and it is empty. Say so as a finding on the file \"evidence\": major, unless the agent said why it " +
 			"could not try the change, which makes it minor.\n")

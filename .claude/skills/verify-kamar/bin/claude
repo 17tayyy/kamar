@@ -36,7 +36,7 @@ case " $* " in
 	exit 0 ;;
 esac
 if [ -n "$KAMAR_EVIDENCE" ] && grep -q "Now try it end to end" "$S/prompt-$n"; then
-	printf '# Agent double\n\nNothing real was tried: the double only wrote this log and a blank screenshot.\n' > "$KAMAR_EVIDENCE/log.md"
+	printf '# Agent double\n\nNothing real was tried: the double only wrote this log and a one-pixel screenshot.\n' > "$KAMAR_EVIDENCE/log.md"
 	printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==' | base64 -d > "$KAMAR_EVIDENCE/double.png"
 	result "Verified: the agent double wrote a log and a screenshot; nothing real was tried."
 	exit 0

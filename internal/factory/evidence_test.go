@@ -124,7 +124,7 @@ func TestNoTrialNoEvidence(t *testing.T) {
 	}
 }
 
-func TestWhatTheAgentLeavesWithoutATrialIsKeptAndReviewed(t *testing.T) {
+func TestWhatTheAgentLeavesWithoutATrialIsKept(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "implementer", `n=$(cat "`+fk.state+`/count")
@@ -147,14 +147,7 @@ echo change >> work.txt && git add work.txt && git commit --quiet -m work
 	if log, _ := os.ReadFile(filepath.Join(dir, "before.txt")); !strings.Contains(string(log), "FAIL before") || strings.Contains(string(log), "sk-live-123") {
 		t.Errorf("before.txt = %q", log)
 	}
-	review := fk.get(t, "prompt-2")
-	if !strings.Contains(review, "What the agent left while working") || !strings.Contains(review, "- before.txt (log") {
-		t.Errorf("the reviewer's prompt:\n%s", review)
-	}
-	if args := fk.get(t, "args-2"); !strings.Contains(args, "--add-dir\n"+dir+"\n") {
-		t.Errorf("the reviewer cannot read the evidence: %s", args)
-	}
-	if len(r.Rounds) < 2 || len(r.Rounds[1].Evidence) != 0 || strings.Contains(fk.get(t, "prompt-4"), "What the agent left") {
+	if len(r.Rounds) < 2 || len(r.Rounds[1].Evidence) != 0 {
 		t.Errorf("the next round carries the first one's evidence: %+v", r.Rounds)
 	}
 }

@@ -159,7 +159,7 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
 
 - as the implementer it leaves what `sh test.sh` printed in its round's evidence (`double-test-<n>.txt`), commits a
   line to `double.txt` and says `Verified: …`;
-- trying the change, when the repository says how, it leaves `log.md` and a blank `double.png` as evidence;
+- trying the change, when the repository says how, it leaves `log.md` and a one-pixel `double.png` as evidence;
 - if the task's text says `[ask]`, its first round in a worktree asks `Should double.txt say yes or no?` instead,
   ending with `QUESTION FOR THE USER`, so the task waits for an answer;
 - as the reviewer it approves; asked what it learned, nothing.

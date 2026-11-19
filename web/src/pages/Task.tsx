@@ -68,17 +68,19 @@ function Activity({ task }: { task: TaskView }) {
               <b>{t("activity.agentAsked")}</b>
             </Event>
           )}
-          {(r.verified || r.tried || !!r.evidence?.length) && (
+          {(r.verified || r.tried || !!r.evidence?.length || !!r.evidence_dropped?.length) && (
             <Event
               glyph={<MonitorCheck size={13} color="var(--accent)" />}
               note={
                 <div className="note md-note">
                   {r.verified && <Markdown text={r.verified} />}
-                  {(r.tried || !!r.evidence?.length) && <Evidence task={task.id} round={r.number} files={r.evidence} dropped={r.evidence_dropped} />}
+                  {(r.tried || !!r.evidence?.length || !!r.evidence_dropped?.length) && (
+                    <Evidence task={task.id} round={r.number} tried={r.tried} files={r.evidence} dropped={r.evidence_dropped} />
+                  )}
                 </div>
               }
             >
-              <b>{t("activity.verified")}</b>
+              <b>{t(r.tried || r.verified ? "activity.verified" : "activity.evidence")}</b>
               {!!r.evidence?.length && <span className="faint"> · {tn("evidence.count", r.evidence.length)}</span>}
             </Event>
           )}
