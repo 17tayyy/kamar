@@ -65,13 +65,16 @@ type fakePublisher struct {
 	// ends.
 	head string
 	live bool
+	// branch is the branch it pushed last, and prHead the head of the pull request it opened last.
+	branch, prHead string
 }
 
-func (p *fakePublisher) Push(ctx context.Context, _ repo.Worktree) error {
+func (p *fakePublisher) Push(ctx context.Context, w repo.Worktree) error {
 	if p.live && ctx.Err() != nil {
 		return ctx.Err()
 	}
 	p.pushed++
+	p.branch = w.Branch
 	return nil
 }
 
@@ -87,7 +90,7 @@ func (p *fakePublisher) EditPR(_ context.Context, number int, pr github.PR) erro
 	return nil
 }
 
-func (p *fakePublisher) OpenPR(ctx context.Context, _ github.PR) (github.Opened, error) {
+func (p *fakePublisher) OpenPR(ctx context.Context, pr github.PR) (github.Opened, error) {
 	if p.live && ctx.Err() != nil {
 		return github.Opened{}, ctx.Err()
 	}
@@ -95,6 +98,7 @@ func (p *fakePublisher) OpenPR(ctx context.Context, _ github.PR) (github.Opened,
 		return github.Opened{}, errors.New("github is down")
 	}
 	p.opened++
+	p.prHead = pr.Head
 	return github.Opened{Number: 9, URL: "https://github.com/acme/api/pull/9"}, nil
 }
 
@@ -115,6 +119,25 @@ func TestADoneTaskGetsItsPullRequest(t *testing.T) {
 	}
 	if u, _, _ := s.Usage(); u.SevenDay.Utilization != 0.6 {
 		t.Errorf("the plan's usage was not kept: %+v", u)
+	}
+}
+
+func TestThePullRequestOfALinearIssuesTaskComesFromABranchWithTheIssue(t *testing.T) {
+	for issue, suffix := range map[string]string{"INT-245": "-int-245", "": "", "acme/api#3": ""} {
+		s, f := setup(t, "echo hi > done.txt")
+		p := &fakePublisher{}
+		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+		task, _ := s.Add(store.Task{Source: source(t), Issue: issue, Text: "Add done.txt", WantsPR: true})
+		if err := s.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Run(context.Background(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+		want := "kamar/" + task.ID + suffix
+		if got, _ := s.Get(task.ID); got.State != store.Done || got.PRNumber != 9 || p.branch != want || p.prHead != want {
+			t.Errorf("issue %q: pushed %q and opened from %q, want %q; task = %+v", issue, p.branch, p.prHead, want, got)
+		}
 	}
 }
 

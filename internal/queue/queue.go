@@ -99,7 +99,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 			f.Identity = id
 		}
 	}
-	ft := factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
+	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
 	if e.SetupFor != nil {
 		ft.Setup = e.SetupFor(t.Source)
 	}
@@ -287,7 +287,7 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 	if err != nil {
 		return github.Opened{}, err
 	}
-	pr, err := e.Factory.Publish(ctx, r, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}, p)
+	pr, err := e.Factory.Publish(ctx, r, factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}, p)
 	if err != nil {
 		return pr, err
 	}
@@ -313,7 +313,7 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error 
 	if !ok || t.PRNumber == 0 {
 		return nil
 	}
-	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, factory.Task{ID: t.ID, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}))
+	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}))
 }
 
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.
