@@ -96,3 +96,21 @@ func TestATaskWithoutALinearIssueKeepsItsBranch(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanupDeletesTheBranchOfALinearIssuesTaskWhateverItsWorktreeIsOn(t *testing.T) {
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	src := source(t)
+	r, _ := runAndPublish(t, f, Task{Source: src, Issue: "INT-245", Text: "Add work.txt",
+		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}})
+	clone := repo.CloneDir(f.Data, src)
+	git(t, r.Worktree.Dir, "switch", "--quiet", "--detach")
+	git(t, clone, "branch", "kamar/"+r.ID+"x", "origin/main")
+	git(t, clone, "branch", "kamar/other-int-245", "origin/main")
+	if err := f.Cleanup(context.Background(), src, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "branch", "--list", "kamar/*", "--format=%(refname:short)"); got != "kamar/"+r.ID+"x\nkamar/other-int-245" {
+		t.Errorf("branches left in the clone: %q", got)
+	}
+}

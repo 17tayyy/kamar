@@ -203,15 +203,19 @@ func (c Clone) RemoveWorktree(ctx context.Context, w Worktree) error {
 	return err
 }
 
+// LocalBranches are the clone's local branches that match any of the patterns, such as "kamar/ab12-*".
+func (c Clone) LocalBranches(ctx context.Context, patterns ...string) ([]string, error) {
+	out, err := git(ctx, c.Dir, append([]string{"branch", "--list", "--format=%(refname:short)"}, patterns...)...)
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
 // DeleteBranch removes a local branch of the clone, merged or not.
 func (c Clone) DeleteBranch(ctx context.Context, branch string) error {
 	_, err := git(ctx, c.Dir, "branch", "-D", branch)
 	return err
-}
-
-// CurrentBranch is the branch the worktree is on.
-func (w Worktree) CurrentBranch(ctx context.Context) (string, error) {
-	return git(ctx, w.Dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 }
 
 // Head is the commit the worktree is at.
