@@ -82,7 +82,7 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 			return err
 		}
 		task := ""
-		if id, ok := strings.CutPrefix(p.Head, "kamar/"); ok {
+		if id, ok := factory.TaskOfBranch(p.Head); ok {
 			if t, err := w.Store.Get(id); err == nil && t.ID == id {
 				task = id
 			}

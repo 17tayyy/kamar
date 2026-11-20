@@ -54,7 +54,9 @@ type world struct {
 	watcher      *Watcher
 	prompts      string
 	taskID       string
-	public       bool
+	// branch7 is the head of #7: kamar/<task> unless a test names it otherwise.
+	branch7 string
+	public  bool
 	// closed7 says #7, the task's, is merged.
 	closed7 bool
 	// extra answers what the world does not, when it says it did.
@@ -93,6 +95,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { w.store.Close() })
 	task, _ := w.store.Add(store.Task{Source: w.src, Text: "Retry the webhooks", Issue: "ENG-1"})
 	w.taskID = task.ID
+	w.branch7 = "kamar/" + task.ID
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	pull := func(n int, state, head, sha, merged, mergeCommit string) string {
@@ -112,9 +115,9 @@ func newWorld(t *testing.T) *world {
 				pull(8, "open", "b8", w.head8, "null", "null"),
 				func() string {
 					if w.closed7 {
-						return pull(7, "closed", "kamar/"+w.taskID, w.head7, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.head7))
+						return pull(7, "closed", w.branch7, w.head7, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.head7))
 					}
-					return pull(7, "open", "kamar/"+w.taskID, w.head7, "null", "null")
+					return pull(7, "open", w.branch7, w.head7, "null", "null")
 				}(),
 				pull(6, "closed", "six", w.head6, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.merge6)),
 			}, ",") + "]"))
@@ -178,6 +181,29 @@ func TestSyncFollowsEveryPullRequestAndRelease(t *testing.T) {
 	}
 	if synced, _ := w.store.Synced("acme/api"); synced.IsZero() {
 		t.Error("the repository was not marked synced")
+	}
+}
+
+func TestSyncFindsTheTaskOfABranchNamedAfterItsLinearIssue(t *testing.T) {
+	w := newWorld(t)
+	w.branch7 = factory.BranchOf(w.taskID, "ENG-1")
+	if w.branch7 != "kamar/"+w.taskID+"-eng-1" {
+		t.Fatalf("branch = %q", w.branch7)
+	}
+	var closed []string
+	w.watcher.Closed = func(_ context.Context, task string) { closed = append(closed, task) }
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if seven, _ := w.store.GetPull("acme/api", 7); seven.TaskID != w.taskID {
+		t.Errorf("#7 = %+v", seven)
+	}
+	w.closed7 = true
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(closed, []string{w.taskID}) {
+		t.Errorf("closed = %v", closed)
 	}
 }
 

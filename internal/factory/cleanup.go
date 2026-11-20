@@ -12,7 +12,14 @@ import (
 // Cleanup removes a task's worktree and its local branch, once its pull request is merged or closed: what it made
 // lives on in the pull request and GitHub's branch.
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
-	return f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id)
+	dir := filepath.Join(f.Data, "worktrees", id)
+	branch := "kamar/" + id
+	if b, err := (repo.Worktree{Dir: dir}).CurrentBranch(ctx); err == nil {
+		if of, ok := TaskOfBranch(b); ok && of == id {
+			branch = b
+		}
+	}
+	return f.removeWorktree(ctx, source, dir, branch)
 }
 
 func (f Factory) removeWorktree(ctx context.Context, source, dir, branch string) error {

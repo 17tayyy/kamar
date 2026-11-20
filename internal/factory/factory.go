@@ -26,9 +26,11 @@ import (
 )
 
 // Task is one piece of work on a repository: its id, where the repository is, what to do, and the checks that judge
-// it. OnEvent, when set, gets the events of its agents instead of the runner's OnEvent.
+// it. Issue is the issue it comes from, if any: a Linear one goes in its branch's name. OnEvent, when set, gets the
+// events of its agents instead of the runner's OnEvent.
 type Task struct {
 	ID      string
+	Issue   string
 	Source  string
 	Base    string
 	Text    string
@@ -852,7 +854,7 @@ const leftoversSubject = "Uncommitted work of the agent"
 
 // worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
 func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
-	return f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), "kamar/"+id)
+	return f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), BranchOf(id, t.Issue))
 }
 
 // setup runs the repository's setup command in a new worktree, with where it is, its clone, the task and a free

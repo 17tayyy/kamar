@@ -209,6 +209,11 @@ func (c Clone) DeleteBranch(ctx context.Context, branch string) error {
 	return err
 }
 
+// CurrentBranch is the branch the worktree is on.
+func (w Worktree) CurrentBranch(ctx context.Context) (string, error) {
+	return git(ctx, w.Dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+}
+
 // Head is the commit the worktree is at.
 func (w Worktree) Head(ctx context.Context) (string, error) {
 	return git(ctx, w.Dir, "rev-parse", "HEAD")
