@@ -242,19 +242,21 @@ func (w *Watcher) automerging(r config.Repo, name string, p store.Pull) bool {
 	return r.MergesSafe() || (mark != "" && mark != Declined)
 }
 
-// automerge keeps what kamar read of a pull request's checks and marks the pull
+// automerge keeps what kamar read of a pull request's checks, when it could read them, and marks the pull
 // request to be merged, or takes kamar's mark off, by Assess. It returns how the pull request is to be merged now,
 // empty when it is not.
-func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method string, checks []github.Check) (string, error) {
+func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method string, checks []github.Check, read bool) (string, error) {
 	if p.TaskID == "" {
 		return method, nil
 	}
-	checked, err := json.Marshal(CheckedOf(p.Pull.HeadSHA, checks))
-	if err != nil {
-		return method, err
-	}
-	if err := w.Store.SetFlag(ChecksRead(name, p.Pull.Number), string(checked)); err != nil {
-		return method, err
+	if read {
+		checked, err := json.Marshal(CheckedOf(p.Pull.HeadSHA, checks))
+		if err != nil {
+			return method, err
+		}
+		if err := w.Store.SetFlag(ChecksRead(name, p.Pull.Number), string(checked)); err != nil {
+			return method, err
+		}
 	}
 	mark, _, _ := w.Store.Flag(ByKamar(name, p.Pull.Number))
 	mine := mark != "" && mark != Declined
@@ -262,6 +264,14 @@ func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method str
 		return method, nil
 	}
 	v := Assess(w.Store, r, p)
+	if !read {
+		// Without the checks of now, kamar puts no mark, and keeps its own unless something else says to take it off.
+		if !mine || method == "" {
+			return method, nil
+		}
+		v.Missing = slices.DeleteFunc(v.Missing, func(m Missing) bool { return m == Missing{Code: MissChecks, Detail: "unread"} })
+		v.Ready = v.Mode == config.AutoMergeSafe && len(v.Missing) == 0 && p.Pull.Open()
+	}
 	switch {
 	case v.Ready && method == "" && mark != Declined:
 		if err := w.Store.SetFlag(ByKamar(name, p.Pull.Number), p.Pull.HeadSHA); err != nil {

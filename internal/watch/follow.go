@@ -50,11 +50,15 @@ func (w *Watcher) Follow(ctx context.Context) error {
 				if !strings.Contains(err.Error(), ": 403 ") || !w.toldForbidden(name) {
 					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 				}
-				// Kamar keeps its mark as it was until it reads the checks again.
+				if auto {
+					if _, err := w.automerge(r, name, p, method, nil, false); err != nil {
+						errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+					}
+				}
 				continue
 			}
 			if auto {
-				if method, err = w.automerge(r, name, p, method, checks); err != nil {
+				if method, err = w.automerge(r, name, p, method, checks, true); err != nil {
 					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 					continue
 				}

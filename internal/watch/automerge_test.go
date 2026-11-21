@@ -387,3 +387,39 @@ func TestKamarKeepsItsMarkWhenItCannotReadTheChecks(t *testing.T) {
 		t.Errorf("after a red check, the flags are %q %q", method, mark)
 	}
 }
+
+func TestWithoutReadingTheChecksKamarStillTakesItsMarkOff(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		do   func(*testing.T, *safeWorld)
+	}{
+		{"a new commit", func(t *testing.T, w *safeWorld) { w.newCommit(t) }},
+		{"automerge off", func(t *testing.T, w *safeWorld) { w.setMode(config.AutoMergeOff) }},
+		{"a new risk", func(t *testing.T, w *safeWorld) {
+			w.brief(t, w.head7, factory.Brief{Summary: "Retries the webhooks.", Risks: []factory.BriefRisk{{Level: "high", What: "loops", New: true}}})
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newSafeWorld(t, config.AutoMergeSafe)
+			w.state = "blocked"
+			w.follow(t)
+			if method, _ := w.flags(); method != "squash" {
+				t.Fatalf("kamar did not mark #7: %q", method)
+			}
+			w.checks = "error"
+			c.do(t, w)
+			w.watcher.Follow(context.Background())
+			if method, mark := w.flags(); method != "" || mark != "" {
+				t.Errorf("kamar's mark stays: %q %q", method, mark)
+			}
+		})
+	}
+
+	// Nor does it put a mark it cannot judge.
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.checks = "error"
+	w.watcher.Follow(context.Background())
+	if method, mark := w.flags(); method != "" || mark != "" {
+		t.Errorf("kamar marked #7 without reading its checks: %q %q", method, mark)
+	}
+}
