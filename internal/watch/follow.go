@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -99,9 +100,35 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	if sha == p.Pull.HeadSHA || n >= CIFixes {
 		return nil
 	}
+	notes := map[int64][]github.Annotation{}
+	var real []github.Check
+	why := ""
+	for _, c := range failed {
+		if c.ID != 0 {
+			if ns, err := client.Annotations(ctx, gr, c.ID); err == nil {
+				notes[c.ID] = ns
+			}
+		}
+		if r := notStarted(c, notes[c.ID]); r != "" {
+			why = cmp.Or(why, r)
+			continue
+		}
+		real = append(real, c)
+	}
+	if len(real) == 0 {
+		told := "cinotrun:" + t.ID
+		if was, _, _ := w.Store.Flag(told); was == p.Pull.HeadSHA {
+			return nil
+		}
+		if err := w.Store.SetFlag(told, p.Pull.HeadSHA); err != nil {
+			return err
+		}
+		w.say("%s's CI could not run on #%d (commit %s), so task %s does not go on: %s", repo.Name(t.Source), p.Pull.Number, short(p.Pull.HeadSHA), t.ID, why)
+		return nil
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Kamar: the CI of your pull request #%d failed on commit %s. Fix what fails, commit and stop; kamar pushes it.\n", p.Pull.Number, short(p.Pull.HeadSHA))
-	for i, c := range failed {
+	for i, c := range real {
 		if i == 5 {
 			break
 		}
@@ -109,15 +136,11 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 		if c.Summary != "" {
 			b.WriteString("  " + strings.ReplaceAll(clip(c.Summary, 1500), "\n", "\n  ") + "\n")
 		}
-		if c.ID != 0 {
-			if notes, err := client.Annotations(ctx, gr, c.ID); err == nil {
-				for j, a := range notes {
-					if j == 20 {
-						break
-					}
-					fmt.Fprintf(&b, "  %s:%d [%s] %s\n", a.Path, a.Line, a.Level, clip(strings.TrimSpace(a.Message), 400))
-				}
+		for j, a := range notes[c.ID] {
+			if j == 20 {
+				break
 			}
+			fmt.Fprintf(&b, "  %s:%d [%s] %s\n", a.Path, a.Line, a.Level, clip(strings.TrimSpace(a.Message), 400))
 		}
 	}
 	if err := w.Store.GoOnForKamar(t.ID, b.String()); err != nil {
@@ -128,6 +151,33 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	}
 	w.say("%s's CI failed: task %s goes on to fix it (%d of %d)", repo.Name(t.Source), t.ID, n+1, CIFixes)
 	return nil
+}
+
+// notStarted is what GitHub said when it did not start a check's job for the account's billing (failed payments, a
+// spending limit or no Actions minutes left), or "" when the check ran: then its failure is the code's.
+func notStarted(c github.Check, notes []github.Annotation) string {
+	texts := []string{c.Summary}
+	for _, a := range notes {
+		texts = append(texts, a.Message)
+	}
+	for _, text := range texts {
+		for _, line := range strings.Split(text, "\n") {
+			l := strings.ToLower(line)
+			has := func(s ...string) bool {
+				for _, x := range s {
+					if strings.Contains(l, x) {
+						return true
+					}
+				}
+				return false
+			}
+			if has("spending limit", "payments have failed", "payment has failed", "billing issue") ||
+				has("minutes") && has("used all", "used 100%", "run out", "ran out", "no remaining", "no more") {
+				return strings.TrimSpace(line)
+			}
+		}
+	}
+	return ""
 }
 
 // mergeWhenReady marks a draft ready once its checks pass, and merges it when GitHub says nothing blocks it.

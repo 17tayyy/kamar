@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -407,4 +408,113 @@ func TestKamarFollowsItsPullRequestsAfterOpeningThem(t *testing.T) {
 	if task, _ := w.store.Get(w.taskID); task.State != store.Done {
 		t.Errorf("the task goes on again for the same commit: %s", task.State)
 	}
+}
+
+const notStartedNote = "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"
+
+// ciWorld is a world whose #7, the task's done pull request, has these check runs on its head, each with its
+// annotations by id; what Follow says is kept in said.
+func ciWorld(t *testing.T, runs string, notes map[int]string) (*world, *[]string) {
+	t.Helper()
+	w := newWorld(t)
+	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/commits/"+w.head7+"/check-runs"):
+			rw.Write([]byte(`{"check_runs":[` + runs + `]}`))
+		case strings.HasSuffix(r.URL.Path, "/annotations"):
+			var id int
+			fmt.Sscanf(r.URL.Path[strings.Index(r.URL.Path, "/check-runs/")+len("/check-runs/"):], "%d", &id)
+			rw.Write([]byte(cmp.Or(notes[id], "[]")))
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			rw.Write([]byte(`{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"success"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/status"):
+			rw.Write([]byte(`{"statuses":[]}`))
+		default:
+			return false
+		}
+		return true
+	}
+	said := &[]string{}
+	w.watcher.Say = func(s string) { *said = append(*said, s) }
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.store.Start(w.taskID)
+	w.store.Finish(w.taskID, store.Done, []byte(`{"Worktree":{"Dir":"/w"},"Rounds":[{"Agent":{"SessionID":"s"}}]}`), "")
+	return w, said
+}
+
+func notStartedRun(id int, name string) string {
+	return fmt.Sprintf(`{"id":%d,"name":%q,"status":"completed","conclusion":"failure","html_url":"https://ci/%d","output":{"title":"","summary":""}}`, id, name, id)
+}
+
+func notStartedNotes(ids ...int) map[int]string {
+	notes := map[int]string{}
+	for _, id := range ids {
+		notes[id] = fmt.Sprintf(`[{"path":".github","start_line":1,"annotation_level":"failure","message":%q}]`, notStartedNote)
+	}
+	return notes
+}
+
+func TestACIThatCouldNotRunForBillingDoesNotHaveTheTaskGoOn(t *testing.T) {
+	w, said := ciWorld(t, notStartedRun(51, "test")+","+notStartedRun(52, "lint")+
+		`,{"id":53,"name":"web","status":"completed","conclusion":"failure","html_url":"https://ci/53","output":{"title":"No minutes","summary":"You've used all of your included GitHub Actions minutes for this month."}}`,
+		notStartedNotes(51, 52))
+	for range 3 {
+		if err := w.watcher.Follow(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, _ := w.store.Get(w.taskID)
+	if task.State != store.Done || task.Reply != "" {
+		t.Errorf("the task goes on with a CI that could not run: %s %q", task.State, task.Reply)
+	}
+	if tries, _, _ := w.store.Flag("cifix:" + w.taskID); tries != "" {
+		t.Errorf("a CI that could not run spends a try: %q", tries)
+	}
+	if len(*said) != 1 || !strings.Contains((*said)[0], "could not run on #7") || !strings.Contains((*said)[0], "spending limit") {
+		t.Errorf("kamar said %q, not once that the CI could not run and why", *said)
+	}
+	t.Logf("kamar said: %q", *said)
+}
+
+func TestAFailingCIStillHasTheTaskGoOn(t *testing.T) {
+	w, said := ciWorld(t,
+		`{"id":41,"name":"test","status":"completed","conclusion":"failure","html_url":"https://ci/41","output":{"title":"2 tests failed","summary":"TestRetry failed"}}`,
+		map[int]string{41: `[{"path":"retry.go","start_line":12,"annotation_level":"failure","message":"want 3 tries, got 1"}]`})
+	if err := w.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := w.store.Get(w.taskID)
+	if task.State != store.Queued || !strings.Contains(task.Reply, "test (failure) https://ci/41") || !strings.Contains(task.Reply, "retry.go:12 [failure] want 3 tries, got 1") {
+		t.Errorf("the task does not go on with its failing CI: %s %q", task.State, task.Reply)
+	}
+	if tries, _, _ := w.store.Flag("cifix:" + w.taskID); tries != "1 "+w.head7 {
+		t.Errorf("the try is not counted: %q", tries)
+	}
+	if len(*said) != 1 || !strings.Contains((*said)[0], "goes on to fix it (1 of 2)") {
+		t.Errorf("kamar said %q", *said)
+	}
+	t.Logf("kamar said: %q\nthe task's reply:\n%s", *said, task.Reply)
+}
+
+func TestATaskGoesOnOnlyWithTheFailuresOfACIThatRan(t *testing.T) {
+	notes := notStartedNotes(51)
+	notes[41] = `[{"path":"retry.go","start_line":12,"annotation_level":"failure","message":"want 3 tries, got 1"}]`
+	w, said := ciWorld(t, notStartedRun(51, "deploy-preview")+
+		`,{"id":41,"name":"test","status":"completed","conclusion":"failure","html_url":"https://ci/41","output":{"title":"2 tests failed","summary":"TestRetry failed"}}`, notes)
+	if err := w.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := w.store.Get(w.taskID)
+	if task.State != store.Queued || !strings.Contains(task.Reply, "test (failure) https://ci/41") || !strings.Contains(task.Reply, "want 3 tries, got 1") {
+		t.Errorf("the task does not go on with the failure that ran: %s %q", task.State, task.Reply)
+	}
+	if strings.Contains(task.Reply, "deploy-preview") || strings.Contains(task.Reply, "spending limit") {
+		t.Errorf("the task is told of a job that never started: %q", task.Reply)
+	}
+	if len(*said) != 1 || !strings.Contains((*said)[0], "goes on to fix it (1 of 2)") {
+		t.Errorf("kamar said %q", *said)
+	}
+	t.Logf("kamar said: %q\nthe task's reply:\n%s", *said, task.Reply)
 }
