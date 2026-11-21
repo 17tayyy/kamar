@@ -221,6 +221,12 @@ type Repo struct {
 	// (BriefsAsk), or, left empty, on its own if the repository is private and when asked if it is public, where
 	// anyone can open a pull request.
 	Briefs string `yaml:"briefs,omitempty" json:"briefs"`
+	// AutoMerge says whether kamar merges on its own the pull requests of its tasks that meet every safe condition
+	// (AutoMergeSafe), or never (AutoMergeOff, or left empty). AutoMergeProtected, when set, replaces the paths such a
+	// pull request may not touch, and AutoMergeLines how many lines it may change at most.
+	AutoMerge          string   `yaml:"automerge,omitempty" json:"automerge"`
+	AutoMergeProtected []string `yaml:"automerge_protected,omitempty" json:"automerge_protected"`
+	AutoMergeLines     int      `yaml:"automerge_lines,omitempty" json:"automerge_lines"`
 }
 
 // The ways a repository's pull requests get briefed.
@@ -228,6 +234,38 @@ const (
 	BriefsAuto = "auto"
 	BriefsAsk  = "ask"
 )
+
+// The ways kamar merges the pull requests of its tasks on its own.
+const (
+	AutoMergeOff  = "off"
+	AutoMergeSafe = "safe"
+)
+
+// DefaultProtected are the paths a pull request merged on its own may not touch, unless the repository says others:
+// its CI, its deploy scripts, kamar's secrets and access, and the sums of its published migrations.
+var DefaultProtected = []string{".github/**", "scripts/deploy*", "internal/vault/**", "internal/access/**", "internal/store/testdata/migrations.sha256"}
+
+// DefaultAutoMergeLines is how many lines, added and removed, a pull request merged on its own may change at most.
+const DefaultAutoMergeLines = 400
+
+// MergesSafe says whether kamar merges on its own the pull requests of its tasks that meet every safe condition.
+func (r Repo) MergesSafe() bool { return r.AutoMerge == AutoMergeSafe }
+
+// Protected are the paths a pull request of the repository merged on its own may not touch.
+func (r Repo) Protected() []string {
+	if len(r.AutoMergeProtected) > 0 {
+		return r.AutoMergeProtected
+	}
+	return DefaultProtected
+}
+
+// MaxLines is how many lines a pull request of the repository merged on its own may change at most.
+func (r Repo) MaxLines() int {
+	if r.AutoMergeLines > 0 {
+		return r.AutoMergeLines
+	}
+	return DefaultAutoMergeLines
+}
 
 // Release says how a repository reaches production: with a tag that matches Tags, "v*" when neither is set, or with
 // every merge into Branch. Sections and Files say what the page of the next release shows of each pull request: the
@@ -319,6 +357,12 @@ func (c *Config) check() error {
 		if r.Briefs != "" && r.Briefs != BriefsAuto && r.Briefs != BriefsAsk {
 			return fmt.Errorf("%s: briefs %q: say auto, ask, or leave it out", r.Source, r.Briefs)
 		}
+		if r.AutoMerge != "" && r.AutoMerge != AutoMergeOff && r.AutoMerge != AutoMergeSafe {
+			return fmt.Errorf("%s: automerge %q: say off or safe", r.Source, r.AutoMerge)
+		}
+		if r.AutoMergeLines < 0 {
+			return fmt.Errorf("%s: automerge_lines %d: give how many lines at most, or leave it out", r.Source, r.AutoMergeLines)
+		}
 		if seen[r.Source] {
 			return fmt.Errorf("%s is listed twice", r.Source)
 		}
@@ -376,6 +420,7 @@ func (c Config) clone() Config {
 	c.Repos = slices.Clone(c.Repos)
 	for i := range c.Repos {
 		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
+		c.Repos[i].AutoMergeProtected = slices.Clone(c.Repos[i].AutoMergeProtected)
 	}
 	c.Projects = slices.Clone(c.Projects)
 	c.Notify.Off = slices.Clone(c.Notify.Off)

@@ -289,7 +289,8 @@ var tools = []tool{
 			"choices it made that nobody asked for, its risks with the area each falls in, what to look at before merging, " +
 			"what it does beyond what it was asked and what it mixes in; also the files it touches, the task kamar made it " +
 			"for, and the release that carried it. A brief written after an earlier one, compared_with, says what changed " +
-			"since, marks its new risks and lists the earlier ones resolved.",
+			"since, marks its new risks and lists the earlier ones resolved. On an open pull request of one of kamar's tasks, " +
+			"automerge says whether kamar merges it by itself, and what it misses when it does not.",
 		InputSchema: object([]string{"number"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -1365,6 +1366,9 @@ type pullView struct {
 	Brief      *briefView    `json:"brief,omitempty"`
 	ReleasedIn string        `json:"released_in,omitempty"`
 	ReleasedAt *time.Time    `json:"released_at,omitempty"`
+	// AutoMerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself, and if not,
+	// what it misses.
+	AutoMerge *watch.Verdict `json:"automerge,omitempty"`
 }
 
 type briefView struct {
@@ -1417,6 +1421,14 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if b, ok := brief(p); ok {
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
 			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}
+	}
+	if p.TaskID != "" && p.Pull.Open() {
+		for _, r := range s.Config.Get().Repos {
+			if s.repoOf(ctx, r.Source) == p.Repo {
+				v.AutoMerge = new(watch.Assess(s.Store, r, p))
+				break
+			}
+		}
 	}
 	if p.Pull.Merged != nil {
 		rels, err := s.Store.Releases(p.Repo, 1000)

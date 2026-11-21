@@ -177,3 +177,32 @@ func TestWriteSecret(t *testing.T) {
 		t.Errorf("ReadSecret = %q, %v", s, err)
 	}
 }
+
+func TestAutoMergeOfARepository(t *testing.T) {
+	c, err := LoadFile(write(t, `
+repos:
+  - source: /code/api
+    automerge: safe
+    automerge_protected: ["db/**"]
+    automerge_lines: 100
+  - source: /code/web
+    automerge: off
+  - source: /code/docs
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, web, docs := c.Repos[0], c.Repos[1], c.Repos[2]
+	if !api.MergesSafe() || len(api.Protected()) != 1 || api.Protected()[0] != "db/**" || api.MaxLines() != 100 {
+		t.Errorf("api = %+v", api)
+	}
+	if web.AutoMerge != AutoMergeOff || web.MergesSafe() || docs.MergesSafe() {
+		t.Errorf("web = %+v, docs = %+v", web, docs)
+	}
+	if docs.MaxLines() != 400 || len(docs.Protected()) != len(DefaultProtected) {
+		t.Errorf("the defaults = %d lines, %v", docs.MaxLines(), docs.Protected())
+	}
+	if _, err := LoadFile(write(t, "repos:\n  - source: x\n    automerge: always\n")); err == nil || !strings.Contains(err.Error(), "automerge") {
+		t.Errorf("automerge: always = %v", err)
+	}
+}

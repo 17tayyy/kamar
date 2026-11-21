@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/metrics"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func init() {
@@ -19,7 +20,8 @@ func init() {
 			"minors, person, kamar, unfinished); the times a person stepped in: answering a question, telling it " +
 			"something after it ended, having it go on after it was cut short or failed, and while it worked; how many " +
 			"ended done, needs_human, failed, waiting or cancelled, and why; and the medians of the time queued, at " +
-			"work and from ended to its pull request merged, in seconds. With tasks, each task's own figures.",
+			"work and from ended to its pull request merged, in seconds; and how many pull requests kamar merged by itself, " +
+			"with no person asking (merged_alone). With tasks, each task's own figures.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
@@ -65,6 +67,10 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
+	alone, err := s.Store.FlagsWith(watch.MergedAlone)
+	if err != nil {
+		return nil, err
+	}
 	var ins []metrics.Input
 	for _, t := range tasks {
 		if t.Created.Before(since) {
@@ -78,7 +84,8 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		if !ok && t.PRURL != "" {
 			merged = byURL[t.PRURL]
 		}
-		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged})
+		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged,
+			MergedAlone: alone[t.ID] != ""})
 	}
 	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
 	if !a.Tasks {

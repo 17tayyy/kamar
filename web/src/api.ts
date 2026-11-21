@@ -176,6 +176,16 @@ export interface PullView extends Omit<PullLine, "brief"> {
   };
   released_in?: string;
   released_at?: string;
+  // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
+  automerge?: AutoMerge;
+}
+
+export interface AutoMerge {
+  mode: "off" | "safe";
+  ready: boolean;
+  missing: { code: string; detail?: string }[];
+  marked?: boolean;
+  declined?: boolean;
 }
 
 export interface Release {
@@ -633,6 +643,7 @@ export interface MetricsTask {
   queued_seconds?: number;
   worked_seconds?: number;
   to_merge_seconds?: number;
+  merged_alone?: boolean;
 }
 
 // MetricsSummary is what the tasks created in a week measure, on one repository or, without repo, on all.
@@ -657,6 +668,7 @@ export interface MetricsSummary {
   interventions: Interventions;
   intervened: number;
   merged: number;
+  merged_alone: number;
   median_to_merge_seconds?: number;
   median_queued_seconds?: number;
   median_worked_seconds?: number;

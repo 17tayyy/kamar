@@ -1,0 +1,360 @@
+package watch
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// safeWorld is a world whose #7, the task's, meets every condition to be merged on its own: its task ended done,
+// approved with nothing left, its evidence map complete and its gates passed at the commit the pull request is at, a
+// green check on that commit, a small change outside the protected paths, and a brief of that commit with no new risk.
+type safeWorld struct {
+	*world
+	merged []string
+	said   []string
+	// checks are the check runs GitHub has on #7's head, files its files, and state how mergeable it is.
+	checks string
+	files  string
+	state  string
+}
+
+func newSafeWorld(t *testing.T, mode string) *safeWorld {
+	t.Helper()
+	w := &safeWorld{world: newWorld(t), state: "clean",
+		checks: `[{"id":1,"name":"test","status":"completed","conclusion":"success"}]`,
+		files:  `[{"filename":"retry.go","status":"added","additions":120},{"filename":"webhooks.go","status":"modified","additions":30,"deletions":10}]`}
+	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/commits/"+w.head7+"/check-runs"):
+			fmt.Fprintf(rw, `{"check_runs":%s}`, w.checks)
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			rw.Write([]byte(`{"check_runs":[]}`))
+		case strings.HasSuffix(r.URL.Path, "/status"):
+			rw.Write([]byte(`{"statuses":[]}`))
+		case strings.HasSuffix(r.URL.Path, "/pulls/7/files"):
+			rw.Write([]byte(w.files))
+		case r.URL.Path == "/repos/acme/api/pulls/7" && r.Method == http.MethodGet:
+			fmt.Fprintf(rw, `{"state":"open","draft":false,"merged":false,"mergeable":true,"mergeable_state":%q,"head":{"sha":%q}}`, w.state, w.head7)
+		case r.URL.Path == "/repos/acme/api/pulls/8" && r.Method == http.MethodGet:
+			fmt.Fprintf(rw, `{"state":"open","draft":false,"merged":false,"mergeable":true,"mergeable_state":"blocked","head":{"sha":%q}}`, w.head8)
+		case r.URL.Path == "/repos/acme/api/pulls/7/merge" && r.Method == http.MethodPut:
+			var in map[string]string
+			json.NewDecoder(r.Body).Decode(&in)
+			w.merged = append(w.merged, in["merge_method"]+" "+in["sha"])
+			rw.Write([]byte(`{"merged":true}`))
+		default:
+			return false
+		}
+		return true
+	}
+	w.watcher.Say = func(s string) { w.said = append(w.said, s) }
+	w.setMode(mode)
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.finish(t, store.Done, func(*factory.Report) {})
+	w.brief(t, w.head7, factory.Brief{Summary: "Retries the webhooks.", Risks: []factory.BriefRisk{{Level: "low", What: "more calls"}}})
+	return w
+}
+
+func (w *safeWorld) setMode(mode string) {
+	w.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src, AutoMerge: mode}}})
+}
+
+// finish ends the task in state with a report that meets every condition, changed by change.
+func (w *safeWorld) finish(t *testing.T, state store.State, change func(*factory.Report)) {
+	t.Helper()
+	test := gates.Gate{Name: "test", Command: "go test ./..."}
+	// Without a worktree to go on in, a failing check does not have the task fix it, which would leave it queued.
+	r := factory.Report{ID: w.taskID, Worktree: repo.Worktree{Branch: w.branch7, Base: "main"},
+		Commits: []string{"feat: retry the webhooks"}, Log: []repo.Made{{SHA: w.head7, Subject: "feat: retry the webhooks"}},
+		Rounds: []factory.Round{{Number: 1, Gates: []gates.Outcome{{Gate: test, OK: true}},
+			Review:   &factory.Review{Summary: "Does what it says."},
+			Proofs:   []factory.Proof{{Point: "a test retries", Files: []string{"go-test.txt"}}, {Point: "CI green", NotDone: "needs GitHub"}},
+			Evidence: []factory.EvidenceFile{{Name: "go-test.txt", Size: 10}}}}}
+	change(&r)
+	data, _ := json.Marshal(r)
+	if task, _ := w.store.Get(w.taskID); task.State != store.Queued {
+		if err := w.store.Answer(w.taskID, "again"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.store.Start(w.taskID); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Finish(w.taskID, state, data, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *safeWorld) brief(t *testing.T, sha string, b factory.Brief) {
+	t.Helper()
+	b.SHA = sha
+	data, _ := json.Marshal(b)
+	if err := w.store.SetBrief("acme/api", 7, sha, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *safeWorld) follow(t *testing.T) {
+	t.Helper()
+	if err := w.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *safeWorld) flags() (method, mark string) {
+	method, _, _ = w.store.Flag(AutoMerge("acme/api", 7))
+	mark, _, _ = w.store.Flag(ByKamar("acme/api", 7))
+	return method, mark
+}
+
+func (w *safeWorld) verdict(t *testing.T) Verdict {
+	t.Helper()
+	p, err := w.store.GetPull("acme/api", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Assess(w.store, w.watcher.Config.Get().Repos[0], p)
+}
+
+// newCommit pushes a commit to #7's branch after its review, as kamar's fix of its CI would.
+func (w *safeWorld) newCommit(t *testing.T) {
+	t.Helper()
+	git(t, w.src, "switch", "--quiet", "b7")
+	w.head7 = commit(t, w.src, "retry_fix.go")
+	git(t, w.src, "update-ref", "refs/pull/7/head", w.head7)
+	git(t, w.src, "switch", "--quiet", "main")
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKamarMergesBySelfAPullRequestThatMeetsEveryCondition(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	if v := w.verdict(t); len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissChecks, Detail: "unread"}) {
+		t.Fatalf("before kamar read its checks, #7 misses %v", v.Missing)
+	}
+	w.state = "blocked"
+	w.follow(t)
+	if method, mark := w.flags(); method != "squash" || mark != w.head7 {
+		t.Fatalf("kamar did not mark #7 to merge: %q %q", method, mark)
+	}
+	if v := w.verdict(t); !v.Ready || !v.Marked || len(v.Missing) != 0 {
+		t.Errorf("verdict = %+v", v)
+	}
+	if len(w.merged) != 0 {
+		t.Fatalf("#7 was merged while GitHub blocks it: %v", w.merged)
+	}
+
+	w.state = "clean"
+	w.follow(t)
+	if len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
+		t.Fatalf("merged = %v", w.merged)
+	}
+	if method, mark := w.flags(); method != "" || mark != "" {
+		t.Errorf("after merging, the flags are %q %q", method, mark)
+	}
+	if !strings.Contains(strings.Join(w.said, "\n"), "merged acme/api#7 by itself: Pull 7") {
+		t.Errorf("said %q", w.said)
+	}
+	if alone, _ := w.store.FlagsWith(MergedAlone); alone[w.taskID] != "acme/api#7" {
+		t.Errorf("merged alone = %v", alone)
+	}
+}
+
+func TestEachConditionKeepsKamarFromMergingBySelf(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		want Missing
+		do   func(*testing.T, *safeWorld)
+	}{
+		{"the task did not end done", Missing{Code: MissTask, Detail: "needs_human"}, func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.NeedsHuman, func(*factory.Report) {})
+		}},
+		{"the reviewer left a finding", Missing{Code: MissReview}, func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.Done, func(r *factory.Report) {
+				r.Rounds[0].Review.Findings = []factory.Finding{{File: "retry.go", Severity: "minor", Problem: "a typo"}}
+			})
+		}},
+		{"the agent left a finding unfixed", Missing{Code: MissReview}, func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.Done, func(r *factory.Report) { r.Rounds[0].Left = []string{"the typo: on purpose"} })
+		}},
+		{"the evidence map lacks a proof", Missing{Code: MissProofs}, func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.Done, func(r *factory.Report) { r.Rounds[0].Proofs[0].Files = nil })
+		}},
+		{"a gate failed", Missing{Code: MissGates}, func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.Done, func(r *factory.Report) { r.Rounds[0].Gates[0].OK = false })
+		}},
+		{"the reviewer read another commit", Missing{Code: MissHead}, func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.Done, func(r *factory.Report) { r.Log[0].SHA = w.head8 })
+		}},
+		{"a check failed", Missing{Code: MissChecks, Detail: "failed"}, func(t *testing.T, w *safeWorld) {
+			w.checks = `[{"id":1,"name":"test","status":"completed","conclusion":"success"},{"id":2,"name":"lint","status":"completed","conclusion":"failure"}]`
+		}},
+		{"a check still runs", Missing{Code: MissChecks, Detail: "pending"}, func(t *testing.T, w *safeWorld) {
+			w.checks = `[{"id":1,"name":"test","status":"in_progress"}]`
+		}},
+		{"it touches the CI", Missing{Code: MissProtected, Detail: ".github/workflows/ci.yml"}, func(t *testing.T, w *safeWorld) {
+			w.files = `[{"filename":"retry.go","status":"added","additions":10},{"filename":".github/workflows/ci.yml","status":"modified","additions":1}]`
+			w.watcher.Sync(context.Background())
+		}},
+		{"it adds a migration", Missing{Code: MissProtected, Detail: "internal/store/testdata/migrations.sha256"}, func(t *testing.T, w *safeWorld) {
+			w.files = `[{"filename":"internal/store/testdata/migrations.sha256","status":"modified","additions":1}]`
+			w.watcher.Sync(context.Background())
+		}},
+		{"it renames a deploy script away", Missing{Code: MissProtected, Detail: "scripts/deploy.sh"}, func(t *testing.T, w *safeWorld) {
+			w.files = `[{"filename":"scripts/ship.sh","previous_filename":"scripts/deploy.sh","status":"renamed"}]`
+			w.watcher.Sync(context.Background())
+		}},
+		{"it changes too many lines", Missing{Code: MissSize, Detail: "401/400"}, func(t *testing.T, w *safeWorld) {
+			w.files = `[{"filename":"retry.go","status":"added","additions":300},{"filename":"webhooks.go","status":"modified","additions":50,"deletions":51}]`
+			w.watcher.Sync(context.Background())
+		}},
+		{"its brief read another commit", Missing{Code: MissBrief, Detail: "stale"}, func(t *testing.T, w *safeWorld) {
+			w.brief(t, w.head8, factory.Brief{Summary: "Retries the webhooks."})
+		}},
+		{"its brief failed on this commit", Missing{Code: MissBrief, Detail: "stale"}, func(t *testing.T, w *safeWorld) {
+			w.brief(t, w.head7, factory.Brief{Summary: "Retries the webhooks.", Error: "the briefer stopped"})
+		}},
+		{"its brief marks a new risk", Missing{Code: MissBrief, Detail: "risks"}, func(t *testing.T, w *safeWorld) {
+			w.brief(t, w.head7, factory.Brief{Summary: "Retries the webhooks.", Risks: []factory.BriefRisk{{Level: "medium", What: "loops", New: true}}})
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newSafeWorld(t, config.AutoMergeSafe)
+			c.do(t, w)
+			w.follow(t)
+			if len(w.merged) != 0 {
+				t.Errorf("merged %v", w.merged)
+			}
+			if method, mark := w.flags(); method != "" || mark != "" {
+				t.Errorf("flags = %q %q", method, mark)
+			}
+			if v := w.verdict(t); v.Ready || len(v.Missing) != 1 || v.Missing[0] != c.want {
+				t.Errorf("verdict = %+v, want it to miss only %v", v, c.want)
+			}
+		})
+	}
+}
+
+func TestAPullRequestWithoutChecksIsNotMergedBySelf(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.checks = `[]`
+	w.follow(t)
+	if method, _ := w.flags(); method != "" || len(w.merged) != 0 {
+		t.Errorf("a pull request without checks: flag %q, merged %v", method, w.merged)
+	}
+	if v := w.verdict(t); len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissChecks, Detail: "none"}) {
+		t.Errorf("verdict = %+v", v)
+	}
+}
+
+func TestANewCommitTakesOffKamarsMarkButNotTheUsers(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.state = "blocked"
+	w.follow(t)
+	if method, mark := w.flags(); method != "squash" || mark == "" {
+		t.Fatalf("kamar did not mark #7: %q %q", method, mark)
+	}
+	w.newCommit(t)
+	w.follow(t)
+	if method, mark := w.flags(); method != "" || mark != "" {
+		t.Errorf("after a commit nobody reviewed, kamar's mark stays: %q %q", method, mark)
+	}
+	if !strings.Contains(strings.Join(w.said, "\n"), "acme/api#7 no longer merges by itself: head") {
+		t.Errorf("said %q", w.said)
+	}
+
+	u := newSafeWorld(t, config.AutoMergeSafe)
+	u.state = "blocked"
+	u.store.SetFlag(AutoMerge("acme/api", 7), "rebase")
+	u.follow(t)
+	u.newCommit(t)
+	u.follow(t)
+	if method, mark := u.flags(); method != "rebase" || mark != "" {
+		t.Errorf("kamar touched the user's mark: %q %q", method, mark)
+	}
+}
+
+func TestKamarNeverMarksAgainWhatTheUserTookOff(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.state = "blocked"
+	w.follow(t)
+	// What the API does when the user takes kamar's mark off.
+	w.store.SetFlag(ByKamar("acme/api", 7), Declined)
+	w.store.SetFlag(AutoMerge("acme/api", 7), "")
+	w.state = "clean"
+	w.follow(t)
+	if method, _ := w.flags(); method != "" || len(w.merged) != 0 {
+		t.Errorf("kamar marked again what the user took off: %q, merged %v", method, w.merged)
+	}
+	if v := w.verdict(t); !v.Declined || v.Marked {
+		t.Errorf("verdict = %+v", v)
+	}
+}
+
+func TestWithAutomergeOffKamarMarksNothingAndTakesOffItsOwn(t *testing.T) {
+	for _, mode := range []string{"", config.AutoMergeOff} {
+		w := newSafeWorld(t, mode)
+		w.follow(t)
+		if method, mark := w.flags(); method != "" || mark != "" || len(w.merged) != 0 {
+			t.Errorf("automerge %q: flags %q %q, merged %v", mode, method, mark, w.merged)
+		}
+		if v := w.verdict(t); v.Ready || v.Mode != config.AutoMergeOff {
+			t.Errorf("automerge %q: verdict = %+v", mode, v)
+		}
+	}
+
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.state = "blocked"
+	w.follow(t)
+	w.store.SetFlag(AutoMerge("acme/api", 8), "merge")
+	w.setMode(config.AutoMergeOff)
+	w.follow(t)
+	if method, mark := w.flags(); method != "" || mark != "" {
+		t.Errorf("with automerge off, kamar's mark stays: %q %q", method, mark)
+	}
+	if m, _, _ := w.store.Flag(AutoMerge("acme/api", 8)); m != "merge" {
+		t.Errorf("the user's mark on #8 went: %q", m)
+	}
+
+	// With ci_fix off too, kamar still looks at the pull requests it marked, to take its marks off.
+	f := newSafeWorld(t, config.AutoMergeSafe)
+	f.state = "blocked"
+	f.follow(t)
+	no := false
+	f.watcher.Config = config.Fixed(config.Config{CIFix: &no, Repos: []config.Repo{{Source: f.src, AutoMerge: config.AutoMergeOff}}})
+	f.follow(t)
+	if method, mark := f.flags(); method != "" || mark != "" {
+		t.Errorf("with ci_fix and automerge off, kamar's mark stays: %q %q", method, mark)
+	}
+}
+
+func TestAutomergeSettingsOfARepository(t *testing.T) {
+	for path, protected := range map[string]bool{"db/schema.sql": true, ".github/workflows/ci.yml": false, "dbx/a": false} {
+		w := newSafeWorld(t, config.AutoMergeSafe)
+		w.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src, AutoMerge: config.AutoMergeSafe,
+			AutoMergeProtected: []string{"db/**"}, AutoMergeLines: 50}}})
+		w.files = fmt.Sprintf(`[{"filename":%q,"status":"modified","additions":50}]`, path)
+		w.watcher.Sync(context.Background())
+		w.follow(t)
+		v := w.verdict(t)
+		if got := len(v.Missing) == 1 && v.Missing[0] == (Missing{Code: MissProtected, Detail: path}); got != protected {
+			t.Errorf("%s: verdict = %+v", path, v)
+		}
+		if !protected && !v.Ready {
+			t.Errorf("%s with 50 lines of 50: verdict = %+v", path, v)
+		}
+	}
+}

@@ -36,6 +36,8 @@ type File struct {
 	Status    string `json:"status"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
+	// Previous is where a renamed file was before.
+	Previous string `json:"previous,omitempty"`
 }
 
 type apiPull struct {
@@ -96,6 +98,7 @@ func (c Client) Files(ctx context.Context, r Repo, number int) ([]File, error) {
 	for page := 1; ; page++ {
 		var batch []struct {
 			Filename  string `json:"filename"`
+			Previous  string `json:"previous_filename"`
 			Status    string `json:"status"`
 			Additions int    `json:"additions"`
 			Deletions int    `json:"deletions"`
@@ -109,7 +112,7 @@ func (c Client) Files(ctx context.Context, r Repo, number int) ([]File, error) {
 			return nil, fmt.Errorf("github: listing the files of %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
 		}
 		for _, f := range batch {
-			files = append(files, File{Path: f.Filename, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions})
+			files = append(files, File{Path: f.Filename, Previous: f.Previous, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions})
 		}
 		if len(batch) < 100 || page == 30 {
 			return files, nil

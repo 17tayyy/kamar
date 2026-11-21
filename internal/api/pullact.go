@@ -71,7 +71,9 @@ func (s *Server) pullActivity(w http.ResponseWriter, r *http.Request) {
 		lines = []github.LineComment{}
 	}
 	auto, _, _ := s.Store.Flag(watch.AutoMerge(repo.String(), number))
-	out := map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines, "automerge": auto}
+	mark, _, _ := s.Store.Flag(watch.ByKamar(repo.String(), number))
+	out := map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines, "automerge": auto,
+		"automerge_by_kamar": auto != "" && mark != "" && mark != watch.Declined}
 	if checksErr != nil && strings.Contains(checksErr.Error(), ": 403 ") {
 		// GitHub's app for kamar needs the Checks and Commit statuses permissions to read the CI.
 		out["checks_forbidden"] = true
@@ -116,7 +118,17 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		if in.Action == "automerge_off" {
 			method = ""
 		}
-		err = s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method)
+		// A mark the user puts is theirs, and one of kamar's the user takes off stays off.
+		mark, _, _ := s.Store.Flag(watch.ByKamar(repo.String(), number))
+		switch {
+		case method != "":
+			mark = ""
+		case mark != "":
+			mark = watch.Declined
+		}
+		if err = s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark); err == nil {
+			err = s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method)
+		}
 	case "close":
 		err = c.SetPullState(ctx, repo, number, "closed")
 	case "reopen":

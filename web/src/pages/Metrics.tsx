@@ -95,7 +95,11 @@ export function Metrics() {
                 delta={delta(now.first_pass_rate, before?.first_pass_rate)}
               />
               <Figure label={t("metrics.medianRounds")} value={rounds(now.median_rounds)} sub={t("metrics.medianRoundsSub")} />
-              <Figure label={t("metrics.toMerge")} value={span(now.median_to_merge_seconds)} sub={tn("metrics.mergedN", now.merged)} />
+              <Figure
+                label={t("metrics.toMerge")}
+                value={span(now.median_to_merge_seconds)}
+                sub={tn("metrics.mergedN", now.merged) + (now.merged_alone ? " · " + tn("metrics.mergedAlone", now.merged_alone) : "")}
+              />
             </div>
 
             <div className="section">

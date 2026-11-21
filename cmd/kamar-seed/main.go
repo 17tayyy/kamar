@@ -1,8 +1,8 @@
 // Command kamar-seed fills an empty kamar data folder with tasks, pull requests and a release to try kamar on: a done
 // task with two rounds, its gates, reviews, evidence and pull request, one that asks the user something, one that needs
 // a person, one that failed and one in the backlog, two pull requests merged since the release with what they leave to
-// do on deploying, a note of the brain left for the next release, the tasks the page of trust measures, and a device
-// the browser signs in with.
+// do on deploying, a note of the brain left for the next release, the tasks the page of trust measures, a pull request
+// kamar merges by itself, and a device the browser signs in with.
 package main
 
 import (
@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // Seeded is what the seed made, printed as JSON for the scripts that drive kamar.
@@ -231,7 +232,84 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err := seedTrust(s, &got, data, source, now); err != nil {
 		return got, err
 	}
+	if err := seedAlone(s, &got, data, source, now); err != nil {
+		return got, err
+	}
 	return got, s.SetSynced(name, now)
+}
+
+// aloneText is the task of the pull request that meets every condition to be merged on its own.
+const aloneText = `Greet in Galician
+
+Add a --gl flag that says bos días.
+
+Done when:
+- sh greet.sh --gl prints bos días.
+- sh test.sh passes.`
+
+// seedAlone adds #17, the pull request of a done task that meets every condition for kamar to merge it by itself
+// in a repository with automerge: safe: approved with nothing left, its evidence map complete, its gates passed at the
+// commit it is at, a green check there that stands for what kamar read of GitHub, a small change outside the
+// protected paths and a brief of that commit with no new risk. #7 lacks several. It also has #11 merged by kamar by
+// itself, for the page of trust to count.
+func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) error {
+	name := got.Repo
+	test := gates.Gate{Name: "test", Command: "sh test.sh"}
+	t, err := s.Add(store.Task{Source: source, Text: aloneText, Gates: []gates.Gate{test}, WantsPR: true})
+	if err != nil {
+		return err
+	}
+	if err := s.Start(t.ID); err != nil {
+		return err
+	}
+	evidence, err := writeEvidence(factory.EvidenceDir(data, t.ID, 1), "Greet in Galician")
+	if err != nil {
+		return err
+	}
+	r := factory.Report{ID: t.ID, Worktree: repo.Worktree{Dir: filepath.Join(data, "worktrees", t.ID), Branch: "kamar/" + t.ID, Base: "main"},
+		Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: "Added --gl.\n\nVerified: ran sh greet.sh --gl and saw bos días.", Turns: 4, SessionID: "seed-alone"},
+			Gates:    []gates.Outcome{{Gate: test, OK: true, Output: "ok: 4 checks", Duration: 2 * time.Second}},
+			Review:   &factory.Review{Summary: "Adds the flag as asked, with its test."},
+			Verified: "ran sh greet.sh --gl and saw bos días.", Tried: true, Evidence: evidence,
+			Proofs: []factory.Proof{{Point: "sh greet.sh --gl prints bos días.", Files: []string{"greeting.png"}}, {Point: "sh test.sh passes.", Files: []string{"log.md"}}}}},
+		Commits: []string{"feat: greet in Galician"},
+		Log:     []repo.Made{{SHA: "h17", Subject: "feat: greet in Galician", Author: "Kamar Verify", Date: now.Add(-20 * time.Minute)}},
+	}
+	report, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if err := s.Finish(t.ID, store.Done, report, ""); err != nil {
+		return err
+	}
+	got.Tasks["alone"] = t.ID
+	pr := fmt.Sprintf("https://github.com/%s/pull/17", name)
+	if err := s.SetPR(t.ID, 17, pr); err != nil {
+		return err
+	}
+	if err := s.SavePull(store.Pull{Repo: name, TaskID: t.ID, Pull: github.Pull{Number: 17, Title: "Greet in Galician", Author: "kamar-bot", State: "open",
+		Head: "kamar/" + t.ID, HeadSHA: "h17", Base: "main", URL: pr, Created: now.Add(-15 * time.Minute), Updated: now.Add(-15 * time.Minute)},
+		Files: []github.File{{Path: "greet.sh", Status: "modified", Additions: 6, Deletions: 1}, {Path: "test.sh", Status: "modified", Additions: 2}}}); err != nil {
+		return err
+	}
+	got.Pulls = append(got.Pulls, 17)
+	brief, err := json.Marshal(factory.Brief{SHA: "h17", Summary: "Greets in Galician with --gl.", Why: "Some users speak Galician.",
+		Changes: []factory.BriefChange{{Area: "greeting", What: "a --gl flag that says bos días", Files: []string{"greet.sh", "test.sh"}}},
+		Risks:   []factory.BriefRisk{{Level: "low", Area: "greeting", What: "an unknown flag still says hello"}}})
+	if err != nil {
+		return err
+	}
+	if err := s.SetBrief(name, 17, "h17", brief); err != nil {
+		return err
+	}
+	checks, err := json.Marshal(watch.Checked{SHA: "h17", Total: 1, Passed: 1})
+	if err != nil {
+		return err
+	}
+	if err := s.SetFlag(watch.ChecksRead(name, 17), string(checks)); err != nil {
+		return err
+	}
+	return s.SetFlag(watch.MergedAlone+got.Tasks["first_pass"], fmt.Sprintf("%s#11", name))
 }
 
 // seedTrust adds the tasks the page of trust measures besides the others: one approved at its first round and one
