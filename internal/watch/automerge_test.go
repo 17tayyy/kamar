@@ -35,6 +35,8 @@ func newSafeWorld(t *testing.T, mode string) *safeWorld {
 		files:  `[{"filename":"retry.go","status":"added","additions":120},{"filename":"webhooks.go","status":"modified","additions":30,"deletions":10}]`}
 	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/commits/"+w.head7+"/check-runs") && w.checks == "error":
+			http.Error(rw, "GitHub is having a bad day", http.StatusBadGateway)
 		case strings.HasSuffix(r.URL.Path, "/commits/"+w.head7+"/check-runs"):
 			fmt.Fprintf(rw, `{"check_runs":%s}`, w.checks)
 		case strings.HasSuffix(r.URL.Path, "/check-runs"):
@@ -356,5 +358,32 @@ func TestAutomergeSettingsOfARepository(t *testing.T) {
 		if !protected && !v.Ready {
 			t.Errorf("%s with 50 lines of 50: verdict = %+v", path, v)
 		}
+	}
+}
+
+func TestKamarKeepsItsMarkWhenItCannotReadTheChecks(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.state = "blocked"
+	w.follow(t)
+	good := w.checks
+	w.checks = "error"
+	if err := w.watcher.Follow(context.Background()); err == nil {
+		t.Error("a failed read of the checks was not said")
+	}
+	if method, mark := w.flags(); method != "squash" || mark != w.head7 {
+		t.Errorf("after a failed read of the checks, the flags are %q %q", method, mark)
+	}
+	if v := w.verdict(t); !v.Ready {
+		t.Errorf("after a failed read of the checks, verdict = %+v", v)
+	}
+	w.checks = good
+	w.follow(t)
+	if said := strings.Join(w.said, "\n"); strings.Contains(said, "no longer merges") {
+		t.Errorf("kamar took its mark off and put it back: %q", said)
+	}
+	w.checks = `[{"id":1,"name":"test","status":"completed","conclusion":"failure"}]`
+	w.follow(t)
+	if method, mark := w.flags(); method != "" || mark != "" {
+		t.Errorf("after a red check, the flags are %q %q", method, mark)
 	}
 }

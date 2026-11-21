@@ -242,22 +242,18 @@ func (w *Watcher) automerging(r config.Repo, name string, p store.Pull) bool {
 	return r.MergesSafe() || (mark != "" && mark != Declined)
 }
 
-// automerge keeps what kamar read of a pull request's checks, nil when it could not read them, and marks the pull
+// automerge keeps what kamar read of a pull request's checks and marks the pull
 // request to be merged, or takes kamar's mark off, by Assess. It returns how the pull request is to be merged now,
 // empty when it is not.
 func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method string, checks []github.Check) (string, error) {
 	if p.TaskID == "" {
 		return method, nil
 	}
-	checked := ""
-	if checks != nil {
-		data, err := json.Marshal(CheckedOf(p.Pull.HeadSHA, checks))
-		if err != nil {
-			return method, err
-		}
-		checked = string(data)
+	checked, err := json.Marshal(CheckedOf(p.Pull.HeadSHA, checks))
+	if err != nil {
+		return method, err
 	}
-	if err := w.Store.SetFlag(ChecksRead(name, p.Pull.Number), checked); err != nil {
+	if err := w.Store.SetFlag(ChecksRead(name, p.Pull.Number), string(checked)); err != nil {
 		return method, err
 	}
 	mark, _, _ := w.Store.Flag(ByKamar(name, p.Pull.Number))

@@ -71,9 +71,7 @@ func (s *Server) pullActivity(w http.ResponseWriter, r *http.Request) {
 		lines = []github.LineComment{}
 	}
 	auto, _, _ := s.Store.Flag(watch.AutoMerge(repo.String(), number))
-	mark, _, _ := s.Store.Flag(watch.ByKamar(repo.String(), number))
-	out := map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines, "automerge": auto,
-		"automerge_by_kamar": auto != "" && mark != "" && mark != watch.Declined}
+	out := map[string]any{"state": st, "checks": checks, "reviews": reviews, "comments": cs, "line_comments": lines, "automerge": auto}
 	if checksErr != nil && strings.Contains(checksErr.Error(), ": 403 ") {
 		// GitHub's app for kamar needs the Checks and Commit statuses permissions to read the CI.
 		out["checks_forbidden"] = true
