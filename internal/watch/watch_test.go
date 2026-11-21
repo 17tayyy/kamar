@@ -413,15 +413,17 @@ func TestKamarFollowsItsPullRequestsAfterOpeningThem(t *testing.T) {
 const notStartedNote = "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"
 
 // ciWorld is a world whose #7, the task's done pull request, has these check runs on its head, each with its
-// annotations by id; what Follow says is kept in said.
-func ciWorld(t *testing.T, runs string, notes map[int]string) (*world, *[]string) {
+// annotations by id; what Follow says is kept in said, and how many times it read annotations in asked.
+func ciWorld(t *testing.T, runs string, notes map[int]string) (*world, *[]string, *int) {
 	t.Helper()
 	w := newWorld(t)
+	asked := new(int)
 	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/commits/"+w.head7+"/check-runs"):
 			rw.Write([]byte(`{"check_runs":[` + runs + `]}`))
 		case strings.HasSuffix(r.URL.Path, "/annotations"):
+			*asked++
 			var id int
 			fmt.Sscanf(r.URL.Path[strings.Index(r.URL.Path, "/check-runs/")+len("/check-runs/"):], "%d", &id)
 			rw.Write([]byte(cmp.Or(notes[id], "[]")))
@@ -441,7 +443,7 @@ func ciWorld(t *testing.T, runs string, notes map[int]string) (*world, *[]string
 	}
 	w.store.Start(w.taskID)
 	w.store.Finish(w.taskID, store.Done, []byte(`{"Worktree":{"Dir":"/w"},"Rounds":[{"Agent":{"SessionID":"s"}}]}`), "")
-	return w, said
+	return w, said, asked
 }
 
 func notStartedRun(id int, name string) string {
@@ -457,13 +459,16 @@ func notStartedNotes(ids ...int) map[int]string {
 }
 
 func TestACIThatCouldNotRunForBillingDoesNotHaveTheTaskGoOn(t *testing.T) {
-	w, said := ciWorld(t, notStartedRun(51, "test")+","+notStartedRun(52, "lint")+
+	w, said, asked := ciWorld(t, notStartedRun(51, "test")+","+notStartedRun(52, "lint")+
 		`,{"id":53,"name":"web","status":"completed","conclusion":"failure","html_url":"https://ci/53","output":{"title":"No minutes","summary":"You've used all of your included GitHub Actions minutes for this month."}}`,
 		notStartedNotes(51, 52))
 	for range 3 {
 		if err := w.watcher.Follow(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if *asked != 3 {
+		t.Errorf("kamar read the annotations of the same failed checks again: %d reads for 3 checks", *asked)
 	}
 	task, _ := w.store.Get(w.taskID)
 	if task.State != store.Done || task.Reply != "" {
@@ -479,7 +484,7 @@ func TestACIThatCouldNotRunForBillingDoesNotHaveTheTaskGoOn(t *testing.T) {
 }
 
 func TestAFailingCIStillHasTheTaskGoOn(t *testing.T) {
-	w, said := ciWorld(t,
+	w, said, _ := ciWorld(t,
 		`{"id":41,"name":"test","status":"completed","conclusion":"failure","html_url":"https://ci/41","output":{"title":"2 tests failed","summary":"TestRetry failed"}}`,
 		map[int]string{41: `[{"path":"retry.go","start_line":12,"annotation_level":"failure","message":"want 3 tries, got 1"}]`})
 	if err := w.watcher.Follow(context.Background()); err != nil {
@@ -498,10 +503,23 @@ func TestAFailingCIStillHasTheTaskGoOn(t *testing.T) {
 	t.Logf("kamar said: %q\nthe task's reply:\n%s", *said, task.Reply)
 }
 
+func TestAJobThatRanAndSpeaksOfLimitsStillHasTheTaskGoOn(t *testing.T) {
+	w, said, _ := ciWorld(t,
+		`{"id":41,"name":"test","status":"completed","conclusion":"failure","html_url":"https://ci/41","output":{"title":"1 test failed","summary":"TestBudget: the spending limit was not enforced"}}`,
+		map[int]string{41: `[{"path":"budget_test.go","start_line":9,"annotation_level":"failure","message":"worker ran out of memory after 5 minutes"}]`})
+	if err := w.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := w.store.Get(w.taskID)
+	if task.State != store.Queued || !strings.Contains(task.Reply, "ran out of memory after 5 minutes") {
+		t.Errorf("a job that ran is taken for one GitHub did not start: %s %q %q", task.State, task.Reply, *said)
+	}
+}
+
 func TestATaskGoesOnOnlyWithTheFailuresOfACIThatRan(t *testing.T) {
 	notes := notStartedNotes(51)
 	notes[41] = `[{"path":"retry.go","start_line":12,"annotation_level":"failure","message":"want 3 tries, got 1"}]`
-	w, said := ciWorld(t, notStartedRun(51, "deploy-preview")+
+	w, said, _ := ciWorld(t, notStartedRun(51, "deploy-preview")+
 		`,{"id":41,"name":"test","status":"completed","conclusion":"failure","html_url":"https://ci/41","output":{"title":"2 tests failed","summary":"TestRetry failed"}}`, notes)
 	if err := w.watcher.Follow(context.Background()); err != nil {
 		t.Fatal(err)
