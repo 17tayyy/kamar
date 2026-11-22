@@ -16,7 +16,7 @@ const stream = `{"type":"system","subtype":"init","session_id":"s-1","tools":["R
 {"type":"assistant","session_id":"s-1","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"hello.txt"}}]}}
 {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.1,"resetsAt":1794580200,"status":"allowed"},"seven_day":{"utilization":0.57,"resetsAt":1794618000,"status":"allowed"}}}}
 {"type":"user","session_id":"s-1","message":{"content":[{"type":"tool_result","content":"banana split"}]}}
-{"type":"result","subtype":"success","is_error":false,"result":"banana","session_id":"s-1","num_turns":2,"total_cost_usd":0.06,"permission_denials":[]}
+{"type":"result","subtype":"success","is_error":false,"result":"banana","session_id":"s-1","num_turns":2,"total_cost_usd":0.06,"usage":{"input_tokens":12,"output_tokens":340,"cache_creation_input_tokens":5000,"cache_read_input_tokens":90000},"permission_denials":[]}
 `
 
 // fakeClaude writes a claude that records how it was called into dir and then runs body.
@@ -63,6 +63,9 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	}
 	if res.SessionID != "s-1" || res.Subtype != "success" || res.IsError || res.Text != "banana" || res.Turns != 2 || res.CostUSD != 0.06 {
 		t.Errorf("result = %+v", res)
+	}
+	if want := (Tokens{Input: 12, Output: 340, CacheWrite: 5000, CacheRead: 90000}); res.Tokens != want {
+		t.Errorf("tokens = %+v, want %+v", res.Tokens, want)
 	}
 	if res.Usage.FiveHour.Utilization != 0.1 || res.Usage.SevenDay.Utilization != 0.57 || !res.Usage.SevenDay.ResetsAt.Equal(time.Unix(1794618000, 0)) {
 		t.Errorf("usage = %+v", res.Usage)

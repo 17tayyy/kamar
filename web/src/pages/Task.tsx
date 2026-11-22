@@ -2,6 +2,7 @@ import { Bot, CircleAlert, ListChecks, CircleCheck, CircleX, MonitorCheck, Cloud
 import { useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
+import { CostBreakdown } from "../components/Cost";
 import { TaskChat } from "../components/TaskChat";
 import { MachinePicker } from "../components/MachinePicker";
 import { copyLink, Menu } from "../components/Menu";
@@ -405,6 +406,12 @@ export function Task({ id }: { id: string }) {
               {task.started && <Prop label={t("prop.started")}>{at(task.started)}</Prop>}
               {task.ended && <Prop label={t("prop.ended")}>{at(task.ended)}</Prop>}
             </div>
+            {task.cost && (
+              <div className="block">
+                <h4>{t("cost.title")}</h4>
+                <CostBreakdown cost={task.cost} />
+              </div>
+            )}
             {task.gates && task.gates.length > 0 && (
               <div className="block">
                 <h4>{t("task.gates")}</h4>

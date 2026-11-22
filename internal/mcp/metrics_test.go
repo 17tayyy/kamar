@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -32,7 +33,10 @@ func TestMetricsSayWhatPartOfTheWorkWentWithoutAPerson(t *testing.T) {
 		st.Finish(task.ID, state, r, failure)
 		return task.ID
 	}
-	alone := run("Alone", store.Done, "", factory.Round{Number: 1, Gates: passed, Review: approved})
+	costed := *approved
+	costed.Agent = agent.Result{Subtype: "success", CostUSD: 0.5, Tokens: agent.Tokens{Input: 1, Output: 2, CacheWrite: 3, CacheRead: 4}}
+	alone := run("Alone", store.Done, "", factory.Round{Number: 1, Gates: passed, Review: &costed,
+		Agent: agent.Result{Subtype: "success", CostUSD: 1.5, Tokens: agent.Tokens{Input: 10, Output: 20, CacheWrite: 30, CacheRead: 40}}})
 	st.SetPR(alone, 7, "https://github.com/acme/api/pull/7")
 	merged := time.Now().Add(time.Hour)
 	st.SavePull(store.Pull{Repo: "acme/api", TaskID: alone, Pull: github.Pull{Number: 7, State: "closed", URL: "https://github.com/acme/api/pull/7", Merged: &merged}})
@@ -46,7 +50,7 @@ func TestMetricsSayWhatPartOfTheWorkWentWithoutAPerson(t *testing.T) {
 		{Number: 2, Told: "The new one", Gates: passed, Review: approved}}})
 	st.Finish(asked, store.Done, r, "")
 	st.SetPR(asked, 8, "https://github.com/acme/api/pull/8")
-	run("Failed", store.Failed, "the agent did not finish: exit status 2", factory.Round{Number: 1})
+	failed := run("Failed", store.Failed, "the agent did not finish: exit status 2", factory.Round{Number: 1, Agent: agent.Result{Subtype: "success", CostUSD: 0.25}})
 
 	s := &Server{Store: st, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src}}})}
 	var rep metrics.Report
@@ -61,6 +65,20 @@ func TestMetricsSayWhatPartOfTheWorkWentWithoutAPerson(t *testing.T) {
 	if all.Tasks != 3 || all.Autonomous != 1 || all.FirstPass != 1 || all.Interventions.Answered != 1 || all.Failed != 1 ||
 		len(all.Whys) != 1 || all.Whys[0].Why != "the agent did not finish" || all.Merged != 1 || all.MedianMerge == nil {
 		t.Errorf("this week = %+v", all)
+	}
+	if all.CostUSD != 2.25 || all.CostDone != 2 || all.CostShort != 0.25 || *all.MedianCost != 1.125 || rep.CostNote == "" ||
+		len(all.Costliest) != 2 || all.Costliest[0].ID != alone || all.Costliest[1].ID != failed {
+		t.Errorf("this week's cost = %+v", all)
+	}
+
+	var v struct {
+		Cost     metrics.Cost `json:"cost"`
+		CostNote string       `json:"cost_note"`
+	}
+	callOK(t, s, "get_task", `{"id":"`+alone+`"}`, &v)
+	if v.Cost.USD != 2 || len(v.Cost.Parts) != 2 || v.Cost.Parts[1].Part != metrics.PartReviewer || v.Cost.Tokens == nil ||
+		*v.Cost.Tokens != (agent.Tokens{Input: 11, Output: 22, CacheWrite: 33, CacheRead: 44}) || v.CostNote == "" {
+		t.Errorf("get_task's cost = %+v, note %q", v.Cost, v.CostNote)
 	}
 
 	var short map[string]any

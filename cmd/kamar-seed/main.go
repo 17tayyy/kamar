@@ -123,14 +123,15 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	failed := gates.Outcome{Gate: test, ExitCode: 1, Output: "FAIL: greet() says \"hello\", want \"hola\"", Duration: 2 * time.Second}
 	done := factory.Report{
 		Rounds: []factory.Round{
-			{Number: 1, Agent: agent.Result{Text: "Changed the greeting to Spanish.", Turns: 6, SessionID: "seed-done"},
+			{Number: 1, Agent: paid(agent.Result{Subtype: "success", Text: "Changed the greeting to Spanish.", Turns: 6, SessionID: "seed-done"}, 1.84),
 				Gates: []gates.Outcome{failed},
 				Review: &factory.Review{Summary: "The greeting still says hello in one place.",
 					Findings: []factory.Finding{{File: "greet.sh", Line: 3, Severity: "major", Problem: "the second greeting still says hello", Fix: "say hola there too"}}}},
-			{Number: 2, Agent: agent.Result{Text: "Fixed the second greeting.\n\nVerified: ran sh greet.sh and saw hola twice.", Turns: 3, SessionID: "seed-done"},
-				Gates:    []gates.Outcome{passed},
-				Review:   &factory.Review{Summary: "Both greetings say hola now.", Findings: []factory.Finding{{File: "greet.sh", Line: 1, Severity: "minor", Problem: "the comment still says hello"}}},
-				Verified: "ran sh greet.sh and saw hola twice.", Tried: true},
+			{Number: 2, Agent: paid(agent.Result{Subtype: "success", Text: "Fixed the second greeting.\n\nVerified: ran sh greet.sh and saw hola twice.", Turns: 3, SessionID: "seed-done"}, 0.62),
+				Gates: []gates.Outcome{passed},
+				Review: &factory.Review{Summary: "Both greetings say hola now.", Findings: []factory.Finding{{File: "greet.sh", Line: 1, Severity: "minor", Problem: "the comment still says hello"}},
+					Agent: paid(agent.Result{Subtype: "success", Turns: 5}, 0.38)},
+				Verified: "ran sh greet.sh and saw hola twice.", Tried: true, Trial: ptr(paid(agent.Result{Subtype: "success", Turns: 4, SessionID: "seed-done"}, 0.53))},
 		},
 		Commits:  []string{"feat: greet in Spanish", "fix: the second greeting too"},
 		DiffStat: " greet.sh | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)",
@@ -155,11 +156,11 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	}
 
 	human := factory.Report{NeedsHuman: true, Why: "the reviewer still blocks it after 2 rounds", Rounds: []factory.Round{
-		{Number: 1, Agent: agent.Result{Text: "Added the date to the greeting.", Turns: 5, SessionID: "seed-needs-human"}, Gates: []gates.Outcome{passed},
-			Review: &factory.Review{Summary: "It prints the date in the server's zone.",
+		{Number: 1, Agent: paid(agent.Result{Subtype: "success", Text: "Added the date to the greeting.", Turns: 5, SessionID: "seed-needs-human"}, 2.35), Gates: []gates.Outcome{passed},
+			Review: &factory.Review{Summary: "It prints the date in the server's zone.", Agent: paid(agent.Result{Subtype: "success", Turns: 6}, 0.47),
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "the date ignores the user's time zone"}}}},
-		{Number: 2, Agent: agent.Result{Text: "Used UTC.", Turns: 3, SessionID: "seed-needs-human"}, Gates: []gates.Outcome{passed},
-			Review: &factory.Review{Summary: "UTC is not the user's zone either.",
+		{Number: 2, Agent: paid(agent.Result{Subtype: "success", Text: "Used UTC.", Turns: 3, SessionID: "seed-needs-human"}, 1.41), Gates: []gates.Outcome{passed},
+			Review: &factory.Review{Summary: "UTC is not the user's zone either.", Agent: paid(agent.Result{Subtype: "success", Turns: 5}, 0.44),
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "UTC is not the user's time zone", Fix: "read TZ"}}}},
 	}}
 	if err := ended("needs_human", "Greet with today's date", "", store.NeedsHuman, human, "the reviewer still blocks it after 2 rounds"); err != nil {
@@ -267,10 +268,10 @@ func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	r := factory.Report{ID: t.ID, Worktree: repo.Worktree{Dir: filepath.Join(data, "worktrees", t.ID), Branch: "kamar/" + t.ID, Base: "main"},
-		Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: "Added --gl.\n\nVerified: ran sh greet.sh --gl and saw bos días.", Turns: 4, SessionID: "seed-alone"},
+		Rounds: []factory.Round{{Number: 1, Agent: paid(agent.Result{Subtype: "success", Text: "Added --gl.\n\nVerified: ran sh greet.sh --gl and saw bos días.", Turns: 4, SessionID: "seed-alone"}, 0.77),
 			Gates:    []gates.Outcome{{Gate: test, OK: true, Output: "ok: 4 checks", Duration: 2 * time.Second}},
-			Review:   &factory.Review{Summary: "Adds the flag as asked, with its test."},
-			Verified: "ran sh greet.sh --gl and saw bos días.", Tried: true, Evidence: evidence,
+			Review:   &factory.Review{Summary: "Adds the flag as asked, with its test.", Agent: paid(agent.Result{Subtype: "success", Turns: 4}, 0.26)},
+			Verified: "ran sh greet.sh --gl and saw bos días.", Tried: true, Trial: ptr(paid(agent.Result{Subtype: "success", Turns: 3}, 0.34)), Evidence: evidence,
 			Proofs: []factory.Proof{{Point: "sh greet.sh --gl prints bos días.", Files: []string{"greeting.png"}}, {Point: "sh test.sh passes.", Files: []string{"log.md"}}}}},
 		Commits: []string{"feat: greet in Galician"},
 		Log:     []repo.Made{{SHA: "h17", Subject: "feat: greet in Galician", Author: "Kamar Verify", Date: now.Add(-20 * time.Minute)}},
@@ -322,9 +323,12 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	test := gates.Gate{Name: "test", Command: "sh test.sh"}
 	passed := []gates.Outcome{{Gate: test, OK: true, Output: "ok: 3 checks", Duration: 2 * time.Second}}
 	broken := []gates.Outcome{{Gate: test, ExitCode: 1, Output: "FAIL: greet() says \"hello\"", Duration: 2 * time.Second}}
-	approved := &factory.Review{Summary: "Does what the task asks."}
-	minor := &factory.Review{Summary: "Does what the task asks.", Findings: []factory.Finding{{File: "greet.sh", Line: 1, Severity: "minor", Problem: "a comment still says hello"}}}
-	said := func(text string) agent.Result { return agent.Result{Text: text, Turns: 3, SessionID: "seed-trust"} }
+	approved := &factory.Review{Summary: "Does what the task asks.", Agent: paid(agent.Result{Subtype: "success", Turns: 4}, 0.31)}
+	minor := &factory.Review{Summary: "Does what the task asks.", Findings: []factory.Finding{{File: "greet.sh", Line: 1, Severity: "minor", Problem: "a comment still says hello"}},
+		Agent: paid(agent.Result{Subtype: "success", Turns: 4}, 0.29)}
+	said := func(text string, usd float64) agent.Result {
+		return paid(agent.Result{Subtype: "success", Text: text, Turns: 3, SessionID: "seed-trust"}, usd)
+	}
 	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
 
 	type step struct {
@@ -388,7 +392,7 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	}
 
 	first, err := run("first_pass", "Greet in Catalan", 40*time.Hour, 20*time.Minute,
-		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said bon dia."), Gates: passed, Review: approved}}})
+		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said bon dia.", 0.84), Gates: passed, Review: approved}}})
 	if err != nil {
 		return err
 	}
@@ -396,19 +400,19 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	minors, err := run("minors", "Greet in Basque", 38*time.Hour, 30*time.Minute,
-		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said kaixo."), Gates: passed, Review: minor},
-			{Number: 2, Minors: true, Agent: said("Fixed the comment."), Gates: passed, Review: approved}}})
+		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said kaixo.", 1.12), Gates: passed, Review: minor},
+			{Number: 2, Minors: true, Agent: said("Fixed the comment.", 0.37), Gates: passed, Review: approved}}})
 	if err != nil {
 		return err
 	}
 	if err := merge(minors, 12, 5*time.Hour); err != nil {
 		return err
 	}
-	one := factory.Round{Number: 1, Agent: said("Said olá."), Gates: passed, Review: approved}
+	one := factory.Round{Number: 1, Agent: said("Said olá.", 0.95), Gates: passed, Review: approved}
 	returned, err := run("returned", "Greet in Portuguese", 30*time.Hour, 50*time.Minute,
 		step{state: store.Done, rounds: []factory.Round{one}},
 		step{state: store.Done, reply: "It should say olá also in the second line", rounds: []factory.Round{one,
-			{Number: 2, Told: "It should say olá also in the second line", Agent: said("Both lines say olá."), Gates: passed, Review: approved}}})
+			{Number: 2, Told: "It should say olá also in the second line", Agent: said("Both lines say olá.", 0.58), Gates: passed, Review: approved}}})
 	if err != nil {
 		return err
 	}
@@ -416,22 +420,22 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	question := "Should it say ciao or buongiorno?"
-	asked := factory.Round{Number: 1, Asked: question, Agent: said("QUESTION FOR THE USER\n" + question)}
+	asked := factory.Round{Number: 1, Asked: question, Agent: said("QUESTION FOR THE USER\n"+question, 0.46)}
 	answered, err := run("answered", "Greet in Italian", 20*time.Hour, 25*time.Minute,
 		step{state: store.Waiting, rounds: []factory.Round{asked}},
 		step{state: store.Done, reply: "ciao", rounds: []factory.Round{asked,
-			{Number: 2, Told: "ciao", Agent: said("Said ciao."), Gates: passed, Review: approved}}})
+			{Number: 2, Told: "ciao", Agent: said("Said ciao.", 0.71), Gates: passed, Review: approved}}})
 	if err != nil {
 		return err
 	}
 	if err := s.SetPR(answered, 14, pr(14)); err != nil {
 		return err
 	}
-	cut := factory.Round{Number: 1, Cut: true, Agent: said("")}
+	cut := factory.Round{Number: 1, Cut: true, Agent: agent.Result{SessionID: "seed-trust"}}
 	resumed, err := run("resumed", "Greet in German", 10*time.Hour, 40*time.Minute,
 		step{state: store.Failed, rounds: []factory.Round{cut}, failure: "the round was cut: the kamar running it stopped"},
 		step{state: store.Done, reply: "Go on", rounds: []factory.Round{cut,
-			{Number: 2, Told: "Go on", Agent: said("Said hallo."), Gates: passed, Review: approved}}})
+			{Number: 2, Told: "Go on", Agent: said("Said hallo.", 0.66), Gates: passed, Review: approved}}})
 	if err != nil {
 		return err
 	}
@@ -439,12 +443,28 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	before, err := run("last_week", "Greet in Dutch", 7*24*time.Hour, 35*time.Minute,
-		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said hallo."), Gates: broken},
-			{Number: 2, Agent: said("Said hoi."), Gates: passed, Review: approved}}})
+		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: costOnly(said("Said hallo.", 0.9)), Gates: broken},
+			{Number: 2, Agent: costOnly(said("Said hoi.", 0.4)), Gates: passed,
+				Review: &factory.Review{Summary: approved.Summary, Agent: costOnly(approved.Agent)}}}})
 	if err != nil {
 		return err
 	}
 	return s.SetPR(before, 16, pr(16))
+}
+
+// paid is res as a run that cost usd, with tokens in the proportions of a real one, mostly reads of the cache.
+func paid(res agent.Result, usd float64) agent.Result {
+	res.CostUSD = usd
+	res.Tokens = agent.Tokens{Input: int64(usd * 40), Output: int64(usd * 9000), CacheWrite: int64(usd * 45000), CacheRead: int64(usd * 700000)}
+	return res
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// costOnly is res as kamar kept it before it read the tokens: its cost alone.
+func costOnly(res agent.Result) agent.Result {
+	res.Tokens = agent.Tokens{}
+	return res
 }
 
 // fillBody is the description of a pull request that leaves work for the deploy, in sections that the demo's

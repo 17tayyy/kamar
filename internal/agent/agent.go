@@ -62,11 +62,29 @@ type Result struct {
 	Text       string
 	Turns      int
 	CostUSD    float64
+	Tokens     Tokens
 	Denials    int
 	Duration   time.Duration
 	Usage      Usage
 	Structured json.RawMessage
 }
+
+// Tokens are the tokens a run used, as its last event says: what it read anew, what it wrote, and what it wrote to
+// and read from the prompt cache.
+type Tokens struct {
+	Input      int64 `json:"input"`
+	Output     int64 `json:"output"`
+	CacheWrite int64 `json:"cache_write"`
+	CacheRead  int64 `json:"cache_read"`
+}
+
+// Add is t and o together.
+func (t Tokens) Add(o Tokens) Tokens {
+	return Tokens{Input: t.Input + o.Input, Output: t.Output + o.Output, CacheWrite: t.CacheWrite + o.CacheWrite, CacheRead: t.CacheRead + o.CacheRead}
+}
+
+// Zero says no tokens were counted, as for a run of before kamar kept them.
+func (t Tokens) Zero() bool { return t == Tokens{} }
 
 // Usage is where the Claude plan stands, as the last rate limit event of the run said.
 type Usage struct {
@@ -389,6 +407,7 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 			*found = true
 			res.SessionID, res.Subtype, res.IsError, res.Text = e.SessionID, e.Subtype, e.IsError, e.Result
 			res.Turns, res.CostUSD, res.Denials = e.NumTurns, e.TotalCostUSD, len(e.PermissionDenials)
+			res.Tokens = Tokens{Input: e.Usage.Input, Output: e.Usage.Output, CacheWrite: e.Usage.CacheWrite, CacheRead: e.Usage.CacheRead}
 			if len(e.Structured) > 0 && string(e.Structured) != "null" {
 				res.Structured = e.Structured
 			}
@@ -397,12 +416,18 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 }
 
 type resultEvent struct {
-	Subtype           string            `json:"subtype"`
-	IsError           bool              `json:"is_error"`
-	Result            string            `json:"result"`
-	SessionID         string            `json:"session_id"`
-	NumTurns          int               `json:"num_turns"`
-	TotalCostUSD      float64           `json:"total_cost_usd"`
+	Subtype      string  `json:"subtype"`
+	IsError      bool    `json:"is_error"`
+	Result       string  `json:"result"`
+	SessionID    string  `json:"session_id"`
+	NumTurns     int     `json:"num_turns"`
+	TotalCostUSD float64 `json:"total_cost_usd"`
+	Usage        struct {
+		Input      int64 `json:"input_tokens"`
+		Output     int64 `json:"output_tokens"`
+		CacheWrite int64 `json:"cache_creation_input_tokens"`
+		CacheRead  int64 `json:"cache_read_input_tokens"`
+	} `json:"usage"`
 	PermissionDenials []json.RawMessage `json:"permission_denials"`
 	Structured        json.RawMessage   `json:"structured_output"`
 }

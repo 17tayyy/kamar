@@ -26,11 +26,11 @@ cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
 echo '{"type":"system","subtype":"init","session_id":"impl-'$n'"}'
 case $(cat "$S/plan-$n" 2>/dev/null) in
 turns) echo "stretch $n" >> work.txt
-	echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"impl-'$n'","num_turns":5,"total_cost_usd":0.5}' ;;
+	echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"impl-'$n'","num_turns":5,"total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000}}' ;;
 idle) echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"impl-'$n'","num_turns":5,"total_cost_usd":0.5}' ;;
 slow) echo "stretch $n" >> work.txt; sleep 30 ;;
 *) echo "done $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"
-	echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"impl-'$n'","num_turns":2,"total_cost_usd":0.25}' ;;
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"impl-'$n'","num_turns":2,"total_cost_usd":0.25,"usage":{"input_tokens":5,"output_tokens":50,"cache_creation_input_tokens":500,"cache_read_input_tokens":10000}}' ;;
 esac
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -55,7 +55,8 @@ func TestAnAgentThatRunsOutOfTurnsWhileChangingGoesOn(t *testing.T) {
 	if !r.Done() || len(r.Rounds) != 1 || fk.get(t, "count") != "2\n" {
 		t.Fatalf("report = %+v, calls = %s", r, fk.get(t, "count"))
 	}
-	if a := r.Rounds[0].Agent; a.Turns != 7 || a.CostUSD != 0.75 || a.IsError {
+	if a := r.Rounds[0].Agent; a.Turns != 7 || a.CostUSD != 0.75 || a.IsError ||
+		a.Tokens != (agent.Tokens{Input: 15, Output: 150, CacheWrite: 1500, CacheRead: 30000}) {
 		t.Errorf("the round's agent = %+v", a)
 	}
 	if args := fk.get(t, "args-2"); !strings.Contains(args, "--resume\nimpl-1\n") || !strings.Contains(args, "--max-turns\n5\n") {
