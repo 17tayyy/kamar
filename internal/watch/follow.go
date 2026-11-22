@@ -41,7 +41,8 @@ func (w *Watcher) Follow(ctx context.Context) error {
 		}
 		for _, p := range pulls {
 			method, _, _ := w.Store.Flag(AutoMerge(name, p.Pull.Number))
-			if (p.TaskID == "" || !fixes) && method == "" {
+			auto := w.automerging(r, name, p)
+			if (p.TaskID == "" || !(fixes || auto)) && method == "" {
 				continue
 			}
 			checks, err := client.Checks(ctx, gr, p.Pull.HeadSHA)
@@ -50,7 +51,18 @@ func (w *Watcher) Follow(ctx context.Context) error {
 				if !strings.Contains(err.Error(), ": 403 ") || !w.toldForbidden(name) {
 					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 				}
+				if auto {
+					if _, err := w.automerge(r, name, p, method, nil, false); err != nil {
+						errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+					}
+				}
 				continue
+			}
+			if auto {
+				if method, err = w.automerge(r, name, p, method, checks, true); err != nil {
+					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+					continue
+				}
 			}
 			pending, failed := false, []github.Check{}
 			for _, c := range checks {
@@ -204,10 +216,16 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 		// Blocked by a review, behind its base or with conflicts: kamar waits, and the pull request's page says why.
 		return nil
 	}
+	if at := w.markedAt(gr.String(), p.Pull.Number); at != "" && at != st.HeadSHA {
+		// Kamar merges on its own only the commit it judged.
+		return nil
+	}
 	if err := client.Merge(ctx, gr, p.Pull.Number, method, st.HeadSHA); err != nil {
 		return err
 	}
-	w.say("merged %s#%d, as asked, now that it was ready", gr, p.Pull.Number)
+	if err := w.merged(gr.String(), p); err != nil {
+		return err
+	}
 	return w.Store.SetFlag(AutoMerge(gr.String(), p.Pull.Number), "")
 }
 

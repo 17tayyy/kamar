@@ -44,3 +44,22 @@ func (s *Store) Flag(name string) (string, time.Time, error) {
 	}
 	return value, parse(at), err
 }
+
+// FlagsWith reads every value SetFlag kept under a name that starts with prefix, by the rest of its name; those set
+// empty are left out.
+func (s *Store) FlagsWith(prefix string) (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT name, value FROM flags WHERE substr(name, 1, ?) = ? AND value != ''`, len(prefix), prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, value string
+		if err := rows.Scan(&name, &value); err != nil {
+			return nil, err
+		}
+		out[name[len(prefix):]] = value
+	}
+	return out, rows.Err()
+}

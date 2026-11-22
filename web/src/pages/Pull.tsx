@@ -1,13 +1,13 @@
-import { MessageSquare, ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
+import { MessageSquare, ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitMerge, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api, useData, type PullLine, type PullView, type Risk } from "../api";
+import { api, useData, type AutoMerge, type PullLine, type PullView, type Risk } from "../api";
 import { Diffstat } from "../components/Diffstat";
 import { Markdown } from "../components/Markdown";
 import { Avatar } from "../components/People";
 import { BriefGlyph, PullIcon, RiskGlyph } from "../components/Status";
 import { Topbar } from "../components/Topbar";
 import { ago, at } from "../format";
-import { t, tn } from "../i18n";
+import { t, tn, type Key } from "../i18n";
 import { link, navigate, query } from "../router";
 import { Changes } from "../components/Changes";
 import { Checks, Conversation, PullActions, Reviews, type Activity } from "../components/PullActivity";
@@ -442,6 +442,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                 )}
               </div>
             )}
+            {p.automerge && <AutoMergeBlock v={p.automerge} />}
             <div className="block">
               <h4>{t("task.properties")}</h4>
               <Prop label={t("prop.status")}>
@@ -494,5 +495,40 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
         </div>
       </div>
     </>
+  );
+}
+
+// AutoMergeBlock says whether kamar merges the pull request of one of its tasks by itself and, when not, what it lacks.
+function AutoMergeBlock({ v }: { v: AutoMerge }) {
+  const said = (m: AutoMerge["missing"][number]) => {
+    if (m.code === "checks" || m.code === "brief") return t(`pull.am.miss.${m.code}.${m.detail}` as Key);
+    if (m.code === "size") {
+      const [lines, max] = (m.detail || "").split("/");
+      return t("pull.am.miss.size", { lines, max });
+    }
+    return t(`pull.am.miss.${m.code}` as Key, { path: m.detail || "" });
+  };
+  return (
+    <div className="block automerge">
+      <h4>{t("pull.am.title")}</h4>
+      {v.mode !== "safe" ? (
+        <p className="faint">{t("pull.am.off")}</p>
+      ) : v.declined ? (
+        <p className="faint">{t("pull.am.declined")}</p>
+      ) : v.ready ? (
+        <p className="am-ready">
+          <GitMerge size={13} color="var(--green)" /> {t("pull.am.ready")}
+        </p>
+      ) : (
+        <>
+          <p>{t("pull.am.missing")}</p>
+          <ul className="am-missing">
+            {v.missing.map((m) => (
+              <li key={m.code + (m.detail || "")}>{said(m)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }

@@ -44,13 +44,14 @@ const (
 
 // Input is a task as the store has it, with the repository it is on, every time it went on, how many times the user
 // said something to its agent while it worked, and when its pull request merged, zero when it did not or kamar does
-// not know.
+// not know, and whether kamar merged it by itself.
 type Input struct {
-	Task     store.Task
-	Repo     string
-	Replies  []store.Reply
-	Messages int
-	Merged   time.Time
+	Task        store.Task
+	Repo        string
+	Replies     []store.Reply
+	Messages    int
+	Merged      time.Time
+	MergedAlone bool
 }
 
 // Interventions count the times a person stepped in on a task: answering its agent's question, telling it something
@@ -100,6 +101,8 @@ type Task struct {
 	Queued  *int64 `json:"queued_seconds,omitempty"`
 	Worked  *int64 `json:"worked_seconds,omitempty"`
 	ToMerge *int64 `json:"to_merge_seconds,omitempty"`
+	// MergedAlone says kamar merged its pull request by itself, with no person asking.
+	MergedAlone bool `json:"merged_alone,omitempty"`
 }
 
 // Why is how many tasks ended in a state for one reason.
@@ -133,8 +136,10 @@ type Summary struct {
 	Whys          []Why          `json:"whys"`
 	Interventions Interventions  `json:"interventions"`
 	// Intervened are the tasks a person stepped in on at least once.
-	Intervened   int    `json:"intervened"`
-	Merged       int    `json:"merged"`
+	Intervened int `json:"intervened"`
+	Merged     int `json:"merged"`
+	// MergedAlone are the pull requests kamar merged by itself, with no person asking.
+	MergedAlone  int    `json:"merged_alone"`
 	MedianMerge  *int64 `json:"median_to_merge_seconds,omitempty"`
 	MedianQueued *int64 `json:"median_queued_seconds,omitempty"`
 	MedianWorked *int64 `json:"median_worked_seconds,omitempty"`
@@ -242,6 +247,7 @@ func Measure(in Input, loc *time.Location) Task {
 	if !in.Merged.IsZero() && !t.Finished.IsZero() {
 		m.ToMerge = seconds(in.Merged.Sub(t.Finished))
 	}
+	m.MergedAlone = in.MergedAlone
 	return m
 }
 
@@ -362,6 +368,9 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		if t.ToMerge != nil {
 			s.Merged++
 			merge = append(merge, *t.ToMerge)
+		}
+		if t.MergedAlone {
+			s.MergedAlone++
 		}
 		if store.State(t.State) == store.Waiting {
 			s.Waiting++

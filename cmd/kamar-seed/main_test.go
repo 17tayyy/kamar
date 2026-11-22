@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
@@ -73,7 +74,7 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 		}
 	}
 	pulls, err := s.Pulls(got.Repo, false, 10)
-	if err != nil || len(pulls) != 7 {
+	if err != nil || len(pulls) != 8 {
 		t.Fatalf("pulls = %+v, %v", pulls, err)
 	}
 	seven, err := s.GetPull(got.Repo, 7)
@@ -149,6 +150,7 @@ func TestTheSeededTasksMeasureWhatTheirCasesSay(t *testing.T) {
 		answered, after, on int
 	}{
 		"first_pass": {reasons: []string{"task"}, first: true, alone: true},
+		"alone":      {reasons: []string{"task"}, first: true, alone: true},
 		"minors":     {reasons: []string{"task", "minors"}, first: true, alone: true},
 		"done":       {reasons: []string{"task", "gates"}, alone: true},
 		"returned":   {reasons: []string{"task", "person"}, first: true, after: 1},
@@ -190,17 +192,52 @@ func TestTheSeededTasksMeasureWhatTheirCasesSay(t *testing.T) {
 		sum.NeedsHuman += x.NeedsHuman
 		sum.Waiting += x.Waiting
 		sum.Merged += x.Merged
+		sum.MergedAlone += x.MergedAlone
 		sum.Intervened += x.Intervened
 		for _, w := range x.Whys {
 			rounds = append(rounds, w.State+": "+w.Why)
 		}
 	}
-	if sum.Tasks != 10 || sum.Ended != 9 || sum.Autonomous != 4 || sum.FirstPass != 3 || sum.Failed != 1 || sum.NeedsHuman != 1 ||
-		sum.Waiting != 1 || sum.Merged != 2 || sum.Intervened != 3 {
+	if sum.Tasks != 11 || sum.Ended != 10 || sum.Autonomous != 5 || sum.FirstPass != 4 || sum.Failed != 1 || sum.NeedsHuman != 1 ||
+		sum.Waiting != 1 || sum.Merged != 2 || sum.MergedAlone != 1 || sum.Intervened != 3 {
 		t.Errorf("the weeks = %+v", sum)
 	}
 	slices.Sort(rounds)
 	if !slices.Equal(rounds, []string{"failed: the computer running it stopped answering", "needs_human: the reviewer still blocks it after N rounds"}) {
 		t.Errorf("whys = %v", rounds)
+	}
+}
+
+func TestOneSeededPullRequestMergesByItselfAndAnotherSaysWhatItLacks(t *testing.T) {
+	data := t.TempDir()
+	var out bytes.Buffer
+	if err := run([]string{"--data", data, "--repo", "/src/demo"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var got Seeded
+	json.Unmarshal(out.Bytes(), &got)
+	s, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	r := config.Repo{Source: "/src/demo", AutoMerge: config.AutoMergeSafe}
+	seventeen, err := s.GetPull(got.Repo, 17)
+	if err != nil || seventeen.TaskID != got.Tasks["alone"] {
+		t.Fatalf("#17 = %+v, %v", seventeen, err)
+	}
+	if v := watch.Assess(s, r, seventeen); !v.Ready || len(v.Missing) != 0 {
+		t.Errorf("#17 = %+v", v)
+	}
+	seven, _ := s.GetPull(got.Repo, 7)
+	var codes []string
+	for _, m := range watch.Assess(s, r, seven).Missing {
+		codes = append(codes, m.String())
+	}
+	if want := []string{"review", "proofs", "head", "checks (unread)"}; !slices.Equal(codes, want) {
+		t.Errorf("#7 lacks %v, want %v", codes, want)
+	}
+	if v := watch.Assess(s, config.Repo{Source: "/src/demo"}, seventeen); v.Ready || v.Mode != config.AutoMergeOff {
+		t.Errorf("#17 with automerge off = %+v", v)
 	}
 }

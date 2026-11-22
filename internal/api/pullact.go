@@ -116,7 +116,17 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		if in.Action == "automerge_off" {
 			method = ""
 		}
-		err = s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method)
+		// A mark the user puts is theirs, and one of kamar's the user takes off stays off.
+		mark, _, _ := s.Store.Flag(watch.ByKamar(repo.String(), number))
+		switch {
+		case method != "":
+			mark = ""
+		case mark != "":
+			mark = watch.Declined
+		}
+		if err = s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark); err == nil {
+			err = s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method)
+		}
 	case "close":
 		err = c.SetPullState(ctx, repo, number, "closed")
 	case "reopen":
