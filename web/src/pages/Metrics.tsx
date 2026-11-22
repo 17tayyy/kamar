@@ -1,16 +1,18 @@
 import { useState } from "react";
-import { useData, type Interventions, type Metrics as Data, type MetricsTask, type RoundReason } from "../api";
+import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type RoundReason } from "../api";
+import { tokensText, tokensTitle } from "../components/Cost";
 import { Empty } from "../components/Empty";
 import { Select } from "../components/Select";
 import { Skeleton } from "../components/Skeleton";
 import { StatusIcon, stateName } from "../components/Status";
 import { Topbar } from "../components/Topbar";
-import { whyText } from "../format";
+import { usd, whyText } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link } from "../router";
 
 const reasons: RoundReason[] = ["task", "gates", "review", "minors", "person", "kamar", "evidence", "unfinished"];
+const parts: CostPart[] = [...reasons, "trial", "reviewer", "learn"];
 const ways: (keyof Interventions)[] = ["answered", "after_end", "after_stop", "while_working"];
 
 const dayMonth = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
@@ -117,6 +119,7 @@ export function Metrics() {
                       <th className="r">{stateName("needs_human")}</th>
                       <th className="r">{stateName("failed")}</th>
                       <th className="r">{t("metrics.toMergeShort")}</th>
+                      <th className="r">{t("metrics.cost")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -134,6 +137,7 @@ export function Metrics() {
                             <td className="r">{s.needs_human}</td>
                             <td className="r">{s.failed}</td>
                             <td className="r">{span(s.median_to_merge_seconds)}</td>
+                            <td className="r">{usd(s.cost_usd)}</td>
                           </tr>
                         )
                       );
@@ -159,6 +163,8 @@ export function Metrics() {
                         <th className="r">{t("metrics.roundsShort")}</th>
                         <th className="r">{t("metrics.intervened")}</th>
                         <th className="r">{t("metrics.toMergeShort")}</th>
+                        <th className="r">{t("metrics.cost")}</th>
+                        <th className="r">{t("metrics.costMedian")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -171,6 +177,8 @@ export function Metrics() {
                           <td className="r">{rounds(s.median_rounds)}</td>
                           <td className="r">{s.intervened}</td>
                           <td className="r">{span(s.median_to_merge_seconds)}</td>
+                          <td className="r">{usd(s.cost_usd)}</td>
+                          <td className="r">{usd(s.median_cost_usd)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -200,6 +208,8 @@ export function Metrics() {
                 </div>
               </Breakdown>
             </div>
+
+            <CostSection s={now} />
 
             {now.whys.length > 0 && (
               <div className="section">
@@ -240,9 +250,9 @@ function delta(now?: number, before?: number): number | undefined {
   return now === undefined || before === undefined ? undefined : Math.round((now - before) * 100);
 }
 
-function Figure({ label, value, sub, delta, main }: { label: string; value: string; sub: string; delta?: number; main?: boolean }) {
+function Figure({ label, value, sub, delta, main, title }: { label: string; value: string; sub: string; delta?: number; main?: boolean; title?: string }) {
   return (
-    <div className={"m-card card" + (main ? " main" : "")}>
+    <div className={"m-card card" + (main ? " main" : "")} title={title}>
       <div className="m-label">{label}</div>
       <div className="m-value">{value}</div>
       <div className="m-sub faint">{sub}</div>
@@ -255,22 +265,62 @@ function Figure({ label, value, sub, delta, main }: { label: string; value: stri
   );
 }
 
-function Breakdown({ title, n, empty, children }: { title: string; n: number; empty?: string; children: React.ReactNode }) {
+function Breakdown({ title, n, count, empty, children }: { title: string; n: number; count?: string; empty?: string; children: React.ReactNode }) {
   return (
     <div className="m-break card">
       <div className="m-break-head">
-        {title} <span className="faint num">{n}</span>
+        {title} <span className="faint num">{count ?? n}</span>
       </div>
       {n === 0 && empty ? <div className="faint m-none">{empty}</div> : children}
     </div>
   );
 }
 
-function Line({ label, n, faint }: { label: string; n: number; faint?: boolean }) {
+function Line({ label, n, faint, value }: { label: string; n: number; faint?: boolean; value?: string }) {
   return (
     <div className={"m-line" + (n === 0 || faint ? " faint" : "")}>
       <span>{label}</span>
-      <span className="num">{n}</span>
+      <span className="num">{value ?? n}</span>
+    </div>
+  );
+}
+
+// CostSection is what the week's tasks cost, as Claude Code estimates it: in all, by task, done against ended short,
+// by part, and the costliest of them.
+function CostSection({ s }: { s: MetricsSummary }) {
+  return (
+    <div className="section">
+      <div className="section-head">{t("metrics.costTitle")}</div>
+      <div className="m-cards m-costs">
+        <Figure
+          label={t("metrics.costTotal")}
+          value={usd(s.cost_usd)}
+          sub={s.tokens ? t("metrics.costTotalSub", { tasks: tn("metrics.tasksN", s.tasks), tokens: tokensText(s.tokens) }) : tn("metrics.tasksN", s.tasks)}
+          title={tokensTitle(s.tokens)}
+        />
+        <Figure label={t("metrics.costMedian")} value={usd(s.median_cost_usd)} sub={t("metrics.costMedianSub")} />
+        <Figure label={t("metrics.costDone")} value={usd(s.cost_done_usd)} sub={t("metrics.costOutcomeSub", { median: usd(s.median_cost_done_usd) })} />
+        <Figure label={t("metrics.costShort")} value={usd(s.cost_short_usd)} sub={t("metrics.costOutcomeSub", { median: usd(s.median_cost_short_usd) })} />
+      </div>
+      <div className="m-split m-cost-split">
+        <Breakdown title={t("metrics.costParts")} n={s.cost_usd > 0 ? 1 : 0} count={usd(s.cost_usd)} empty={t("metrics.noCost")}>
+          {parts
+            .filter((p) => s.cost_parts[p])
+            .map((p) => (
+              <Line key={p} label={t(("cost.part." + p) as Key)} n={1} value={usd(s.cost_parts[p])} />
+            ))}
+        </Breakdown>
+        <Breakdown title={t("metrics.costliest")} n={s.costliest.length} empty={t("metrics.noCost")}>
+          {s.costliest.map((c) => (
+            <a className="m-line m-costly" key={c.id} {...link("/tasks/" + c.id)}>
+              <StatusIcon state={c.state} />
+              <span className="m-why">{c.task}</span>
+              <span className="num">{usd(c.usd)}</span>
+            </a>
+          ))}
+        </Breakdown>
+      </div>
+      <div className="m-cost-note faint">{t("cost.note")}</div>
     </div>
   );
 }
@@ -298,6 +348,11 @@ function TaskRow({ x }: { x: MetricsTask }) {
           </span>
         )}
       </span>
+      {x.cost.usd > 0 && (
+        <span className="faint num m-task-cost" title={tokensTitle(x.cost.tokens)}>
+          {usd(x.cost.usd)}
+        </span>
+      )}
     </a>
   );
 }

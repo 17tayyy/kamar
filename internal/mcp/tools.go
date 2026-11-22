@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -131,9 +132,9 @@ var tools = []tool{
 		Description: "A task whole: what it asked for, each round of its agent with what the agent said, what the user told " +
 			"it and what it asked the user, the gates and the reviewer's verdict and findings, the evidence its agent left when it tried the change " +
 			"(screenshots, videos and a log, each with the URL a paired device reads it at), its commits, its pull request " +
-			"and, when it stopped short, why. A task in the state waiting has a question for the user. With short, only where " +
-			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request " +
-			"and the question it waits on, without the rounds.",
+			"and, when it stopped short, why; and what its runs cost, an estimate at API prices, in all and by part (cost). A task in the state waiting has a question for the user. With short, only where " +
+			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request, " +
+			"the question it waits on and what it cost in all (cost_usd), without the rounds.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg), "short": boolean("Only where the task stands, without its rounds.")}),
 		Annotations: readOnly,
 		run:         getTask,
@@ -732,6 +733,9 @@ type taskView struct {
 	CanGoOn bool `json:"can_go_on,omitempty"`
 	// Setup is how the repository's setup command went in the task's new worktree, when it has one.
 	Setup *gateView `json:"setup,omitempty"`
+	// Cost is what its runs cost, an estimate, in all and by part, with CostNote saying what it is.
+	Cost     *metrics.Cost `json:"cost,omitempty"`
+	CostNote string        `json:"cost_note,omitempty"`
 }
 
 type roundView struct {
@@ -846,6 +850,11 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree = r.Commits, r.DiffStat, r.Worktree.Dir
+	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
+		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
+			v.Cost, v.CostNote = &c, metrics.CostNote
+		}
+	}
 	v.Resume, v.ResumeOn = resumeOf(t, r)
 	v.CanGoOn = canGoOn(t, r, s.prState(t)) == nil
 	if r.Setup != nil {

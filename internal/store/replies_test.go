@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -60,6 +61,9 @@ func TestATaskKeepsWhenItFirstRanHowLongItWorkedAndWhoHadItGoOn(t *testing.T) {
 	r := replies[task.ID]
 	if len(r) != 2 || r[0].After != Waiting || r[0].By != ByUser || r[1].After != Done || r[1].By != ByKamar || r[0].At.IsZero() {
 		t.Errorf("replies = %+v", r)
+	}
+	if of, err := s.RepliesOf(task.ID); err != nil || !slices.Equal(of, r) {
+		t.Errorf("RepliesOf = %+v, %v", of, err)
 	}
 }
 

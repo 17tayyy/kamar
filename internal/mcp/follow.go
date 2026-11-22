@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -218,6 +219,8 @@ type shortView struct {
 	Verdict *reviewView `json:"verdict,omitempty"`
 	Setup   *gateView   `json:"setup,omitempty"`
 	CanGoOn bool        `json:"can_go_on,omitempty"`
+	// CostUSD is what its runs cost in all, an estimate at API prices; the parts are in get_task without short.
+	CostUSD float64 `json:"cost_usd,omitempty"`
 }
 
 func (s *Server) short(ctx context.Context, t store.Task) shortView {
@@ -227,6 +230,8 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 		return v
 	}
 	v.CanGoOn = canGoOn(t, r, v.PRState) == nil
+	// Why each round was needed only splits the cost into parts: the total needs no replies.
+	v.CostUSD = metrics.CostOf(metrics.Input{Task: t}).USD
 	if r.Setup != nil && !r.Setup.OK {
 		v.Setup = &gateView{Name: "setup", Passed: false, TimedOut: r.Setup.TimedOut, Output: tail(r.Setup.Output, 1000)}
 	}

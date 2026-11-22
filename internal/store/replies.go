@@ -37,6 +37,17 @@ func (s *Store) Replies() (map[string][]Reply, error) {
 	return out, err
 }
 
+// RepliesOf are every time a task went on, in order.
+func (s *Store) RepliesOf(task string) ([]Reply, error) {
+	return many(s.db, `SELECT task, after, by, at FROM task_replies WHERE task = ? ORDER BY seq`, func(row scanner) (Reply, error) {
+		var r Reply
+		var at string
+		err := row.Scan(&r.Task, &r.After, &r.By, &at)
+		r.At = parse(at)
+		return r, err
+	}, task)
+}
+
 // MessageCounts is how many times the user said something to each task's agent while it worked.
 func (s *Store) MessageCounts() (map[string]int, error) {
 	type count struct {

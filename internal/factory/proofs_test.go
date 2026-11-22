@@ -222,6 +222,9 @@ fi
 	if p := fk.get(t, "prompt-2"); !strings.Contains(p, "Now try it end to end") || !strings.Contains(p, "EVIDENCE MAP") {
 		t.Errorf("the trial was not asked for the map:\n%s", p)
 	}
+	if tr := r.Rounds[0].Trial; tr == nil || tr.Turns != 2 || tr.Subtype != "success" {
+		t.Errorf("the report does not keep the trial's run: %+v", tr)
+	}
 }
 
 func TestTheMapNamesTheFilesAsTheEvidenceKeepsThem(t *testing.T) {

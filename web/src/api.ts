@@ -90,6 +90,26 @@ export interface TaskView extends TaskLine {
   resume_on?: string;
   can_go_on?: boolean;
   setup?: { name: string; passed: boolean; timed_out?: boolean; output?: string };
+  cost?: Cost;
+  cost_note?: string;
+}
+
+// Tokens are the tokens runs used: read anew, written, and written to and read from the prompt cache.
+export interface Tokens {
+  input: number;
+  output: number;
+  cache_write: number;
+  cache_read: number;
+}
+
+export type CostPart = RoundReason | "trial" | "reviewer" | "learn";
+
+// Cost is what the runs of a task cost, as Claude Code estimates it at API prices, in all and by part; tokens are
+// missing for the tasks of before kamar kept them.
+export interface Cost {
+  usd: number;
+  tokens?: Tokens;
+  parts: { part: CostPart; runs: number; usd: number; tokens?: Tokens }[];
 }
 
 export interface Item {
@@ -644,6 +664,7 @@ export interface MetricsTask {
   worked_seconds?: number;
   to_merge_seconds?: number;
   merged_alone?: boolean;
+  cost: Cost;
 }
 
 // MetricsSummary is what the tasks created in a week measure, on one repository or, without repo, on all.
@@ -672,10 +693,20 @@ export interface MetricsSummary {
   median_to_merge_seconds?: number;
   median_queued_seconds?: number;
   median_worked_seconds?: number;
+  cost_usd: number;
+  tokens?: Tokens;
+  cost_parts: Partial<Record<CostPart, number>>;
+  median_cost_usd?: number;
+  cost_done_usd: number;
+  median_cost_done_usd?: number;
+  cost_short_usd: number;
+  median_cost_short_usd?: number;
+  costliest: { id: string; repo: string; task: string; state: TaskState; usd: number }[];
 }
 
 export interface Metrics {
   now: string;
+  cost_note: string;
   weeks: string[];
   summaries: MetricsSummary[];
   tasks?: MetricsTask[];

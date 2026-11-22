@@ -1,5 +1,5 @@
 // Package metrics measures how far kamar's work goes without a person: the rounds each task took and why, the times
-// a person stepped in, how it ended and how long it took, and the same by repository and week.
+// a person stepped in, how it ended, how long it took and what it cost, and the same by repository and week.
 package metrics
 
 import (
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/store"
@@ -103,6 +104,8 @@ type Task struct {
 	ToMerge *int64 `json:"to_merge_seconds,omitempty"`
 	// MergedAlone says kamar merged its pull request by itself, with no person asking.
 	MergedAlone bool `json:"merged_alone,omitempty"`
+	// Cost is what its runs cost, an estimate, in all and by part.
+	Cost Cost `json:"cost"`
 }
 
 // Why is how many tasks ended in a state for one reason.
@@ -143,12 +146,26 @@ type Summary struct {
 	MedianMerge  *int64 `json:"median_to_merge_seconds,omitempty"`
 	MedianQueued *int64 `json:"median_queued_seconds,omitempty"`
 	MedianWorked *int64 `json:"median_worked_seconds,omitempty"`
+	// CostUSD is what the runs of its tasks cost, an estimate, with the tokens they used when they kept them and what
+	// each part cost. The medians and CostDone and CostShort count the tasks that ended: done, and needs_human or
+	// failed.
+	CostUSD         float64            `json:"cost_usd"`
+	Tokens          *agent.Tokens      `json:"tokens,omitempty"`
+	CostParts       map[string]float64 `json:"cost_parts"`
+	MedianCost      *float64           `json:"median_cost_usd,omitempty"`
+	CostDone        float64            `json:"cost_done_usd"`
+	MedianCostDone  *float64           `json:"median_cost_done_usd,omitempty"`
+	CostShort       float64            `json:"cost_short_usd"`
+	MedianCostShort *float64           `json:"median_cost_short_usd,omitempty"`
+	// Costliest are its costliest tasks, the costliest first.
+	Costliest []Costly `json:"costliest"`
 }
 
 // Report is the weeks measured, the latest first, the summaries of each, of all repositories first and then of each,
 // and the tasks they count.
 type Report struct {
 	Now       time.Time `json:"now"`
+	CostNote  string    `json:"cost_note"`
 	Weeks     []string  `json:"weeks"`
 	Summaries []Summary `json:"summaries"`
 	Tasks     []Task    `json:"tasks,omitempty"`
@@ -248,6 +265,7 @@ func Measure(in Input, loc *time.Location) Task {
 		m.ToMerge = seconds(in.Merged.Sub(t.Finished))
 	}
 	m.MergedAlone = in.MergedAlone
+	m.Cost = costOf(r, m.Reasons)
 	return m
 }
 
@@ -302,7 +320,7 @@ func WeekOf(t time.Time, loc *time.Location) time.Time {
 func Weekly(ins []Input, now time.Time, weeks int, loc *time.Location) Report {
 	weeks = max(weeks, 1)
 	this := WeekOf(now, loc)
-	rep := Report{Now: now, Weeks: []string{}, Summaries: []Summary{}, Tasks: []Task{}}
+	rep := Report{Now: now, CostNote: CostNote, Weeks: []string{}, Summaries: []Summary{}, Tasks: []Task{}}
 	in := map[string]bool{}
 	for i := range weeks {
 		w := this.AddDate(0, 0, -7*i).Format(time.DateOnly)
@@ -431,6 +449,7 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		}
 		return x.Why < y.Why
 	})
+	sumCost(&s, tasks)
 	return s
 }
 

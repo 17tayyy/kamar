@@ -89,3 +89,16 @@ export function short(when?: string): string {
   if (a < 30 * 86400) return units.day.format(Math.round(a / 86400));
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(when));
 }
+
+const dollars = new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
+
+// usd says an estimated cost in dollars, or a dash when it is unknown.
+export function usd(n?: number): string {
+  return n === undefined ? "–" : dollars.format(n);
+}
+
+// tokenCount says a number of tokens in short, as 1.2M.
+export function tokenCount(n: number): string {
+  return compact.format(n);
+}

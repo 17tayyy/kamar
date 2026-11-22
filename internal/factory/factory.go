@@ -151,9 +151,11 @@ type Round struct {
 	Asked   string        `json:",omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:",omitempty"`
-	// Tried says the agent had a turn to try its change end to end, and Evidence is what it left to show it, with
-	// what kamar removed from it and why in Dropped, and what it moved out of a subfolder, and as what, in Flattened.
+	// Tried says the agent had a turn to try its change end to end, Trial is that run, and Evidence is what it left to
+	// show it, with what kamar removed from it and why in Dropped, and what it moved out of a subfolder, and as what, in
+	// Flattened.
 	Tried     bool           `json:",omitempty"`
+	Trial     *agent.Result  `json:",omitempty"`
 	Evidence  []EvidenceFile `json:",omitempty"`
 	Dropped   []string       `json:",omitempty"`
 	Flattened []string       `json:",omitempty"`
@@ -480,7 +482,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			inFlight = &round
 			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points)
 			inFlight = nil
-			round.Tried = true
+			round.Tried, round.Trial = true, &trial
 			keep(&round)
 			if terr != nil {
 				round.Cut = cutShort(ctx)
@@ -734,7 +736,7 @@ const goOns = 3
 
 // implement runs an implementing agent and, when it runs out of turns or time while it is still changing the worktree,
 // has it go on in its session, up to goOns times. Each time is logged as <name>-2, <name>-3 and so on, and the result
-// adds up their turns, cost and time.
+// adds up their turns, cost, tokens and time.
 func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
 	before, _ := w.Snapshot(ctx)
 	res, log, err := f.run(ctx, t, id, name, s, w)
@@ -756,6 +758,7 @@ func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent
 		prior := res
 		res, log, err = f.run(ctx, t, id, fmt.Sprintf("%s-%d", name, n), s, w)
 		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, res.CostUSD+prior.CostUSD, res.Denials+prior.Denials
+		res.Tokens = res.Tokens.Add(prior.Tokens)
 		res.Duration += prior.Duration
 		if res.SessionID == "" {
 			res.SessionID = prior.SessionID
