@@ -300,8 +300,9 @@ func keepEvidence(dir string, left int64, secrets map[string]string) ([]Evidence
 
 // flattenEvidence moves the files in a round's subfolders, at any depth, to the round's folder, with their path in
 // their name (before/run-01.txt becomes before-run-01.txt) and without overwriting any other, and removes the
-// subfolders. It neither follows links nor keeps hidden files nor what is in hidden folders, gives a name that may be evidence to what has one that
-// may not, as fitName does, and says what each moved file was, by its new name, and what it removed and why.
+// subfolders. It neither follows links nor keeps hidden files nor what is in hidden folders, gives a name that may
+// be evidence to what has one that may not, as fitName does, and says what each moved file was, by its new name, and
+// what it removed and why.
 func flattenEvidence(dir string) (map[string]string, []string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
