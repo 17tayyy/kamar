@@ -536,3 +536,25 @@ func TestFitName(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatIsInAHiddenFolderIsNotKept(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, ".auth", "state.json"), `{"cookies":[]}`)
+	write(t, filepath.Join(dir, "sub", ".cache", "session.txt"), "token")
+	write(t, filepath.Join(dir, "sub", ".env"), "KEY=1")
+	write(t, filepath.Join(dir, "sub", "ok.txt"), "ok")
+	kept, dropped, flattened := keepEvidence(dir, EvidenceTaskMax, nil)
+	t.Logf("kept %+v\ndropped %v\nflattened %v", kept, dropped, flattened)
+	if len(kept) != 1 || kept[0].Name != "sub-ok.txt" || len(flattened) != 1 {
+		t.Errorf("kept %+v, flattened %v", kept, flattened)
+	}
+	joined := strings.Join(dropped, "\n")
+	for _, want := range []string{".auth/state.json: only names", "sub/.cache/session.txt: only names", "sub/.env: only names"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("dropped lacks %q:\n%s", want, joined)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("the folder keeps %d entries", len(entries))
+	}
+}
