@@ -19,8 +19,14 @@ test:
 # app makes the desktop app for Windows; it shows kamar serve's interface, so it needs no build of web/. Wails drops
 # the messages a page posts that are not file drops when WebView2 can attach objects to them, as recent runtimes can;
 # app/patches/wails-raw-messages.patch passes them on, in a copy of Wails under app/build that a go.work uses.
-WAILS = $(shell cd app && GOWORK=off go list -m -f '{{.Dir}}' github.com/wailsapp/wails/v3)
+# The module cache may lack Wails, and go list then names no folder: it is downloaded first, and an empty folder
+# stops the build before cp copies from /.
+WAILS_DIR = cd app && GOWORK=off go mod download github.com/wailsapp/wails/v3 && \
+	GOWORK=off go list -m -f '{{.Dir}}' github.com/wailsapp/wails/v3
 app:
+	$(eval WAILS := $(shell $(WAILS_DIR)))
+	@test -n "$(WAILS)" || { echo "app: cannot find Wails in Go's module cache; see the error above, or run" \
+		"'cd app && GOWORK=off go mod download github.com/wailsapp/wails/v3'" >&2; exit 1; }
 	rm -rf app/build/wails && mkdir -p app/build/wails
 	cp -r $(WAILS)/go.mod $(WAILS)/go.sum $(WAILS)/pkg $(WAILS)/internal app/build/wails/
 	chmod -R u+w app/build/wails
