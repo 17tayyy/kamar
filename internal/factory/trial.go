@@ -68,10 +68,9 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	}
 	prompt += f.writeIn("Write your reply in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
 	started, _ := w.Head(ctx)
-	res, log, err := f.run(ctx, t, id, fmt.Sprintf("verify-%d", n), agent.Spec{
-		Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
-		Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence},
-	}, w)
+	spec := workSpec(session, evidence)
+	spec.Prompt = prompt
+	res, log, err := f.run(ctx, t, id, fmt.Sprintf("verify-%d", n), spec, w)
 	if err != nil {
 		return res, log, false, err
 	}
