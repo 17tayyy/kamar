@@ -752,7 +752,7 @@ type roundView struct {
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:"verified,omitempty"`
 	// Tried says the agent had a turn to try its change end to end; Evidence is what it left to show it, and
-	// EvidenceDropped what kamar did not keep of it, and why, and EvidenceFlattened what it moved out of a subfolder.
+	// EvidenceDropped what kamar did not keep of it, and why, and EvidenceFlattened what it moved out of a subfolder or renamed.
 	Tried             bool           `json:"tried,omitempty"`
 	Evidence          []evidenceView `json:"evidence,omitempty"`
 	EvidenceDropped   []string       `json:"evidence_dropped,omitempty"`

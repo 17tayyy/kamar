@@ -159,7 +159,7 @@ func evidencePrompt(dir string, files []EvidenceFile, dropped, flattened []strin
 			"what it lacks as a finding on the file \"evidence\".\n")
 	}
 	if len(flattened) > 0 {
-		b.WriteString("kamar moved what was in subfolders to the folder, with its path in its name: " + strings.Join(flattened, "; ") + ".\n")
+		b.WriteString("kamar moved what was in subfolders to the folder, with its path in its name, and gave a name it may keep to what had one too long or with characters it may not: " + strings.Join(flattened, "; ") + ".\n")
 	}
 	if len(dropped) > 0 {
 		b.WriteString("kamar removed what could not be kept: " + strings.Join(dropped, "; ") + ".\n")

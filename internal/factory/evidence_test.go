@@ -330,7 +330,6 @@ func TestEvidenceInSubfoldersIsFlattened(t *testing.T) {
 func TestFlattenedEvidenceKeepsTheRules(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "a", "trace.zip"), "PK\x03\x04\x00")
-	write(t, filepath.Join(dir, "a", strings.Repeat("x", 99)+".txt"), "long")
 	write(t, filepath.Join(dir, "b", "walk.mp4"), strings.Repeat("v", 50))
 	write(t, filepath.Join(dir, "c", "out.txt"), strings.Repeat("o", 20))
 	kept, dropped, flattened := keepEvidence(dir, 30, nil)
@@ -338,7 +337,7 @@ func TestFlattenedEvidenceKeepsTheRules(t *testing.T) {
 		t.Errorf("kept %+v, flattened %v", kept, flattened)
 	}
 	joined := strings.Join(dropped, "\n")
-	for _, want := range []string{"a/trace.zip: binary", "a/" + strings.Repeat("x", 99) + ".txt: only names", "b/walk.mp4: 1 KB, past the 200 MB"} {
+	for _, want := range []string{"a/trace.zip: binary", "b/walk.mp4: 1 KB, past the 200 MB"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("dropped lacks %q:\n%s", want, joined)
 		}
@@ -421,5 +420,119 @@ func TestKeptEvidenceDoesNotReadTheFilesAgain(t *testing.T) {
 	}
 	if strings.Join(names, " ") != "events.jsonl:log home.png:image unreadable.log:log" {
 		t.Errorf("kept %v", names)
+	}
+}
+
+func TestALongNameIsCut(t *testing.T) {
+	dir := t.TempDir()
+	orig := "flujos/capturas/20261122-131411-404-entrar-ir-dashboard-ai-agent-workflows-6b02ea9eb5a586132c62aba6-esperar-captura.webm"
+	write(t, filepath.Join(dir, orig), "video")
+	kept, dropped, flattened := keepEvidence(dir, EvidenceTaskMax, nil)
+	if len(kept) != 1 || len(dropped) != 0 || len(flattened) != 1 {
+		t.Fatalf("kept %+v, dropped %v, flattened %v", kept, dropped, flattened)
+	}
+	name := kept[0].Name
+	t.Logf("%s kept as %s (%d)", orig, name, len(name))
+	if !EvidenceName(name) || len(name) > 100 || kept[0].Kind != "video" || !strings.HasSuffix(name, "-esperar-captura-"+name[len(name)-13:len(name)-5]+".webm") ||
+		!strings.HasPrefix(name, "flujos-capturas-20261122-131411") {
+		t.Errorf("kept as %q", name)
+	}
+	if flattened[0] != orig+": kept as "+name {
+		t.Errorf("flattened %q", flattened)
+	}
+	if again := fitName(strings.ReplaceAll(orig, "/", "-"), orig); again != name {
+		t.Errorf("the name is not stable: %q, then %q", name, again)
+	}
+	rd := Round{Evidence: kept, Flattened: flattened}
+	if got := evidenceNameOf(orig, dir, flattenedNames(rd)); got != name {
+		t.Errorf("citing %s finds %q", orig, got)
+	}
+}
+
+func TestLongNamesAlikeDoNotClash(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("paso-largo-", 12)
+	write(t, filepath.Join(dir, long+"uno.txt"), "uno")
+	write(t, filepath.Join(dir, long+"dos.txt"), "dos")
+	write(t, filepath.Join(dir, "sub", long+"uno.txt"), "sub uno")
+	kept, dropped, flattened := keepEvidence(dir, EvidenceTaskMax, nil)
+	if len(kept) != 3 || len(dropped) != 0 || len(flattened) != 3 {
+		t.Fatalf("kept %+v, dropped %v, flattened %v", kept, dropped, flattened)
+	}
+	got := map[string]string{}
+	for _, f := range kept {
+		b, _ := os.ReadFile(filepath.Join(dir, f.Name))
+		got[string(b)] = f.Name
+		t.Logf("%s: %q", f.Name, b)
+		if !EvidenceName(f.Name) || !strings.HasSuffix(f.Name, ".txt") {
+			t.Errorf("kept as %q", f.Name)
+		}
+	}
+	if len(got) != 3 || got["uno"] == got["dos"] || got["uno"] == got["sub uno"] {
+		t.Errorf("kept %v", got)
+	}
+	for _, f := range flattened {
+		t.Log(f)
+	}
+}
+
+func TestANameWithOddCharactersIsFixed(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "¿captura del menú? (1).png"), "png")
+	write(t, filepath.Join(dir, "_salida tests.txt"), "ok\n")
+	write(t, filepath.Join(dir, ".oculto.txt"), "no")
+	kept, dropped, flattened := keepEvidence(dir, EvidenceTaskMax, nil)
+	names := map[string]string{}
+	for _, f := range kept {
+		names[f.Kind] = f.Name
+		if !EvidenceName(f.Name) {
+			t.Errorf("kept as %q", f.Name)
+		}
+	}
+	t.Logf("kept %+v\ndropped %v\nflattened %v", kept, dropped, flattened)
+	if len(kept) != 2 || !strings.HasPrefix(names["image"], "captura-del-men-1-") || !strings.HasSuffix(names["image"], ".png") ||
+		!strings.HasPrefix(names["log"], "salida-tests-") || !strings.HasSuffix(names["log"], ".txt") {
+		t.Errorf("kept %+v", kept)
+	}
+	if len(flattened) != 2 || !strings.Contains(strings.Join(flattened, "\n"), "¿captura del menú? (1).png: kept as "+names["image"]) {
+		t.Errorf("flattened %v", flattened)
+	}
+	if len(dropped) != 1 || !strings.HasPrefix(dropped[0], ".oculto.txt: only names") {
+		t.Errorf("dropped %v", dropped)
+	}
+}
+
+func TestARenamedFileOfAKindNotKeptIsStillDropped(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, strings.Repeat("traza-", 20)+"playwright.zip"), "PK\x03\x04\x00")
+	write(t, filepath.Join(dir, "sub", "mi traza.bin"), "\x00\x01")
+	kept, dropped, flattened := keepEvidence(dir, EvidenceTaskMax, nil)
+	t.Logf("kept %+v\ndropped %v\nflattened %v", kept, dropped, flattened)
+	if len(kept) != 0 || len(flattened) != 0 || len(dropped) != 2 {
+		t.Fatalf("kept %+v, dropped %v, flattened %v", kept, dropped, flattened)
+	}
+	joined := strings.Join(dropped, "\n")
+	for _, want := range []string{strings.Repeat("traza-", 20) + "playwright.zip: binary", "sub/mi traza.bin: binary"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("dropped lacks %q:\n%s", want, joined)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("the folder keeps %d entries", len(entries))
+	}
+}
+
+func TestFitName(t *testing.T) {
+	for _, name := range []string{"ok.txt", strings.Repeat("a", 100)} {
+		if got := fitName(name, name); got != name {
+			t.Errorf("fitName(%q) = %q", name, got)
+		}
+	}
+	for _, name := range []string{"???", "...", strings.Repeat("a", 101), "x." + strings.Repeat("e", 200), "a b.tar gz"} {
+		got := fitName(name, name)
+		t.Logf("%q -> %q", name, got)
+		if !EvidenceName(got) || len(got) > fitMax {
+			t.Errorf("fitName(%q) = %q", name, got)
+		}
 	}
 }
