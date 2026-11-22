@@ -123,6 +123,7 @@ func TestWeeksSayWhatTheTasksDoneCostAgainstTheOnesThatEndedShort(t *testing.T) 
 	stuck := costing("stuck", store.NeedsHuman, 8, "the gates still fail after 2 rounds")
 	failed := costing("failed", store.Failed, 3, "")
 	cancelled := costing("cancelled", store.Cancelled, 0.5, "")
+	notDone := costing("notdone", store.NotDone, 0.125, "")
 	running := costing("running", store.Running, 16, "")
 	web := withPR(costing("web", store.Done, 0.25, ""))
 	web.Source = "/code/web"
@@ -130,7 +131,7 @@ func TestWeeksSayWhatTheTasksDoneCostAgainstTheOnesThatEndedShort(t *testing.T) 
 	lastWeek.Created = monday.Add(-2 * 24 * time.Hour)
 
 	var ins []Input
-	for _, task := range []store.Task{done1, done2, done3, stuck, failed, cancelled, running, web, lastWeek} {
+	for _, task := range []store.Task{done1, done2, done3, stuck, failed, cancelled, notDone, running, web, lastWeek} {
 		repo := "acme/api"
 		if task.Source == "/code/web" {
 			repo = "acme/web"
@@ -158,7 +159,7 @@ func TestWeeksSayWhatTheTasksDoneCostAgainstTheOnesThatEndedShort(t *testing.T) 
 		t.Fatalf("summaries = %+v", rep.Summaries)
 	}
 	// All that ran this week counts in the total, the running one too; the medians count the ones that ended.
-	if all.CostUSD != 34.75 || all.Tokens == nil || *all.Tokens != tokens(8) {
+	if all.CostUSD != 34.875 || all.Tokens == nil || *all.Tokens != tokens(9) {
 		t.Errorf("total $%v, tokens %+v", all.CostUSD, all.Tokens)
 	}
 	if all.CostDone != 7.25 || *all.MedianCostDone != 1.5 {
@@ -167,11 +168,11 @@ func TestWeeksSayWhatTheTasksDoneCostAgainstTheOnesThatEndedShort(t *testing.T) 
 	if all.CostShort != 11 || *all.MedianCostShort != 5.5 {
 		t.Errorf("needs_human or failed: $%v, median %v", all.CostShort, *all.MedianCostShort)
 	}
-	// Ended: 0.25, 0.5, 1, 2, 3, 4, 8.
-	if *all.MedianCost != 2 {
+	// Ended: 0.125, 0.25, 0.5, 1, 2, 3, 4, 8. The one not done counts in neither side.
+	if *all.MedianCost != 1.5 {
 		t.Errorf("median $%v", *all.MedianCost)
 	}
-	if all.CostParts[ForTask] != 34.75 {
+	if all.CostParts[ForTask] != 34.875 {
 		t.Errorf("parts %v", all.CostParts)
 	}
 	ids := []string{}
@@ -181,7 +182,7 @@ func TestWeeksSayWhatTheTasksDoneCostAgainstTheOnesThatEndedShort(t *testing.T) 
 	if !slices.Equal(ids, []string{"running", "stuck", "done3", "failed", "done2"}) {
 		t.Errorf("costliest = %v", ids)
 	}
-	if api.CostUSD != 34.5 || api.CostDone != 7 || webS.CostUSD != 0.25 || webS.CostShort != 0 || webS.MedianCostShort != nil {
+	if api.CostUSD != 34.625 || api.CostDone != 7 || webS.CostUSD != 0.25 || webS.CostShort != 0 || webS.MedianCostShort != nil {
 		t.Errorf("api $%v done $%v; web $%v short $%v", api.CostUSD, api.CostDone, webS.CostUSD, webS.CostShort)
 	}
 	if before.CostUSD != 32 || len(before.Costliest) != 1 {

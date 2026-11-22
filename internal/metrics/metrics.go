@@ -147,8 +147,8 @@ type Summary struct {
 	MedianQueued *int64 `json:"median_queued_seconds,omitempty"`
 	MedianWorked *int64 `json:"median_worked_seconds,omitempty"`
 	// CostUSD is what the runs of its tasks cost, an estimate, with the tokens they used when they kept them and what
-	// each part cost. The medians and CostDone and CostShort count the tasks that ended: done, and needs_human, failed
-	// or not_done.
+	// each part cost. The medians and CostDone and CostShort count the tasks that ended: done, and needs_human or
+	// failed.
 	CostUSD         float64            `json:"cost_usd"`
 	Tokens          *agent.Tokens      `json:"tokens,omitempty"`
 	CostParts       map[string]float64 `json:"cost_parts"`

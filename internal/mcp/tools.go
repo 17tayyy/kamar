@@ -133,8 +133,8 @@ var tools = []tool{
 			"it and what it asked the user, the gates and the reviewer's verdict and findings, the evidence its agent left when it tried the change " +
 			"(screenshots, videos and a log, each with the URL a paired device reads it at), its commits, its pull request " +
 			"and, when it stopped short, why; and what its runs cost, an estimate at API prices, in all and by part (cost). A task in the state waiting has a question for the user. With short, only where " +
-			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request " +
-			"and the question it waits on, without the rounds.",
+			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request, " +
+			"the question it waits on and what it cost in all (cost_usd), without the rounds.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg), "short": boolean("Only where the task stands, without its rounds.")}),
 		Annotations: readOnly,
 		run:         getTask,

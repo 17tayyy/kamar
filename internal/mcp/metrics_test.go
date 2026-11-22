@@ -80,6 +80,13 @@ func TestMetricsSayWhatPartOfTheWorkWentWithoutAPerson(t *testing.T) {
 		*v.Cost.Tokens != (agent.Tokens{Input: 11, Output: 22, CacheWrite: 33, CacheRead: 44}) || v.CostNote == "" {
 		t.Errorf("get_task's cost = %+v, note %q", v.Cost, v.CostNote)
 	}
+	var sv struct {
+		CostUSD float64 `json:"cost_usd"`
+	}
+	callOK(t, s, "get_task", `{"id":"`+alone+`","short":true}`, &sv)
+	if sv.CostUSD != 2 {
+		t.Errorf("get_task short's cost = %v", sv.CostUSD)
+	}
 
 	var short map[string]any
 	callOK(t, s, "get_metrics", `{}`, &short)

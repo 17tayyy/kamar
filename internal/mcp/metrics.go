@@ -22,7 +22,7 @@ func init() {
 			"ended done, needs_human, failed, waiting or cancelled, and why; and the medians of the time queued, at " +
 			"work and from ended to its pull request merged, in seconds; and how many pull requests kamar merged by itself, " +
 			"with no person asking (merged_alone); and what the tasks cost: in all, by part, the median by task, the tasks " +
-			"that ended done against those that ended needs_human, failed or not_done, and the costliest. Costs are " +
+			"that ended done against those that ended needs_human or failed, and the costliest. Costs are " +
 			"estimates at API prices (cost_note): with a subscription plan nobody pays them, they serve to compare. With " +
 			"tasks, each task's own figures.",
 		InputSchema: object(nil, map[string]any{

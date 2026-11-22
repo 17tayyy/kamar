@@ -138,7 +138,7 @@ func sumCost(s *Summary, tasks []Task) {
 		case store.Done:
 			s.CostDone += t.Cost.USD
 			done = append(done, t.Cost.USD)
-		case store.NeedsHuman, store.Failed, store.NotDone:
+		case store.NeedsHuman, store.Failed:
 			s.CostShort += t.Cost.USD
 			short = append(short, t.Cost.USD)
 		}
