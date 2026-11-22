@@ -58,8 +58,8 @@ S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
 if grep -q "The work is over" "$S/prompt-$n"; then
-	out=$(cat "$S/learned" 2>/dev/null || echo '{"notes":[]}')
-	echo '{"type":"result","subtype":"success","is_error":false,"result":"learned","session_id":"impl-1","structured_output":'"$out"'}'
+	out=$( (cat "$S/learned" 2>/dev/null || echo '{"notes":[]}') | sed 's/\\/\\\\/g; s/"/\\"/g'); f=$(printf '\140\140\140')
+	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Learned.\n\n'"$f"'json\n'"$out"'\n'"$f"'","session_id":"impl-1"}'
 	exit 0
 fi
 case " $* " in

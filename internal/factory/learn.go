@@ -3,6 +3,8 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -29,31 +31,63 @@ Each note:
 - applies_to: globs from the repository's root, such as internal/billing/** or *.sql, when it holds for a folder or a kind of file.
 - tags: one to three, lowercase, words joined by -.
 
-Give them as the structured answer.`
+Answer from what you already know, without using any tool: run, read and change nothing. End your reply with one JSON block, fenced as ` + "```json" + `, of this JSON schema, with an empty list of notes when there are none:
+` + learnSchema
 
-var learnSchema = `{"type":"object","properties":{"notes":{"type":"array","maxItems":3,"items":{"type":"object","properties":{` +
+const learnSchema = `{"type":"object","properties":{"notes":{"type":"array","maxItems":3,"items":{"type":"object","properties":{` +
 	`"name":{"type":"string"},"description":{"type":"string"},"kind":{"type":"string","enum":["pitfall","decision","preference","reference"]},` +
 	`"body":{"type":"string"},"everywhere":{"type":"boolean"},"sources":{"type":"array","items":{"type":"string"}},` +
 	`"applies_to":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}}},` +
 	`"required":["name","description","kind","body"]}}},"required":["notes"]}`
 
-// learn has the task's agent, in its own session and with no tools, say what it learned that is worth keeping. A
-// run that fails proposes nothing: learning is never why a task fails.
-func (f Factory) learn(ctx context.Context, t Task, id, session string, w repo.Worktree) ([]memory.Lesson, *agent.Result) {
+// learnTurns caps the learn run, whose agent keeps its tools but is told not to use them.
+const learnTurns = 3
+
+// learn has the task's agent, in its own session, say what it learned that is worth keeping. A run that fails
+// proposes nothing: learning is never why a task fails.
+func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string, w repo.Worktree) ([]memory.Lesson, *agent.Result) {
 	prompt := strings.ReplaceAll(learnPrompt, "{{repo}}", repo.Name(t.Source))
 	prompt += f.writeIn("Write each description and body in %s.")
-	res, _, err := f.run(ctx, t, id, "learn", agent.Spec{Prompt: prompt, Resume: session, Schema: learnSchema}, w)
-	if err != nil || res.IsError || len(res.Structured) == 0 {
+	res, _, err := f.run(ctx, t, id, "learn", learnSpec(session, evidence, prompt), w)
+	if err != nil || res.IsError {
 		return nil, &res
+	}
+	return lessonsIn(res.Text), &res
+}
+
+// learnSpec is the learn run: what the session's last run had, evidence being its round's folder, so that Claude Code
+// reads the session from its prompt cache instead of writing all of it again. Only the prompt and the turns differ.
+func learnSpec(session, evidence, prompt string) agent.Spec {
+	s := workSpec(session, evidence)
+	s.Prompt, s.MaxTurns = prompt, learnTurns
+	return s
+}
+
+var jsonBlock = regexp.MustCompile("(?s)```(?:json)?[ \\t]*\\n(.*?)```")
+
+var lessonKinds = []string{"pitfall", "decision", "preference", "reference"}
+
+// lessonsIn reads the notes of a learn run's reply from its last JSON block, or from all of it when it has none: at
+// most three, without those learnSchema does not allow, and none when it cannot be read.
+func lessonsIn(text string) []memory.Lesson {
+	raw := text
+	if blocks := jsonBlock.FindAllStringSubmatch(text, -1); len(blocks) > 0 {
+		raw = blocks[len(blocks)-1][1]
 	}
 	var out struct {
-		Notes []memory.Lesson `json:"notes"`
+		Notes *[]memory.Lesson `json:"notes"`
 	}
-	if json.Unmarshal(res.Structured, &out) != nil {
-		return nil, &res
+	if json.Unmarshal([]byte(strings.TrimSpace(raw)), &out) != nil || out.Notes == nil {
+		return nil
 	}
-	if len(out.Notes) > 3 {
-		out.Notes = out.Notes[:3]
+	var notes []memory.Lesson
+	for _, n := range *out.Notes {
+		if n.Name == "" || n.Description == "" || n.Body == "" || !slices.Contains(lessonKinds, n.Kind) {
+			continue
+		}
+		if notes = append(notes, n); len(notes) == 3 {
+			break
+		}
 	}
-	return out.Notes, &res
+	return notes
 }

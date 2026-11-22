@@ -239,6 +239,13 @@ var (
 	noPush         = []string{"Bash(git push *)"}
 )
 
+// workSpec is what every run in the task's agent's session shares: what it works with and the round's evidence
+// folder. Claude Code only reuses the session's prompt cache when they stay the same from run to run.
+func workSpec(session, evidence string) agent.Spec {
+	return agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
+		Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
+}
+
 // Run works a task in rounds: an agent makes the change in a worktree of kamar's clone, kamar commits what it left
 // uncommitted, the gates judge the branch, and a reviewer reads it. When a gate fails or the reviewer asks for
 // changes, the same agent fixes it in the next round; once the rounds run out, the task needs a person. When the
@@ -255,7 +262,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	if r.ID == "" {
 		r.ID = newID()
 	}
-	var session, feedback, reviewedAt string
+	var session, feedback, reviewedAt, lastEvidence string
 	var reviewed *Review
 	before, answered, cut := 0, false, false
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
@@ -403,10 +410,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		started, _ := r.Worktree.Head(ctx)
 		round.Agent.SessionID, inFlight, sent = session, &round, session
 		progress(round)
-		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), agent.Spec{
-			Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session, Inbox: inbox,
-			Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence},
-		}, r.Worktree)
+		spec := workSpec(session, evidence)
+		spec.Prompt, spec.Inbox = prompt, inbox
+		lastEvidence = evidence
+		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), spec, r.Worktree)
 		inFlight = nil
 		if err != nil {
 			if round.Agent.SessionID == "" {
@@ -607,7 +614,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		return r, err
 	}
 	if f.Learn != nil && f.Learn() && session != "" && ctx.Err() == nil && (r.Done() || r.NeedsHuman) && r.Learn == nil {
-		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, r.Worktree)
+		if lastEvidence == "" && len(r.Rounds) > 0 {
+			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
+		}
+		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, r.Worktree)
 	}
 	return r, ctx.Err()
 }
@@ -815,7 +825,10 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if s.Untrusted {
 		s.Settings = untrustedSettings
 	}
-	s.Model, s.Effort, s.MaxTurns = f.Model, f.Effort, f.maxTurns()
+	s.Model, s.Effort = f.Model, f.Effort
+	if s.MaxTurns == 0 {
+		s.MaxTurns = f.maxTurns()
+	}
 	res, err := runner.Run(actx, s)
 	return res, path, err
 }

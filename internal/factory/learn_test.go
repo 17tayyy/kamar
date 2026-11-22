@@ -2,6 +2,8 @@ package factory
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,7 +25,7 @@ func TestTheAgentsReadTheBrainAndSayWhatTheyLearned(t *testing.T) {
 		t.Errorf("the reviewer did not get the brain's notes:\n%s", review)
 	}
 	learn := fk.get(t, "args-3")
-	if !strings.Contains(learn, "--resume\nimpl-1\n") || !strings.Contains(learn, "--tools\n\n") || !strings.Contains(fk.get(t, "prompt-3"), "file:"+strings.TrimSuffix(lastPart(src), ".git")+"/") {
+	if !strings.Contains(learn, "--resume\nimpl-1\n") || !strings.Contains(fk.get(t, "prompt-3"), "file:"+strings.TrimSuffix(lastPart(src), ".git")+"/") {
 		t.Errorf("the learn run: %s", learn)
 	}
 	if len(r.Learned) != 1 || r.Learned[0].Name != "work-file" || r.Learn == nil || !r.Done() {
@@ -45,6 +47,83 @@ func TestTheAgentsReadTheBrainAndSayWhatTheyLearned(t *testing.T) {
 	i.Learn = func() bool { return true }
 	if r, _ := i.Run(context.Background(), Task{Source: src, Text: "Do nothing"}); len(r.Learned) != 0 || idle.get(t, "count") != "1\n" {
 		t.Errorf("a task that left nothing was asked what it learned: %+v", r)
+	}
+}
+
+// requestArgs are a run's arguments without those that leave Claude Code's request to the model the same: the session
+// it goes on in, the turns it may take, and how its prompt comes on stdin.
+func requestArgs(args string) []string {
+	var kept []string
+	skip := false
+	for _, a := range strings.Split(strings.TrimSuffix(args, "\n"), "\n") {
+		if skip {
+			skip = false
+			continue
+		}
+		if a == "--resume" || a == "--session-id" || a == "--max-turns" || a == "--input-format" {
+			skip = true
+			continue
+		}
+		kept = append(kept, a)
+	}
+	return kept
+}
+
+func TestLearnGoesOnWithWhatTheSessionsLastRunHad(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		verify string
+		last   int
+	}{{"after working", "", 1}, {"after trying the change", "make dev", 2}} {
+		t.Run(c.name, func(t *testing.T) {
+			fk := newFake(t)
+			f := fk.factory(t, false)
+			f.Learn = func() bool { return true }
+			if _, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt", Verify: c.verify}); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", c.last+1)), "The work is over") {
+				t.Fatalf("run %d is not the learn run", c.last+1)
+			}
+			last, learn := fk.get(t, fmt.Sprintf("args-%d", c.last)), fk.get(t, fmt.Sprintf("args-%d", c.last+1))
+			if !slices.Equal(requestArgs(last), requestArgs(learn)) {
+				t.Errorf("learn does not go on as the session's last run did, so its prompt cache is lost:\nlast run:\n%s\nlearn:\n%s", last, learn)
+			}
+			if !strings.Contains(learn, "--resume\nimpl-1\n") || !strings.Contains(learn, fmt.Sprintf("--max-turns\n%d\n", learnTurns)) {
+				t.Errorf("the learn run: %s", learn)
+			}
+		})
+	}
+}
+
+func TestLessonsAreReadFromTheReplysJSONBlock(t *testing.T) {
+	note := func(name string) string {
+		return `{"name":"` + name + `","description":"d","kind":"pitfall","body":"b","sources":["file:x/a.go"]}`
+	}
+	for _, c := range []struct {
+		name  string
+		text  string
+		names []string
+	}{
+		{"a block", "Here they are.\n\n```json\n{\"notes\":[" + note("one") + "]}\n```\n", []string{"one"}},
+		{"the last block", "```json\n{\"notes\":[" + note("draft") + "]}\n```\nBetter:\n```json\n{\"notes\":[" + note("final") + "]}\n```", []string{"final"}},
+		{"a reply that is JSON", "{\"notes\":[" + note("bare") + "]}", []string{"bare"}},
+		{"at most three", "```json\n{\"notes\":[" + note("a") + "," + note("b") + "," + note("c") + "," + note("d") + "]}\n```", []string{"a", "b", "c"}},
+		{"none", "Nothing worth it.\n```json\n{\"notes\":[]}\n```", nil},
+		{"invalid JSON", "```json\n{\"notes\":[" + note("cut") + "\n```", nil},
+		{"no notes", "```json\n{\"lessons\":[" + note("other") + "]}\n```", nil},
+		{"no block", "I learned nothing worth keeping.", nil},
+		{"notes the schema refuses", "```json\n{\"notes\":[" + note("ok") + `,{"name":"x","description":"d","kind":"rumour","body":"b"},{"name":"y","kind":"pitfall","body":"b"}]}` + "\n```", []string{"ok"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var names []string
+			for _, n := range lessonsIn(c.text) {
+				names = append(names, n.Name)
+			}
+			if !slices.Equal(names, c.names) {
+				t.Errorf("lessonsIn = %v, want %v", names, c.names)
+			}
+		})
 	}
 }
 
