@@ -8,14 +8,35 @@ import (
 
 // SetPaused pauses the queue, so that no queued task starts until it is resumed, or resumes it. The running tasks
 // go on either way.
-func (s *Store) SetPaused(paused bool) error {
+func (s *Store) SetPaused(paused bool) error { return s.PauseFor(paused, "") }
+
+// PauseFor pauses the queue, or resumes it, saying why it is paused.
+func (s *Store) PauseFor(paused bool, why string) error {
 	value := "0"
 	if paused {
 		value = "1"
+	} else {
+		why = ""
 	}
-	_, err := s.db.Exec(`INSERT INTO flags (name, value, updated_at) VALUES ('paused', ?, ?)
-		ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, value, stamp(time.Now()))
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := stamp(time.Now())
+	for name, v := range map[string]string{"paused": value, "paused_why": why} {
+		if _, err := tx.Exec(`INSERT INTO flags (name, value, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, name, v, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// PausedWhy is why the queue is paused, when whoever paused it said.
+func (s *Store) PausedWhy() (string, error) {
+	why, _, err := s.Flag("paused_why")
+	return why, err
 }
 
 // Paused reports whether the queue is paused, and since when.

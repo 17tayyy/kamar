@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, content string) string {
@@ -204,5 +205,34 @@ repos:
 	}
 	if _, err := LoadFile(write(t, "repos:\n  - source: x\n    automerge: always\n")); err == nil || !strings.Contains(err.Error(), "automerge") {
 		t.Errorf("automerge: always = %v", err)
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	c, err := LoadFile(write(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo, branch := c.Update.From(); c.Update.On || repo != "17tayyy/kamar" || branch != "main" ||
+		c.Update.Interval() != 5*time.Minute || c.Update.Patience() != 30*time.Minute {
+		t.Errorf("by default: %+v, %s, %s", c.Update, repo, branch)
+	}
+	c, err = LoadFile(write(t, "update:\n  on: true\n  repo: acme/kamar\n  branch: stable\n  every: 10m\n  wait: 0s\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo, branch := c.Update.From(); !c.Update.On || repo != "acme/kamar" || branch != "stable" ||
+		c.Update.Interval() != 10*time.Minute || c.Update.Patience() != 0 {
+		t.Errorf("set: %+v", c.Update)
+	}
+	for yaml, want := range map[string]string{
+		"update:\n  repo: kamar\n":            "update.repo",
+		"update:\n  every: 10s\n":             "update.every",
+		"update:\n  wait: soon\n":             "update.wait",
+		"update:\n  api: ftp://example.com\n": "update.api",
+	} {
+		if _, err := LoadFile(write(t, yaml)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", yaml, err)
+		}
 	}
 }

@@ -168,6 +168,31 @@ The first deploy onto a kamar older than `kamar tasks --running` and `kamar paus
 cannot look at the tasks: check
 them with `kamar tasks` there and deploy with `FORCE=1`.
 
+### The server updates itself
+
+With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for the newest
+run of CI on a push to `main` of `17tayyy/kamar` that passed and kept the build as an artifact,
+and installs it when GitHub's comparison says its commit comes after the one that runs; it never
+goes back that way. `repo`, `branch`, `every` and `wait` change where and how often it looks.
+It waits for a moment with no task running anywhere, and pauses the queue meanwhile; when tasks
+still run after `wait` (30m by default), it pauses the queue, saying why, and waits for them to
+end. It cuts none. Then it downloads the build, checks it against its `SHA256SUMS` and that its
+kamar says the version expected, puts `dist/` in the data folder, renames the new kamar over its
+own program, keeping the one before as `<program>.prev`, and runs it in its stead. The new kamar
+resumes the queue once it answers, if the update paused it.
+
+A version that does not answer within two minutes, stops before it does, or starts a fourth
+time while on trial, as when systemd restarts it again and again, gives way to the one before,
+with its `dist/`, and is never installed again. The log says `updated itself to …` and `rolled
+back to …`; Settings, Server says the version that runs, the last one installed on its own and
+what went wrong. `update.json`, in the data folder, keeps the same.
+
+It needs a GitHub token that reaches the repository with Actions set to read, and to write
+where its program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
+the service's user writes, such as `~/.local/bin/kamar`, and point the service's `ExecStart` to
+it. `update.api` points it at another address that stands for GitHub's API, which gets no token,
+as tests do.
+
 ## Checks
 
 Every pull request to `main` and every push to `main` runs `.github/workflows/ci.yml`: on a

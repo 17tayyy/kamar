@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
 // Key is a key kamar keeps in its config folder, such as its GitHub token: the file it lives in, and Who, which
@@ -71,6 +72,8 @@ type settingsView struct {
 	CIFix bool `json:"ci_fix"`
 	// Brain is how kamar keeps the brain true: on its own unless off, with at most so many fixes a day.
 	Brain brainUpkeepView `json:"brain"`
+	// Update is the version that runs, and how kamar's updates of itself went.
+	Update *upgrade.Status `json:"update,omitempty"`
 }
 
 type brainUpkeepView struct {
@@ -117,6 +120,10 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	}
 	if err := s.Config.Err(); err != nil {
 		v.Problem = err.Error()
+	}
+	if s.Update != nil {
+		u := s.Update()
+		v.Update = &u
 	}
 	seen, _ := s.Store.Visibilities()
 	var wg sync.WaitGroup

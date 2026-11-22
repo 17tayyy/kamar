@@ -312,11 +312,7 @@ func (c Client) call(ctx context.Context, method, path string, in, out any) (int
 		}
 		body = bytes.NewReader(data)
 	}
-	api := c.API
-	if api == "" {
-		api = "https://api.github.com"
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(api, "/")+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(c.api(), "/")+path, body)
 	if err != nil {
 		return 0, "", err
 	}

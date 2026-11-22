@@ -56,7 +56,7 @@ export function Now({ onNewTask }: { onNewTask: () => void }) {
             ) : (
               <>
                 {s.queue_paused_since && (
-                  <span className="paused-note">
+                  <span className="paused-note" title={s.queue_paused_why}>
                     <Pause size={13} /> {t("queue.paused")}
                     <button className="link" onClick={() => setPaused(false)}>
                       {t("queue.resume")}

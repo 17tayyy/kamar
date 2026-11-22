@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
+	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
@@ -52,6 +53,8 @@ type Server struct {
 	Access *access.Verifier
 	// Version is this kamar's, which the user's computers run too: they update themselves to it.
 	Version string
+	// Update, when set, says what version runs and how kamar's updates of itself went.
+	Update func() upgrade.Status
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
 	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.

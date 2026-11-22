@@ -458,6 +458,7 @@ type statusView struct {
 	Plan      *planView      `json:"plan,omitempty"`
 	Repos     []repoView     `json:"repos"`
 	Paused    *time.Time     `json:"queue_paused_since,omitempty"`
+	PausedWhy string         `json:"queue_paused_why,omitempty"`
 }
 
 type proposalLine struct {
@@ -582,6 +583,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		Releases: []releaseLine{}, Repos: []repoView{}}
 	if paused, since, err := s.Store.Paused(); err == nil && paused {
 		v.Paused = at(since)
+		v.PausedWhy, _ = s.Store.PausedWhy()
 	}
 	tasks, err := s.Store.List(500)
 	if err != nil {

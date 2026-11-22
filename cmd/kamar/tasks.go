@@ -288,7 +288,11 @@ func newPauseCmd(pause bool) *cobra.Command {
 					return err
 				}
 				if paused {
-					fmt.Fprintf(cmd.OutOrStdout(), "paused since %s\n", since.Local().Format(time.RFC3339))
+					why, _ := k.store.PausedWhy()
+					if why != "" {
+						why = ": " + why
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "paused since %s%s\n", since.Local().Format(time.RFC3339), why)
 				} else {
 					fmt.Fprintln(cmd.OutOrStdout(), "not paused")
 				}
