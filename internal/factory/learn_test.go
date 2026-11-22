@@ -51,7 +51,7 @@ func TestTheAgentsReadTheBrainAndSayWhatTheyLearned(t *testing.T) {
 }
 
 // requestArgs are a run's arguments without those that leave Claude Code's request to the model the same: the session
-// it goes on in, the turns it may take, and how its prompt comes on stdin.
+// it goes on in and the turns it may take.
 func requestArgs(args string) []string {
 	var kept []string
 	skip := false
@@ -60,7 +60,7 @@ func requestArgs(args string) []string {
 			skip = false
 			continue
 		}
-		if a == "--resume" || a == "--session-id" || a == "--max-turns" || a == "--input-format" {
+		if a == "--resume" || a == "--session-id" || a == "--max-turns" {
 			skip = true
 			continue
 		}
@@ -73,13 +73,18 @@ func TestLearnGoesOnWithWhatTheSessionsLastRunHad(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		verify string
+		inbox  bool
 		last   int
-	}{{"after working", "", 1}, {"after trying the change", "make dev", 2}} {
+	}{{"after working", "", false, 1}, {"after working with the user's inbox", "", true, 1}, {"after trying the change", "make dev", true, 2}} {
 		t.Run(c.name, func(t *testing.T) {
 			fk := newFake(t)
 			f := fk.factory(t, false)
 			f.Learn = func() bool { return true }
-			if _, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt", Verify: c.verify}); err != nil {
+			task := Task{Source: source(t), Text: "Add work.txt", Verify: c.verify}
+			if c.inbox {
+				task.Inbox = func() []string { return nil }
+			}
+			if _, err := f.Run(context.Background(), task); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", c.last+1)), "The work is over") {

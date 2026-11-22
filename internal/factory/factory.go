@@ -263,6 +263,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		r.ID = newID()
 	}
 	var session, feedback, reviewedAt, lastEvidence string
+	// lastInbox says the session's last run took its prompt as stream-json, as an agent the user may talk to does.
+	var lastInbox bool
 	var reviewed *Review
 	before, answered, cut := 0, false, false
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
@@ -412,7 +414,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		progress(round)
 		spec := workSpec(session, evidence)
 		spec.Prompt, spec.Inbox = prompt, inbox
-		lastEvidence = evidence
+		lastEvidence, lastInbox = evidence, inbox != nil
 		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), spec, r.Worktree)
 		inFlight = nil
 		if err != nil {
@@ -488,6 +490,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
 			inFlight = &round
 			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points)
+			lastInbox = false
 			inFlight = nil
 			round.Tried, round.Trial = true, &trial
 			keep(&round)
@@ -617,7 +620,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if lastEvidence == "" && len(r.Rounds) > 0 {
 			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
 		}
-		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, r.Worktree)
+		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree)
 	}
 	return r, ctx.Err()
 }
