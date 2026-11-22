@@ -48,3 +48,44 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+
+  # build makes on every push to main what make server makes, once the checks pass, and keeps it as an artifact.
+  build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The whole history, so that git describe abbreviates the commit as a clone at home does.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - id: version
+        run: echo "version=$(git describe --always --dirty --exclude='*')" >> "$GITHUB_OUTPUT"
+      - run: make server VERSION="$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - run: |
+          rm -rf build/artifact && mkdir -p build/artifact
+          cp -r build/kamar-linux-amd64 build/dist build/artifact/
+          cd build/artifact && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kamar-${{ steps.version.outputs.version }}
+          path: build/artifact/
+          if-no-files-found: error
+          retention-days: 30
