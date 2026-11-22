@@ -665,6 +665,81 @@ func TestKeepsAVersionThatServedWhenItStopsLater(t *testing.T) {
 	}
 }
 
+// serveOnce starts u, sees it answer and stops it, as a restart by hand within its trial does.
+func serveOnce(t *testing.T, u *Updater) {
+	t.Helper()
+	if err := u.Started(); err != nil {
+		t.Fatal(err)
+	}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	u.Confirm(stopped, func(context.Context) error { return nil })
+}
+
+func TestAVersionThatServedKeepsAFailedRestart(t *testing.T) {
+	r := newRig(t)
+	r.install()
+	next := r.updater(newSHA[:7])
+	serveOnce(t, next)
+	if err := next.Started(); err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Failed(errors.New("--listen 127.0.0.1:7473: address already in use")); err != nil {
+		t.Fatalf("Failed = %v; want it kept", err)
+	}
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Fatalf("after one failed restart, the program says %q", got)
+	}
+	said := r.saidAll()
+	t.Logf("kamar said:\n%s", said)
+	if !strings.Contains(said, "address already in use") || !strings.Contains(said, "served before, so kamar keeps it") {
+		t.Errorf("the log does not say the failure and why kamar keeps the version:\n%s", said)
+	}
+	// The next start serves: the failure no longer counts.
+	serveOnce(t, next)
+	for i := 1; i <= 2; i++ {
+		next.Started()
+		if err := next.Failed(errors.New("address already in use")); err != nil {
+			t.Fatalf("failure %d after it served again: %v", i, err)
+		}
+	}
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Errorf("the program says %q", got)
+	}
+}
+
+func TestAVersionThatNeverServedRollsBackOnItsFirstFailure(t *testing.T) {
+	r := newRig(t)
+	r.install()
+	next := r.updater(newSHA[:7])
+	next.Started()
+	if err := next.Failed(errors.New("address already in use")); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("Failed = %v; want it rolled back", err)
+	}
+	checkRolledBack(t, r, "address already in use")
+	if said := r.saidAll(); !strings.Contains(said, "stopped before it ever served") {
+		t.Errorf("the log does not say why:\n%s", said)
+	}
+}
+
+func TestAVersionThatServedRollsBackAfterFailuresInARow(t *testing.T) {
+	r := newRig(t)
+	r.install()
+	next := r.updater(newSHA[:7])
+	serveOnce(t, next)
+	for i := 1; i <= 2; i++ {
+		next.Started()
+		if err := next.Failed(errors.New("address already in use")); err != nil {
+			t.Fatalf("failure %d: %v", i, err)
+		}
+	}
+	next.Started()
+	if err := next.Failed(errors.New("address already in use")); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("the third failure in a row: %v; want it rolled back", err)
+	}
+	checkRolledBack(t, r, "failed 3 starts in a row")
+}
+
 func checkRolledBack(t *testing.T, r *rig, why string) {
 	t.Helper()
 	if got := r.exeSays(); got != oldSHA[:7] {

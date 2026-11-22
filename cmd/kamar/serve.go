@@ -165,7 +165,7 @@ func newServeCmd() *cobra.Command {
 			w.Exec.OnStart = in.Started
 			var ln net.Listener
 			if listen != "" {
-				if ln, err = net.Listen("tcp", listen); err != nil {
+				if ln, err = listenRetrying(cmd.Context(), listen, 30*time.Second, say); err != nil {
 					return fmt.Errorf("--listen %s: %w", listen, err)
 				}
 			}
@@ -378,6 +378,26 @@ func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Cli
 		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Actions set to read, to download its builds: %w", r, err)
 	}
 	return github.Client{Token: token}, nil
+}
+
+// listenRetrying listens at addr, and while another program still holds it, as a kamar that is stopping does, tries
+// again every second for up to patience.
+func listenRetrying(ctx context.Context, addr string, patience time.Duration, say func(string)) (net.Listener, error) {
+	deadline := time.Now().Add(patience)
+	for said := false; ; {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(deadline) || ctx.Err() != nil {
+			return ln, err
+		}
+		if !said {
+			say(fmt.Sprintf("%s is in use: kamar tries again every second for up to %s", addr, patience))
+			said = true
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // answers says whether kamar answers at ln, with anything; with no ln, it does.
