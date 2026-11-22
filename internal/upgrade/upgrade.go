@@ -528,7 +528,7 @@ func (u *Updater) rollBack(why string) error {
 	if err := saveState(u.Data, st); err != nil {
 		return err
 	}
-	u.say(fmt.Sprintf("rolled back to %s: kamar %s %s, and kamar does not install it again", a.Previous, a.Version, why))
+	u.say(fmt.Sprintf("rolled back to %s: kamar %s did not start (%s), and kamar does not install it again", a.Previous, a.Version, why))
 	return ErrRolledBack
 }
 
