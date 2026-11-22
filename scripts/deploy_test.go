@@ -13,7 +13,7 @@ import (
 )
 
 // fakes stand in for the tools make deploy calls: ssh and scp run on this computer, in place of the server; sudo
-// drops its options; install logs how it was called; systemctl answers for a kamar service that starts what
+// drops its options; install logs how it was called and leaves out the owner, which only root may give; systemctl answers for a kamar service that starts what
 // $FAKE/execstart names, and its restart leaves under $FAKE/proc a process that runs that, or what $FAKE/runs names;
 // go and make only say they ran, go test fails with what $FAKE/go-test holds when there is one, and make leaves a fake
 // kamar that prints its version and the running tasks the test names, and makes kamar.db when there is none, as
@@ -34,7 +34,7 @@ cp -r $files "${1#*:}"`,
 exec "$@"`,
 	"systemctl": `echo "systemctl $*" >> "$FAKE/log"
 case "$*" in
-"show -p User --value kamar") id -un ;;
+"show -p User --value kamar") if [ -f "$FAKE/user" ]; then cat "$FAKE/user"; else id -un; fi ;;
 "show -p ExecStart --value kamar") [ ! -f "$FAKE/execstart" ] || cat "$FAKE/execstart" ;;
 "show -p MainPID --value kamar") if [ -d "$FAKE/proc/4242" ]; then echo 4242; else echo 0; fi ;;
 "show -p Environment --value kamar") echo "KAMAR_DATA=$FAKE/data LANG=C" ;;
@@ -46,6 +46,11 @@ case "$*" in
 	printf 'HOME=%s\0KAMAR_DATA=%s\0' "$FAKE" "$FAKE/data" > "$FAKE/proc/4242/environ" ;;
 esac`,
 	"install": `echo "install $*" >> "$FAKE/log"
+n=$#
+while [ "$n" -gt 0 ]; do
+	a=$1; shift; n=$((n - 1))
+	case $a in -o | -g) shift; n=$((n - 1)) ;; *) set -- "$@" "$a" ;; esac
+done
 PATH=${PATH#*:} exec install "$@"`,
 	"go": `echo "go $*" >> "$FAKE/log"
 if [ "$1" = test ] && [ -f "$FAKE/go-test" ]; then cat "$FAKE/go-test"; exit 1; fi
@@ -470,5 +475,44 @@ func TestDeployInstallsKamarOwnedByTheServicesUser(t *testing.T) {
 	}
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || strconv.Itoa(int(st.Uid)) != u.Uid || strconv.Itoa(int(st.Gid)) != u.Gid {
 		t.Errorf("%s is owned by %v", bin, info.Sys())
+	}
+}
+
+func TestDeployReplacesOnlyKamar(t *testing.T) {
+	d := setup(t)
+	d.execStart(t, "/usr/bin/env")
+	out, err := d.run(t, "KAMAR_DEPLOY_BIN=", "FORCE=1")
+	if err == nil || !strings.Contains(out, "/usr/bin/env is not kamar, so it is not replaced") {
+		t.Errorf("with the service started by /usr/bin/env: %v\n%s", err, out)
+	}
+	if log := d.log(); strings.Contains(log, "restart") || strings.Contains(log, "\ninstall ") {
+		t.Errorf("it installed or restarted anyway:\n%s", log)
+	}
+}
+
+func TestDeployLeavesKamarRootsInAFolderNotOfTheService(t *testing.T) {
+	d := setup(t)
+	if u, err := user.Lookup("nobody"); err != nil {
+		t.Skip("no user nobody")
+	} else if cur, _ := user.Current(); cur.Uid == u.Uid {
+		t.Skip("running as nobody")
+	}
+	os.WriteFile(filepath.Join(d.fake, "user"), []byte("nobody\n"), 0o644)
+	out, err := d.run(t)
+	if err != nil || !strings.Contains(out, "deployed kamar") {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	bin := filepath.Join(d.fake, "kamar")
+	if !strings.Contains(out, bin+" stays root's, since its folder is not nobody's") {
+		t.Errorf("it does not say kamar stays root's:\n%s", out)
+	}
+	found := false
+	for _, line := range strings.Split(d.log(), "\n") {
+		if strings.HasSuffix(line, "/kamar-linux-amd64 "+bin) {
+			found = strings.HasPrefix(line, "install -m 755 ")
+		}
+	}
+	if !found {
+		t.Errorf("kamar was not installed as root's:\n%s", d.log())
 	}
 }

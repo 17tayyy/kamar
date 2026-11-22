@@ -27,6 +27,8 @@ if [ -z "$bin" ]; then
 	*) fail "cannot tell where $service starts kamar from: systemctl show -p ExecStart --value $service says \"$exec_start\"; look at its ExecStart with systemctl cat $service, or set KAMAR_DEPLOY_BIN to the path of kamar there: nothing done" ;;
 	esac
 fi
+# An ExecStart such as /usr/bin/env kamar serve names another program, which must not be replaced.
+[ "$(basename "$bin")" = kamar ] || fail "$bin is not kamar, so it is not replaced: set KAMAR_DEPLOY_BIN to the path of kamar there: nothing done"
 
 # The service's own HOME, KAMAR_DATA and XDG_DATA_HOME, read from the running process when there is one, so that
 # kamar here opens the database the service does.
@@ -98,8 +100,15 @@ install)
 			exit 3
 		fi
 	fi
-	# Owned by the service's user, so that kamar serve can replace it when it updates itself.
-	sudo install -o "$user" -g "$group" -m 755 "$dir/kamar-linux-amd64" "$bin" || fail "installing $bin"
+	# Owned by the service's user, so that kamar serve can replace it when it updates itself, but only in a folder of
+	# its own: in another, such as /usr/local/bin, it could not replace it anyway, and whoever runs kamar there would
+	# run what that user wrote.
+	if [ "$(sudo stat -c %U "$(dirname "$bin")")" = "$user" ]; then
+		sudo install -o "$user" -g "$group" -m 755 "$dir/kamar-linux-amd64" "$bin" || fail "installing $bin"
+	else
+		sudo install -m 755 "$dir/kamar-linux-amd64" "$bin" || fail "installing $bin"
+		printf '%s\n' "$bin stays root's, since its folder is not $user's: kamar cannot update itself there"
+	fi
 	sudo install -d -o "$user" -g "$group" -m 755 "$data/dist" || fail "making $data/dist"
 	for f in "$dir"/dist/*; do
 		sudo install -o "$user" -g "$group" -m 755 "$f" "$data/dist/" || fail "installing $f in $data/dist"

@@ -155,9 +155,11 @@ some, it lists them and where they run, and stops. Then it runs `make server`, l
 tasks again in case one started meanwhile, checks the service's data folder has its
 `kamar.db`, installs the
 Linux binary where the service starts it from, the path of its `ExecStart`, and those of
-`build/dist/` in the `dist` folder of the service's data, all owned by its user, restarts the
-service, and checks it is active and that its process says the version just built. If a step
-fails it stops and says which.
+`build/dist/` in the `dist` folder of the service's data, owned by its user (the binary only
+when its folder is the user's too; elsewhere it stays root's, and kamar cannot update itself
+there), restarts the service, and checks it is active and that its process says the version
+just built. It refuses an `ExecStart` whose program is not `kamar`. If a step fails it stops
+and says which.
 
 - `WAIT=1` pauses the queue instead of refusing, waits for the running tasks to end, deploys,
   and resumes the queue at the end, also when the deploy fails; a queue that was paused
