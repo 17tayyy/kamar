@@ -57,6 +57,7 @@ type Updater struct {
 	mu      sync.Mutex
 	said    map[string]bool
 	waiting string
+	retry   retry
 }
 
 // ErrRolledBack says kamar put the version before back in place of a new one that did not start: kamar serve runs
@@ -231,10 +232,8 @@ func (u *Updater) Run(ctx context.Context) {
 		case err != nil && ctx.Err() == nil:
 			u.sayOnce("looking for a new build of kamar: " + err.Error())
 		case c != nil:
-			if restarted, err := u.Update(ctx, c); restarted {
+			if u.attempt(ctx, c) {
 				return
-			} else if err != nil && ctx.Err() == nil {
-				u.say(fmt.Sprintf("updating kamar to %s: %v", c.Version, err))
 			}
 		}
 		every := u.Settings().Interval()
@@ -244,6 +243,39 @@ func (u *Updater) Run(ctx context.Context) {
 		}
 		sleep(ctx, every)
 	}
+}
+
+// attempt updates to c unless an update to c failed a short while ago: after each failure in a row, it waits twice
+// as long before trying c again, from the interval of the settings up to six hours, and says each error only once.
+func (u *Updater) attempt(ctx context.Context, c *Candidate) (restarted bool) {
+	u.mu.Lock()
+	r := u.retry
+	u.mu.Unlock()
+	if r.version == c.Version && time.Now().Before(r.at) {
+		return false
+	}
+	restarted, err := u.Update(ctx, c)
+	if err == nil || ctx.Err() != nil {
+		return restarted
+	}
+	if r.version != c.Version {
+		r = retry{version: c.Version}
+	}
+	wait := u.Settings().Interval() << min(r.failures, 10)
+	r.failures++
+	r.at = time.Now().Add(min(wait, 6*time.Hour))
+	u.mu.Lock()
+	u.retry = r
+	u.mu.Unlock()
+	u.once(fmt.Sprintf("updating kamar to %s: %v", c.Version, err), false)
+	return false
+}
+
+// retry is when kamar tries again a version whose update failed, after how many failures in a row.
+type retry struct {
+	version  string
+	failures int
+	at       time.Time
 }
 
 // Update waits for a moment with no task running, pausing the queue so that none starts meanwhile, or, after the
@@ -400,6 +432,10 @@ func (u *Updater) Started() error {
 		err := saveState(u.Data, st)
 		u.mu.Unlock()
 		return err
+	}
+	if a.Serving {
+		// The start before served: only the starts that come one after another without serving count.
+		a.Starts, a.Serving = 0, false
 	}
 	a.Starts++
 	if a.Starts > orDefault(u.MaxStarts, 3) {

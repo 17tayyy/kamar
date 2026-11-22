@@ -727,3 +727,65 @@ func TestDoesNotUpdateABuildOfNoCommit(t *testing.T) {
 		t.Error("it asked GitHub")
 	}
 }
+
+func TestRestartsOfAVersionThatServedDoNotRollItBack(t *testing.T) {
+	r := newRig(t)
+	r.install()
+	next := r.updater(newSHA[:7])
+	served, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 1; i <= 5; i++ {
+		if err := next.Started(); err != nil {
+			t.Fatalf("start %d, after it served: %v", i, err)
+		}
+		// It serves, and is restarted by hand within its trial.
+		next.Confirm(served, func(context.Context) error { return nil })
+	}
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Fatalf("after five restarts that each served, the program says %q", got)
+	}
+	for i := 1; i <= 3; i++ {
+		if err := next.Started(); err != nil {
+			t.Fatalf("start %d without serving: %v", i, err)
+		}
+	}
+	if err := next.Started(); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("the fourth start in a row without serving: %v; want it rolled back", err)
+	}
+	checkRolledBack(t, r, "started 4 times in a row")
+}
+
+func TestWaitsLongerBeforeTryingAFailedUpdateAgain(t *testing.T) {
+	r := newRig(t)
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	u := r.updater(oldSHA[:7])
+	c, _ := u.Check(context.Background())
+	r.gh.mu.Lock()
+	delete(r.gh.zips, "kamar-"+newSHA[:7])
+	r.gh.mu.Unlock()
+	if u.attempt(context.Background(), c) {
+		t.Fatal("it restarted without the build")
+	}
+	for range 3 {
+		u.attempt(context.Background(), c)
+	}
+	_, _, events := r.q.state()
+	if n := r.gh.downloads(); n != 1 || len(events) != 2 {
+		t.Errorf("right after a failure: %d downloads, the queue %v; want one try", n, events)
+	}
+	first := u.retry.at
+	if wait := time.Until(first); wait < 4*time.Minute || wait > 5*time.Minute {
+		t.Errorf("the next try in %s, want the interval, 5m", wait)
+	}
+	u.retry.at = time.Now()
+	u.attempt(context.Background(), c)
+	if n := r.gh.downloads(); n != 2 {
+		t.Errorf("%d downloads once the wait passed, want 2", n)
+	}
+	if wait := time.Until(u.retry.at); wait < 9*time.Minute || wait > 10*time.Minute {
+		t.Errorf("after two failures, the next try in %s, want twice as long, 10m", wait)
+	}
+	if n := strings.Count(r.saidAll(), "updating kamar to "+newSHA[:7]); n != 1 {
+		t.Errorf("the error is said %d times, want once:\n%s", n, r.saidAll())
+	}
+}

@@ -1319,8 +1319,6 @@ function ConnectOther() {
   );
 }
 
-// DesktopSection offers the desktop app for Windows that this kamar carries, and says whether the one this page runs
-// in is up to date; the app updates itself from here.
 // ServerSection is the version kamar's server runs and how its updates of itself went, which kamar.yaml turns on.
 function ServerSection({ s }: { s: SettingsData }) {
   const u = s.update;
@@ -1367,12 +1365,21 @@ function ServerSection({ s }: { s: SettingsData }) {
             </span>
           </div>
         )}
-        {u.failed && u.failed.length > 0 && <p className="set-sub faint">{t("server.failed", { versions: u.failed.join(", ") })}</p>}
+        {u.failed && u.failed.length > 0 && (
+          <div className="row tall">
+            <RefreshCw size={15} className="lead faint" />
+            <span className="lines">
+              <span className="sub wrap">{t("server.failed", { versions: u.failed.join(", ") })}</span>
+            </span>
+          </div>
+        )}
       </div>
     </Section>
   );
 }
 
+// DesktopSection offers the desktop app for Windows that this kamar carries, and says whether the one this page runs
+// in is up to date; the app updates itself from here.
 function DesktopSection() {
   const { data, error } = useData<DesktopApp>("/app/windows");
   if (error && !data) return null;
