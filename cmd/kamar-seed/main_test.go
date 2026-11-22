@@ -170,10 +170,11 @@ func TestTheSeededTasksMeasureWhatTheirCasesSay(t *testing.T) {
 			t.Errorf("%s = %+v", key, m)
 		}
 	}
-	if c := byID[got.Tasks["done"]].Cost; len(c.Parts) != 4 || c.Parts[2].Part != metrics.PartTrial || c.Tokens == nil || c.USD < 3.36 || c.USD > 3.38 {
+	if c := byID[got.Tasks["done"]].Cost; len(c.Parts) != 5 || c.Parts[2].Part != metrics.PartTrial || c.Parts[2].USD != 0.53 ||
+		c.Parts[4].Part != metrics.PartLearn || c.Parts[4].USD != 0.06 || c.Tokens == nil || c.USD != 3.43 {
 		t.Errorf("done costs %+v", c)
 	}
-	if c := byID[got.Tasks["last_week"]].Cost; c.USD == 0 || c.Tokens != nil {
+	if c := byID[got.Tasks["last_week"]].Cost; c.USD != 1.61 || c.Parts[1].USD != 0.4 || c.Tokens != nil {
 		t.Errorf("last_week, a task of before kamar kept tokens, costs %+v", c)
 	}
 	if _, ok := byID[got.Tasks["backlog"]]; ok {

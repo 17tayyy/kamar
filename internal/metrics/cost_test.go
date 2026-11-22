@@ -191,3 +191,37 @@ func TestWeeksSayWhatTheTasksDoneCostAgainstTheOnesThatEndedShort(t *testing.T) 
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestTheRunsOfASessionCountWhatEachAddsToIt(t *testing.T) {
+	on := func(session string, usd float64) agent.Result {
+		return agent.Result{Subtype: "success", SessionID: session, CostUSD: usd, Tokens: tokens(1)}
+	}
+	trial := func(usd float64) *agent.Result { r := on("e3159ea6", usd); return &r }
+	review := func(session string, usd float64, v *factory.Review) *factory.Review {
+		c := *v
+		c.Agent = on(session, usd)
+		return &c
+	}
+	// The runs of task 25bff784, its agent's all in session e3159ea6, with the total_cost_usd of each.
+	r := factory.Report{Rounds: []factory.Round{
+		{Number: 1, Agent: on("e3159ea6", 0.63), Gates: passed, Trial: trial(1.12), Review: review("r1", 0.4, blocks)},
+		{Number: 2, Agent: on("e3159ea6", 1.23), Gates: passed, Trial: trial(1.44), Review: review("r2", 0.3, blocks)},
+		{Number: 3, Agent: on("e3159ea6", 1.55), Gates: passed, Trial: trial(1.74), Review: review("r3", 0.2, approve)},
+	}, Learn: trial(1.80)}
+	c := costOf(r, []string{ForTask, ForReview, ForReview})
+	want := map[string]float64{ForTask: 0.63, ForReview: 0.22, PartTrial: 0.89, PartReviewer: 0.9, PartLearn: 0.06}
+	agentAll := 0.0
+	for _, p := range c.Parts {
+		t.Logf("%-9s %d runs  $%.2f", p.Part, p.Runs, p.USD)
+		if p.USD != want[p.Part] {
+			t.Errorf("%s costs $%v, want $%v", p.Part, p.USD, want[p.Part])
+		}
+		if p.Part != PartReviewer {
+			agentAll += p.USD
+		}
+	}
+	t.Logf("in all $%.2f: the agent's session $%.2f, the reviewer $%.2f", c.USD, dollars(agentAll), want[PartReviewer])
+	if len(c.Parts) != len(want) || dollars(agentAll) != 1.8 || c.USD != 2.7 || *c.Tokens != tokens(10) {
+		t.Errorf("cost = %+v", c)
+	}
+}

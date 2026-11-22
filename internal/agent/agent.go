@@ -54,7 +54,8 @@ type Spec struct {
 	Bypass bool
 }
 
-// Result is how a run ended, as its last event says.
+// Result is how a run ended, as its last event says. CostUSD is its total_cost_usd, what the run's whole session cost
+// up to its end, which counts the runs before it in the session too.
 type Result struct {
 	SessionID  string
 	Subtype    string
