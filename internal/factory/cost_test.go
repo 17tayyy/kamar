@@ -70,16 +70,16 @@ func TestAReviewerStartsItsOwnSessionAndCostsItsWhole(t *testing.T) {
 	}
 }
 
-func TestARunWithoutResultOrInANewCountCostsWhatItSays(t *testing.T) {
+func TestARunWithoutResultCostsNothingAndOneWithoutSessionWhatItSays(t *testing.T) {
 	r := Report{Rounds: []Round{
 		{Number: 1, Cut: true, Agent: agent.Result{SessionID: "s"}},
 		{Number: 2, Agent: inSession("s", 0.7)},
-		{Number: 3, Agent: inSession("s", 0.2)},
+		{Number: 3, Agent: agent.Result{Subtype: "error_max_turns", SessionID: "s", CostUSD: 0.7}},
 		{Number: 4, Agent: agent.Result{Subtype: "success", CostUSD: 0.3}},
 		{Number: 5, Agent: agent.Result{Subtype: "success", CostUSD: 0.3}},
 	}}
 	spent := Spent(&r)
-	for i, want := range []float64{0, 0.7, 0.2, 0.3, 0.3} {
+	for i, want := range []float64{0, 0.7, 0, 0.3, 0.3} {
 		if got := spent[&r.Rounds[i].Agent]; got != want {
 			t.Errorf("round %d costs $%v, want $%v", i+1, got, want)
 		}
@@ -149,3 +149,31 @@ func TestGoingOnInTheSameSessionIsNotCountedTwice(t *testing.T) {
 }
 
 func ptrTo[T any](v T) *T { return &v }
+
+// A report of before whose implement added up its going on: the continuation kept 0.5+0.75, where the session had
+// cost 0.75, and the trial after it 1.00.
+func TestAReportOfBeforeThatAddedUpAGoingOnIsCorrectedWhenRead(t *testing.T) {
+	old := []byte(`{"ID":"old","Rounds":[` +
+		`{"Number":1,"Agent":{"SessionID":"s","Subtype":"success","CostUSD":1.25},"Tried":true,"Trial":{"SessionID":"s","Subtype":"success","CostUSD":1.0}},` +
+		`{"Number":2,"Agent":{"SessionID":"s","Subtype":"success","CostUSD":1.5}}],` +
+		`"Learn":{"SessionID":"s","Subtype":"success","CostUSD":1.6}}`)
+	var r Report
+	if err := json.Unmarshal(old, &r); err != nil {
+		t.Fatal(err)
+	}
+	spent := Spent(&r)
+	runs := []*agent.Result{&r.Rounds[0].Agent, r.Rounds[0].Trial, &r.Rounds[1].Agent, r.Learn}
+	sum := 0.0
+	for i, want := range []float64{1.25, 0, 0.25, 0.1} {
+		got := round6(spent[runs[i]])
+		t.Logf("run %d kept $%.2f, costs $%.2f", i+1, runs[i].CostUSD, got)
+		if got != want {
+			t.Errorf("run %d costs $%v, want $%v", i+1, got, want)
+		}
+		sum += got
+	}
+	t.Logf("in all $%.2f, what the session cost at its end", sum)
+	if round6(sum) != 1.6 {
+		t.Errorf("the session costs $%v in all, want $1.60", round6(sum))
+	}
+}

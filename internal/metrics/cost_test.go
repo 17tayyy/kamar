@@ -83,11 +83,11 @@ func TestTheLearningCountsAndACutRoundWithoutResultDoesNot(t *testing.T) {
 
 func TestATaskOfBeforeKamarKeptTokensCountsWithItsCostAlone(t *testing.T) {
 	task := withPR(seeded(t, "old", store.Done, nil, ""))
-	// A report as kamar kept them before: each run's cost, no tokens, no trial run.
+	// A report as kamar kept them before: each run's total_cost_usd, no tokens, no trial run.
 	task.Report = []byte(`{"ID":"old","Rounds":[` +
 		`{"Number":1,"Agent":{"SessionID":"s","Subtype":"success","IsError":false,"Text":"Did it.","Turns":9,"CostUSD":1.5,"Denials":0,"Duration":1000},` +
 		`"Gates":[{"Gate":{"Name":"test","Command":"go test"},"OK":false,"ExitCode":1}],"Tried":false},` +
-		`{"Number":2,"Agent":{"SessionID":"s","Subtype":"success","Text":"Fixed.","Turns":4,"CostUSD":0.5},` +
+		`{"Number":2,"Agent":{"SessionID":"s","Subtype":"success","Text":"Fixed.","Turns":4,"CostUSD":2},` +
 		`"Gates":[{"Gate":{"Name":"test","Command":"go test"},"OK":true}],"Tried":true,` +
 		`"Review":{"summary":"Fine.","findings":[],"Agent":{"Subtype":"success","Turns":3,"CostUSD":0.25}}}],` +
 		`"NeedsHuman":false,"Why":""}`)
