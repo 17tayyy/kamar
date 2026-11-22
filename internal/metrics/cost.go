@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -101,6 +102,7 @@ func costOf(r factory.Report, reasons []string) Cost {
 		if p == nil {
 			continue
 		}
+		p.USD = dollars(p.USD)
 		c.Parts = append(c.Parts, *p)
 		c.USD += p.USD
 		if p.Tokens != nil {
@@ -111,6 +113,7 @@ func costOf(r factory.Report, reasons []string) Cost {
 			c.Tokens = &t
 		}
 	}
+	c.USD = dollars(c.USD)
 	return c
 }
 
@@ -143,7 +146,11 @@ func sumCost(s *Summary, tasks []Task) {
 	if !tokens.Zero() {
 		s.Tokens = &tokens
 	}
+	for p, v := range parts {
+		parts[p] = dollars(v)
+	}
 	s.CostParts = parts
+	s.CostUSD, s.CostDone, s.CostShort = dollars(s.CostUSD), dollars(s.CostDone), dollars(s.CostShort)
 	s.MedianCost, s.MedianCostDone, s.MedianCostShort = medianOf(all), medianOf(done), medianOf(short)
 	s.Costliest = []Costly{}
 	costly := slices.Clone(tasks)
@@ -160,6 +167,11 @@ func medianOf(xs []float64) *float64 {
 	if len(xs) == 0 {
 		return nil
 	}
-	m := median(xs)
+	m := dollars(median(xs))
 	return &m
+}
+
+// dollars rounds a sum of costs to a millionth of a dollar, which leaves out what adding floats adds.
+func dollars(usd float64) float64 {
+	return math.Round(usd*1e6) / 1e6
 }
