@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -29,6 +30,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/vault"
 	"github.com/17tayyy/kamar/internal/watch"
 	"github.com/17tayyy/kamar/internal/web"
@@ -56,23 +58,54 @@ func newServeCmd() *cobra.Command {
 			"kamar answers only the requests Access signed for it, so it stays closed if the tunnel is\n" +
 			"ever left open; --access-email narrows it to you, should the Access policy let in more.",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) (err error) {
 			if (accessTeam == "") != (accessAUD == "") {
 				return errors.New("--access-team and --access-aud go together: the Access team's domain and the application's audience tag")
 			}
+			out := &lockedWriter{w: cmd.OutOrStdout()}
+			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			var cfg *config.Live
+			up, err := newUpdater(say, func() config.Update {
+				if cfg == nil {
+					return config.Update{}
+				}
+				return cfg.Get().Update
+			})
+			if err != nil {
+				return err
+			}
+			if err := up.Started(); errors.Is(err, upgrade.ErrRolledBack) {
+				return execSelf(up.Exe)
+			} else if err != nil {
+				say("reading how kamar's last update went: " + err.Error())
+			}
+			restart := make(chan struct{})
+			// interrupted says whether serve was told to stop, as systemd does, which is no failure of a new version.
+			interrupted := func() bool { return false }
+			// Once serve has stopped, it runs the program in place now: a new version, or the one before after a
+			// version on trial failed.
+			defer func() {
+				select {
+				case <-restart:
+					err = execSelf(up.Exe)
+					return
+				default:
+				}
+				if err != nil && !interrupted() && errors.Is(up.Failed(err), upgrade.ErrRolledBack) {
+					err = execSelf(up.Exe)
+				}
+			}()
 			k, err := open()
 			if err != nil {
 				return err
 			}
 			defer k.Close()
-			out := &lockedWriter{w: cmd.OutOrStdout()}
+			up.Queue = storeQueue{k.store}
 			f, err := af.factory(k.data, nil)
 			if err != nil {
 				return err
 			}
-			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
-			cfg, err := config.Open("")
-			if err != nil {
+			if cfg, err = config.Open(""); err != nil {
 				return err
 			}
 			f.Language = func() string { return cfg.Get().Strange.Language }
@@ -151,6 +184,7 @@ func newServeCmd() *cobra.Command {
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
+			apps.Update = up.Status
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {
@@ -170,6 +204,7 @@ func newServeCmd() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			interrupted = func() bool { return ctx.Err() != nil }
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
 			say(fmt.Sprintf("kamar's settings live in %s: the apps change them, and so can you by hand", cfg.Path()))
@@ -205,6 +240,24 @@ func newServeCmd() *cobra.Command {
 			} else {
 				served <- nil
 			}
+			var once sync.Once
+			up.Restart = func() {
+				once.Do(func() {
+					close(restart)
+					stop()
+					go func() {
+						time.Sleep(time.Minute)
+						say("kamar serve did not stop within a minute: running " + up.Exe + " anyway")
+						say(execSelf(up.Exe).Error())
+					}()
+				})
+			}
+			updated := make(chan struct{})
+			go func() {
+				defer close(updated)
+				up.Run(ctx)
+			}()
+			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
 			st.LinearKey = linearKey
 			kept := make(chan struct{})
 			go func() {
@@ -222,6 +275,7 @@ func newServeCmd() *cobra.Command {
 			}()
 			err = w.Run(ctx)
 			stop()
+			<-updated
 			<-watched
 			<-kept
 			if serr := <-served; err == nil {
@@ -296,3 +350,69 @@ func setupOf(cfg *config.Live) func(source string) string {
 		return ""
 	}
 }
+
+// newUpdater is how kamar serve keeps itself on the newest build of kamar, as settings say.
+func newUpdater(say func(string), settings func() config.Update) (*upgrade.Updater, error) {
+	data, err := dataDir()
+	if err != nil {
+		return nil, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	return &upgrade.Updater{Data: data, Exe: exe, Version: release, Settings: settings, Client: updateClient, Say: say}, nil
+}
+
+// updateClient reaches GitHub with the token for the repository the builds come from; an address that stands for
+// GitHub's API, as in a test, gets no token.
+func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Client, error) {
+	if api := strings.TrimSuffix(s.API, "/"); api != "" && api != "https://api.github.com" {
+		return github.Client{API: api}, nil
+	}
+	token, err := github.TokenFor(r.Owner)
+	if err != nil {
+		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Actions set to read, to download its builds: %w", r, err)
+	}
+	return github.Client{Token: token}, nil
+}
+
+// answers says whether kamar answers at ln, with anything; with no ln, it does.
+func answers(ctx context.Context, ln net.Listener) error {
+	if ln == nil {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ln.Addr().String()+"/api/me", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
+// storeQueue is kamar's queue, for its updates.
+type storeQueue struct{ s *store.Store }
+
+func (q storeQueue) Running() (int, error) {
+	ts, err := q.s.Running()
+	return len(ts), err
+}
+
+func (q storeQueue) Paused() (bool, string, error) {
+	paused, _, err := q.s.Paused()
+	if err != nil || !paused {
+		return paused, "", err
+	}
+	why, err := q.s.PausedWhy()
+	return paused, why, err
+}
+
+func (q storeQueue) Pause(why string) error { return q.s.PauseFor(true, why) }
+func (q storeQueue) Resume() error          { return q.s.PauseFor(false, "") }

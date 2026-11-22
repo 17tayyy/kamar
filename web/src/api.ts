@@ -285,6 +285,7 @@ export interface Status {
   plan?: Plan;
   repos: { repo: string; source: string; project?: string; last_read_from_github?: string }[];
   queue_paused_since?: string;
+  queue_paused_why?: string;
 }
 
 export interface RepoSetting {
@@ -332,6 +333,23 @@ export interface Settings {
   learn: boolean;
   ci_fix: boolean;
   brain: { on: boolean; fixes_per_day: number };
+  update?: ServerUpdate;
+}
+
+// ServerUpdate is the version kamar's server runs, and how its updates of itself went.
+export interface ServerUpdate {
+  version: string;
+  on: boolean;
+  repo: string;
+  branch: string;
+  installed?: string;
+  from?: string;
+  installed_at?: string;
+  trying?: string;
+  waiting?: string;
+  problem?: string;
+  problem_at?: string;
+  failed?: string[];
 }
 
 // Upkeep is how the brain stood when kamar last checked its notes against what they cite.

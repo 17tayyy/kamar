@@ -2,6 +2,8 @@ import {
   AppWindow,
   Bell,
   ScanSearch,
+  Server,
+  RefreshCw,
   BellOff,
   BellRing,
   ChevronLeft,
@@ -50,6 +52,7 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
     group: "settings.groupAgents",
     pages: [
       { id: "computers", label: "where.computers", icon: Monitor },
+      { id: "server", label: "server.title", icon: Server },
     ],
   },
   {
@@ -203,6 +206,9 @@ export function Settings({ page }: { page?: string }) {
         break;
       case "app":
         body = <DesktopSection />;
+        break;
+      case "server":
+        body = <ServerSection s={s} />;
         break;
     }
   return (
@@ -1310,6 +1316,65 @@ function ConnectOther() {
         </span>
       )}
     </div>
+  );
+}
+
+// ServerSection is the version kamar's server runs and how its updates of itself went, which kamar.yaml turns on.
+function ServerSection({ s }: { s: SettingsData }) {
+  const u = s.update;
+  if (!u) return null;
+  return (
+    <Section title={t("server.title")} desc={t("server.desc")}>
+      <div className="boxed">
+        <div className="row tall">
+          <Server size={15} className="lead faint" />
+          <span className="lines">
+            <span className="title">{t("server.version", { version: u.version })}</span>
+            <span className="sub wrap">{u.on ? t("server.on", { repo: u.repo, branch: u.branch }) : t("server.off")}</span>
+          </span>
+        </div>
+        {u.waiting && (
+          <div className="row tall">
+            <RefreshCw size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("server.waiting", { version: u.waiting })}</span>
+            </span>
+          </div>
+        )}
+        {u.installed && (
+          <div className="row tall">
+            <RefreshCw size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("server.installed", { version: u.installed })}</span>
+              <span className="sub wrap">
+                {t("server.installedFrom", { version: u.from || "?", when: u.installed_at ? ago(u.installed_at) : "" })}
+                {u.trying && " · " + t("server.trying", { version: u.trying })}
+              </span>
+            </span>
+          </div>
+        )}
+        {u.problem && (
+          <div className="row tall">
+            <TriangleAlert size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("server.problem")}</span>
+              <span className="sub wrap">
+                {u.problem}
+                {u.problem_at && " · " + ago(u.problem_at)}
+              </span>
+            </span>
+          </div>
+        )}
+        {u.failed && u.failed.length > 0 && (
+          <div className="row tall">
+            <RefreshCw size={15} className="lead faint" />
+            <span className="lines">
+              <span className="sub wrap">{t("server.failed", { versions: u.failed.join(", ") })}</span>
+            </span>
+          </div>
+        )}
+      </div>
+    </Section>
   );
 }
 

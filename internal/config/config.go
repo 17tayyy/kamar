@@ -42,6 +42,56 @@ type Config struct {
 	// Address is where the user opens kamar from anywhere, such as https://kamar.example.com, which pull requests
 	// link their tasks' pages with.
 	Address string `yaml:"address,omitempty" json:"address"`
+	// Update is whether kamar serve installs the builds of kamar that CI makes on its own.
+	Update Update `yaml:"update,omitempty" json:"update"`
+}
+
+// Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,
+// looking every Every, once no task runs; if tasks still run after Wait, it pauses the queue until they end. API is
+// GitHub's API, or another address that stands for it, which gets no token.
+type Update struct {
+	On     bool   `yaml:"on,omitempty" json:"on"`
+	Repo   string `yaml:"repo,omitempty" json:"repo"`
+	Branch string `yaml:"branch,omitempty" json:"branch"`
+	Every  string `yaml:"every,omitempty" json:"every"`
+	Wait   string `yaml:"wait,omitempty" json:"wait"`
+	API    string `yaml:"api,omitempty" json:"api,omitempty"`
+}
+
+// What kamar serve updates itself from, and how often, unless kamar.yaml says otherwise.
+const (
+	DefaultUpdateRepo   = "17tayyy/kamar"
+	DefaultUpdateBranch = "main"
+	DefaultUpdateEvery  = 5 * time.Minute
+	DefaultUpdateWait   = 30 * time.Minute
+)
+
+// From is the repository the builds come from, as owner/name, and their branch.
+func (u Update) From() (repo, branch string) {
+	repo, branch = u.Repo, u.Branch
+	if repo == "" {
+		repo = DefaultUpdateRepo
+	}
+	if branch == "" {
+		branch = DefaultUpdateBranch
+	}
+	return repo, branch
+}
+
+// Interval is how often kamar looks for a new build.
+func (u Update) Interval() time.Duration {
+	if d, err := time.ParseDuration(u.Every); err == nil && d >= time.Minute {
+		return d
+	}
+	return DefaultUpdateEvery
+}
+
+// Patience is how long kamar waits for a moment with no task running before it pauses the queue.
+func (u Update) Patience() time.Duration {
+	if d, err := time.ParseDuration(u.Wait); err == nil && d >= 0 {
+		return d
+	}
+	return DefaultUpdateWait
 }
 
 // Learns says whether the agents of tasks say at the end what they learned.
@@ -390,6 +440,22 @@ func (c *Config) check() error {
 			return fmt.Errorf("address %q: give where kamar is opened, such as https://kamar.example.com", a)
 		}
 	}
+	if r := c.Update.Repo; r != "" && !updateRepoRE.MatchString(r) {
+		return fmt.Errorf("update.repo %q: give a repository on GitHub as owner/name, such as %s", r, DefaultUpdateRepo)
+	}
+	if e := c.Update.Every; e != "" {
+		if d, err := time.ParseDuration(e); err != nil || d < time.Minute {
+			return fmt.Errorf("update.every %q: give a duration of at least 1m, such as 5m", e)
+		}
+	}
+	if w := c.Update.Wait; w != "" {
+		if d, err := time.ParseDuration(w); err != nil || d < 0 {
+			return fmt.Errorf("update.wait %q: give a duration, such as 30m", w)
+		}
+	}
+	if a := c.Update.API; a != "" && !strings.HasPrefix(a, "http://") && !strings.HasPrefix(a, "https://") {
+		return fmt.Errorf("update.api %q: give an address starting with http:// or https://", a)
+	}
 	if u := c.Voice.URL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		return fmt.Errorf("voice.url %q: give the address of a transcription endpoint, starting with http:// or https://", u)
 	}
@@ -413,6 +479,8 @@ func (c *Config) check() error {
 	}
 	return nil
 }
+
+var updateRepoRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$`)
 
 var authorRE = regexp.MustCompile(`^[^<>]+ <[^<>@\s]+@[^<>\s]+>$`)
 
