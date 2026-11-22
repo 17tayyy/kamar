@@ -152,8 +152,8 @@ type Round struct {
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:",omitempty"`
 	// Tried says the agent had a turn to try its change end to end, Trial is that run, and Evidence is what it left to
-	// show it, with what kamar removed from it and why in Dropped, and what it moved out of a subfolder, and as what, in
-	// Flattened.
+	// show it, with what kamar removed from it and why in Dropped, and what it moved out of a subfolder or renamed, and as
+	// what, in Flattened.
 	Tried     bool           `json:",omitempty"`
 	Trial     *agent.Result  `json:",omitempty"`
 	Evidence  []EvidenceFile `json:",omitempty"`

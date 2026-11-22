@@ -2,6 +2,8 @@ package factory
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -32,7 +34,14 @@ var mediaKinds = map[string]string{
 	".webm": "video", ".mp4": "video",
 }
 
-var evidenceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+var (
+	evidenceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	badRunes     = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+	goodExt      = regexp.MustCompile(`^\.[A-Za-z0-9]{1,10}$`)
+)
+
+// fitMax is how long fitName leaves a name, short of the 100 an evidence name may take, for freeName to add a number.
+const fitMax = 96
 
 const (
 	badName = "only names of up to 100 letters, digits, dots, dashes and underscores, starting with a letter or a digit, are kept"
@@ -205,10 +214,58 @@ func newEvidenceDir(data, id string, round int) (string, error) {
 	return dir, os.MkdirAll(dir, 0o700)
 }
 
+// fitName is name when it may be the name of a file of evidence, or else one that may: with what may not be in it
+// as dashes, its middle cut, its extension kept, and a short suffix taken from orig, for two long names alike not to
+// come out the same.
+func fitName(name, orig string) string {
+	if EvidenceName(name) {
+		return name
+	}
+	ext := filepath.Ext(name)
+	if !goodExt.MatchString(ext) {
+		ext = ""
+	}
+	stem := strings.TrimSuffix(name, ext)
+	stem = strings.TrimLeft(badRunes.ReplaceAllString(stem, "-"), "._-")
+	sum := sha256.Sum256([]byte(orig))
+	tag := "-" + hex.EncodeToString(sum[:4])
+	if room := fitMax - len(tag) - len(ext); len(stem) > room {
+		head := (room - 1) / 2
+		stem = strings.TrimRight(stem[:head], "-") + "-" + strings.TrimLeft(stem[len(stem)-(room-1-head):], "-")
+	}
+	stem = strings.TrimRight(stem, "._-")
+	if stem == "" {
+		stem = "file"
+	}
+	return stem + tag + ext
+}
+
+// renameEvidence gives the files in a round's folder whose name may not be evidence one that may, as fitName does,
+// and says what each renamed file was, by its new name. Hidden files keep their name, and are not evidence.
+func renameEvidence(dir string) map[string]string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	from := map[string]string{}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") || EvidenceName(e.Name()) {
+			continue
+		}
+		if name := freeName(dir, fitName(e.Name(), e.Name())); name != "" && os.Rename(filepath.Join(dir, e.Name()), filepath.Join(dir, name)) == nil {
+			from[name] = e.Name()
+		}
+	}
+	return from
+}
+
 // keepEvidence leaves in a round's folder only what may be evidence, with the logs' secrets hidden, and says what
-// it removed and why, and what it moved there from a subfolder, and as what.
+// it removed and why, and what it moved there from a subfolder or renamed, and as what.
 func keepEvidence(dir string, left int64, secrets map[string]string) ([]EvidenceFile, []string, []string) {
 	from, dropped := flattenEvidence(dir)
+	for name, orig := range renameEvidence(dir) {
+		from[name] = orig
+	}
 	kept, more := Evidence(dir, left)
 	for _, d := range more {
 		name, why, _ := strings.Cut(d, ":")
@@ -243,8 +300,9 @@ func keepEvidence(dir string, left int64, secrets map[string]string) ([]Evidence
 
 // flattenEvidence moves the files in a round's subfolders, at any depth, to the round's folder, with their path in
 // their name (before/run-01.txt becomes before-run-01.txt) and without overwriting any other, and removes the
-// subfolders. It neither follows links nor keeps what may not be evidence by its name, and says what each moved file
-// was, by its new name, and what it removed and why.
+// subfolders. It neither follows links nor keeps hidden files nor what is in hidden folders, gives a name that may
+// be evidence to what has one that may not, as fitName does, and says what each moved file was, by its new name, and
+// what it removed and why.
 func flattenEvidence(dir string) (map[string]string, []string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -270,12 +328,11 @@ func flattenEvidence(dir string) (map[string]string, []string) {
 				dropped = append(dropped, rel+": not a file")
 				return nil
 			}
-			name := strings.ReplaceAll(rel, "/", "-")
-			if strings.HasPrefix(d.Name(), ".") || !EvidenceName(name) {
+			if strings.HasPrefix(rel, ".") || strings.Contains(rel, "/.") {
 				dropped = append(dropped, rel+": "+badName)
 				return nil
 			}
-			name = freeName(dir, name)
+			name := freeName(dir, fitName(strings.ReplaceAll(rel, "/", "-"), rel))
 			if name == "" || os.Rename(path, filepath.Join(dir, name)) != nil {
 				dropped = append(dropped, rel+": could not be moved out of its folder")
 				return nil
