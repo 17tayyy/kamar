@@ -25,7 +25,8 @@ const (
 var partOrder = []string{ForTask, ForGates, ForReview, ForEvidence, ForUnfinished, ForMinors, ForPerson, ForKamar, PartTrial, PartReviewer, PartLearn}
 
 // CostNote says what the costs are: with a subscription plan, nobody pays them.
-const CostNote = "Costs are estimates: Claude Code's total_cost_usd, what the runs would cost at API prices. With a " +
+const CostNote = "Costs are estimates: Claude Code's total_cost_usd, what the runs would cost at API prices, each run " +
+	"counting what it adds to its session. With a " +
 	"subscription plan nobody pays them; they serve to compare tasks, not to bill."
 
 // Cost is what the runs of a task cost, as Claude Code estimates it, and the tokens they used, in all and by part. Tokens
@@ -61,8 +62,10 @@ func CostOf(in Input) Cost {
 	return Measure(in, time.UTC).Cost
 }
 
-// costOf sums what the runs of a report cost, reasons being why each of its rounds was needed.
+// costOf sums what the runs of a report cost, reasons being why each of its rounds was needed. Each run counts what it
+// cost by itself, as factory.Spent says, which also corrects the reports kept before kamar told them apart.
 func costOf(r factory.Report, reasons []string) Cost {
+	spent := factory.Spent(&r)
 	parts := map[string]*Part{}
 	add := func(part string, res *agent.Result) {
 		if res == nil || (res.Subtype == "" && res.CostUSD == 0 && res.Tokens.Zero()) {
@@ -74,7 +77,7 @@ func costOf(r factory.Report, reasons []string) Cost {
 			parts[part] = p
 		}
 		p.Runs++
-		p.USD += res.CostUSD
+		p.USD += spent[res]
 		if !res.Tokens.Zero() {
 			t := res.Tokens
 			if p.Tokens != nil {

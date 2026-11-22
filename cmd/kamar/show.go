@@ -61,14 +61,16 @@ func brief(input map[string]any) string {
 }
 
 func report(out io.Writer, r factory.Report) {
+	spent := factory.Spent(&r)
 	fmt.Fprintln(out)
 	if r.Worktree.Branch != "" {
 		fmt.Fprintf(out, "task %s on %s, from %s\n", r.ID, r.Worktree.Branch, r.Worktree.Base)
 	}
-	for _, rd := range r.Rounds {
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
 		fmt.Fprintf(out, "round %d\n", rd.Number)
-		if a := rd.Agent; a.SessionID != "" {
-			fmt.Fprintf(out, "  agent: %s in %d turns, %s, about $%.2f\n", a.Subtype, a.Turns, a.Duration.Round(time.Second), a.CostUSD)
+		if a := &rd.Agent; a.SessionID != "" {
+			fmt.Fprintf(out, "  agent: %s in %d turns, %s, about $%.2f\n", a.Subtype, a.Turns, a.Duration.Round(time.Second), spent[a])
 			if a.Denials > 0 {
 				fmt.Fprintf(out, "    %d tool uses were denied\n", a.Denials)
 			}
@@ -93,8 +95,8 @@ func report(out io.Writer, r factory.Report) {
 			}
 		}
 		if v := rd.Review; v != nil {
-			if a := v.Agent; a.SessionID != "" {
-				fmt.Fprintf(out, "  reviewer: %d turns, %s, about $%.2f\n", a.Turns, a.Duration.Round(time.Second), a.CostUSD)
+			if a := &v.Agent; a.SessionID != "" {
+				fmt.Fprintf(out, "  reviewer: %d turns, %s, about $%.2f\n", a.Turns, a.Duration.Round(time.Second), spent[a])
 			}
 			switch {
 			case v.Tampered:

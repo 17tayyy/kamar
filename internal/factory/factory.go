@@ -749,7 +749,7 @@ const goOns = 3
 
 // implement runs an implementing agent and, when it runs out of turns or time while it is still changing the worktree,
 // has it go on in its session, up to goOns times. Each time is logged as <name>-2, <name>-3 and so on, and the result
-// adds up their turns, cost, tokens and time.
+// adds up their turns, tokens and time; its cost is the session's, which already counts the times before.
 func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
 	before, _ := w.Snapshot(ctx)
 	res, log, err := f.run(ctx, t, id, name, s, w)
@@ -770,7 +770,7 @@ func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent
 		s.Prompt, s.Resume = prompt+f.writeIn(summaryIn), res.SessionID
 		prior := res
 		res, log, err = f.run(ctx, t, id, fmt.Sprintf("%s-%d", name, n), s, w)
-		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, res.CostUSD+prior.CostUSD, res.Denials+prior.Denials
+		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
 		res.Tokens = res.Tokens.Add(prior.Tokens)
 		res.Duration += prior.Duration
 		if res.SessionID == "" {
