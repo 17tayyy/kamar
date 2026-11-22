@@ -460,14 +460,35 @@ func (u *Updater) Trying() bool {
 	return err == nil && st.Trying != nil && st.Trying.Version == u.Version
 }
 
-// Failed is what kamar serve calls when it ends with err: a version on trial that ended before it served goes back
-// to the one before, and Failed returns ErrRolledBack.
+// Failed is what kamar serve calls when it ends with err. A version on trial that ended before it ever served goes
+// back to the one before, and Failed returns ErrRolledBack. One that served before goes back only once it fails
+// MaxStarts starts in a row, so that a single failed restart, as when its port is not free yet, keeps it.
 func (u *Updater) Failed(err error) error {
+	u.mu.Lock()
 	st, lerr := loadState(u.Data)
 	if lerr != nil || st.Trying == nil || st.Trying.Version != u.Version || st.Trying.Serving {
+		u.mu.Unlock()
 		return nil
 	}
-	return u.rollBack("it stopped: " + err.Error())
+	a := st.Trying
+	if !a.Served {
+		u.mu.Unlock()
+		u.say(fmt.Sprintf("kamar %s stopped before it ever served (%v): kamar goes back to %s", a.Version, err, a.Previous))
+		return u.rollBack("it stopped: " + err.Error())
+	}
+	a.Failures++
+	most := orDefault(u.MaxStarts, 3)
+	if a.Failures >= most {
+		u.mu.Unlock()
+		u.say(fmt.Sprintf("kamar %s served before, but failed %d starts in a row (the last: %v): kamar goes back to %s",
+			a.Version, a.Failures, err, a.Previous))
+		return u.rollBack(fmt.Sprintf("it served, then failed %d starts in a row: %v", a.Failures, err))
+	}
+	serr := saveState(u.Data, st)
+	u.mu.Unlock()
+	u.say(fmt.Sprintf("kamar %s failed to start (%v), but it served before, so kamar keeps it: it goes back to %s only after %d failed starts in a row, and this is %d of them",
+		a.Version, err, a.Previous, most, a.Failures))
+	return serr
 }
 
 // Confirm is called once kamar serve runs: it asks probe until kamar answers, and then resumes the queue it paused
@@ -506,7 +527,7 @@ func (u *Updater) Confirm(ctx context.Context, probe func(ctx context.Context) e
 	st.Paused = ""
 	if trying {
 		a := st.Trying
-		a.Serving = true
+		a.Serving, a.Served, a.Failures = true, true, 0
 		st.Installed, st.From, st.InstalledAt = a.Version, a.Previous, time.Now()
 		st.Problem, st.ProblemAt = "", time.Time{}
 		u.say(fmt.Sprintf("updated itself to %s, from %s", a.Version, a.Previous))

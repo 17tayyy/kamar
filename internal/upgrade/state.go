@@ -36,6 +36,9 @@ type Attempt struct {
 	// Starts is how many times it has started.
 	Starts  int  `json:"starts"`
 	Serving bool `json:"serving,omitempty"`
+	// Served says it answered once while on trial; Failures is how many starts in a row it failed since it last did.
+	Served   bool `json:"served,omitempty"`
+	Failures int  `json:"failures,omitempty"`
 }
 
 func statePath(data string) string { return filepath.Join(data, "update.json") }
