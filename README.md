@@ -154,9 +154,10 @@ asks the server for the tasks running anywhere, the server or your computers: wh
 some, it lists them and where they run, and stops. Then it runs `make server`, looks at the
 tasks again in case one started meanwhile, checks the service's data folder has its
 `kamar.db`, installs the
-Linux binary as `/usr/local/bin/kamar` and those of `build/dist/` in the `dist` folder of the
-service's data, owned by its user, restarts the service, and checks it is active and says the
-version just built. If a step fails it stops and says which.
+Linux binary where the service starts it from, the path of its `ExecStart`, and those of
+`build/dist/` in the `dist` folder of the service's data, all owned by its user, restarts the
+service, and checks it is active and that its process says the version just built. If a step
+fails it stops and says which.
 
 - `WAIT=1` pauses the queue instead of refusing, waits for the running tasks to end, deploys,
   and resumes the queue at the end, also when the deploy fails; a queue that was paused

@@ -1,12 +1,13 @@
 #!/bin/sh
 # deploy-remote.sh runs on kamar's server for make deploy, from the folder it uploads it and the binaries to.
 # It runs kamar as the user of the kamar service, with that service's data folder.
-# KAMAR_DEPLOY_BIN, for the tests, is where kamar goes instead of /usr/local/bin/kamar.
+# kamar goes where the service starts it from, the path of its ExecStart, unless KAMAR_DEPLOY_BIN says where.
+# KAMAR_DEPLOY_PROC, for the tests, stands in for /proc.
 set -eu
 
 dir=$(cd "$(dirname "$0")" && pwd)
 service=kamar
-bin=${KAMAR_DEPLOY_BIN:-/usr/local/bin/kamar}
+proc=${KAMAR_DEPLOY_PROC:-/proc}
 
 fail() {
 	printf 'deploy on %s: %s\n' "$(hostname)" "$*" >&2
@@ -16,12 +17,23 @@ fail() {
 user=$(systemctl show -p User --value "$service")
 [ -n "$user" ] || user=root
 
+bin=${KAMAR_DEPLOY_BIN:-}
+if [ -z "$bin" ]; then
+	exec_start=$(systemctl show -p ExecStart --value "$service" || true)
+	# It reads as { path=/home/kamar/.local/bin/kamar ; argv[]=... ; ... }.
+	bin=$(printf '%s\n' "$exec_start" | sed -n 's/^{ path=\([^ ;]*\) ;.*/\1/p' | head -n 1)
+	case $bin in
+	/*) ;;
+	*) fail "cannot tell where $service starts kamar from: systemctl show -p ExecStart --value $service says \"$exec_start\"; look at its ExecStart with systemctl cat $service, or set KAMAR_DEPLOY_BIN to the path of kamar there: nothing done" ;;
+	esac
+fi
+
 # The service's own HOME, KAMAR_DATA and XDG_DATA_HOME, read from the running process when there is one, so that
 # kamar here opens the database the service does.
 service_env() {
 	pid=$(systemctl show -p MainPID --value "$service")
 	if [ "${pid:-0}" -gt 0 ]; then
-		sudo cat "/proc/$pid/environ" | tr '\0' '\n'
+		sudo cat "$proc/$pid/environ" | tr '\0' '\n'
 	else
 		systemctl show -p Environment --value "$service" | tr ' ' '\n'
 	fi | grep -E '^(HOME|KAMAR_DATA|XDG_DATA_HOME)=' || true
@@ -86,7 +98,8 @@ install)
 			exit 3
 		fi
 	fi
-	sudo install -m 755 "$dir/kamar-linux-amd64" "$bin" || fail "installing $bin"
+	# Owned by the service's user, so that kamar serve can replace it when it updates itself.
+	sudo install -o "$user" -g "$group" -m 755 "$dir/kamar-linux-amd64" "$bin" || fail "installing $bin"
 	sudo install -d -o "$user" -g "$group" -m 755 "$data/dist" || fail "making $data/dist"
 	for f in "$dir"/dist/*; do
 		sudo install -o "$user" -g "$group" -m 755 "$f" "$data/dist/" || fail "installing $f in $data/dist"
@@ -94,8 +107,12 @@ install)
 	sudo systemctl restart "$service" || fail "restarting $service"
 	sleep "${KAMAR_DEPLOY_SETTLE:-5}"
 	systemctl is-active --quiet "$service" || fail "$service is not active after the restart: sudo journalctl -u $service says why"
-	got=$("$bin" version)
-	[ "$got" = "kamar $version" ] || fail "$bin version says \"$got\", not kamar $version"
+	# What runs is checked, not the file just installed, which the service might not start.
+	pid=$(systemctl show -p MainPID --value "$service")
+	[ "${pid:-0}" -gt 0 ] || fail "$service has no main process after the restart: sudo journalctl -u $service says why"
+	exe=$(sudo readlink "$proc/$pid/exe" || true)
+	got=$(as_service "$proc/$pid/exe" version) || fail "the process of $service, $pid, from ${exe:-$proc/$pid/exe}, cannot say its version"
+	[ "$got" = "kamar $version" ] || fail "$service runs $got from ${exe:-$proc/$pid/exe}, not kamar $version, which went to $bin: look at its ExecStart with systemctl cat $service"
 	printf '%s is active and runs kamar %s\n' "$service" "$version"
 	;;
 *)
