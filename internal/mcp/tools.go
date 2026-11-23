@@ -1126,7 +1126,7 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
 // short, even cut before its first round ended, and its agent left a session and a worktree, which it goes on in on
-// the computer that has them.
+// the computer that has them; or its planner did not make its task yet, and makes it again with what the user says.
 func canGoOn(t store.Task, r factory.Report, prState string) error {
 	switch t.State {
 	case store.Waiting, store.NeedsHuman, store.NotDone, store.Failed, store.Cancelled:
@@ -1141,6 +1141,9 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 	switch {
 	case r.Lost != "":
 		return fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost)
+	case t.Plan && len(r.Rounds) == 0 && !r.Plan.Ready():
+		// Its planner makes the task again with what the user says.
+		return nil
 	case r.Worktree.Dir == "":
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID)
 	case !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }):

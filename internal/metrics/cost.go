@@ -21,10 +21,12 @@ const (
 	PartLearn = "learn"
 	// PartNotes is the reviewer of the notes the agent learned.
 	PartNotes = "notes"
+	// PartPlan is the planner making the task of its issue, before the first round.
+	PartPlan = "plan"
 )
 
 // partOrder is the order the parts of a cost are given in.
-var partOrder = []string{ForTask, ForGates, ForReview, ForEvidence, ForUnfinished, ForMinors, ForPerson, ForKamar, PartTrial, PartReviewer, PartLearn, PartNotes}
+var partOrder = []string{PartPlan, ForTask, ForGates, ForReview, ForEvidence, ForUnfinished, ForMinors, ForPerson, ForKamar, PartTrial, PartReviewer, PartLearn, PartNotes}
 
 // CostNote says what the costs are: with a subscription plan, nobody pays them.
 const CostNote = "Costs are estimates: Claude Code's total_cost_usd, what the runs would cost at API prices, each run " +
@@ -87,6 +89,9 @@ func costOf(r factory.Report, reasons []string) Cost {
 			}
 			p.Tokens = &t
 		}
+	}
+	if r.Plan != nil {
+		add(PartPlan, &r.Plan.Agent)
 	}
 	for i := range r.Rounds {
 		rd := &r.Rounds[i]

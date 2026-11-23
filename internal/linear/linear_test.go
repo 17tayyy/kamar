@@ -140,3 +140,14 @@ func TestCommentsComeOldestFirst(t *testing.T) {
 		t.Errorf("comments = %+v", cs)
 	}
 }
+
+func TestALocalLinearStandsForLinearsAPI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"viewer":{"name":"Local"}}}`))
+	}))
+	defer srv.Close()
+	t.Setenv(EndpointEnv, srv.URL)
+	if who, err := (Client{Key: "k"}).Viewer(context.Background()); err != nil || who != "Local" {
+		t.Errorf("Viewer = %q, %v", who, err)
+	}
+}

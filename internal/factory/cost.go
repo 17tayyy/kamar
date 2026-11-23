@@ -22,6 +22,9 @@ func Spent(r *Report) map[*agent.Result]float64 {
 		}
 		spent[res] = usd
 	}
+	if r.Plan != nil {
+		add(&r.Plan.Agent)
+	}
 	for i := range r.Rounds {
 		rd := &r.Rounds[i]
 		add(&rd.Agent)

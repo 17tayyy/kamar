@@ -112,7 +112,16 @@ type Task struct {
 	NotesStale int `json:"notes_stale,omitempty"`
 	// Cost is what its runs cost, an estimate, in all and by part.
 	Cost Cost `json:"cost"`
+	// Plan is what its planner made of its issue: PlanReady when it made the task at once, PlanWaited when the task
+	// waited for the user first; empty without a planner.
+	Plan string `json:"plan,omitempty"`
 }
+
+// What a task's planner made of its issue.
+const (
+	PlanReady  = "ready"
+	PlanWaited = "waited"
+)
 
 // Why is how many tasks ended in a state for one reason.
 type Why struct {
@@ -169,6 +178,11 @@ type Summary struct {
 	MedianCostShort *float64           `json:"median_cost_short_usd,omitempty"`
 	// Costliest are its costliest tasks, the costliest first.
 	Costliest []Costly `json:"costliest"`
+	// PlannedReady are the tasks whose planner found their issue ready, PlannedAlone those of them that ended done
+	// without a person stepping in, and PlannedWaited those that waited for the user before an agent started.
+	PlannedReady  int `json:"planned_ready"`
+	PlannedAlone  int `json:"planned_alone"`
+	PlannedWaited int `json:"planned_waited"`
 }
 
 // Report is the weeks measured, the latest first, the summaries of each, of all repositories first and then of each,
@@ -284,6 +298,13 @@ func Measure(in Input, loc *time.Location) Task {
 		}
 	}
 	m.Cost = costOf(r, m.Reasons)
+	switch {
+	case r.Plan == nil:
+	case r.Plan.Waited:
+		m.Plan = PlanWaited
+	case r.Plan.Ready():
+		m.Plan = PlanReady
+	}
 	return m
 }
 
@@ -410,6 +431,15 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		}
 		s.NotesKept += t.NotesKept
 		s.NotesStale += t.NotesStale
+		switch t.Plan {
+		case PlanReady:
+			s.PlannedReady++
+			if t.Autonomous {
+				s.PlannedAlone++
+			}
+		case PlanWaited:
+			s.PlannedWaited++
+		}
 		if store.State(t.State) == store.Waiting {
 			s.Waiting++
 		}

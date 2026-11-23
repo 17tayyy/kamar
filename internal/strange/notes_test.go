@@ -207,6 +207,10 @@ func TestTheBrainANoteIsJudgedAgainst(t *testing.T) {
 	if brain := s.BrainFor(context.Background(), task); brain != nil {
 		t.Errorf("with the setting off, the brain still went to the task: %v", keys(brain))
 	}
+	task.Plan = true
+	if brain := s.BrainFor(context.Background(), task); brain["projects/api/deploy.md"] != deployNote {
+		t.Errorf("with the setting off, the planner of a task from an issue has no brain of its shelf: %v", keys(brain))
+	}
 }
 
 func TestACheckMarksTheNotesKamarKeptOutOfDate(t *testing.T) {

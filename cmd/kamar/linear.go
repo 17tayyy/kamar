@@ -28,6 +28,7 @@ func newLinearCmd() *cobra.Command {
 			"  linear:\n" +
 			"    label: kamar           # the label that hands an issue to kamar\n" +
 			"    every: 2m              # how often kamar serve looks\n" +
+			"    plan: false            # take each issue as it is, without a planner first\n" +
 			"  repos:\n" +
 			"    - source: git@github.com:acme/api.git\n" +
 			"      gates: [\"test=go test ./...\"]\n" +
@@ -137,10 +138,11 @@ func linearIntake(s *store.Store, say func(string)) (*intake.Linear, error) {
 // without starting kamar serve again: once there is a key and a repository with a team, as often as linear.every
 // says, every two minutes when it says nothing.
 type liveLinear struct {
-	store *store.Store
-	cfg   *config.Live
-	say   func(string)
-	last  time.Time
+	store   *store.Store
+	cfg     *config.Live
+	say     func(string)
+	address func() string
+	last    time.Time
 }
 
 func (l *liveLinear) intake() *intake.Linear {
@@ -152,7 +154,7 @@ func (l *liveLinear) intake() *intake.Linear {
 	if err != nil {
 		return nil
 	}
-	return &intake.Linear{Client: linear.Client{Key: key}, Store: l.store, Config: l.cfg, Say: l.say}
+	return &intake.Linear{Client: linear.Client{Key: key}, Store: l.store, Config: l.cfg, Say: l.say, Address: l.address}
 }
 
 func (l *liveLinear) Poll(ctx context.Context) (int, error) {
@@ -174,6 +176,19 @@ func (l *liveLinear) Poll(ctx context.Context) (int, error) {
 func (l *liveLinear) Finished(ctx context.Context, id string) {
 	if in := l.intake(); in != nil {
 		in.Finished(ctx, id)
+	}
+}
+
+func (l *liveLinear) IssueText(ctx context.Context, t store.Task) string {
+	if in := l.intake(); in != nil {
+		return in.IssueText(ctx, t)
+	}
+	return t.Text
+}
+
+func (l *liveLinear) Planned(ctx context.Context, id string) {
+	if in := l.intake(); in != nil {
+		in.Planned(ctx, id)
 	}
 }
 

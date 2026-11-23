@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,6 +21,10 @@ import (
 
 // Endpoint is Linear's GraphQL API.
 const Endpoint = "https://api.linear.app/graphql"
+
+// EndpointEnv, when set in kamar's environment, is the address that stands for Linear's API, such as a local Linear
+// to try kamar against without the user's.
+const EndpointEnv = "KAMAR_LINEAR_API"
 
 // Client calls Linear's API with a personal API key. URL is Linear's own unless a test sets another.
 type Client struct {
@@ -294,7 +299,7 @@ func (c Client) query(ctx context.Context, query string, vars map[string]any, ou
 	}
 	url := c.URL
 	if url == "" {
-		url = Endpoint
+		url = cmp.Or(os.Getenv(EndpointEnv), Endpoint)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {

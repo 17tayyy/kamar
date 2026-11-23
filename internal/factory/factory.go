@@ -60,6 +60,10 @@ type Task struct {
 	// Progress, when set, hears the report so far as soon as the task has its worktree and as each implementing run
 	// starts its session, with the round in flight marked cut, so that a run that dies leaves what to go on with.
 	Progress func(Report)
+	// Plan has a planner make the task ready for an agent from its issue, which Text says, before its first round; when
+	// the issue is not ready, the task waits for the user's answer instead. Planned, when set, hears the task it made.
+	Plan    bool
+	Planned func(text string)
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
 }
@@ -216,6 +220,8 @@ type Report struct {
 	NoteReview   *agent.Result        `json:",omitempty"`
 	// Lost says why the task can no longer go on where it ran, as when its worktree is gone from that computer.
 	Lost string `json:",omitempty"`
+	// Plan is what the planner made of the task's issue before its first round, when it had one.
+	Plan *Plan `json:",omitempty"`
 }
 
 // Last is the last round, or a zero one before any.
@@ -236,6 +242,9 @@ func (r Report) Usage() agent.Usage {
 		if rd.Review != nil && rd.Review.Agent.Usage.Status != "" {
 			u = rd.Review.Agent.Usage
 		}
+	}
+	if r.Plan != nil && r.Plan.Agent.Usage.Status != "" && len(r.Rounds) == 0 {
+		u = r.Plan.Agent.Usage
 	}
 	if r.Learn != nil && r.Learn.Usage.Status != "" {
 		u = r.Learn.Usage
@@ -356,7 +365,27 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 		}
 	}
-	if t.Prior != nil {
+	if t.Prior != nil && replans(t) {
+		// The planner had not made the task: it makes it again, with what the user answered, before the first round.
+		r = *t.Prior
+		r.NeedsHuman, r.Why, r.Question = false, "", ""
+		if r.Worktree.Dir == "" {
+			if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
+				return r, err
+			}
+		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
+			r.Lost = "its worktree, " + r.Worktree.Dir + ", is gone from the computer that ran it"
+			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+		}
+		prior := t.Prior.Plan
+		if prior == nil {
+			prior = &Plan{Issue: t.Text}
+		}
+		if t, err = f.planned(ctx, t, &r, prior, progress); err != nil || !r.Plan.Ready() {
+			return r, err
+		}
+		t.Prior, t.Reply = nil, ""
+	} else if t.Prior != nil {
 		if r, session, err = goOn(*t.Prior, t.Reply); err != nil {
 			return r, err
 		}
@@ -368,7 +397,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 	} else if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
-	} else if progress(); t.Setup != "" {
+	} else if progress(); t.Plan {
+		if t, err = f.planned(ctx, t, &r, nil, progress); err != nil || !r.Plan.Ready() {
+			return r, err
+		}
+	}
+	if t.Prior == nil && t.Setup != "" && r.Setup == nil {
 		o := f.setup(ctx, t, r.ID, r.Worktree)
 		r.Setup = &o
 		if !o.OK {

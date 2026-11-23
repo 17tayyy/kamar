@@ -60,6 +60,12 @@ repos:
   they went, and `kamar cancel <id>` drops one or stops it while it runs. `kamar pause`
   keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
   same from the sidebar.
+- When a task from a Linear issue starts, a planner that only reads, with no network, first
+  turns the issue and its comments into a task for an agent: why, what to do, when it is
+  done with the proof of each point, what stays out and what is decided. It shows on the
+  task's page and goes to the issue as a comment. An issue that needs a decision of yours,
+  contradicts itself or is done already waits for your answer instead, with its questions
+  on the issue too. `plan: false` under `linear:` in `kamar.yaml` takes issues as they are.
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
   kamar's, each with a brief: what it does, why, its risks by area of the code and what it
   does beyond what it was asked. When a pull request gets new commits, its next brief says

@@ -70,6 +70,8 @@ type Server struct {
 	Holding func() bool
 	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
 	OnFinish func(ctx context.Context, id string)
+	// IssueFor, when set, is a task's text as its issue reads now, which a computer's planner reads as the queue's does.
+	IssueFor func(ctx context.Context, t store.Task) string
 	// NotesFor, when set, is what the user's brain says for a task, which a computer's agents read as the queue's do.
 	NotesFor func(ctx context.Context, t store.Task) string
 	// BrainFor, when set, is the brain the notes a computer's task learns are judged against, as the queue's are.
@@ -78,6 +80,8 @@ type Server struct {
 	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
+	// OnPlanned, when set, hears of each task a computer runs whose planner made it ready for an agent.
+	OnPlanned func(ctx context.Context, id string)
 	// Notes, when set, writes the notes of a release, as the factory does.
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
 
@@ -216,6 +220,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/report", s.workReport)
+	paired("POST /api/worker/tasks/{id}/planned", s.workPlanned)
 	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
 	paired("POST /api/worker/tasks/{id}/published", s.workPublished)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
