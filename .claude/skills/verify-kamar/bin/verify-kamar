@@ -160,6 +160,7 @@ cmd_launch() {
 	git -C "$src" -c user.name="Kamar Verify" -c user.email=verify@kamar.invalid commit -qm "the demo kamar works on"
 	git -C "$src" remote add origin https://github.com/verify-kamar-seed/demo.git
 
+	# kamar takes linear.every of 30 seconds at least.
 	mkdir -p "$RUN/server/home/.config/kamar"
 	cat > "$RUN/server/home/.config/kamar/kamar.yaml" <<YAML
 repos:
@@ -168,7 +169,7 @@ repos:
     release:
       sections: ["Tested in the app", "Steps to deploy"]
       files: ["scripts/**"]
-$([ "$linear" = 1 ] && printf '    linear: {team: DEMO}\nlinear: {label: kamar, every: 5s}\n')
+$([ "$linear" = 1 ] && printf '    linear: {team: DEMO}\nlinear: {label: kamar, every: 30s}\n')
 learn: false
 brain: {off: true}
 YAML
@@ -179,6 +180,7 @@ YAML
 		LINEAR_PORT="$(free_port)"
 		VERIFY_KAMAR_RUN="$RUN" setsid python3 "$RUN/bin/linear.py" "$RUN/linear" "$LINEAR_PORT" > "$RUN/logs/linear.log" 2>&1 < /dev/null &
 		set_state LINEAR_PID "$!"
+		set_state LINEAR_PORT "$LINEAR_PORT"
 		LINEAR_API="http://127.0.0.1:$LINEAR_PORT/graphql"
 		set_state LINEAR_API "$LINEAR_API"
 		(umask 077 && printf 'verify-kamar-local-linear' > "$RUN/server/home/.config/kamar/linear-token")
@@ -215,6 +217,7 @@ YAML
 	printf -- '- %s launch: kamar %s at http://127.0.0.1:%s, data in %s, seeded tasks %s\n' "$(date +%H:%M:%S)" "$version" "$PORT" "$RUN/server/data" \
 		"$(python3 -c 'import json,sys; print(", ".join(k+"="+v for k,v in json.load(open(sys.argv[1]))["tasks"].items()))' "$RUN/seed.json")" >> "$EVID/log.md"
 	echo "kamar $version ready at http://127.0.0.1:$PORT"
+	[ "$linear" = 1 ] && echo "local Linear at $LINEAR_API, team DEMO, label kamar"
 	echo "seed: $RUN/seed.json"
 	echo "evidence: $EVID"
 }
@@ -261,12 +264,16 @@ cmd_doctor() {
 			"alive $WORKER_PID && ours $WORKER_PID && has_env $WORKER_PID 'HOME=$RUN/worker/home'"
 		check "the server sees $MACHINE online" "api GET /machines | python3 -c 'import json,sys; sys.exit(0 if any(m[\"name\"]==\"$MACHINE\" and m.get(\"online\") for m in json.load(sys.stdin)) else 1)'"
 	fi
+	if [ -n "${LINEAR_PID:-}" ]; then
+		check "the local Linear (pid $LINEAR_PID) answers, and kamar serve reads Linear there" \
+			"ours $LINEAR_PID && has_env $SERVER_PID 'KAMAR_LINEAR_API=$LINEAR_API' && curl -fsS -X POST --data '{\"query\":\"query { viewer { name } }\"}' '$LINEAR_API' | grep -q Verify"
+	fi
 	check "the user's own kamar is as it was at launch" "guard_snapshot | diff -q '$RUN/guard-before.txt' - >/dev/null"
 	echo "evidence: $EVID"
 	return $bad
 }
 
-cmd_linear() { # linear issue ID TITLE DESCRIPTION | linear comments
+cmd_linear() { # linear issue ID TITLE DESCRIPTION | linear comment ID BODY | linear comments
 	load
 	[ -n "${LINEAR_API:-}" ] || die "this run has no local Linear: verify-kamar launch --linear"
 	case "${1:-}" in
@@ -275,16 +282,32 @@ cmd_linear() { # linear issue ID TITLE DESCRIPTION | linear comments
 		python3 - "$RUN/linear/issues.json" "$2" "$3" "$4" <<'PY'
 import json, sys
 path, ident, title, desc = sys.argv[1:5]
-issues = [i for i in json.load(open(path)) if i["identifier"] != ident]
-issues.append({"identifier": ident, "title": title, "description": desc, "labels": ["kamar"], "state": "Todo", "type": "unstarted"})
+issues = json.load(open(path))
+old = next((i for i in issues if i["identifier"] == ident), {})
+issues = [i for i in issues if i["identifier"] != ident]
+issues.append({"identifier": ident, "title": title, "description": desc, "labels": ["kamar"], "state": old.get("state", "Todo"),
+               "type": old.get("type", "unstarted"), "comments": old.get("comments", [])})
 json.dump(issues, open(path, "w"), indent=1)
 PY
 		echo "Linear has $2, labeled kamar: kamar serve takes it within a minute" ;;
+	comment)
+		[ $# -ge 3 ] || die "verify-kamar linear comment ID BODY"
+		python3 - "$RUN/linear/issues.json" "$2" "$3" <<'PY'
+import json, sys, time
+path, ident, body = sys.argv[1:4]
+issues = json.load(open(path))
+issue = next((i for i in issues if i["identifier"] == ident), None)
+if issue is None:
+    sys.exit("Linear has no issue " + ident)
+issue.setdefault("comments", []).append({"body": body, "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "user": {"name": "Verify"}})
+json.dump(issues, open(path, "w"), indent=1)
+PY
+		echo "Verify commented on $2" ;;
 	comments)
 		python3 -c 'import json,sys
 for l in open(sys.argv[1]):
     c = json.loads(l); print("## %s on %s\n\n%s\n" % (c["at"], c["issue"], c["body"]))' "$RUN/linear/comments.jsonl" ;;
-	*) die "verify-kamar linear issue ID TITLE DESCRIPTION, or verify-kamar linear comments" ;;
+	*) die "verify-kamar linear issue ID TITLE DESCRIPTION, linear comment ID BODY, or linear comments" ;;
 	esac
 }
 
@@ -385,7 +408,7 @@ cmd_cleanup() {
 		echo "nothing to clean up in $RUN"
 		return 0
 	fi
-	PORT="" CDP_PORT="" SERVER_PID="" CHROME_PID="" WORKER_PID="" LINEAR_PID="" EVID=""
+	PORT="" CDP_PORT="" LINEAR_PORT="" SERVER_PID="" CHROME_PID="" WORKER_PID="" LINEAR_PID="" EVID=""
 	# shellcheck disable=SC1090
 	[ -f "$STATE" ] && . "$STATE"
 	[ -n "$EVID" ] || EVID="$(evidence_dir)"
@@ -400,7 +423,7 @@ cmd_cleanup() {
 	for p in $(ours_left); do kill -KILL "$p" 2>/dev/null || true; done
 	sleep 0.5
 	left="$(ours_left | tr '\n' ' ')"
-	for port in $PORT $CDP_PORT; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
+	for port in $PORT $CDP_PORT $LINEAR_PORT; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
 	guard_snapshot > "$RUN/guard-after.txt"
 	[ -f "$RUN/guard-before.txt" ] || cp "$RUN/guard-after.txt" "$RUN/guard-before.txt"
 	diff -u "$RUN/guard-before.txt" "$RUN/guard-after.txt" > "$RUN/guard.diff" || guard=changed
@@ -423,7 +446,7 @@ cmd_cleanup() {
 	chmod -R u+w "$RUN" 2>/dev/null || true
 	find "$RUN" -mindepth 1 -delete
 	rmdir "$RUN"
-	echo "cleaned up: no process of the run left, ports ${PORT:-none} ${CDP_PORT:-} free, the user's kamar $guard"
+	echo "cleaned up: no process of the run left, ports ${PORT:-none} ${CDP_PORT:-} ${LINEAR_PORT:-} free, the user's kamar $guard"
 	echo "evidence kept in $EVID"
 	[ "$guard" = same ] || return 3
 }

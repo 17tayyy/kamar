@@ -28,6 +28,7 @@ by hand, go through `V cli`, never with your own environment.
 ```sh
 $V launch            # builds web/ and kamar; about a minute the first time, seconds after
 $V launch --no-web   # when web/ did not change since the last launch: reuses internal/web/dist
+$V launch --linear   # also a local Linear that kamar serve takes labeled issues from; goes with --no-web too
 ```
 
 Launch, from nothing:
@@ -41,10 +42,14 @@ Launch, from nothing:
    `https://github.com/verify-kamar-seed/demo.git`, which is never fetched or pushed), and the server's `kamar.yaml`:
    that repository with the gate `test=sh test.sh`, the release sections `Tested in the app` and `Steps to deploy`
    and files `scripts/**`, `learn: false`, `brain: {off: true}`.
-4. Seeds the server's data with `kamar-seed` (see `cmd/kamar-seed`): five tasks, three pull requests with briefs,
+4. With `--linear`, starts a local Linear, `bin/linear.py`, on a free port, with its issues in
+   `$RUN/linear/issues.json` and the comments kamar writes in `$RUN/linear/comments.jsonl`; gives the demo repository
+   the Linear team `DEMO`, kamar the label `kamar` and `every: 30s` (the least kamar takes), and a Linear key only that
+   local Linear takes. kamar serve, and every command `iso` runs, reach it through `KAMAR_LINEAR_API`.
+5. Seeds the server's data with `kamar-seed` (see `cmd/kamar-seed`): five tasks, three pull requests with briefs,
    a release with notes, two pull requests merged after it with a note of the brain left for the next release, and
    the device the browser signs in with. `$V seed` prints what it made, ids included.
-5. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 --agents 1 --claude <double> --author "Kamar Verify
+6. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 --agents 1 --claude <double> --author "Kamar Verify
    <verify@kamar.invalid>"` and a headless Chromium with `--remote-debugging-port=<free port>`, each in a process
    group of its own.
 
@@ -78,9 +83,10 @@ Read-only. Run it first, and whenever anything looks off. Every line must be `ok
 - its `HOME` and `KAMAR_DATA` are the run's;
 - Chromium is this run's and answers CDP;
 - with a worker: it runs, is this run's, has its own `HOME`, and the server sees `verify-worker` online;
+- with `--linear`: the local Linear is this run's and answers, and kamar serve has its address in `KAMAR_LINEAR_API`;
 - the user's own kamar is as it was at launch (see Evidence, guard).
 
-A `FAIL` means do not drive: read `$RUN/logs/{server,worker,worker-join,chrome}.log`, then `$V cleanup` and launch again.
+A `FAIL` means do not drive: read `$RUN/logs/{server,worker,worker-join,chrome,linear}.log`, then `$V cleanup` and launch again.
 
 ## Drive
 
@@ -116,7 +122,8 @@ Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use th
 `/tasks/<id>`, `/tasks/<id>?tab=session|changes`, `/pulls`, `/pulls/<owner>/<name>/<n>`, `/releases`,
 `/releases/<owner>/<name>/<tag>`, `/settings`), links by `href` (`a.row[href="/tasks/<id>"]`), and the page's
 landmarks: `h1`, `.feed` (a task's activity), `.props` (its properties), `.go-on` (the box to answer or go on),
-`.evidence`, `.scroll` (the page's content). Assert text in English: the interface follows the browser's language.
+`.evidence`, `.scroll` (the page's content), `.description` (a task's text, when it says more than its title). Assert
+text in English: the interface follows the browser's language.
 
 ### The terminal: `V cli`
 
@@ -152,6 +159,18 @@ the user's computers takes.
 `$V api GET /tasks/<id>` reads the API as the browser does, to check a side effect after an action. Use it to observe,
 not to act: actions go through the web, the terminal or the MCP tools, as the user's do.
 
+### Linear: `V linear`
+
+With `launch --linear`, what the user does in Linear goes through the local Linear:
+
+```sh
+$V linear issue DEMO-1 "<title>" "<description>"   # an issue labeled kamar, or the same one with a new title and text
+$V linear comment DEMO-1 "<body>"                  # a comment on it, as someone would write in Linear
+$V linear comments                                 # what kamar wrote on its issues, oldest first
+```
+
+kamar serve looks at Linear every 30 seconds and takes each labeled issue into the backlog, telling the issue so.
+
 ### The agent double
 
 `bin/claude`, copied into the run's `bin/`, answers every `claude -p` of the isolated kamar in under a second and
@@ -165,6 +184,9 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
 - asked for an evidence map, as for a task with a «Hecho cuando» or "Done when" list, it cites what it left for every
   point; if the task's text says `[skip-proof]`, its first round in a worktree leaves the last point out, so kamar
   sends that round back to it without a review;
+- as the planner of an issue it makes the task, with two points of when it is done; if the issue says `[unclear]`,
+  its first reading asks `Which name should greet.sh greet…`, so the task waits, and the answer, in its session, has it
+  make the task;
 - as the reviewer it approves; asked what it learned, nothing, unless the task's text says `[learn]`: then two notes
   for the project, `greet-says-hello-twice` and `test-runs-greet`, in the JSON block `learn` reads; as the reviewer of
   those notes it keeps the first and drops the second as `ya-en-docs`.
@@ -205,13 +227,13 @@ Proof standards:
 $V cleanup
 ```
 
-Stops what this run started and nothing else: the worker, the server and Chromium by the process groups launch
-recorded, each only if its environment carries this run's marker (TERM, then KILL after 10 s); then any process left
-with that marker or working inside `$RUN`, such as an agent. It checks that no such process is left and that both
-ports are free, writes `guard.md` and a line in `log.md`, and deletes `$RUN`. The evidence folder stays. It exits 2
-when a process or a port is left (and keeps `$RUN` to look at), and 3 when it cleaned up but the user's kamar changed.
-Run it after every attempt, failed ones too: launch records each pid in `$RUN/state.env` as soon as it starts it, so
-a launch that died halfway is cleaned up whole, and a `$RUN` with no pids at all is still deleted. Launch itself
+Stops what this run started and nothing else: the worker, the server, Chromium and the local Linear by the process
+groups launch recorded, each only if its environment carries this run's marker (TERM, then KILL after 10 s); then any
+process left with that marker or working inside `$RUN`, such as an agent. It checks that no such process is left and
+that its ports are free, writes `guard.md` and a line in `log.md`, and deletes `$RUN`. The evidence folder stays. It
+exits 2 when a process or a port is left (and keeps `$RUN` to look at), and 3 when it cleaned up but the user's kamar
+changed. Run it after every attempt, failed ones too: launch records each pid in `$RUN/state.env` as soon as it starts
+it, so a launch that died halfway is cleaned up whole, and a `$RUN` with no pids at all is still deleted. Launch itself
 cleans up a run it finds left, goes on with a warning when only the guard saw a change, and stops otherwise.
 
 The guard compares, from before launch to cleanup, the names, sizes and modification times of `~/.config/kamar/`
@@ -222,17 +244,21 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 
 `.claude/skills/verify-kamar/bin/`:
 
-- `verify-kamar launch [--no-web]` builds and starts the isolated kamar and Chromium.
+- `verify-kamar launch [--no-web] [--linear]` builds and starts the isolated kamar and Chromium; with `--linear`, also
+  a local Linear that kamar serve takes labeled issues from.
 - `verify-kamar worker` connects and starts a kamar worker, `verify-worker`, to it.
 - `verify-kamar doctor` says whether the instance is worth driving.
 - `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
 - `verify-kamar cli [--worker] <name> -- kamar <args>` runs a kamar command as the server or the worker.
 - `verify-kamar mcp [--worker] [--session <id>] <name> <tool> '<json>'` calls an MCP tool of kamar mcp.
 - `verify-kamar api <METHOD> <path> [json]` reads the API as the browser's device.
+- `verify-kamar linear issue <ID> <title> <description>` puts an issue labeled `kamar` in the local Linear,
+  `verify-kamar linear comment <ID> <body>` comments on it, and `verify-kamar linear comments` prints what kamar wrote
+  on its issues.
 - `verify-kamar seed` prints what kamar-seed made: the token, the task ids by kind, the repository, pulls and release.
 - `verify-kamar log "<line>"` adds a line to log.md.
 - `verify-kamar cleanup` stops everything the run started and keeps the evidence.
-- `browse.mjs` is what `browse` runs; `claude` is the agent double. Neither is run by hand.
+- `browse.mjs` is what `browse` runs, `claude` is the agent double and `linear.py` the local Linear. None is run by hand.
 
 ## Gotchas
 
@@ -248,3 +274,5 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   task with `[ask]` on the worker (features/worker-end-to-end.md).
 - The worker's claim for work waits on the server up to 25 seconds, and a task queued meanwhile can wait that long: after an action the worker takes, give `expect` the
   time, such as `expect=.props::Done::90`.
+- kamar refuses a `linear.every` under 30 seconds and does not start: a labeled issue takes up to about a minute to
+  show in the backlog.

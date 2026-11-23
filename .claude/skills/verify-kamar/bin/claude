@@ -7,7 +7,8 @@
 # the reviewer of those notes it keeps the first and drops the second as ya-en-docs. Trying the change, it leaves
 # log.md and a screenshot there. Asked for an evidence map, it cites what it left for every point, but the last one in
 # its first round in a worktree when the task says [skip-proof]. As the planner of an issue, it makes a task with two
-# points of when it is done, or, when the issue says [unclear], asks which name greet.sh greets until the user answers.
+# points of when it is done, or, when the issue says [unclear], asks which name greet.sh greets; once the user answers,
+# going on in its session, it makes the task.
 RUN="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
 S="$RUN/agent"
@@ -58,7 +59,8 @@ if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
 	exit 0
 fi
 if grep -q "you turn the issue into its task" "$S/prompt-$n" || grep -q "The user answered your questions" "$S/prompt-$n"; then
-	if grep -q '\[unclear\]' "$S/prompt-$n"; then
+	# It asks only when it first reads an issue that says [unclear]: an answer, in its session, settles it.
+	if grep -q "you turn the issue into its task" "$S/prompt-$n" && grep -q '\[unclear\]' "$S/prompt-$n"; then
 		result "asked" ',"structured_output":{"verdict":"decision","why":"","what":[],"done_when":[],"out":[],"decided":[],"questions":["Which name should greet.sh greet: the first argument, or USER? I would pick the first argument."],"done_in":""}'
 	else
 		result "planned" ',"structured_output":{"verdict":"ready","why":"greet.sh greets nobody by name, and the issue wants it to.","what":["Make `greet.sh` say the name it is given.","Have `test.sh` check it."],"done_when":[{"point":"greet.sh says the name it is given","proof":"the output of sh test.sh"},{"point":"test.sh still passes","proof":"the output of sh test.sh, with its exit code"}],"out":["Greetings in other languages."],"decided":["The name comes as the first argument."],"questions":[],"done_in":""}'
