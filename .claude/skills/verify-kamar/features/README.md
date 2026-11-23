@@ -47,3 +47,5 @@ labeled bullets pairing each action with its exact command and what proves it) a
   and its checklist, in the web and the MCP tools.
 - [A task on the worker, end to end](./worker-end-to-end.md): a task that runs on the user's computer, asks, is
   answered, goes on and ends done, with the agent double.
+- [What a task learned](./learned-notes.md): the notes a task learned, kept in the brain by kamar on its own once the
+  reviewer of the notes approves them, or dropped with their reason, on the task's page, in the MCP tools and in Trust.

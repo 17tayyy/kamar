@@ -128,7 +128,35 @@ func (s *Strange) CheckBrain(ctx context.Context) (BrainCheck, error) {
 			}
 		}
 	}
+	s.markStale(rep.Findings, bc.At)
 	return bc, s.saveBrainCheck(bc)
+}
+
+// markStale marks the notes kamar kept on its own that a check found out of date, the first time it did.
+func (s *Strange) markStale(findings []check.Finding, at time.Time) {
+	stale := map[string]bool{}
+	for _, f := range findings {
+		if f.Severity == check.Stale {
+			stale[f.Note] = true
+		}
+	}
+	all, err := s.Store.Learned()
+	if err != nil {
+		return
+	}
+	for task, notes := range all {
+		changed := false
+		for i, n := range notes {
+			if n.Outcome == store.NoteKept && n.Stale.IsZero() && stale[n.Path] {
+				notes[i].Stale, changed = at, true
+			}
+		}
+		if changed {
+			if err := s.Store.SetLearned(task, notes); err != nil {
+				log.Printf("marking the notes of task %s out of date: %v", task, err)
+			}
+		}
+	}
 }
 
 // brainCopy writes the brain as files under kamar's data, each dated when it was last written, for the check to read.

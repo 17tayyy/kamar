@@ -53,6 +53,8 @@ type Input struct {
 	Messages    int
 	Merged      time.Time
 	MergedAlone bool
+	// Learned is what came of the notes it learned for the user's brain.
+	Learned []store.LearnedNote
 }
 
 // Interventions count the times a person stepped in on a task: answering its agent's question, telling it something
@@ -104,6 +106,10 @@ type Task struct {
 	ToMerge *int64 `json:"to_merge_seconds,omitempty"`
 	// MergedAlone says kamar merged its pull request by itself, with no person asking.
 	MergedAlone bool `json:"merged_alone,omitempty"`
+	// NotesKept are the notes it learned that kamar kept in the brain on its own, and NotesStale those of them a later
+	// check of the brain found out of date.
+	NotesKept  int `json:"notes_kept,omitempty"`
+	NotesStale int `json:"notes_stale,omitempty"`
 	// Cost is what its runs cost, an estimate, in all and by part.
 	Cost Cost `json:"cost"`
 }
@@ -142,7 +148,11 @@ type Summary struct {
 	Intervened int `json:"intervened"`
 	Merged     int `json:"merged"`
 	// MergedAlone are the pull requests kamar merged by itself, with no person asking.
-	MergedAlone  int    `json:"merged_alone"`
+	MergedAlone int `json:"merged_alone"`
+	// NotesKept are the notes its tasks learned that kamar kept in the brain on its own, and NotesStale those of them a
+	// later check of the brain found out of date.
+	NotesKept    int    `json:"notes_kept"`
+	NotesStale   int    `json:"notes_stale"`
 	MedianMerge  *int64 `json:"median_to_merge_seconds,omitempty"`
 	MedianQueued *int64 `json:"median_queued_seconds,omitempty"`
 	MedianWorked *int64 `json:"median_worked_seconds,omitempty"`
@@ -265,6 +275,14 @@ func Measure(in Input, loc *time.Location) Task {
 		m.ToMerge = seconds(in.Merged.Sub(t.Finished))
 	}
 	m.MergedAlone = in.MergedAlone
+	for _, n := range in.Learned {
+		if n.Outcome == store.NoteKept {
+			m.NotesKept++
+			if !n.Stale.IsZero() {
+				m.NotesStale++
+			}
+		}
+	}
 	m.Cost = costOf(r, m.Reasons)
 	return m
 }
@@ -390,6 +408,8 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		if t.MergedAlone {
 			s.MergedAlone++
 		}
+		s.NotesKept += t.NotesKept
+		s.NotesStale += t.NotesStale
 		if store.State(t.State) == store.Waiting {
 			s.Waiting++
 		}

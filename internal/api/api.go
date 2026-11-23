@@ -72,6 +72,8 @@ type Server struct {
 	OnFinish func(ctx context.Context, id string)
 	// NotesFor, when set, is what the user's brain says for a task, which a computer's agents read as the queue's do.
 	NotesFor func(ctx context.Context, t store.Task) string
+	// BrainFor, when set, is the brain the notes a computer's task learns are judged against, as the queue's are.
+	BrainFor func(ctx context.Context, t store.Task) map[string]string
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
 	// Notes, when set, writes the notes of a release, as the factory does.

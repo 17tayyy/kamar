@@ -88,8 +88,12 @@ repos:
   short or is cancelled, and nothing for the rounds in between. `--task`, `--repo`,
   `--project` and `--all` watch something else, and `--on` picks which of those lines to print.
   It remembers where it was, so that started again it prints what happened meanwhile, once.
-- What kamar proposes on its own, such as the notes a task learned, waits for you in the app,
-  or with `kamar proposals`, `kamar approve` and `kamar reject`.
+- What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
+  `kamar approve` and `kamar reject`. The notes a task learned for its project are the
+  exception: a reviewer that only reads checks each one against the code, the repository's
+  docs and the brain, and kamar keeps those it approves and shows on the task why it dropped
+  the rest. Your preferences for all your projects and changes to notes you have still wait
+  for you; `review_notes: false` in kamar.yaml has every note wait.
 - Repositories group into projects, such as a product with its backend and its frontend; a new
   one goes to the project named after the folder it lives in. Pick a project at the top of the
   sidebar to see only its work.

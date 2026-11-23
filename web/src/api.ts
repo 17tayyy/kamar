@@ -92,6 +92,23 @@ export interface TaskView extends TaskLine {
   setup?: { name: string; passed: boolean; timed_out?: boolean; output?: string };
   cost?: Cost;
   cost_note?: string;
+  notes?: LearnedNote[];
+}
+
+// LearnedNote is a note a task learned for the brain and what came of it: kept by kamar on its own once the reviewer
+// of the notes approved it, dropped by that reviewer for a reason, waiting for the user, or, before kamar settled it,
+// approved or proposed.
+export interface LearnedNote {
+  task?: string;
+  name: string;
+  description?: string;
+  shelf?: string;
+  outcome: "kept" | "dropped" | "waiting" | "approved" | "proposed";
+  reason?: string;
+  why?: string;
+  path?: string;
+  proposal?: string;
+  stale?: boolean;
 }
 
 // Tokens are the tokens runs used: read anew, written, and written to and read from the prompt cache.
@@ -102,7 +119,7 @@ export interface Tokens {
   cache_read: number;
 }
 
-export type CostPart = RoundReason | "trial" | "reviewer" | "learn";
+export type CostPart = RoundReason | "trial" | "reviewer" | "learn" | "notes";
 
 // Cost is what the runs of a task cost, as Claude Code estimates it at API prices, in all and by part; tokens are
 // missing for the tasks of before kamar kept them.
@@ -331,6 +348,7 @@ export interface Settings {
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;
+  review_notes: boolean;
   ci_fix: boolean;
   brain: { on: boolean; fixes_per_day: number };
   update?: ServerUpdate;
@@ -708,6 +726,8 @@ export interface MetricsSummary {
   intervened: number;
   merged: number;
   merged_alone: number;
+  notes_kept: number;
+  notes_stale: number;
   median_to_merge_seconds?: number;
   median_queued_seconds?: number;
   median_worked_seconds?: number;

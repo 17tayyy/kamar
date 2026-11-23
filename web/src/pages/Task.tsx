@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type Step, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { CostBreakdown } from "../components/Cost";
+import { LearnedNotes } from "../components/Learned";
 import { TaskChat } from "../components/TaskChat";
 import { MachinePicker } from "../components/MachinePicker";
 import { copyLink, Menu } from "../components/Menu";
@@ -410,6 +411,12 @@ export function Task({ id }: { id: string }) {
               <div className="block">
                 <h4>{t("cost.title")}</h4>
                 <CostBreakdown cost={task.cost} />
+              </div>
+            )}
+            {task.notes && task.notes.length > 0 && (
+              <div className="block">
+                <h4>{t("learned.title")}</h4>
+                <LearnedNotes notes={task.notes} />
               </div>
             )}
             {task.gates && task.gates.length > 0 && (

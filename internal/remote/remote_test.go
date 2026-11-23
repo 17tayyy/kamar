@@ -72,7 +72,12 @@ func TestAComputerRunsTheTasksMeantForIt(t *testing.T) {
 	os.WriteFile(bin, []byte(`#!/bin/sh
 cat > "`+prompts+`/$$"
 if grep -q "The work is over" "`+prompts+`/$$"; then
-	echo '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"s1","structured_output":{"notes":[{"name":"made","description":"made.txt is made here","kind":"pitfall","body":"Keep it."}]}}'
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"{\"notes\":[{\"name\":\"made\",\"description\":\"made.txt is made here\",\"kind\":\"pitfall\",\"body\":\"Keep it.\"}]}","session_id":"s1"}'
+	exit 0
+fi
+if grep -q "Kamar keeps on its own the ones you approve" "`+prompts+`/$$"; then
+	prev=""; for a in "$@"; do [ "$prev" = "--add-dir" ] && cat "$a/projects/desk/a.md" > "`+prompts+`/brain"; prev=$a; done
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"n1","structured_output":{"verdicts":[{"name":"made","keep":true,"why":"true"}]}}'
 	exit 0
 fi
 echo made here > made.txt
@@ -82,6 +87,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 `), 0o755)
 	s.Config = config.Fixed(config.Config{})
 	s.NotesFor = func(context.Context, store.Task) string { return "BRAIN NOTES for the desk" }
+	s.BrainFor = func(context.Context, store.Task) map[string]string {
+		return map[string]string{"projects/desk/a.md": "THE DESK'S SHELF"}
+	}
 
 	server, _ := st.Add(store.Task{Source: src, Text: "Stay on the server"})
 	desk, _ := st.Add(store.Task{Source: src, Text: "Make a file\n\nOn the desk.", Machine: "desk"})
@@ -142,8 +150,14 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	if all := strings.Join(said, "\n"); !strings.Contains(all, "BRAIN NOTES for the desk") || !strings.Contains(all, "The work is over") {
 		t.Errorf("the desk's agent did not read the brain's notes or say what it learned:\n%s", all)
 	}
-	if !strings.Contains(string(got.Report), `"name":"made"`) {
+	if !strings.Contains(string(got.Report), `"Learned":[{"name":"made"`) {
 		t.Errorf("what the desk's agent learned did not reach the server: %s", got.Report)
+	}
+	if !strings.Contains(string(got.Report), `"NoteVerdicts":[{"name":"made","keep":true`) {
+		t.Errorf("the desk did not have the notes reviewed: %s", got.Report)
+	}
+	if b, _ := os.ReadFile(filepath.Join(prompts, "brain")); string(b) != "THE DESK'S SHELF" {
+		t.Errorf("the reviewer of the notes on the desk read %q, not the brain the server sent", b)
 	}
 }
 

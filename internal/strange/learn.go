@@ -18,7 +18,7 @@ import (
 )
 
 // The user's brain around kamar's tasks: what it says for each, which its agents read, and what each learned, which
-// the user approves into it.
+// kamar keeps on its own once a reviewer approves it, or the user approves into it.
 
 // shelvesOf are the brain's shelves for the projects of the repositories at these sources, as its remotes.yaml maps
 // them by owner/name.
@@ -77,35 +77,109 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 	}
 }
 
-// Learned proposes to the user, as a card on kamar's home page, the notes a task's agent proposed from what it
-// learned, each checked as the brain checks a note, and none that would take the place of one the brain has. A task
-// has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the newer
-// text of those named the same.
+// Learned settles the notes a task's agent proposed from what it learned, each checked as the brain checks a note.
+// When kamar.yaml has a reviewer judge them and it judged a new note of the project worth keeping, kamar writes it in
+// the brain on its own; one it dropped is not written. The rest wait for the user on a card on kamar's home page: the
+// user's preferences, changes to a note the brain has, and what nobody reviewed, but for a new note that would take
+// the place of one the brain has. A task has one proposal waiting at most: a new one takes the place of the one
+// before, with the notes of both, the newer text of those named the same. What came of each note is kept, for the
+// task's page.
 func (s *Strange) Learned(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || len(t.Report) == 0 {
 		return
 	}
-	var r struct{ Learned []memory.Lesson }
+	var r struct {
+		Learned      []memory.Lesson
+		NoteVerdicts []memory.NoteVerdict
+	}
 	if json.Unmarshal(t.Report, &r) != nil || len(r.Learned) == 0 {
 		return
 	}
 	project, known := s.shelfFor(ctx, t.Source)
+	review := s.Config.Get().ReviewsNotes()
+	verdicts := map[string]memory.NoteVerdict{}
+	for _, v := range r.NoteVerdicts {
+		if stem, err := memory.Stem(strings.TrimSpace(v.Name)); err == nil {
+			if _, ok := verdicts[stem]; !ok {
+				verdicts[stem] = v
+			}
+		}
+	}
+	before, _ := s.Store.LearnedOf(t.ID)
+	settled := map[string]bool{}
+	for _, n := range before {
+		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped
+	}
+	now := s.clock().UTC()
 	var items []store.Item
+	var outcomes []store.LearnedNote
+	wrote := false
 	for _, l := range r.Learned {
 		shelf, content, err := l.Note(project)
 		if err != nil {
 			continue
 		}
 		stem, _ := memory.Stem(strings.TrimSpace(l.Name))
-		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description)}
-		if s.inBrain(it) {
+		if settled[shelf+"/"+stem] {
 			continue
 		}
-		items = append(items, it)
+		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description)}
+		ln := store.LearnedNote{Name: stem, Description: strings.TrimSpace(l.Description), Shelf: shelf, Outcome: store.NoteWaiting, At: now}
+		v, judged := verdicts[stem]
+		switch {
+		case !review || l.Everywhere || !judged:
+			if s.inBrain(it) {
+				continue
+			}
+			ln.Reason = store.WaitsUnreviewed
+			if l.Everywhere {
+				ln.Reason = store.WaitsPreference
+			}
+			items = append(items, it)
+		case !v.Keep:
+			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, v.Reason, v.Why
+		case s.inBrain(it):
+			folder, _ := memory.Folder(shelf)
+			it.Path = folder + "/" + stem + ".md"
+			if f, err := s.Store.BrainFile(it.Path); err == nil {
+				it.Sha = f.Sha
+			}
+			ln.Reason, ln.Why, ln.Path = store.WaitsChange, v.Why, it.Path
+			items = append(items, it)
+		default:
+			p, err := memory.Brain{Store: s.Store}.Create(shelf, content, "kamar")
+			if err != nil {
+				log.Printf("writing the note %s that task %s learned: %v", stem, t.ID, err)
+				ln.Reason, ln.Why = store.WaitsUnreviewed, v.Why
+				items = append(items, it)
+				break
+			}
+			ln.Outcome, ln.Why, ln.Path, wrote = store.NoteKept, v.Why, p, true
+		}
+		outcomes = append(outcomes, ln)
 	}
+	if wrote && !known {
+		s.linkShelf(ctx, t.Source, project)
+	}
+	proposal := s.proposeLearned(ctx, t, items, project, known || wrote)
+	for i := range outcomes {
+		if outcomes[i].Outcome == store.NoteWaiting {
+			outcomes[i].Proposal = proposal
+		}
+	}
+	if len(outcomes) > 0 {
+		if err := s.Store.SetLearned(t.ID, mergeLearned(before, outcomes)); err != nil {
+			log.Printf("keeping what came of the notes task %s learned: %v", t.ID, err)
+		}
+	}
+}
+
+// proposeLearned proposes the notes a task learned that wait for the user, on the task's one proposal, and returns its
+// id, empty when it proposed none. Unless linked, it ties the task's repository to project in remotes.yaml.
+func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []store.Item, project string, linked bool) string {
 	if len(items) == 0 {
-		return
+		return ""
 	}
 	why := fmt.Sprintf("What task %s (%s) learned, to keep in your brain.", t.ID, clip(firstLine(t.Text), 80))
 	if s.speaksSpanish() {
@@ -114,17 +188,65 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	for range 3 {
 		pending, err := s.Store.PendingOf(t.ID)
 		if err != nil {
-			return
+			return ""
 		}
 		p := store.Proposal{Task: t.ID, Why: why, Items: s.carry(items, pending)}
-		_, err = s.Store.ReplacePending(p, ids(pending))
-		if err == nil && !known {
+		made, err := s.Store.ReplacePending(p, ids(pending))
+		if err == nil && !linked {
 			s.linkShelf(ctx, t.Source, project)
 		}
+		if err == nil {
+			return made.ID
+		}
 		if !errors.Is(err, store.ErrStale) {
-			return
+			return ""
 		}
 	}
+	return ""
+}
+
+// mergeLearned is what came of a task's notes before, with what came of them now in the place of those of the same
+// shelf and name.
+func mergeLearned(before, now []store.LearnedNote) []store.LearnedNote {
+	out := slices.Clone(now)
+	for _, n := range before {
+		if !slices.ContainsFunc(now, func(o store.LearnedNote) bool { return o.Shelf == n.Shelf && o.Name == n.Name }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// BrainFor is the brain the notes a task learns are judged against, when kamar.yaml has a reviewer judge them: the
+// notes of the shelves of its project, by path, and under waiting/ the new notes for them that wait for the user.
+func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string {
+	if c := s.Config.Get(); !c.Learns() || !c.ReviewsNotes() {
+		return nil
+	}
+	shelves := s.shelvesOf(ctx, t.Source)
+	if project, _ := s.shelfFor(ctx, t.Source); !slices.Contains(shelves, project) {
+		shelves = append(shelves, project)
+	}
+	out := map[string]string{}
+	if files, err := s.Store.BrainFiles(); err == nil {
+		for _, f := range files {
+			if shelf, archived := memory.ShelfOf(f.Path); memory.IsNote(f.Path) && !archived && shelf != "me" && slices.Contains(shelves, shelf) {
+				out[f.Path] = string(f.Content)
+			}
+		}
+	}
+	if ps, err := s.Store.Proposals("", true, 1000); err == nil {
+		for _, p := range ps {
+			for _, it := range p.Items {
+				name, _ := NoteHead(it)
+				stem, err := memory.Stem(name)
+				if it.Kind == store.ItemNote && it.Path == "" && slices.Contains(shelves, it.Shelf) && err == nil {
+					out["waiting/"+stem+".md"] = it.Note
+				}
+			}
+		}
+	}
+	return out
 }
 
 func ids(ps []store.Proposal) []string {

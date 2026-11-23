@@ -1,0 +1,119 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/memory"
+)
+
+const threeNotes = `{"notes":[` +
+	`{"name":"work-file","description":"work.txt only grows","kind":"pitfall","body":"Append, never rewrite."},` +
+	`{"name":"work-log","description":"work.txt is a log","kind":"pitfall","body":"It says what each run did."},` +
+	`{"name":"no-mocks","description":"The user wants no mocks","kind":"preference","body":"Real services.","everywhere":true}]}`
+
+func TestAReviewerJudgesTheNotesOfTheProjectAgainstTheCodeAndTheBrain(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "learned", threeNotes)
+	fk.set(t, "verdicts", `{"verdicts":[{"name":"work-file","keep":true,"why":"True in work.txt and nowhere else."},`+
+		`{"name":"work-log","keep":false,"reason":"ya-en-cerebro","why":"projects/x/work.md says it."},`+
+		`{"name":"no-mocks","keep":true,"why":"not asked"},{"name":"work-file","keep":false,"reason":"falsa","why":"twice"}]}`)
+	f := fk.factory(t, false)
+	f.Learn = func() bool { return true }
+	f.ReviewNotes = func() bool { return true }
+	brain := map[string]string{"projects/x/work.md": "---\nname: work\n---\nwork.txt is a log.\n", "waiting/other.md": "---\nname: other\n---\nWaits.\n"}
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Brain: brain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fk.get(t, "count") != "3\n" {
+		t.Fatalf("runs = %s, want the agent, learn and the reviewer of the notes", fk.get(t, "count"))
+	}
+	prompt, args := fk.get(t, "prompt-3"), fk.get(t, "args-3")
+	if !strings.Contains(prompt, `"work-file"`) || !strings.Contains(prompt, `"work-log"`) || strings.Contains(prompt, `"no-mocks"`) {
+		t.Errorf("the reviewer of the notes judges those of the project, not the user's preferences:\n%s", prompt)
+	}
+	for _, want := range []string{"ya-en-docs", "CLAUDE.md", "AGENTS.md", ".claude/skills", "waiting"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(args, "--resume") || strings.Contains(args, "Edit") || strings.Contains(args, "Write") ||
+		!strings.Contains(args, "--setting-sources\nuser\n") || !strings.Contains(args, "Bash(git log *)") || strings.Contains(args, "curl") {
+		t.Errorf("the reviewer of the notes does not run apart, reading only:\n%s", args)
+	}
+	got := fk.get(t, "brain-3")
+	if !strings.Contains(got, "== ./projects/x/work.md\n") || !strings.Contains(got, "work.txt is a log.") || !strings.Contains(got, "== ./waiting/other.md\n") {
+		t.Errorf("the reviewer did not get the brain of the shelf and the notes that wait:\n%s", got)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(f.Data, "notes-brain")); len(entries) != 0 {
+		t.Errorf("the copy of the brain outlived the review: %v", entries)
+	}
+	want := []memory.NoteVerdict{{Name: "work-file", Keep: true, Why: "True in work.txt and nowhere else."},
+		{Name: "work-log", Reason: "ya-en-cerebro", Why: "projects/x/work.md says it."}}
+	if !slices.Equal(r.NoteVerdicts, want) || r.NoteReview == nil || len(r.Learned) != 3 {
+		t.Errorf("verdicts = %+v, want %+v", r.NoteVerdicts, want)
+	}
+	if spent := Spent(&r); spent[r.NoteReview] != r.NoteReview.CostUSD {
+		t.Errorf("the reviewer of the notes is not counted on its own: %v", spent)
+	}
+}
+
+func TestNoReviewerOfTheNotesWhenTheSettingIsOffOrNothingIsTheProjects(t *testing.T) {
+	for _, c := range []struct {
+		name, learned string
+		on            bool
+	}{
+		{"the setting off", threeNotes, false},
+		{"only preferences", `{"notes":[{"name":"no-mocks","description":"d","kind":"preference","body":"b","everywhere":true}]}`, true},
+		{"no notes", `{"notes":[]}`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "learned", c.learned)
+			fk.set(t, "verdicts", `{"verdicts":[{"name":"work-file","keep":true,"why":"x"}]}`)
+			f := fk.factory(t, false)
+			f.Learn = func() bool { return true }
+			f.ReviewNotes = func() bool { return c.on }
+			r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fk.get(t, "count") != "2\n" || r.NoteReview != nil || r.NoteVerdicts != nil {
+				t.Errorf("a reviewer of the notes ran: %s runs, %+v", fk.get(t, "count"), r.NoteVerdicts)
+			}
+		})
+	}
+}
+
+func TestWhatTheReviewerOfTheNotesChangesIsUndone(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "learned", threeNotes)
+	fk.set(t, "tamper-notes", "")
+	f := fk.factory(t, false)
+	f.Learn = func() bool { return true }
+	f.ReviewNotes = func() bool { return true }
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.Worktree.Dir, "notes-tampered.txt")); !os.IsNotExist(err) {
+		t.Errorf("the file the reviewer of the notes left is still there: %v", err)
+	}
+}
+
+func TestVerdictsKeepOnePerNoteWithAReasonTheyMayGive(t *testing.T) {
+	notes := []memory.Lesson{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	got := verdictsIn(json.RawMessage(`{"verdicts":[{"name":"a","keep":true,"reason":"falsa","why":"ok"},{"name":"b","keep":false,"reason":"meh"},`+
+		`{"name":"c","keep":false,"reason":"trivial","why":"only here"},{"name":"z","keep":true},{"name":"a","keep":false,"reason":"falsa"}]}`), notes)
+	want := []memory.NoteVerdict{{Name: "a", Keep: true, Why: "ok"}, {Name: "c", Reason: "trivial", Why: "only here"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("verdictsIn = %+v, want %+v", got, want)
+	}
+}

@@ -165,7 +165,9 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
 - asked for an evidence map, as for a task with a «Hecho cuando» or "Done when" list, it cites what it left for every
   point; if the task's text says `[skip-proof]`, its first round in a worktree leaves the last point out, so kamar
   sends that round back to it without a review;
-- as the reviewer it approves; asked what it learned, nothing.
+- as the reviewer it approves; asked what it learned, nothing, unless the task's text says `[learn]`: then two notes
+  for the project, `greet-says-hello-twice` and `test-runs-greet`, in the JSON block `learn` reads; as the reviewer of
+  those notes it keeps the first and drops the second as `ya-en-docs`.
 
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
 work. Nothing else stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at

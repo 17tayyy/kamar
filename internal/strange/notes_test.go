@@ -1,0 +1,232 @@
+package strange
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory/check"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+const apiSource = "https://github.com/acme/api.git"
+
+const deployNote = "---\nname: deploy\ndescription: Deploys on tags\nkind: decision\nscope: project:api\n---\n\nTags.\n"
+
+// reviewed is a task on acme/api, whose shelf is api, that learned these notes, which the reviewer of the notes judged
+// as verdicts says.
+func reviewed(t *testing.T, s *Strange, notes, verdicts string, off bool) store.Task {
+	t.Helper()
+	c := config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}}
+	if off {
+		no := false
+		c.ReviewNotes = &no
+	}
+	s.Config = config.Fixed(c)
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/deploy.md", []byte(deployNote), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Retry webhooks"})
+	report := `{"Learned":[` + notes + `],"NoteVerdicts":[` + verdicts + `],"NoteReview":{"Subtype":"success"}}`
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	s.Learned(context.Background(), task.ID)
+	return task
+}
+
+const (
+	retryBudget = `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."}`
+	keepRetry   = `{"name":"retry-budget","keep":true,"why":"True in retry.go, said nowhere else."}`
+	i18nTrap    = `{"name":"i18n-trap","description":"The i18n test reads every locale","kind":"pitfall","body":"Add the key to all."}`
+	dropI18n    = `{"name":"i18n-trap","keep":false,"reason":"ya-en-docs","why":"CLAUDE.md says it."}`
+	noMocks     = `{"name":"no-mocks","description":"The user wants no mocks","kind":"preference","body":"Real services.","everywhere":true}`
+	deployAgain = `{"name":"deploy","description":"Deploys on tags and on main","kind":"decision","body":"Tags, and main too."}`
+	keepDeploy  = `{"name":"deploy","keep":true,"why":"main deploys too since the change."}`
+)
+
+func learnedOf(t *testing.T, s *Strange, task string) map[string]store.LearnedNote {
+	t.Helper()
+	notes, err := s.Store.LearnedOf(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]store.LearnedNote{}
+	for _, n := range notes {
+		out[n.Name] = n
+	}
+	return out
+}
+
+func TestANoteTheReviewerApprovesIsWrittenInTheBrainWithoutWaiting(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, retryBudget, keepRetry, false)
+	f, err := s.Store.BrainFile("projects/api/retry-budget.md")
+	if err != nil {
+		t.Fatalf("the approved note is not in the brain: %v", err)
+	}
+	if !strings.Contains(string(f.Content), "No loops.") || !strings.Contains(string(f.Content), "scope: project:api") {
+		t.Errorf("the note written:\n%s", f.Content)
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("a note kamar kept still waits for the user: %+v", ps)
+	}
+	got := learnedOf(t, s, task.ID)["retry-budget"]
+	if got.Outcome != store.NoteKept || got.Path != "projects/api/retry-budget.md" || got.Why == "" || got.Proposal != "" {
+		t.Errorf("what came of the note = %+v", got)
+	}
+
+	s.Learned(context.Background(), task.ID)
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("settling the task again proposed the note it kept as a change: %+v", ps)
+	}
+}
+
+func TestANoteTheReviewerDropsIsNotWrittenAndKeepsItsReason(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, i18nTrap, dropI18n, false)
+	if _, err := s.Store.BrainFile("projects/api/i18n-trap.md"); err == nil {
+		t.Error("the dropped note is in the brain")
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("the dropped note waits for the user: %+v", ps)
+	}
+	got := learnedOf(t, s, task.ID)["i18n-trap"]
+	if got.Outcome != store.NoteDropped || got.Reason != "ya-en-docs" || got.Why != "CLAUDE.md says it." {
+		t.Errorf("what came of the note = %+v", got)
+	}
+}
+
+func TestPreferencesAndChangesToANoteStillWaitForTheUser(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	task := reviewed(t, s, noMocks+","+deployAgain+","+retryBudget, keepDeploy+","+keepRetry, false)
+	if _, err := s.Store.BrainFile("projects/api/retry-budget.md"); err != nil {
+		t.Errorf("the new note of the project was not kept: %v", err)
+	}
+	if f, _ := s.Store.BrainFile("projects/api/deploy.md"); string(f.Content) != deployNote {
+		t.Errorf("the note that existed changed without the user:\n%s", f.Content)
+	}
+	if _, err := s.Store.BrainFile("me/no-mocks.md"); err == nil {
+		t.Error("the user's preference was written without them")
+	}
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 2 {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	pref, change := ps[0].Items[0], ps[0].Items[1]
+	if pref.Shelf != "me" || !strings.Contains(pref.Note, "scope: global") {
+		t.Errorf("the preference: %+v", pref)
+	}
+	if change.Path != "projects/api/deploy.md" || change.Sha == "" || !strings.Contains(change.Note, "Tags, and main too.") {
+		t.Errorf("the change to the note: %+v", change)
+	}
+	got := learnedOf(t, s, task.ID)
+	if n := got["no-mocks"]; n.Outcome != store.NoteWaiting || n.Reason != store.WaitsPreference || n.Proposal != ps[0].ID {
+		t.Errorf("the preference = %+v", n)
+	}
+	if n := got["deploy"]; n.Outcome != store.NoteWaiting || n.Reason != store.WaitsChange || n.Path != "projects/api/deploy.md" {
+		t.Errorf("the change = %+v", n)
+	}
+	if _, err := s.Decide(ctx, ps[0].ID, []int{2}, false); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := s.Store.BrainFile("projects/api/deploy.md"); !strings.Contains(string(f.Content), "Tags, and main too.") {
+		t.Errorf("the change the user approved was not written:\n%s", f.Content)
+	}
+}
+
+func TestWithTheSettingOffEveryNoteWaitsForTheUser(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, retryBudget+","+i18nTrap+","+noMocks+","+deployAgain, keepRetry+","+dropI18n+","+keepDeploy, true)
+	for _, p := range []string{"projects/api/retry-budget.md", "projects/api/i18n-trap.md", "me/no-mocks.md"} {
+		if _, err := s.Store.BrainFile(p); err == nil {
+			t.Errorf("%s was written without the user", p)
+		}
+	}
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	var names []string
+	for _, it := range ps[0].Items {
+		name, _ := NoteHead(it)
+		names = append(names, name)
+		if it.Path != "" {
+			t.Errorf("with the setting off, a note proposes a change to one the brain has, as it did not before: %+v", it)
+		}
+	}
+	if strings.Join(names, ",") != "retry-budget,i18n-trap,no-mocks" {
+		t.Errorf("the notes that wait = %v, want every new one, as before the reviewer", names)
+	}
+	got := learnedOf(t, s, task.ID)
+	if len(got) != 3 {
+		t.Errorf("what came of the notes was not kept for the task's page: %+v", got)
+	}
+	for name, n := range got {
+		if n.Outcome != store.NoteWaiting || n.Proposal != ps[0].ID {
+			t.Errorf("%s = %+v, want waiting on %s", name, n, ps[0].ID)
+		}
+	}
+}
+
+func TestANoteNobodyJudgedWaitsForTheUser(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, retryBudget, "", false)
+	if _, err := s.Store.BrainFile("projects/api/retry-budget.md"); err == nil {
+		t.Error("a note the reviewer did not judge was written")
+	}
+	if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 1 {
+		t.Errorf("what waits: %+v", ps)
+	}
+	if n := learnedOf(t, s, task.ID)["retry-budget"]; n.Reason != store.WaitsUnreviewed {
+		t.Errorf("the note = %+v", n)
+	}
+}
+
+func TestTheBrainANoteIsJudgedAgainst(t *testing.T) {
+	s, _ := setup(t)
+	reviewed(t, s, noMocks+","+i18nTrap, "", false)
+	s.Store.PutBrain("projects/web/other.md", []byte(strings.ReplaceAll(deployNote, "api", "web")), "", "pc", "push")
+	s.Store.PutBrain("me/prefs.md", []byte("---\nname: prefs\ndescription: p\nkind: preference\nscope: global\n---\n\nP.\n"), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Next"})
+	brain := s.BrainFor(context.Background(), task)
+	if brain["projects/api/deploy.md"] != deployNote || !strings.Contains(brain["waiting/i18n-trap.md"], "Add the key to all.") {
+		t.Errorf("the brain lacks the shelf's notes or the one that waits: %v", keys(brain))
+	}
+	for _, p := range []string{"projects/web/other.md", "me/prefs.md", "waiting/no-mocks.md", "remotes.yaml"} {
+		if _, ok := brain[p]; ok {
+			t.Errorf("the brain has %s, which is not the project's", p)
+		}
+	}
+	no := false
+	s.Config = config.Fixed(config.Config{ReviewNotes: &no})
+	if brain := s.BrainFor(context.Background(), task); brain != nil {
+		t.Errorf("with the setting off, the brain still went to the task: %v", keys(brain))
+	}
+}
+
+func TestACheckMarksTheNotesKamarKeptOutOfDate(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, retryBudget, keepRetry, false)
+	s.markStale(nil, s.clock())
+	if n := learnedOf(t, s, task.ID)["retry-budget"]; !n.Stale.IsZero() {
+		t.Fatalf("marked stale with nothing found: %+v", n)
+	}
+	s.markStale(staleFinding("projects/api/retry-budget.md"), s.clock())
+	if n := learnedOf(t, s, task.ID)["retry-budget"]; n.Stale.IsZero() {
+		t.Errorf("a note kamar kept and a check found out of date is not marked: %+v", n)
+	}
+}
+
+func keys(m map[string]string) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func staleFinding(note string) []check.Finding {
+	return []check.Finding{{Note: note, Severity: check.Stale, Ref: "file:api/retry.go", Message: "does not exist"},
+		{Note: "projects/api/deploy.md", Severity: check.Review, Ref: "x", Message: "y"}}
+}

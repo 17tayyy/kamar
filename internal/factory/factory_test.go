@@ -66,6 +66,12 @@ if grep -q "The work is over" "$S/prompt-$n"; then
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Learned.\n\n'"$f"'json\n'"$out"'\n'"$f"'","session_id":"impl-1"}'
 	exit 0
 fi
+if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
+	prev=""; for a in "$@"; do if [ "$prev" = "--add-dir" ]; then (cd "$a" && find . -type f | sort | while read -r f; do echo "== $f"; cat "$f"; done) > "$S/brain-$n"; fi; prev=$a; done
+	if [ -f "$S/tamper-notes" ]; then echo x > notes-tampered.txt; fi
+	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"judged","session_id":"notes-'$n'","structured_output":'"$(cat "$S/verdicts" 2>/dev/null || echo '{"verdicts":[]}')"'}'
+	exit 0
+fi
 case " $* " in
 *" --json-schema "*)
 	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"

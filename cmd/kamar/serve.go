@@ -110,6 +110,7 @@ func newServeCmd() *cobra.Command {
 			}
 			f.Language = func() string { return cfg.Get().Strange.Language }
 			f.Learn = func() bool { return cfg.Get().Learns() }
+			f.ReviewNotes = func() bool { return cfg.Get().ReviewsNotes() }
 			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 			e := k.exec(f)
 			e.Steer = true
@@ -145,6 +146,7 @@ func newServeCmd() *cobra.Command {
 				st.Learned(ctx, id)
 			}
 			w.Exec.NotesFor = st.NotesFor
+			w.Exec.BrainFor = st.BrainFor
 			w.Exec.SetupFor = setupOf(cfg)
 			w.Exec.VerifyFor = func(source string) string {
 				for _, rp := range cfg.Get().Repos {
@@ -178,7 +180,7 @@ func newServeCmd() *cobra.Command {
 				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
-			apps.OnFinish, apps.OnStart, apps.NotesFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor
+			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.Notes = f.ReleaseNotes
 			apps.Tools.Issues = apps.Issues
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher

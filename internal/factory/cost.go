@@ -31,6 +31,7 @@ func Spent(r *Report) map[*agent.Result]float64 {
 		}
 	}
 	add(r.Learn)
+	add(r.NoteReview)
 	return spent
 }
 
