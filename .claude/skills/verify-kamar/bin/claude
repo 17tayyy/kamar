@@ -6,7 +6,8 @@
 # over", it learned nothing, or, when the task said [learn], two notes for the project, in the JSON block learn reads; as
 # the reviewer of those notes it keeps the first and drops the second as ya-en-docs. Trying the change, it leaves
 # log.md and a screenshot there. Asked for an evidence map, it cites what it left for every point, but the last one in
-# its first round in a worktree when the task says [skip-proof].
+# its first round in a worktree when the task says [skip-proof]. As the planner of an issue, it makes a task with two
+# points of when it is done, or, when the issue says [unclear], asks which name greet.sh greets until the user answers.
 RUN="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
 S="$RUN/agent"
@@ -54,6 +55,14 @@ if grep -q "The work is over" "$S/prompt-$n"; then
 fi
 if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
 	result "judged" ',"structured_output":{"verdicts":[{"name":"greet-says-hello-twice","keep":true,"why":"greet.sh prints three lines and nothing says so."},{"name":"test-runs-greet","keep":false,"reason":"ya-en-docs","why":"test.sh says it in its one line."}]}'
+	exit 0
+fi
+if grep -q "you turn the issue into its task" "$S/prompt-$n" || grep -q "The user answered your questions" "$S/prompt-$n"; then
+	if grep -q '\[unclear\]' "$S/prompt-$n"; then
+		result "asked" ',"structured_output":{"verdict":"decision","why":"","what":[],"done_when":[],"out":[],"decided":[],"questions":["Which name should greet.sh greet: the first argument, or USER? I would pick the first argument."],"done_in":""}'
+	else
+		result "planned" ',"structured_output":{"verdict":"ready","why":"greet.sh greets nobody by name, and the issue wants it to.","what":["Make `greet.sh` say the name it is given.","Have `test.sh` check it."],"done_when":[{"point":"greet.sh says the name it is given","proof":"the output of sh test.sh"},{"point":"test.sh still passes","proof":"the output of sh test.sh, with its exit code"}],"out":["Greetings in other languages."],"decided":["The name comes as the first argument."],"questions":[],"done_in":""}'
+	fi
 	exit 0
 fi
 case " $* " in
