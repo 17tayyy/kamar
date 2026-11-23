@@ -72,6 +72,8 @@ type Task struct {
 	Worked       time.Duration `json:",omitempty"`
 	// Plan says a planner makes the task ready for an agent from its issue before its first round.
 	Plan bool `json:",omitempty"`
+	// IssueRead is the issue as kamar read it when it took the task, which tells whether the user edited the task since.
+	IssueRead string `json:",omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -326,7 +328,8 @@ CREATE TABLE IF NOT EXISTS task_messages (
 	delivered TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS task_messages_task ON task_messages(task, seq);`, `
-ALTER TABLE tasks ADD COLUMN plan INTEGER NOT NULL DEFAULT 0;`}
+ALTER TABLE tasks ADD COLUMN plan INTEGER NOT NULL DEFAULT 0;`, `
+ALTER TABLE tasks ADD COLUMN issue_read TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -386,8 +389,8 @@ func (s *Store) Add(t Task) (Task, error) {
 	t.Created = time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		t.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan)
+		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -718,7 +721,7 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u, parse(at), nil
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read`
 
 type scanner interface{ Scan(...any) error }
 
@@ -727,7 +730,7 @@ func scan(row scanner) (Task, error) {
 	var g, report, created, started, finished, stop, lease, publish, first string
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan); err != nil {
+		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead); err != nil {
 		return t, err
 	}
 	t.FirstStarted, t.Worked = parse(first), time.Duration(secs)*time.Second

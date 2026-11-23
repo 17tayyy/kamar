@@ -354,3 +354,61 @@ func TestThePlannerReadsTheCommentsAsTheyAreWhenItStarts(t *testing.T) {
 		t.Errorf("the planner did not go on with the answer and the issue as it is now:\n%s", again)
 	}
 }
+
+func TestTheUsersEditOfTheTaskGoesFirstWithTheIssueReadAgain(t *testing.T) {
+	p := setupPlanned(t, nil)
+	p.claude.set(t, "plan-1", readyPlan)
+	p.claude.set(t, "points", "2")
+	if _, err := p.l.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _, _ := p.l.Store.ForIssue("ENG-9")
+	edited := "Fix the pager of invoices only\n\nLeave the CLI's pager as it is.\n\nFixes ENG-9"
+	if err := p.l.Store.SetText(task.ID, edited); err != nil {
+		t.Fatal(err)
+	}
+	p.f.comments["ENG-9"] += `,{"body":"Only on the web, not in the CLI.","createdAt":"2026-11-21T09:00:00Z","user":{"name":"Luis"}}`
+	if err := p.l.Store.Begin(task.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := p.run(t)
+	asked := p.claude.get("plan-prompt-1")
+	at := strings.Index(asked, "Leave the CLI's pager as it is.")
+	if at < 0 || !strings.Contains(asked, "The user edited the task above") || strings.Index(asked, "Only on the web, not in the CLI.") < at ||
+		!strings.Contains(asked, "With 21 items and 10 a page") {
+		t.Errorf("the planner did not read the user's text first and then the issue as it is now:\n%s", asked)
+	}
+	if !strings.HasPrefix(got.Text, "Fix the pager of invoices only\n\n**Por qué**") || !strings.HasSuffix(got.Text, "\n\nFixes ENG-9") {
+		t.Errorf("the planned task says:\n%s", got.Text)
+	}
+}
+
+func TestWithLinearDownTheAnswerGoesOnWithWhatThePlannerLastRead(t *testing.T) {
+	p := setupPlanned(t, nil)
+	p.claude.set(t, "plan-1", `{"verdict":"decision","why":"","what":[],"done_when":[],"out":[],"decided":[],`+
+		`"questions":["Round up, or show a partial page?"],"done_in":""}`)
+	if _, err := p.l.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _, _ := p.l.Store.ForIssue("ENG-9")
+	p.f.comments["ENG-9"] += `,{"body":"Only on the web, not in the CLI.","createdAt":"2026-11-21T09:00:00Z","user":{"name":"Luis"}}`
+	if err := p.l.Store.Begin(task.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	p.run(t)
+	p.f.mu.Lock()
+	p.f.down = true
+	p.f.mu.Unlock()
+	p.claude.set(t, "plan-2", readyPlan)
+	p.claude.set(t, "points", "2")
+	if err := p.l.Store.Answer(task.ID, "Round up."); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := p.run(t); got.State != store.Done {
+		t.Fatalf("after the answer the task is %s", got.State)
+	}
+	again := p.claude.get("plan-prompt-2")
+	if !strings.Contains(again, "Round up.") || strings.Contains(again, "The issue changed") {
+		t.Errorf("with Linear down the planner was told the issue changed:\n%s", again)
+	}
+}

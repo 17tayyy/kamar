@@ -28,6 +28,8 @@ type fakeLinear struct {
 	issues string
 	// comments are the comment nodes of each issue, as JSON, by its identifier.
 	comments map[string]string
+	// down has every read of an issue fail, as when Linear cannot be reached.
+	down bool
 }
 
 func (f *fakeLinear) client(t *testing.T) linear.Client {
@@ -36,8 +38,12 @@ func (f *fakeLinear) client(t *testing.T) linear.Client {
 		json.NewDecoder(r.Body).Decode(&c)
 		f.mu.Lock()
 		f.calls = append(f.calls, c)
+		down := f.down
 		f.mu.Unlock()
 		switch {
+		case down && strings.Contains(c.Query, "issue("):
+			w.WriteHeader(http.StatusBadGateway)
+			w.Write([]byte(`{"errors":[{"message":"Linear is down"}]}`))
 		case strings.Contains(c.Query, "comments("):
 			w.Write([]byte(`{"data":{"issue":{"comments":{"nodes":[` + f.comments[c.Variables["id"].(string)] + `]}}}}`))
 		case strings.Contains(c.Query, "issues("):

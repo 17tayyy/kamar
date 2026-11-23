@@ -120,12 +120,13 @@ func (l *Linear) TakeOn(ctx context.Context, i linear.Issue, r config.Repo, star
 		state = store.Queued
 	}
 	plans := l.Config.Get().Linear.Plans()
-	text := TaskText(i)
+	text, read := TaskText(i), ""
 	if plans {
 		text = l.issueText(ctx, i)
+		read = text
 	}
 	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: text, Gates: gates.Parse(r.Gates), WantsPR: true,
-		Machine: machine, State: state, Plan: plans})
+		Machine: machine, State: state, Plan: plans, IssueRead: read})
 	if err != nil {
 		return t, err
 	}
@@ -151,14 +152,19 @@ const commentsRead = 50
 // issueText is the task an issue makes for its planner to read: TaskText, with the issue's comments before the line
 // that links the pull request to it.
 func (l *Linear) issueText(ctx context.Context, i linear.Issue) string {
-	text := TaskText(i)
-	cs, err := l.Client.Comments(ctx, i.Identifier, commentsRead)
+	text, err := l.withComments(ctx, i)
 	if err != nil {
 		l.say("%s: reading its comments: %v", i.Identifier, err)
-		return text
 	}
-	if len(cs) == 0 {
-		return text
+	return text
+}
+
+// withComments is issueText, or TaskText and why when Linear did not give the comments.
+func (l *Linear) withComments(ctx context.Context, i linear.Issue) (string, error) {
+	text := TaskText(i)
+	cs, err := l.Client.Comments(ctx, i.Identifier, commentsRead)
+	if err != nil || len(cs) == 0 {
+		return text, err
 	}
 	body, fixes, _ := strings.Cut(text, "\n\nFixes "+i.Identifier)
 	var b strings.Builder
@@ -170,28 +176,43 @@ func (l *Linear) issueText(ctx context.Context, i linear.Issue) string {
 		}
 		fmt.Fprintf(&b, "\n%s, %s:\n%s\n", who, c.At.Format("2006-01-02"), strings.TrimSpace(c.Body))
 	}
-	return strings.TrimRight(b.String(), "\n") + "\n\nFixes " + i.Identifier + fixes
+	return strings.TrimRight(b.String(), "\n") + "\n\nFixes " + i.Identifier + fixes, nil
 }
 
-// IssueText is the issue of a task whose planner has yet to make it, as Linear has it now, with its latest comments,
-// for the planner to read when it starts; any other task's text, or the one it has when Linear cannot be read, as it is.
+// IssueText is what the planner of a task that has yet to make it reads when it starts: its issue as Linear has it
+// now, with its latest comments, after what the user wrote in the task when they edited it in the backlog. When Linear
+// cannot be read, it is what the planner read last, or the task's text before any; any other task's text is as it is.
 func (l *Linear) IssueText(ctx context.Context, t store.Task) string {
 	if !t.Plan || !identifier.MatchString(t.Issue) {
 		return t.Text
 	}
+	last := t.Text
 	if len(t.Report) > 0 {
 		var r factory.Report
 		if err := json.Unmarshal(t.Report, &r); err != nil || len(r.Rounds) > 0 || r.Plan.Ready() {
 			return t.Text
 		}
+		if r.Plan != nil && r.Plan.Issue != "" {
+			last = r.Plan.Issue
+		}
 	}
 	i, err := l.Client.Issue(ctx, t.Issue)
+	var now string
+	if err == nil {
+		now, err = l.withComments(ctx, i)
+	}
 	if err != nil {
 		l.say("%s: reading it again for its planner: %v", t.Issue, err)
-		return t.Text
+		return last
 	}
-	return l.issueText(ctx, i)
+	if t.IssueRead != "" && strings.TrimSpace(t.Text) != strings.TrimSpace(t.IssueRead) {
+		return strings.TrimSpace(t.Text) + "\n\n" + editedMark + now
+	}
+	return now
 }
+
+// editedMark comes between what the user wrote in a task they edited and its issue as Linear has it now.
+const editedMark = "---\nThe user edited the task above in kamar, and what they wrote goes first. The issue in Linear now reads:\n\n"
 
 // Planned tells an issue handed to kamar with the label the task its planner made of it, which an agent starts on, with
 // where the task's page is.
