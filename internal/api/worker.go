@@ -73,6 +73,9 @@ type ClaimedTask struct {
 	// and those that wait for the user, by path.
 	ReviewNotes bool              `json:"review_notes,omitempty"`
 	Brain       map[string]string `json:"brain,omitempty"`
+	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
+	// it reads or changes.
+	Shelves []string `json:"shelves,omitempty"`
 	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
 	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
@@ -160,6 +163,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 			if s.BrainFor != nil && (ct.ReviewNotes || t.Plan) {
 				ct.Brain = s.BrainFor(r.Context(), t)
+			}
+			if s.ShelvesFor != nil && ct.Brain != nil {
+				ct.Shelves = s.ShelvesFor(r.Context(), t)
 			}
 			out.Tasks = append(out.Tasks, ct)
 			free--

@@ -76,6 +76,8 @@ type Server struct {
 	NotesFor func(ctx context.Context, t store.Task) string
 	// BrainFor, when set, is the brain the notes a computer's task learns are judged against, as the queue's are.
 	BrainFor func(ctx context.Context, t store.Task) map[string]string
+	// ShelvesFor, when set, are the shelves of the brain of a computer's task's repository, as the queue's are.
+	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
 	// OnPlanned, when set, hears of each task a computer runs whose planner made it ready for an agent.

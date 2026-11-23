@@ -42,6 +42,9 @@ type Exec struct {
 	// BrainFor, when set, is the brain the notes a task learns are judged against: its project's notes and those that
 	// wait for the user, by path.
 	BrainFor func(ctx context.Context, t store.Task) map[string]string
+	// ShelvesFor, when set, are the shelves of the brain of a task's repository, whose notes in its brain reach its agent
+	// on each file it reads or changes.
+	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
 	Steer bool
 	// SetupFor, when set, is the setup command of a task's repository, which readies its new worktree.
@@ -143,6 +146,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if e.BrainFor != nil {
 		ft.Brain = e.BrainFor(ctx, t)
+	}
+	if e.ShelvesFor != nil {
+		ft.Shelves = e.ShelvesFor(ctx, t)
 	}
 	if t.Reply != "" {
 		var prior factory.Report

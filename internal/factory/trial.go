@@ -68,7 +68,7 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	}
 	prompt += f.writeIn("Write your reply in %s. Write code, comments and commit messages as the repository does, whatever language that is.")
 	started, _ := w.Head(ctx)
-	spec := workSpec(session, evidence)
+	spec := workSpec(t, session, evidence)
 	spec.Prompt = prompt
 	res, log, err := f.run(ctx, t, id, fmt.Sprintf("verify-%d", n), spec, w)
 	if err != nil {

@@ -74,6 +74,9 @@ type ClaimedTask struct {
 	Secrets     map[string]string `json:"secrets"`
 	Verify      string            `json:"verify"`
 	Address     string            `json:"address"`
+	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
+	// it reads or changes.
+	Shelves []string `json:"shelves"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.

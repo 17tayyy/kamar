@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func answerOf(t *testing.T, raw string) agent.Result {
@@ -96,5 +97,54 @@ func TestAPlannerKamarCannotReadLeavesTheTaskToAPerson(t *testing.T) {
 	}
 	if !r.NeedsHuman || !strings.HasPrefix(r.Why, "the planner") || len(r.Rounds) != 0 || r.Plan == nil || r.Plan.Invalid == "" {
 		t.Fatalf("report = %+v", r)
+	}
+}
+
+// TestThePlannedTaskStartsWithTheHookOfItsNotes runs the planner and the brain's notes on each file together: the
+// planner, which only reads, goes without hooks, and the agent that implements the task it made gets the hook.
+func TestThePlannedTaskStartsWithTheHookOfItsNotes(t *testing.T) {
+	src := source(t)
+	state := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+S="` + state + `"
+n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
+printf '%s\n' "$@" > "$S/args-$n"
+cat > "$S/prompt-$n"
+if grep -q "you turn the issue into its task" "$S/prompt-$n"; then
+	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"planned","session_id":"plan-1","structured_output":{"verdict":"ready","why":"The README says hello only.","what":["Add a line to ` + "`README.md`" + `."],"done_when":[{"point":"README.md has the line","proof":"git show"}],"out":[],"decided":[],"questions":[],"done_in":""}}'
+	exit 0
+fi
+echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"impl-1","num_turns":1}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Kamar: "/opt/kamar/kamar",
+		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
+	var heard string
+	r, err := f.Run(t.Context(), Task{Source: src, Text: "Greet better\n\nThe README is too short.\n\nFixes ENG-1", Plan: true,
+		Planned: func(text string) { heard = text }, Shelves: []string{"kamar"},
+		Brain: map[string]string{"projects/kamar/readme-es-corto.md": "---\nname: readme-es-corto\ndescription: El README es corto a propósito\nkind: decision\n---\nNo lo alargues.\n"}})
+	if err != nil || !r.Done() || !r.Plan.Ready() || len(r.Rounds) != 1 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(state, name))
+		return string(data)
+	}
+	if planner := read("args-1"); strings.Contains(planner, "task-notes") || !strings.Contains(planner, `"disableAllHooks":true`) {
+		t.Errorf("the planner ran with the hook of the notes:\n%s", planner)
+	}
+	impl := read("args-2")
+	if !strings.Contains(impl, "'hook' 'task-notes'") || !strings.Contains(impl, "--include-hook-events") {
+		t.Errorf("the agent of the planned task has no hook of the notes:\n%s", impl)
+	}
+	if !strings.Contains(read("prompt-2"), "**Done when**\n- README.md has the line. Proof: git show") || !strings.Contains(heard, "**Done when**") {
+		t.Errorf("the agent did not start on the planned task:\n%s", read("prompt-2"))
+	}
+	if _, err := os.Stat(filepath.Join(TaskBrainDir(f.Data, r.ID), "projects", "kamar", "readme-es-corto.md")); err != nil {
+		t.Errorf("the notes of the hook are not where it reads them: %v", err)
 	}
 }

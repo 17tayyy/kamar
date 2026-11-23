@@ -80,6 +80,7 @@ if grep -q "Kamar keeps on its own the ones you approve" "`+prompts+`/$$"; then
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"n1","structured_output":{"verdicts":[{"name":"made","keep":true,"why":"true"}]}}'
 	exit 0
 fi
+case "$*" in *"task-notes"*"--shelf' 'desk'"*) touch "`+prompts+`/shelf" ;; esac
 echo made here > made.txt
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing made.txt"}]},"session_id":"s1"}'
@@ -90,6 +91,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	s.BrainFor = func(context.Context, store.Task) map[string]string {
 		return map[string]string{"projects/desk/a.md": "THE DESK'S SHELF"}
 	}
+	s.ShelvesFor = func(context.Context, store.Task) []string { return []string{"desk"} }
 
 	server, _ := st.Add(store.Task{Source: src, Text: "Stay on the server"})
 	desk, _ := st.Add(store.Task{Source: src, Text: "Make a file\n\nOn the desk.", Machine: "desk"})
@@ -99,7 +101,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 		Client:  Client{Server: url, Token: token},
 		Machine: "desk",
 		Slots:   2,
-		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
+		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Kamar: "/kamar",
 			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
 		Say:      func(l string) { lines = append(lines, l) },
 		LogEvery: 50 * time.Millisecond,
@@ -158,6 +160,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	}
 	if b, _ := os.ReadFile(filepath.Join(prompts, "brain")); string(b) != "THE DESK'S SHELF" {
 		t.Errorf("the reviewer of the notes on the desk read %q, not the brain the server sent", b)
+	}
+	if _, err := os.Stat(filepath.Join(prompts, "shelf")); err != nil {
+		t.Error("the desk's agent did not get the hook with the shelf of the task's repository the server sent")
 	}
 }
 
