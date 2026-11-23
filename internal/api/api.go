@@ -70,6 +70,8 @@ type Server struct {
 	Holding func() bool
 	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
 	OnFinish func(ctx context.Context, id string)
+	// IssueFor, when set, is a task's text as its issue reads now, which a computer's planner reads as the queue's does.
+	IssueFor func(ctx context.Context, t store.Task) string
 	// NotesFor, when set, is what the user's brain says for a task, which a computer's agents read as the queue's do.
 	NotesFor func(ctx context.Context, t store.Task) string
 	// BrainFor, when set, is the brain the notes a computer's task learns are judged against, as the queue's are.

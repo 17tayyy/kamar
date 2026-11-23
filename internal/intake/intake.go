@@ -173,6 +173,26 @@ func (l *Linear) issueText(ctx context.Context, i linear.Issue) string {
 	return strings.TrimRight(b.String(), "\n") + "\n\nFixes " + i.Identifier + fixes
 }
 
+// IssueText is the issue of a task whose planner has yet to make it, as Linear has it now, with its latest comments,
+// for the planner to read when it starts; any other task's text, or the one it has when Linear cannot be read, as it is.
+func (l *Linear) IssueText(ctx context.Context, t store.Task) string {
+	if !t.Plan || !identifier.MatchString(t.Issue) {
+		return t.Text
+	}
+	if len(t.Report) > 0 {
+		var r factory.Report
+		if err := json.Unmarshal(t.Report, &r); err != nil || len(r.Rounds) > 0 || r.Plan.Ready() {
+			return t.Text
+		}
+	}
+	i, err := l.Client.Issue(ctx, t.Issue)
+	if err != nil {
+		l.say("%s: reading it again for its planner: %v", t.Issue, err)
+		return t.Text
+	}
+	return l.issueText(ctx, i)
+}
+
 // Planned tells an issue handed to kamar with the label the task its planner made of it, which an agent starts on, with
 // where the task's page is.
 func (l *Linear) Planned(ctx context.Context, id string) {

@@ -144,6 +144,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
+			if s.IssueFor != nil && t.Plan {
+				t.Text = s.IssueFor(r.Context(), t)
+			}
 			ct := s.claimed(r.Context(), t)
 			if s.Config != nil {
 				c := s.Config.Get()

@@ -179,6 +179,13 @@ func (l *liveLinear) Finished(ctx context.Context, id string) {
 	}
 }
 
+func (l *liveLinear) IssueText(ctx context.Context, t store.Task) string {
+	if in := l.intake(); in != nil {
+		return in.IssueText(ctx, t)
+	}
+	return t.Text
+}
+
 func (l *liveLinear) Planned(ctx context.Context, id string) {
 	if in := l.intake(); in != nil {
 		in.Planned(ctx, id)

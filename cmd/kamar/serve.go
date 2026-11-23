@@ -164,7 +164,7 @@ func newServeCmd() *cobra.Command {
 				}
 				return env
 			}
-			w.Exec.OnStart, w.Exec.OnPlanned = in.Started, in.Planned
+			w.Exec.OnStart, w.Exec.OnPlanned, w.Exec.IssueFor = in.Started, in.Planned, in.IssueText
 			var ln net.Listener
 			if listen != "" {
 				if ln, err = listenRetrying(cmd.Context(), listen, 30*time.Second, say); err != nil {
@@ -181,7 +181,7 @@ func newServeCmd() *cobra.Command {
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
-			apps.OnPlanned = w.Exec.OnPlanned
+			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.Notes = f.ReleaseNotes
 			apps.Tools.Issues = apps.Issues
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher

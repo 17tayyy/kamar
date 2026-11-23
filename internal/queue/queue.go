@@ -35,6 +35,8 @@ type Exec struct {
 	OnPlanned func(ctx context.Context, id string)
 	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
 	IdentityFor func(source string) (repo.Identity, bool)
+	// IssueFor, when set, is the task's text as its issue reads now, for its planner to read, before it runs.
+	IssueFor func(ctx context.Context, t store.Task) string
 	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
 	NotesFor func(ctx context.Context, t store.Task) string
 	// BrainFor, when set, is the brain the notes a task learns are judged against: its project's notes and those that
@@ -105,6 +107,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		if id, ok := e.IdentityFor(t.Source); ok {
 			f.Identity = id
 		}
+	}
+	if e.IssueFor != nil && t.Plan {
+		t.Text = e.IssueFor(ctx, t)
 	}
 	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan}
 	ft.Planned = func(text string) {

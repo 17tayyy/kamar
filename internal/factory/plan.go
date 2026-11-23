@@ -131,14 +131,16 @@ Plain words and short sentences. Name code, files and functions in backticks.{{l
 // planTurns caps the planner, which reads the issue, the docs and the code around it.
 const planTurns = 60
 
-// plan has the planner read the task's issue, in the task's worktree at its base, and make the task an agent starts
-// on, or the questions the user must answer first. It goes on in its session with what the user answered when it has
-// one. Whatever it changes in the worktree is undone.
+// plan has the planner read the task's issue, as t.Text has it now, in the task's worktree at its base, and make the
+// task an agent starts on, or the questions the user must answer first. It goes on in its session with what the user
+// answered when it has one, and with the issue again when it changed since. Whatever it changes in the worktree is
+// undone.
 func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, prior *Plan) (*Plan, error) {
 	p := &Plan{Issue: t.Text}
-	session := ""
+	session, changed := "", false
 	if prior != nil {
-		p.Issue, p.Answers, p.Waited, session = prior.Issue, slices.Clone(prior.Answers), prior.Waited, prior.Agent.SessionID
+		p.Answers, p.Waited, session = slices.Clone(prior.Answers), prior.Waited, prior.Agent.SessionID
+		changed = prior.Issue != "" && strings.TrimSpace(prior.Issue) != strings.TrimSpace(t.Text)
 	}
 	if a := strings.TrimSpace(t.Reply); a != "" && prior != nil {
 		p.Answers = append(p.Answers, a)
@@ -150,8 +152,11 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 	defer os.RemoveAll(brain)
 	var prompt string
 	if session != "" && len(p.Answers) > 0 {
-		prompt = "The user answered your questions:\n\n" + p.Answers[len(p.Answers)-1] + "\n\nGive your verdict again, with what they said under decided. " +
-			"The same rules as before hold."
+		prompt = "The user answered your questions:\n\n" + p.Answers[len(p.Answers)-1] + "\n\n"
+		if changed {
+			prompt += "The issue changed since you read it, as its comments may have. It now reads:\n<issue>\n" + strings.TrimSpace(p.Issue) + "\n</issue>\n\n"
+		}
+		prompt += "Give your verdict again, with what they said under decided. The same rules as before hold."
 	} else {
 		session = ""
 		prompt = planPromptFor(p, t, w, brain, f.language())

@@ -137,7 +137,7 @@ func setupPlanned(t *testing.T, plan *bool) planned {
 	pub := &publisher{}
 	fac := factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: c.bin}, Review: true,
 		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}, Language: func() string { return "español" }}
-	e := queue.Exec{Store: s, Factory: fac, OnPlanned: l.Planned, OnFinish: l.Finished,
+	e := queue.Exec{Store: s, Factory: fac, OnPlanned: l.Planned, OnFinish: l.Finished, IssueFor: l.IssueText,
 		Publisher: func(context.Context, string) (factory.Publisher, error) { return pub, nil }}
 	return planned{l: l, f: f, claude: c, exec: e, pub: pub}
 }
@@ -320,5 +320,37 @@ func TestWithoutThePlannerTheTaskIsTheIssue(t *testing.T) {
 	comments := p.f.of("commentCreate")
 	if len(comments) == 0 || !strings.Contains(comments[0].Variables["body"].(string), "a draft pull request will follow here") {
 		t.Errorf("comments = %+v", comments)
+	}
+}
+
+func TestThePlannerReadsTheCommentsAsTheyAreWhenItStarts(t *testing.T) {
+	p := setupPlanned(t, nil)
+	p.claude.set(t, "plan-1", `{"verdict":"decision","why":"","what":[],"done_when":[],"out":[],"decided":[],`+
+		`"questions":["Round up, or show a partial page?"],"done_in":""}`)
+	if _, err := p.l.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _, _ := p.l.Store.ForIssue("ENG-9")
+	p.f.comments["ENG-9"] += `,{"body":"Only on the web, not in the CLI.","createdAt":"2026-11-21T09:00:00Z","user":{"name":"Luis"}}`
+	if err := p.l.Store.Begin(task.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	p.run(t)
+	if asked := p.claude.get("plan-prompt-1"); !strings.Contains(asked, "Only on the web, not in the CLI.") {
+		t.Errorf("the planner did not read the comment made while the task was in the backlog:\n%s", asked)
+	}
+
+	p.f.comments["ENG-9"] += `,{"body":"And the CSV export too.","createdAt":"2026-11-22T09:00:00Z","user":{"name":"Ana"}}`
+	p.claude.set(t, "plan-2", readyPlan)
+	p.claude.set(t, "points", "2")
+	if err := p.l.Store.Answer(task.ID, "Round up."); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := p.run(t); got.State != store.Done {
+		t.Fatalf("after the answer the task is %s", got.State)
+	}
+	again := p.claude.get("plan-prompt-2")
+	if !strings.Contains(again, "Round up.") || !strings.Contains(again, "The issue changed since you read it") || !strings.Contains(again, "And the CSV export too.") {
+		t.Errorf("the planner did not go on with the answer and the issue as it is now:\n%s", again)
 	}
 }
