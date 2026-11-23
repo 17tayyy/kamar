@@ -40,6 +40,8 @@ type fakeGitHub struct {
 	zips      map[string][]byte
 	compare   map[string]string
 	hits      []string
+	// refuse, when set, takes tokens as GitHub does and answers 401 to a request with a token it refuses.
+	refuse func(path, token string) bool
 }
 
 func init() { Platform = runtime.GOOS + "/" + runtime.GOARCH }
@@ -55,8 +57,13 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.hits = append(g.hits, r.URL.Path)
-	if r.Header.Get("Authorization") != "" {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	switch {
+	case g.refuse == nil && token != "":
 		g.t.Errorf("%s got a token, though it is not GitHub", r.URL.Path)
+	case g.refuse != nil && g.refuse(r.URL.Path, token):
+		http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
+		return
 	}
 	p := r.URL.Path
 	switch {
@@ -862,5 +869,100 @@ func TestWaitsLongerBeforeTryingAFailedUpdateAgain(t *testing.T) {
 	}
 	if n := strings.Count(r.saidAll(), "updating kamar to "+newSHA[:7]); n != 1 {
 		t.Errorf("the error is said %d times, want once:\n%s", n, r.saidAll())
+	}
+}
+
+// tokenUpdater is the updater of the kamar of oldSHA whose Client gives a new token on every call, token-1, token-2
+// and so on, as kamar's renewed GitHub tokens are, with the tokens it gave in order.
+func (r *rig) tokenUpdater() (*Updater, func() []string) {
+	u := r.updater(oldSHA[:7])
+	r.gh.mu.Lock()
+	r.gh.refuse = func(_, token string) bool { return token == "" }
+	r.gh.mu.Unlock()
+	var mu sync.Mutex
+	var given []string
+	u.Client = func(_ context.Context, s config.Update, _ github.Repo) (github.Client, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		given = append(given, fmt.Sprintf("token-%d", len(given)+1))
+		return github.Client{API: s.API, Token: given[len(given)-1]}, nil
+	}
+	return u, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(given)
+	}
+}
+
+func TestDownloadsWithATokenAskedForThen(t *testing.T) {
+	r := newRig(t)
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	u, given := r.tokenUpdater()
+	c, err := u.Check(context.Background())
+	if c == nil || err != nil {
+		t.Fatalf("Check = %v, %v", c, err)
+	}
+	search := given()[len(given())-1]
+	// The token of the search expired while kamar waited for the tasks.
+	r.gh.mu.Lock()
+	r.gh.refuse = func(path, token string) bool { return token == "" || token == search }
+	r.gh.mu.Unlock()
+	if restarted, err := u.Update(context.Background(), c); !restarted || err != nil {
+		t.Fatalf("Update = %v, %v; want it installed with a token asked for when it downloads", restarted, err)
+	}
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Errorf("the program says %q, want %s", got, newSHA[:7])
+	}
+	if n := r.gh.downloads(); n != 1 {
+		t.Errorf("%d downloads, want 1", n)
+	}
+	t.Logf("tokens given: %v; the search used %s", given(), search)
+}
+
+func TestAsksForAnotherTokenOnceWhenTheDownloadGets401(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refused   int
+		installed bool
+		downloads int
+	}{
+		"the first download token": {refused: 1, installed: true, downloads: 2},
+		"every token from then on": {refused: 100, installed: false, downloads: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.newBuild(buildZip(t, newSHA[:7], nil))
+			u, given := r.tokenUpdater()
+			c, err := u.Check(context.Background())
+			if c == nil || err != nil {
+				t.Fatalf("Check = %v, %v", c, err)
+			}
+			refused := map[string]bool{}
+			for _, tok := range given() {
+				refused[tok] = true
+			}
+			for i := 1; i <= tc.refused; i++ {
+				refused[fmt.Sprintf("token-%d", len(given())+i)] = true
+			}
+			r.gh.mu.Lock()
+			r.gh.refuse = func(path, token string) bool { return token == "" || refused[token] }
+			r.gh.mu.Unlock()
+			restarted, err := u.Update(context.Background(), c)
+			t.Logf("Update = %v, %v; tokens given: %v", restarted, err, given())
+			if restarted != tc.installed || (err == nil) != tc.installed {
+				t.Fatalf("Update = %v, %v; want installed %v", restarted, err, tc.installed)
+			}
+			if !tc.installed && !strings.Contains(err.Error(), "401") {
+				t.Errorf("the error does not say GitHub answered 401: %v", err)
+			}
+			if want := map[bool]string{true: newSHA[:7], false: oldSHA[:7]}[tc.installed]; r.exeSays() != want {
+				t.Errorf("the program says %q, want %s", r.exeSays(), want)
+			}
+			if n := r.gh.downloads(); n != tc.downloads {
+				t.Errorf("%d downloads, want %d", n, tc.downloads)
+			}
+			if st := u.Status(); slices.Contains(st.Failed, newSHA[:7]) {
+				t.Error("a download refused for its token marks the build as one never to install")
+			}
+		})
 	}
 }
