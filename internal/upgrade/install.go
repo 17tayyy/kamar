@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -16,6 +17,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/github"
 )
 
 // maxArtifact is the largest zip of a build kamar downloads.
@@ -39,7 +42,7 @@ func (u *Updater) stage(ctx context.Context, c *Candidate) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = c.client.DownloadArtifact(ctx, c.Artifact, f, maxArtifact)
+	err = u.download(ctx, c, f)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -62,6 +65,33 @@ func (u *Updater) stage(ctx context.Context, c *Candidate) (string, error) {
 		return "", fmt.Errorf("%w: its kamar says it is %q, not kamar %s", errBad, got, c.Version)
 	}
 	return dir, nil
+}
+
+// download writes c's zip to f with a client asked for now, as the token of the search may have expired since, and
+// asks for another once more when GitHub answers 401.
+func (u *Updater) download(ctx context.Context, c *Candidate, f *os.File) error {
+	var err error
+	for try := 0; try < 2; try++ {
+		if try > 0 {
+			if _, serr := f.Seek(0, io.SeekStart); serr != nil {
+				return serr
+			}
+			if terr := f.Truncate(0); terr != nil {
+				return terr
+			}
+		}
+		var client github.Client
+		client, err = u.Client(ctx, u.Settings(), c.repo)
+		if err != nil {
+			return err
+		}
+		err = client.DownloadArtifact(ctx, c.Artifact, f, maxArtifact)
+		var de *github.DownloadError
+		if !errors.As(err, &de) || de.Status != http.StatusUnauthorized {
+			return err
+		}
+	}
+	return err
 }
 
 // ServerBinary is the name of the server's program in a build, for this platform.

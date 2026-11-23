@@ -108,7 +108,7 @@ func (c Client) DownloadArtifact(ctx context.Context, a Artifact, w io.Writer, l
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("github: downloading %s: %d %s", a.Name, resp.StatusCode, strings.TrimSpace(string(body)))
+		return &DownloadError{Name: a.Name, Status: resp.StatusCode, Body: strings.TrimSpace(string(body))}
 	}
 	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -125,4 +125,15 @@ func (c Client) api() string {
 		return "https://api.github.com"
 	}
 	return c.API
+}
+
+// DownloadError is a download of an artifact that GitHub answered with something other than 200.
+type DownloadError struct {
+	Name   string
+	Status int
+	Body   string
+}
+
+func (e *DownloadError) Error() string {
+	return fmt.Sprintf("github: downloading %s: %d %s", e.Name, e.Status, e.Body)
 }

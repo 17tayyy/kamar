@@ -126,7 +126,7 @@ type Candidate struct {
 	Commit   string
 	Run      int64
 	Artifact github.Artifact
-	client   github.Client
+	repo     github.Repo
 }
 
 // Check looks for the newest build of the branch whose CI passed and kept kamar as an artifact, and returns it when
@@ -204,7 +204,7 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 		}
 		switch ahead {
 		case "ahead":
-			return &Candidate{Version: version, Commit: run.SHA, Run: run.ID, Artifact: *art, client: c}, nil
+			return &Candidate{Version: version, Commit: run.SHA, Run: run.ID, Artifact: *art, repo: r}, nil
 		case "":
 			u.sayOnce(fmt.Sprintf("%s has no commit %s, the one kamar runs, so kamar does not update itself from it", r, u.commit()))
 		}
