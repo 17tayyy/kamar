@@ -200,6 +200,9 @@ func TestAClearIssueStartsAsAPlannedTask(t *testing.T) {
 			t.Errorf("the planner was not told %q:\n%s", want, asked)
 		}
 	}
+	if strings.Contains(asked, "plan-brain") {
+		t.Errorf("the planner was told of a brain it does not have:\n%s", asked)
+	}
 	if args := p.claude.get("plan-args-1"); strings.Contains(args, "WebFetch") || strings.Contains(args, "Edit") {
 		t.Errorf("the planner may do more than read:\n%s", args)
 	}

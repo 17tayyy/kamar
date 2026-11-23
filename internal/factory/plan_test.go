@@ -134,6 +134,9 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"D
 		data, _ := os.ReadFile(filepath.Join(state, name))
 		return string(data)
 	}
+	if p := read("prompt-1"); !strings.Contains(p, filepath.Join(f.Data, "plan-brain", r.ID)+": read what bears on the issue.") {
+		t.Errorf("the planner was not told where the brain of its shelf is:\n%s", p)
+	}
 	if planner := read("args-1"); strings.Contains(planner, "task-notes") || !strings.Contains(planner, `"disableAllHooks":true`) {
 		t.Errorf("the planner ran with the hook of the notes:\n%s", planner)
 	}

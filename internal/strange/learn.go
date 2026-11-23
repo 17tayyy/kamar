@@ -300,10 +300,11 @@ func (s *Strange) learnShelves(ctx context.Context, t store.Task) []string {
 	return shelves
 }
 
-// BrainFor is the brain the notes a task learns are judged against, when kamar.yaml has a reviewer judge them: the
-// notes of the shelves of its project, by path, and under waiting/ the new notes for them that wait for the user.
+// BrainFor is the brain the notes a task learns are judged against, when kamar.yaml has a reviewer judge them, and
+// the one the planner of a task from an issue reads, whatever kamar.yaml says: the notes of the shelves of its project,
+// by path, and under waiting/ the new notes for them that wait for the user.
 func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string {
-	if c := s.Config.Get(); !c.Learns() || !c.ReviewsNotes() {
+	if c := s.Config.Get(); (!c.Learns() || !c.ReviewsNotes()) && !t.Plan {
 		return nil
 	}
 	shelves := s.learnShelves(ctx, t)

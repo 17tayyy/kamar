@@ -146,10 +146,14 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 		p.Answers = append(p.Answers, a)
 	}
 	brain := filepath.Join(f.Data, "plan-brain", id)
-	if err := writeBrain(brain, t.Brain); err != nil {
-		return p, err
+	var dirs []string
+	if len(t.Brain) > 0 {
+		if err := writeBrain(brain, t.Brain); err != nil {
+			return p, err
+		}
+		defer os.RemoveAll(brain)
+		dirs = []string{brain}
 	}
-	defer os.RemoveAll(brain)
 	var prompt string
 	if session != "" && len(p.Answers) > 0 {
 		prompt = "The user answered your questions:\n\n" + p.Answers[len(p.Answers)-1] + "\n\n"
@@ -162,7 +166,7 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 		prompt = planPromptFor(p, t, w, brain, f.language())
 	}
 	spec := agent.Spec{Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: planSchema,
-		Dirs: []string{brain}, MaxTurns: planTurns, Untrusted: true, Resume: session}
+		Dirs: dirs, MaxTurns: planTurns, Untrusted: true, Resume: session}
 	head, herr := w.Head(ctx)
 	defer func() {
 		if herr != nil {
@@ -208,10 +212,13 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 }
 
 func planPromptFor(p *Plan, t Task, w repo.Worktree, brain, language string) string {
-	brainLine := "What the user's brain, the notes kamar keeps on what the user prefers and on what earlier work on this project learned, has of this project is in " +
-		brain + ": read what bears on the issue."
+	brainLine := ""
+	if len(t.Brain) > 0 {
+		brainLine = "What the user's brain, the notes kamar keeps on what the user prefers and on what earlier work on this project learned, has of this project is in " +
+			brain + ": read what bears on the issue."
+	}
 	if notes := strings.TrimSpace(t.Notes); notes != "" {
-		brainLine += "\n\n" + notes
+		brainLine = strings.TrimSpace(brainLine + "\n\n" + notes)
 	}
 	answers := ""
 	if len(p.Answers) > 0 {
