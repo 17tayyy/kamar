@@ -285,10 +285,16 @@ func mergeLearned(before, now []store.LearnedNote) []store.LearnedNote {
 }
 
 // ShelvesFor are the shelves of the brain of a task's repository: those remotes.yaml ties it to, and the one where what
-// its tasks learn goes.
+// its tasks learn goes, but me, the user's own.
 func (s *Strange) ShelvesFor(ctx context.Context, t store.Task) []string {
+	return slices.DeleteFunc(s.learnShelves(ctx, t), func(shelf string) bool { return shelf == "me" })
+}
+
+// learnShelves are the shelves what a task learns is judged against: its repository's, and the one where what it learns
+// goes, which is me when the repository has no project.
+func (s *Strange) learnShelves(ctx context.Context, t store.Task) []string {
 	shelves := s.shelvesOf(ctx, t.Source)
-	if project, _ := s.shelfFor(ctx, t.Source); project != "me" && !slices.Contains(shelves, project) {
+	if project, _ := s.shelfFor(ctx, t.Source); !slices.Contains(shelves, project) {
 		shelves = append(shelves, project)
 	}
 	return shelves
@@ -300,7 +306,7 @@ func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string 
 	if c := s.Config.Get(); !c.Learns() || !c.ReviewsNotes() {
 		return nil
 	}
-	shelves := s.ShelvesFor(ctx, t)
+	shelves := s.learnShelves(ctx, t)
 	out := map[string]string{}
 	if files, err := s.Store.BrainFiles(); err == nil {
 		for _, f := range files {
