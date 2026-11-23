@@ -107,6 +107,11 @@ export function Metrics() {
                 value={String(now.notes_kept ?? 0)}
                 sub={tn("metrics.notesStale", now.notes_stale ?? 0)}
               />
+              <Figure
+                label={t("metrics.planned")}
+                value={String(now.planned_ready ?? 0)}
+                sub={t("metrics.plannedSub", { alone: now.planned_alone ?? 0, waited: now.planned_waited ?? 0 })}
+              />
             </div>
 
             <div className="section">

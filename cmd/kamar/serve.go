@@ -139,7 +139,7 @@ func newServeCmd() *cobra.Command {
 			} else if n > 0 {
 				say(fmt.Sprintf("joined %d proposals into the newer one of their task", n))
 			}
-			in := &liveLinear{store: k.store, cfg: cfg, say: say}
+			in := &liveLinear{store: k.store, cfg: cfg, say: say, address: f.Address}
 			w.Intake, w.PollEvery = in, 30*time.Second
 			w.Exec.OnFinish = func(ctx context.Context, id string) {
 				in.Finished(ctx, id)
@@ -164,7 +164,7 @@ func newServeCmd() *cobra.Command {
 				}
 				return env
 			}
-			w.Exec.OnStart = in.Started
+			w.Exec.OnStart, w.Exec.OnPlanned = in.Started, in.Planned
 			var ln net.Listener
 			if listen != "" {
 				if ln, err = listenRetrying(cmd.Context(), listen, 30*time.Second, say); err != nil {
@@ -181,6 +181,7 @@ func newServeCmd() *cobra.Command {
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
+			apps.OnPlanned = w.Exec.OnPlanned
 			apps.Notes = f.ReleaseNotes
 			apps.Tools.Issues = apps.Issues
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher

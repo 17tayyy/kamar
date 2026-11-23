@@ -119,7 +119,7 @@ export interface Tokens {
   cache_read: number;
 }
 
-export type CostPart = RoundReason | "trial" | "reviewer" | "learn" | "notes";
+export type CostPart = RoundReason | "plan" | "trial" | "reviewer" | "learn" | "notes";
 
 // Cost is what the runs of a task cost, as Claude Code estimates it at API prices, in all and by part; tokens are
 // missing for the tasks of before kamar kept them.
@@ -701,6 +701,7 @@ export interface MetricsTask {
   to_merge_seconds?: number;
   merged_alone?: boolean;
   cost: Cost;
+  plan?: "ready" | "waited";
 }
 
 // MetricsSummary is what the tasks created in a week measure, on one repository or, without repo, on all.
@@ -728,6 +729,9 @@ export interface MetricsSummary {
   merged_alone: number;
   notes_kept: number;
   notes_stale: number;
+  planned_ready?: number;
+  planned_alone?: number;
+  planned_waited?: number;
   median_to_merge_seconds?: number;
   median_queued_seconds?: number;
   median_worked_seconds?: number;

@@ -31,6 +31,8 @@ type Exec struct {
 	OnFinish  func(ctx context.Context, id string)
 	// OnStart, when set, hears of every task as it starts, by its id, away from the run.
 	OnStart func(ctx context.Context, id string)
+	// OnPlanned, when set, hears of every task whose planner made it ready for an agent, by its id, once it is recorded.
+	OnPlanned func(ctx context.Context, id string)
 	// IdentityFor, when set, may name who the commits of a task on a repository are by, instead of the factory's.
 	IdentityFor func(source string) (repo.Identity, bool)
 	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
@@ -60,6 +62,8 @@ type Record interface {
 	TakeMessages(id string) ([]string, error)
 	// Progress keeps the report so far of a task that still runs, for it to outlast a run that dies.
 	Progress(id string, report json.RawMessage) error
+	// SetPlanned makes what a running task asks the task its planner made of its issue.
+	SetPlanned(id, text string) error
 }
 
 func (e Exec) record() Record {
@@ -102,7 +106,18 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 			f.Identity = id
 		}
 	}
-	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent}
+	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan}
+	ft.Planned = func(text string) {
+		t.Text = text
+		if err := e.record().SetPlanned(t.ID, text); err != nil {
+			return
+		}
+		if e.OnPlanned != nil {
+			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			e.OnPlanned(pctx, t.ID)
+		}
+	}
 	if e.SetupFor != nil {
 		ft.Setup = e.SetupFor(t.Source)
 	}

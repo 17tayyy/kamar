@@ -257,7 +257,14 @@ var Weekdays = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 type Linear struct {
 	Label string `yaml:"label,omitempty" json:"label"`
 	Every string `yaml:"every,omitempty" json:"every"`
+	// Plan, when false, has the task of an issue be the issue as it is; otherwise a planner makes it a task ready for
+	// an agent before its first round, or has it wait for the user when the issue is not ready.
+	Plan *bool `yaml:"plan,omitempty" json:"plan,omitempty"`
 }
+
+// Plans says whether a planner makes the task of each issue kamar takes before its first round, as it does unless
+// told not to.
+func (l Linear) Plans() bool { return l.Plan == nil || *l.Plan }
 
 // Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
 // gates that judge its tasks, and the Linear issues that are its tasks.

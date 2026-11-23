@@ -26,6 +26,8 @@ type fakeLinear struct {
 	mu     sync.Mutex
 	calls  []call
 	issues string
+	// comments are the comment nodes of each issue, as JSON, by its identifier.
+	comments map[string]string
 }
 
 func (f *fakeLinear) client(t *testing.T) linear.Client {
@@ -36,6 +38,8 @@ func (f *fakeLinear) client(t *testing.T) linear.Client {
 		f.calls = append(f.calls, c)
 		f.mu.Unlock()
 		switch {
+		case strings.Contains(c.Query, "comments("):
+			w.Write([]byte(`{"data":{"issue":{"comments":{"nodes":[` + f.comments[c.Variables["id"].(string)] + `]}}}}`))
 		case strings.Contains(c.Query, "issues("):
 			w.Write([]byte(`{"data":{"issues":{"nodes":[` + f.issues + `]}}}`))
 		case strings.Contains(c.Query, "issue("):

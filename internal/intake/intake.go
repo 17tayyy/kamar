@@ -24,6 +24,8 @@ type Linear struct {
 	Store  *store.Store
 	Config *config.Live
 	Say    func(string)
+	// Address, when set, is where the user opens kamar, for what kamar tells an issue to link its task's page.
+	Address func() string
 }
 
 // Candidate is a labeled issue as kamar sees it: the repository it goes to, if any, and its task, if it has one.
@@ -117,8 +119,13 @@ func (l *Linear) TakeOn(ctx context.Context, i linear.Issue, r config.Repo, star
 	if start {
 		state = store.Queued
 	}
-	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: TaskText(i), Gates: gates.Parse(r.Gates), WantsPR: true,
-		Machine: machine, State: state})
+	plans := l.Config.Get().Linear.Plans()
+	text := TaskText(i)
+	if plans {
+		text = l.issueText(ctx, i)
+	}
+	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: text, Gates: gates.Parse(r.Gates), WantsPR: true,
+		Machine: machine, State: state, Plan: plans})
 	if err != nil {
 		return t, err
 	}
@@ -129,8 +136,64 @@ func (l *Linear) TakeOn(ctx context.Context, i linear.Issue, r config.Repo, star
 		l.tell(ctx, i.Identifier, fmt.Sprintf("kamar has this in its backlog as task `%s`: an agent works on it once it is started there.", t.ID))
 		return t, nil
 	}
+	if plans {
+		l.tell(ctx, i.Identifier, fmt.Sprintf("kamar took this as task `%s`: a planner makes it a task for an agent first, and says here what it made "+
+			"or what it needs from you.", t.ID))
+		return t, nil
+	}
 	l.tell(ctx, i.Identifier, fmt.Sprintf("kamar took this as task `%s`: an agent works on it, and a draft pull request will follow here.", t.ID))
 	return t, nil
+}
+
+// commentsRead is how many of an issue's latest comments its planner reads.
+const commentsRead = 50
+
+// issueText is the task an issue makes for its planner to read: TaskText, with the issue's comments before the line
+// that links the pull request to it.
+func (l *Linear) issueText(ctx context.Context, i linear.Issue) string {
+	text := TaskText(i)
+	cs, err := l.Client.Comments(ctx, i.Identifier, commentsRead)
+	if err != nil {
+		l.say("%s: reading its comments: %v", i.Identifier, err)
+		return text
+	}
+	if len(cs) == 0 {
+		return text
+	}
+	body, fixes, _ := strings.Cut(text, "\n\nFixes "+i.Identifier)
+	var b strings.Builder
+	b.WriteString(body + "\n\nComments:\n")
+	for _, c := range cs {
+		who := c.Author
+		if who == "" {
+			who = "someone"
+		}
+		fmt.Fprintf(&b, "\n%s, %s:\n%s\n", who, c.At.Format("2006-01-02"), strings.TrimSpace(c.Body))
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n\nFixes " + i.Identifier + fixes
+}
+
+// Planned tells an issue handed to kamar with the label the task its planner made of it, which an agent starts on, with
+// where the task's page is.
+func (l *Linear) Planned(ctx context.Context, id string) {
+	t, i, ok := l.issueOf(ctx, id)
+	if !ok || !l.handed(i) {
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "kamar made this into the task below, which an agent starts on now%s.\n\n", l.page(t.ID))
+	b.WriteString(strings.TrimSpace(t.Text))
+	l.tell(ctx, t.Issue, b.String())
+}
+
+// page is where the user opens a task, as the end of a sentence, or what to run when kamar has no address.
+func (l *Linear) page(id string) string {
+	if l.Address != nil {
+		if a := strings.TrimRight(strings.TrimSpace(l.Address()), "/"); a != "" {
+			return ": " + a + "/tasks/" + id
+		}
+	}
+	return ", as `kamar task " + id + "` shows"
 }
 
 // issueOf is a task's Linear issue as Linear has it now, when the task has one.
@@ -212,11 +275,37 @@ func (l *Linear) Finished(ctx context.Context, id string) {
 		if len(t.Report) > 0 {
 			_ = json.Unmarshal(t.Report, &r)
 		}
-		l.tell(ctx, t.Issue, Outcome(t, r))
+		if t.State == store.Waiting && r.Plan != nil && len(r.Rounds) == 0 {
+			l.tell(ctx, t.Issue, Unplanned(r.Plan, l.page(t.ID)))
+		} else {
+			l.tell(ctx, t.Issue, Outcome(t, r))
+		}
 	}
 	if r := l.repoBySource(t.Source); t.PRURL != "" && r != nil && r.Linear.Review != "" && i.StateType != "completed" && i.StateType != "canceled" {
 		l.moveTo(ctx, i, r.Linear.Review)
 	}
+}
+
+// Unplanned is what kamar tells an issue whose planner found it not ready for an agent: where it is done already, when
+// it is, and what the user must answer, at page, before an agent starts.
+func Unplanned(p *factory.Plan, page string) string {
+	var b strings.Builder
+	switch p.Verdict {
+	case factory.PlanDone:
+		b.WriteString("No agent started on this: it looks done already.\n\n" + p.DoneIn + "\n")
+	case factory.PlanContradiction:
+		b.WriteString("No agent started on this: it asks for things that cannot all hold.\n")
+	default:
+		b.WriteString("No agent started on this: it needs a decision of yours first.\n")
+	}
+	if len(p.Questions) > 0 {
+		b.WriteString("\n")
+		for k, q := range p.Questions {
+			fmt.Fprintf(&b, "%d. %s\n", k+1, q)
+		}
+	}
+	fmt.Fprintf(&b, "\nAnswer in kamar%s, and the planner makes the task again with what you say.", page)
+	return b.String()
 }
 
 // Outcome is what kamar tells an issue when its task ends.

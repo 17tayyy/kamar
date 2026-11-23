@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/store"
@@ -368,5 +369,42 @@ func TestAnsweringATaskThatWaitsDoesNotRaiseTheRates(t *testing.T) {
 	}
 	if before.Waiting != 1 || after.Waiting != 0 || after.Interventions.Answered != 1 || after.Intervened != 1 {
 		t.Errorf("before: waiting %d; after: waiting %d, %+v", before.Waiting, after.Waiting, after.Interventions)
+	}
+}
+
+func TestTrustCountsWhatThePlannerMadeOfTheIssues(t *testing.T) {
+	plannedAs := func(task store.Task, p *factory.Plan) store.Task {
+		var r factory.Report
+		if err := json.Unmarshal(task.Report, &r); err != nil {
+			t.Fatal(err)
+		}
+		r.Plan = p
+		task.Report, _ = json.Marshal(r)
+		return task
+	}
+	ready := &factory.Plan{Verdict: factory.PlanReady, Text: "Fix it\n\n**Why**\nx", Agent: ran(0.2, agent.Tokens{})}
+	waited := &factory.Plan{Verdict: factory.PlanReady, Text: "Fix it", Waited: true, Answers: []string{"yes"}}
+	waits := &factory.Plan{Verdict: factory.PlanDecision, Questions: []string{"Which?"}, Waited: true}
+	round := []factory.Round{{Number: 1, Gates: passed, Review: approve}}
+	ins := []Input{
+		{Task: withPR(plannedAs(seeded(t, "alone", store.Done, round, ""), ready))},
+		{Task: plannedAs(seeded(t, "short", store.NeedsHuman, round, "the gates still fail after 2 rounds"), ready)},
+		{Task: withPR(plannedAs(seeded(t, "answered", store.Done, round, ""), waited)), Replies: []store.Reply{{After: store.Waiting, By: store.ByUser}}},
+		{Task: plannedAs(seeded(t, "waits", store.Waiting, nil, ""), waits)},
+		{Task: withPR(seeded(t, "unplanned", store.Done, round, ""))},
+	}
+	rep := Weekly(ins, monday.Add(48*time.Hour), 1, time.UTC)
+	s := rep.Summaries[0]
+	if s.PlannedReady != 2 || s.PlannedAlone != 1 || s.PlannedWaited != 2 {
+		t.Errorf("ready %d, alone %d, waited %d", s.PlannedReady, s.PlannedAlone, s.PlannedWaited)
+	}
+	for _, m := range rep.Tasks {
+		want := map[string]string{"alone": PlanReady, "short": PlanReady, "answered": PlanWaited, "waits": PlanWaited}[m.ID]
+		if m.Plan != want {
+			t.Errorf("%s: plan %q, want %q", m.ID, m.Plan, want)
+		}
+		if m.ID == "alone" && (len(m.Cost.Parts) == 0 || m.Cost.Parts[0].Part != PartPlan || m.Cost.Parts[0].USD != 0.2) {
+			t.Errorf("the planner's cost: %+v", m.Cost.Parts)
+		}
 	}
 }

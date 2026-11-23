@@ -155,7 +155,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if s.NotesFor != nil {
 				ct.Notes = s.NotesFor(r.Context(), t)
 			}
-			if s.BrainFor != nil && ct.ReviewNotes {
+			if s.BrainFor != nil && (ct.ReviewNotes || t.Plan) {
 				ct.Brain = s.BrainFor(r.Context(), t)
 			}
 			out.Tasks = append(out.Tasks, ct)
@@ -351,6 +351,36 @@ func (s *Server) workReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{})
+}
+
+// workPlanned makes what a task a computer runs asks the task its planner made of its issue, and tells its issue.
+func (s *Server) workPlanned(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := read(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
+		fail(w, http.StatusBadRequest, errors.New("send the task the planner made in text"))
+		return
+	}
+	if err := s.Store.SetPlanned(t.ID, in.Text); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	if s.OnPlanned != nil {
+		s.turns.Add(1)
+		go func() {
+			defer s.turns.Done()
+			ctx, cancel := context.WithTimeout(s.ctx, time.Minute)
+			defer cancel()
+			s.OnPlanned(ctx, t.ID)
+		}()
+	}
 	reply(w, http.StatusOK, map[string]any{})
 }
 
