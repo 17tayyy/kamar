@@ -60,16 +60,20 @@ type Claimed struct {
 // GitHub token to work with, the language kamar writes in for the user, what the user's brain says for it, and
 // whether its agent says at the end what it learned.
 type ClaimedTask struct {
-	Task     store.Task        `json:"task"`
-	Author   string            `json:"author"`
-	GitHub   string            `json:"github"`
-	Language string            `json:"language"`
-	Notes    string            `json:"notes"`
-	Learn    bool              `json:"learn"`
-	Setup    string            `json:"setup"`
-	Secrets  map[string]string `json:"secrets"`
-	Verify   string            `json:"verify"`
-	Address  string            `json:"address"`
+	Task     store.Task `json:"task"`
+	Author   string     `json:"author"`
+	GitHub   string     `json:"github"`
+	Language string     `json:"language"`
+	Notes    string     `json:"notes"`
+	Learn    bool       `json:"learn"`
+	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
+	// and those that wait for the user, by path.
+	ReviewNotes bool              `json:"review_notes"`
+	Brain       map[string]string `json:"brain"`
+	Setup       string            `json:"setup"`
+	Secrets     map[string]string `json:"secrets"`
+	Verify      string            `json:"verify"`
+	Address     string            `json:"address"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.

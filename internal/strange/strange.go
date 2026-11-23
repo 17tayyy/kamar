@@ -99,6 +99,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	if err := s.Store.SetItems(p.ID, p.Items); err != nil {
 		return p, err
 	}
+	s.decidedLearned(p)
 	return p, nil
 }
 

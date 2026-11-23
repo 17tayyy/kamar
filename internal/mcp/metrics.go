@@ -21,7 +21,9 @@ func init() {
 			"something after it ended, having it go on after it was cut short or failed, and while it worked; how many " +
 			"ended done, needs_human, failed, waiting or cancelled, and why; and the medians of the time queued, at " +
 			"work and from ended to its pull request merged, in seconds; and how many pull requests kamar merged by itself, " +
-			"with no person asking (merged_alone); and what the tasks cost: in all, by part, the median by task, the tasks " +
+			"with no person asking (merged_alone); how many notes the tasks learned kamar kept in the brain on its own, " +
+			"once the reviewer of the notes approved them (notes_kept), and how many of those a later check of the brain " +
+			"found out of date (notes_stale); and what the tasks cost: in all, by part, the median by task, the tasks " +
 			"that ended done against those that ended needs_human or failed, and the costliest. Costs are " +
 			"estimates at API prices (cost_note): with a subscription plan nobody pays them, they serve to compare. With " +
 			"tasks, each task's own figures.",
@@ -74,6 +76,10 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
+	learned, err := s.Store.Learned()
+	if err != nil {
+		return nil, err
+	}
 	var ins []metrics.Input
 	for _, t := range tasks {
 		if t.Created.Before(since) {
@@ -88,7 +94,7 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 			merged = byURL[t.PRURL]
 		}
 		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged,
-			MergedAlone: alone[t.ID] != ""})
+			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID]})
 	}
 	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
 	if !a.Tasks {

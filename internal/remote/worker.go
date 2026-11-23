@@ -278,6 +278,10 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	w.say(t.ID + " started: " + firstLine(t.Text))
 	exec := w.exec(ctx, ct)
 	exec.Factory.Learn = func() bool { return ct.Learn }
+	exec.Factory.ReviewNotes = func() bool { return ct.ReviewNotes }
+	if ct.Brain != nil {
+		exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
+	}
 	ev := &evidenceSent{sent: map[string]int64{}}
 	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
 	if ct.Notes != "" {

@@ -62,13 +62,13 @@ function Asked({ text }: { text: string }) {
 
 function Turn({ step, live }: { step: Step; live: boolean }) {
   const [what, n] = step.name.split("-");
-  const reviewer = what === "review";
+  const reviewer = what === "review" || what === "notes";
   const segs = segments(step.parts);
   return (
     <>
       <div className="tc-who">
         {reviewer ? <ScanEye size={13} /> : <Bot size={13} />}
-        {reviewer ? t("tc.reviewer", { n: n || "1" }) : what === "learn" ? t("tc.learn") : t("tc.agent", { n: n || "1" })}
+        {what === "notes" ? t("tc.notes") : reviewer ? t("tc.reviewer", { n: n || "1" }) : what === "learn" ? t("tc.learn") : t("tc.agent", { n: n || "1" })}
       </div>
       {segs.map((sg, i) =>
         sg.kind === "user" ? (

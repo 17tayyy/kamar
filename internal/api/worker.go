@@ -69,6 +69,10 @@ type ClaimedTask struct {
 	// Notes is what the user's brain says for the task, and Learn whether its agent says at the end what it learned.
 	Notes string `json:"notes,omitempty"`
 	Learn bool   `json:"learn,omitempty"`
+	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
+	// and those that wait for the user, by path.
+	ReviewNotes bool              `json:"review_notes,omitempty"`
+	Brain       map[string]string `json:"brain,omitempty"`
 	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
 	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
@@ -145,10 +149,14 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				c := s.Config.Get()
 				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
 				ct.Learn = c.Learns()
+				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
 			}
 			ct.Setup, ct.Secrets, ct.Verify = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source)
 			if s.NotesFor != nil {
 				ct.Notes = s.NotesFor(r.Context(), t)
+			}
+			if s.BrainFor != nil && ct.ReviewNotes {
+				ct.Brain = s.BrainFor(r.Context(), t)
 			}
 			out.Tasks = append(out.Tasks, ct)
 			free--

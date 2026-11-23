@@ -1216,6 +1216,16 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         <Field label={t("settings.learn")} desc={t("settings.learnDesc")}>
           <input type="checkbox" className="check" checked={s.learn} onChange={(e) => save("/settings", { learn: e.target.checked }, t("settings.saved"))} />
         </Field>
+        {s.learn && (
+          <Field label={t("settings.reviewNotes")} desc={t("settings.reviewNotesDesc")}>
+            <input
+              type="checkbox"
+              className="check"
+              checked={s.review_notes}
+              onChange={(e) => save("/settings", { review_notes: e.target.checked }, t("settings.saved"))}
+            />
+          </Field>
+        )}
         <Field label={t("settings.ciFix")} desc={t("settings.ciFixDesc")}>
           <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
         </Field>

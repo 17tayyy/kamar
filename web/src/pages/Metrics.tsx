@@ -12,7 +12,7 @@ import { scoped, useProject } from "../project";
 import { link } from "../router";
 
 const reasons: RoundReason[] = ["task", "gates", "review", "minors", "person", "kamar", "evidence", "unfinished"];
-const parts: CostPart[] = [...reasons, "trial", "reviewer", "learn"];
+const parts: CostPart[] = [...reasons, "trial", "reviewer", "learn", "notes"];
 const ways: (keyof Interventions)[] = ["answered", "after_end", "after_stop", "while_working"];
 
 const dayMonth = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
@@ -101,6 +101,11 @@ export function Metrics() {
                 label={t("metrics.toMerge")}
                 value={span(now.median_to_merge_seconds)}
                 sub={tn("metrics.mergedN", now.merged) + (now.merged_alone ? " · " + tn("metrics.mergedAlone", now.merged_alone) : "")}
+              />
+              <Figure
+                label={t("metrics.notesKept")}
+                value={String(now.notes_kept ?? 0)}
+                sub={tn("metrics.notesStale", now.notes_stale ?? 0)}
               />
             </div>
 

@@ -38,6 +38,9 @@ type Task struct {
 	OnEvent func(agent.Event)
 	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start.
 	Notes string
+	// Brain is the brain the notes the task learns are judged against, by path: the notes of its project's shelf, and
+	// under waiting/ those other tasks learned that wait for the user.
+	Brain map[string]string
 	// Reply, with Prior, goes on with a task that ran before as Prior reports: the user's answer to its agent's
 	// question, or what the user says about how it went. The same agent goes on, in its session and its worktree.
 	Reply string
@@ -88,8 +91,11 @@ type Factory struct {
 	// before the task's secrets, such as how many processes a test runner may start.
 	Env []string
 	// Learn, when it says so, has the agent of a task that ended done or needing a person say at the end what it
-	// learned that is worth keeping, as notes for the user's brain, which the user approves before they are kept.
+	// learned that is worth keeping, as notes for the user's brain.
 	Learn func() bool
+	// ReviewNotes, when it says so, has a reviewer judge the notes of a project a task learned, for kamar to keep on its
+	// own those it approves.
+	ReviewNotes func() bool
 	// Address, when set, is where the user opens kamar, such as https://kamar.example.com, for the pull request to
 	// link to the task's page; read each time.
 	Address func() string
@@ -197,6 +203,9 @@ type Report struct {
 	// asked it.
 	Learned []memory.Lesson `json:",omitempty"`
 	Learn   *agent.Result   `json:",omitempty"`
+	// NoteVerdicts are what the reviewer of the notes made of those of a project, and NoteReview its run.
+	NoteVerdicts []memory.NoteVerdict `json:",omitempty"`
+	NoteReview   *agent.Result        `json:",omitempty"`
 	// Lost says why the task can no longer go on where it ran, as when its worktree is gone from that computer.
 	Lost string `json:",omitempty"`
 }
@@ -222,6 +231,9 @@ func (r Report) Usage() agent.Usage {
 	}
 	if r.Learn != nil && r.Learn.Usage.Status != "" {
 		u = r.Learn.Usage
+	}
+	if r.NoteReview != nil && r.NoteReview.Usage.Status != "" {
+		u = r.NoteReview.Usage
 	}
 	return u
 }
@@ -621,6 +633,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
 		}
 		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree)
+		if len(r.Learned) > 0 && f.ReviewNotes != nil && f.ReviewNotes() && ctx.Err() == nil {
+			r.NoteVerdicts, r.NoteReview = f.reviewNotes(ctx, t, r.ID, r.Learned, r.Worktree)
+		}
 	}
 	return r, ctx.Err()
 }

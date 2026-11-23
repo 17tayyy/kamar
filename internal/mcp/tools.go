@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -100,7 +101,8 @@ var tools = []tool{
 		Description: "Everything kamar recorded from a time until now, to tell the user what happened: the tasks that " +
 			"ended and how, the pull requests opened, merged and closed, the releases and the pull requests each was " +
 			"the first to carry, with why each was made; and as it stands now, what runs, what is queued, the proposals " +
-			"waiting for the user, the pull requests waiting for a merge, the longest waiting first, and the plan.",
+			"waiting for the user, the pull requests waiting for a merge, the longest waiting first, and the plan; and the notes " +
+			"the tasks that ended learned, each kept by kamar on its own, dropped by the reviewer of the notes with its reason, or waiting for the user.",
 		InputSchema: object([]string{"since"}, map[string]any{
 			"project": str(projArg),
 			"since":   str("From when: a time such as 2026-11-14T09:00:00+01:00, or how long ago, such as 24h or 7d."),
@@ -132,7 +134,7 @@ var tools = []tool{
 		Description: "A task whole: what it asked for, each round of its agent with what the agent said, what the user told " +
 			"it and what it asked the user, the gates and the reviewer's verdict and findings, the evidence its agent left when it tried the change " +
 			"(screenshots, videos and a log, each with the URL a paired device reads it at), its commits, its pull request " +
-			"and, when it stopped short, why; and what its runs cost, an estimate at API prices, in all and by part (cost). A task in the state waiting has a question for the user. With short, only where " +
+			"and, when it stopped short, why; what its runs cost, an estimate at API prices, in all and by part (cost); and the notes its agent learned for the user's brain (notes), each kept by kamar on its own once the reviewer of the notes approved it, dropped by that reviewer with its reason, or waiting for the user. A task in the state waiting has a question for the user. With short, only where " +
 			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request, " +
 			"the question it waits on and what it cost in all (cost_usd), without the rounds.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg), "short": boolean("Only where the task stands, without its rounds.")}),
@@ -738,6 +740,59 @@ type taskView struct {
 	// Cost is what its runs cost, an estimate, in all and by part, with CostNote saying what it is.
 	Cost     *metrics.Cost `json:"cost,omitempty"`
 	CostNote string        `json:"cost_note,omitempty"`
+	// Notes are the notes its agent learned for the user's brain, and what came of each.
+	Notes []learnedView `json:"notes,omitempty"`
+}
+
+// learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
+// once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting for the user on proposal,
+// reason saying why, and then accepted or rejected by the user; or, before kamar settled it, approved by the reviewer
+// or proposed.
+type learnedView struct {
+	Task        string `json:"task,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Shelf       string `json:"shelf,omitempty"`
+	Outcome     string `json:"outcome"`
+	Reason      string `json:"reason,omitempty"`
+	Why         string `json:"why,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Proposal    string `json:"proposal,omitempty"`
+	// Stale says kamar's check of the brain found the note it kept out of date since.
+	Stale bool `json:"stale,omitempty"`
+}
+
+// learned is what came of the notes a task learned, as kamar settled them, or as its report has them before.
+func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
+	var out []learnedView
+	settled, _ := s.Store.LearnedOf(t.ID)
+	seen := map[string]bool{}
+	for _, n := range settled {
+		seen[n.Name] = true
+		out = append(out, learnedView{Name: n.Name, Description: n.Description, Shelf: n.Shelf, Outcome: n.Outcome, Reason: n.Reason,
+			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero()})
+	}
+	for _, l := range r.Learned {
+		stem, err := memory.Stem(strings.TrimSpace(l.Name))
+		if err != nil || seen[stem] {
+			continue
+		}
+		v := learnedView{Name: stem, Description: l.Description, Outcome: "proposed"}
+		if l.Everywhere {
+			v.Shelf = "me"
+		}
+		for _, vd := range r.NoteVerdicts {
+			if vd.Name == strings.TrimSpace(l.Name) {
+				v.Outcome, v.Reason, v.Why = "approved", vd.Reason, vd.Why
+				if !vd.Keep {
+					v.Outcome = store.NoteDropped
+				}
+				break
+			}
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 type roundView struct {
@@ -890,6 +945,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 		v.Rounds = append(v.Rounds, rv)
 	}
+	v.Notes = s.learned(t, r)
 	return v, nil
 }
 
@@ -1536,8 +1592,11 @@ type happenedView struct {
 	Running   []taskLine     `json:"running_now"`
 	Queued    int            `json:"queued_now"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
-	Waiting   waitingView    `json:"waiting_for_merge"`
-	Plan      *planView      `json:"plan,omitempty"`
+	// Notes are the notes the tasks that ended learned, and what came of each: kept by kamar on its own, dropped by
+	// the reviewer of the notes with why, or waiting for the user.
+	Notes   []learnedView `json:"notes_learned,omitempty"`
+	Waiting waitingView   `json:"waiting_for_merge"`
+	Plan    *planView     `json:"plan,omitempty"`
 }
 
 type waitingView struct {
@@ -1604,6 +1663,12 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 			v.Queued++
 		case !t.Finished.Before(since) && !t.Finished.IsZero():
 			v.Ended = append(v.Ended, s.taskLine(ctx, t))
+			if r, ok := report(t); ok {
+				for _, n := range s.learned(t, r) {
+					n.Task = t.ID
+					v.Notes = append(v.Notes, n)
+				}
+			}
 		}
 	}
 	slices.Reverse(v.Ended)

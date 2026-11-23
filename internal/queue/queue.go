@@ -35,6 +35,9 @@ type Exec struct {
 	IdentityFor func(source string) (repo.Identity, bool)
 	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
 	NotesFor func(ctx context.Context, t store.Task) string
+	// BrainFor, when set, is the brain the notes a task learns are judged against: its project's notes and those that
+	// wait for the user, by path.
+	BrainFor func(ctx context.Context, t store.Task) map[string]string
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
 	Steer bool
 	// SetupFor, when set, is the setup command of a task's repository, which readies its new worktree.
@@ -117,6 +120,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if e.NotesFor != nil {
 		ft.Notes = e.NotesFor(ctx, t)
+	}
+	if e.BrainFor != nil {
+		ft.Brain = e.BrainFor(ctx, t)
 	}
 	if t.Reply != "" {
 		var prior factory.Report
