@@ -4,6 +4,7 @@
 package memory
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"path"
@@ -332,6 +333,50 @@ func (b Brain) RemoteOf(repo string) (Remote, bool) {
 		}
 	}
 	return Remote{}, false
+}
+
+// AddRemote adds the repository owner/name to remotes.yaml, after the entries it has, which stay as they are; it
+// says whether it added it, which it does not when the file has it already.
+func (b Brain) AddRemote(repo string, rm Remote, machine string) (bool, error) {
+	for range 3 {
+		var old []byte
+		base := ""
+		f, err := b.Store.BrainFile("remotes.yaml")
+		if err == nil {
+			old, base = f.Content, f.Sha
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return false, err
+		}
+		var before map[string]Remote
+		if err := yaml.Unmarshal(old, &before); err != nil {
+			return false, fmt.Errorf("remotes.yaml: %w", err)
+		}
+		for name := range before {
+			if strings.EqualFold(name, repo) {
+				return false, nil
+			}
+		}
+		content := bytes.Clone(old)
+		if len(content) > 0 && content[len(content)-1] != '\n' {
+			content = append(content, '\n')
+		}
+		buf := bytes.NewBuffer(content)
+		enc := yaml.NewEncoder(buf)
+		enc.SetIndent(2)
+		if err := enc.Encode(map[string]Remote{repo: rm}); err != nil {
+			return false, err
+		}
+		enc.Close()
+		content = buf.Bytes()
+		var after map[string]Remote
+		if yaml.Unmarshal(content, &after) != nil || len(after) != len(before)+1 || after[repo] != rm {
+			return false, fmt.Errorf("remotes.yaml: %s cannot be added after what the file has", repo)
+		}
+		if _, err := b.Store.PutBrain("remotes.yaml", content, base, machine, store.NewOp("link")); !errors.Is(err, store.ErrConflict) {
+			return err == nil, err
+		}
+	}
+	return false, fmt.Errorf("remotes.yaml: %w", store.ErrConflict)
 }
 
 func (b Brain) ShelvesOf(repos []string) []string {

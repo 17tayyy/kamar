@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,13 +25,19 @@ import (
 func (s *Strange) shelvesOf(ctx context.Context, sources ...string) []string {
 	var repos []string
 	for _, src := range sources {
-		if gr, ok := github.ParseRemote(src); ok {
-			repos = append(repos, gr.String())
-		} else if gr, err := github.Upstream(ctx, src); err == nil {
+		if gr, ok := upstream(ctx, src); ok {
 			repos = append(repos, gr.String())
 		}
 	}
 	return memory.Brain{Store: s.Store}.ShelvesOf(repos)
+}
+
+func upstream(ctx context.Context, source string) (github.Repo, bool) {
+	if gr, ok := github.ParseRemote(source); ok {
+		return gr, true
+	}
+	gr, err := github.Upstream(ctx, source)
+	return gr, err == nil
 }
 
 // NotesFor is what the user's brain says for a task: their preferences, and what its project's shelves say.
@@ -39,19 +46,35 @@ func (s *Strange) NotesFor(ctx context.Context, t store.Task) string {
 }
 
 // shelfFor is the shelf where what a task on a repository learned goes: its project's in the brain, or one named
-// after kamar's project of the repository, or after the repository.
-func (s *Strange) shelfFor(ctx context.Context, source string) string {
+// after kamar's project of the repository, or after the repository; known says whether remotes.yaml ties the
+// repository to it.
+func (s *Strange) shelfFor(ctx context.Context, source string) (shelf string, known bool) {
 	if shelves := s.shelvesOf(ctx, source); len(shelves) > 0 {
-		return shelves[0]
+		return shelves[0], true
 	}
 	for _, name := range []string{s.Config.Get().ProjectOf(source), repo.Name(source)} {
 		if id, err := memory.Stem(strings.ToLower(name)); err == nil {
 			if _, err := memory.Folder(id); err == nil {
-				return id
+				return id, false
 			}
 		}
 	}
-	return "me"
+	return "me", false
+}
+
+// linkShelf adds a repository to remotes.yaml with the shelf where what its tasks learned goes, so that its next
+// tasks read it.
+func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
+	gr, ok := upstream(ctx, source)
+	if !ok || shelf == "me" {
+		return
+	}
+	added, err := memory.Brain{Store: s.Store}.AddRemote(gr.String(), memory.Remote{Project: shelf, Dir: gr.Name}, "Strange")
+	if err != nil {
+		log.Printf("tying %s to the shelf %s in remotes.yaml: %v", gr, shelf, err)
+	} else if added {
+		log.Printf("%s had no project in remotes.yaml: tied to the shelf %s, where what its tasks learn goes", gr, shelf)
+	}
 }
 
 // Learned proposes to the user, as a card on kamar's home page, the notes a task's agent proposed from what it
@@ -67,7 +90,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	if json.Unmarshal(t.Report, &r) != nil || len(r.Learned) == 0 {
 		return
 	}
-	project := s.shelfFor(ctx, t.Source)
+	project, known := s.shelfFor(ctx, t.Source)
 	var items []store.Item
 	for _, l := range r.Learned {
 		shelf, content, err := l.Note(project)
@@ -94,7 +117,11 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			return
 		}
 		p := store.Proposal{Task: t.ID, Why: why, Items: s.carry(items, pending)}
-		if _, err := s.Store.ReplacePending(p, ids(pending)); !errors.Is(err, store.ErrStale) {
+		_, err = s.Store.ReplacePending(p, ids(pending))
+		if err == nil && !known {
+			s.linkShelf(ctx, t.Source, project)
+		}
+		if !errors.Is(err, store.ErrStale) {
 			return
 		}
 	}
