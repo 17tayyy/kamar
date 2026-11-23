@@ -38,6 +38,28 @@ func FileNotes(in Input, env Env) string {
 	return answer(env.Agent, "PreToolUse", strings.Join(blocks, "\n"))
 }
 
+// taskSession is the key under which the hook of a kamar task remembers the notes it showed, once in the task, whatever
+// the session: each task has a brain folder of its own.
+const taskSession = "task"
+
+// TaskNotes answers PreToolUse for the agent of a kamar task, working in the worktree dir, with the notes of shelves in
+// brain, the task's own, that cite or apply to the files it is about to read or change, each once in the task.
+func TaskNotes(in Input, brain, dir string, shelves []string) string {
+	home, _ := os.UserHomeDir()
+	env := Env{Agent: Claude, Brain: brain, Home: home}
+	files, _ := touched(in, env, true)
+	var blocks []string
+	for _, shelf := range shelves {
+		env.Repos = repos.Registry{shelf: {repos.InMain(filepath.Clean(dir))}}
+		for _, file := range files {
+			if block := fileNotes(file, taskSession, env); block != "" {
+				blocks = append(blocks, block)
+			}
+		}
+	}
+	return answer(Claude, "PreToolUse", strings.Join(blocks, "\n"))
+}
+
 // Hit is a note of the brain that cites a file or its folder.
 type Hit struct {
 	Path, Name, Description string

@@ -48,7 +48,7 @@ const learnTurns = 3
 func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree) ([]memory.Lesson, *agent.Result) {
 	prompt := strings.ReplaceAll(learnPrompt, "{{repo}}", repo.Name(t.Source))
 	prompt += f.writeIn("Write each description and body in %s.")
-	res, _, err := f.run(ctx, t, id, "learn", learnSpec(session, evidence, prompt, inbox), w)
+	res, _, err := f.run(ctx, t, id, "learn", learnSpec(t, session, evidence, prompt, inbox), w)
 	if err != nil || res.IsError {
 		return nil, &res
 	}
@@ -58,8 +58,8 @@ func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string
 // learnSpec is the learn run: what the session's last run had, evidence being its round's folder and inbox whether
 // it took its prompt as stream-json, so that Claude Code reads the session from its prompt cache instead of writing
 // all of it again. Only the prompt and the turns differ; what the user says meanwhile is left for the agent's next run.
-func learnSpec(session, evidence, prompt string, inbox bool) agent.Spec {
-	s := workSpec(session, evidence)
+func learnSpec(t Task, session, evidence, prompt string, inbox bool) agent.Spec {
+	s := workSpec(t, session, evidence)
 	s.Prompt, s.MaxTurns = prompt, learnTurns
 	if inbox {
 		s.Inbox = func() []string { return nil }

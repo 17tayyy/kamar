@@ -3,6 +3,7 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -197,6 +198,9 @@ func TestTheBrainANoteIsJudgedAgainst(t *testing.T) {
 		if _, ok := brain[p]; ok {
 			t.Errorf("the brain has %s, which is not the project's", p)
 		}
+	}
+	if shelves := s.ShelvesFor(context.Background(), task); !slices.Equal(shelves, []string{"api"}) {
+		t.Errorf("the shelves of the task's repository = %v", shelves)
 	}
 	no := false
 	s.Config = config.Fixed(config.Config{ReviewNotes: &no})

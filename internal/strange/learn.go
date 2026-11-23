@@ -284,16 +284,23 @@ func mergeLearned(before, now []store.LearnedNote) []store.LearnedNote {
 	return out
 }
 
+// ShelvesFor are the shelves of the brain of a task's repository: those remotes.yaml ties it to, and the one where what
+// its tasks learn goes.
+func (s *Strange) ShelvesFor(ctx context.Context, t store.Task) []string {
+	shelves := s.shelvesOf(ctx, t.Source)
+	if project, _ := s.shelfFor(ctx, t.Source); project != "me" && !slices.Contains(shelves, project) {
+		shelves = append(shelves, project)
+	}
+	return shelves
+}
+
 // BrainFor is the brain the notes a task learns are judged against, when kamar.yaml has a reviewer judge them: the
 // notes of the shelves of its project, by path, and under waiting/ the new notes for them that wait for the user.
 func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string {
 	if c := s.Config.Get(); !c.Learns() || !c.ReviewsNotes() {
 		return nil
 	}
-	shelves := s.shelvesOf(ctx, t.Source)
-	if project, _ := s.shelfFor(ctx, t.Source); !slices.Contains(shelves, project) {
-		shelves = append(shelves, project)
-	}
+	shelves := s.ShelvesFor(ctx, t)
 	out := map[string]string{}
 	if files, err := s.Store.BrainFiles(); err == nil {
 		for _, f := range files {
