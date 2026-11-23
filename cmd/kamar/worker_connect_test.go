@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -129,18 +130,32 @@ func TestConnectingWithoutWorkerYAMLCreatesIt(t *testing.T) {
 	}
 }
 
-func TestConnectingOverABrokenWorkerYAMLLeavesIt(t *testing.T) {
-	path := workerHome(t)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("memory: [10G\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := execute(t, "worker", "connect", pairingServer(t, "tok"), "--name", "m"); err == nil {
-		t.Error("it connected over a worker.yaml it could not read")
-	}
-	if data, _ := os.ReadFile(path); string(data) != "memory: [10G\n" {
-		t.Errorf("worker.yaml became %q", data)
+func TestConnectingOverABrokenWorkerYAMLLeavesItAndSpendsNothing(t *testing.T) {
+	for _, broken := range []string{"memory: [10G\n", "- memory\n"} {
+		for _, args := range [][]string{{"worker", "connect", "", "--name", "m"}, {"worker", "join", "", "code"}} {
+			path := workerHome(t)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			asked := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked++
+				http.Error(w, "no", http.StatusTeapot)
+			}))
+			args[2] = srv.URL
+			if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "worker.yaml") {
+				t.Errorf("%v over %q: %v", args[:2], broken, err)
+			}
+			srv.Close()
+			if asked != 0 {
+				t.Errorf("%v over %q asked the server %d times before it knew it could not save", args[:2], broken, asked)
+			}
+			if data, _ := os.ReadFile(path); string(data) != broken {
+				t.Errorf("worker.yaml became %q", data)
+			}
+		}
 	}
 }

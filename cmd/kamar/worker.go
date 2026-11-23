@@ -77,15 +77,30 @@ func loadWorker() (workerConfig, error) {
 	return wc, nil
 }
 
-// saveWorker writes how this computer reaches kamar's server to worker.yaml, keeping the rest of what the file
-// already had, such as memory and remote_control.
-func saveWorker(wc workerConfig) error {
+// oldWorker reads the worker.yaml there is, if any, for saveWorker, and checks that it can keep what it has before
+// connecting spends a pairing or a code.
+func oldWorker() ([]byte, error) {
 	path, err := workerFile()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	old, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if _, err := mergeWorker(old, workerConfig{}); err != nil {
+		return nil, fmt.Errorf("%s: %w; fix it or remove it before connecting", path, err)
+	}
+	return old, nil
+}
+
+// saveWorker writes how this computer reaches kamar's server over old, what worker.yaml had, keeping the rest of it,
+// such as memory and remote_control.
+func saveWorker(old []byte, wc workerConfig) error {
+	path, err := workerFile()
+	if err != nil {
 		return err
 	}
 	data, err := mergeWorker(old, wc)
@@ -312,6 +327,10 @@ func newWorkerConnectCmd() *cobra.Command {
 					return err
 				}
 			}
+			old, err := oldWorker()
+			if err != nil {
+				return err
+			}
 			wc := workerConfig{Server: server, Machine: name, Slots: max(slots, 1), AccessID: accessID}
 			if accessID != "" {
 				if wc.AccessSecret = os.Getenv("KAMAR_ACCESS_SECRET"); wc.AccessSecret == "" {
@@ -350,7 +369,7 @@ func newWorkerConnectCmd() *cobra.Command {
 				case <-time.After(2 * time.Second):
 				}
 			}
-			if err := saveWorker(wc); err != nil {
+			if err := saveWorker(old, wc); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "connected as %q; kamar worker runs the tasks meant for it\n", name)
@@ -388,6 +407,10 @@ func newWorkerJoinCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			old, err := oldWorker()
+			if err != nil {
+				return err
+			}
 			out := cmd.OutOrStdout()
 			wc := workerConfig{Server: server, Slots: 1, AccessID: os.Getenv("KAMAR_ACCESS_ID"), AccessSecret: os.Getenv("KAMAR_ACCESS_SECRET")}
 			ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
@@ -397,7 +420,7 @@ func newWorkerJoinCmd() *cobra.Command {
 				return err
 			}
 			wc.Machine, wc.Token = got.Machine, got.Token
-			if err := saveWorker(wc); err != nil {
+			if err := saveWorker(old, wc); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "kamar: this computer is %q on kamar at %s\n", wc.Machine, server)
