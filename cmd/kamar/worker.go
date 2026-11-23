@@ -77,6 +77,88 @@ func loadWorker() (workerConfig, error) {
 	return wc, nil
 }
 
+// saveWorker writes how this computer reaches kamar's server to worker.yaml, keeping the rest of what the file
+// already had, such as memory and remote_control.
+func saveWorker(wc workerConfig) error {
+	path, err := workerFile()
+	if err != nil {
+		return err
+	}
+	old, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	data, err := mergeWorker(old, wc)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
+}
+
+// mergeWorker sets in the worker.yaml old the server, the name, the slots and the credentials of wc, leaving its other
+// keys as they were; the Access keys go when wc has none.
+func mergeWorker(old []byte, wc workerConfig) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(old, &doc); err != nil {
+		return nil, err
+	}
+	if doc.Kind == 0 {
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
+	}
+	m := doc.Content[0]
+	if m.Kind != yaml.MappingNode {
+		return nil, errors.New("it is not a list of settings")
+	}
+	set := func(key string, value any) error {
+		var v yaml.Node
+		if err := v.Encode(value); err != nil {
+			return err
+		}
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key {
+				m.Content[i+1] = &v
+				return nil
+			}
+		}
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &v)
+		return nil
+	}
+	drop := func(key string) {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key {
+				m.Content = slices.Delete(m.Content, i, i+2)
+				return
+			}
+		}
+	}
+	for _, kv := range []struct {
+		key   string
+		value any
+	}{{"server", wc.Server}, {"machine", wc.Machine}, {"slots", wc.Slots}, {"token", wc.Token}} {
+		if err := set(kv.key, kv.value); err != nil {
+			return nil, err
+		}
+	}
+	if wc.AccessID == "" {
+		drop("access_id")
+		drop("access_secret")
+	} else {
+		if err := set("access_id", wc.AccessID); err != nil {
+			return nil, err
+		}
+		if err := set("access_secret", wc.AccessSecret); err != nil {
+			return nil, err
+		}
+	}
+	return yaml.Marshal(&doc)
+}
+
 func (wc workerConfig) client() remote.Client {
 	return remote.Client{Server: wc.Server, Token: wc.Token, AccessID: wc.AccessID, AccessSecret: wc.AccessSecret}
 }
@@ -268,18 +350,7 @@ func newWorkerConnectCmd() *cobra.Command {
 				case <-time.After(2 * time.Second):
 				}
 			}
-			path, err := workerFile()
-			if err != nil {
-				return err
-			}
-			data, err := yaml.Marshal(wc)
-			if err != nil {
-				return err
-			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(path, data, 0o600); err != nil {
+			if err := saveWorker(wc); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "connected as %q; kamar worker runs the tasks meant for it\n", name)
@@ -326,18 +397,7 @@ func newWorkerJoinCmd() *cobra.Command {
 				return err
 			}
 			wc.Machine, wc.Token = got.Machine, got.Token
-			path, err := workerFile()
-			if err != nil {
-				return err
-			}
-			data, err := yaml.Marshal(wc)
-			if err != nil {
-				return err
-			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(path, data, 0o600); err != nil {
+			if err := saveWorker(wc); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "kamar: this computer is %q on kamar at %s\n", wc.Machine, server)
