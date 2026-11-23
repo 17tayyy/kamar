@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/app/keeper"
+	"github.com/17tayyy/kamar/app/workerfile"
 )
 
 // The app can have this computer run tasks for kamar: it keeps kamar worker running in WSL, where the user's Claude,
@@ -78,15 +79,19 @@ func installKamar(server, token, accessID, accessSecret string) error {
 }
 
 // writeWorkerConfig writes kamar worker's settings in WSL, readable only by the user: the server, this computer's
-// name, token and tasks at once, and the Access service token.
+// name, token and tasks at once, and the Access service token, keeping what else worker.yaml had, such as memory.
 func writeWorkerConfig(server, token, machine string, slots int, accessID, accessSecret string) error {
-	var b bytes.Buffer
-	fmt.Fprintf(&b, "server: %s\nmachine: %s\nslots: %d\ntoken: %s\n", strconv.Quote(server), strconv.Quote(machine), slots, strconv.Quote(token))
-	if accessID != "" {
-		fmt.Fprintf(&b, "access_id: %s\naccess_secret: %s\n", strconv.Quote(accessID), strconv.Quote(accessSecret))
+	old, err := wslCommand(`f="${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"; [ ! -e "$f" ] || cat "$f"`).Output()
+	if err != nil {
+		return fmt.Errorf("reading kamar worker's settings in WSL: %v", err)
+	}
+	data, err := workerfile.Merge(old, workerfile.Connection{Server: server, Machine: machine, Token: token, Slots: slots,
+		AccessID: accessID, AccessSecret: accessSecret})
+	if err != nil {
+		return fmt.Errorf("kamar worker's settings in WSL, worker.yaml: %v", err)
 	}
 	cmd := wslCommand(`umask 077; mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/kamar" && cat > "${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"`)
-	cmd.Stdin = &b
+	cmd.Stdin = bytes.NewReader(data)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("writing kamar worker's settings in WSL: %v %s", err, strings.TrimSpace(string(out)))
 	}

@@ -1,0 +1,74 @@
+// Package workerfile writes kamar worker's worker.yaml when the app connects this computer.
+package workerfile
+
+import (
+	"errors"
+	"slices"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Connection is what connecting sets in worker.yaml.
+type Connection struct {
+	Server, Machine, Token string
+	Slots                  int
+	AccessID, AccessSecret string
+}
+
+// Merge sets c in the worker.yaml old, empty when there is none, leaving its other keys, such as memory and
+// remote_control, as they were; the Access keys go when c has none.
+func Merge(old []byte, c Connection) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(old, &doc); err != nil {
+		return nil, err
+	}
+	if doc.Kind == 0 {
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
+	}
+	m := doc.Content[0]
+	if m.Kind != yaml.MappingNode {
+		return nil, errors.New("it is not a list of settings")
+	}
+	set := func(key string, value any) error {
+		var v yaml.Node
+		if err := v.Encode(value); err != nil {
+			return err
+		}
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key {
+				m.Content[i+1] = &v
+				return nil
+			}
+		}
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &v)
+		return nil
+	}
+	drop := func(key string) {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key {
+				m.Content = slices.Delete(m.Content, i, i+2)
+				return
+			}
+		}
+	}
+	for _, kv := range []struct {
+		key   string
+		value any
+	}{{"server", c.Server}, {"machine", c.Machine}, {"slots", c.Slots}, {"token", c.Token}} {
+		if err := set(kv.key, kv.value); err != nil {
+			return nil, err
+		}
+	}
+	if c.AccessID == "" {
+		drop("access_id")
+		drop("access_secret")
+	} else {
+		if err := set("access_id", c.AccessID); err != nil {
+			return nil, err
+		}
+		if err := set("access_secret", c.AccessSecret); err != nil {
+			return nil, err
+		}
+	}
+	return yaml.Marshal(&doc)
+}

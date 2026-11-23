@@ -1,0 +1,77 @@
+package workerfile
+
+import (
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+func read(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+	var got map[string]any
+	if err := yaml.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestConnectingAgainKeepsWhatWorkerYAMLHad(t *testing.T) {
+	old := "server: https://old.example.com\nmachine: old\nslots: 1\nmemory: 10G\ntoken: old-token\n" +
+		"access_id: old-id\naccess_secret: old-secret\nremote_control: /home/tay/code\nsomething_new: kept\n"
+	data, err := Merge([]byte(old), Connection{Server: "https://kamar.example.com", Machine: "PC-Casa", Token: "new-token", Slots: 2,
+		AccessID: "new-id", AccessSecret: "new-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, data)
+	want := map[string]any{
+		"server": "https://kamar.example.com", "machine": "PC-Casa", "slots": 2, "token": "new-token",
+		"access_id": "new-id", "access_secret": "new-secret",
+		"memory": "10G", "remote_control": "/home/tay/code", "something_new": "kept",
+	}
+	if len(got) != len(want) {
+		t.Errorf("worker.yaml is\n%s", data)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v\n%s", k, got[k], v, data)
+		}
+	}
+}
+
+func TestConnectingAgainWithoutAccessDropsTheOldToken(t *testing.T) {
+	data, err := Merge([]byte("memory: 10G\naccess_id: old-id\naccess_secret: old-secret\n"), Connection{Server: "s", Machine: "m", Token: "t", Slots: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, data)
+	if _, ok := got["access_id"]; ok || got["access_secret"] != nil || got["memory"] != "10G" {
+		t.Errorf("worker.yaml is\n%s", data)
+	}
+}
+
+func TestConnectingWithoutWorkerYAMLCreatesIt(t *testing.T) {
+	data, err := Merge(nil, Connection{Server: "https://kamar.example.com", Machine: "laptop", Token: "tok", Slots: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, data)
+	want := map[string]any{"server": "https://kamar.example.com", "machine": "laptop", "slots": 3, "token": "tok"}
+	if len(got) != len(want) {
+		t.Errorf("worker.yaml is\n%s", data)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v\n%s", k, got[k], v, data)
+		}
+	}
+}
+
+func TestABrokenWorkerYAMLIsNotWrittenOver(t *testing.T) {
+	if _, err := Merge([]byte("memory: [10G\n"), Connection{Server: "s", Machine: "m", Token: "t", Slots: 1}); err == nil {
+		t.Error("it merged into a worker.yaml it could not read")
+	}
+	if _, err := Merge([]byte("- a\n"), Connection{Server: "s", Machine: "m", Token: "t", Slots: 1}); err == nil {
+		t.Error("it merged into a worker.yaml that is a list")
+	}
+}
