@@ -179,6 +179,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 // id, empty when it proposed none. Unless linked, it ties the task's repository to project in remotes.yaml.
 func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []store.Item, project string, linked bool) string {
 	if len(items) == 0 {
+		s.dropKept(t.ID)
 		return ""
 	}
 	why := fmt.Sprintf("What task %s (%s) learned, to keep in your brain.", t.ID, clip(firstLine(t.Text), 80))
@@ -203,6 +204,72 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []stor
 		}
 	}
 	return ""
+}
+
+// dropKept takes out of a task's proposals that wait the new notes the brain has now, as one kamar kept on its own
+// after it waited; a proposal left without items is superseded.
+func (s *Strange) dropKept(task string) {
+	pending, err := s.Store.PendingOf(task)
+	if err != nil {
+		return
+	}
+	for _, p := range pending {
+		left := slices.DeleteFunc(slices.Clone(p.Items), s.inBrain)
+		switch {
+		case len(left) == len(p.Items):
+		case len(left) == 0:
+			err = s.Store.Decide(p.ID, store.Superseded)
+		default:
+			err = s.Store.SetItems(p.ID, left)
+		}
+		if err != nil {
+			log.Printf("taking the notes kamar kept out of proposal %s: %v", p.ID, err)
+		}
+	}
+}
+
+// decidedLearned keeps what the user decided of the notes a task learned that waited for them on p.
+func (s *Strange) decidedLearned(p store.Proposal) {
+	if p.Task == "" {
+		return
+	}
+	notes, err := s.Store.LearnedOf(p.Task)
+	if err != nil || len(notes) == 0 {
+		return
+	}
+	changed := false
+	for _, it := range p.Items {
+		if it.Kind != store.ItemNote {
+			continue
+		}
+		name, _ := NoteHead(it)
+		stem, err := memory.Stem(name)
+		if err != nil {
+			continue
+		}
+		shelf := it.Shelf
+		if it.Path != "" {
+			shelf, _ = memory.ShelfOf(it.Path)
+		}
+		for i, n := range notes {
+			if n.Outcome != store.NoteWaiting || n.Name != stem || n.Shelf != shelf {
+				continue
+			}
+			notes[i].Outcome, notes[i].Proposal, changed = store.NoteRejected, p.ID, true
+			if it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote")) {
+				notes[i].Outcome = store.NoteAccepted
+				if notes[i].Path == "" {
+					folder, _ := memory.Folder(shelf)
+					notes[i].Path = folder + "/" + stem + ".md"
+				}
+			}
+		}
+	}
+	if changed {
+		if err := s.Store.SetLearned(p.Task, notes); err != nil {
+			log.Printf("keeping what the user decided of the notes task %s learned: %v", p.Task, err)
+		}
+	}
 }
 
 // mergeLearned is what came of a task's notes before, with what came of them now in the place of those of the same

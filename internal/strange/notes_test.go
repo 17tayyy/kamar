@@ -230,3 +230,52 @@ func staleFinding(note string) []check.Finding {
 	return []check.Finding{{Note: note, Severity: check.Stale, Ref: "file:api/retry.go", Message: "does not exist"},
 		{Note: "projects/api/deploy.md", Severity: check.Review, Ref: "x", Message: "y"}}
 }
+
+func TestWhatTheUserDecidesOfTheNotesThatWaitedIsKept(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, noMocks+","+deployAgain, keepDeploy, false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 2 {
+		t.Fatalf("what waits: %+v", ps)
+	}
+	if _, err := s.Decide(context.Background(), ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	got := learnedOf(t, s, task.ID)
+	if n := got["no-mocks"]; n.Outcome != store.NoteAccepted || n.Path != "me/no-mocks.md" {
+		t.Errorf("the preference the user approved = %+v", n)
+	}
+	if n := got["deploy"]; n.Outcome != store.NoteRejected {
+		t.Errorf("the change the user left out = %+v", n)
+	}
+}
+
+func TestANoteThatWaitedAndKamarKeptLaterLeavesTheProposal(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	task := reviewed(t, s, retryBudget, "", false)
+	if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 1 {
+		t.Fatalf("a note nobody judged does not wait: %+v", ps)
+	}
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+retryBudget+`],"NoteVerdicts":[`+keepRetry+`]}`), "")
+	s.Learned(ctx, task.ID)
+	if _, err := s.Store.BrainFile("projects/api/retry-budget.md"); err != nil {
+		t.Fatalf("the note the reviewer approved the second time was not kept: %v", err)
+	}
+	if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 0 {
+		t.Errorf("the proposal still waits with a note the brain has: %+v", ps)
+	}
+
+	other := reviewed(t, s, retryBudget2+","+i18nTrap, "", false)
+	s.Store.Finish(other.ID, store.Done, json.RawMessage(`{"Learned":[`+retryBudget2+`],"NoteVerdicts":[`+keepRetry2+`]}`), "")
+	s.Learned(ctx, other.ID)
+	ps, _ := s.Store.PendingOf(other.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 || !strings.Contains(ps[0].Items[0].Note, "i18n-trap") {
+		t.Errorf("what still waits should be only the note the brain lacks: %+v", ps)
+	}
+}
+
+const (
+	retryBudget2 = `{"name":"retry-cap","description":"Retries stop at five","kind":"pitfall","body":"Five."}`
+	keepRetry2   = `{"name":"retry-cap","keep":true,"why":"true"}`
+)

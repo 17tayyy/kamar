@@ -14,6 +14,9 @@ const (
 	// NoteWaiting is a note that waits for the user, on a proposal: a preference of theirs, a change to a note the
 	// brain has, or one nobody reviewed.
 	NoteWaiting = "waiting"
+	// NoteAccepted and NoteRejected are a note that waited and the user approved, which is in the brain, or did not.
+	NoteAccepted = "accepted"
+	NoteRejected = "rejected"
 )
 
 // Why a note waits for the user.

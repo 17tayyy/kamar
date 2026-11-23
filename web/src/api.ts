@@ -103,7 +103,7 @@ export interface LearnedNote {
   name: string;
   description?: string;
   shelf?: string;
-  outcome: "kept" | "dropped" | "waiting" | "approved" | "proposed";
+  outcome: "kept" | "dropped" | "waiting" | "accepted" | "rejected" | "approved" | "proposed";
   reason?: string;
   why?: string;
   path?: string;

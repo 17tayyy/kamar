@@ -3,12 +3,22 @@ import { t, type Key } from "../i18n";
 import { link } from "../router";
 import { notePath } from "../pages/wong/shared";
 
-const tones: Record<LearnedNote["outcome"], string> = { kept: "green", dropped: "", waiting: "yellow", approved: "green", proposed: "" };
+const tones: Record<LearnedNote["outcome"], string> = {
+  kept: "green",
+  dropped: "",
+  waiting: "yellow",
+  accepted: "green",
+  rejected: "",
+  approved: "green",
+  proposed: "",
+};
 
 const outcomes: Record<LearnedNote["outcome"], Key> = {
   kept: "learned.kept",
   dropped: "learned.dropped",
   waiting: "learned.waiting",
+  accepted: "learned.accepted",
+  rejected: "learned.rejected",
   approved: "learned.approved",
   proposed: "learned.proposed",
 };

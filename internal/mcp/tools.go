@@ -746,7 +746,8 @@ type taskView struct {
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
 // once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting for the user on proposal,
-// reason saying why; or, before kamar settled it, approved by the reviewer or proposed.
+// reason saying why, and then accepted or rejected by the user; or, before kamar settled it, approved by the reviewer
+// or proposed.
 type learnedView struct {
 	Task        string `json:"task,omitempty"`
 	Name        string `json:"name"`
