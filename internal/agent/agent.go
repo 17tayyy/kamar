@@ -52,6 +52,8 @@ type Spec struct {
 	Inbox func() []string
 	// Bypass lets the agent use every tool without asking, as Claude Code with bypass permissions.
 	Bypass bool
+	// HookEvents puts what the hooks of the run do, and what they answer, in its stream and so in its log.
+	HookEvents bool
 }
 
 // Result is how a run ended, as its last event says. CostUSD is its total_cost_usd, what the run's whole session cost
@@ -241,6 +243,9 @@ func (s Spec) args() []string {
 	}
 	if s.Partial {
 		a = append(a, "--include-partial-messages")
+	}
+	if s.HookEvents {
+		a = append(a, "--include-hook-events")
 	}
 	if len(s.Allowed) > 0 {
 		a = append(a, "--allowedTools", strings.Join(s.Allowed, ","))

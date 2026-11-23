@@ -25,8 +25,10 @@ func brainFlag(cmd *cobra.Command, dir *string) {
 }
 
 func newHookCmd(home string, brain *string) *cobra.Command {
-	var agent string
+	var agent, repoDir string
 	var detached bool
+	var shelves []string
+	kinds := []string{"session-start", "session-end", "pre-tool-use", "post-tool-use", "task-notes"}
 	cmd := &cobra.Command{
 		Use:   "hook session-start|session-end|pre-tool-use|post-tool-use",
 		Short: "Answer the hooks of Claude Code, Codex, Cursor and OpenCode with what the brain holds for them",
@@ -37,12 +39,14 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			"pre-tool-use   shows the notes that cite or apply to the file the agent is about to read\n" +
 			"               or change, pitfalls first.\n" +
 			"post-tool-use  says what a note the agent just wrote lacks for kamar to check and sync it.\n" +
-			"session-end    records the skills, commits the brain if it is a git repo and syncs it.\n\n" +
+			"session-end    records the skills, commits the brain if it is a git repo and syncs it.\n" +
+			"task-notes     is pre-tool-use for the agent of a kamar task, with the notes of its --shelf\n" +
+			"               shelves in the task's --brain for the files of its worktree, --repo.\n\n" +
 			"kamar's plugin for Claude Code (plugin/ in kamar's repository) installs them.",
 		Args:      cobra.ExactArgs(1),
-		ValidArgs: []string{"session-start", "session-end", "pre-tool-use", "post-tool-use"},
+		ValidArgs: kinds,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !slices.Contains([]string{"session-start", "session-end", "pre-tool-use", "post-tool-use"}, args[0]) {
+			if !slices.Contains(kinds, args[0]) {
 				return fmt.Errorf("unknown hook %q", args[0])
 			}
 			if !slices.Contains([]hook.Agent{hook.Claude, hook.Codex, hook.Cursor, hook.OpenCode}, hook.Agent(agent)) {
@@ -63,6 +67,10 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			in, err := hook.ReadInput(raw)
 			if err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
+				return nil
+			}
+			if args[0] == "task-notes" {
+				fmt.Fprint(cmd.OutOrStdout(), hook.TaskNotes(in, *brain, repoDir, shelves))
 				return nil
 			}
 			if in.CursorVersion != "" && hook.Agent(agent) == hook.Claude {
@@ -103,6 +111,8 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 	cmd.Flags().StringVar(&agent, "agent", string(hook.Claude), "the agent that runs the hook: claude, codex, cursor or opencode")
 	cmd.Flags().BoolVar(&detached, "detached", false, "")
 	cmd.Flags().MarkHidden("detached")
+	cmd.Flags().StringVar(&repoDir, "repo", "", "for task-notes, the task's worktree")
+	cmd.Flags().StringArrayVar(&shelves, "shelf", nil, "for task-notes, a shelf of the task's repository")
 	brainFlag(cmd, brain)
 	return cmd
 }

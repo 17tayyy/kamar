@@ -41,6 +41,9 @@ type Task struct {
 	// Brain is the brain the notes the task learns are judged against, by path: the notes of its project's shelf, and
 	// under waiting/ those other tasks learned that wait for the user.
 	Brain map[string]string
+	// Shelves are the shelves of the brain of the task's repository: the notes of t.Brain on them that cite or apply
+	// to a file reach its agent as it reads or changes it.
+	Shelves []string
 	// Reply, with Prior, goes on with a task that ran before as Prior reports: the user's answer to its agent's
 	// question, or what the user says about how it went. The same agent goes on, in its session and its worktree.
 	Reply string
@@ -57,6 +60,8 @@ type Task struct {
 	// Progress, when set, hears the report so far as soon as the task has its worktree and as each implementing run
 	// starts its session, with the round in flight marked cut, so that a run that dies leaves what to go on with.
 	Progress func(Report)
+	// hook tells the task's agent the notes of its brain on each file it reads or changes.
+	hook fileHook
 }
 
 // Limits bound the work: time for each agent run and, when set, its turns; time for each gate; and the rounds of
@@ -102,6 +107,9 @@ type Factory struct {
 	// OnEvidence, when set, gets the folder of a round's evidence once its trial ends and kamar kept in it only what
 	// may be evidence, as a worker does to send it to kamar's server, and says what of it was not kept there and why.
 	OnEvidence func(id string, round int, dir string) []string
+	// Kamar, when set, is the kamar binary the hook of a task's agent runs to tell it the notes of the task's brain on
+	// the files it reads or changes.
+	Kamar string
 }
 
 func (f Factory) address() string {
@@ -251,11 +259,16 @@ var (
 	noPush         = []string{"Bash(git push *)"}
 )
 
-// workSpec is what every run in the task's agent's session shares: what it works with and the round's evidence
-// folder. Claude Code only reuses the session's prompt cache when they stay the same from run to run.
-func workSpec(session, evidence string) agent.Spec {
-	return agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
+// workSpec is what every run in the task's agent's session shares: what it works with, the round's evidence folder
+// and the hook that tells it the notes on the files it touches. Claude Code only reuses the session's prompt cache
+// when they stay the same from run to run.
+func workSpec(t Task, session, evidence string) agent.Spec {
+	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
 		Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
+	if t.hook.settings != "" {
+		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
+	}
+	return s
 }
 
 // Run works a task in rounds: an agent makes the change in a worktree of kamar's clone, kamar commits what it left
@@ -363,6 +376,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			return r, nil
 		}
 	}
+	t.hook = f.fileHookFor(t, r.ID, r.Worktree)
 	minorsHad = slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors })
 	// said is what the user told the agent besides the task, in earlier rounds, to go on and while it worked, for the
 	// reviewer to judge the change against.
@@ -424,7 +438,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		started, _ := r.Worktree.Head(ctx)
 		round.Agent.SessionID, inFlight, sent = session, &round, session
 		progress(round)
-		spec := workSpec(session, evidence)
+		spec := workSpec(t, session, evidence)
 		spec.Prompt, spec.Inbox = prompt, inbox
 		lastEvidence, lastInbox = evidence, inbox != nil
 		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), spec, r.Worktree)
@@ -839,7 +853,10 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			}
 		}
 	}
-	s.Dir, s.Log, s.Settings, s.Env = w.Dir, out, agentSettings, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)
+	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)
+	if s.Settings == "" {
+		s.Settings = agentSettings
+	}
 	if s.Untrusted {
 		s.Settings = untrustedSettings
 	}

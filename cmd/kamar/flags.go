@@ -82,7 +82,9 @@ func (f *agentFlags) factory(data string, onEvent func(agent.Event)) (factory.Fa
 	if err != nil {
 		return factory.Factory{}, err
 	}
+	self, _ := os.Executable()
 	return factory.Factory{
+		Kamar:    self,
 		Data:     data,
 		Runner:   agent.Runner{Binary: f.claude, OnEvent: onEvent},
 		Model:    f.model,
