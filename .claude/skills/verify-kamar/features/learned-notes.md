@@ -24,17 +24,21 @@ side panel; open the kept note in Wong; Trust shows how many notes kamar kept on
 
 Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V doctor` all `ok`.
 
-- Turn learning on: `$V browse learn-setting goto=/settings 'click=text=Learn from each task >> xpath=../..//input' shot=on`,
-  proved by `$V cli settings -- kamar` reading nothing and by `$V api GET /settings` saying `"learn":true` and
-  `"review_notes":true`.
-- Queue a task whose agent learns: `$V mcp add add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line [learn]","start":true}'`,
-  then `$V api GET /tasks/<id>` until its state is `done`.
-- The task's page: `$V browse learned goto=/tasks/<id> 'expect=.props::Done::60' 'scroll=text=What it learned'
-  'expect=text=greet-says-hello-twice >> xpath=../..::Kept in your brain' 'expect=text=test-runs-greet >> xpath=../..::already in the code or the docs' shot=notes`.
-- The brain: `$V api GET '/memory/note?path=projects/demo/greet-says-hello-twice.md'` answers the note;
-  `$V api GET /proposals` has none for the task.
-- The MCP tools: `$V mcp task get_task '{"id":"<id>"}'` lists both notes with `outcome` `kept` and `dropped`
-  (`reason` `ya-en-docs`); `$V mcp trust get_metrics '{"weeks":1}'` says `notes_kept` 1.
+- Turn learning on: `$V browse learn-setting goto=/settings 'click=text=Computers' 'wait=text=Learn from each task'
+  shot=before 'click=.set-fields input.check >> nth=0' 'wait=text=Keep what tasks learn on their own' shot=after`;
+  `$V api GET /settings` then says `"learn":true` and `"review_notes":true`.
+- Queue a task whose agent learns: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line to
+  double.txt [learn]","start":true}'`, then `$V api GET /tasks/<id>` until its state is `done` (seconds).
+- The task's page: `$V browse learned-notes goto=/tasks/<id> 'expect=.props::Done::30' 'scroll=text=What it learned'
+  'expect=.learned-list::Kept in your brain' 'expect=.learned-list::Why: already in the code or the docs' shot=notes
+  'click=.learned-list a.link' 'wait=text=A test that counts the lines' shot=note-in-wong`: the kept note opens in
+  Wong, on the shelf `demo`, created by `kamar`.
+- The brain and the proposals: `$V api GET '/memory/note?path=projects/demo/greet-says-hello-twice.md'` answers the
+  note, the dropped one's path answers 404, and `$V api GET /proposals` has none for the task.
+- The MCP tools: `$V mcp mcp-get-task get_task '{"id":"<id>"}'` lists both notes with `outcome` `kept` and `dropped`
+  (`reason` `ya-en-docs`), `what_happened` has them in `notes_learned`, and `get_metrics '{"weeks":1}'` says
+  `notes_kept` 1.
+- Trust: `$V browse trust goto=/ 'click=text=Trust' 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 
 ## Gotchas
 
@@ -43,3 +47,4 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.
 - `learn: false` in the launch's kamar.yaml leaves every task without notes: turn it on first.
+- The learning settings are under Settings, Computers; Trust has no route of its own to type: open it from the sidebar.
