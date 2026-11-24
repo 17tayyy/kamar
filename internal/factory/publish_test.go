@@ -146,6 +146,9 @@ func TestThePullRequestOfATaskOfAnIssueLinksIt(t *testing.T) {
 	if body := (Factory{}).PullRequest(r, Task{Issue: "ENG-1", Text: "Fix the pager\n\nFixes ENG-1"}).Body; strings.Count(body, "Fixes ENG-1") != 1 {
 		t.Errorf("a task that links its issue already links it again:\n%s", body)
 	}
+	if body := (Factory{}).PullRequest(r, Task{Issue: "acme/api#12", Text: "Fix the pager"}).Body; !strings.HasPrefix(body, "Fix the pager\n\nFixes acme/api#12\n") {
+		t.Errorf("the body of a task of a GitHub issue:\n%s", body)
+	}
 	if body := (Factory{}).PullRequest(r, Task{Text: "Fix the pager"}).Body; strings.Contains(body, "Fixes") {
 		t.Errorf("a task with no issue links one:\n%s", body)
 	}

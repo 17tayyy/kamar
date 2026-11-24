@@ -309,7 +309,6 @@ func (s *Server) takeGitHubIssue(ctx context.Context, name, num, to string, star
 	if b := strings.TrimSpace(i.Body); b != "" {
 		text += "\n\n" + b
 	}
-	text += "\n\nFixes " + ref
 	return s.Store.Add(store.Task{Issue: ref, Source: target.Source, Base: target.Base, Text: text, Gates: gates.Parse(target.Gates), WantsPR: true,
 		Machine: machine, State: map[bool]store.State{true: store.Queued, false: store.Backlog}[start]})
 }

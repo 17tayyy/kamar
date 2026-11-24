@@ -119,9 +119,6 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			base = r.Base
 		}
 		text := it.Task
-		if it.Issue != "" && !strings.Contains(text, it.Issue) {
-			text += "\n\nFixes " + it.Issue
-		}
 		state := store.Backlog
 		if start {
 			state = store.Queued
