@@ -170,8 +170,8 @@ function Card({ task }: { task: TaskLine }) {
 }
 
 // columnHint is what a board's column says on its right: how full the computer that runs the tasks is, who decides,
-// what waits, or how many were done this week.
-function columnHint(key: string, items: TaskLine[], machines?: Machine[]): string {
+// what waits, or that it counts this week.
+function columnHint(key: string, machines?: Machine[]): string {
   switch (key) {
     case "running": {
       const busy = (machines || []).filter((m) => m.running > 0);
@@ -181,14 +181,18 @@ function columnHint(key: string, items: TaskLine[], machines?: Machine[]): strin
       return t("tasks.hint.needs");
     case "review":
       return t("tasks.hint.review");
-    case "done": {
-      const monday = new Date();
-      monday.setHours(0, 0, 0, 0);
-      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-      return tn("tasks.hint.week", items.filter((x) => x.ended && new Date(x.ended) >= monday).length);
-    }
+    case "done":
+      return t("tasks.hint.week");
   }
   return "";
+}
+
+// thisWeek says whether a task ended since Monday.
+function thisWeek(x: TaskLine): boolean {
+  const monday = new Date();
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return !!x.ended && new Date(x.ended) >= monday;
 }
 
 const shownAtFirst = 8;
@@ -257,19 +261,21 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const more = (key: string) => <More more={paged.more} loading={paged.loading} onMore={paged.loadMore} key={key + "-more"} />;
 
   function column(key: string) {
-    const items = inColumn(key);
+    // Done counts and shows first what ended this week; the ones before wait behind its "n more".
+    const week = key === "done" ? inColumn(key).filter(thisWeek) : [];
+    const items = key === "done" ? [...week, ...inColumn(key).filter((x) => !thisWeek(x))] : inColumn(key);
     const waiting = key === "backlog" ? issues : [];
     const total = items.length + waiting.length;
     const whole = expanded.includes(key) || key === "stopped";
-    const cut = whole ? Infinity : shownAtFirst;
+    const cut = whole ? Infinity : key === "done" ? Math.min(shownAtFirst, week.length) : shownAtFirst;
     const g = groups.find((x) => x.key === key)!;
     return (
       <section className="wb-col" key={key} aria-label={g.title()}>
         <header className="wb-col-head">
           <GroupIcon icon={g.icon} />
           <span className="wb-col-title">{key === "done" ? t("tasks.col.doneShort") : g.title()}</span>
-          <span className="wb-n">{total}</span>
-          <span className="wb-hint">{columnHint(key, items, machines)}</span>
+          <span className="wb-n">{key === "done" ? week.length : total}</span>
+          <span className="wb-hint">{columnHint(key, machines)}</span>
           {key === "stopped" && tab !== "stopped" && (
             <button className="icon-btn" onClick={() => setUnfolded(false)} aria-label={t("tasks.fold")}>
               <ChevronsRight size={14} />
@@ -306,7 +312,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
               <button key={x.key} role="tab" aria-selected={tab === x.key} className={tab === x.key ? "on" : ""} onClick={() => setTab(x.key)}>
                 {x.key === "linear" && <span className="wb-linear" />}
                 {x.label()}
-                <span className="wb-n">{tasks ? count(x.key) : ""}</span>
+                <span className="wb-n">{tasks ? count(x.key) + (paged.more ? "+" : "") : ""}</span>
               </button>
             ))}
           </div>
