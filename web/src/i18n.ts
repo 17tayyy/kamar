@@ -691,7 +691,7 @@ const en = {
   "next.risksN.one": "1 risk to watch",
   "next.stepsN": "{n} things to do on deploying",
   "next.stepsN.one": "1 thing to do on deploying",
-  "next.there": "There are {what}.",
+  "next.there": "It leaves {what}.",
   "next.nothingLeft": "Nothing to watch nor to do on deploying.",
   "next.stopped": "The deploy is stuck.",
   "next.stoppedWhy": "{workflow} fails on {branch} since {when}, and the release grows with each day.",

@@ -51,7 +51,7 @@ function RepoRow({ repo, index, on }: { repo: string; index: number; on: boolean
       <span className="rn-line">
         <span className={"rn-mark " + tones[index % tones.length]}>{shortRepo(repo).charAt(0)}</span>
         <span className="rn-name">{shortRepo(repo)}</span>
-        <span className="rn-version mono">{data?.after || ""}</span>
+        <span className="rn-version">{data?.after || ""}</span>
       </span>
       <span className="rn-state">{state}</span>
     </a>
