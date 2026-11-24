@@ -92,7 +92,7 @@ func world(t *testing.T) (*Server, map[string]string) {
 		ids[name] = task.ID
 	}
 	s.Start(ids["done"])
-	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's"}, Rounds: []factory.Round{{Number: 1,
+	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's", Branch: "kamar/retry"}, Rounds: []factory.Round{{Number: 1,
 		Agent:  agent.Result{Text: "Retried the webhooks.", Turns: 4, SessionID: "s-42"},
 		Proofs: []factory.Proof{{Point: "It retries", Files: []string{"go-test.txt"}}, {Point: "CI passes", NotDone: "it runs on the PR"}},
 		Review: &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}}}}})
@@ -228,6 +228,9 @@ func TestTasksAndWhatCameOfThem(t *testing.T) {
 	}
 	if p := v.Rounds[0].Proofs; len(p) != 2 || p[0].Files[0] != "go-test.txt" || p[1].NotDone != "it runs on the PR" {
 		t.Errorf("the evidence map = %+v", p)
+	}
+	if v.Branch != "kamar/retry" {
+		t.Errorf("branch = %q", v.Branch)
 	}
 	if v.Resume != `cd '/w/it'\''s' && claude --resume s-42` || v.ResumeOn != "server" {
 		t.Errorf("going on in Claude Code: %q on %q", v.Resume, v.ResumeOn)

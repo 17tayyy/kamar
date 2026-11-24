@@ -55,17 +55,21 @@ export function Evidence({ task, round, tried, files, dropped, flattened }: { ta
           </ul>
         </div>
       )}
-      {open &&
-        createPortal(
-          <div className="overlay evidence-view" onMouseDown={() => setOpen(undefined)} onKeyDown={(e) => e.key === "Escape" && setOpen(undefined)}>
-            <button className="icon-btn" aria-label={t("common.close")} title={t("common.close")} autoFocus onClick={() => setOpen(undefined)}>
-              <X size={15} />
-            </button>
-            <img src={url(open)} alt={open} onMouseDown={(e) => e.stopPropagation()} />
-          </div>,
-          document.body,
-        )}
+      {open && <Lightbox src={url(open)} alt={open} onClose={() => setOpen(undefined)} />}
     </div>
+  );
+}
+
+// Lightbox shows a screenshot of the evidence large, over the page, until Escape or a click outside it.
+export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  return createPortal(
+    <div className="overlay evidence-view" onMouseDown={onClose} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <button className="icon-btn" aria-label={t("common.close")} title={t("common.close")} autoFocus onClick={onClose}>
+        <X size={15} />
+      </button>
+      <img src={src} alt={alt} onMouseDown={(e) => e.stopPropagation()} />
+    </div>,
+    document.body,
   );
 }
 

@@ -257,7 +257,7 @@ Done when:
 func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) error {
 	name := got.Repo
 	test := gates.Gate{Name: "test", Command: "sh test.sh"}
-	t, err := s.Add(store.Task{Source: source, Text: aloneText, Gates: []gates.Gate{test}, WantsPR: true})
+	t, err := s.Add(store.Task{Source: source, Text: aloneText, Issue: "DEMO-17", Gates: []gates.Gate{test}, WantsPR: true})
 	if err != nil {
 		return err
 	}
@@ -453,9 +453,11 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	return s.SetPR(before, 16, pr(16))
 }
 
-// paid is res as a run that cost usd, with tokens in the proportions of a real one, mostly reads of the cache.
+// paid is res as a run that cost usd, with tokens in the proportions of a real one, mostly reads of the cache, and as
+// long as one that costs that takes.
 func paid(res agent.Result, usd float64) agent.Result {
 	res.CostUSD = usd
+	res.Duration = time.Duration(usd * float64(6*time.Minute)).Round(time.Second)
 	res.Tokens = agent.Tokens{Input: int64(usd * 40), Output: int64(usd * 9000), CacheWrite: int64(usd * 45000), CacheRead: int64(usd * 700000)}
 	return res
 }

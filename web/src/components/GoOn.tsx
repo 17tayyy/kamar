@@ -30,7 +30,7 @@ function useGoOn(task: TaskLine) {
   return { text, setText, busy, send };
 }
 
-function Reply({ task, placeholder, label }: { task: TaskLine; placeholder: string; label: string }) {
+export function Reply({ task, placeholder, label }: { task: TaskLine; placeholder: string; label: string }) {
   const { text, setText, busy, send } = useGoOn(task);
   return (
     <div className="go-on">
@@ -86,8 +86,9 @@ export function AskCard({ task }: { task: TaskLine }) {
   );
 }
 
-// GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on.
-export function GoOn({ task }: { task: TaskLine }) {
+// GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on, after why
+// it stopped when there is one.
+export function GoOn({ task, why }: { task: TaskLine; why?: string }) {
   const asks = task.state === "waiting";
   if (asks && task.secret)
     return (
@@ -100,6 +101,7 @@ export function GoOn({ task }: { task: TaskLine }) {
   return (
     <div className={"block next" + (done ? " go-on-done" : "")}>
       <div className="label">{asks ? t("ask.question") : done ? t("goOn.doneLabel") : t("pull.next")}</div>
+      {why && <div className="go-on-why">{why}</div>}
       {asks ? <div className="what ask-question">{task.question}</div> : <div className="what">{done ? t("goOn.doneWhat") : t("goOn.what")}</div>}
       <Reply
         task={task}

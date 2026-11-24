@@ -30,7 +30,8 @@ Preconditions:
 
 - **The question on Now.** `$V browse ask-now goto=/ "expect=.ask-card::Should the farewell say adiós or hasta luego?" shot=now`.
   The card names the task and shows the question.
-- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::Asked you" "expect=.feed::adiós" shot=asks`.
+- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::asks you: answer in Next" "expect=.props::adiós" shot=asks`.
+  The question shows once, in Next; the activity only says the agent asks.
 - **Answer.** Continue the same journey with `"fill=.go-on textarea::adiós" shot=typed "click=.go-on button.primary" "expect=.props::verify-worker" shot=answered`.
   The box empties and the task is queued again for `verify-worker`.
 - **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s

@@ -33,20 +33,23 @@ const CostNote = "Costs are estimates: Claude Code's total_cost_usd, what the ru
 	"counting what it adds to its session. With a " +
 	"subscription plan nobody pays them; they serve to compare tasks, not to bill."
 
-// Cost is what the runs of a task cost, as Claude Code estimates it, and the tokens they used, in all and by part. Tokens
-// is nil when none of its runs kept them, as for the tasks of before kamar did.
+// Cost is what the runs of a task cost, as Claude Code estimates it, the tokens they used and how long they took, in
+// all and by part. Tokens is nil when none of its runs kept them, as for the tasks of before kamar did.
 type Cost struct {
-	USD    float64       `json:"usd"`
-	Tokens *agent.Tokens `json:"tokens,omitempty"`
-	Parts  []Part        `json:"parts"`
+	USD     float64       `json:"usd"`
+	Tokens  *agent.Tokens `json:"tokens,omitempty"`
+	Seconds int64         `json:"seconds,omitempty"`
+	Parts   []Part        `json:"parts"`
 }
 
-// Part is what one part of a task cost: its runs, what they cost and the tokens they used, nil when none kept them.
+// Part is what one part of a task cost: its runs, what they cost, the tokens they used, nil when none kept them, and
+// how long they took.
 type Part struct {
-	Part   string        `json:"part"`
-	Runs   int           `json:"runs"`
-	USD    float64       `json:"usd"`
-	Tokens *agent.Tokens `json:"tokens,omitempty"`
+	Part    string        `json:"part"`
+	Runs    int           `json:"runs"`
+	USD     float64       `json:"usd"`
+	Tokens  *agent.Tokens `json:"tokens,omitempty"`
+	Seconds int64         `json:"seconds,omitempty"`
 }
 
 // Costly is one of the costliest tasks of a summary.
@@ -82,6 +85,7 @@ func costOf(r factory.Report, reasons []string) Cost {
 		}
 		p.Runs++
 		p.USD += spent[res]
+		p.Seconds += int64(res.Duration.Seconds())
 		if !res.Tokens.Zero() {
 			t := res.Tokens
 			if p.Tokens != nil {
@@ -116,6 +120,7 @@ func costOf(r factory.Report, reasons []string) Cost {
 		p.USD = dollars(p.USD)
 		c.Parts = append(c.Parts, *p)
 		c.USD += p.USD
+		c.Seconds += p.Seconds
 		if p.Tokens != nil {
 			t := *p.Tokens
 			if c.Tokens != nil {

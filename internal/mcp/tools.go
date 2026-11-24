@@ -729,6 +729,8 @@ type taskView struct {
 	Commits  []string    `json:"commits,omitempty"`
 	Changes  string      `json:"changes,omitempty"`
 	Worktree string      `json:"worktree,omitempty"`
+	// Branch is the branch its agent works on.
+	Branch string `json:"branch,omitempty"`
 	// Resume is the command that goes on with the task's agent in Claude Code, in its worktree, on ResumeOn: the
 	// computer that ran it, or kamar's server.
 	Resume   string `json:"resume,omitempty"`
@@ -906,7 +908,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if !ok {
 		return v, nil
 	}
-	v.Commits, v.Changes, v.Worktree = r.Commits, r.DiffStat, r.Worktree.Dir
+	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
