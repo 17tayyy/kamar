@@ -301,14 +301,14 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
   if (error)
     return (
       <div className="memory-view">
-        <Topbar crumbs={[{ to: "/memory", label: "Wong" }]} back="/memory" />
+        <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }]} back="/memory" />
         <Empty kind="search" title={t("memory.gone")} desc={error} />
       </div>
     );
   if (!data)
     return (
       <div className="memory-view">
-        <Topbar crumbs={[{ to: "/memory", label: "Wong" }]} back="/memory" />
+        <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }]} back="/memory" />
         <div className="wong-page">
           <Skeleton rows={8} />
         </div>
@@ -344,7 +344,7 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
 
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, { to: "/memory#shelf-" + n.shelf, label: shelfName(n.shelf) }, n.name]} back="/memory">
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, { to: "/memory#shelf-" + n.shelf, label: shelfName(n.shelf) }, n.name]} back="/memory">
         <div className="seg inline" role="group" aria-label={t("wong.view")}>
           <button className={raw ? "" : "on"} onClick={() => setRaw(false)} title={t("wong.page")}>
             <Eye size={13} /> <span className="desktop-only">{t("wong.page")}</span>

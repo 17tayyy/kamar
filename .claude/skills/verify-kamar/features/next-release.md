@@ -9,8 +9,8 @@ the release while preparing it; another that tries gets told who holds it and si
 ## Sub-features
 
 - `next-release-page` shows what the next release carries and how much is left to do.
-- `next-release-link` links it from Production, for every repository kamar follows on GitHub.
-- `next-release-hold` takes and lets go of the release from the page; the holder shows on the page and in Production.
+- `next-release-link` links it from Releases, for every repository kamar follows on GitHub.
+- `next-release-hold` takes and lets go of the release from the page; the holder shows on the page and in Releases.
 - `next-release-check` checks and unchecks an item, with who and when.
 - `next-release-mcp`: `get_next_release`, `take_release`, `drop_release` and `check_release_item`, refused with the
   holder for a session that does not hold it; `status` (`releases_held`) and `list_releases`
@@ -18,7 +18,7 @@ the release while preparing it; another that tries gets told who holds it and si
 
 ## How to get to it (user POV)
 
-- The sidebar's Production, at `/releases`, then `what it carries and what is left ›` in the card Next.
+- The rail's Releases, at `/releases`, then `what it carries and what is left ›` in the card Next.
 - `/releases/next/<owner>/<name>`.
 - From Claude Code, the four tools above, as a session (`CLAUDE_CODE_SESSION_ID`).
 

@@ -1,4 +1,4 @@
-import { Brain, Gauge, GitPullRequest, LayoutGrid, Plus, Rocket, Search, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
+import { Plus, Search, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
 import { notice, startNotices, type Notice } from "./notify";
@@ -22,22 +22,14 @@ import { NextRelease } from "./pages/NextRelease";
 import { Release } from "./pages/Release";
 import { Releases } from "./pages/Releases";
 import { Settings, SettingsNav } from "./pages/Settings";
+import { Rail, Tabbar } from "./components/Rail";
+import { sectionOf, sections } from "./sections";
 import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
 import { link, match, navigate, usePath } from "./router";
-import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { ContextMenuHost } from "./components/ContextMenu";
 import { moveInList, Shortcuts } from "./components/Shortcuts";
 import { scoped, useProject } from "./project";
-
-const nav = [
-  { to: "/", key: "nav.now", icon: Sun, section: "", jump: "n", phone: true },
-  { to: "/tasks", key: "nav.tasks", icon: LayoutGrid, section: "tasks", jump: "t", phone: true },
-  { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p", phone: true },
-  { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r", phone: true },
-  { to: "/memory", key: "nav.memory", icon: Brain, section: "memory", jump: "m", phone: true },
-  { to: "/metrics", key: "nav.metrics", icon: Gauge, section: "metrics", jump: "f", phone: false },
-] as const;
 
 function typing(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement;
@@ -55,8 +47,8 @@ function Shell() {
   const [taskText, setTaskText] = useState("");
   const [offline, setOffline] = useState(false);
   const pendingG = useRef(0);
-  const section = path.split("?")[0].split("/")[1] || "";
-  // backTo is where the settings' sidebar goes back to: the page the user was on before them.
+  const section = sectionOf(path);
+  // backTo is where Esc in the settings goes back to: the page the user was on before them.
   const backTo = useRef("/");
   if (section !== "settings") backTo.current = path;
   useLive(takeAgentEvent);
@@ -100,7 +92,7 @@ function Shell() {
       const k = e.key.toLowerCase();
       if (Date.now() - pendingG.current < 900) {
         pendingG.current = 0;
-        const to = nav.find((n) => n.jump === k);
+        const to = sections.find((n) => n.jump === k);
         if (to) navigate(to.to);
         return;
       }
@@ -154,11 +146,6 @@ function Shell() {
 
   const waiting = status?.proposals_waiting?.length || 0;
   const needs = waiting + (status?.waiting_for_user?.length || 0) + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);
-  const counts: Record<string, { n: number; hot: boolean }> = {
-    "": { n: needs, hot: needs > 0 },
-    tasks: { n: status?.running.length || 0, hot: false },
-    pulls: { n: status?.pending_merge.open || 0, hot: false },
-  };
   useEffect(() => {
     document.title = needs > 0 ? `(${needs}) Kamar` : "Kamar";
   }, [needs]);
@@ -174,69 +161,44 @@ function Shell() {
   else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
   else if (match("/metrics", path)) page = <Metrics />;
+  else if (match("/agents", path)) page = <Settings page="computers" agents />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
   else if (path.split("?")[0] === "/" || path.split("?")[0] === "") page = <Now onNewTask={newTask} />;
   else page = <NotFound />;
 
+  // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
+  let side;
+  if (section === "settings") side = <SettingsNav page={match("/settings/:page", path)?.page} />;
+  else if (section === "")
+    side = (
+      <>
+        <div className="side-tools">
+          <button className="search-btn" onClick={() => setPalette(true)}>
+            <Search size={14} /> {t("palette.search")}
+            <Keys k={["Mod", "K"]} />
+          </button>
+          <button className="square-btn" onClick={newTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
+            <Plus size={15} />
+          </button>
+        </div>
+        <div className="side-foot">
+          <Activity status={status} />
+          {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
+          <PlanRings plan={status?.plan} />
+        </div>
+      </>
+    );
+
   return (
-    <div className="app">
-      <aside className="side">
-        {section === "settings" ? (
-          <SettingsNav page={match("/settings/:page", path)?.page} back={backTo.current} />
-        ) : (
-          <>
-            <ProjectSwitcher />
-            <div className="side-tools">
-              <button className="search-btn" onClick={() => setPalette(true)}>
-                <Search size={14} /> {t("palette.search")}
-                <Keys k={["Mod", "K"]} />
-              </button>
-              <button className="square-btn" onClick={newTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
-                <Plus size={15} />
-              </button>
-            </div>
-            {nav.map((n) => {
-              const c = counts[n.section];
-              return (
-                <a key={n.to} className={"nav" + (section === n.section ? " on" : "")} {...link(n.to)}>
-                  <n.icon size={15} />
-                  {t(n.key)}
-                  {c && c.n > 0 && <span className={"count" + (c.hot ? " hot" : "")}>{c.n}</span>}
-                </a>
-              );
-            })}
-            <div className="side-foot">
-              <a className={"nav" + (section === "settings" ? " on" : "")} {...link("/settings")}>
-                <SettingsIcon size={15} />
-                {t("nav.settings")}
-              </a>
-              <Activity status={status} />
-              {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
-              <PlanRings plan={status?.plan} />
-            </div>
-          </>
-        )}
-      </aside>
+    <div className={"app" + (side ? " sided" : "")}>
+      <Rail section={section} waiting={needs} />
+      {side && <aside className="side">{side}</aside>}
       <main className="main">
         <div className="panel">{page}</div>
       </main>
-      <nav className="tabbar">
-        {nav
-          .filter((n) => n.phone)
-          .map((n) => {
-            const c = counts[n.section];
-            const on = section === n.section;
-            return (
-              <a key={n.to} className={on ? "on" : ""} {...link(n.to)}>
-                <n.icon size={22} strokeWidth={on ? 2.2 : 1.8} />
-                {t(n.key)}
-                {c?.hot && n.section === "" && <span className="count">{c.n}</span>}
-              </a>
-            );
-          })}
-      </nav>
+      <Tabbar section={section} waiting={needs} />
       <Toaster />
       <ContextMenuHost />
       {offline && (

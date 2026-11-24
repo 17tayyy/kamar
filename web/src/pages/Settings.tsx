@@ -6,7 +6,6 @@ import {
   RefreshCw,
   BellOff,
   BellRing,
-  ChevronLeft,
   ChevronRight,
   CircleDot,
   Cloud,
@@ -91,15 +90,12 @@ export function usePhone(): boolean {
   return phone;
 }
 
-// SettingsNav is the sidebar of the settings: back to where the user was, and the settings' pages.
-export function SettingsNav({ page, back }: { page?: string; back: string }) {
+// SettingsNav is the sidebar of the settings: their pages, by group.
+export function SettingsNav({ page }: { page?: string }) {
   const current = allPages.some((p) => p.id === page) ? page : allPages[0].id;
   return (
     <>
-      <a className="project-btn head set-back" {...link(back)}>
-        <ChevronLeft size={16} />
-        <span>{t("nav.settings")}</span>
-      </a>
+      <div className="set-side-title">{t("nav.settings")}</div>
       <div className="set-nav">
         {settingsPages.map((g) => (
           <div key={g.group}>
@@ -147,7 +143,8 @@ function SettingsMenu() {
   );
 }
 
-export function Settings({ page }: { page?: string }) {
+// Settings shows one page of the settings; with agents, it is the Agents section, which for now holds the computers.
+export function Settings({ page, agents }: { page?: string; agents?: boolean }) {
   const { data, error } = useData<SettingsData>("/settings");
   const [local, setLocal] = useState<SettingsData>();
   const phone = usePhone();
@@ -213,7 +210,11 @@ export function Settings({ page }: { page?: string }) {
     }
   return (
     <>
-      <Topbar crumbs={[{ to: "/settings", label: t("nav.settings") }, pageLabel(shown.label)]} back="/settings" />
+      {agents ? (
+        <Topbar crumbs={[t("nav.agents")]} />
+      ) : (
+        <Topbar crumbs={[{ to: "/settings", label: t("nav.settings") }, pageLabel(shown.label)]} back="/settings" />
+      )}
       <div className="scroll" key={shown.id}>
         <div className="settings page">
           {error && <div className="error">{t("common.error", { why: error })}</div>}

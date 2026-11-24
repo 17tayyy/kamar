@@ -68,7 +68,7 @@ export function Releases() {
   const many = nextRepos.length > 1;
   return (
     <>
-      <Topbar crumbs={[t("nav.releases")]} back="/pulls">
+      <Topbar crumbs={[t("nav.releases")]}>
         {repos.length > 1 && (
           <Select value={repo} onChange={setRepo} label={t("prop.repo")} align="right" options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
         )}
