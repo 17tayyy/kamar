@@ -470,7 +470,8 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
         {task.issue ? t("act.createdFrom", { issue: task.issue }) : t("act.created")}
       </Line>
       {task.started && (
-        <Line icon={Play} who="kamar" when={task.started}>
+        // task.started is its last start: a task gone on with started again, which its round says with its own time.
+        <Line icon={Play} who="kamar" when={rounds[0]?.started || task.started}>
           {task.machine ? t("act.startedOn", { name: task.machine }) : t("act.startedServer")}
         </Line>
       )}
