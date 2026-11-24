@@ -381,6 +381,10 @@ function Facts({ data }: { data: NextData }) {
           </dd>
         </>
       )}
+      <dt>{t("next.fact.errors")}</dt>
+      <dd className="faint" title={t("next.fact.errorsWhy")}>
+        {t("next.fact.errorsNone")}
+      </dd>
       {data.deploys === "tag" && (
         <>
           <dt>CI</dt>

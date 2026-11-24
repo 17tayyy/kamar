@@ -12,7 +12,8 @@ the release while preparing it; another that tries gets told who holds it and si
   a warning when the CI of the main branch fails (the deploy is stuck), What to watch (each risk with its pull
   request, issue and what to look at), On deploying (the steps to check, each with where it comes from), What it
   carries (the pull requests by the prefix of their titles: fixes, new features, other, minor) and, on the right, who
-  prepares it with Take it and Copy the notes, its facts (in production, PRs, what it touches, CI) and How it will be
+  prepares it with Take it and Copy the notes, its facts (in production, PRs, what it touches, errors, CI; errors says `Not available yet`, because kamar
+  reads no source of production errors: a source to connect, such as the repository's error tracker, is missing) and How it will be
   deployed, in four steps. It proposes the next version from the prefixes (`feat` a minor, `!` a major).
 - `next-release-link` links it from Releases: the section's sidebar lists each repository kamar follows on GitHub
   with its version in production and how much waits, and below the earlier releases of the one open; on the phone,
