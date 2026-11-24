@@ -125,6 +125,9 @@ landmarks: `h1`, `.feed` (a task's activity), `.props` (its properties), `.go-on
 `.evidence`, `.scroll` (the page's content), `.description` (a task's text, when it says more than its title). Assert
 text in English: the interface follows the browser's language.
 
+To compare with a mockup, `VK_SIZE=1440x900`, `VK_SCHEME=dark` and `VK_LOCALE=es-ES` before `$V browse` change the
+window, the color scheme and the language of that journey (a phone: `VK_SIZE=390x844`).
+
 ### The terminal: `V cli`
 
 The recipe of `plugin/skills/control-cli`, for commands that end on their own: the isolated environment, the output
