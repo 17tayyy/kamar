@@ -46,6 +46,9 @@ func (p *deskPublisher) Push(_ context.Context, w repo.Worktree) error {
 	return nil
 }
 
+// Public says the repository is private.
+func (p *deskPublisher) Public(context.Context) (bool, error) { return false, nil }
+
 func (p *deskPublisher) OpenPR(_ context.Context, pr github.PR) (github.Opened, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

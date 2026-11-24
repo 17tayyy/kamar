@@ -86,6 +86,10 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 			if t, err := w.Store.Get(id); err == nil && t.ID == id {
 				task = id
 			}
+		} else if factory.PublicBranch(p.Head) {
+			if task, err = w.Store.TaskOnBranch(p.Head); err != nil {
+				return err
+			}
 		}
 		before, berr := w.Store.GetPull(name, p.Number)
 		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {

@@ -362,6 +362,9 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 			return token
 		}
 		exec.Factory.Token = func(string) string { return fresh(ctx) }
+		exec.Factory.Visibility = func(ctx context.Context, source string) (bool, error) {
+			return github.PublicSource(ctx, source, fresh(ctx))
+		}
 		exec.Publisher = func(ctx context.Context, source string) (factory.Publisher, error) {
 			r, err := github.Upstream(ctx, source)
 			if err != nil {

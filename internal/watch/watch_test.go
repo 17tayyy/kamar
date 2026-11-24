@@ -212,6 +212,36 @@ func TestSyncFindsTheTaskOfABranchNamedAfterItsLinearIssue(t *testing.T) {
 	}
 }
 
+func TestSyncFindsTheTaskOfABranchOnAPublicRepository(t *testing.T) {
+	w := newWorld(t)
+	w.public = true
+	w.branch7 = factory.PublicBranchOf(w.taskID, "ENG-1")
+	if _, err := w.store.Add(store.Task{Source: w.src, Text: "Another task"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Finish(w.taskID, store.Done, []byte(`{"Worktree":{"Dir":"/w","Branch":"`+w.branch7+`"},"Public":true}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	var closed []string
+	w.watcher.Closed = func(_ context.Context, task string) { closed = append(closed, task) }
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if seven, _ := w.store.GetPull("acme/api", 7); seven.TaskID != w.taskID {
+		t.Errorf("#7 = %+v", seven)
+	}
+	if eight, _ := w.store.GetPull("acme/api", 8); eight.TaskID != "" {
+		t.Errorf("#8 = %+v", eight)
+	}
+	w.closed7 = true
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(closed, []string{w.taskID}) {
+		t.Errorf("closed = %v", closed)
+	}
+}
+
 func TestBriefNextBriefsWhatNeedsIt(t *testing.T) {
 	w := newWorld(t)
 	if err := w.watcher.Sync(context.Background()); err != nil {

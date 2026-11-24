@@ -114,3 +114,24 @@ func TestCleanupDeletesTheBranchOfALinearIssuesTaskWhateverItsWorktreeIsOn(t *te
 		t.Errorf("branches left in the clone: %q", got)
 	}
 }
+
+func TestCleanupDeletesTheBranchOfATaskOnAPublicRepository(t *testing.T) {
+	for _, issue := range []string{"", "INT-245"} {
+		fk := newFake(t)
+		f := fk.factory(t, false)
+		f.Visibility = func(context.Context, string) (bool, error) { return true, nil }
+		src := source(t)
+		r, _ := runAndPublish(t, f, Task{ID: "ab12cd34", Source: src, Issue: issue, Text: "Add work.txt"})
+		if want := PublicBranchOf("ab12cd34", issue); r.Worktree.Branch != want {
+			t.Fatalf("issue %q: branch %q, want %q", issue, r.Worktree.Branch, want)
+		}
+		clone := repo.CloneDir(f.Data, src)
+		git(t, clone, "branch", PublicBranchOf("ab12cd35", issue), "origin/main")
+		if err := f.Cleanup(context.Background(), src, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := git(t, clone, "branch", "--list", "change/*", "--format=%(refname:short)"); got != PublicBranchOf("ab12cd35", issue) {
+			t.Errorf("issue %q: branches left in the clone: %q", issue, got)
+		}
+	}
+}

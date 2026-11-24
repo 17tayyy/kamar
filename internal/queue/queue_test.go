@@ -78,6 +78,9 @@ func (p *fakePublisher) Push(ctx context.Context, w repo.Worktree) error {
 	return nil
 }
 
+// Public says the repository is private, as GitHub would.
+func (p *fakePublisher) Public(context.Context) (bool, error) { return false, nil }
+
 func (p *fakePublisher) Pushed(_ context.Context, _, sha string) (bool, error) {
 	return p.head != "" && p.head == sha, nil
 }

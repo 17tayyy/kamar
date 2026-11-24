@@ -28,7 +28,8 @@ func (r Report) Publishable() bool {
 }
 
 // Publish pushes the branch of a done task, or of one that needs a person, and opens a draft pull request for it. Its
-// title is the subject of the branch's first commit, marked when a person has to take over.
+// title is the subject of the branch's first commit, marked when a person has to take over. On a public repository,
+// as the publisher says it is now, the pull request is written for anyone to read.
 func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, error) {
 	if !r.Publishable() {
 		return github.Opened{}, ErrNotDone
@@ -38,7 +39,20 @@ func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (gi
 			return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
 		}
 	}
-	return p.OpenPR(ctx, f.PullRequest(r, t))
+	return p.OpenPR(ctx, f.PullRequest(r, t, PublicOn(ctx, p)))
+}
+
+// PublicOn says whether anyone may read what kamar writes through p: when its repository is public, as GitHub says
+// now, or when p cannot tell.
+func PublicOn(ctx context.Context, p Publisher) bool {
+	v, ok := p.(interface {
+		Public(ctx context.Context) (bool, error)
+	})
+	if !ok {
+		return true
+	}
+	public, err := v.Public(ctx)
+	return err != nil || public
 }
 
 // pushed says whether the repository's branch already has the last commit of the report, as when publishing again
@@ -54,8 +68,18 @@ func pushed(ctx context.Context, r Report, p Publisher) bool {
 	return err == nil && done
 }
 
-// PullRequest is the draft pull request of a task's branch as its report stands.
-func (f Factory) PullRequest(r Report, t Task) github.PR {
+// PullRequest is the draft pull request of a task's branch as its report stands. On a public repository it says only
+// what the agent wrote for anyone to read and how the checks went: neither the task, nor its issue, nor kamar.
+func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
+	if public {
+		return github.PR{
+			Title: publicTitle(r),
+			Head:  r.Worktree.Branch,
+			Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
+			Body:  publicBody(r),
+			Draft: true,
+		}
+	}
 	title := prTitle(r, t)
 	if r.NeedsHuman {
 		title = "[needs human] " + title
@@ -73,12 +97,54 @@ func (f Factory) PullRequest(r Report, t Task) github.PR {
 // fixes. Commits kamar made of what an agent left uncommitted do not count; with no other, it is the first line of the
 // task.
 func prTitle(r Report, t Task) string {
+	if c := mainCommit(r); c != "" {
+		return c
+	}
+	return clip(firstLine(t.Text), 72)
+}
+
+// mainCommit is the subject of the branch's first commit that is not one kamar made, or "" when it has none.
+func mainCommit(r Report) string {
 	for _, c := range r.Commits {
-		if !strings.HasPrefix(c, leftoversSubject) {
+		if !strings.HasPrefix(c, leftoversSubject) && !strings.HasPrefix(c, publicLeftoversSubject) {
 			return c
 		}
 	}
-	return clip(firstLine(t.Text), 72)
+	return ""
+}
+
+// publicTitle is prTitle for a public repository: with only kamar's commits, the first line of the agent's description.
+func publicTitle(r Report) string {
+	if c := mainCommit(r); c != "" {
+		return c
+	}
+	if d := firstLine(r.Description); d != "" {
+		return clip(strings.TrimRight(d, "."), 72)
+	}
+	return publicLeftoversSubject
+}
+
+// publicBody is the text of a task's pull request on a public repository: the description its agent wrote for anyone
+// to read and, below it, each check by its name and whether it passed.
+func publicBody(r Report) string {
+	var b strings.Builder
+	if d := strings.TrimSpace(r.Description); d != "" {
+		b.WriteString(d + "\n")
+	}
+	if gs := r.Last().Gates; len(gs) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("## " + english.checks + "\n\n")
+		for _, g := range gs {
+			state := english.passed
+			if !g.OK {
+				state = english.failed
+			}
+			fmt.Fprintf(&b, "- %s: %s\n", g.Gate.Name, state)
+		}
+	}
+	return b.String()
 }
 
 // prWords are the words of the text kamar adds to a pull request, in one language.
