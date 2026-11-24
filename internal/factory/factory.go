@@ -66,6 +66,8 @@ type Task struct {
 	Planned func(text string)
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
+	// public says the task's repository is for anyone to read, as Report.Public does.
+	public bool
 }
 
 // Limits bound the work: time for each agent run and, when set, its turns; time for each gate; and the rounds of
@@ -114,6 +116,18 @@ type Factory struct {
 	// Kamar, when set, is the kamar binary the hook of a task's agent runs to tell it the notes of the task's brain on
 	// the files it reads or changes.
 	Kamar string
+	// Visibility, when set, says whether a source's repository is public on GitHub, read each time. A repository it
+	// cannot tell of counts as public; with no Visibility, none does.
+	Visibility func(ctx context.Context, source string) (bool, error)
+}
+
+// public says whether what kamar writes in the source's repository, its task's branch and commits, anyone may read.
+func (f Factory) public(ctx context.Context, source string) bool {
+	if f.Visibility == nil {
+		return false
+	}
+	public, err := f.Visibility(ctx, source)
+	return err != nil || public
 }
 
 func (f Factory) address() string {
@@ -222,6 +236,13 @@ type Report struct {
 	Lost string `json:",omitempty"`
 	// Plan is what the planner made of the task's issue before its first round, when it had one.
 	Plan *Plan `json:",omitempty"`
+	// Public says the task's repository was public, or kamar could not tell, when its worktree was made: its branch
+	// and the commits kamar makes name neither kamar nor the task.
+	Public bool `json:",omitempty"`
+	// Description is what the agent wrote, at the end, for anyone who reads the pull request on a public repository,
+	// and Describe the run that asked it.
+	Description string        `json:",omitempty"`
+	Describe    *agent.Result `json:",omitempty"`
 }
 
 // Last is the last round, or a zero one before any.
@@ -245,6 +266,9 @@ func (r Report) Usage() agent.Usage {
 	}
 	if r.Plan != nil && r.Plan.Agent.Usage.Status != "" && len(r.Rounds) == 0 {
 		u = r.Plan.Agent.Usage
+	}
+	if r.Describe != nil && r.Describe.Usage.Status != "" {
+		u = r.Describe.Usage
 	}
 	if r.Learn != nil && r.Learn.Usage.Status != "" {
 		u = r.Learn.Usage
@@ -372,7 +396,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		r = *t.Prior
 		r.NeedsHuman, r.Why, r.Question = false, "", ""
 		if r.Worktree.Dir == "" {
-			if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
+			if r.Worktree, r.Public, err = f.worktree(ctx, t, r.ID); err != nil {
 				return r, err
 			}
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
@@ -397,7 +421,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 				return *t.Prior, err
 			}
 		}
-	} else if r.Worktree, err = f.worktree(ctx, t, r.ID); err != nil {
+	} else if r.Worktree, r.Public, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
 	} else if progress(); t.Plan {
 		if t, err = f.planned(ctx, t, &r, nil, progress); err != nil || !r.Plan.Ready() {
@@ -413,6 +437,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 	}
 	t.hook = f.fileHookFor(t, r.ID, r.Worktree)
+	t.public = r.Public
 	minorsHad = slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors })
 	// said is what the user told the agent besides the task, in earlier rounds, to go on and while it worked, for the
 	// reviewer to judge the change against.
@@ -470,6 +495,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			prompt += proofsAsk(points)
 		}
 		prompt += evidenceNote(evidence)
+		if t.public {
+			prompt += publicNote
+		}
 		prompt += f.writeIn(summaryIn)
 		started, _ := r.Worktree.Head(ctx)
 		round.Agent.SessionID, inFlight, sent = session, &round, session
@@ -677,6 +705,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	}
 	if r.Changes, err = r.Worktree.Changes(ctx, 1<<20); err != nil {
 		return r, err
+	}
+	if session != "" && ctx.Err() == nil && r.Publishable() && f.public(ctx, t.Source) {
+		if lastEvidence == "" && len(r.Rounds) > 0 {
+			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
+		}
+		r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree)
 	}
 	if f.Learn != nil && f.Learn() && session != "" && ctx.Err() == nil && (r.Done() || r.NeedsHuman) && r.Learn == nil {
 		if lastEvidence == "" && len(r.Rounds) > 0 {
@@ -910,6 +944,9 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	if err != nil || !dirty {
 		return false, err
 	}
+	if t.public {
+		return true, w.CommitAll(ctx, f.Identity, publicLeftoversSubject)
+	}
 	return true, w.CommitAll(ctx, f.Identity, leftoversSubject+"\n\nTask: "+firstLine(t.Text))
 }
 
@@ -936,12 +973,23 @@ func stillLeft(rounds []Round) []string {
 	return left
 }
 
-// leftoversSubject is the subject of the commit kamar makes of what an agent left uncommitted.
-const leftoversSubject = "Uncommitted work of the agent"
+// leftoversSubject is the subject of the commit kamar makes of what an agent left uncommitted, and
+// publicLeftoversSubject its subject on a public repository.
+const (
+	leftoversSubject       = "Uncommitted work of the agent"
+	publicLeftoversSubject = "Add remaining changes"
+)
 
-// worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time.
-func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, error) {
-	return f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), BranchOf(id, t.Issue))
+// worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time, on
+// a branch for anyone to read when its repository is public, which it reports.
+func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, bool, error) {
+	public := f.public(ctx, t.Source)
+	branch := BranchOf(id, t.Issue)
+	if public {
+		branch = PublicBranchOf(id, t.Issue)
+	}
+	w, err := f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), branch)
+	return w, public, err
 }
 
 // setup runs the repository's setup command in a new worktree, with where it is, its clone, the task and a free

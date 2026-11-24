@@ -100,6 +100,17 @@ func (f *agentFlags) factory(data string, onEvent func(agent.Event)) (factory.Fa
 			t, _ := github.TokenFor(r.Owner)
 			return t
 		},
+		Visibility: func(ctx context.Context, source string) (bool, error) {
+			r, err := github.Upstream(ctx, source)
+			if err != nil {
+				return false, err
+			}
+			t, err := github.TokenFor(r.Owner)
+			if err != nil {
+				return false, err
+			}
+			return github.PublicSource(ctx, source, t)
+		},
 	}, nil
 }
 

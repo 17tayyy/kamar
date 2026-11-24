@@ -42,6 +42,17 @@ func (s *Store) SetVisibility(repo string, public bool) error {
 	return err
 }
 
+// TaskOnBranch is the id of the latest task whose report has its worktree on branch, or "" when none has.
+func (s *Store) TaskOnBranch(branch string) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM tasks WHERE CASE WHEN json_valid(report) THEN json_extract(report, '$.Worktree.Branch') END = ?
+		ORDER BY created_at DESC LIMIT 1`, branch).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // Visibilities says, by "owner/name", which repositories are "public" and which "private", as far as kamar knows.
 func (s *Store) Visibilities() (map[string]string, error) {
 	rows, err := s.db.Query(`SELECT repo, visibility FROM synced WHERE visibility != ''`)

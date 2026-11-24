@@ -271,7 +271,7 @@ func TestThePullRequestSaysWhatWasVerifiedAndLinksTheTask(t *testing.T) {
 	r := doneReport()
 	r.Rounds[0].Agent.Text = "Added x.\nVerified: opened the page; it says hello."
 	r.Rounds[0].Verified = "opened the page; it says hello."
-	pr := Factory{Address: func() string { return "https://kamar.example.com/" }}.PullRequest(r, Task{Text: "Add x"})
+	pr := Factory{Address: func() string { return "https://kamar.example.com/" }}.PullRequest(r, Task{Text: "Add x"}, false)
 	for _, want := range []string{"## What the agent says\n\nAdded x.\n", "## Verified\n\nopened the page; it says hello.",
 		"in kamar: https://kamar.example.com/tasks/ab12"} {
 		if !strings.Contains(pr.Body, want) {
@@ -281,7 +281,7 @@ func TestThePullRequestSaysWhatWasVerifiedAndLinksTheTask(t *testing.T) {
 	if strings.Count(pr.Body, "it says hello") != 1 || strings.Contains(pr.Body, ".png") {
 		t.Errorf("the body:\n%s", pr.Body)
 	}
-	if body := (Factory{}).PullRequest(r, Task{Text: "Add x"}).Body; strings.Contains(body, "/tasks/") {
+	if body := (Factory{}).PullRequest(r, Task{Text: "Add x"}, false).Body; strings.Contains(body, "/tasks/") {
 		t.Errorf("without an address, the body links:\n%s", body)
 	}
 	es := prBody(r, Task{Text: "Añade x"}, "español", "https://k.example")

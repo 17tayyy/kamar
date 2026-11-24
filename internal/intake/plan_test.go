@@ -91,6 +91,9 @@ type publisher struct {
 
 func (p *publisher) Push(context.Context, repo.Worktree) error { return nil }
 
+// Public says the repository is private.
+func (p *publisher) Public(context.Context) (bool, error) { return false, nil }
+
 func (p *publisher) OpenPR(_ context.Context, pr github.PR) (github.Opened, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

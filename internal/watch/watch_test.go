@@ -212,6 +212,36 @@ func TestSyncFindsTheTaskOfABranchNamedAfterItsLinearIssue(t *testing.T) {
 	}
 }
 
+func TestSyncFindsTheTaskOfABranchOnAPublicRepository(t *testing.T) {
+	w := newWorld(t)
+	w.public = true
+	w.branch7 = factory.PublicBranchOf(w.taskID, "ENG-1")
+	if _, err := w.store.Add(store.Task{Source: w.src, Text: "Another task"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Finish(w.taskID, store.Done, []byte(`{"Worktree":{"Dir":"/w","Branch":"`+w.branch7+`"},"Public":true}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	var closed []string
+	w.watcher.Closed = func(_ context.Context, task string) { closed = append(closed, task) }
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if seven, _ := w.store.GetPull("acme/api", 7); seven.TaskID != w.taskID {
+		t.Errorf("#7 = %+v", seven)
+	}
+	if eight, _ := w.store.GetPull("acme/api", 8); eight.TaskID != "" {
+		t.Errorf("#8 = %+v", eight)
+	}
+	w.closed7 = true
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(closed, []string{w.taskID}) {
+		t.Errorf("closed = %v", closed)
+	}
+}
+
 func TestBriefNextBriefsWhatNeedsIt(t *testing.T) {
 	w := newWorld(t)
 	if err := w.watcher.Sync(context.Background()); err != nil {
@@ -539,4 +569,45 @@ func TestATaskGoesOnOnlyWithTheFailuresOfACIThatRan(t *testing.T) {
 		t.Errorf("kamar said %q", *said)
 	}
 	t.Logf("kamar said: %q\nthe task's reply:\n%s", *said, task.Reply)
+}
+
+func TestAPullRequestOpenedBeforeItsRepositoryWasPublicIsRewrittenOnce(t *testing.T) {
+	for _, public := range []bool{true, false} {
+		w := newWorld(t)
+		w.public = public
+		report := `{"ID":"` + w.taskID + `","Worktree":{"Dir":"/w","Branch":"kamar/` + w.taskID + `","Base":"origin/main"},` +
+			`"Commits":["Retry the webhooks"],"Rounds":[{"Number":1,"Agent":{"Text":"Done for Bob."},` +
+			`"Gates":[{"Gate":{"Name":"test","Command":"go test ./..."},"OK":true}]}]}`
+		if err := w.store.Finish(w.taskID, store.Done, []byte(report), ""); err != nil {
+			t.Fatal(err)
+		}
+		var edits []github.PR
+		w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+			if r.Method != http.MethodPatch || r.URL.Path != "/repos/acme/api/pulls/7" {
+				return false
+			}
+			var pr github.PR
+			json.NewDecoder(r.Body).Decode(&pr)
+			edits = append(edits, pr)
+			rw.Write([]byte(`{}`))
+			return true
+		}
+		for range 2 {
+			if err := w.watcher.Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !public {
+			if len(edits) != 0 {
+				t.Errorf("a private repository's pull request was edited: %+v", edits)
+			}
+			continue
+		}
+		if len(edits) != 1 {
+			t.Fatalf("edits = %+v", edits)
+		}
+		if e := edits[0]; e.Title != "Retry the webhooks" || e.Body != "Retry the webhooks\n\n## Checks\n\n- test: passed\n" {
+			t.Errorf("the pull request was rewritten as %+v", e)
+		}
+	}
 }

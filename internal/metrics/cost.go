@@ -17,7 +17,8 @@ const (
 	PartTrial = "trial"
 	// PartReviewer is the reviewer reading the change.
 	PartReviewer = "reviewer"
-	// PartLearn is the agent saying what it learned, at the end.
+	// PartLearn is the agent saying, at the end, what it learned and, on a public repository, what its pull request
+	// says.
 	PartLearn = "learn"
 	// PartNotes is the reviewer of the notes the agent learned.
 	PartNotes = "notes"
@@ -105,6 +106,7 @@ func costOf(r factory.Report, reasons []string) Cost {
 			add(PartReviewer, &rd.Review.Agent)
 		}
 	}
+	add(PartLearn, r.Describe)
 	add(PartLearn, r.Learn)
 	add(PartNotes, r.NoteReview)
 	c := Cost{Parts: []Part{}}

@@ -336,16 +336,28 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error 
 	if err != nil {
 		return err
 	}
-	if err := p.Push(ctx, r.Worktree); err != nil {
-		return err
-	}
+	public := factory.PublicOn(ctx, p)
 	ed, ok := p.(interface {
 		EditPR(ctx context.Context, number int, pr github.PR) error
 	})
+	task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
+	if public && !r.Public {
+		// The branch shows the task: its new commits stay here, but its pull request's title and text are rewritten
+		// for anyone to read.
+		if ok && t.PRNumber != 0 {
+			if err := ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, true)); err != nil {
+				return err
+			}
+		}
+		return factory.ErrMadePrivate
+	}
+	if err := p.Push(ctx, r.Worktree); err != nil {
+		return err
+	}
 	if !ok || t.PRNumber == 0 {
 		return nil
 	}
-	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}))
+	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, public))
 }
 
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.
