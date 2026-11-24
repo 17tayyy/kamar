@@ -18,11 +18,13 @@ import (
 )
 
 // conflictWorld is a world where another pull request, #9, merged into main first and changed retry.go, which #7, the
-// task's, adds too: GitHub says of each open pull request what states has, and of #7's base, main, its head.
+// task's, adds too: GitHub says of each open pull request what states has, and of #7's base the commit ghBase, main's
+// head unless a test makes it older.
 type conflictWorld struct {
 	*world
 	states  map[int]string
 	baseSHA string
+	ghBase  string
 	said    *[]string
 }
 
@@ -46,7 +48,7 @@ func newConflictWorld(t *testing.T) *conflictWorld {
 				mergeable = "true"
 			}
 			fmt.Fprintf(rw, `{"state":"open","draft":false,"merged":false,"mergeable":%s,"mergeable_state":%q,"head":{"sha":%q},"base":{"ref":"main","sha":%q}}`,
-				mergeable, c.states[n], head, c.baseSHA)
+				mergeable, c.states[n], head, c.ghBase)
 		default:
 			return false
 		}
@@ -69,6 +71,7 @@ func (c *conflictWorld) moveBase(t *testing.T, subject string) {
 	git(t, c.src, "add", "retry.go")
 	git(t, c.src, "commit", "--quiet", "-m", subject)
 	c.baseSHA = git(t, c.src, "rev-parse", "HEAD")
+	c.ghBase = c.baseSHA
 }
 
 // done has the task's run end done, as it does after each round.
@@ -98,7 +101,7 @@ func TestAPullRequestThatConflictsWithItsBaseHasItsTaskCatchUpOncePerHeadAndBase
 	if task.State != store.Queued || !strings.HasPrefix(task.Reply, BaseFix+" #7, main, moved on to "+c.baseSHA[:7]) {
 		t.Fatalf("the task does not go on to catch up with its base: %s %q", task.State, task.Reply)
 	}
-	for _, want := range []string{"Retry with backoff (#9)", "The files that conflict:\n- retry.go\n", "git merge " + c.baseSHA, "run your gates again", "keeping what both sides meant"} {
+	for _, want := range []string{"Retry with backoff (#9)", "The files that conflict:\n- retry.go\n", "git fetch origin main, then git merge origin/main", "run your gates again", "keeping what both sides meant"} {
 		if !strings.Contains(task.Reply, want) {
 			t.Errorf("the task is not told %q:\n%s", want, task.Reply)
 		}
@@ -219,4 +222,43 @@ func TestTrustCountsTheRoundThatCaughtUpAsKamarsOwn(t *testing.T) {
 		t.Errorf("interventions = %+v", m.Interventions)
 	}
 	t.Logf("reasons %v, interventions %+v", m.Reasons, m.Interventions)
+}
+
+func TestTheTaskIsToldOfTheBaseAsItIsNowNotAsGitHubLastSawIt(t *testing.T) {
+	c := newConflictWorld(t)
+	// GitHub's base.sha stays where main was at #7's last push, before #9 merged.
+	c.ghBase = c.merge6
+	task := c.follow(t)
+	if task.State != store.Queued {
+		t.Fatalf("the task does not go on: %s", task.State)
+	}
+	for _, want := range []string{"moved on to " + c.baseSHA[:7], "Retry with backoff (#9)", "The files that conflict:\n- retry.go\n", "git merge origin/main"} {
+		if !strings.Contains(task.Reply, want) {
+			t.Errorf("the task is not told %q:\n%s", want, task.Reply)
+		}
+	}
+	if strings.Contains(task.Reply, c.merge6[:7]) {
+		t.Errorf("the task is told of the base GitHub last saw, %s:\n%s", c.merge6[:7], task.Reply)
+	}
+	t.Logf("the task's reply:\n%s", task.Reply)
+}
+
+func TestARoundThatEndsDoneWithTheConflictStillThereLeavesItToTheUser(t *testing.T) {
+	c := newConflictWorld(t)
+	if task := c.follow(t); task.State != store.Queued {
+		t.Fatalf("the task does not go on: %s", task.State)
+	}
+	c.done(t)
+	if task := c.follow(t); task.State != store.Done {
+		t.Fatalf("a round just ended, whose commit may not be pushed yet, is left to the user: %s %q", task.State, task.Error)
+	}
+	c.watcher.now = func() time.Time { return time.Now().Add(baseSettle + time.Minute) }
+	task := c.follow(t)
+	if task.State != store.NeedsHuman || !strings.Contains(task.Error, "#7 still conflicts with main: its agent did not bring it up to date") {
+		t.Fatalf("the round that settled nothing does not leave the task to the user: %s %q", task.State, task.Error)
+	}
+	if replies, _ := c.store.RepliesOf(c.taskID); len(replies) != 1 {
+		t.Errorf("kamar had the task go on %d times", len(replies))
+	}
+	t.Logf("kamar said: %q\nthe task waits with: %s", *c.said, task.Error)
 }

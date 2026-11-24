@@ -182,6 +182,11 @@ func (c Clone) Has(ctx context.Context, rev string) bool {
 	return err == nil
 }
 
+// Resolve is the commit rev names in the clone.
+func (c Clone) Resolve(ctx context.Context, rev string) (string, error) {
+	return git(ctx, c.Dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
+}
+
 // Conflicts lists the files that conflict when theirs is merged into ours, none when they merge clean. It merges in
 // memory, leaving the clone as it was.
 func (c Clone) Conflicts(ctx context.Context, ours, theirs string) ([]string, error) {
