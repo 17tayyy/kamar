@@ -679,7 +679,7 @@ export interface Interventions {
   by_kamar?: number;
 }
 
-export type RoundReason = "task" | "gates" | "review" | "minors" | "person" | "kamar" | "evidence" | "unfinished";
+export type RoundReason = "task" | "gates" | "review" | "minors" | "person" | "kamar" | "base" | "evidence" | "unfinished";
 
 export interface MetricsTask {
   id: string;

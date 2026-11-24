@@ -38,7 +38,8 @@ type Config struct {
 	// ReviewNotes, when false, leaves every note a task learned waiting for the user; otherwise a reviewer checks each
 	// note of a project against the code and the brain, and kamar keeps on its own those it approves.
 	ReviewNotes *bool `yaml:"review_notes,omitempty" json:"review_notes"`
-	// CIFix, when false, keeps kamar from having a task's agent fix the CI of its pull request when it fails.
+	// CIFix, when false, keeps kamar from having a task's agent fix the CI of its pull request when it fails, or bring it
+	// up to date when it conflicts with its base.
 	CIFix *bool `yaml:"ci_fix,omitempty" json:"ci_fix"`
 	// Brain is how kamar keeps the user's brain true.
 	Brain BrainUpkeep `yaml:"brain,omitempty" json:"brain"`
@@ -104,8 +105,8 @@ func (c Config) Learns() bool { return c.Learn == nil || *c.Learn }
 // when it approves them, as it does unless told not to.
 func (c Config) ReviewsNotes() bool { return c.ReviewNotes == nil || *c.ReviewNotes }
 
-// FixesCI says whether kamar has a task's agent fix its pull request's failing CI on its own, as it does unless told
-// not to.
+// FixesCI says whether kamar has a task's agent fix its pull request's failing CI, and its conflicts with its base, on
+// its own, as it does unless told not to.
 func (c Config) FixesCI() bool { return c.CIFix == nil || *c.CIFix }
 
 // BrainUpkeep is how kamar keeps the user's brain true: whether it checks each note against what it cites on its

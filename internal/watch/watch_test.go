@@ -126,6 +126,9 @@ func newWorld(t *testing.T) *world {
 			rw.Write([]byte(`[{"filename":"retry.go","status":"added"},{"filename":"webhooks.go","status":"modified"}]`))
 		case strings.HasSuffix(r.URL.Path, "/pulls/8/files"):
 			rw.Write([]byte(`[{"filename":"webhooks.go","status":"modified"}]`))
+		case r.Method == http.MethodGet && (r.URL.Path == "/repos/acme/api/pulls/7" || r.URL.Path == "/repos/acme/api/pulls/8"):
+			head := map[bool]string{true: w.head7, false: w.head8}[strings.HasSuffix(r.URL.Path, "/7")]
+			fmt.Fprintf(rw, `{"state":"open","draft":false,"merged":false,"mergeable":true,"mergeable_state":"clean","head":{"sha":%q},"base":{"ref":"main","sha":%q}}`, head, w.merge6)
 		default:
 			rw.Write([]byte(`[{"filename":"six.go","status":"added"}]`))
 		}
