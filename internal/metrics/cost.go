@@ -26,7 +26,7 @@ const (
 )
 
 // partOrder is the order the parts of a cost are given in.
-var partOrder = []string{PartPlan, ForTask, ForGates, ForReview, ForEvidence, ForUnfinished, ForMinors, ForPerson, ForKamar, PartTrial, PartReviewer, PartLearn, PartNotes}
+var partOrder = []string{PartPlan, ForTask, ForGates, ForReview, ForEvidence, ForUnfinished, ForMinors, ForPerson, ForKamar, ForBase, PartTrial, PartReviewer, PartLearn, PartNotes}
 
 // CostNote says what the costs are: with a subscription plan, nobody pays them.
 const CostNote = "Costs are estimates: Claude Code's total_cost_usd, what the runs would cost at API prices, each run " +

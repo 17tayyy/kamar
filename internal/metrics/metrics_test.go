@@ -151,6 +151,28 @@ func TestEachTaskSaysItsRoundsWhyAndWhoSteppedIn(t *testing.T) {
 			interventions: Interventions{Kamar: 1},
 		},
 		{
+			name: "gone on by kamar to catch up with a base it conflicts with",
+			in: Input{Task: withPR(seeded(t, "base", store.Done, []factory.Round{
+				{Number: 1, Gates: passed, Review: approve},
+				{Number: 2, Told: "Kamar: the base of your pull request #7, main, moved on", Gates: passed, Review: approve},
+			}, "")), Replies: []store.Reply{{After: store.Done, By: store.ByKamar}}},
+			reasons:       []string{ForTask, ForBase},
+			firstPass:     true,
+			autonomous:    true,
+			interventions: Interventions{Kamar: 1},
+		},
+		{
+			name: "caught up with its base before kamar recorded who had it go on",
+			in: Input{Task: withPR(seeded(t, "base-legacy", store.Done, []factory.Round{
+				{Number: 1, Gates: passed, Review: approve},
+				{Number: 2, Told: "Kamar: the base of your pull request #7, main, moved on", Gates: passed, Review: approve},
+			}, ""))},
+			reasons:       []string{ForTask, ForBase},
+			firstPass:     true,
+			autonomous:    true,
+			interventions: Interventions{Kamar: 1},
+		},
+		{
 			name: "done without the pull request it wanted",
 			in: func() Input {
 				task := seeded(t, "unpublished", store.Done, []factory.Round{{Number: 1, Gates: passed, Review: approve}}, "")

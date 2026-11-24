@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -15,12 +17,23 @@ import (
 )
 
 // After a task's pull request is open, kamar follows it: when its CI fails, the task's agent goes on with what
-// failed, twice at most; and a pull request the user asked to merge when ready is marked ready once its checks pass
-// and merged as soon as GitHub lets it.
+// failed, twice at most; when it conflicts with its base, the agent brings it up to date, twice at most too; and a pull
+// request the user asked to merge when ready is marked ready once its checks pass and merged as soon as GitHub lets it.
 
 // CIFixes is how many times a task's agent goes on with its pull request's failing CI before kamar leaves it to the
 // user.
 const CIFixes = 2
+
+// BaseFixes is how many times a task's agent brings its pull request up to date with a base it conflicts with before
+// kamar leaves it to the user.
+const BaseFixes = 2
+
+// baseSettle is how long after its round ended done kamar waits for what the agent did to reach the pull request
+// before it takes a conflict still there for the agent's not settling it: pushing can take up to 10 minutes.
+const baseSettle = 15 * time.Minute
+
+// BaseFix starts what kamar tells a task's agent to bring its pull request up to date with its base.
+const BaseFix = "Kamar: the base of your pull request"
 
 // AutoMerge is the flag that says a pull request is to be merged when ready, by how: merge, squash or rebase.
 func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%s#%d", name, number) }
@@ -44,6 +57,11 @@ func (w *Watcher) Follow(ctx context.Context) error {
 			auto := w.automerging(r, name, p)
 			if (p.TaskID == "" || !(fixes || auto)) && method == "" {
 				continue
+			}
+			if fixes && p.TaskID != "" {
+				if err := w.fixBase(ctx, r, client, gr, p); err != nil {
+					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+				}
 			}
 			checks, err := client.Checks(ctx, gr, p.Pull.HeadSHA)
 			if err != nil {
@@ -173,6 +191,118 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	}
 	w.say("%s's CI failed: task %s goes on to fix it (%d of %d)", repo.Name(t.Source), t.ID, n+1, CIFixes)
 	return nil
+}
+
+// fixBase has a done task's agent bring its pull request up to date when GitHub says it conflicts with its base: once
+// for each head and base, and BaseFixes times at most, after which the task waits for the user.
+func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull) error {
+	t, err := w.Store.Get(p.TaskID)
+	if err != nil || t.State != store.Done {
+		return nil
+	}
+	var rep factory.Report
+	if json.Unmarshal(t.Report, &rep) != nil || rep.Worktree.Dir == "" {
+		return nil
+	}
+	st, err := client.PullState(ctx, gr, p.Pull.Number)
+	if err != nil {
+		return err
+	}
+	// GitHub says mergeable false only for conflicts, and leaves it null while it works it out.
+	conflicts := st.MergeableState == "dirty" || st.Mergeable != nil && !*st.Mergeable
+	if st.Merged || st.State != "open" || !conflicts {
+		return nil
+	}
+	key := "basefix:" + t.ID
+	last, _, _ := w.Store.Flag(key)
+	tries, pair, _ := strings.Cut(last, " ")
+	n, _ := strconv.Atoi(tries)
+	// GitHub's base.sha may be the base's head at the pull request's last push, not now: it only tells pairs apart.
+	at := st.HeadSHA + " " + st.BaseSHA
+	if pair == at {
+		// The task went on for this pair, so done again it ran the round kamar asked for: with no question, and nothing
+		// pushed that settles it once pushing had time.
+		if w.clock().Sub(t.Finished) < baseSettle {
+			return nil
+		}
+		why := fmt.Sprintf("its pull request #%d still conflicts with %s: its agent did not bring it up to date", p.Pull.Number, p.Pull.Base)
+		if err := w.Store.Hold(t.ID, why); err != nil {
+			return err
+		}
+		w.say("%s#%d still conflicts with %s after its agent went on: task %s waits for you", repo.Name(t.Source), p.Pull.Number, p.Pull.Base, t.ID)
+		return nil
+	}
+	if n >= BaseFixes {
+		why := fmt.Sprintf("its pull request #%d still conflicts with %s after kamar had its agent bring it up to date %d times", p.Pull.Number, p.Pull.Base, n)
+		if err := w.Store.Hold(t.ID, why); err != nil {
+			return err
+		}
+		if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", n, at)); err != nil {
+			return err
+		}
+		w.say("%s#%d conflicts with %s again: task %s waits for you", repo.Name(t.Source), p.Pull.Number, p.Pull.Base, t.ID)
+		return nil
+	}
+	tip, files, came := w.baseNews(ctx, r, gr, client.Token, p, st)
+	base := p.Pull.Base
+	var b strings.Builder
+	moved := ""
+	if tip != "" {
+		moved = " to " + short(tip)
+	}
+	fmt.Fprintf(&b, "%s #%d, %s, moved on%s and the pull request conflicts with it on commit %s: GitHub cannot merge it, and its CI does not run.\n",
+		BaseFix, p.Pull.Number, base, moved, short(st.HeadSHA))
+	if len(came) > 0 {
+		fmt.Fprintf(&b, "\nWhat came into %s since your branch left it:\n", base)
+		for _, c := range came {
+			fmt.Fprintf(&b, "- %s %s\n", c.SHA, c.Subject)
+		}
+	}
+	if len(files) > 0 {
+		b.WriteString("\nThe files that conflict:\n")
+		for _, f := range files {
+			fmt.Fprintf(&b, "- %s\n", f)
+		}
+	}
+	fmt.Fprintf(&b, "\nMerge %s into your branch (git fetch origin %s, then git merge origin/%s), resolve the conflicts keeping what both sides "+
+		"meant, run your gates again, commit the merge and stop; kamar pushes it. Do not rebase: the pull request's commits stay. "+
+		"If you cannot resolve them, say why and ask the user.\n", base, base, base)
+	if err := w.Store.GoOnForKamar(t.ID, b.String()); err != nil {
+		return err
+	}
+	if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", n+1, at)); err != nil {
+		return err
+	}
+	w.say("%s#%d conflicts with %s: task %s goes on to bring it up to date (%d of %d)", repo.Name(t.Source), p.Pull.Number, base, t.ID, n+1, BaseFixes)
+	return nil
+}
+
+// baseNews is what kamar's clone of the repository, fetched now, knows of a pull request that conflicts with its base:
+// the base's head, the files that conflict and the commits that came into the base since its branch left it. Without
+// the clone, it is nothing.
+func (w *Watcher) baseNews(ctx context.Context, r config.Repo, gr github.Repo, token string, p store.Pull, st github.State) (string, []string, []repo.Commit) {
+	var tip string
+	var files []string
+	var came []repo.Commit
+	dir := repo.CloneDir(w.Factory.Data, r.Source)
+	repo.Locked(dir, func() {
+		clone, err := repo.Sync(ctx, r.Source, dir, token)
+		if err != nil {
+			return
+		}
+		if !clone.Has(ctx, st.HeadSHA) {
+			_ = clone.Fetch(ctx, w.fetchURL(gr), token, fmt.Sprintf("+refs/pull/%d/head:refs/kamar/pull/%d", p.Pull.Number, p.Pull.Number))
+		}
+		if tip, err = clone.Resolve(ctx, "origin/"+p.Pull.Base); err != nil || !clone.Has(ctx, st.HeadSHA) {
+			return
+		}
+		files, _ = clone.Conflicts(ctx, st.HeadSHA, tip)
+		came, _ = clone.Commits(ctx, st.HeadSHA, tip, 20)
+	})
+	if len(files) > 30 {
+		files = append(files[:30], "…")
+	}
+	return tip, files, came
 }
 
 // notStarted is the line where GitHub said it did not start a check's job for the account's billing (failed payments,

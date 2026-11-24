@@ -30,6 +30,9 @@ const (
 	ForPerson = "person"
 	// ForKamar is a round kamar started on its own after the task ended, as for a failing CI.
 	ForKamar = "kamar"
+	// ForBase is a round kamar started on its own after the task ended to bring its pull request up to date with a base
+	// it conflicts with.
+	ForBase = "base"
 	// ForEvidence is a round that gives the evidence the round before's map lacked, which kamar sent back before a review.
 	ForEvidence = "evidence"
 	// ForUnfinished is a round that finishes what the agent's run before left when it stopped short.
@@ -40,6 +43,7 @@ const (
 // recorded tell who had them go on.
 const (
 	ciFix        = "Kamar: the CI of your pull request"
+	baseFix      = "Kamar: the base of your pull request"
 	secretStored = "Kamar: the user stored the secret"
 )
 
@@ -221,7 +225,7 @@ func Measure(in Input, loc *time.Location) Task {
 		if k < legacy {
 			rd, before := r.Rounds[i], r.Rounds[i-1]
 			switch {
-			case strings.HasPrefix(rd.Told, ciFix):
+			case strings.HasPrefix(rd.Told, ciFix), strings.HasPrefix(rd.Told, baseFix):
 				m.Interventions.Kamar++
 				byKamar[i] = true
 			case before.Asked != "" || strings.HasPrefix(rd.Told, secretStored):
@@ -314,6 +318,8 @@ func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
 	switch {
 	case i == 0:
 		return ForTask
+	case rd.Told != "" && byKamar && strings.HasPrefix(rd.Told, baseFix):
+		return ForBase
 	case rd.Told != "" && byKamar:
 		return ForKamar
 	case rd.Told != "":

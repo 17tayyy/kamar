@@ -546,6 +546,14 @@ func (s *Store) goOn(id, reply, by string) error {
 	return tx.Commit()
 }
 
+// Hold leaves a done task to the user, needing a person for why, as when kamar no longer has its agent go on with its
+// pull request on its own. Only a done task can be held.
+func (s *Store) Hold(id, why string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ? WHERE id = ? AND state = ?`,
+		NeedsHuman, why, stamp(time.Now()), id, Done)
+	return affected(res, err, fmt.Errorf("task %s is not done", id))
+}
+
 // SetPR records the pull request a task got.
 func (s *Store) SetPR(id string, number int, url string) error {
 	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ? WHERE id = ?`, number, url, id)

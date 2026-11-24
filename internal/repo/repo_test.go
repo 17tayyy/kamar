@@ -344,3 +344,38 @@ func TestPushingAWorktreeThatIsNotHereSaysSo(t *testing.T) {
 		t.Errorf("Push = %v", err)
 	}
 }
+
+func TestConflictsListsTheFilesBothSidesChangedApart(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	write := func(file, text string) {
+		if err := os.WriteFile(filepath.Join(src, file), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(t, src, "git", "switch", "--quiet", "-c", "task")
+	write("README.md", "hello from the task\n")
+	write("task.go", "package task\n")
+	run(t, src, "git", "add", ".")
+	run(t, src, "git", "commit", "--quiet", "-m", "task")
+	run(t, src, "git", "switch", "--quiet", "main")
+	write("other.go", "package other\n")
+	run(t, src, "git", "add", ".")
+	run(t, src, "git", "commit", "--quiet", "-m", "other")
+	clean := run(t, src, "git", "rev-parse", "HEAD")
+	write("README.md", "hello from main\n")
+	run(t, src, "git", "commit", "--quiet", "-am", "readme")
+	c := Clone{Dir: src}
+	if files, err := c.Conflicts(ctx, "task", clean); err != nil || len(files) != 0 {
+		t.Errorf("a base that merges clean has conflicts: %v, %v", files, err)
+	}
+	if files, err := c.Conflicts(ctx, "task", "main"); err != nil || !slices.Equal(files, []string{"README.md"}) {
+		t.Errorf("Conflicts = %v, %v", files, err)
+	}
+	if status := run(t, src, "git", "status", "--porcelain"); status != "" {
+		t.Errorf("finding the conflicts left the clone changed: %q", status)
+	}
+	if _, err := c.Conflicts(ctx, "task", "nothing"); err == nil {
+		t.Error("a commit that does not exist has no error")
+	}
+}

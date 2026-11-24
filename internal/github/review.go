@@ -21,6 +21,7 @@ type State struct {
 	Mergeable      *bool  `json:"mergeable"`
 	MergeableState string `json:"mergeable_state"`
 	HeadSHA        string `json:"head_sha"`
+	BaseSHA        string `json:"base_sha"`
 }
 
 // PullState reads where a pull request stands.
@@ -36,6 +37,9 @@ func (c Client) PullState(ctx context.Context, r Repo, number int) (State, error
 		Head           struct {
 			SHA string `json:"sha"`
 		} `json:"head"`
+		Base struct {
+			SHA string `json:"sha"`
+		} `json:"base"`
 	}
 	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/pulls/%d", r, number), nil, &a)
 	if err != nil {
@@ -45,7 +49,7 @@ func (c Client) PullState(ctx context.Context, r Repo, number int) (State, error
 		return State{}, fmt.Errorf("github: reading %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
 	}
 	return State{NodeID: a.NodeID, Body: a.Body, Draft: a.Draft, State: a.State, Merged: a.Merged, Mergeable: a.Mergeable,
-		MergeableState: a.MergeableState, HeadSHA: a.Head.SHA}, nil
+		MergeableState: a.MergeableState, HeadSHA: a.Head.SHA, BaseSHA: a.Base.SHA}, nil
 }
 
 // Check is a check run or a commit status on a pull request's head.

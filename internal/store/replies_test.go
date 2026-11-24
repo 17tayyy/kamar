@@ -109,3 +109,23 @@ func TestMessagesAndMergesAreCountedByTask(t *testing.T) {
 		t.Errorf("Merges = %v, %v, %v", byTask, byURL, err)
 	}
 }
+
+func TestHoldLeavesOnlyADoneTaskToTheUser(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/r", Text: "x"})
+	if err := s.Hold(task.ID, "why"); err == nil {
+		t.Error("a queued task was held")
+	}
+	s.Claim()
+	s.Finish(task.ID, Done, nil, "")
+	if err := s.Hold(task.ID, "its pull request still conflicts with main"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != NeedsHuman || got.Error != "its pull request still conflicts with main" || got.Finished.IsZero() {
+		t.Errorf("held = %s %q %s", got.State, got.Error, got.Finished)
+	}
+	if err := s.GoOnForKamar(task.ID, "go on"); err != nil {
+		t.Errorf("a held task cannot go on: %v", err)
+	}
+}

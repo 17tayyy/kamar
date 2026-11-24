@@ -182,6 +182,37 @@ func (c Clone) Has(ctx context.Context, rev string) bool {
 	return err == nil
 }
 
+// Resolve is the commit rev names in the clone.
+func (c Clone) Resolve(ctx context.Context, rev string) (string, error) {
+	return git(ctx, c.Dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
+}
+
+// Conflicts lists the files that conflict when theirs is merged into ours, none when they merge clean. It merges in
+// memory, leaving the clone as it was.
+func (c Clone) Conflicts(ctx context.Context, ours, theirs string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "git", "merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs)
+	cmd.Dir = c.Dir
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil, nil
+	case !errors.As(err, &exit) || exit.ExitCode() != 1 || out.Len() == 0:
+		return nil, fmt.Errorf("git merge-tree %s %s: %v: %s", ours, theirs, err, strings.TrimSpace(errOut.String()))
+	}
+	// The first line is the tree it wrote, the files with conflicts follow.
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	var files []string
+	for _, l := range lines[1:] {
+		if l = strings.TrimSpace(l); l != "" {
+			files = append(files, l)
+		}
+	}
+	return files, nil
+}
+
 // AddDetached makes a worktree at dir on a commit, without a branch, for reading.
 func (c Clone) AddDetached(ctx context.Context, dir, commit string) (Worktree, error) {
 	if _, err := git(ctx, c.Dir, "worktree", "add", "--quiet", "--detach", dir, commit); err != nil {
