@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -81,6 +82,16 @@ func TestARemoteControlAnEarlierWorkerLeftIsStoppedFirst(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- leftover.Wait() }()
+	// Until the child has exec'd sh, its cmdline is the test's, and stopLeftover would take it for another process.
+	cmdline := fmt.Sprintf("/proc/%d/cmdline", leftover.Process.Pid)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if raw, err := os.ReadFile(cmdline); err != nil || strings.Contains(string(raw), "remote-control") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the leftover Remote Control did not start")
+		}
+	}
 	path, err := remoteControlPIDFile()
 	if err != nil {
 		t.Fatal(err)
