@@ -3,9 +3,10 @@ import { Fragment, type ReactNode } from "react";
 import { link } from "../router";
 
 // Topbar is the bar on top of a page: where it is, as links back up, and what can be done there.
-export function Topbar({ crumbs, back, children }: { crumbs: (string | { to: string; label: string })[]; back?: string; children?: ReactNode }) {
+// Tabs, when the page has them, go beside where it is.
+export function Topbar({ crumbs, back, tabs, children }: { crumbs: (string | { to: string; label: string })[]; back?: string; tabs?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="topbar">
+    <div className={"topbar" + (tabs ? " with-tabs" : "")}>
       {back && (
         <a className="icon-btn mobile-only" {...link(back)}>
           <ChevronLeft size={18} />
@@ -19,6 +20,7 @@ export function Topbar({ crumbs, back, children }: { crumbs: (string | { to: str
           </Fragment>
         ))}
       </div>
+      {tabs}
       <div className="right">
         {children}
         <button className="icon-btn mobile-only" onClick={() => window.dispatchEvent(new Event("kamar:palette"))} aria-label="Search">

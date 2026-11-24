@@ -323,6 +323,8 @@ export interface RepoSetting {
   linear: { team: string; project: string; started: string; review: string };
   release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null };
   briefs: "" | "auto" | "ask";
+  // automerge is "safe" when kamar merges on its own the pull requests of its tasks that meet every safe condition.
+  automerge?: "" | "off" | "safe";
   visibility?: "public" | "private";
 }
 
