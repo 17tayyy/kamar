@@ -1622,7 +1622,7 @@ const es: Record<Key, string> = {
   "tasks.col.queued": "En cola",
   "tasks.col.backlog": "Backlog",
   "tasks.col.running": "En marcha",
-  "tasks.col.needs": "Te necesitan",
+  "tasks.col.needs": "Te esperan",
   "tasks.col.done": "Hechos",
   "tasks.col.review": "En revisión",
   "tasks.col.stopped": "Se quedaron a medias",
