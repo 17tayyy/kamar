@@ -95,7 +95,8 @@ func TestTheAgentIsToldHowToTryTheChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Do not start the whole application now", "Verified:", "never weaken, skip or delete"} {
+	for _, want := range []string{"Do not start the whole application now", "Verified:", "never weaken, skip or delete",
+		"Do not write Fixes, Closes or Part of with an issue in your commit messages: the branch and the pull request link it."} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}

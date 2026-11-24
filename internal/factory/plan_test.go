@@ -76,12 +76,8 @@ func TestThePathsAPlanCitesMustExist(t *testing.T) {
 	}
 }
 
-func TestThePlannedTaskKeepsTheLineThatLinksItsIssue(t *testing.T) {
+func TestThePlannedTaskDoesNotLinkItsIssue(t *testing.T) {
 	p := &Plan{Issue: "Fix it\n\nIt is broken.\n\nFixes ENG-1", Verdict: PlanReady, Text: "Fix it\n\n**Why**\nx"}
-	if got := planned(p); got != "Fix it\n\n**Why**\nx\n\nFixes ENG-1" {
-		t.Errorf("planned = %q", got)
-	}
-	p.Issue = "Fix it"
 	if got := planned(p); got != p.Text {
 		t.Errorf("planned = %q", got)
 	}

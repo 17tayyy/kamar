@@ -58,17 +58,14 @@ func (p *Plan) Question() string {
 	return strings.TrimSpace(b.String())
 }
 
-// planned is the task a ready plan gives, the issue's own line that links it to its pull request kept at the end.
+// planned is the task a ready plan gives. It does not link the issue: its pull request does.
 func planned(p *Plan) string {
-	if trailer := trailerOf(p.Issue); trailer != "" {
-		return p.Text + "\n\n" + trailer
-	}
 	return p.Text
 }
 
 var fixesLine = regexp.MustCompile(`(?i)^(?:fixes|closes|resolves)\s+\S+$`)
 
-// trailerOf is the last line of an issue's task when it links the task to the issue, such as "Fixes ENG-1".
+// trailerOf is the last line of a task when it links the task to an issue, such as "Fixes ENG-1".
 func trailerOf(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	if last := strings.TrimSpace(lines[len(lines)-1]); fixesLine.MatchString(last) {

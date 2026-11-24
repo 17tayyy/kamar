@@ -149,8 +149,7 @@ func (l *Linear) TakeOn(ctx context.Context, i linear.Issue, r config.Repo, star
 // commentsRead is how many of an issue's latest comments its planner reads.
 const commentsRead = 50
 
-// issueText is the task an issue makes for its planner to read: TaskText, with the issue's comments before the line
-// that links the pull request to it.
+// issueText is the task an issue makes for its planner to read: TaskText, with the issue's comments after it.
 func (l *Linear) issueText(ctx context.Context, i linear.Issue) string {
 	text, err := l.withComments(ctx, i)
 	if err != nil {
@@ -166,9 +165,8 @@ func (l *Linear) withComments(ctx context.Context, i linear.Issue) (string, erro
 	if err != nil || len(cs) == 0 {
 		return text, err
 	}
-	body, fixes, _ := strings.Cut(text, "\n\nFixes "+i.Identifier)
 	var b strings.Builder
-	b.WriteString(body + "\n\nComments:\n")
+	b.WriteString(text + "\n\nComments:\n")
 	for _, c := range cs {
 		who := c.Author
 		if who == "" {
@@ -176,7 +174,7 @@ func (l *Linear) withComments(ctx context.Context, i linear.Issue) (string, erro
 		}
 		fmt.Fprintf(&b, "\n%s, %s:\n%s\n", who, c.At.Format("2006-01-02"), strings.TrimSpace(c.Body))
 	}
-	return strings.TrimRight(b.String(), "\n") + "\n\nFixes " + i.Identifier + fixes, nil
+	return strings.TrimRight(b.String(), "\n"), nil
 }
 
 // IssueText is what the planner of a task that has yet to make it reads when it starts: its issue as Linear has it
@@ -389,13 +387,14 @@ func why(t store.Task, r factory.Report) string {
 	return "no reason was recorded"
 }
 
-// TaskText is the task an issue makes: its title, its description, and the line that links the pull request to it.
+// TaskText is the task an issue makes: its title and its description. The line that links the issue goes in the
+// task's pull request, not in the task, for the agent not to copy it into its commits.
 func TaskText(i linear.Issue) string {
 	text := i.Title
 	if d := strings.TrimSpace(i.Description); d != "" {
 		text += "\n\n" + d
 	}
-	return text + "\n\nFixes " + i.Identifier
+	return text
 }
 
 // RepoFor is the configured repository an issue's task goes to, if kamar.yaml says which.
