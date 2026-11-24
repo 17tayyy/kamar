@@ -102,7 +102,7 @@ func TestTheAgentIsToldHowToTryTheChange(t *testing.T) {
 	}
 	for _, verify := range []string{"", "make dev"} {
 		p, _ := implementPrompt(w, "Add a skill", "", verify, nil)
-		for _, want := range []string{"The exception is .claude/skills/: read, create, change and delete skills there with your tools, as any other file", "only change one when the task needs it", "The rest of .claude/ is closed to you"} {
+		for _, want := range []string{"The exception is .claude/skills/: read skills there, and create and change them with Edit and Write, as any other file", "only change one when the task needs it", "The terminal cannot write or delete there", "The rest of .claude/ is closed to you"} {
 			if !strings.Contains(p, want) {
 				t.Errorf("with verify %q, the prompt lacks %q", verify, want)
 			}
