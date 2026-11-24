@@ -22,7 +22,7 @@ func stretches(t *testing.T) fake {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
+` + takePrompt(`"$S/prompt-$n"`) + `; printf '%s\n' "$@" > "$S/args-$n"
 echo '{"type":"system","subtype":"init","session_id":"impl-'$n'"}'
 case $(cat "$S/plan-$n" 2>/dev/null) in
 turns) echo "stretch $n" >> work.txt

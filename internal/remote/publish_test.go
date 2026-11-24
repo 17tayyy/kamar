@@ -72,7 +72,7 @@ func remoteDone(t *testing.T) (*api.Server, *store.Store, Client, store.Task, fu
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
 	os.WriteFile(bin, []byte(`#!/bin/sh
-cat > /dev/null
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo made here > made.txt
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'

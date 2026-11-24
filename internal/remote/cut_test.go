@@ -54,7 +54,7 @@ func TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThere(t *testing.T) {
 	seen := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
 	os.WriteFile(bin, []byte(`#!/bin/sh
-cat > /dev/null
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 case " $* " in
 *" --resume s-cut "*)
 	kill -0 "$(cat '`+seen+`/first')" 2>/dev/null && echo alive > '`+seen+`/first-alive'

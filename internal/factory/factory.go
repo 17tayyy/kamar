@@ -266,13 +266,15 @@ func (r Report) Done() bool {
 var (
 	implementTools = []string{"Read", "Edit", "Write", "Bash"}
 	noPush         = []string{"Bash(git push *)"}
+	// skillsDir is the only folder of .claude/ the task's agent may write in.
+	skillsDir = filepath.Join(".claude", "skills")
 )
 
 // workSpec is what every run in the task's agent's session shares: what it works with, the round's evidence folder
 // and the hook that tells it the notes on the files it touches. Claude Code only reuses the session's prompt cache
 // when they stay the same from run to run.
 func workSpec(t Task, session, evidence string) agent.Spec {
-	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Resume: session,
+	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Writable: []string{skillsDir}, Resume: session,
 		Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)

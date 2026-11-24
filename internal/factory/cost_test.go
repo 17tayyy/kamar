@@ -118,7 +118,7 @@ func keepsSession(t *testing.T) fake {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-cat > /dev/null
+` + takePrompt("/dev/null") + `
 echo '{"type":"system","subtype":"init","session_id":"same"}'
 if [ $n = 1 ]; then echo "stretch" >> work.txt
 	echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"same","num_turns":5,"total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000}}'
