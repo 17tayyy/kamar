@@ -61,7 +61,7 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
 
 // moveInList moves the focus to the next or the previous item of the list on the page, for j and k.
 export function moveInList(step: 1 | -1): boolean {
-  const items = [...document.querySelectorAll<HTMLElement>(".panel a.row, .panel a.conv, .panel a.tcard, .panel .wong-db tbody a")].filter(
+  const items = [...document.querySelectorAll<HTMLElement>(".panel a.row, .panel a.conv, .panel a.wb-card, .panel .wong-db tbody a")].filter(
     (el) => el.offsetParent !== null,
   );
   if (!items.length) return false;

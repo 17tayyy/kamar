@@ -8,6 +8,7 @@ pull request and the properties.
 
 - `tasks-list` lists the tasks in groups: Backlog, Needs you, In review, Stopped short.
 - `tasks-search` narrows the list by text.
+- `tasks-board` shows the same tasks, under the same tabs and filter, as a board by where they stand.
 - `task-rounds` shows each round: what the agent said, the gates passed or failed, the review approved or not.
 - `task-findings` shows the reviewer's findings with severity, file and line.
 - `task-evidence` shows the evidence of a round: screenshots in a gallery that opens one large, the log as Markdown.
@@ -43,7 +44,10 @@ Preconditions:
 - **Properties.** Add `"expect=.props::Done" "expect=.props::verify-kamar-seed/demo" "expect=.props::#7"`. The
   sidebar says Done, the repository and pull request #7.
 - **Why it stopped.** Add `"goto=/tasks/$H" "expect=.feed::the reviewer still blocks it after 2 rounds" shot=needs-human`.
-- **Search.** `$V browse tasks-search goto=/tasks "fill=input[type=search]::French" "expect=.scroll::Greet in French" "gone=text=Greet in Spanish" shot=search`.
+- **Search.** The search is behind Filter: `$V browse tasks-search goto=/tasks click=.wb-filter "fill=input[type=search]::French" "expect=.scroll::Greet in French" "gone=text=Greet in Spanish" shot=search`.
+- **Board.** `$V browse tasks-board goto=/tasks "click=button[aria-label=Board]" "wait=.wb-board" "expect=.wb-board::Greet in Spanish" sleep=400 shot=board "click=.wb-folded" "wait=section[aria-label=\"Stopped short\"]" sleep=400 shot=stopped`.
+  The board has Backlog, Running, Needs you, In review and Done, with Stopped short folded on the right; the choice
+  of view stays after a reload. Compare with `docs/rediseno/tablero.png`.
 - **Terminal.** `$V cli tasks -- kamar tasks` lists the five tasks with their states and `#7` on the done one;
   `$V cli task-done -- kamar task $D` shows both rounds, `FAIL test`, `review: changes asked`, `ok   test`,
   `review: approved` and the draft pull request #7.

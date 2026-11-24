@@ -22,6 +22,12 @@ export interface TaskLine {
   question?: string;
   // secret is the name of a secret it asks for, which the user stores in kamar for it to go on.
   secret?: string;
+  // gates_passed and review say how the gates and the reviewer judged its last round, once it ended.
+  gates_passed?: boolean;
+  review?: { approved: boolean; summary?: string };
+  // round is the round it runs or last ran, and phase, while it runs, what that round does now.
+  round?: number;
+  phase?: "setup" | "work" | "gates" | "try" | "review";
 }
 
 // Machine is one of the user's computers that runs tasks for kamar.

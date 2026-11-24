@@ -6,7 +6,7 @@ import { Select } from "../components/Select";
 import { Skeleton } from "../components/Skeleton";
 import { StatusIcon, stateName } from "../components/Status";
 import { Topbar } from "../components/Topbar";
-import { usd, whyText } from "../format";
+import { pct, usd, whyText } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link } from "../router";
@@ -16,10 +16,6 @@ const parts: CostPart[] = [...reasons, "trial", "reviewer", "learn", "notes"];
 const ways: (keyof Interventions)[] = ["answered", "after_end", "after_stop", "while_working"];
 
 const dayMonth = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
-
-function pct(r?: number): string {
-  return r === undefined ? "–" : `${Math.round(r * 100)} %`;
-}
 
 // span says a number of seconds in words: 42 s, 6 min, 1 h 20 min, 2 d 3 h.
 function span(s?: number): string {

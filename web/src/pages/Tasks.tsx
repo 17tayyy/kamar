@@ -1,6 +1,6 @@
-import { GitPullRequest, LayoutGrid, List, Play, Plus, Search, Square, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, useData, usePaged, type Status, type TaskLine, type TaskState } from "../api";
+import { api, useData, usePaged, type Machine, type Metrics, type Status, type TaskLine, type TaskState } from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
@@ -10,16 +10,18 @@ import { scoped, useProject } from "../project";
 import { Empty } from "../components/Empty";
 import { Keys } from "../components/Keys";
 import { Skeleton } from "../components/Skeleton";
-import { PullIcon, StatusIcon, Tag } from "../components/Status";
+import { StatusIcon } from "../components/Status";
+import { Chip } from "../components/Chip";
 import { TaskItems, TaskRow } from "../components/TaskRow";
 import { Topbar } from "../components/Topbar";
-import { ago, shortRepo } from "../format";
+import { pct, short, shortRepo, whyText } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
 import { contextMenu } from "../components/ContextMenu";
 
-// The columns go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
-// review, done once merged, and what stopped short, last.
+// The groups go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
+// review, done once merged, and what stopped short, last. The list shows each; the board puts the queued with the
+// running and folds what stopped short on the right.
 const groups: { key: string; icon: TaskState | "review"; title: () => string; has: (x: TaskLine) => boolean }[] = [
   { key: "backlog", icon: "backlog", title: () => t("tasks.col.backlog"), has: (x) => x.state === "backlog" },
   { key: "queued", icon: "queued", title: () => t("tasks.col.queued"), has: (x) => x.state === "queued" },
@@ -27,13 +29,15 @@ const groups: { key: string; icon: TaskState | "review"; title: () => string; ha
   { key: "needs", icon: "needs_human", title: () => t("tasks.col.needs"), has: (x) => x.state === "needs_human" || x.state === "waiting" },
   { key: "review", icon: "review", title: () => t("tasks.col.review"), has: inReview },
   { key: "done", icon: "done", title: () => t("tasks.col.done"), has: (x) => x.state === "done" && !inReview(x) && x.pr_state !== "closed" },
-  {
-    key: "stopped",
-    icon: "cancelled",
-    title: () => t("tasks.col.stopped"),
-    has: (x) => ["not_done", "failed", "cancelled"].includes(x.state) || (x.state === "done" && x.pr_state === "closed"),
-  },
+  { key: "stopped", icon: "cancelled", title: () => t("tasks.col.stopped"), has: stopped },
 ];
+
+const columns = ["backlog", "running", "needs", "review", "done"];
+const columnOf = (key: string) => (key === "queued" ? "running" : key);
+
+function stopped(x: TaskLine): boolean {
+  return ["not_done", "failed", "cancelled"].includes(x.state) || (x.state === "done" && x.pr_state === "closed");
+}
 
 // inReview says whether a done task's pull request waits for a merge: open, a draft, or one kamar does not follow.
 function inReview(x: TaskLine): boolean {
@@ -41,26 +45,153 @@ function inReview(x: TaskLine): boolean {
 }
 
 function GroupIcon({ icon }: { icon: TaskState | "review" }) {
-  return icon === "review" ? <GitPullRequest size={14} color="var(--green)" /> : <StatusIcon state={icon} />;
+  return icon === "review" ? <GitPullRequest size={14} color="var(--green)" fill="color-mix(in oklch, var(--green) 18%, transparent)" /> : <StatusIcon state={icon} />;
+}
+
+type Tab = "all" | "mine" | "linear" | "stopped";
+const tabs: { key: Tab; label: () => string }[] = [
+  { key: "all", label: () => t("tasks.tab.all") },
+  { key: "mine", label: () => t("tasks.tab.mine") },
+  { key: "linear", label: () => t("tasks.tab.linear") },
+  { key: "stopped", label: () => t("tasks.tab.stopped") },
+];
+
+const linearRef = (ref?: string) => !!ref && !ref.includes("#");
+
+function inTab(tab: Tab, x: TaskLine): boolean {
+  if (tab === "mine") return !x.issue;
+  if (tab === "linear") return linearRef(x.issue);
+  if (tab === "stopped") return stopped(x);
+  return true;
+}
+
+function issueInTab(tab: Tab, i: IssueLine): boolean {
+  return tab === "all" || (tab === "linear" && i.kind === "linear");
+}
+
+const phases = ["setup", "work", "gates", "try", "review"] as const;
+
+// Phase is where a running task's round is: a bar of its five parts, and the one it is in with its round.
+function Phase({ task }: { task: TaskLine }) {
+  const now = Math.max(0, phases.indexOf((task.phase || "setup") as (typeof phases)[number]));
+  return (
+    <div className="wb-phase">
+      <div className="wb-bar" aria-hidden="true">
+        {phases.map((p, i) => (
+          <span key={p} className={i < now ? "past" : i === now ? "now" : ""} />
+        ))}
+      </div>
+      <div className="wb-phase-text">
+        {t(("tasks.phase." + phases[now]) as any)}
+        {task.round ? " · " + t("tasks.round", { n: task.round }) : ""}
+      </div>
+    </div>
+  );
+}
+
+const prNumber = (url?: string) => /\/pull\/(\d+)/.exec(url || "")?.[1];
+
+// Labels are a card's chips: why it stopped or waits, its pull request and how it came out.
+function Labels({ task }: { task: TaskLine }) {
+  const chips: React.ReactNode[] = [];
+  const pr = prNumber(task.pr);
+  const why = (tone: "red" | "orange" | "gray", text: string) =>
+    text && chips.push(<Chip key="why" tone={tone} title={text}><span className="wb-clip">{text}</span></Chip>);
+  switch (task.state) {
+    case "queued":
+      chips.push(<Chip key="q">{t("state.queued")}</Chip>);
+      break;
+    case "stopping":
+      chips.push(<Chip key="q" tone="orange">{t("state.stopping")}</Chip>);
+      break;
+    case "waiting":
+      chips.push(<Chip key="q" tone="accent">{task.secret ? t("tasks.chip.secret") : t("tasks.chip.asks")}</Chip>);
+      break;
+    case "needs_human":
+      why("red", whyText(task.why) || t("state.needs_human"));
+      break;
+    case "failed":
+    case "not_done":
+    case "cancelled":
+      why(task.state === "failed" ? "red" : task.state === "not_done" ? "orange" : "gray", whyText(task.why) || t(("state." + task.state) as any));
+      break;
+  }
+  if (task.state === "done") {
+    if (task.pr_state === "closed") chips.push(<Chip key="pr" tone="red">{t("tasks.chip.closed", { n: pr || "" })}</Chip>);
+    else if (task.pr_state === "merged") chips.push(<Chip key="pr" tone="purple">#{pr}</Chip>);
+    else if (pr) chips.push(<Chip key="pr" tone={task.pr_state === "draft" ? "gray" : "green"}>{task.pr_state === "draft" ? t("tasks.chip.draft", { n: pr }) : "#" + pr}</Chip>);
+    else if (task.publishing) chips.push(<Chip key="pr" tone="yellow">{t("tasks.chip.publishing")}</Chip>);
+    else chips.push(<Chip key="pr">{t("tasks.chip.noPR")}</Chip>);
+    if (inReview(task)) {
+      if (task.gates_passed === false) chips.push(<Chip key="g" tone="red">{t("tasks.chip.gatesFailed")}</Chip>);
+      if (task.review) chips.push(<Chip key="r" tone={task.review.approved ? "green" : "orange"}>{task.review.approved ? t("tasks.chip.approved") : t("tasks.chip.findings")}</Chip>);
+    } else if (task.pr_state !== "closed" && task.round) {
+      chips.push(task.round === 1 ? <Chip key="n" tone="green">{t("tasks.chip.firstRound")}</Chip> : <Chip key="n">{tn("tasks.chip.rounds", task.round)}</Chip>);
+    }
+  }
+  if (chips.length === 0) return null;
+  return <div className="wb-chips">{chips}</div>;
+}
+
+const marks = ["var(--text)", "var(--purple)", "var(--blue)", "var(--green)", "var(--orange)"];
+
+// RepoMark tells a card's project at a glance: its first letter on a square of a color of its own.
+function RepoMark({ repo }: { repo: string }) {
+  const name = shortRepo(repo).split("/").pop() || repo;
+  let h = 0;
+  for (const c of repo) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return (
+    <span className="wb-mark" style={{ background: marks[Math.abs(h) % marks.length] }} title={repo}>
+      {name.charAt(0).toLowerCase()}
+    </span>
+  );
 }
 
 function Card({ task }: { task: TaskLine }) {
+  const github = task.issue?.includes("#");
   return (
-    <a className="tcard" {...link("/tasks/" + task.id)} {...contextMenu((close) => <TaskItems task={task} close={close} />)}>
-      <div className="top">
-        <StatusIcon state={task.state} size={12} />
-        <span>{task.id}</span>
-        <span className="when">{ago(task.ended || task.started || task.created)}</span>
+    <a className="wb-card" {...link("/tasks/" + task.id)} {...contextMenu((close) => <TaskItems task={task} close={close} />)}>
+      <div className="wb-top">
+        <RepoMark repo={task.repo} />
+        <span className="wb-id">{task.id}</span>
+        {task.issue && (
+          <span className="wb-ref">
+            {!github && <span className="wb-linear" />}
+            {github ? "#" + task.issue.split("#")[1] : task.issue}
+          </span>
+        )}
+        <span className="wb-age">{short(task.ended || task.started || task.created)}</span>
       </div>
-      <div className="t">{task.task}</div>
-      <div className="bottom">
-        <Tag>{shortRepo(task.repo)}</Tag>
-        {task.issue && <Tag>{task.issue}</Tag>}
-        {task.pr && <PullIcon state={task.pr_state || "open"} size={13} />}
-      </div>
+      <div className="wb-title">{task.task}</div>
+      {task.state === "running" && <Phase task={task} />}
+      <Labels task={task} />
     </a>
   );
 }
+
+// columnHint is what a board's column says on its right: how full the computer that runs the tasks is, who decides,
+// what waits, or how many were done this week.
+function columnHint(key: string, items: TaskLine[], machines?: Machine[]): string {
+  switch (key) {
+    case "running": {
+      const busy = (machines || []).filter((m) => m.running > 0);
+      return busy.length === 1 ? t("tasks.hint.machine", { name: busy[0].name, n: busy[0].running, of: busy[0].slots }) : "";
+    }
+    case "needs":
+      return t("tasks.hint.needs");
+    case "review":
+      return t("tasks.hint.review");
+    case "done": {
+      const monday = new Date();
+      monday.setHours(0, 0, 0, 0);
+      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+      return tn("tasks.hint.week", items.filter((x) => x.ended && new Date(x.ended) >= monday).length);
+    }
+  }
+  return "";
+}
+
+const shownAtFirst = 8;
 
 const afterTask = (x: TaskLine) => x.id;
 
@@ -77,6 +208,10 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const [q, setQ] = useState("");
   const [words, setWords] = useState("");
   const [repo, setRepo] = useState("");
+  const [filtering, setFiltering] = useState(false);
+  const [tab, setTab] = useState<Tab>("all");
+  const [unfolded, setUnfolded] = useState(false);
+  const [expanded, setExpanded] = useState<string[]>([]);
   useEffect(() => {
     const timer = window.setTimeout(() => setWords(q.trim()), 250);
     return () => window.clearTimeout(timer);
@@ -88,14 +223,20 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const error = paged.error;
   const { data: status } = useData<Status>(scoped("/status", project));
   const { data: issueData } = useData<IssuesData>(scoped("/issues", project));
+  const { data: machines } = useData<Machine[]>("/machines");
+  const { data: metrics } = useData<Metrics>(scoped("/metrics?weeks=1", project));
+  const week = metrics?.summaries.find((s) => !s.repo && s.week === metrics.weeks[0]);
   const [open, setOpen] = useState<IssueLine>();
   const [view, setView] = useState(saved);
   const repos = Array.from(new Set([...(status?.repos.map((r) => r.repo) || []), ...(tasks?.map((x) => x.repo) || [])]));
-  const shown = tasks || [];
+  const all = tasks || [];
   // The issues without a task wait in the backlog, after its tasks; one with a task shows as that task.
-  const issues = (issueData?.issues || []).filter(
+  const allIssues = (issueData?.issues || []).filter(
     (i) => !i.task && (!repo || i.repo === repo) && (!words || words.toLowerCase().split(/\s+/).every((w) => (i.title + " " + i.ref).toLowerCase().includes(w))),
   );
+  const count = (k: Tab) => all.filter((x) => inTab(k, x)).length + allIssues.filter((i) => issueInTab(k, i)).length;
+  const shown = all.filter((x) => inTab(tab, x));
+  const issues = allIssues.filter((i) => issueInTab(tab, i));
   const problems = issueData ? (["linear", "github"] as const).filter((k) => issueData[k].state === "error") : [];
   const listed = groups.flatMap((g) => shown.filter(g.has));
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
@@ -103,6 +244,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const stoppable = picked.filter((x) => x.state === "backlog" || x.state === "queued" || x.state === "running");
   const startable = picked.filter((x) => x.state === "backlog");
   const removable = picked.filter((x) => !["queued", "running", "waiting", "stopping"].includes(x.state));
+  const filtered = !!(q || repo);
   function choose(v: "list" | "board") {
     setView(v);
     try {
@@ -111,31 +253,108 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
       /* remembered only where storage works */
     }
   }
+  const inColumn = (key: string) => groups.filter((g) => columnOf(g.key) === key).flatMap((g) => shown.filter(g.has));
+  const more = (key: string) => <More more={paged.more} loading={paged.loading} onMore={paged.loadMore} key={key + "-more"} />;
+
+  function column(key: string) {
+    const items = inColumn(key);
+    const waiting = key === "backlog" ? issues : [];
+    const total = items.length + waiting.length;
+    const whole = expanded.includes(key) || key === "stopped";
+    const cut = whole ? Infinity : shownAtFirst;
+    const g = groups.find((x) => x.key === key)!;
+    return (
+      <section className="wb-col" key={key} aria-label={g.title()}>
+        <header className="wb-col-head">
+          <GroupIcon icon={g.icon} />
+          <span className="wb-col-title">{key === "done" ? t("tasks.col.doneShort") : g.title()}</span>
+          <span className="wb-n">{total}</span>
+          <span className="wb-hint">{columnHint(key, items, machines)}</span>
+          {key === "stopped" && tab !== "stopped" && (
+            <button className="icon-btn" onClick={() => setUnfolded(false)} aria-label={t("tasks.fold")}>
+              <ChevronsRight size={14} />
+            </button>
+          )}
+        </header>
+        <div className="wb-col-body">
+          {items.slice(0, cut).map((x) => (
+            <Card key={x.id} task={x} />
+          ))}
+          {waiting.slice(0, Math.max(0, cut - items.length)).map((i) => (
+            <IssueCard key={i.ref} issue={i} onOpen={() => setOpen(i)} />
+          ))}
+          {total > cut && (
+            <button className="wb-more" onClick={() => setExpanded([...expanded, key])}>
+              <ChevronDown size={13} /> {tn("tasks.moreN", total - cut)}
+            </button>
+          )}
+          {(whole || total <= cut) && (key === "done" || key === "stopped") && more(key)}
+        </div>
+      </section>
+    );
+  }
+
+  const stoppedN = shown.filter(stopped).length;
 
   return (
     <>
-      <Topbar crumbs={[t("nav.tasks")]}>
+      <Topbar
+        crumbs={[t("nav.tasks")]}
+        after={
+          <div className="wb-tabs" role="tablist">
+            {tabs.map((x) => (
+              <button key={x.key} role="tab" aria-selected={tab === x.key} className={tab === x.key ? "on" : ""} onClick={() => setTab(x.key)}>
+                {x.key === "linear" && <span className="wb-linear" />}
+                {x.label()}
+                <span className="wb-n">{tasks ? count(x.key) : ""}</span>
+              </button>
+            ))}
+          </div>
+        }
+      >
         <div className="seg inline">
-          <button className={view === "list" ? "on" : ""} onClick={() => choose("list")} aria-label={t("tasks.list")}>
+          <button className={view === "list" ? "on" : ""} onClick={() => choose("list")} aria-label={t("tasks.list")} title={t("tasks.list")}>
             <List size={14} />
-            <span className="desktop-only">{t("tasks.list")}</span>
           </button>
-          <button className={view === "board" ? "on" : ""} onClick={() => choose("board")} aria-label={t("tasks.board")}>
-            <LayoutGrid size={14} />
-            <span className="desktop-only">{t("tasks.board")}</span>
+          <button className={view === "board" ? "on" : ""} onClick={() => choose("board")} aria-label={t("tasks.board")} title={t("tasks.board")}>
+            <SquareKanban size={14} />
           </button>
         </div>
-        <button className="btn primary" onClick={onNewTask}>
-          <Plus size={14} /> <span className="desktop-only">{t("task.new")}</span> <span className="desktop-only"><Keys k={["C"]} /></span>
+        <button className="btn primary" onClick={onNewTask} aria-label={t("task.new")}>
+          <Plus size={14} className="mobile-only" /> <span className="desktop-only">{t("task.new")}</span> <span className="desktop-only"><Keys k={["C"]} /></span>
         </button>
       </Topbar>
-      <div className="list-tools">
-        <label className="list-search">
-          <Search size={13} className="faint" />
-          <input type="search" placeholder={t("tasks.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        {repos.length > 1 && (
-          <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("tasks.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
+      <div className="wb-tools">
+        <button className={"btn quiet wb-filter" + (filtering || filtered ? " on" : "")} onClick={() => setFiltering(!filtering)} aria-expanded={filtering || filtered}>
+          <ListFilter size={13} /> {t("tasks.filter")}
+          {filtered && <span className="wb-n">{(q ? 1 : 0) + (repo ? 1 : 0)}</span>}
+        </button>
+        {(filtering || filtered) && (
+          <>
+            <label className="list-search">
+              <Search size={13} className="faint" />
+              <input type="search" autoFocus placeholder={t("tasks.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
+            {repos.length > 1 && (
+              <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("tasks.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
+            )}
+          </>
+        )}
+        {week && week.ended > 0 && (
+          <div className="wb-week">
+            <span className="wb-week-label">{t("metrics.thisWeek")}</span>
+            <span className="wb-stat">
+              <span className="ui-dot" style={{ background: "var(--green)" }} />
+              <b>{pct(week.autonomous_rate)}</b> {t("tasks.week.alone")}
+            </span>
+            <span className="wb-stat">
+              <span className="ui-dot" style={{ background: "var(--yellow)" }} />
+              <b>{pct(week.first_pass_rate)}</b> {t("tasks.week.firstRound")}
+            </span>
+            <a className="link wb-trust" {...link("/metrics")}>
+              {t("tasks.week.trust")}
+            </a>
+          </div>
         )}
       </div>
       {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
@@ -145,42 +364,33 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           {t("issues.failed", { source: sourceName(k), why: issueData?.[k].problem || "" })}
         </div>
       ))}
-      {tasks && shown.length === 0 && issues.length === 0 && (
+      {tasks && all.length === 0 && allIssues.length === 0 && (
         <Empty kind="tasks" title={t("tasks.none")} desc={t("tasks.noneHint")}>
           <button className="btn primary" onClick={onNewTask}>
             <Plus size={14} /> {t("task.new")} <Keys k={["C"]} />
           </button>
         </Empty>
       )}
-      {tasks && (shown.length > 0 || issues.length > 0) &&
+      {tasks && (all.length > 0 || allIssues.length > 0) &&
         (view === "board" ? (
-          <div className="scroll" style={{ overflow: "hidden" }}>
-            <div className="board">
-              {groups.map((g) => {
-                const in_ = shown.filter(g.has);
-                const waiting = g.key === "backlog" ? issues : [];
-                return (
-                  <div className="column" key={g.key}>
-                    <div className="column-head">
-                      <GroupIcon icon={g.icon} />
-                      {g.title()} <span className="n">{in_.length + waiting.length}</span>
-                    </div>
-                    <div className="column-body">
-                      {in_.map((x) => (
-                        <Card key={x.id} task={x} />
-                      ))}
-                      {waiting.map((i) => (
-                        <IssueCard key={i.ref} issue={i} onOpen={() => setOpen(i)} />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+          <div className="wb-board">
+            {tab === "stopped" ? column("stopped") : columns.map(column)}
+            {tab !== "stopped" &&
+              (unfolded ? (
+                column("stopped")
+              ) : (
+                <button className="wb-folded" onClick={() => setUnfolded(true)} aria-label={t("tasks.col.stopped")}>
+                  <StatusIcon state="not_done" />
+                  <span>
+                    {t("tasks.tab.stopped")} <span className="wb-n">{stoppedN}</span>
+                  </span>
+                </button>
+              ))}
           </div>
         ) : (
           <div className="scroll">
             <div className="list">
+              {shown.length === 0 && issues.length === 0 && <div className="wb-none">{t("tasks.empty")}</div>}
               {groups.map((g) => {
                 const in_ = shown.filter(g.has);
                 const waiting = g.key === "backlog" ? issues : [];
