@@ -254,11 +254,23 @@ export interface ReleaseCheck {
   at: string;
 }
 
+// BranchCI is how GitHub Actions went on the latest pushes to a repository's main branch, as kamar last read them.
+export interface BranchCI {
+  branch: string;
+  state: "passing" | "failing" | "running";
+  workflow?: string;
+  url?: string;
+  since: string;
+  read: string;
+}
+
 export interface NextRelease {
   repo: string;
   after?: string;
   after_at?: string;
   branch?: string;
+  deploys: "tag" | "merge";
+  ci?: BranchCI;
   holder?: ReleaseHolder;
   pulls: {
     number: number;
@@ -266,10 +278,13 @@ export interface NextRelease {
     author: string;
     url?: string;
     task?: string;
+    issue?: string;
     merged: string;
     summary?: string;
     why?: string;
     risks?: Risk[];
+    areas?: string[];
+    check?: string[];
     sections?: { item: string; heading: string; text: string; done?: ReleaseCheck }[];
     files?: { item: string; path: string; status?: string; done?: ReleaseCheck }[];
   }[];

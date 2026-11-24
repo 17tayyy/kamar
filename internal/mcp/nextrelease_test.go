@@ -281,3 +281,39 @@ func TestOnlyWhoHoldsTheReleaseChecksItsItems(t *testing.T) {
 		t.Errorf("the user could not check it: %v", err)
 	}
 }
+
+func TestTheNextReleaseSaysTheIssueAreasAndCIOfWhatItCarries(t *testing.T) {
+	s := nextWorld(t, config.Release{})
+	task, err := s.Store.Add(store.Task{Source: src, Text: "Pager", Issue: "INT-7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.Store.GetPull("acme/api", 3)
+	p.TaskID = task.ID
+	s.Store.SavePull(p)
+	brief, _ := json.Marshal(factory.Brief{Summary: "Pages.", SHA: "h3", Check: []string{"Open the second page"},
+		Changes: []factory.BriefChange{{Area: "backend"}, {Area: "panel"}, {Area: "backend"}}})
+	s.Store.SetBrief("acme/api", 3, "h3", brief)
+	since := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	s.Store.SetBranchCI("acme/api", &store.BranchCI{Branch: "main", State: "failing", Workflow: "deploy", Since: since})
+
+	var v nextReleaseView
+	asOK(t, s, "", "get_next_release", `{}`, &v)
+	three := v.Pulls[0]
+	if three.Number != 3 || three.Issue != "INT-7" || three.Task != task.ID || !reflect.DeepEqual(three.Areas, []string{"backend", "panel"}) ||
+		!reflect.DeepEqual(three.Check, []string{"Open the second page"}) {
+		t.Errorf("#3 = %+v", three)
+	}
+	if v.Pulls[1].Issue != "" {
+		t.Errorf("#2 has no task, but an issue: %+v", v.Pulls[1])
+	}
+	if v.Deploys != "tag" || v.CI == nil || v.CI.State != "failing" || v.CI.Workflow != "deploy" || !v.CI.Since.Equal(since) {
+		t.Errorf("deploys = %q, ci = %+v", v.Deploys, v.CI)
+	}
+
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main", Release: config.Release{Branch: "main"}}}})
+	asOK(t, s, "", "get_next_release", `{}`, &v)
+	if v.Deploys != "merge" {
+		t.Errorf("a repository released by its merges deploys by %q", v.Deploys)
+	}
+}
