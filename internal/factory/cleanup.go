@@ -13,7 +13,8 @@ import (
 // lives on in the pull request and GitHub's branch.
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
-	return f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*")
+	return f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
+		PublicBranchOf(id, ""), publicPrefix+"*-"+branchToken(id))
 }
 
 // removeWorktree removes the worktree at dir and the clone's branches that match any of the patterns.

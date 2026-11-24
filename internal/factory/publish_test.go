@@ -12,9 +12,20 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
+// fakePublisher publishes on a private repository, or on a public one when public says so, or on one GitHub would not
+// say of when unknown does.
 type fakePublisher struct {
-	pushed string
-	pr     github.PR
+	pushed  string
+	pr      github.PR
+	public  bool
+	unknown bool
+}
+
+func (p *fakePublisher) Public(context.Context) (bool, error) {
+	if p.unknown {
+		return false, errors.New("github: 502")
+	}
+	return p.public, nil
 }
 
 func (p *fakePublisher) Push(_ context.Context, w repo.Worktree) error {
@@ -82,7 +93,7 @@ func TestAPullRequestIsTitledAsItsFirstCommitWhole(t *testing.T) {
 	if err != nil || !r.Done() || len(r.Commits) != 2 {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
-	if title := f.PullRequest(r, task).Title; title != subject {
+	if title := f.PullRequest(r, task, false).Title; title != subject {
 		t.Errorf("title = %q", title)
 	}
 
@@ -91,11 +102,11 @@ func TestAPullRequestIsTitledAsItsFirstCommitWhole(t *testing.T) {
 	if err != nil || len(r2.Commits) != 3 {
 		t.Fatalf("after going on: %+v, %v", r2, err)
 	}
-	if title := f.PullRequest(r2, task).Title; title != subject {
+	if title := f.PullRequest(r2, task, false).Title; title != subject {
 		t.Errorf("after going on, title = %q", title)
 	}
 	r2.NeedsHuman = true
-	if title := f.PullRequest(r2, task).Title; title != "[needs human] "+subject {
+	if title := f.PullRequest(r2, task, false).Title; title != "[needs human] "+subject {
 		t.Errorf("needing a human, title = %q", title)
 	}
 }
@@ -103,7 +114,7 @@ func TestAPullRequestIsTitledAsItsFirstCommitWhole(t *testing.T) {
 func TestAPullRequestOfOnlyKamarsCommitsIsTitledAsTheTask(t *testing.T) {
 	r := doneReport()
 	r.Commits = []string{leftoversSubject}
-	if title := (Factory{}).PullRequest(r, Task{Text: "Make the README say hello\nmore"}).Title; title != "Make the README say hello" {
+	if title := (Factory{}).PullRequest(r, Task{Text: "Make the README say hello\nmore"}, false).Title; title != "Make the README say hello" {
 		t.Errorf("title = %q", title)
 	}
 }
@@ -139,17 +150,17 @@ func TestThePullRequestSpeaksTheUsersLanguage(t *testing.T) {
 
 func TestThePullRequestOfATaskOfAnIssueLinksIt(t *testing.T) {
 	r := doneReport()
-	body := (Factory{}).PullRequest(r, Task{Issue: "ENG-1", Text: "Fix the pager\n\nIt skips a page."}).Body
+	body := (Factory{}).PullRequest(r, Task{Issue: "ENG-1", Text: "Fix the pager\n\nIt skips a page."}, false).Body
 	if !strings.HasPrefix(body, "Fix the pager\n\nIt skips a page.\n\nFixes ENG-1\n") {
 		t.Errorf("the body:\n%s", body)
 	}
-	if body := (Factory{}).PullRequest(r, Task{Issue: "ENG-1", Text: "Fix the pager\n\nFixes ENG-1"}).Body; strings.Count(body, "Fixes ENG-1") != 1 {
+	if body := (Factory{}).PullRequest(r, Task{Issue: "ENG-1", Text: "Fix the pager\n\nFixes ENG-1"}, false).Body; strings.Count(body, "Fixes ENG-1") != 1 {
 		t.Errorf("a task that links its issue already links it again:\n%s", body)
 	}
-	if body := (Factory{}).PullRequest(r, Task{Issue: "acme/api#12", Text: "Fix the pager"}).Body; !strings.HasPrefix(body, "Fix the pager\n\nFixes acme/api#12\n") {
+	if body := (Factory{}).PullRequest(r, Task{Issue: "acme/api#12", Text: "Fix the pager"}, false).Body; !strings.HasPrefix(body, "Fix the pager\n\nFixes acme/api#12\n") {
 		t.Errorf("the body of a task of a GitHub issue:\n%s", body)
 	}
-	if body := (Factory{}).PullRequest(r, Task{Text: "Fix the pager"}).Body; strings.Contains(body, "Fixes") {
+	if body := (Factory{}).PullRequest(r, Task{Text: "Fix the pager"}, false).Body; strings.Contains(body, "Fixes") {
 		t.Errorf("a task with no issue links one:\n%s", body)
 	}
 }

@@ -367,6 +367,20 @@ func (p Publisher) OpenPR(ctx context.Context, pr PR) (Opened, error) {
 	return p.Client.OpenPR(ctx, p.Repo, pr)
 }
 
+// Public says whether the repository is public, as GitHub says now.
+func (p Publisher) Public(ctx context.Context) (bool, error) {
+	return p.Client.Public(ctx, p.Repo)
+}
+
+// PublicSource says whether the GitHub repository a task's source stands for is public, as GitHub says now.
+func PublicSource(ctx context.Context, source, token string) (bool, error) {
+	r, err := Upstream(ctx, source)
+	if err != nil {
+		return false, err
+	}
+	return Client{Token: token}.Public(ctx, r)
+}
+
 // EditPR gives the repository's pull request number pr's title and text.
 func (p Publisher) EditPR(ctx context.Context, number int, pr PR) error {
 	return p.Client.EditPR(ctx, p.Repo, number, pr)
