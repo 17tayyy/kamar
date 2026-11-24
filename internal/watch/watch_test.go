@@ -570,3 +570,44 @@ func TestATaskGoesOnOnlyWithTheFailuresOfACIThatRan(t *testing.T) {
 	}
 	t.Logf("kamar said: %q\nthe task's reply:\n%s", *said, task.Reply)
 }
+
+func TestAPullRequestOpenedBeforeItsRepositoryWasPublicIsRewrittenOnce(t *testing.T) {
+	for _, public := range []bool{true, false} {
+		w := newWorld(t)
+		w.public = public
+		report := `{"ID":"` + w.taskID + `","Worktree":{"Dir":"/w","Branch":"kamar/` + w.taskID + `","Base":"origin/main"},` +
+			`"Commits":["Retry the webhooks"],"Rounds":[{"Number":1,"Agent":{"Text":"Done for Bob."},` +
+			`"Gates":[{"Gate":{"Name":"test","Command":"go test ./..."},"OK":true}]}]}`
+		if err := w.store.Finish(w.taskID, store.Done, []byte(report), ""); err != nil {
+			t.Fatal(err)
+		}
+		var edits []github.PR
+		w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+			if r.Method != http.MethodPatch || r.URL.Path != "/repos/acme/api/pulls/7" {
+				return false
+			}
+			var pr github.PR
+			json.NewDecoder(r.Body).Decode(&pr)
+			edits = append(edits, pr)
+			rw.Write([]byte(`{}`))
+			return true
+		}
+		for range 2 {
+			if err := w.watcher.Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !public {
+			if len(edits) != 0 {
+				t.Errorf("a private repository's pull request was edited: %+v", edits)
+			}
+			continue
+		}
+		if len(edits) != 1 {
+			t.Fatalf("edits = %+v", edits)
+		}
+		if e := edits[0]; e.Title != "Retry the webhooks" || e.Body != "## Checks\n\n- test: passed\n" {
+			t.Errorf("the pull request was rewritten as %+v", e)
+		}
+	}
+}

@@ -514,7 +514,11 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	if _, err := e.Run(context.Background(), again, nil); !errors.Is(err, factory.ErrMadePrivate) {
 		t.Errorf("going on: %v", err)
 	}
-	if got, _ := s.Get(task.ID); p.pushed != 1 || len(p.edited) != 0 || !strings.Contains(got.Error, "a person has to take it") {
-		t.Errorf("after going on: %+v, pushed %d, edited %+v", got, p.pushed, p.edited)
+	if got, _ := s.Get(task.ID); p.pushed != 1 || !strings.Contains(got.Error, "a person has to take it") {
+		t.Errorf("after going on: %+v, pushed %d", got, p.pushed)
+	}
+	if len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") || strings.Contains(p.edited[0].Body, "Fix it") ||
+		strings.Contains(p.edited[0].Body, "kamar") || !strings.Contains(p.edited[0].Body, "- fixed: passed") {
+		t.Errorf("the pull request was edited as %+v", p.edited)
 	}
 }
