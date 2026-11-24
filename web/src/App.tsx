@@ -47,7 +47,8 @@ function Shell() {
   const pendingG = useRef(0);
   const section = sectionOf(path);
   const home = path.split("?")[0] === "/" || path.split("?")[0] === "";
-  const inbox = useInbox(home);
+  // The inbox's count goes on the rail and the title wherever the user is.
+  const inbox = useInbox(true);
   // backTo is where Esc in the settings goes back to: the page the user was on before them.
   const backTo = useRef("/");
   if (section !== "settings") backTo.current = path;
@@ -144,8 +145,7 @@ function Shell() {
     if (action === "newTask") setAdding(true);
   }, []);
 
-  const waiting = status?.proposals_waiting?.length || 0;
-  const needs = waiting + (status?.waiting_for_user?.length || 0) + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);
+  const needs = inbox.waits.length;
   useEffect(() => {
     document.title = needs > 0 ? `(${needs}) Kamar` : "Kamar";
   }, [needs]);

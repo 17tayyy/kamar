@@ -28,7 +28,9 @@ Preconditions:
 
 - A fresh launch with `$V doctor` all `ok`. The seed has #17 (`Greet in Galician`, every condition met in a repository
   with `automerge: safe`), #7 (a draft that misses several), #8 (a teammate's), the task `asks` and the merged #11 that
-  kamar merged by itself. `A` holds the id of `asks` (`$V seed`).
+  kamar merged by itself. Launch's `kamar.yaml` has `automerge: safe`, so #17's row says it merges by itself as soon
+  as GitHub lets it, and the seed's plan usage (88 % of the week) shows under the title on a phone. `A` holds the id of
+  `asks` (`$V seed`).
 - For the mockups, `VK_SIZE=1440x900` or `VK_SIZE=390x844`, `VK_SCHEME=light|dark` and `VK_LOCALE=es-ES`.
 
 - **The groups and a pull request's quick view.** `$V browse inbox goto=/ "expect=.ib-head::Waiting for you" "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=.ib-alone::To merge by itself" "expect=.ib-alone::9 of 9" sleep=400 shot=pull`.
@@ -49,3 +51,5 @@ Preconditions:
 - What E takes off stays off in that browser (`localStorage`, `kamar:inbox-hidden`) until the item changes or the user
   puts them back.
 - Merging needs GitHub, which the isolated kamar has not: the journey stops at GitHub's answer.
+- Merge stays disabled until kamar knows the pull request's head (`head_sha`): it merges only the commit the user saw.
+- The line «It only lacks your OK: …» needs a pull request that misses exactly one condition; the seed has none.

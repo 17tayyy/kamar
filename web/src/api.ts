@@ -173,6 +173,7 @@ export interface PullLine {
   created: string;
   merged?: string;
   url: string;
+  head_sha: string;
   task?: string;
   files: number;
   additions: number;
@@ -198,7 +199,6 @@ export interface PullView extends Omit<PullLine, "brief"> {
   body: string;
   head: string;
   base: string;
-  head_sha: string;
   files_touched: { path: string; status: string; additions: number; deletions: number }[];
   brief?: {
     summary: string;

@@ -51,7 +51,7 @@ export type Wait =
   | { key: string; kind: "ask" | "task"; at: string; task: TaskLine }
   | { key: string; kind: "proposal"; at: string; proposal: Proposal }
   | { key: string; kind: "setup"; at: string; setup: SuggestionLine }
-  | { key: string; kind: "release"; at: string; repo: string; pulls: PullLine[]; last?: Release; holder?: string };
+  | { key: string; kind: "release"; at: string; repo: string; pulls: PullLine[]; last: Release; holder?: string };
 
 interface Notice {
   key: string;
@@ -275,7 +275,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
       } else if (k === "m" && current?.wait?.kind === "pull") {
         e.preventDefault();
         merge.current();
-      } else if (e.key === "Enter" && current) {
+      } else if (e.key === "Enter" && current && !el.closest("button, a, .ib-quick")) {
         e.preventDefault();
         navigate(openPath(current.wait, current.pull));
       } else if (e.key === "Escape" && sheet) {
@@ -349,7 +349,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
                   waits
                     .filter((w) => !merging.includes(w.key))
                     .map((w) => (
-                      <WaitRow key={w.key} w={w} on={current?.key === w.key} onPick={(open) => pick(w.key, open)} onMerged={() => merged(w.key)} />
+                      <WaitRow key={w.key} w={w} on={current?.key === w.key} onPick={(open) => pick(w.key, open)} onMerged={() => merged(w.key)} onHide={() => inbox.hide(w.key)} />
                     ))
                 )}
                 {s.pending_merge.open > s.pending_merge.newest.length && (
@@ -569,7 +569,7 @@ function pullWhy(p: PullLine): string {
   return p.brief?.summary || (p.brief_status === "none" ? t("pulls.brief.none") : t("inbox.why.merge"));
 }
 
-function WaitRow({ w, on, onPick, onMerged }: { w: Wait; on: boolean; onPick: (open: "" | "open" | "focus") => void; onMerged: () => void }) {
+function WaitRow({ w, on, onPick, onMerged, onHide }: { w: Wait; on: boolean; onPick: (open: "" | "open" | "focus") => void; onMerged: () => void; onHide: () => void }) {
   const open = (
     <a className="btn ib-act" {...link(openPath(w))}>
       {t("inbox.act.open")}
@@ -597,7 +597,7 @@ function WaitRow({ w, on, onPick, onMerged }: { w: Wait; on: boolean; onPick: (o
           onPick={onPick}
           actions={
             <>
-              {p.state === "draft" ? open : <MergeButton pull={p.pull} className="btn ib-act ib-go" onMerged={onMerged} />}
+              {p.state === "draft" ? open : <MergeButton pull={p.pull} sha={p.head_sha} className="btn ib-act ib-go" onMerged={onMerged} />}
               <button className="btn ib-act" onClick={() => onPick("open")}>
                 {t("inbox.act.proofs")}
               </button>
@@ -660,7 +660,14 @@ function WaitRow({ w, on, onPick, onMerged }: { w: Wait; on: boolean; onPick: (o
           at={w.at}
           refText={t("proposal.title")}
           onPick={onPick}
-          actions={<>{look("inbox.act.review")}</>}
+          actions={
+            <>
+              {look("inbox.act.review")}
+              <button className="btn ib-act" onClick={onHide}>
+                {t("inbox.keys.hide")}
+              </button>
+            </>
+          }
         />
       );
     case "setup":
@@ -691,7 +698,7 @@ function WaitRow({ w, on, onPick, onMerged }: { w: Wait; on: boolean; onPick: (o
           icon={Rocket}
           tone="blue"
           title={titleOf(w)}
-          why={w.last ? t("inbox.release.since", { name: w.last.name, when: short(w.last.at) }) : t("inbox.release.first")}
+          why={t("inbox.release.since", { name: w.last.name, when: short(w.last.at) })}
           chips={w.holder ? <Chip tone="blue">{t("inbox.release.held", { who: w.holder })}</Chip> : undefined}
           at={w.at}
           refText={shortRepo(w.repo)}
@@ -750,7 +757,7 @@ function useMerge(pull: string, sha: string | undefined, onMerged: () => void) {
     return () => window.clearTimeout(timer);
   }, [sure]);
   const run = async () => {
-    if (busy) return;
+    if (busy || !sha) return;
     if (!sure) {
       setSure(true);
       return;
@@ -771,10 +778,10 @@ function useMerge(pull: string, sha: string | undefined, onMerged: () => void) {
   return { sure, busy, run };
 }
 
-function MergeButton({ pull, className, onMerged }: { pull: string; className: string; onMerged: () => void }) {
-  const { sure, busy, run } = useMerge(pull, undefined, onMerged);
+function MergeButton({ pull, sha, className, onMerged }: { pull: string; sha: string; className: string; onMerged: () => void }) {
+  const { sure, busy, run } = useMerge(pull, sha, onMerged);
   return (
-    <button className={className} disabled={busy} onClick={run}>
+    <button className={className} disabled={busy || !sha} onClick={run}>
       <GitMerge size={14} /> {sure ? t("inbox.sure") : t("inbox.merge")}
     </button>
   );
@@ -872,11 +879,12 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
   const { data: p } = useData<PullView>(`/pulls/${owner}/${name}/${number}`);
   const { data: task } = useData<TaskView>(line.task ? "/tasks/" + line.task : null);
   const waiting = line.state === "open";
-  const { sure, busy, run } = useMerge(line.pull, p?.head_sha, onMerged);
+  const head = p?.head_sha || line.head_sha;
+  const { sure, busy, run } = useMerge(line.pull, head, onMerged);
   const [asking, setAsking] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  mergeRef.current = waiting ? run : () => {};
+  mergeRef.current = waiting && head ? run : () => {};
   const v = p?.automerge || line.automerge;
   const b = p?.brief?.summary ? p.brief : undefined;
   const risks = [...(b?.risks || [])].sort((x, y) => rank(y.level) - rank(x.level));
@@ -1002,7 +1010,7 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
             </div>
           ) : (
             <>
-              <button className="btn ib-go ib-foot-btn" disabled={busy} onClick={run}>
+              <button className="btn ib-go ib-foot-btn" disabled={busy || !head} onClick={run}>
                 <GitMerge size={14} /> {sure ? t("inbox.sure") : t("inbox.merge")}
               </button>
               <button className="btn ib-foot-btn" onClick={() => setAsking(true)}>
@@ -1072,7 +1080,7 @@ function ReleaseQuick({ w, onClose }: { w: Extract<Wait, { kind: "release" }>; o
       <div className="ib-quick-body">
         <h2>{titleOf(w)}</h2>
         <div className="ib-quick-meta">
-          <span>{w.last ? t("inbox.release.since", { name: w.last.name, when: short(w.last.at) }) : t("inbox.release.first")}</span>
+          <span>{t("inbox.release.since", { name: w.last.name, when: short(w.last.at) })}</span>
         </div>
         {data && (
           <div className="ib-chips">

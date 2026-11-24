@@ -1334,6 +1334,7 @@ type pullLine struct {
 	Created     *time.Time `json:"created"`
 	Merged      *time.Time `json:"merged,omitempty"`
 	URL         string     `json:"url"`
+	HeadSHA     string     `json:"head_sha"`
 	Task        string     `json:"task,omitempty"`
 	Files       int        `json:"files"`
 	Additions   int        `json:"additions"`
@@ -1359,7 +1360,7 @@ type briefLine struct {
 
 func pullLineOf(p store.Pull, overlaps map[string][]int, b briefing) pullLine {
 	l := pullLine{Pull: key(p), Title: p.Pull.Title, Author: p.Pull.Author, State: pullState(p.Pull), Created: at(p.Pull.Created),
-		URL: p.Pull.URL, Task: p.TaskID, Files: len(p.Files), Overlaps: overlaps[key(p)], BriefStatus: b.status(p)}
+		URL: p.Pull.URL, HeadSHA: p.Pull.HeadSHA, Task: p.TaskID, Files: len(p.Files), Overlaps: overlaps[key(p)], BriefStatus: b.status(p)}
 	l.BriefAsked = p.AskedNow() && l.BriefStatus != "fresh"
 	if p.Pull.Merged != nil {
 		l.Merged = at(*p.Pull.Merged)
@@ -1462,7 +1463,6 @@ type pullView struct {
 	Body       string        `json:"body"`
 	Head       string        `json:"head"`
 	Base       string        `json:"base"`
-	HeadSHA    string        `json:"head_sha"`
 	Touched    []github.File `json:"files_touched"`
 	Brief      *briefView    `json:"brief,omitempty"`
 	ReleasedIn string        `json:"released_in,omitempty"`
@@ -1515,7 +1515,7 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	p := found[0]
 	v := pullView{pullLine: pullLineOf(p, watch.Overlaps(all), s.briefing(ctx)), Body: p.Pull.Body, Head: p.Pull.Head, Base: p.Pull.Base,
-		HeadSHA: p.Pull.HeadSHA, Touched: p.Files}
+		Touched: p.Files}
 	if b, ok := brief(p); ok {
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
 			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}

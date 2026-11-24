@@ -317,7 +317,7 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 		byNumber[p.Pull] = p
 	}
 	seven, eight := byNumber["acme/api#7"], byNumber["acme/api#8"]
-	if seven.Task != ids["done"] || seven.BriefStatus != "fresh" || seven.Brief == nil || seven.Brief.Why != "They got lost." ||
+	if seven.Task != ids["done"] || seven.HeadSHA != "h7" || seven.BriefStatus != "fresh" || seven.Brief == nil || seven.Brief.Why != "They got lost." ||
 		len(seven.Brief.HighRisks) != 1 || len(seven.Overlaps) != 1 || seven.Overlaps[0] != 8 {
 		t.Errorf("#7 = %+v", seven)
 	}
