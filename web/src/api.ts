@@ -324,6 +324,11 @@ export interface RepoSetting {
   release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null };
   briefs: "" | "auto" | "ask";
   visibility?: "public" | "private";
+  automerge: "" | "off" | "safe";
+  automerge_protected?: string[] | null;
+  automerge_lines: number;
+  // last is how each of its checks went, by name, the last time a task of the repository ran it.
+  last?: Record<string, { ok: boolean; flaky?: boolean; at: string; task: string }>;
 }
 
 export interface KeyState {
@@ -352,6 +357,8 @@ export interface Settings {
   ci_fix: boolean;
   brain: { on: boolean; fixes_per_day: number };
   update?: ServerUpdate;
+  // automerge is what a repository's automerge keeps to when it says nothing else.
+  automerge: { protected: string[]; lines: number };
 }
 
 // ServerUpdate is the version kamar's server runs, and how its updates of itself went.

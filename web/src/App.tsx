@@ -163,6 +163,7 @@ function Shell() {
   else if (match("/metrics", path)) page = <Metrics />;
   else if (match("/agents", path)) page = <Settings page="computers" agents />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
+  else if ((m = match("/settings/repos/:repo/:tab", path) || match("/settings/repos/:repo", path))) page = <Settings page="repos" repo={m.repo} tab={m.tab} key={"repo:" + m.repo} />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
   else if (path.split("?")[0] === "/" || path.split("?")[0] === "") page = <Now onNewTask={newTask} />;
@@ -170,7 +171,7 @@ function Shell() {
 
   // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
   let side;
-  if (section === "settings") side = <SettingsNav page={match("/settings/:page", path)?.page} />;
+  if (section === "settings") side = <SettingsNav page={path.split("?")[0].split("/")[2]} />;
   else if (section === "")
     side = (
       <>
