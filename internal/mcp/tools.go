@@ -822,6 +822,12 @@ type roundView struct {
 	// could not, and Unproven what kamar found it lacks, which sent the round back to the agent without a review.
 	Proofs   []factory.Proof `json:"proofs,omitempty"`
 	Unproven []string        `json:"unproven,omitempty"`
+	// Started, Worked, TriedAt and Ended are when the round started, its agent finished, its trial did and it ended,
+	// when kamar kept them.
+	Started *time.Time `json:"started,omitempty"`
+	Worked  *time.Time `json:"worked,omitempty"`
+	TriedAt *time.Time `json:"tried_at,omitempty"`
+	Ended   *time.Time `json:"ended,omitempty"`
 }
 
 // evidenceView is a file of a round's evidence, with where a paired device reads it.
@@ -864,6 +870,7 @@ type reviewView struct {
 	Summary  string            `json:"summary"`
 	Findings []factory.Finding `json:"findings,omitempty"`
 	Problem  string            `json:"problem,omitempty"`
+	At       *time.Time        `json:"at,omitempty"`
 }
 
 // resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
@@ -925,7 +932,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
-			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven}
+			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
+			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}
 		if rd.Tried || len(rd.Evidence) > 0 {
 			rv.Evidence = s.evidence(t.ID, rd.Number)
 		}
@@ -940,7 +948,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.Gates = append(rv.Gates, gv)
 		}
 		if rev := rd.Review; rev != nil {
-			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid}
+			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At)}
 			if rev.Tampered {
 				rv.Review.Problem = "the reviewer changed files, which kamar undid"
 			}

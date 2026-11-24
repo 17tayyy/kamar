@@ -41,9 +41,10 @@ Preconditions:
   `$V browse tasks-page goto=/tasks "expect=.scroll::Greet in Spanish" "expect=.scroll::Needs you" shot=list "click=a.row[href=\"/tasks/$D\"]" url=/tasks/$D "expect=h1::Greet in Spanish" shot=done`.
   The list shows the five seeded tasks in their groups, and the page opens on the task.
 - **Rounds, gates and review.** In the same journey, add
-  `"expect=.feed::finished round 1" "expect=.feed::test fails" "expect=.feed::asked for changes" "expect=.feed::finished round 2" "expect=.feed::approved the change" "expect=.scroll::approved the change with 1 minor finding"`.
-  Round 1 failed its gate `test` and the review asked for changes (its Major finding on `greet.sh:3` is folded under
-  its line: `click=text=asked for changes` opens it); round 2 passed and was approved, which the Review section shows.
+  `"expect=.feed::finished round 1" "expect=.feed::test fails" "expect=.feed::asked for changes" "click=text=asked for changes" "expect=.feed::the second greeting still says hello" "expect=.feed::finished round 2" "expect=.feed::approved the change" "expect=.scroll::approved the change with 1 minor finding"`.
+  Round 1 failed its gate `test` and the review asked for changes with a Major finding on `greet.sh:3`, folded under its
+  line until the click opens it; round 2 passed and was approved, which the Review section shows. Each line of the
+  activity has its time.
 - **Evidence.** Add `"expect=.feed::tried the change end to end" "wait=.evidence-shot img[alt=\"greeting.png\"]" "expect=.evidence::hola otra vez" "click=.evidence-shot" "wait=.evidence-view img" shot=evidence-open press=Escape`.
   The round shows `2 files of evidence`, the screenshot opens large, and the log reads `hola otra vez`.
 - **Properties.** Add `"expect=.props::Done" "expect=.props::verify-kamar-seed/demo" "expect=.props::#7" "expect=.props::Runs"`.

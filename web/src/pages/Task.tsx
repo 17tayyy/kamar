@@ -400,6 +400,7 @@ function Verdict({ task, round, risks }: { task: TaskView; round: Round; risks?:
           <div className="tk-verdict-who">
             <b>{t("review.reviewer")}</b> {r.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
             {rounds.length > 1 && <span className="faint"> · {t("review.round", { n: round.number })}</span>}
+            {r.at && <span className="faint num"> · {at(r.at)}</span>}
           </div>
           {r.problem && <div className="tk-problem">{r.problem}</div>}
           {r.summary && (
@@ -494,7 +495,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
         return (
           <div key={r.number}>
             {r.user_said && (
-              <Line icon={User} tone="blue" who={t("act.you")} more={<div className="tk-quote">{r.user_said}</div>}>
+              <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="tk-quote">{r.user_said}</div>}>
                 {t("act.said")}
               </Line>
             )}
@@ -502,6 +503,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
               icon={Bot}
               tone="yellow"
               who={agent}
+              when={r.worked}
               more={
                 (said || outputs.length > 0) && (
                   <>
@@ -522,7 +524,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
               {r.cut && task.state !== "running" && task.state !== "stopping" && <span className="faint"> · {t("task.roundCut")}</span>}
             </Line>
             {r.agent_asked && (
-              <Line icon={MessageCircleQuestionMark} tone="accent" who={agent} more={!waiting && <Markdown text={r.agent_asked} />}>
+              <Line icon={MessageCircleQuestionMark} tone="accent" who={agent} when={r.worked} more={!waiting && <Markdown text={r.agent_asked} />}>
                 {waiting ? t("act.asks") : t("act.asked")}
               </Line>
             )}
@@ -531,6 +533,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
                 icon={MonitorCheck}
                 tone="blue"
                 who={agent}
+                when={r.tried_at || r.worked}
                 more={
                   (r.verified || (!shown.includes(r.number) && (r.evidence?.length || r.evidence_dropped?.length))) && (
                     <>
@@ -547,7 +550,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
               </Line>
             )}
             {!!r.unproven?.length && (
-              <Line icon={ListChecks} tone="orange" who="kamar" more={r.proofs && <Proofs task={task.id} round={r.number} proofs={r.proofs} unproven={r.unproven} files={r.evidence} />}>
+              <Line icon={ListChecks} tone="orange" who="kamar" when={r.ended} more={r.proofs && <Proofs task={task.id} round={r.number} proofs={r.proofs} unproven={r.unproven} files={r.evidence} />}>
                 {t("act.proofsBack", { n: r.number })}
               </Line>
             )}
@@ -556,6 +559,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
                 icon={ScanEye}
                 tone={r.review.approved ? "green" : "orange"}
                 who={t("review.reviewer")}
+                when={r.review.at}
                 more={
                   r.number !== reviewed &&
                   (r.review.summary || r.review.problem || r.review.findings?.length) && (

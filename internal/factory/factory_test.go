@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -174,6 +175,23 @@ func TestADoneTaskWasCheckedAndReviewed(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(src, "work.txt")); err == nil {
 		t.Error("the work reached the user's checkout")
+	}
+}
+
+func TestARoundKeepsWhenItsAgentFinishedAndItsReviewerJudged(t *testing.T) {
+	before := time.Now().UTC().Add(-time.Second)
+	fk := newFake(t)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
+		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := time.Now().UTC().Add(time.Second)
+	rd := r.Rounds[0]
+	in := func(at time.Time) bool { return at.After(before) && at.Before(after) }
+	if !in(rd.Started) || !in(rd.Worked) || rd.Review == nil || !in(rd.Review.At) || !in(rd.Ended) ||
+		rd.Worked.Before(rd.Started) || rd.Review.At.Before(rd.Worked) || rd.Ended.Before(rd.Review.At) {
+		t.Errorf("started %v, worked %v, reviewed %+v, ended %v", rd.Started, rd.Worked, rd.Review, rd.Ended)
 	}
 }
 

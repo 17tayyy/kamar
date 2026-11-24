@@ -108,6 +108,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		}
 		r.ID = t.ID
 		r.Worktree = repo.Worktree{Dir: filepath.Join(data, "worktrees", t.ID), Branch: "kamar/" + t.ID, Base: "main"}
+		stamp(&r, now)
 		report, err := json.Marshal(r)
 		if err != nil {
 			return err
@@ -277,6 +278,7 @@ func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		Commits: []string{"feat: greet in Galician"},
 		Log:     []repo.Made{{SHA: "h17", Subject: "feat: greet in Galician", Author: "Kamar Verify", Date: now.Add(-20 * time.Minute)}},
 	}
+	stamp(&r, now)
 	report, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -470,6 +472,20 @@ func after(res agent.Result, before float64) agent.Result {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// stamp gives the rounds of a seeded task the times kamar keeps of them, all at when it was seeded, as it starts then.
+func stamp(r *factory.Report, at time.Time) {
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
+		rd.Started, rd.Worked, rd.Ended = at, at, at
+		if rd.Tried {
+			rd.TriedAt = at
+		}
+		if rd.Review != nil {
+			rd.Review.At = at
+		}
+	}
+}
 
 // costOnly is res as kamar kept it before it read the tokens: its cost alone.
 func costOnly(res agent.Result) agent.Result {

@@ -32,7 +32,7 @@ Preconditions:
 - **It runs there and asks.** Within seconds `$RUN/logs/worker.log` says `T started` and `T ended`, and
   `$V cli t-asks -- kamar task $T` on the server says `waiting`. In the web:
   `$V browse worker-task goto=/tasks/$T "expect=.props::verify-worker" "expect=.feed::gave it to an agent on verify-worker" "expect=.props::Should double.txt say yes or no?" shot=asks`.
-- **Answer and go on.** Continue that journey with `"fill=.go-on textarea::Yes, write it." "click=.go-on button.primary" "expect=.feed::You told the agent::90" "expect=.props::Done::30" "expect=.feed::finished round 2" "expect=.feed::approved the change" shot=done`.
+- **Answer and go on.** Continue that journey with `"fill=.go-on textarea::Yes, write it." "click=.go-on button.primary" "expect=.feed::You told the agent::90" "click=text=You told the agent" "expect=.feed::Yes, write it." "expect=.props::Done::30" "expect=.feed::finished round 2" "expect=.feed::approved the change" shot=done`.
   The worker log says `T started` again; round 2 is in the same worktree, `$RUN/worker/data/worktrees/$T`, whose
   `git log` has the double's commit.
 - **The server's record.** `$V cli t-done -- kamar task $T` shows two rounds, `ok   test`, `review: approved`, and the

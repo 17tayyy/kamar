@@ -73,7 +73,12 @@ export interface Round {
   proofs?: Proof[];
   unproven?: string[];
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
-  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
+  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
+  // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
+  started?: string;
+  worked?: string;
+  tried_at?: string;
+  ended?: string;
 }
 
 export interface TaskView extends TaskLine {
