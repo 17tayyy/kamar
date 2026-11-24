@@ -243,7 +243,7 @@ export function Task({ id }: { id: string }) {
           </div>
           <aside className="props">
             <Next task={task} pull={pull} activity={activity} pr={pr} />
-            <div className="block">
+            <div className="block tk-props">
               <Prop label={t("prop.status")}>
                 <StatusIcon state={task.state} /> <span className="strong">{stateName(task.state)}</span>
               </Prop>
@@ -329,7 +329,8 @@ export function Task({ id }: { id: string }) {
 function Head({ task }: { task: TaskView }) {
   const rounds = task.rounds?.length || 0;
   const first = task.state === "done" && rounds === 1 && !!task.rounds![0].review?.approved;
-  const time = task.started && task.ended ? lasted(task.started, task.ended) : task.started && task.state === "running" ? clock(task.started) : "";
+  const span = task.started && task.ended ? lasted(task.started, task.ended) : task.started && task.state === "running" ? clock(task.started) : "";
+  const time = span === "0 s" ? "" : span;
   const meta = [rounds ? tn("task.roundsN", rounds) : "", time, task.cost ? usd(task.cost.usd) : ""].filter(Boolean).join(" · ");
   if (!task.issue && !first && !meta) return null;
   return (
@@ -487,7 +488,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
             : flaky.length
               ? t("act.gatesFlaky", { name: flaky.map((g) => g.name).join(", ") })
               : t("act.gatesOK", { n: r.gates.length, of: r.gates.length });
-        const said = r.agent_said && (r.verified ? withoutVerified(r.agent_said) : r.agent_said);
+        const said = r.agent_said && withoutQuestion(r.verified ? withoutVerified(r.agent_said) : r.agent_said);
         const outputs = [...failed, ...flaky].filter((g) => g.output);
         const waiting = task.state === "waiting" && r.number === last;
         return (
@@ -573,7 +574,7 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
           </div>
         );
       })}
-      {task.ended && (
+      {task.ended && task.state !== "waiting" && (
         <Line icon={Flag} tone={task.state === "done" ? "green" : task.state === "cancelled" ? "gray" : "red"} who="kamar" when={task.ended}>
           {t("act.ended", { state: stateName(task.state).toLocaleLowerCase() })}
         </Line>
@@ -711,10 +712,10 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
       );
     }
     default:
-      if (task.can_go_on) return <GoOn task={task} why={whyText(task.why)} />;
+      if (task.can_go_on) return <GoOn task={task} why={sentence(whyText(task.why))} />;
       return (
         <Card icon={task.state === "cancelled" ? CircleX : RotateCcw} tone={task.state === "cancelled" ? "gray" : "red"} title={stateName(task.state)}>
-          {task.why && <div className="tk-next-what">{whyText(task.why)}</div>}
+          {task.why && <div className="tk-next-what">{sentence(whyText(task.why))}</div>}
           <div className="tk-next-what faint">{t("task.next.retryWhat")}</div>
           <button className="btn primary" disabled={busy} onClick={retry}>
             <RotateCcw size={13} /> {t("task.retry")}
@@ -813,3 +814,14 @@ function withoutVerified(text: string): string {
     .trim();
 }
 
+
+// withoutQuestion is what an agent said without the question it asked the user, which the page shows in Next or in
+// its own line of the activity.
+function withoutQuestion(text: string): string {
+  const at = text.indexOf("QUESTION FOR THE USER");
+  return (at < 0 ? text : text.slice(0, at)).trim();
+}
+
+function sentence(text: string): string {
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+}

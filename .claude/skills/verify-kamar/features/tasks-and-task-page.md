@@ -50,8 +50,8 @@ Preconditions:
   The sidebar says Done, the repository, pull request #7 and what its runs cost.
 - **Done when, with its proofs.** `$V browse task-done-when goto=/tasks/$G "expect=.scroll::Done when" "expect=.scroll::2 of 2 with their proof" "wait=.tk-shot img[alt=\"greeting.png\"]" "expect=.scroll::log.md" "expect=.scroll::Approved at the first try" shot=done-when`.
   Each point has its file beside it, the screenshot inline.
-- **Why it stopped, and what next.** Add `"goto=/tasks/$H" "expect=.props::the reviewer still blocks it after 2 rounds" shot=needs-human`,
-  and for the failed task `"goto=/tasks/$F" "expect=.props::the computer running it stopped answering" "expect=.props::Try again" shot=failed`.
+- **Why it stopped, and what next.** Add `"goto=/tasks/$H" "expect=.props::The reviewer still blocks it after 2 rounds" shot=needs-human`,
+  and for the failed task `"goto=/tasks/$F" "expect=.props::The computer running it stopped answering" "expect=.props::Try again" shot=failed`.
 - **The question, once.** `$V browse task-asks goto=/tasks/$A "expect=.props::Should the farewell say adiós" "expect=.feed::asks you: answer in Next" shot=asks`;
   the page's text has the question once (`document.querySelector(".scroll").innerText` counts one «hasta luego»).
 - **Search.** `$V browse tasks-search goto=/tasks "fill=input[type=search]::French" "expect=.scroll::Greet in French" "gone=text=Greet in Spanish" shot=search`.

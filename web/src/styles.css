@@ -10011,3 +10011,7 @@ details[open] > summary .tk-line-fold svg {
     margin-left: 0;
   }
 }
+
+.tk-props .prop {
+  grid-template-columns: 112px minmax(0, 1fr);
+}
