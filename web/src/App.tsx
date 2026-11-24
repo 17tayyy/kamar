@@ -85,7 +85,7 @@ function Shell() {
         return;
       }
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || palette || adding || keysHelp) return;
-      if (e.key === "Escape" && location.pathname.startsWith("/settings") && !document.querySelector(".dialog, .overlay")) {
+      if (e.key === "Escape" && location.pathname.startsWith("/settings") && !document.querySelector(".dialog, .overlay, .more-sheet")) {
         navigate(backTo.current);
         return;
       }
