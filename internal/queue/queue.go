@@ -336,6 +336,10 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error 
 	if err != nil {
 		return err
 	}
+	public := factory.PublicOn(ctx, p)
+	if public && !r.Public {
+		return factory.ErrMadePrivate
+	}
 	if err := p.Push(ctx, r.Worktree); err != nil {
 		return err
 	}
@@ -346,7 +350,7 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error 
 		return nil
 	}
 	task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
-	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, factory.PublicOn(ctx, p)))
+	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, public))
 }
 
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.

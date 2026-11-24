@@ -32,20 +32,21 @@ func (f Factory) describe(ctx context.Context, t Task, id, session, evidence str
 	return descriptionIn(res.Text), &res
 }
 
-// descriptionIn is the description between the markers of a describe run's reply, or the whole reply without them.
+// descriptionIn is the description between the markers of a describe run's reply, or none when it has no start: the
+// rest of the reply is for kamar, not for the pull request.
 func descriptionIn(text string) string {
 	var lines []string
-	in, marked := false, false
+	in := false
 	for _, line := range strings.Split(text, "\n") {
 		switch strings.TrimSpace(line) {
 		case describeStart:
-			in, marked, lines = true, true, nil
+			in, lines = true, nil
 			continue
 		case describeEnd:
 			in = false
 			continue
 		}
-		if in || !marked {
+		if in {
 			lines = append(lines, line)
 		}
 	}

@@ -132,11 +132,29 @@ func TestAPublicBranchIsKnownForATask(t *testing.T) {
 func TestADescriptionIsWhatTheAgentMarked(t *testing.T) {
 	for in, want := range map[string]string{
 		"Here.\nDESCRIPTION\nFirst line.\n\nSecond.\nEND DESCRIPTION\nBye.": "First line.\n\nSecond.",
-		"Only the text.": "Only the text.",
-		"":               "",
+		"Only the text, for kamar.":                                         "",
+		"Here.\nDESCRIPTION\nNo end, all of it.":                            "No end, all of it.",
+		"":                                                                  "",
 	} {
 		if got := descriptionIn(in); got != want {
 			t.Errorf("descriptionIn(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestABranchMadeForAPrivateRepositoryIsNotPushedOnceItIsPublic(t *testing.T) {
+	for _, p := range []*fakePublisher{{public: true}, {unknown: true}} {
+		fk := newFake(t)
+		fk.set(t, "implementer", `echo hello >> README.md && git commit --quiet -am "Greet readers in the README" && echo more > left.txt`)
+		f := fk.factory(t, false)
+		f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
+		task := Task{ID: "c0ffee12", Issue: "ENG-7", Source: source(t), Text: "Make the README say hello"}
+		r, err := f.Run(context.Background(), task)
+		if err != nil || !r.Done() || r.Public {
+			t.Fatalf("report = %+v, %v", r, err)
+		}
+		if _, err := f.Publish(context.Background(), r, task, p); !errors.Is(err, ErrMadePrivate) || p.pushed != "" || p.pr.Head != "" {
+			t.Errorf("public %v, unknown %v: Publish = %v, pushed %q, opened %+v", p.public, p.unknown, err, p.pushed, p.pr)
 		}
 	}
 }

@@ -21,6 +21,11 @@ type Publisher interface {
 // ErrNotDone refuses to publish a task that is neither done nor waiting for a person.
 var ErrNotDone = errors.New("the task is not done: its branch stays here")
 
+// ErrMadePrivate refuses to push the branch of a task made for a private repository to one that is public now, or
+// whose visibility GitHub does not say: its name and kamar's commits on it would show the task.
+var ErrMadePrivate = errors.New("the repository is public now, or GitHub does not say, but the task's branch and kamar's " +
+	"commits were made for a private one, with the task in them: kamar does not push them, and a person has to take it")
+
 // Publishable reports whether a task's branch is worth a pull request: it is done, or it needs a person and has
 // commits for them to look at.
 func (r Report) Publishable() bool {
@@ -34,12 +39,16 @@ func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (gi
 	if !r.Publishable() {
 		return github.Opened{}, ErrNotDone
 	}
+	public := PublicOn(ctx, p)
+	if public && !r.Public {
+		return github.Opened{}, ErrMadePrivate
+	}
 	if !pushed(ctx, r, p) {
 		if err := p.Push(ctx, r.Worktree); err != nil {
 			return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
 		}
 	}
-	return p.OpenPR(ctx, f.PullRequest(r, t, PublicOn(ctx, p)))
+	return p.OpenPR(ctx, f.PullRequest(r, t, public))
 }
 
 // PublicOn says whether anyone may read what kamar writes through p: when its repository is public, as GitHub says
