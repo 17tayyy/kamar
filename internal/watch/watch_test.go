@@ -606,7 +606,7 @@ func TestAPullRequestOpenedBeforeItsRepositoryWasPublicIsRewrittenOnce(t *testin
 		if len(edits) != 1 {
 			t.Fatalf("edits = %+v", edits)
 		}
-		if e := edits[0]; e.Title != "Retry the webhooks" || e.Body != "## Checks\n\n- test: passed\n" {
+		if e := edits[0]; e.Title != "Retry the webhooks" || e.Body != "Retry the webhooks\n\n## Checks\n\n- test: passed\n" {
 			t.Errorf("the pull request was rewritten as %+v", e)
 		}
 	}

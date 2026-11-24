@@ -158,3 +158,23 @@ func TestABranchMadeForAPrivateRepositoryIsNotPushedOnceItIsPublic(t *testing.T)
 		}
 	}
 }
+
+func TestOnlyKamarsOwnCommitsAreSkippedInATitle(t *testing.T) {
+	r := doneReport()
+	r.Commits = []string{"Add remaining changes to the pager", "fix the pager"}
+	if title := (Factory{}).PullRequest(r, Task{Text: "Fix the pager"}, false).Title; title != "Add remaining changes to the pager" {
+		t.Errorf("private title = %q", title)
+	}
+	r.Commits = []string{publicLeftoversSubject, "Add remaining changes to the pager"}
+	if title := (Factory{}).PullRequest(r, Task{Text: "Fix the pager"}, true).Title; title != "Add remaining changes to the pager" {
+		t.Errorf("public title = %q", title)
+	}
+}
+
+func TestAPublicPullRequestWithNoDescriptionSaysItsMainCommit(t *testing.T) {
+	r := doneReport()
+	r.Commits = []string{publicLeftoversSubject, "Make the pager skip no page"}
+	if body := (Factory{}).PullRequest(r, Task{Text: "Fix the pager"}, true).Body; body != "Make the pager skip no page\n\n## Checks\n\n- test: passed\n" {
+		t.Errorf("the description:\n%s", body)
+	}
+}

@@ -106,16 +106,17 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 // fixes. Commits kamar made of what an agent left uncommitted do not count; with no other, it is the first line of the
 // task.
 func prTitle(r Report, t Task) string {
-	if c := mainCommit(r); c != "" {
+	if c := mainCommit(r, false); c != "" {
 		return c
 	}
 	return clip(firstLine(t.Text), 72)
 }
 
-// mainCommit is the subject of the branch's first commit that is not one kamar made, or "" when it has none.
-func mainCommit(r Report) string {
+// mainCommit is the subject of the branch's first commit that is not one kamar made, on a public repository when
+// public says so, or "" when it has none.
+func mainCommit(r Report, public bool) string {
 	for _, c := range r.Commits {
-		if !strings.HasPrefix(c, leftoversSubject) && !strings.HasPrefix(c, publicLeftoversSubject) {
+		if !strings.HasPrefix(c, leftoversSubject) && !(public && c == publicLeftoversSubject) {
 			return c
 		}
 	}
@@ -124,7 +125,7 @@ func mainCommit(r Report) string {
 
 // publicTitle is prTitle for a public repository: with only kamar's commits, the first line of the agent's description.
 func publicTitle(r Report) string {
-	if c := mainCommit(r); c != "" {
+	if c := mainCommit(r, true); c != "" {
 		return c
 	}
 	if d := firstLine(r.Description); d != "" {
@@ -137,7 +138,13 @@ func publicTitle(r Report) string {
 // to read and, below it, each check by its name and whether it passed.
 func publicBody(r Report) string {
 	var b strings.Builder
-	if d := strings.TrimSpace(r.Description); d != "" {
+	d := strings.TrimSpace(r.Description)
+	if c := mainCommit(r, true); d == "" && c != "" {
+		// With no description from the agent, as for a pull request opened before its repository was public, its
+		// main commit says what it changes.
+		d = c
+	}
+	if d != "" {
 		b.WriteString(d + "\n")
 	}
 	if gs := r.Last().Gates; len(gs) > 0 {
