@@ -925,7 +925,7 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
             </span>
           )}
         </div>
-        {waiting && v && <Alone v={v} />}
+        {(waiting || line.state === "draft") && v && <Alone v={v} />}
         <h3>{t("inbox.what")}</h3>
         {b ? <Markdown text={b.summary} /> : <p className="faint">{p ? p.brief?.error || t("pull.noBrief") : t("common.loading")}</p>}
         {line.task && (
