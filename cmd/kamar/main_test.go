@@ -59,7 +59,7 @@ func TestRunShowsTheAgentAndTheGates(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
-cat > /dev/null
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Adding the file.\nMore."},{"type":"tool_use","name":"Write","input":{"file_path":"/x/y/done.txt"}}]}}'
 echo hello > done.txt

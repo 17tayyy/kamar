@@ -2,6 +2,7 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -57,10 +58,7 @@ func newFake(t *testing.T) fake {
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
-case " $* " in
-*" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;;
-*) cat > "$S/prompt-$n" ;;
-esac
+` + takePrompt(`"$S/prompt-$n"`) + `
 if grep -q "The work is over" "$S/prompt-$n"; then
 	out=$( (cat "$S/learned" 2>/dev/null || echo '{"notes":[]}') | sed 's/\\/\\\\/g; s/"/\\"/g'); f=$(printf '\140\140\140')
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Learned.\n\n'"$f"'json\n'"$out"'\n'"$f"'","session_id":"impl-1"}'
@@ -110,7 +108,32 @@ func (f fake) get(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.HasPrefix(name, "prompt-") {
+		return promptText(data)
+	}
 	return string(data)
+}
+
+// takePrompt is how a claude double reads its prompt into dest: its first line when it comes as stream-json, since
+// kamar keeps the input open to answer what the agent asks, or all of it otherwise.
+func takePrompt(dest string) string {
+	return `case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > ` + dest + ` ;; *) cat > ` + dest + ` ;; esac`
+}
+
+// promptText is the prompt a claude double read, its text when it came as a stream-json message.
+func promptText(data []byte) string {
+	var m struct {
+		Type    string `json:"type"`
+		Message struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(data, &m) != nil || m.Type != "user" || len(m.Message.Content) != 1 {
+		return string(data)
+	}
+	return m.Message.Content[0].Text
 }
 
 func (f fake) factory(t *testing.T, review bool) Factory {
@@ -452,7 +475,7 @@ func TestWhatTheAgentLeftIsCommitted(t *testing.T) {
 func TestTasksOfOneRepositoryRunAtOnce(t *testing.T) {
 	src := source(t)
 	f := newFake(t).factory(t, false)
-	f.Runner.Binary = writeScript(t, `cat > /dev/null; echo "$PWD" > done.txt
+	f.Runner.Binary = writeScript(t, takePrompt("/dev/null")+`; echo "$PWD" > done.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","num_turns":1}'`)
 	errs := make(chan error, 4)
 	for i := range 4 {
@@ -508,7 +531,7 @@ func TestANewWorktreeIsSetUpBeforeItsAgentStarts(t *testing.T) {
 func TestTasksOnOneComputerTakeTurnsForTheirSetupAndGates(t *testing.T) {
 	src, shared := source(t), t.TempDir()
 	f := newFake(t).factory(t, false)
-	f.Runner.Binary = writeScript(t, `cat > /dev/null; echo "$PWD" > done.txt
+	f.Runner.Binary = writeScript(t, takePrompt("/dev/null")+`; echo "$PWD" > done.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","num_turns":1}'`)
 	heavy := `mkdir "` + shared + `/busy" 2>/dev/null || echo "$KAMAR_TASK" >> "` + shared + `/overlaps"; sleep 0.2; rmdir "` + shared + `/busy" 2>/dev/null; true`
 	errs := make(chan error, 4)
@@ -536,7 +559,7 @@ func TestTheAgentSetupAndGatesGetTheFactorysEnv(t *testing.T) {
 	seen := t.TempDir()
 	f := newFake(t).factory(t, false)
 	f.Env = []string{"PYTEST_XDIST_AUTO_NUM_WORKERS=5"}
-	f.Runner.Binary = writeScript(t, `cat > /dev/null; echo "$PYTEST_XDIST_AUTO_NUM_WORKERS" > "`+seen+`/agent"; echo x > done.txt
+	f.Runner.Binary = writeScript(t, takePrompt("/dev/null")+`; echo "$PYTEST_XDIST_AUTO_NUM_WORKERS" > "`+seen+`/agent"; echo x > done.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","num_turns":1}'`)
 	check := `test "$PYTEST_XDIST_AUTO_NUM_WORKERS" = 5`
 	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "x", Setup: check, Gates: []gates.Gate{{Name: "tests", Command: check}}})

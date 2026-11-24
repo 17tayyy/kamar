@@ -1,0 +1,196 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// skillsTree is a worktree with a skill, Claude Code's settings and a link out of .claude/skills, and a folder out
+// of it.
+func skillsTree(t *testing.T) (dir, outside string) {
+	t.Helper()
+	dir, outside = t.TempDir(), t.TempDir()
+	for _, d := range []string{".claude/skills/verify/bin", ".claude/hooks", ".claude/agents", ".claude/commands"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{".claude/skills/verify/SKILL.md", ".claude/settings.json", filepath.Join(outside, "x")} {
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(dir, f)
+		}
+		if err := os.WriteFile(f, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, to := range map[string]string{
+		".claude/skills/out":       outside,
+		".claude/skills/hooks":     filepath.Join(dir, ".claude/hooks"),
+		".claude/skills/settings":  filepath.Join(dir, ".claude/settings.json"),
+		".claude/skills/dangling":  filepath.Join(outside, "nothing"),
+		".claude/skills/verify/up": filepath.Join(dir, ".claude"),
+	} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, outside
+}
+
+func canUse(id, tool string, input any) string {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
+		"request": map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input}})
+	return string(line)
+}
+
+func behavior(t *testing.T, reply []byte) string {
+	t.Helper()
+	var r struct {
+		Type     string `json:"type"`
+		Response struct {
+			Subtype  string `json:"subtype"`
+			ID       string `json:"request_id"`
+			Response struct {
+				Behavior string          `json:"behavior"`
+				Input    json.RawMessage `json:"updatedInput"`
+			} `json:"response"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(reply, &r); err != nil || r.Type != "control_response" {
+		t.Fatalf("the reply %s is no control response: %v", reply, err)
+	}
+	if r.Response.Subtype == "error" {
+		return "error"
+	}
+	return r.Response.Response.Behavior
+}
+
+func TestOnlyEditAndWriteInsideTheWritableFoldersAreAllowed(t *testing.T) {
+	dir, outside := skillsTree(t)
+	s := Spec{Dir: dir, Writable: []string{".claude/skills"}}
+	in := func(p string) string { return filepath.Join(dir, p) }
+	for _, c := range []struct {
+		name, tool string
+		input      any
+		want       string
+	}{
+		{"Edit of a skill", "Edit", map[string]any{"file_path": in(".claude/skills/verify/SKILL.md"), "old_string": "x", "new_string": "y"}, "allow"},
+		{"Write of a skill's script", "Write", map[string]any{"file_path": in(".claude/skills/verify/bin/run"), "content": "y"}, "allow"},
+		{"Write of a new skill", "Write", map[string]any{"file_path": in(".claude/skills/new/deep/SKILL.md"), "content": "y"}, "allow"},
+		{"Edit of the settings", "Edit", map[string]any{"file_path": in(".claude/settings.json"), "old_string": "x", "new_string": "y"}, "deny"},
+		{"Write of the settings", "Write", map[string]any{"file_path": in(".claude/settings.json"), "content": "{}"}, "deny"},
+		{"Write of the local settings", "Write", map[string]any{"file_path": in(".claude/settings.local.json"), "content": "{}"}, "deny"},
+		{"Write of a hook", "Write", map[string]any{"file_path": in(".claude/hooks/pre.sh"), "content": "y"}, "deny"},
+		{"Write of an agent", "Write", map[string]any{"file_path": in(".claude/agents/a.md"), "content": "y"}, "deny"},
+		{"Write of a command", "Write", map[string]any{"file_path": in(".claude/commands/c.md"), "content": "y"}, "deny"},
+		{"Write of .claude/skills itself", "Write", map[string]any{"file_path": in(".claude/skills"), "content": "y"}, "deny"},
+		{"Write next to the skills", "Write", map[string]any{"file_path": in(".claude/skillsx/a.md"), "content": "y"}, "deny"},
+		{"Write out with ..", "Write", map[string]any{"file_path": in(".claude/skills/../settings.json"), "content": "{}"}, "deny"},
+		{"Write out of the worktree with ..", "Write", map[string]any{"file_path": in(".claude/skills/../../../x"), "content": "y"}, "deny"},
+		{"Write out of the worktree", "Write", map[string]any{"file_path": filepath.Join(outside, "x"), "content": "y"}, "deny"},
+		{"Write through a link out of the worktree", "Write", map[string]any{"file_path": in(".claude/skills/out/x"), "content": "y"}, "deny"},
+		{"Write through a link to the hooks", "Write", map[string]any{"file_path": in(".claude/skills/hooks/pre.sh"), "content": "y"}, "deny"},
+		{"Edit through a link to the settings", "Edit", map[string]any{"file_path": in(".claude/skills/settings"), "old_string": "x", "new_string": "y"}, "deny"},
+		{"Write through a dangling link", "Write", map[string]any{"file_path": in(".claude/skills/dangling"), "content": "y"}, "deny"},
+		{"Write through a link up to .claude", "Write", map[string]any{"file_path": in(".claude/skills/verify/up/settings.json"), "content": "{}"}, "deny"},
+		{"a relative path", "Write", map[string]any{"file_path": ".claude/skills/verify/SKILL.md", "content": "y"}, "deny"},
+		{"Bash in the skills", "Bash", map[string]any{"command": "sed -i s/x/y/ " + in(".claude/skills/verify/SKILL.md")}, "deny"},
+		{"Bash on the settings", "Bash", map[string]any{"command": "echo {} > .claude/settings.json"}, "deny"},
+		{"git push", "Bash", map[string]any{"command": "git push origin HEAD"}, "deny"},
+		{"another tool on a skill", "NotebookEdit", map[string]any{"notebook_path": in(".claude/skills/verify/SKILL.md"), "new_source": "y"}, "deny"},
+		{"a tool without a name", "", map[string]any{"file_path": in(".claude/skills/verify/SKILL.md"), "content": "y"}, "deny"},
+		{"no path", "Write", map[string]any{"content": "y"}, "deny"},
+		{"a path that is no string", "Write", map[string]any{"file_path": 7, "content": "y"}, "deny"},
+		{"an input that is no object", "Write", "write it", "deny"},
+		{"no input", "Write", nil, "deny"},
+	} {
+		if got := behavior(t, s.answer([]byte(canUse("r-1", c.tool, c.input)))); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	if got := behavior(t, s.answer([]byte(`{"type":"control_request","request_id":"r-2","request":"can_use_tool"}`))); got != "deny" {
+		t.Errorf("a request kamar cannot read: %s, want deny", got)
+	}
+	if got := behavior(t, s.answer([]byte(`{"type":"control_request","request_id":"r-3","request":{"subtype":"can_use_tool","tool_name":["Write"],"input":{}}}`))); got != "deny" {
+		t.Errorf("a tool name that is no string: %s, want deny", got)
+	}
+	if got := behavior(t, s.answer([]byte(`{"type":"control_request","request_id":"r-4","request":{"subtype":"mcp_message"}}`))); got != "error" {
+		t.Errorf("a request that is not for a permission: %s, want error", got)
+	}
+	for _, line := range []string{`{"type":"control_request","request":{"subtype":"can_use_tool"}}`, `not json`, canUse("", "Write", nil)} {
+		if got := s.answer([]byte(line)); got != nil {
+			t.Errorf("a request without an id to reply to got %s", got)
+		}
+	}
+	for _, w := range [][]string{nil, {"."}, {".."}, {"../" + filepath.Base(outside)}, {outside}} {
+		s := Spec{Dir: dir, Writable: w}
+		if got := behavior(t, s.answer([]byte(canUse("r-5", "Write", map[string]any{"file_path": filepath.Join(outside, "x"), "content": "y"})))); got != "deny" {
+			t.Errorf("with writable %q, a write out of the worktree: %s", w, got)
+		}
+	}
+}
+
+func TestAnAllowedUseKeepsItsInput(t *testing.T) {
+	dir, _ := skillsTree(t)
+	input := map[string]any{"file_path": filepath.Join(dir, ".claude/skills/verify/SKILL.md"), "old_string": "x", "new_string": "y"}
+	reply := Spec{Dir: dir, Writable: []string{".claude/skills"}}.answer([]byte(canUse("r-1", "Edit", input)))
+	want, _ := json.Marshal(input)
+	if !strings.Contains(string(reply), `"updatedInput":`+string(want)) || !strings.Contains(string(reply), `"request_id":"r-1"`) {
+		t.Errorf("reply: %s", reply)
+	}
+}
+
+func TestWritableFoldersHaveKamarAnswerEachPermission(t *testing.T) {
+	dir, _ := skillsTree(t)
+	bin, state := fakeClaude(t, "")
+	script := `#!/bin/sh
+for a in "$@"; do printf '%s\n' "$a"; done > "` + state + `/args"
+read -r prompt
+printf '%s\n' "$prompt" > "` + state + `/stdin"
+echo '` + canUse("r-1", "Edit", map[string]any{"file_path": filepath.Join(dir, ".claude/skills/verify/SKILL.md"), "old_string": "x", "new_string": "y"}) + `'
+read -r one
+echo '` + canUse("r-2", "Edit", map[string]any{"file_path": filepath.Join(dir, ".claude/settings.json"), "old_string": "x", "new_string": "y"}) + `'
+read -r two
+printf '%s\n%s\n' "$one" "$two" > "` + state + `/answers"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s-1","num_turns":1}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	res, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: dir, Prompt: "Fix the skill.", Tools: []string{"Edit"},
+		Allowed: []string{"Edit"}, Writable: []string{".claude/skills"}, Log: &log})
+	if err != nil || res.Text != "ok" {
+		t.Fatalf("Run = %+v, %v", res, err)
+	}
+	args := read(t, filepath.Join(state, "args"))
+	for _, want := range []string{"--permission-mode\ndefault\n", "--permission-prompt-tool\nstdio\n", "--input-format\nstream-json\n"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("args lack %q:\n%s", want, args)
+		}
+	}
+	if in := read(t, filepath.Join(state, "stdin")); !strings.Contains(in, `"text":"Fix the skill."`) {
+		t.Errorf("the agent read:\n%s", in)
+	}
+	answers := strings.Split(strings.TrimSpace(read(t, filepath.Join(state, "answers"))), "\n")
+	if len(answers) != 2 || behavior(t, []byte(answers[0])) != "allow" || behavior(t, []byte(answers[1])) != "deny" {
+		t.Errorf("answers:\n%s", strings.Join(answers, "\n"))
+	}
+	if strings.Count(log.String(), `"type":"control_response"`) != 2 {
+		t.Errorf("the log lacks kamar's answers:\n%s", log.String())
+	}
+}
+
+func TestWithoutWritableFoldersNothingIsAsked(t *testing.T) {
+	for _, s := range []Spec{{Tools: []string{"Read"}}, {Tools: []string{"Read"}, Inbox: func() []string { return nil }},
+		{Bypass: true, Writable: []string{".claude/skills"}}} {
+		a := strings.Join(s.args(), "\n")
+		if strings.Contains(a, "--permission-prompt-tool") || strings.Contains(a, "--permission-mode\ndefault") {
+			t.Errorf("args:\n%s", a)
+		}
+	}
+}

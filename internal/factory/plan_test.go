@@ -110,7 +110,7 @@ func TestThePlannedTaskStartsWithTheHookOfItsNotes(t *testing.T) {
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
-cat > "$S/prompt-$n"
+` + takePrompt(`"$S/prompt-$n"`) + `
 if grep -q "you turn the issue into its task" "$S/prompt-$n"; then
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"planned","session_id":"plan-1","structured_output":{"verdict":"ready","why":"The README says hello only.","what":["Add a line to ` + "`README.md`" + `."],"done_when":[{"point":"README.md has the line","proof":"git show"}],"out":[],"decided":[],"questions":[],"done_in":""}}'
 	exit 0
@@ -132,13 +132,16 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"D
 	}
 	read := func(name string) string {
 		data, _ := os.ReadFile(filepath.Join(state, name))
-		return string(data)
+		return promptText(data)
 	}
 	if p := read("prompt-1"); !strings.Contains(p, filepath.Join(f.Data, "plan-brain", r.ID)+": read what bears on the issue.") {
 		t.Errorf("the planner was not told where the brain of its shelf is:\n%s", p)
 	}
 	if planner := read("args-1"); strings.Contains(planner, "task-notes") || !strings.Contains(planner, `"disableAllHooks":true`) {
 		t.Errorf("the planner ran with the hook of the notes:\n%s", planner)
+	}
+	if planner := read("args-1"); !strings.Contains(planner, "--permission-mode\ndontAsk\n") || strings.Contains(planner, "--permission-prompt-tool") {
+		t.Errorf("the planner may be asked for permissions:\n%s", planner)
 	}
 	impl := read("args-2")
 	if !strings.Contains(impl, "'hook' 'task-notes'") || !strings.Contains(impl, "--include-hook-events") {

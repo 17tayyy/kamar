@@ -48,7 +48,7 @@ func setup(t *testing.T, body string) (*store.Store, factory.Factory) {
 	}
 	t.Cleanup(func() { s.Close() })
 	bin := filepath.Join(t.TempDir(), "claude")
-	script := "#!/bin/sh\ncat > /dev/null\n" + body + "\necho '" + usage + "'\necho '" + result + "'\n"
+	script := "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r _ ;; *) cat > /dev/null ;; esac\n" + body + "\necho '" + usage + "'\necho '" + result + "'\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

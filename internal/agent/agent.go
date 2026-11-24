@@ -52,6 +52,10 @@ type Spec struct {
 	Inbox func() []string
 	// Bypass lets the agent use every tool without asking, as Claude Code with bypass permissions.
 	Bypass bool
+	// Writable are folders of Dir, given relative to it, where Edit and Write may also create and change files that
+	// Claude Code protects, such as .claude/skills. The run then asks kamar for each permission Claude Code would ask
+	// for, and kamar denies all but those, as dontAsk would.
+	Writable []string
 	// HookEvents puts what the hooks of the run do, and what they answer, in its stream and so in its log.
 	HookEvents bool
 }
@@ -135,7 +139,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	cmd.Dir = s.Dir
 	cmd.Env = append(proc.CleanEnv(), s.Env...)
 	var stdin io.WriteCloser
-	if s.Inbox == nil {
+	if s.Inbox == nil && !s.asks() {
 		cmd.Stdin = strings.NewReader(s.Prompt)
 	} else {
 		pipe, err := cmd.StdinPipe()
@@ -187,11 +191,19 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 		case <-stopped:
 		}
 	}()
+	var answer func([]byte)
+	if s.asks() {
+		answer = func(line []byte) {
+			if reply := s.answer(line); reply != nil && inbox.send(reply) {
+				log.Write(append(reply, '\n'))
+			}
+		}
+	}
 	res, found, readErr := r.read(stdout, log, func() {
 		early.Store(!cut.Load())
 		inbox.close()
 		close(resulted)
-	})
+	}, answer)
 	inbox.close()
 	waitErr := cmd.Wait()
 	close(stopped)
@@ -233,13 +245,19 @@ func (s Spec) args() []string {
 		sources = "user"
 	}
 	mode := "dontAsk"
-	if s.Bypass {
+	switch {
+	case s.Bypass:
 		mode = "bypassPermissions"
+	case s.asks():
+		mode = "default"
 	}
 	a := []string{"-p", "--output-format", "stream-json", "--verbose", "--setting-sources", sources, "--strict-mcp-config",
 		"--permission-mode", mode, "--tools", strings.Join(s.Tools, ",")}
-	if s.Inbox != nil {
+	if s.Inbox != nil || s.asks() {
 		a = append(a, "--input-format", "stream-json")
+	}
+	if s.asks() {
+		a = append(a, "--permission-prompt-tool", "stdio")
 	}
 	if s.Partial {
 		a = append(a, "--include-partial-messages")
@@ -303,6 +321,17 @@ func (b *inbox) sayLocked(text string, logged bool) bool {
 	return true
 }
 
+// send writes line to the agent as it is, such as the answer to what it asked.
+func (b *inbox) send(line []byte) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || b.stdin == nil {
+		return false
+	}
+	_, err := b.stdin.Write(append(line, '\n'))
+	return err == nil
+}
+
 func (b *inbox) listen(next func() []string, stopped <-chan struct{}) {
 	if next == nil {
 		return
@@ -355,8 +384,9 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// read takes the run's events until its output ends, calling resulted once when the result arrives.
-func (r Runner) read(stdout io.Reader, log io.Writer, resulted func()) (Result, bool, error) {
+// read takes the run's events until its output ends, calling resulted once when the result arrives and answer, when
+// set, with each control request.
+func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer func([]byte)) (Result, bool, error) {
 	var res Result
 	found := false
 	br := bufio.NewReaderSize(stdout, 1<<16)
@@ -372,6 +402,9 @@ func (r Runner) read(stdout io.Reader, log io.Writer, resulted func()) (Result, 
 			r.handle(bytes.TrimSpace(line), &res, &found)
 			if found && !had && resulted != nil {
 				resulted()
+			}
+			if answer != nil && bytes.Contains(line, []byte(`"control_request"`)) {
+				answer(bytes.TrimSpace(line))
 			}
 		}
 		if errors.Is(err, io.EOF) {

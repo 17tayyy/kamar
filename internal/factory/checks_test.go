@@ -102,10 +102,13 @@ func TestTheAgentIsToldHowToTryTheChange(t *testing.T) {
 	}
 	for _, verify := range []string{"", "make dev"} {
 		p, _ := implementPrompt(w, "Add a skill", "", verify, nil)
-		for _, want := range []string{"The exception is .claude/skills/: when the task is about skills", "use the terminal, with mkdir -p and cat > .claude/skills/<name>/SKILL.md <<'EOF'", "Leave the rest of .claude/ alone."} {
+		for _, want := range []string{"The exception is .claude/skills/: read skills there, and create and change them with Edit and Write, as any other file", "only change one when the task needs it", "The terminal cannot write or delete there", "The rest of .claude/ is closed to you"} {
 			if !strings.Contains(p, want) {
 				t.Errorf("with verify %q, the prompt lacks %q", verify, want)
 			}
+		}
+		if strings.Contains(p, "cat > .claude") || strings.Contains(p, "cannot write under .claude") {
+			t.Errorf("with verify %q, the prompt still sends the agent round Edit and Write for skills", verify)
 		}
 	}
 	if p, _ := implementPrompt(w, "Fix the pager", "", "", nil); !strings.Contains(p, "quick and needs no services") {

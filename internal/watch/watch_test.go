@@ -138,7 +138,8 @@ func newWorld(t *testing.T) *world {
 	w.prompts = t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
-cat > "` + w.prompts + `/$(git rev-parse --short HEAD)"
+P="` + w.prompts + `/$(git rev-parse --short HEAD)"
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$P" ;; *) cat > "$P" ;; esac
 if [ -f "` + w.prompts + `/fail" ]; then
   echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"b"}'
   exit 0

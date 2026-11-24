@@ -28,7 +28,7 @@ import (
 )
 
 const fake = `#!/bin/sh
-cat > /dev/null
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__kamar__status","input":{}}]}}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Nothing runs."}]}}'
 echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"s-1","result":"Nothing runs."}'

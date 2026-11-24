@@ -70,7 +70,7 @@ func TestAComputerRunsTheTasksMeantForIt(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	prompts := t.TempDir()
 	os.WriteFile(bin, []byte(`#!/bin/sh
-cat > "`+prompts+`/$$"
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "`+prompts+`/$$" ;; *) cat > "`+prompts+`/$$" ;; esac
 if grep -q "The work is over" "`+prompts+`/$$"; then
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"{\"notes\":[{\"name\":\"made\",\"description\":\"made.txt is made here\",\"kind\":\"pitfall\",\"body\":\"Keep it.\"}]}","session_id":"s1"}'
 	exit 0
@@ -172,7 +172,7 @@ func TestAComputerStopsWhatItIsAskedTo(t *testing.T) {
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte("#!/bin/sh\ncat > /dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\nexec sleep 30\n"), 0o755)
+	os.WriteFile(bin, []byte("#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r _ ;; *) cat > /dev/null ;; esac\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\nexec sleep 30\n"), 0o755)
 	task, _ := st.Add(store.Task{Source: src, Text: "Take long", Machine: "desk"})
 	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
 		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin, Grace: 200 * time.Millisecond},
@@ -307,7 +307,7 @@ func slowWorker(t *testing.T, url, token string) (string, *Worker, string) {
 	release := filepath.Join(t.TempDir(), "release")
 	bin := filepath.Join(t.TempDir(), "claude")
 	os.WriteFile(bin, []byte(`#!/bin/sh
-cat > /dev/null
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s"}'
 while [ ! -e "`+release+`" ]; do sleep 0.05; done
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Nothing to do.","session_id":"s","num_turns":1}'

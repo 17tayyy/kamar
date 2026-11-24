@@ -33,7 +33,7 @@ const hookAgent = `#!/bin/sh
 S="{{state}}"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
-cat > /dev/null
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 case " $* " in
 *" --json-schema "*)
 	if [ -f "$S/reviewed" ]; then v='"structured_output":{"summary":"Fine.","findings":[]}'

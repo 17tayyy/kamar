@@ -35,7 +35,7 @@ func newPlanClaude(t *testing.T) planClaude {
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
-cat > "$S/prompt-$n"
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;; *) cat > "$S/prompt-$n" ;; esac
 if grep -q "you turn the issue into its task" "$S/prompt-$n" || grep -q "The user answered your questions" "$S/prompt-$n"; then
 	k=$(( $(cat "$S/plans" 2>/dev/null || echo 0) + 1 )); echo $k > "$S/plans"
 	cp "$S/prompt-$n" "$S/plan-prompt-$k"; cp "$S/args-$n" "$S/plan-args-$k"
@@ -68,6 +68,18 @@ func (c planClaude) set(t *testing.T, name, content string) {
 
 func (c planClaude) get(name string) string {
 	data, _ := os.ReadFile(filepath.Join(c.state, name))
+	// The task's agent reads its prompt as a stream-json message.
+	var m struct {
+		Type    string `json:"type"`
+		Message struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(data, &m) == nil && m.Type == "user" && len(m.Message.Content) == 1 {
+		return m.Message.Content[0].Text
+	}
 	return string(data)
 }
 
