@@ -49,7 +49,7 @@ function Rail({ lib, view, note }: { lib?: Library; view: string; note?: string 
     <div className="convs wong-rail">
       <div className="topbar">
         <div className="crumbs">
-          <span className="here">Wong</span>
+          <span className="here">{t("nav.memory")}</span>
         </div>
         <div className="right">
           <a className="icon-btn" {...link("/memory/new")} title={t("wong.new")} aria-label={t("wong.new")}>
@@ -82,7 +82,7 @@ function Rail({ lib, view, note }: { lib?: Library; view: string; note?: string 
         )}
       </form>
       <div className="convs-list">
-        <nav className="wong-nav" aria-label="Wong">
+        <nav className="wong-nav" aria-label={t("nav.memory")}>
           {views.map((v) => {
             const to = v.id ? "/memory/" + v.id : "/memory";
             const on = !note && view === v.id;
@@ -189,7 +189,7 @@ export function Wong() {
 export function ViewTabs({ lib, view }: { lib?: Library; view: string }) {
   const fix = corrections(lib);
   return (
-    <nav className="wong-phone-tabs mobile-only" aria-label="Wong">
+    <nav className="wong-phone-tabs mobile-only" aria-label={t("nav.memory")}>
       {views.map((v) => (
         <a key={v.id} className={view === v.id ? "on" : ""} {...link(v.id ? "/memory/" + v.id : "/memory")}>
           <v.icon size={13} />

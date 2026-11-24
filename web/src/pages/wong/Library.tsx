@@ -95,7 +95,7 @@ export function LibraryPage({ lib, error }: { lib?: Library; error?: string }) {
 
   return (
     <div className="memory-view">
-      <Topbar crumbs={["Wong", t("wong.library")]}>
+      <Topbar crumbs={[t("nav.memory"), t("wong.library")]}>
         <a className="btn primary" {...link("/memory/new")}>
           <Plus size={13} /> {t("wong.new")}
         </a>

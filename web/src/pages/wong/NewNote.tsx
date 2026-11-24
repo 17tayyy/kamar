@@ -41,7 +41,7 @@ export function NewNote({ lib }: { lib?: Library }) {
 
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, t("wong.new")]} back="/memory" />
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, t("wong.new")]} back="/memory" />
       <div className="scroll">
         <form className="wong-page wong-new" onSubmit={create}>
           <h1 className="memory-title">{t("wong.new")}</h1>

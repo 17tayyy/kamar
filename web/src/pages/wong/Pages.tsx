@@ -14,7 +14,7 @@ import { ActionPill, day, notePath, shelfName, When, type Change, type Library }
 export function CorrectionsPage({ lib }: { lib?: Library }) {
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, t("wong.corrections")]} back="/memory" />
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, t("wong.corrections")]} back="/memory" />
       <div className="scroll">
         <div className="wong-page">
           <ViewTabs lib={lib} view="corrections" />
@@ -40,7 +40,7 @@ export function WeekPage() {
   const { data: w, error } = useData<Week>("/wong/week");
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, t("wong.week")]} back="/memory" />
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, t("wong.week")]} back="/memory" />
       <div className="scroll">
         <div className="wong-page wide">
           <ViewTabs view="week" />
@@ -202,7 +202,7 @@ export function SkillsPage() {
   const [open, setOpen] = useState<string>();
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, t("wong.skills")]} back="/memory" />
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, t("wong.skills")]} back="/memory" />
       <div className="scroll">
         <div className="wong-page wide">
           <ViewTabs view="skills" />

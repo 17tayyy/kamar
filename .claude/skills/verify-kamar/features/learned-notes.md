@@ -47,4 +47,4 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.
 - `learn: false` in the launch's kamar.yaml leaves every task without notes: turn it on first.
-- The learning settings are under Settings, Computers; Trust has no route of its own to type: open it from the sidebar.
+- The learning settings are under Settings, Computers; Trust has no route of its own to type: open it from the rail.
