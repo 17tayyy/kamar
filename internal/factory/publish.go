@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -103,12 +104,18 @@ func wordsFor(language string) prWords {
 	return english
 }
 
-// prBody is the text of a task's pull request. Its evidence stays in kamar, which address links to: the pull request
+// githubIssue is an issue on GitHub as kamar names it, such as acme/api#12.
+var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
+
+// prBody is the text of a task's pull request, which links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, which address links to: the pull request
 // carries only what the agent says it verified.
 func prBody(r Report, t Task, language, address string) string {
 	w := wordsFor(language)
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(t.Text) + "\n")
+	if issue := strings.TrimSpace(t.Issue); (linearIssue.MatchString(issue) || githubIssue.MatchString(issue)) && trailerOf(t.Text) == "" {
+		b.WriteString("\nFixes " + issue + "\n")
+	}
 	last := r.Last()
 	if r.NeedsHuman {
 		b.WriteString("\n## " + w.needsHuman + "\n\n" + upper(r.Why) + ".\n")

@@ -120,7 +120,7 @@ func TestTheIssuesPageListsAndTakesIssues(t *testing.T) {
 	json.Unmarshal([]byte(body), &got)
 	task, _ := k.s.Store.Get(got.ID)
 	if code != 200 || task.State != store.Backlog || task.Issue != "acme/api#12" || task.Source != "https://github.com/acme/api.git" ||
-		!strings.HasSuffix(task.Text, "Page 2 never shows.\n\nFixes acme/api#12") || len(task.Gates) != 1 {
+		!strings.HasSuffix(task.Text, "Page 2 never shows.") || strings.Contains(task.Text, "Fixes") || len(task.Gates) != 1 {
 		t.Fatalf("taking a GitHub issue: %d %s %+v", code, body, task)
 	}
 	if code, body := k.do("POST", "/api/issues/take", `{"ref":"ENG-1","start":true}`); code != 200 || !strings.Contains(body, `"state":"queued"`) {

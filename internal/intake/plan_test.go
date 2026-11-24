@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -220,7 +221,7 @@ func TestAClearIssueStartsAsAPlannedTask(t *testing.T) {
 	}
 	for _, want := range []string{"The pager skips the last page\n\n**Por qué**\nThe last page", "**Qué hacer**\n- Round the number",
 		"**Hecho cuando**\n- A list of 21 items at 10 a page has 3 pages. Prueba: a test in pager/pager_test.go\n",
-		"**Fuera**\n- How many items", "**Decidido**\n- Pages start at 1", "\n\nFixes ENG-9"} {
+		"**Fuera**\n- How many items", "**Decidido**\n- Pages start at 1"} {
 		if !strings.Contains(task.Text, want) {
 			t.Errorf("the task lacks %q:\n%s", want, task.Text)
 		}
@@ -322,7 +323,7 @@ func TestWithoutThePlannerTheTaskIsTheIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	task, r := p.run(t)
-	want := "The pager skips the last page\n\nWith 21 items and 10 a page, page 3 is missing.\n\nFixes ENG-9"
+	want := "The pager skips the last page\n\nWith 21 items and 10 a page, page 3 is missing."
 	if task.Text != want || task.Plan || r.Plan != nil {
 		t.Errorf("the task says %q, planned %v, %+v", task.Text, task.Plan, r.Plan)
 	}
@@ -378,7 +379,7 @@ func TestTheUsersEditOfTheTaskGoesFirstWithTheIssueReadAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	task, _, _ := p.l.Store.ForIssue("ENG-9")
-	edited := "Fix the pager of invoices only\n\nLeave the CLI's pager as it is.\n\nFixes ENG-9"
+	edited := "Fix the pager of invoices only\n\nLeave the CLI's pager as it is."
 	if err := p.l.Store.SetText(task.ID, edited); err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +394,7 @@ func TestTheUsersEditOfTheTaskGoesFirstWithTheIssueReadAgain(t *testing.T) {
 		!strings.Contains(asked, "With 21 items and 10 a page") {
 		t.Errorf("the planner did not read the user's text first and then the issue as it is now:\n%s", asked)
 	}
-	if !strings.HasPrefix(got.Text, "Fix the pager of invoices only\n\n**Por qué**") || !strings.HasSuffix(got.Text, "\n\nFixes ENG-9") {
+	if !strings.HasPrefix(got.Text, "Fix the pager of invoices only\n\n**Por qué**") || strings.Contains(got.Text, "Fixes ENG-9") {
 		t.Errorf("the planned task says:\n%s", got.Text)
 	}
 }
@@ -425,5 +426,30 @@ func TestWithLinearDownTheAnswerGoesOnWithWhatThePlannerLastRead(t *testing.T) {
 	again := p.claude.get("plan-prompt-2")
 	if !strings.Contains(again, "Round up.") || strings.Contains(again, "The issue changed") {
 		t.Errorf("with Linear down the planner was told the issue changed:\n%s", again)
+	}
+}
+
+func TestTheIssueIsLinkedByThePullRequestNotByTheTask(t *testing.T) {
+	for _, plan := range []bool{true, false} {
+		t.Run(fmt.Sprintf("planner %v", plan), func(t *testing.T) {
+			p := setupPlanned(t, &plan)
+			p.claude.set(t, "plan-1", readyPlan)
+			p.claude.set(t, "points", "2")
+			if _, err := p.l.TakeByID(context.Background(), "ENG-9"); err != nil {
+				t.Fatal(err)
+			}
+			task, _ := p.run(t)
+			if task.State != store.Done || strings.Contains(task.Text, "Fixes ENG-9") {
+				t.Errorf("the task ended %s and says:\n%s", task.State, task.Text)
+			}
+			for _, read := range []string{"plan-prompt-1", "prompt-1", "prompt-2"} {
+				if strings.Contains(p.claude.get(read), "Fixes ENG-9") {
+					t.Errorf("%s links the issue:\n%s", read, p.claude.get(read))
+				}
+			}
+			if len(p.pub.prs) != 1 || !strings.Contains(p.pub.prs[0].Body, "\nFixes ENG-9\n") {
+				t.Fatalf("the pull requests: %+v", p.pub.prs)
+			}
+		})
 	}
 }

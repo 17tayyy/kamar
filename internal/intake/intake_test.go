@@ -133,7 +133,7 @@ func TestPollTakesEachIssueOnce(t *testing.T) {
 	if !ok || task.Source != "/code/api" || !task.WantsPR || task.State != store.Backlog || len(task.Gates) != 1 || task.Gates[0].Name != "test" {
 		t.Fatalf("the task of ENG-1: %+v", task)
 	}
-	if task.Text != "Fix the pager\n\nIt is broken.\n\nFixes ENG-1" {
+	if task.Text != "Fix the pager\n\nIt is broken." {
 		t.Errorf("the task says %q", task.Text)
 	}
 	if _, ok, _ := l.Store.ForIssue("ENG-2"); ok {

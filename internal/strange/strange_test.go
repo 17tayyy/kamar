@@ -93,7 +93,7 @@ func TestDecidingAProposal(t *testing.T) {
 	if t6, _ := s.Store.Get(got.Items[5].TaskID); t6.Issue != "ENG-9" || t6.Text != "Fix the pager of ENG-9" {
 		t.Errorf("a task for a Linear issue already named = %+v", t6)
 	}
-	if t7, _ := s.Store.Get(got.Items[6].TaskID); t7.Issue != "ENG-10" || t7.Text != "Make retries safe\n\nFixes ENG-10" {
+	if t7, _ := s.Store.Get(got.Items[6].TaskID); t7.Issue != "ENG-10" || t7.Text != "Make retries safe" {
 		t.Errorf("a task for a Linear issue = %+v", t7)
 	}
 	if len(published) != 1 || published[0] != done.ID {
