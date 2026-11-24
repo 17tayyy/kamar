@@ -18,12 +18,14 @@ const note = (line) => {
   console.log(line);
 };
 
+const [width, height] = (process.env.VK_SIZE || "1280x800").split("x").map(Number);
 const browser = await chromium.connectOverCDP(CDP);
 const context = await browser.newContext({
-  viewport: { width: 1280, height: 800 },
-  locale: "en-US",
+  viewport: { width, height },
+  locale: process.env.VK_LOCALE || "en-US",
+  colorScheme: process.env.VK_SCHEME === "dark" ? "dark" : "light",
   timezoneId: "Europe/Madrid",
-  recordVideo: { dir: videos, size: { width: 1280, height: 800 } },
+  recordVideo: { dir: videos, size: { width, height } },
 });
 await context.addCookies([{ name: "kamar_token", value: TOKEN, url: BASE }]);
 const page = await context.newPage();

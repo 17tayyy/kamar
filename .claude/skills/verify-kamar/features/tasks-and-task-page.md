@@ -18,7 +18,7 @@ pull request and the properties.
 
 ## How to get to it (user POV)
 
-- The sidebar's Tasks, at `/tasks`, then a row.
+- The rail's Work, at `/tasks`, then a row.
 - A task's address, `/tasks/<id>`.
 - `kamar tasks` and `kamar task <id>` in a terminal.
 - `list_tasks` and `get_task` from a Claude Code session with kamar's plugin.

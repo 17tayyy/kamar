@@ -5,8 +5,8 @@ import { t, tn } from "../i18n";
 import { setProject, useProject } from "../project";
 
 // ProjectSwitcher heads the sidebar: Kamar's mark and the project the whole app shows, or all of them, which it picks
-// when there is more than one.
-export function ProjectSwitcher() {
+// when there is more than one. Compact, in the rail, it shows only the mark.
+export function ProjectSwitcher({ compact }: { compact?: boolean }) {
   const project = useProject();
   const { data: all } = useData<Status>("/status");
   const [open, setOpen] = useState(false);
@@ -40,16 +40,17 @@ export function ProjectSwitcher() {
     setOpen(false);
   };
   return (
-    <div className="project-switch" ref={box}>
+    <div className={"project-switch" + (compact ? " compact" : "")} ref={box}>
       <button
         className={"project-btn head" + (open ? " on" : "") + (several ? "" : " still")}
         onClick={() => several && setOpen(!open)}
+        title={compact ? project || (several ? t("project.all") : "Kamar") : undefined}
         aria-haspopup={several ? "listbox" : undefined}
         aria-expanded={several ? open : undefined}
       >
         {project ? <span className="project-mark">{project[0].toUpperCase()}</span> : <img className="project-mark brand" src="/icon.svg" alt="" />}
-        <span className="name">{project || (several ? t("project.all") : "Kamar")}</span>
-        {several && <ChevronsUpDown size={13} className="faint" />}
+        {!compact && <span className="name">{project || (several ? t("project.all") : "Kamar")}</span>}
+        {several && !compact && <ChevronsUpDown size={13} className="faint" />}
       </button>
       {open && (
         <div className="project-menu" role="listbox">

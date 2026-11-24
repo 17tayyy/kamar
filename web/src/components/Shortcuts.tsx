@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { t } from "../i18n";
 import { Keys } from "./Keys";
+import { sections } from "../sections";
 
 // Shortcuts lists the keyboard shortcuts, opened with ?.
 export function Shortcuts({ onClose }: { onClose: () => void }) {
@@ -18,12 +19,7 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
     {
       title: t("keys.goTo"),
       items: [
-        [["G", "N"], t("nav.now")],
-        [["G", "T"], t("nav.tasks")],
-        [["G", "P"], t("nav.pulls")],
-        [["G", "R"], t("nav.releases")],
-        [["G", "M"], t("nav.memory")],
-        [["G", "F"], t("nav.metrics")],
+        ...sections.map((n): [string[], string] => [["G", n.jump.toUpperCase()], t(n.key)]),
       ],
     },
     {

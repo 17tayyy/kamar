@@ -56,7 +56,7 @@ export function GraphPage() {
 
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, t("wong.graph")]} back="/memory" />
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, t("wong.graph")]} back="/memory" />
       <div className="wong-graph-bar">
         <label className="wong-graph-find">
           <Search size={13} className="faint" />

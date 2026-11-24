@@ -31,7 +31,7 @@ export function HistoryPage() {
   }, [data, before]);
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, t("wong.history")]} back="/memory" />
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, t("wong.history")]} back="/memory" />
       <div className="scroll">
         <div className="wong-page wide">
           <ViewTabs view="history" />
@@ -213,7 +213,7 @@ export function ChangePage({ seq }: { seq: string }) {
   }
   return (
     <div className="memory-view">
-      <Topbar crumbs={[{ to: "/memory", label: "Wong" }, { to: "/memory/history", label: t("wong.history") }, c.name]} back="/memory/history">
+      <Topbar crumbs={[{ to: "/memory", label: t("nav.memory") }, { to: "/memory/history", label: t("wong.history") }, c.name]} back="/memory/history">
         {!c.deleted && isNote && (
           <a className="btn quiet" {...link(notePath(c.path))}>
             <FileText size={13} /> {t("wong.open")}

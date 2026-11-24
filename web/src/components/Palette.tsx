@@ -1,9 +1,10 @@
-import { BookOpen, CornerDownLeft, FolderPlus, Gauge, GitPullRequest, LayoutGrid, Pause, Play, Plus, Rocket, Search, Settings, Sun } from "lucide-react";
+import { BookOpen, CornerDownLeft, FolderPlus, Pause, Play, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type PullLine, type TaskLine } from "../api";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { setPaused } from "./Queue";
+import { sections } from "../sections";
 import { PullIcon, StatusIcon } from "./Status";
 
 type Item = { group: string; icon: ReactNode; label: string; keys?: string[]; run: () => void; text: string };
@@ -39,12 +40,7 @@ export function Palette({ onClose, onNewTask, paused }: { onClose: () => void; o
     const actions: Item[] = [
       { group: t("palette.actions"), icon: <Plus size={15} />, label: t("task.new"), keys: ["C"], run: onNewTask, text: "" },
       { group: t("palette.actions"), icon: paused ? <Play size={15} /> : <Pause size={15} />, label: paused ? t("queue.resumeLong") : t("queue.pauseLong"), run: () => setPaused(!paused), text: "" },
-      { group: t("palette.goTo"), icon: <Sun size={15} />, label: t("nav.now"), keys: ["G", "N"], run: go("/"), text: "" },
-      { group: t("palette.goTo"), icon: <LayoutGrid size={15} />, label: t("nav.tasks"), keys: ["G", "T"], run: go("/tasks"), text: "" },
-      { group: t("palette.goTo"), icon: <GitPullRequest size={15} />, label: t("nav.pulls"), keys: ["G", "P"], run: go("/pulls"), text: "" },
-      { group: t("palette.goTo"), icon: <Rocket size={15} />, label: t("nav.releases"), keys: ["G", "R"], run: go("/releases"), text: "" },
-      { group: t("palette.goTo"), icon: <BookOpen size={15} />, label: t("nav.memory"), keys: ["G", "M"], run: go("/memory"), text: "" },
-      { group: t("palette.goTo"), icon: <Gauge size={15} />, label: t("nav.metrics"), keys: ["G", "F"], run: go("/metrics"), text: "" },
+      ...sections.map((n) => ({ group: t("palette.goTo"), icon: <n.icon size={15} />, label: t(n.key), keys: ["G", n.jump.toUpperCase()], run: go(n.to), text: "" })),
       { group: t("palette.goTo"), icon: <Settings size={15} />, label: t("nav.settings"), keys: ["Mod", ","], run: go("/settings"), text: "" },
       { group: t("palette.actions"), icon: <FolderPlus size={15} />, label: t("settings.addRepos"), run: go("/settings"), text: "" },
     ];
