@@ -142,9 +142,8 @@ function SettingsMenu() {
   );
 }
 
-// Settings shows one page of the settings, or one repository's own page; with agents, it is the Agents section, which
-// for now holds the computers.
-export function Settings({ page, agents, repo, tab }: { page?: string; agents?: boolean; repo?: string; tab?: string }) {
+// Settings shows one page of the settings, or one repository's own page.
+export function Settings({ page, repo, tab }: { page?: string; repo?: string; tab?: string }) {
   const { data, error } = useData<SettingsData>("/settings");
   const [local, setLocal] = useState<SettingsData>();
   const phone = usePhone();
@@ -212,11 +211,7 @@ export function Settings({ page, agents, repo, tab }: { page?: string; agents?: 
     }
   return (
     <>
-      {agents ? (
-        <Topbar crumbs={[t("nav.agents")]} />
-      ) : (
-        <Topbar crumbs={[{ to: "/settings", label: t("nav.settings") }, pageLabel(shown.label)]} back="/settings" />
-      )}
+      <Topbar crumbs={[{ to: "/settings", label: t("nav.settings") }, pageLabel(shown.label)]} back="/settings" />
       <div className="scroll" key={shown.id}>
         <div className="settings page">
           {error && <div className="error">{t("common.error", { why: error })}</div>}

@@ -190,13 +190,14 @@ type Summary struct {
 }
 
 // Report is the weeks measured, the latest first, the summaries of each, of all repositories first and then of each,
-// and the tasks they count.
+// the tasks they count and, when asked, what each agent did in the latest week.
 type Report struct {
 	Now       time.Time `json:"now"`
 	CostNote  string    `json:"cost_note"`
 	Weeks     []string  `json:"weeks"`
 	Summaries []Summary `json:"summaries"`
 	Tasks     []Task    `json:"tasks,omitempty"`
+	Agents    []Agent   `json:"agents,omitempty"`
 }
 
 // Measure measures one task, with its week in loc.

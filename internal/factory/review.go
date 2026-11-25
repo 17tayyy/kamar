@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -33,6 +34,8 @@ type Review struct {
 	Log      string
 	Tampered bool
 	Invalid  string
+	// At is when the reviewer gave its verdict.
+	At time.Time `json:",omitzero"`
 }
 
 // Approved reports whether the change may merge as the reviewer sees it: a verdict, no files changed, nothing that

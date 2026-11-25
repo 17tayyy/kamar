@@ -6,7 +6,7 @@ to go on or what to change.
 
 ## Sub-features
 
-- `ask-card` shows the waiting question on Now, with a box to answer it.
+- `ask-inbox` shows the waiting question in the inbox; picked, its quick view has the box to answer it.
 - `ask-page` shows the question in the task's activity, with the box in its sidebar.
 - `answer-send` sends the answer: the task is queued again, where it ran, and once the next round runs the answer
   shows as `You` in the activity.
@@ -15,7 +15,7 @@ to go on or what to change.
 
 ## How to get to it (user POV)
 
-- Now, at `/`, the card of the task that asks.
+- The inbox, at `/`, the row of the task that asks, and its quick view.
 - The task's page, `/tasks/<id>`: the box in the sidebar.
 - `answer_task` from a Claude Code session.
 
@@ -28,9 +28,10 @@ Preconditions:
 - `A` holds the id of the seeded `asks` task, and `H` that of `needs_human` (`$V seed`).
 - For a real round trip, a task made by [the worker journey](./worker-end-to-end.md) that waits for an answer.
 
-- **The question on Now.** `$V browse ask-now goto=/ "expect=.ask-card::Should the farewell say adiós or hasta luego?" shot=now`.
-  The card names the task and shows the question.
-- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::Asked you" "expect=.feed::adiós" shot=asks`.
+- **The question in the inbox.** `$V browse ask-inbox goto=/ "click=[data-ib^=\"ask:$A:\"]" "expect=.ib-quick::Should the farewell say adiós or hasta luego?" shot=inbox`.
+  The row names the task and the quick view shows the question with the box (see [the inbox](./inbox.md)).
+- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::asks you: answer in Next" "expect=.props::adiós" shot=asks`.
+  The question shows once, in Next; the activity only says the agent asks.
 - **Answer.** Continue the same journey with `"fill=.go-on textarea::adiós" shot=typed "click=.go-on button.primary" "expect=.props::verify-worker" shot=answered`.
   The box empties and the task is queued again for `verify-worker`.
 - **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s

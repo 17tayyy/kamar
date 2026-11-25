@@ -14,8 +14,10 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 const src = "https://github.com/acme/api"
@@ -92,10 +94,12 @@ func world(t *testing.T) (*Server, map[string]string) {
 		ids[name] = task.ID
 	}
 	s.Start(ids["done"])
-	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's"}, Rounds: []factory.Round{{Number: 1,
-		Agent:  agent.Result{Text: "Retried the webhooks.", Turns: 4, SessionID: "s-42"},
-		Proofs: []factory.Proof{{Point: "It retries", Files: []string{"go-test.txt"}}, {Point: "CI passes", NotDone: "it runs on the PR"}},
-		Review: &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}}}}})
+	roundAt := time.Date(2026, 11, 25, 10, 2, 0, 0, time.UTC)
+	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's", Branch: "kamar/retry"}, Rounds: []factory.Round{{Number: 1,
+		Agent:   agent.Result{Text: "Retried the webhooks.", Turns: 4, SessionID: "s-42"},
+		Proofs:  []factory.Proof{{Point: "It retries", Files: []string{"go-test.txt"}}, {Point: "CI passes", NotDone: "it runs on the PR"}},
+		Review:  &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}, At: roundAt.Add(3 * time.Minute)},
+		Started: roundAt, Worked: roundAt.Add(2 * time.Minute), Ended: roundAt.Add(3 * time.Minute)}}})
 	s.Finish(ids["done"], store.Done, r, "")
 	s.SetPR(ids["done"], 7, "https://github.com/acme/api/pull/7")
 	s.Start(ids["running"])
@@ -207,6 +211,14 @@ func TestStatusSaysWhatIsGoingOn(t *testing.T) {
 	if len(v.Repos) != 1 || v.Repos[0].Repo != "acme/api" || v.Repos[0].Synced == nil {
 		t.Errorf("repos = %+v", v.Repos)
 	}
+	if v.Plan.WeekPause != 0 || v.Plan.FiveHourPause != 0 {
+		t.Errorf("without a pause, the plan = %+v", v.Plan)
+	}
+	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	callOK(t, s, "status", `{}`, &v)
+	if v.Plan.WeekPause != 90 || v.Plan.FiveHourPause != 90 {
+		t.Errorf("kamar stops at %d %% of the week and %d %% of the five hours", v.Plan.WeekPause, v.Plan.FiveHourPause)
+	}
 }
 
 func TestTasksAndWhatCameOfThem(t *testing.T) {
@@ -228,6 +240,13 @@ func TestTasksAndWhatCameOfThem(t *testing.T) {
 	}
 	if p := v.Rounds[0].Proofs; len(p) != 2 || p[0].Files[0] != "go-test.txt" || p[1].NotDone != "it runs on the PR" {
 		t.Errorf("the evidence map = %+v", p)
+	}
+	if rd := v.Rounds[0]; rd.Started == nil || !rd.Started.Equal(time.Date(2026, 11, 25, 10, 2, 0, 0, time.UTC)) || rd.Worked == nil ||
+		!rd.Worked.Equal(rd.Started.Add(2*time.Minute)) || rd.TriedAt != nil || rd.Review.At == nil || rd.Ended == nil || !rd.Review.At.Equal(*rd.Ended) {
+		t.Errorf("the round's times = %+v, its review's %v", rd, rd.Review.At)
+	}
+	if v.Branch != "kamar/retry" {
+		t.Errorf("branch = %q", v.Branch)
 	}
 	if v.Resume != `cd '/w/it'\''s' && claude --resume s-42` || v.ResumeOn != "server" {
 		t.Errorf("going on in Claude Code: %q on %q", v.Resume, v.ResumeOn)
@@ -316,7 +335,7 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 		byNumber[p.Pull] = p
 	}
 	seven, eight := byNumber["acme/api#7"], byNumber["acme/api#8"]
-	if seven.Task != ids["done"] || seven.BriefStatus != "fresh" || seven.Brief == nil || seven.Brief.Why != "They got lost." ||
+	if seven.Task != ids["done"] || seven.HeadSHA != "h7" || seven.BriefStatus != "fresh" || seven.Brief == nil || seven.Brief.Why != "They got lost." ||
 		len(seven.Brief.HighRisks) != 1 || len(seven.Overlaps) != 1 || seven.Overlaps[0] != 8 {
 		t.Errorf("#7 = %+v", seven)
 	}
@@ -326,6 +345,36 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &pulls)
 	if len(pulls) != 1 || pulls[0].Pull != "acme/api#6" || pulls[0].Merged == nil {
 		t.Errorf("merged pulls = %+v", pulls)
+	}
+	if pulls[0].MergedAlone {
+		t.Errorf("#6, merged by a person, merged alone: %+v", pulls[0])
+	}
+	if err := s.Store.SetFlag(watch.MergedAlone+ids["done"], "acme/api#6"); err != nil {
+		t.Fatal(err)
+	}
+	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &pulls)
+	if len(pulls) != 1 || !pulls[0].MergedAlone {
+		t.Errorf("#6, merged by kamar by itself = %+v", pulls)
+	}
+	var st statusView
+	callOK(t, s, "status", `{}`, &st)
+	seen := 0
+	for _, p := range st.Pending.Newest {
+		switch p.Pull {
+		case "acme/api#7":
+			seen++
+			if p.AutoMerge == nil || p.AutoMerge.Mode != "off" || len(p.AutoMerge.Missing) == 0 {
+				t.Errorf("#7, of a task, waiting in the status = %+v", p.AutoMerge)
+			}
+		case "acme/api#8":
+			seen++
+			if p.AutoMerge != nil {
+				t.Errorf("#8, of no task, says how it merges by itself: %+v", p.AutoMerge)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("the status waits for %d of #7 and #8: %+v", seen, st.Pending.Newest)
 	}
 	var v pullView
 	callOK(t, s, "get_pull", `{"number":6}`, &v)
