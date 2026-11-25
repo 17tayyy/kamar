@@ -19,6 +19,7 @@ import { Pulls } from "./pages/Pulls";
 import { NextRelease } from "./pages/NextRelease";
 import { Release } from "./pages/Release";
 import { Releases } from "./pages/Releases";
+import { ReleasesNav } from "./pages/ReleasesNav";
 import { Settings, SettingsNav } from "./pages/Settings";
 import { Rail, Tabbar } from "./components/Rail";
 import { sectionOf, sections } from "./sections";
@@ -171,6 +172,7 @@ function Shell() {
   // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
   let side;
   if (section === "settings") side = <SettingsNav page={match("/settings/:page", path)?.page} />;
+  else if (section === "releases") side = <ReleasesNav status={status} path={path} />;
   else if (home) side = <InboxNav inbox={inbox} onSearch={() => setPalette(true)} onNewTask={newTask} />;
 
   return (

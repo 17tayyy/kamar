@@ -502,10 +502,10 @@ func seedNext(s *store.Store, got *Seeded, source string, now time.Time) error {
 	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
 	nine, ten := now.Add(-2*time.Hour), now.Add(-time.Hour)
 	for _, p := range []store.Pull{
-		{Repo: name, Pull: github.Pull{Number: 9, Title: "Fill the greetings table", Author: "teammate", State: "closed", Body: fillBody,
+		{Repo: name, Pull: github.Pull{Number: 9, Title: "feat: Fill the greetings table", Author: "teammate", State: "closed", Body: fillBody,
 			Head: "fill", HeadSHA: "h9", Base: "main", URL: pr(9), MergeCommit: "m9", Created: nine.Add(-time.Hour), Updated: nine, Merged: &nine},
 			Files: []github.File{{Path: "scripts/fill-greetings.sh", Status: "added", Additions: 4}, {Path: "greet.sh", Status: "modified", Additions: 1, Deletions: 1}}},
-		{Repo: name, Pull: github.Pull{Number: 10, Title: "Greet louder", Author: "teammate", State: "closed", Body: "Says the greeting with an exclamation mark.",
+		{Repo: name, Pull: github.Pull{Number: 10, Title: "fix: Greet louder", Author: "teammate", State: "closed", Body: "Says the greeting with an exclamation mark.",
 			Head: "louder", HeadSHA: "h10", Base: "main", URL: pr(10), MergeCommit: "m10", Created: ten.Add(-time.Hour), Updated: ten, Merged: &ten},
 			Files: []github.File{{Path: "greet.sh", Status: "modified", Additions: 1, Deletions: 1}}},
 	} {
@@ -516,11 +516,27 @@ func seedNext(s *store.Store, got *Seeded, source string, now time.Time) error {
 	}
 	got.Next = []int{10, 9}
 	brief, err := json.Marshal(factory.Brief{SHA: "h9", Summary: "Reads the greetings from a table, which a script fills.", Why: "The greetings grow past two.",
-		Risks: []factory.BriefRisk{{Level: "high", Area: "deploy", What: "until the script runs on production, greet.sh prints nothing"}}})
+		Changes: []factory.BriefChange{{Area: "greetings", What: "a table of greetings", Files: []string{"greet.sh"}}, {Area: "scripts", What: "the script that fills it"}},
+		Risks:   []factory.BriefRisk{{Level: "high", Area: "deploy", What: "until the script runs on production, greet.sh prints nothing"}},
+		Check:   []string{"Run sh greet.sh on production right after the script"}})
 	if err != nil {
 		return err
 	}
 	if err := s.SetBrief(name, 9, "h9", brief); err != nil {
+		return err
+	}
+	loud, err := json.Marshal(factory.Brief{SHA: "h10", Summary: "Ends the greeting with an exclamation mark.", Why: "It read flat.",
+		Changes: []factory.BriefChange{{Area: "greetings", What: "an exclamation mark"}},
+		Risks:   []factory.BriefRisk{{Level: "low", Area: "greetings", What: "a script that reads the greeting word for word stops matching"}}})
+	if err != nil {
+		return err
+	}
+	if err := s.SetBrief(name, 10, "h10", loud); err != nil {
+		return err
+	}
+	ci := store.BranchCI{Branch: "main", State: "failing", Workflow: "deploy", URL: "https://github.com/" + name + "/actions",
+		Since: now.Add(-26 * time.Hour), Read: now}
+	if err := s.SetBranchCI(name, &ci); err != nil {
 		return err
 	}
 	got.Note = "projects/" + repo.Name(source) + "/greetings-on-production.md"
