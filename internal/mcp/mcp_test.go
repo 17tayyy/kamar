@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 const src = "https://github.com/acme/api"
@@ -316,7 +317,7 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 		byNumber[p.Pull] = p
 	}
 	seven, eight := byNumber["acme/api#7"], byNumber["acme/api#8"]
-	if seven.Task != ids["done"] || seven.BriefStatus != "fresh" || seven.Brief == nil || seven.Brief.Why != "They got lost." ||
+	if seven.Task != ids["done"] || seven.HeadSHA != "h7" || seven.BriefStatus != "fresh" || seven.Brief == nil || seven.Brief.Why != "They got lost." ||
 		len(seven.Brief.HighRisks) != 1 || len(seven.Overlaps) != 1 || seven.Overlaps[0] != 8 {
 		t.Errorf("#7 = %+v", seven)
 	}
@@ -326,6 +327,36 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &pulls)
 	if len(pulls) != 1 || pulls[0].Pull != "acme/api#6" || pulls[0].Merged == nil {
 		t.Errorf("merged pulls = %+v", pulls)
+	}
+	if pulls[0].MergedAlone {
+		t.Errorf("#6, merged by a person, merged alone: %+v", pulls[0])
+	}
+	if err := s.Store.SetFlag(watch.MergedAlone+ids["done"], "acme/api#6"); err != nil {
+		t.Fatal(err)
+	}
+	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &pulls)
+	if len(pulls) != 1 || !pulls[0].MergedAlone {
+		t.Errorf("#6, merged by kamar by itself = %+v", pulls)
+	}
+	var st statusView
+	callOK(t, s, "status", `{}`, &st)
+	seen := 0
+	for _, p := range st.Pending.Newest {
+		switch p.Pull {
+		case "acme/api#7":
+			seen++
+			if p.AutoMerge == nil || p.AutoMerge.Mode != "off" || len(p.AutoMerge.Missing) == 0 {
+				t.Errorf("#7, of a task, waiting in the status = %+v", p.AutoMerge)
+			}
+		case "acme/api#8":
+			seen++
+			if p.AutoMerge != nil {
+				t.Errorf("#8, of no task, says how it merges by itself: %+v", p.AutoMerge)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("the status waits for %d of #7 and #8: %+v", seen, st.Pending.Newest)
 	}
 	var v pullView
 	callOK(t, s, "get_pull", `{"number":6}`, &v)

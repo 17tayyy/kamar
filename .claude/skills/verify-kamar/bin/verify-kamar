@@ -166,6 +166,7 @@ cmd_launch() {
 repos:
   - source: $src
     gates: ["test=sh test.sh"]
+    automerge: safe
     release:
       sections: ["Tested in the app", "Steps to deploy"]
       files: ["scripts/**"]

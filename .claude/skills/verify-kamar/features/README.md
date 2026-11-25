@@ -39,6 +39,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
 
 - [Tasks and a task's page](./tasks-and-task-page.md): the list of tasks, and a task's rounds, gates, review and
   evidence, in the web, the terminal and the MCP tools.
+- [The inbox](./inbox.md): the home page, with what waits for the user, the notices and what merged by itself, and
+  the quick view of the one picked: merging a pull request and answering a question from there.
 - [Answer or go on](./answer-and-go-on.md): answering a task's question, or telling a stopped task how to go on, from
   the web.
 - [A pull request's page](./pull-request-page.md): the list of pull requests and one's brief, risks and overlaps.

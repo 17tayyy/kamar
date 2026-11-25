@@ -40,7 +40,7 @@ Launch, from nothing:
    `server/` and a `worker/` computer, each with its own home, data folder, brain and temporary folder.
 3. Makes the demo repository kamar works on, `$RUN/src/demo` (`greet.sh`, `test.sh`, branch `main`, origin
    `https://github.com/verify-kamar-seed/demo.git`, which is never fetched or pushed), and the server's `kamar.yaml`:
-   that repository with the gate `test=sh test.sh`, the release sections `Tested in the app` and `Steps to deploy`
+   that repository with the gate `test=sh test.sh`, `automerge: safe`, the release sections `Tested in the app` and `Steps to deploy`
    and files `scripts/**`, `learn: false`, `brain: {off: true}`.
 4. With `--linear`, starts a local Linear, `bin/linear.py`, on a free port, with its issues in
    `$RUN/linear/issues.json` and the comments kamar writes in `$RUN/linear/comments.jsonl`; gives the demo repository
@@ -48,7 +48,7 @@ Launch, from nothing:
    local Linear takes. kamar serve, and every command `iso` runs, reach it through `KAMAR_LINEAR_API`.
 5. Seeds the server's data with `kamar-seed` (see `cmd/kamar-seed`): five tasks, three pull requests with briefs,
    a release with notes, two pull requests merged after it with a note of the brain left for the next release, and
-   the device the browser signs in with. `$V seed` prints what it made, ids included.
+   the device the browser signs in with, and the plan's usage (12 % of five hours, 88 % of the week). `$V seed` prints what it made, ids included.
 6. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 --agents 1 --claude <double> --author "Kamar Verify
    <verify@kamar.invalid>"` and a headless Chromium with `--remote-debugging-port=<free port>`, each in a process
    group of its own.

@@ -179,6 +179,7 @@ export interface PullLine {
   created: string;
   merged?: string;
   url: string;
+  head_sha: string;
   task?: string;
   files: number;
   additions: number;
@@ -187,6 +188,10 @@ export interface PullLine {
   brief_status: "fresh" | "stale" | "none" | "failed" | "ask";
   brief_asked?: boolean;
   brief?: BriefLine;
+  // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
+  automerge?: AutoMerge;
+  // merged_alone, on a merged one, says kamar merged it by itself, with nobody asking.
+  merged_alone?: boolean;
 }
 
 export interface Risk {
@@ -200,7 +205,6 @@ export interface PullView extends Omit<PullLine, "brief"> {
   body: string;
   head: string;
   base: string;
-  head_sha: string;
   files_touched: { path: string; status: string; additions: number; deletions: number }[];
   brief?: {
     summary: string;
@@ -219,8 +223,6 @@ export interface PullView extends Omit<PullLine, "brief"> {
   };
   released_in?: string;
   released_at?: string;
-  // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
-  automerge?: AutoMerge;
 }
 
 export interface AutoMerge {
