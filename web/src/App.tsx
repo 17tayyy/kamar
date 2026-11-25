@@ -11,6 +11,7 @@ import { startDesktop, updateDesktop, updateWaits } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
 import { Wong } from "./pages/wong/Wong";
+import { CerebroNav } from "./pages/wong/Shelf";
 import { Agents } from "./pages/Agents";
 import { Metrics } from "./pages/Metrics";
 import { Inbox, InboxNav, useInbox } from "./pages/Inbox";
@@ -174,6 +175,7 @@ function Shell() {
   // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
   let side;
   if (section === "settings") side = <SettingsNav page={path.split("?")[0].split("/")[2]} />;
+  else if (section === "memory") side = <CerebroNav view={match("/memory/changes/:seq", path) ? "changes" : match("/memory/:view", path)?.view || ""} />;
   else if (section === "releases") side = <ReleasesNav status={status} path={path} />;
   else if (home) side = <InboxNav inbox={inbox} onSearch={() => setPalette(true)} onNewTask={newTask} />;
 
