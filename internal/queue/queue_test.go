@@ -710,16 +710,56 @@ func TestThePlanIsReadAgainAQuarterOfAnHourAfterTheUsageKamarHas(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, had, _ := s.Usage()
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	if err := w.Run(ctx); err != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	time.Sleep(300 * time.Millisecond)
+	next, _, _ := s.Flag(plan.NextRead)
+	cancel()
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	next, _, _ := s.Flag(plan.NextRead)
 	if want := had.Add(15 * time.Minute).UTC().Format(time.RFC3339); next != want {
 		t.Errorf("the next reading is at %q, not %q", next, want)
 	}
 	if n := readsIn(reads); n != 0 {
 		t.Errorf("the plan's usage was read %d times before a quarter of an hour", n)
+	}
+}
+
+func TestTheNextReadingIsNotSaidOnceNoWorkerWillMakeIt(t *testing.T) {
+	s, w, reads := setupReading(t, usageAnswer(12))
+	w.ReadEvery = 0
+	if err := s.SetUsage(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: time.Now().Add(72 * time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetFlag(plan.NextRead, "2026-01-01T00:00:00Z")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	waitFor := func(what string, ok func(string) bool) {
+		t.Helper()
+		for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(10 * time.Millisecond) {
+			if next, _, _ := s.Flag(plan.NextRead); ok(next) {
+				return
+			}
+		}
+		next, _, _ := s.Flag(plan.NextRead)
+		t.Fatalf("%s: the next reading is %q", what, next)
+	}
+	waitFor("held by the plan", func(n string) bool { return n != "" && n != "2026-01-01T00:00:00Z" })
+	s.SetPaused(true)
+	waitFor("paused by hand", func(n string) bool { return n == "" })
+	s.SetPaused(false)
+	waitFor("resumed", func(n string) bool { return n != "" })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if next, _, _ := s.Flag(plan.NextRead); next != "" {
+		t.Errorf("once the worker stopped, the next reading is %q", next)
+	}
+	if n := readsIn(reads); n != 0 {
+		t.Errorf("the plan's usage was read %d times", n)
 	}
 }

@@ -401,6 +401,17 @@ func (w *Worker) Run(ctx context.Context) error {
 	defer wg.Wait()
 	paused, polled, tried, next := time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	held := false
+	// The next reading is only said while the plan holds the queue and this worker will make it.
+	if left, _, err := w.Exec.Store.Flag(plan.NextRead); err == nil && left != "" {
+		_ = w.Exec.Store.SetFlag(plan.NextRead, "")
+	}
+	forget := func() {
+		if !next.IsZero() {
+			_ = w.Exec.Store.SetFlag(plan.NextRead, "")
+			next = time.Time{}
+		}
+	}
+	defer forget()
 	for ctx.Err() == nil {
 		if w.Intake != nil && time.Since(polled) >= w.pollEvery() {
 			polled = time.Now()
@@ -409,6 +420,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 		if p, _, err := w.Exec.Store.Paused(); err == nil && p {
+			forget()
 			if !held {
 				w.say("the queue is paused: no task starts until it is resumed")
 				held = true
@@ -424,7 +436,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				w.say("paused until %s: %s", until.Local().Format("Mon 15:04"), why)
 				paused = until
 			}
-			wait := min(until.Sub(w.clock()), time.Minute)
+			wait := min(until.Sub(w.clock()), w.holdEvery())
 			if w.ReadUsage != nil {
 				if at := later(read, tried).Add(w.readEvery()); !at.Equal(next) {
 					next = at
@@ -440,10 +452,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.sleep(ctx, wait)
 			continue
 		}
-		if !next.IsZero() {
-			_ = w.Exec.Store.SetFlag(plan.NextRead, "")
-			next = time.Time{}
-		}
+		forget()
 		if !paused.IsZero() {
 			w.say("the plan no longer holds the queue: it goes on")
 		}

@@ -537,3 +537,24 @@ func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusSaysNoNextReadingNoWorkerWillMake(t *testing.T) {
+	s, _ := world(t)
+	s.Pause = plan.Limits{SevenDay: 0.9}
+	s.Store.SetUsage(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: time.Now().Add(48 * time.Hour)}})
+	_, read, _ := s.Store.Usage()
+	var v struct {
+		Plan map[string]any `json:"plan"`
+	}
+	s.Store.SetFlag(plan.NextRead, read.Add(-10*time.Minute).UTC().Format(time.RFC3339))
+	callOK(t, s, "status", `{}`, &v)
+	if _, ok := v.Plan["next_read"]; ok {
+		t.Errorf("a reading long past is still said: %v", v.Plan["next_read"])
+	}
+	s.Store.SetFlag(plan.NextRead, read.Add(15*time.Minute).UTC().Format(time.RFC3339))
+	s.Store.SetPaused(true)
+	callOK(t, s, "status", `{}`, &v)
+	if _, ok := v.Plan["next_read"]; ok || v.Plan["held_until"] == nil {
+		t.Errorf("paused by hand, the plan says %v", v.Plan)
+	}
+}

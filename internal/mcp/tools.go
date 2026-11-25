@@ -591,7 +591,9 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 	if until, why := s.Pause.Wait(u, s.clock()); !until.IsZero() {
 		v.HeldUntil, v.HeldWhy = at(until), why
 		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
-			if t, err := time.Parse(time.RFC3339, next); err == nil && !t.Before(read) {
+			// A reading long past, or while the queue is paused by hand, is one no worker will make.
+			manual, _, _ := s.Store.Paused()
+			if t, err := time.Parse(time.RFC3339, next); err == nil && !t.Before(read) && !manual && s.clock().Before(t.Add(2*time.Minute)) {
 				v.NextRead = at(t)
 			}
 		}
