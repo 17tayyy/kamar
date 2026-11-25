@@ -10098,11 +10098,22 @@ kbd.ui-key {
     display: none;
   }
 
-  .cb-new {
+  .btn.cb-ink.cb-new {
+    align-self: center;
     justify-content: center;
     width: 36px;
     height: 36px;
+    min-height: 36px;
     padding: 0;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-2);
+  }
+
+  .cb-scroll .cb-filters {
+    justify-content: flex-start;
+    padding: 0 6px;
   }
 
   .cb-phone.mobile-only {
@@ -10191,4 +10202,29 @@ kbd.ui-key {
   background: color-mix(in oklch, var(--panel) 16%, transparent);
   box-shadow: none;
   color: color-mix(in oklch, var(--panel) 80%, transparent);
+}
+
+.cb-filters {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.cb-archived {
+  margin: 14px 0 0 4px;
+}
+
+.cb-archived li.on a {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.cb-export {
+  margin-top: 12px;
+  color: var(--text-3);
+}
+
+.cb-origin .cb-back {
+  margin-top: 8px;
 }

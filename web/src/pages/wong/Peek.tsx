@@ -1,4 +1,4 @@
-import { ArrowUpRight, CircleAlert, CircleCheck, CircleDashed, Code, Eye, Sparkles, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, CircleAlert, CircleCheck, CircleDashed, Code, Eye, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { useData } from "../../api";
 import { findingText } from "../../components/Upkeep";
@@ -7,7 +7,8 @@ import { Skeleton } from "../../components/Skeleton";
 import { t } from "../../i18n";
 import { link } from "../../router";
 import type { NoteView } from "./Note";
-import { day, KindChip, linked, pagePath, taskLabel, type WongFinding } from "./shared";
+import { toast } from "../../components/Toast";
+import { day, KindChip, linked, noteOp, pagePath, taskLabel, type WongFinding } from "./shared";
 
 // givenTo says which tasks kamar gives a note to: the ones that touch the paths it applies to, else every task of
 // its project, else every task.
@@ -82,6 +83,7 @@ function Sources({ sources, findings }: { sources: string[]; findings: WongFindi
 export function NotePeek({ path, close }: { path: string; close: string }) {
   const { data, error } = useData<NoteView>("/wong/note?path=" + encodeURIComponent(path));
   const [raw, setRaw] = useState(false);
+  const [busy, setBusy] = useState(false);
   const n = data?.note;
   const findings = n?.findings || [];
   return (
@@ -129,6 +131,32 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                 <p>
                   {t("cb.notFromTask")} {n.verified ? t("cb.verifiedOn", { day: day(n.verified) }) : t("cb.neverVerified")}
                 </p>
+              </div>
+            )}
+            {n.archived && (
+              <div className="cb-origin">
+                <Archive size={15} />
+                <div>
+                  <p>
+                    <b>{t("wong.archivedNote")}</b> {t("wong.archivedNoteDesc")}
+                  </p>
+                  <button
+                    className="btn small cb-back"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await noteOp("archive", { path: n.path, base: data.sha, back: true }, t("memory.unarchivedOne"), n.name);
+                      } catch (e) {
+                        toast((e as Error).message, { kind: "error" });
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <ArchiveRestore size={13} /> {t("wong.bringBack")}
+                  </button>
+                </div>
               </div>
             )}
             {findings.length > 0 && (

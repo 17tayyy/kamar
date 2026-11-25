@@ -1,4 +1,4 @@
-import { BookOpen, ChevronDown, CircleDashed, CircleHelp, History, Plus, Rocket, Search, Sparkles, Waypoints, X } from "lucide-react";
+import { Archive, BookOpen, ChevronDown, ChevronRight, Download, FileText, CircleDashed, CircleHelp, History, Plus, Rocket, Search, Sparkles, Waypoints, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, type Proposal } from "../../api";
 import { Chip, type Tone } from "../../components/Chip";
@@ -11,7 +11,7 @@ import { Topbar } from "../../components/Topbar";
 import { t, tn } from "../../i18n";
 import { link, navigate, query, usePath } from "../../router";
 import { NotePeek } from "./Peek";
-import { day, KindChip, NoteItems, shelfName, taskLabel, type Library, type LibNote } from "./shared";
+import { day, KindChip, kindName, kinds, NoteItems, Select, shelfName, taskLabel, type Library, type LibNote } from "./shared";
 
 const shelvesShown = 7;
 const week = 7 * 86400000;
@@ -43,7 +43,7 @@ export function listPath(params: Record<string, string>) {
 }
 
 function listState() {
-  return { shelf: query("shelf"), show: query("show"), q: query("q").trim(), note: query("note") };
+  return { shelf: query("shelf"), show: query("show"), q: query("q").trim(), kind: query("kind"), tag: query("tag"), note: query("note") };
 }
 
 // CerebroNav is the brain's bar beside the rail: search, what waits for the user, the other views, and the shelves,
@@ -136,6 +136,10 @@ export function CerebroNav({ view }: { view: string }) {
           </button>
         )}
       </nav>
+      <a className="nav cb-export" href="/api/wong/export" download>
+        <Download size={15} />
+        {t("wong.export")}
+      </a>
     </div>
   );
 }
@@ -175,19 +179,26 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
   usePath();
   const here = listState();
   const { data: matched } = useData<{ path: string }[]>(here.q ? "/memory/notes?q=" + encodeURIComponent(here.q) : null);
-  const hits = useMemo(() => (here.q ? new Set((matched || []).map((m) => m.path)) : null), [here.q, matched]);
+  const { data: archivedHits } = useData<{ path: string }[]>(here.q ? "/memory/notes?archived=1&q=" + encodeURIComponent(here.q) : null);
+  const hits = useMemo(
+    () => (here.q ? new Set([...(matched || []), ...(archivedHits || [])].map((m) => m.path)) : null),
+    [here.q, matched, archivedHits],
+  );
   const listRef = useRef<HTMLDivElement>(null);
   const lastG = useRef(0);
 
   const opened = lib?.notes.find((n) => n.path === here.note);
   const shelf = here.q ? "" : here.shelf;
-  const inShelf = live(lib).filter((n) => (!shelf || n.shelf === shelf) && (!hits || hits.has(n.path)));
+  const fits = (n: LibNote) =>
+    (!shelf || n.shelf === shelf) && (!hits || hits.has(n.path)) && (!here.kind || n.kind === here.kind) && (!here.tag || (n.tags || []).includes(here.tag));
+  const inShelf = live(lib).filter(fits);
+  const archived = here.kind || here.tag || here.show ? [] : (lib?.notes || []).filter((n) => n.archived && fits(n));
   const shownTabs = here.show === "release" ? [...tabs, release] : tabs;
   const tab = shownTabs.find((x) => x.id === here.show) || tabs[0];
   const rows = inShelf
     .filter(tab.keep)
     .sort((a, b) => new Date(b.changed?.at || b.written).getTime() - new Date(a.changed?.at || a.written).getTime());
-  if (opened && !rows.includes(opened)) rows.unshift(opened);
+  if (opened && !opened.archived && !rows.includes(opened)) rows.unshift(opened);
   const close = listPath({ ...here, note: "" });
 
   useEffect(() => {
@@ -289,7 +300,25 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
           )}
           {error && <div className="error">{t("common.error", { why: error })}</div>}
           {!lib && !error && <Skeleton rows={8} />}
-          {lib && rows.length === 0 && (
+          {lib && (lib.tags.length > 0 || here.kind) && (
+            <div className="cb-filters">
+              <Select
+                label={t("wong.kind")}
+                value={here.kind}
+                onChange={(v) => navigate(listPath({ ...here, kind: v, note: "" }))}
+                options={[{ value: "", label: t("wong.allKinds") }, ...kinds.map((k) => ({ value: k, label: kindName(k) }))]}
+              />
+              {lib.tags.length > 0 && (
+                <Select
+                  label={t("wong.tag")}
+                  value={here.tag}
+                  onChange={(v) => navigate(listPath({ ...here, tag: v, note: "" }))}
+                  options={[{ value: "", label: t("wong.allTags") }, ...lib.tags.map((x) => ({ value: x.tag, label: "#" + x.tag + " · " + x.n }))]}
+                />
+              )}
+            </div>
+          )}
+          {lib && rows.length === 0 && archived.length === 0 && (
             <p className="wong-empty cb-empty">{here.q ? t("memory.noMatch") : live(lib).length ? t("wong.noneFits") : t("wong.emptyBrain")}</p>
           )}
           {rows.length > 0 && (
@@ -334,6 +363,24 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
                 );
               })}
             </div>
+          )}
+          {archived.length > 0 && (
+            <details className="wong-archived cb-archived" open={!!here.q || !!opened?.archived}>
+              <summary>
+                <ChevronRight size={12} className="wong-chev" />
+                <Archive size={13} /> {t("wong.archive")} <span className="faint">{archived.length}</span>
+              </summary>
+              <ul>
+                {archived.map((n) => (
+                  <li key={n.path} className={n.path === here.note ? "on" : ""}>
+                    <a {...link(listPath({ ...here, note: n.path }))} aria-current={n.path === here.note ? "true" : undefined}>
+                      <FileText size={12} /> {n.name}
+                    </a>
+                    <span className="faint">{n.description}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </div>
       </div>
