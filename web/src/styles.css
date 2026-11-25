@@ -9804,6 +9804,7 @@ kbd.ui-key {
 .rp-am-conds {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  align-items: start;
   gap: 2px 28px;
   padding: 10px 16px 14px;
 }
@@ -9812,8 +9813,9 @@ kbd.ui-key {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   min-height: 32px;
+  padding: 3px 0;
 }
 
 .rp-am-cond > svg {
