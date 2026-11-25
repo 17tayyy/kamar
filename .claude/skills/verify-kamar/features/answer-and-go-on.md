@@ -30,7 +30,8 @@ Preconditions:
 
 - **The question in the inbox.** `$V browse ask-inbox goto=/ "click=[data-ib^=\"ask:$A:\"]" "expect=.ib-quick::Should the farewell say adiós or hasta luego?" shot=inbox`.
   The row names the task and the quick view shows the question with the box (see [the inbox](./inbox.md)).
-- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::Asked you" "expect=.feed::adiós" shot=asks`.
+- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::asks you: answer in Next" "expect=.props::adiós" shot=asks`.
+  The question shows once, in Next; the activity only says the agent asks.
 - **Answer.** Continue the same journey with `"fill=.go-on textarea::adiós" shot=typed "click=.go-on button.primary" "expect=.props::verify-worker" shot=answered`.
   The box empties and the task is queued again for `verify-worker`.
 - **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s

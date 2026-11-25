@@ -203,6 +203,12 @@ type Round struct {
 	// to the agent before any review.
 	Proofs   []Proof  `json:",omitempty"`
 	Unproven []string `json:",omitempty"`
+	// Started is when the round started, Worked when its agent finished, TriedAt when its trial did and Ended when the
+	// round ended; zero in the reports of before kamar kept them.
+	Started time.Time `json:",omitzero"`
+	Worked  time.Time `json:",omitzero"`
+	TriedAt time.Time `json:",omitzero"`
+	Ended   time.Time `json:",omitzero"`
 }
 
 // Report is what came of a task: its rounds, its branch's commits and changes, and, when it stopped short, why, and
@@ -362,6 +368,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 	}
 	end := func(rd Round) {
+		rd.Ended = time.Now().UTC()
 		if !rd.Tried && rd.Evidence == nil && rd.Dropped == nil {
 			keep(&rd)
 		}
@@ -463,7 +470,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
 		}
-		round := Round{Number: before + n + extra, Minors: minors}
+		round := Round{Number: before + n + extra, Minors: minors, Started: time.Now().UTC()}
 		var prompt string
 		var perr error
 		switch {
@@ -506,6 +513,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		spec.Prompt, spec.Inbox = prompt, inbox
 		lastEvidence, lastInbox = evidence, inbox != nil
 		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), spec, r.Worktree)
+		round.Worked = time.Now().UTC()
 		inFlight = nil
 		if err != nil {
 			if round.Agent.SessionID == "" {
@@ -582,7 +590,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points)
 			lastInbox = false
 			inFlight = nil
-			round.Tried, round.Trial = true, &trial
+			round.Tried, round.Trial, round.TriedAt = true, &trial, time.Now().UTC()
 			keep(&round)
 			if terr != nil {
 				round.Cut = cutShort(ctx)
@@ -663,6 +671,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		told := append([]string(nil), said...)
 		heardMu.Unlock()
 		review, rerr := f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round)
+		review.At = time.Now().UTC()
 		round.Review = &review
 		round.Cut = rerr != nil && cutShort(ctx)
 		end(round)
