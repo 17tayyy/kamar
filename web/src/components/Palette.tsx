@@ -1,11 +1,18 @@
-import { BookOpen, CornerDownLeft, FolderPlus, Pause, Play, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, CornerDownLeft, FolderPlus, Monitor, Moon, Pause, Play, Plus, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type PullLine, type TaskLine } from "../api";
 import { t } from "../i18n";
 import { navigate } from "../router";
+import { setTheme, theme } from "../theme";
 import { setPaused } from "./Queue";
 import { sections } from "../sections";
 import { PullIcon, StatusIcon } from "./Status";
+
+const themeActions = [
+  { theme: "system", key: "theme.useSystem", icon: <Monitor size={15} /> },
+  { theme: "light", key: "theme.useLight", icon: <Sun size={15} /> },
+  { theme: "dark", key: "theme.useDark", icon: <Moon size={15} /> },
+] as const;
 
 type Item = { group: string; icon: ReactNode; label: string; keys?: string[]; run: () => void; text: string };
 
@@ -43,6 +50,7 @@ export function Palette({ onClose, onNewTask, paused }: { onClose: () => void; o
       ...sections.map((n) => ({ group: t("palette.goTo"), icon: <n.icon size={15} />, label: t(n.key), keys: ["G", n.jump.toUpperCase()], run: go(n.to), text: "" })),
       { group: t("palette.goTo"), icon: <Settings size={15} />, label: t("nav.settings"), keys: ["Mod", ","], run: go("/settings"), text: "" },
       { group: t("palette.actions"), icon: <FolderPlus size={15} />, label: t("settings.addRepos"), run: go("/settings"), text: "" },
+      ...themeActions.filter((a) => a.theme !== theme()).map((a) => ({ group: t("palette.actions"), icon: a.icon, label: t(a.key), run: () => setTheme(a.theme), text: "" })),
     ];
     for (const a of actions) a.text = a.label.toLowerCase();
     if (!q.trim()) return actions;
