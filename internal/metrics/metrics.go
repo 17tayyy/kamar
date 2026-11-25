@@ -187,6 +187,10 @@ type Summary struct {
 	PlannedReady  int `json:"planned_ready"`
 	PlannedAlone  int `json:"planned_alone"`
 	PlannedWaited int `json:"planned_waited"`
+	// UsageReads are the times kamar read the plan's usage while the queue waited for it, and UsageReadsUSD what they
+	// cost: the plan's, apart from any task and so from cost_usd. Only the summaries of all repositories count them.
+	UsageReads    int     `json:"usage_reads,omitempty"`
+	UsageReadsUSD float64 `json:"usage_reads_usd,omitempty"`
 }
 
 // Report is the weeks measured, the latest first, the summaries of each, of all repositories first and then of each,
@@ -410,6 +414,19 @@ func Weekly(ins []Input, now time.Time, weeks int, loc *time.Location) Report {
 		}
 	}
 	return rep
+}
+
+// AddUsageReads counts the readings of the plan's usage in the summaries of all repositories of their week.
+func AddUsageReads(rep *Report, reads []store.UsageRead, loc *time.Location) {
+	for _, r := range reads {
+		week := WeekOf(r.At, loc).Format(time.DateOnly)
+		for i := range rep.Summaries {
+			if s := &rep.Summaries[i]; s.Repo == "" && s.Week == week {
+				s.UsageReads++
+				s.UsageReadsUSD = dollars(s.UsageReadsUSD + r.USD)
+			}
+		}
+	}
 }
 
 // Summarize sums the tasks of a week on a repository.

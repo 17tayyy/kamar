@@ -321,6 +321,10 @@ export interface Plan {
   // The percent of each window at which kamar starts no new task, when it stops at one.
   five_hour_pause_percent?: number;
   week_pause_percent?: number;
+  // Until when, and why, the plan holds the queue, by the usage of as_of, and when kamar reads the usage again.
+  held_until?: string;
+  held_why?: string;
+  next_read?: string;
 }
 
 export interface Status {
@@ -786,6 +790,9 @@ export interface MetricsSummary {
   median_cost_done_usd?: number;
   cost_short_usd: number;
   median_cost_short_usd?: number;
+  // The times kamar read the plan's usage while the queue waited for it, and what they cost, apart from any task.
+  usage_reads?: number;
+  usage_reads_usd?: number;
   costliest: { id: string; repo: string; task: string; state: TaskState; usd: number }[];
 }
 

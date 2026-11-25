@@ -377,10 +377,18 @@ type Worker struct {
 	PollEvery time.Duration
 	Say       func(string)
 	OnEvent   func(task string, e agent.Event)
+	// ReadUsage, when set, asks Claude Code where the plan stands without starting any task. While the queue waits for
+	// the plan, the worker reads it every ReadEvery, 15 minutes unless set, and keeps it, so that a plan that starts
+	// over sooner than kamar knew lets the queue go on.
+	ReadUsage func(ctx context.Context) (agent.Usage, agent.Result, error)
+	ReadEvery time.Duration
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	now   func() time.Time
 }
+
+// DefaultReadEvery is how often the worker reads the plan's usage while the queue waits for the plan.
+const DefaultReadEvery = 15 * time.Minute
 
 // Run works until ctx ends, then lets the running tasks stop and returns. Tasks left running by a kamar that stopped
 // are marked failed first.
@@ -393,8 +401,19 @@ func (w *Worker) Run(ctx context.Context) error {
 	slots := make(chan struct{}, max(w.Agents, 1))
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	paused, polled := time.Time{}, time.Time{}
+	paused, polled, tried, next := time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	held := false
+	// The next reading is only said while the plan holds the queue and this worker will make it.
+	if left, _, err := w.Exec.Store.Flag(plan.NextRead); err == nil && left != "" {
+		_ = w.Exec.Store.SetFlag(plan.NextRead, "")
+	}
+	forget := func() {
+		if !next.IsZero() {
+			_ = w.Exec.Store.SetFlag(plan.NextRead, "")
+			next = time.Time{}
+		}
+	}
+	defer forget()
 	for ctx.Err() == nil {
 		if w.Intake != nil && time.Since(polled) >= w.pollEvery() {
 			polled = time.Now()
@@ -403,6 +422,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 		if p, _, err := w.Exec.Store.Paused(); err == nil && p {
+			forget()
 			if !held {
 				w.say("the queue is paused: no task starts until it is resumed")
 				held = true
@@ -413,13 +433,30 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("the queue goes on")
 			held = false
 		}
-		if until, why := w.paused(); !until.IsZero() {
+		if until, why, read := w.hold(); !until.IsZero() {
 			if !until.Equal(paused) {
 				w.say("paused until %s: %s", until.Local().Format("Mon 15:04"), why)
 				paused = until
 			}
-			w.sleep(ctx, min(time.Until(until), time.Minute))
+			wait := min(until.Sub(w.clock()), w.holdEvery())
+			if w.ReadUsage != nil {
+				if at := later(read, tried).Add(w.readEvery()); !at.Equal(next) {
+					next = at
+					_ = w.Exec.Store.SetFlag(plan.NextRead, next.UTC().Format(time.RFC3339))
+				}
+				if !w.clock().Before(next) {
+					tried = w.clock()
+					w.readUsage(ctx)
+					continue
+				}
+				wait = min(wait, next.Sub(w.clock()))
+			}
+			w.sleep(ctx, wait)
 			continue
+		}
+		forget()
+		if !paused.IsZero() {
+			w.say("the plan no longer holds the queue: it goes on")
 		}
 		paused = time.Time{}
 		select {
@@ -482,11 +519,54 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 
 // paused says until when the queue waits for the plan, and why; zero while it may take tasks.
 func (w *Worker) paused() (time.Time, string) {
-	u, _, err := w.Exec.Store.Usage()
+	until, why, _ := w.hold()
+	return until, why
+}
+
+// hold is paused, with when the usage that holds the queue was read.
+func (w *Worker) hold() (time.Time, string, time.Time) {
+	u, read, err := w.Exec.Store.Usage()
 	if err != nil {
-		return time.Time{}, ""
+		return time.Time{}, "", time.Time{}
 	}
-	return w.Pause.Wait(u, w.clock())
+	until, why := w.Pause.Wait(u, w.clock())
+	return until, why, read
+}
+
+// readUsage asks Claude Code where the plan stands and keeps it, and what reading it cost, apart from any task.
+func (w *Worker) readUsage(ctx context.Context) {
+	u, res, err := w.ReadUsage(ctx)
+	if res.Subtype != "" || res.CostUSD > 0 {
+		if rerr := w.Exec.Store.AddUsageRead(store.UsageRead{At: time.Now(), USD: res.CostUSD, Tokens: res.Tokens,
+			Seconds: int64(res.Duration.Seconds())}); rerr != nil {
+			w.say("keeping what reading the plan's usage cost: %v", rerr)
+		}
+	}
+	if err != nil {
+		if ctx.Err() == nil {
+			w.say("reading the plan's usage: %v", err)
+		}
+		return
+	}
+	if err := w.Exec.Store.SetUsage(u); err != nil {
+		w.say("keeping the plan's usage: %v", err)
+		return
+	}
+	w.say("the plan's usage, read again: %s", u)
+}
+
+func (w *Worker) readEvery() time.Duration {
+	if w.ReadEvery > 0 {
+		return w.ReadEvery
+	}
+	return DefaultReadEvery
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 func (w *Worker) sleep(ctx context.Context, d time.Duration) {

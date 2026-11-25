@@ -1,5 +1,5 @@
 import type { Plan } from "../api";
-import { ago } from "../format";
+import { ago, at } from "../format";
 import { t } from "../i18n";
 
 function Ring({ percent, label, resets }: { percent: number; label: string; resets?: string }) {
@@ -52,4 +52,10 @@ export function PlanWeek({ plan }: { plan?: Plan }) {
       {t("inbox.planWeek")} <b style={{ color }}>{percent} %</b>
     </span>
   );
+}
+
+// planRead says when the usage that holds the queue is from and when kamar reads it again.
+export function planRead(plan: Plan): string {
+  const asOf = t("plan.asOf", { when: at(plan.as_of) });
+  return plan.next_read ? asOf + " · " + t("plan.nextRead", { when: at(plan.next_read) }) : asOf;
 }

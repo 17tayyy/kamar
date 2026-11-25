@@ -101,6 +101,13 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID]})
 	}
 	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
+	if a.Repo == "" && s.Project == "" {
+		reads, err := s.Store.UsageReads(since)
+		if err != nil {
+			return nil, err
+		}
+		metrics.AddUsageReads(&rep, reads, time.Local)
+	}
 	if a.Agents {
 		rep.Agents = metrics.AgentsOf(ins, rep.Weeks[0], time.Local)
 	}
