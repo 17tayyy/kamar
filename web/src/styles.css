@@ -530,22 +530,25 @@ kbd {
 }
 
 .btn.primary {
-  background: var(--accent);
-  box-shadow: 0 0 0 var(--hair) color-mix(in oklch, var(--accent) 70%, black), inset 0 1px 0 rgb(255 255 255 / 0.18);
-  color: var(--on-accent);
+  background: var(--text);
+  box-shadow: 0 0 0 var(--hair) var(--text), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  color: var(--panel);
 }
 
 .btn.primary svg {
   color: inherit;
 }
 
-.btn.primary kbd {
-  border-color: color-mix(in oklch, var(--on-accent) 35%, transparent);
-  color: color-mix(in oklch, var(--on-accent) 75%, transparent);
+.btn.primary kbd,
+.btn.primary kbd.ui-key {
+  border-color: color-mix(in oklch, var(--panel) 35%, transparent);
+  background: color-mix(in oklch, var(--panel) 16%, transparent);
+  box-shadow: none;
+  color: color-mix(in oklch, var(--panel) 80%, transparent);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-2);
+  background: color-mix(in oklch, var(--text) 86%, var(--panel));
 }
 
 .btn.quiet {
@@ -2557,13 +2560,13 @@ button.wb-card {
   flex: none;
   border: none;
   border-radius: 9px;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--text);
+  color: var(--panel);
   transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease);
 }
 
 .send:hover:not(:disabled) {
-  background: var(--accent-2);
+  background: color-mix(in oklch, var(--text) 86%, var(--panel));
 }
 
 .send:active:not(:disabled) {
@@ -2574,11 +2577,6 @@ button.wb-card {
   background: var(--active);
   color: var(--text-3);
   cursor: default;
-}
-
-.send.stop {
-  background: var(--text);
-  color: var(--panel);
 }
 
 /* Markdown */
@@ -11211,20 +11209,6 @@ a.ib-proof:hover {
   font-size: 13px;
 }
 
-.btn.ib-go {
-  background: var(--text);
-  box-shadow: 0 0 0 var(--hair) var(--text), inset 0 1px 0 rgb(255 255 255 / 0.12);
-  color: var(--panel);
-}
-
-.btn.ib-go svg {
-  color: inherit;
-}
-
-.btn.ib-go:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--text) 86%, var(--panel));
-}
-
 .ib-ask {
   display: flex;
   flex-direction: column;
@@ -13394,7 +13378,7 @@ a.ag-row.on:hover {
     display: none;
   }
 
-  .btn.cb-ink.cb-new {
+  .btn.primary.cb-new {
     align-self: center;
     justify-content: center;
     width: 36px;
@@ -13484,21 +13468,6 @@ a.ag-row.on:hover {
   }
 }
 
-.btn.cb-ink {
-  background: var(--text);
-  box-shadow: 0 0 0 var(--hair) var(--text), inset 0 1px 0 rgb(255 255 255 / 0.12);
-  color: var(--panel);
-}
-
-.btn.cb-ink:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--text) 86%, var(--panel));
-}
-
-.btn.cb-ink kbd.ui-key {
-  background: color-mix(in oklch, var(--panel) 16%, transparent);
-  box-shadow: none;
-  color: color-mix(in oklch, var(--panel) 80%, transparent);
-}
 
 .cb-filters {
   display: flex;
