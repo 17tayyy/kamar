@@ -34,6 +34,63 @@ type libraryNote struct {
 	Status   string        `json:"status,omitempty"`
 	Findings []wongFinding `json:"findings,omitempty"`
 	Changed  *changeView   `json:"changed,omitempty"`
+	Learned  *learnedBy    `json:"learned,omitempty"`
+}
+
+// learnedBy is the task that learned a note, and who let it into the brain: kamar's reviewer of the notes (kept) or
+// the user (accepted).
+type learnedBy struct {
+	Task    string    `json:"task"`
+	Issue   string    `json:"issue,omitempty"`
+	Outcome string    `json:"outcome"`
+	Why     string    `json:"why,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// learnedBy is, by the note's path, the latest task that learned each note that is in the brain.
+func (s *Server) learnedBy() map[string]*learnedBy {
+	all, err := s.Store.Learned()
+	if err != nil {
+		return nil
+	}
+	out := map[string]*learnedBy{}
+	for task, notes := range all {
+		issue := ""
+		asked := false
+		for _, n := range notes {
+			if n.Path == "" || (n.Outcome != store.NoteKept && n.Outcome != store.NoteAccepted) {
+				continue
+			}
+			if was, ok := out[n.Path]; ok && !n.At.After(was.At) {
+				continue
+			}
+			if !asked {
+				asked = true
+				if t, err := s.Store.Get(task); err == nil {
+					issue = t.Issue
+				}
+			}
+			out[n.Path] = &learnedBy{Task: task, Issue: issue, Outcome: n.Outcome, Why: n.Why, At: n.At}
+		}
+	}
+	return out
+}
+
+// notesWaiting is how many notes the proposals that wait for the user would write in the brain.
+func (s *Server) notesWaiting() int {
+	ps, err := s.Store.Proposals("", true, 100)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, p := range ps {
+		for _, it := range p.Items {
+			if it.Kind == store.ItemNote {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // changeView is a change of the brain: one version, or an operation that wrote several files, by its main note.
@@ -247,9 +304,10 @@ func (s *Server) wongLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	found := s.findings()
 	recent := s.recent(names)
+	learned := s.learnedBy()
 	notes := make([]libraryNote, 0, len(lib))
 	for _, e := range lib {
-		n := libraryNote{Entry: e, Findings: found[e.Path], Status: status(found[e.Path], e.Verified)}
+		n := libraryNote{Entry: e, Findings: found[e.Path], Status: status(found[e.Path], e.Verified), Learned: learned[e.Path]}
 		if c, ok := recent[e.Path]; ok && !e.Archived {
 			n.Changed = c
 		}
@@ -272,7 +330,7 @@ func (s *Server) wongLibrary(w http.ResponseWriter, r *http.Request) {
 		tagList = append(tagList, tagCount{t, tags[t]})
 	}
 	slices.SortStableFunc(tagList, func(a, b tagCount) int { return b.N - a.N })
-	out := map[string]any{"notes": notes, "tags": tagList}
+	out := map[string]any{"notes": notes, "tags": tagList, "waiting": s.notesWaiting()}
 	if last, _, err := s.history(1, 0, names); err == nil && len(last) > 0 {
 		out["edition"] = last[0]
 	}
@@ -373,7 +431,7 @@ func (s *Server) wongNote(w http.ResponseWriter, r *http.Request) {
 		return out
 	}
 	view := map[string]any{
-		"note":          libraryNote{Entry: e, Findings: found[p], Status: status(found[p], e.Verified)},
+		"note":          libraryNote{Entry: e, Findings: found[p], Status: status(found[p], e.Verified), Learned: s.learnedBy()[p]},
 		"sha":           f.Sha,
 		"content":       string(f.Content),
 		"links":         ref(e.Links),

@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 const pager = `---
@@ -132,4 +134,36 @@ func TestWongsLibraryNotesAndHistoryThroughTheAPI(t *testing.T) {
 func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func TestWongsLibrarySaysWhichTaskLearnedANoteAndHowManyWait(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	b := memory.Brain{Store: k.s.Store}
+	if _, err := b.Create("acme", []byte(pager), "PC"); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Fix the pager", Issue: "ENG-4"})
+	at := time.Now()
+	k.s.Store.SetLearned(task.ID, []store.LearnedNote{
+		{Name: "pager", Shelf: "acme", Outcome: store.NoteKept, Why: "checked in api/pager.go", Path: "projects/acme/pager.md", At: at},
+		{Name: "noise", Shelf: "acme", Outcome: store.NoteDropped, At: at},
+	})
+	k.s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemNote, Shelf: "acme", Note: "x"}, {Kind: store.ItemNote, Shelf: "acme", Note: "y"}, {Kind: store.ItemTask, Task: "t"}}})
+
+	code, body := k.do("GET", "/api/wong/library", "")
+	var lib struct {
+		Notes   []libraryNote `json:"notes"`
+		Waiting int           `json:"waiting"`
+	}
+	json.Unmarshal([]byte(body), &lib)
+	if code != http.StatusOK || lib.Waiting != 2 || len(lib.Notes) != 1 {
+		t.Fatalf("library = %d %s", code, body)
+	}
+	if l := lib.Notes[0].Learned; l == nil || l.Task != task.ID || l.Issue != "ENG-4" || l.Outcome != store.NoteKept || l.Why == "" {
+		t.Errorf("who learned pager = %+v", l)
+	}
+	if _, body := k.do("GET", "/api/wong/note?path=pager", ""); !strings.Contains(body, `"issue":"ENG-4"`) {
+		t.Errorf("the note does not say who learned it: %s", body)
+	}
 }

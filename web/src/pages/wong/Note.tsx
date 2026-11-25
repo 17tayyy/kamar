@@ -48,6 +48,7 @@ import {
   Menu,
   noteOp,
   notePath,
+  pagePath,
   shelfName,
   Source,
   StatusPill,
@@ -72,7 +73,7 @@ interface Block {
   text: string;
 }
 
-interface NoteView {
+export interface NoteView {
   note: LibNote;
   sha: string;
   content: string;
@@ -324,7 +325,7 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
   async function op(name: string, body: object, done?: string) {
     try {
       const out = await noteOp<{ path?: string; sha?: string; op?: string }>(name, { path: n.path, base, ...body }, done, n.name);
-      if (out.path && out.path !== n.path) navigate(notePath(out.path), true);
+      if (out.path && out.path !== n.path) navigate(pagePath(out.path), true);
       else reload();
       return out;
     } catch (e) {

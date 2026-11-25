@@ -13,6 +13,7 @@ import { startDesktop, updateDesktop, updateWaits } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
 import { Wong } from "./pages/wong/Wong";
+import { CerebroNav } from "./pages/wong/Shelf";
 import { Metrics } from "./pages/Metrics";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
@@ -171,6 +172,7 @@ function Shell() {
   // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
   let side;
   if (section === "settings") side = <SettingsNav page={match("/settings/:page", path)?.page} />;
+  else if (section === "memory") side = <CerebroNav view={match("/memory/changes/:seq", path) ? "changes" : match("/memory/:view", path)?.view || ""} />;
   else if (section === "")
     side = (
       <>
