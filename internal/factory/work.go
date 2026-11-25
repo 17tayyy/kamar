@@ -42,7 +42,7 @@ func workAsk(points []string) string {
 	b.WriteString("After your evidence map, if you give one, and just before your \"Verified:\" line, write your work map: a line " +
 		"that says only " + workMarker + ", in these words whatever language you write in, then one line for each of those " +
 		"points: its number, a colon, and where your change does it, as file:line of a line your branch adds or changes, " +
-		"separated by commas, such as \"2: internal/x/y.go:42, web/src/z.tsx:10\"; or, for a point you did not do, its " +
+		"between backquotes when its path has spaces, separated by commas, such as \"2: internal/x/y.go:42, web/src/z.tsx:10\"; or, for a point you did not do, its " +
 		"number, a colon, \"not done:\" and why. Then a line that says only " + removedMarker + ", and a line starting with " +
 		"\"- \" for each thing your change removes that existed before, such as an exported function or type, a route, a " +
 		"page, an option, a command or a text, with a colon and why, such as \"- the --all option of kamar list: nothing " +
@@ -66,8 +66,22 @@ func (w workSaid) listed() bool { return w.Nothing || len(w.Removes) > 0 }
 
 var notDone = regexp.MustCompile(`(?i)^(?:not done|not possible|did not|didn't|no hecho|no lo hice|no se hizo)\b\s*[:,—–-]?\s*(.*)$`)
 
-// fileLine is a place in a file an agent cites: its path, and its line or run of lines.
-var fileLine = regexp.MustCompile("([^\\s,;:'\"()\\[\\]`*]+):(\\d+)(?:\\s*[-–]\\s*(\\d+))?")
+// fileLine is a place in a file an agent cites: its path, and its line or run of lines; quotedFileLine is one between
+// backquotes, whose path may have spaces; and place is one as the map keeps it.
+var (
+	fileLine       = regexp.MustCompile("([^\\s,;:'\"()\\[\\]`*]+):(\\d+)(?:\\s*[-–]\\s*(\\d+))?")
+	quotedFileLine = regexp.MustCompile("`([^`:]+):(\\d+)(?:\\s*[-–]\\s*(\\d+))?`")
+	place          = regexp.MustCompile(`^(.+):(\d+)(?:-(\d+))?$`)
+)
+
+// placeOf is a place's path, line and last line, as the map keeps it: path:line or path:first-last.
+func placeOf(m []string) string {
+	p := strings.TrimSpace(m[0]) + ":" + m[1]
+	if m[2] != "" {
+		p += "-" + m[2]
+	}
+	return p
+}
 
 var removesNothing = regexp.MustCompile(`(?i)^(?:nothing|none|nada|ninguna?)\b`)
 
@@ -80,7 +94,8 @@ func workOf(reply string) (string, workSaid) {
 		said.Map = map[int]WorkPoint{}
 		end := i + 1
 		for ; end < len(lines); end++ {
-			line := strings.Trim(strings.TrimLeft(strings.TrimSpace(lines[end]), "-*•> "), "*_` ")
+			raw := strings.TrimLeft(strings.TrimSpace(lines[end]), "-*•> ")
+			line := strings.Trim(raw, "*_` ")
 			if line == "" {
 				if len(said.Map) == 0 {
 					continue
@@ -97,9 +112,17 @@ func workOf(reply string) (string, workSaid) {
 				said.Map[n] = WorkPoint{NotDone: strings.TrimSpace(why[1])}
 				continue
 			}
+			body := rest
+			if r := proofLine.FindStringSubmatch(strings.TrimRight(raw, "*_ ")); r != nil {
+				// What the line says as written, with the backquotes that may hold a path with spaces.
+				body = r[2]
+			}
 			var where []string
-			for _, f := range fileLine.FindAllString(rest, -1) {
-				where = append(where, strings.Join(strings.Fields(f), ""))
+			for _, q := range quotedFileLine.FindAllStringSubmatch(body, -1) {
+				where = append(where, placeOf(q[1:]))
+			}
+			for _, f := range fileLine.FindAllStringSubmatch(quotedFileLine.ReplaceAllString(body, " "), -1) {
+				where = append(where, placeOf(f[1:]))
 			}
 			said.Map[n] = WorkPoint{Where: where}
 		}
@@ -214,7 +237,7 @@ func undone(work []WorkPoint, listed bool, changed map[string][]repo.Lines) []st
 
 // inDiff says a file:line, or a file:first-last, takes in a line the branch's diff adds or changes.
 func inDiff(where string, changed map[string][]repo.Lines) bool {
-	m := fileLine.FindStringSubmatch(where)
+	m := place.FindStringSubmatch(where)
 	if m == nil {
 		return false
 	}

@@ -412,3 +412,36 @@ func TestConflictsListsTheFilesBothSidesChangedApart(t *testing.T) {
 		t.Error("a commit that does not exist has no error")
 	}
 }
+
+func TestTheLinesOfFilesWithAccentsAndSpaces(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Ann", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=Ann", "GIT_COMMITTER_EMAIL=a@a")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "--quiet", "--initial-branch=main")
+	os.WriteFile(filepath.Join(dir, "café.go"), []byte("a\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "old name.go"), []byte("a\n"), 0o644)
+	run("add", ".")
+	run("commit", "--quiet", "-m", "init")
+	run("checkout", "--quiet", "-b", "work")
+	os.WriteFile(filepath.Join(dir, "café.go"), []byte("a\nb\n"), 0o644)
+	run("mv", "old name.go", "new name.go")
+	os.WriteFile(filepath.Join(dir, "new name.go"), []byte("a\nb\n"), 0o644)
+	run("commit", "--quiet", "-am", "work")
+	lines, err := Worktree{Dir: dir, Base: "main"}.ChangedLines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Lines{{2, 2}}; !slices.Equal(lines["café.go"], want) || !slices.Equal(lines["new name.go"], want) || len(lines) != 2 {
+		t.Errorf("lines = %+v", lines)
+	}
+	if got := parseChangedLines("diff --git \"a/caf\\303\\251.go\" \"b/caf\\303\\251.go\"\n--- \"a/caf\\303\\251.go\"\n+++ \"b/caf\\303\\251.go\"\n@@ -1,0 +2 @@\n+b\n"); !slices.Equal(got["café.go"], []Lines{{2, 2}}) {
+		t.Errorf("a quoted path = %+v", got)
+	}
+}

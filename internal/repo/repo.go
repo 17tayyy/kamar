@@ -511,11 +511,25 @@ func (l Lines) Has(first, last int) bool {
 // ChangedLines are the lines the branch adds or changes over its base, by the path of their file as the branch has
 // it. A file the branch removes has a single run of no lines, at 0.
 func (w Worktree) ChangedLines(ctx context.Context) (map[string][]Lines, error) {
-	out, err := git(ctx, w.Dir, "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", w.Base+"...HEAD")
+	out, err := git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", w.Base+"...HEAD")
 	if err != nil {
 		return nil, err
 	}
 	return parseChangedLines(out), nil
+}
+
+// headerPath is the path a line of a diff's header names after prefix, as git writes it: quoted, with C escapes, when
+// it has characters git quotes, and followed by a tab when it has spaces. Empty when the line names no such path.
+func headerPath(line, prefix string) string {
+	rest := strings.TrimRight(strings.TrimPrefix(line, prefix), "\t")
+	if strings.HasPrefix(rest, `"`) {
+		unquoted, err := strconv.Unquote(rest)
+		if err != nil {
+			return ""
+		}
+		rest = unquoted
+	}
+	return rest
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
@@ -537,15 +551,15 @@ func parseChangedLines(out string) map[string][]Lines {
 			flush()
 			path, previous, inHunk, renamed = "", "", false, false
 		case inHunk && !strings.HasPrefix(l, "@@"):
-		case strings.HasPrefix(l, "--- a/"):
-			previous = strings.TrimPrefix(l, "--- a/")
-		case strings.HasPrefix(l, "+++ b/"):
-			path = strings.TrimPrefix(l, "+++ b/")
+		case strings.HasPrefix(l, "--- "):
+			previous = strings.TrimPrefix(headerPath(l, "--- "), "a/")
 		case l == "+++ /dev/null" && previous != "":
 			path = previous
 			changed[path] = append(changed[path], Lines{First: 0, Last: -1})
+		case strings.HasPrefix(l, "+++ "):
+			path = strings.TrimPrefix(headerPath(l, "+++ "), "b/")
 		case strings.HasPrefix(l, "rename to "):
-			path, renamed = strings.TrimPrefix(l, "rename to "), true
+			path, renamed = headerPath(l, "rename to "), true
 		default:
 			m := hunkHeader.FindStringSubmatch(l)
 			if m == nil || path == "" {
