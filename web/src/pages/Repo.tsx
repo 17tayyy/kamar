@@ -55,7 +55,9 @@ function bodyOf(r: RepoSetting): RepoBody {
 }
 
 type Saving = "" | "saving" | "saved" | "failed";
-type Put = (patch: Partial<RepoBody>) => void;
+// Put keeps a change: the fields that change, or how to make them from the repository as it is with the changes
+// still on their way, for the ones that build on what is there, such as a list.
+type Put = (patch: Partial<RepoBody> | ((b: RepoBody) => Partial<RepoBody>)) => void;
 
 // useAutosave keeps each change of a repository as it comes, one after another, so that a change made while the
 // one before is on its way builds on it.
@@ -69,7 +71,7 @@ function useAutosave(r: RepoSetting | undefined, onSettings: (s: SettingsData) =
   }, [r]);
   const put: Put = (patch) => {
     if (!cur.current) return;
-    cur.current = { ...cur.current, ...patch };
+    cur.current = { ...cur.current, ...(typeof patch === "function" ? patch(cur.current) : patch) };
     const body = cur.current;
     pending.current++;
     setState("saving");
@@ -120,6 +122,7 @@ function Text({
 }: { value: string; onCommit: (v: string) => void; multiline?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement> & TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange">) {
   const [v, setV] = useState(value);
   const editing = useRef(false);
+  const dropped = useRef(false);
   useEffect(() => {
     if (!editing.current) setV(value);
   }, [value]);
@@ -129,7 +132,8 @@ function Text({
     onFocus: () => (editing.current = true),
     onBlur: () => {
       editing.current = false;
-      if (v !== value) onCommit(v);
+      if (dropped.current) dropped.current = false;
+      else if (v !== value) onCommit(v);
     },
   };
   if (multiline) return <textarea {...(common as TextareaHTMLAttributes<HTMLTextAreaElement>)} className={"textarea input " + (props.className || "")} onChange={(e) => setV(e.target.value)} />;
@@ -142,7 +146,7 @@ function Text({
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") {
           setV(value);
-          editing.current = false;
+          dropped.current = true;
           e.currentTarget.blur();
         }
       }}
@@ -237,8 +241,8 @@ function RepoHead({ r }: { r: RepoSetting }) {
 
 function General({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
   const projects = s.projects.map((p) => p.name);
-  const setLinear = (change: Partial<RepoSetting["linear"]>) => put({ linear: { ...r.linear, ...change } });
-  const setRelease = (change: Partial<RepoSetting["release"]>) => put({ release: { ...r.release, sections: r.release.sections || [], files: r.release.files || [], ...change } });
+  const setLinear = (change: Partial<RepoSetting["linear"]>) => put((b) => ({ linear: { ...b.linear, ...change } }));
+  const setRelease = (change: Partial<RepoSetting["release"]>) => put((b) => ({ release: { ...b.release, ...change } }));
   function remove() {
     navigate("/settings/repos");
     later(t("settings.removing", { name: r.name }), async () => {
@@ -317,7 +321,7 @@ function Agents({ r, put }: { r: RepoSetting; put: Put }) {
 }
 
 function Deploy({ r, put }: { r: RepoSetting; put: Put }) {
-  const setRelease = (change: Partial<RepoSetting["release"]>) => put({ release: { ...r.release, sections: r.release.sections || [], files: r.release.files || [], ...change } });
+  const setRelease = (change: Partial<RepoSetting["release"]>) => put((b) => ({ release: { ...b.release, ...change } }));
   return (
     <Section title={t("settings.deploy")} desc={t("settings.deployDesc")}>
       <div className="boxed set-fields">
@@ -348,7 +352,7 @@ function gateSpec(name: string, command: string) {
 
 function Quality({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
   const [adding, setAdding] = useState(false);
-  const setGates = (gates: string[]) => put({ gates });
+  const setGates = (change: (gates: string[]) => string[]) => put((b) => ({ gates: change(b.gates) }));
   return (
     <>
       <Section
@@ -373,8 +377,8 @@ function Quality({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
               key={i + ":" + g}
               spec={g}
               last={r.last?.[parseGate(g).name]}
-              onChange={(spec) => setGates(r.gates.map((x, j) => (j === i ? spec : x)).filter(Boolean))}
-              onRemove={() => setGates(r.gates.filter((_, j) => j !== i))}
+              onChange={(spec) => setGates((gates) => gates.map((x, j) => (j === i ? spec : x)).filter(Boolean))}
+              onRemove={() => setGates((gates) => gates.filter((_, j) => j !== i))}
             />
           ))}
           {adding && (
@@ -383,7 +387,7 @@ function Quality({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
               fresh
               onChange={(spec) => {
                 setAdding(false);
-                if (spec) setGates([...r.gates, spec]);
+                if (spec) setGates((gates) => [...gates, spec]);
               }}
               onRemove={() => setAdding(false)}
             />
@@ -394,7 +398,7 @@ function Quality({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
           <div className="gate-add rp-suggest">
             <span className="faint">{t("settings.suggested")}</span>
             {(r.suggest || []).map((g) => (
-              <button key={g} className="chip suggest" onClick={() => setGates([...r.gates, g])}>
+              <button key={g} className="chip suggest" onClick={() => setGates((gates) => (gates.includes(g) ? gates : [...gates, g]))}>
                 <Plus size={12} /> <span className="mono">{g}</span>
               </button>
             ))}
@@ -472,6 +476,7 @@ function GateRow({
 function AutoMerge({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
   const on = r.automerge === "safe";
   const paths = r.automerge_protected?.length ? r.automerge_protected : s.automerge.protected;
+  const protectedOf = (b: RepoBody) => (b.automerge_protected.length ? b.automerge_protected : s.automerge.protected);
   const max = r.automerge_lines || s.automerge.lines;
   const [adding, setAdding] = useState(false);
   const [path, setPath] = useState("");
@@ -479,7 +484,7 @@ function AutoMerge({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put })
     const p = path.trim();
     setAdding(false);
     setPath("");
-    if (p && !paths.includes(p)) put({ automerge_protected: [...paths, p] });
+    if (p) put((b) => (protectedOf(b).includes(p) ? {} : { automerge_protected: [...protectedOf(b), p] }));
   }
   const fixed: Key[] = ["repo.amReview", "repo.amChecks", "repo.amProofs", "repo.amBrief"];
   return (
@@ -491,7 +496,7 @@ function AutoMerge({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put })
             aria-checked={on}
             aria-label={t("repo.automerge")}
             className={"rp-switch" + (on ? " on" : "")}
-            onClick={() => put({ automerge: on ? "" : "safe" })}
+            onClick={() => put((b) => ({ automerge: b.automerge === "safe" ? "" : "safe" }))}
           >
             <span />
           </button>
@@ -536,7 +541,7 @@ function AutoMerge({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put })
                 <span key={p} className="rp-path mono">
                   {p}
                   {paths.length > 1 && (
-                    <button onClick={() => put({ automerge_protected: paths.filter((x) => x !== p) })} aria-label={t("common.remove") + " " + p} title={t("common.remove")}>
+                    <button onClick={() => put((b) => ({ automerge_protected: protectedOf(b).filter((x) => x !== p) }))} aria-label={t("common.remove") + " " + p} title={t("common.remove")}>
                       <X size={11} />
                     </button>
                   )}
