@@ -11,6 +11,8 @@ export interface TaskLine {
   task: string;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
+  // wants_pr says kamar opens a pull request for it once it is done.
+  wants_pr?: boolean;
   created: string;
   started?: string;
   ended?: string;
@@ -351,7 +353,7 @@ export interface Status {
   latest_releases: { repo: string; name: string; at: string; pulls: number[] }[];
   releases_held?: { repo: string; holder: ReleaseHolder }[];
   plan?: Plan;
-  repos: { repo: string; source: string; project?: string; last_read_from_github?: string }[];
+  repos: { repo: string; source: string; project?: string; last_read_from_github?: string; ci?: BranchCI }[];
   queue_paused_since?: string;
   queue_paused_why?: string;
 }

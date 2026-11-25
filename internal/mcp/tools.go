@@ -606,6 +606,8 @@ type repoView struct {
 	Source  string     `json:"source"`
 	Project string     `json:"project,omitempty"`
 	Synced  *time.Time `json:"last_read_from_github,omitempty"`
+	// CI is how the CI of its main branch went, as kamar last read it, when kamar read it.
+	CI *store.BranchCI `json:"ci,omitempty"`
 }
 
 func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -658,7 +660,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	open = s.scopedPulls(ctx, open)
+	open = s.configuredPulls(ctx, s.scopedPulls(ctx, open))
 	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
 	v.Pending.Open = len(open)
 	v.Pending.Newest = []pullLine{}
@@ -681,7 +683,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	seen := map[string]bool{}
 	for _, r := range rels {
-		if !s.inScope(ctx, "", r.Repo) {
+		if !s.inScope(ctx, "", r.Repo) || !s.isConfigured(ctx, r.Repo) {
 			continue
 		}
 		if !seen[r.Repo] {
@@ -694,7 +696,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	for _, h := range holds {
-		if s.inScope(ctx, "", h.Repo) {
+		if s.inScope(ctx, "", h.Repo) && s.isConfigured(ctx, h.Repo) {
 			v.Held = append(v.Held, heldLine{Repo: h.Repo, Holder: s.holderView(ctx, h)})
 		}
 	}
@@ -705,6 +707,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source, Project: r.InProject()}
 		if synced, err := s.Store.Synced(rv.Repo); err == nil {
 			rv.Synced = at(synced)
+		}
+		if ci, ok, err := s.Store.BranchCIOf(rv.Repo); err == nil && ok {
+			rv.CI = &ci
 		}
 		v.Repos = append(v.Repos, rv)
 	}
@@ -1873,6 +1878,28 @@ func (s *Server) inScope(ctx context.Context, source, name string) bool {
 		}
 	}
 	return false
+}
+
+// isConfigured says whether a repository, by its owner/name, is still one of kamar's: what kamar keeps of one taken
+// out of its configuration is history, not something for the user to act on.
+func (s *Server) isConfigured(ctx context.Context, name string) bool {
+	for _, r := range s.Config.Get().Repos {
+		if strings.EqualFold(s.repoOf(ctx, r.Source), name) {
+			return true
+		}
+	}
+	return false
+}
+
+// configuredPulls are the pull requests of the repositories still in kamar's configuration.
+func (s *Server) configuredPulls(ctx context.Context, pulls []store.Pull) []store.Pull {
+	var out []store.Pull
+	for _, p := range pulls {
+		if s.isConfigured(ctx, p.Repo) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (s *Server) scopedPulls(ctx context.Context, pulls []store.Pull) []store.Pull {

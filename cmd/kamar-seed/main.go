@@ -238,11 +238,30 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err := seedAlone(s, &got, data, source, now); err != nil {
 		return got, err
 	}
+	if err := seedGone(s, now); err != nil {
+		return got, err
+	}
 	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.12, ResetsAt: now.Add(3 * time.Hour)},
 		SevenDay: agent.Window{Utilization: 0.88, ResetsAt: now.Add(72 * time.Hour)}}); err != nil {
 		return got, err
 	}
 	return got, s.SetSynced(name, now)
+}
+
+// GoneRepo is a repository kamar followed and that is no longer in its configuration, as one archived: its pull
+// requests stay in the store, still open, and the inbox must not show them.
+const GoneRepo = "verify-kamar-seed/archived"
+
+func seedGone(s *store.Store, now time.Time) error {
+	for _, n := range []int{35, 36, 37} {
+		if err := s.SavePull(store.Pull{Repo: GoneRepo, Pull: github.Pull{Number: n, Title: fmt.Sprintf("fix: an old change of the archived repository (#%d)", n),
+			Author: "teammate", State: "open", Head: fmt.Sprintf("old-%d", n), HeadSHA: fmt.Sprintf("g%d", n), Base: "main",
+			URL: fmt.Sprintf("https://github.com/%s/pull/%d", GoneRepo, n), Created: now.Add(-20 * 24 * time.Hour), Updated: now.Add(-20 * 24 * time.Hour)},
+			Files: []github.File{{Path: "old.sh", Status: "modified", Additions: 1, Deletions: 1}}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // aloneText is the task of the pull request that meets every condition to be merged on its own.

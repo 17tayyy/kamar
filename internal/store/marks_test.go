@@ -1,0 +1,50 @@
+package store
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestInboxMarksAreKeptAndForgotten(t *testing.T) {
+	s, path := open(t)
+	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	if err := s.Mark(MarkChange{Read: []string{"notice:end:a", "notice:end:b"}, Gone: []string{"notice:end:b", "pull:x"}}, now.Add(-9*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mark(MarkChange{Read: []string{"notice:end:c"}}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// Reopened, as another device reads them.
+	s.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	m, err := s.Marks()
+	if err != nil || !slices.Equal(m.Read, []string{"notice:end:c"}) || !slices.Equal(m.Gone, []string{"pull:x"}) {
+		t.Fatalf("Marks = %+v, %v; want the notices older than a week forgotten and the wait kept", m, err)
+	}
+	if err := s.Mark(MarkChange{Unread: []string{"notice:end:c"}, Back: []string{"pull:x"}, Read: []string{""}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := s.Marks(); len(m.Read) != 0 || len(m.Gone) != 0 {
+		t.Fatalf("after unread and back, Marks = %+v", m)
+	}
+}
+
+func TestInboxMarksKeepTheNewestOfWhatWaits(t *testing.T) {
+	s, _ := open(t)
+	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	for i := range KeptMarks + 3 {
+		if err := s.Mark(MarkChange{Gone: []string{fmt.Sprintf("pull:%04d", i)}}, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := s.Marks()
+	if err != nil || len(m.Gone) != KeptMarks || m.Gone[0] != "pull:0003" {
+		t.Fatalf("Marks kept %d, first %q, %v", len(m.Gone), m.Gone[0], err)
+	}
+}

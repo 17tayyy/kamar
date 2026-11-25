@@ -558,3 +558,32 @@ func TestStatusSaysNoNextReadingNoWorkerWillMake(t *testing.T) {
 		t.Errorf("paused by hand, the plan says %v", v.Plan)
 	}
 }
+
+func TestStatusLeavesOutRepositoriesNoLongerConfigured(t *testing.T) {
+	s, _ := world(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, n := range []int{35, 36, 37} {
+		if err := s.Store.SavePull(store.Pull{Repo: "acme/archived", Pull: github.Pull{Number: n, Title: "Old", Author: "ann", State: "open", Created: now},
+			Files: []github.File{{Path: "webhooks.go"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Store.SaveRelease(store.Release{Repo: "acme/archived", Name: "v9.0.0", SHA: "a9", At: now.Add(time.Minute)})
+	s.Store.SetBranchCI("acme/api", &store.BranchCI{Branch: "main", State: "failing", Since: now, Read: now})
+	var v statusView
+	callOK(t, s, "status", `{}`, &v)
+	if v.Pending.Open != 2 || len(v.Pending.Newest) != 2 || v.Pending.Overlapping != 2 {
+		t.Errorf("pending = %+v; want only acme/api's", v.Pending)
+	}
+	for _, p := range v.Pending.Newest {
+		if !strings.HasPrefix(p.Pull, "acme/api#") || len(p.Overlaps) != 1 {
+			t.Errorf("a pull request waits: %+v", p)
+		}
+	}
+	if len(v.Releases) != 1 || v.Releases[0].Repo != "acme/api" {
+		t.Errorf("releases = %+v", v.Releases)
+	}
+	if len(v.Repos) != 1 || v.Repos[0].CI == nil || v.Repos[0].CI.State != "failing" {
+		t.Errorf("repos = %+v; want the CI of acme/api's main branch", v.Repos)
+	}
+}
