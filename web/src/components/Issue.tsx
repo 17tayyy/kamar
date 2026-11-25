@@ -1,13 +1,13 @@
 import { Box, ExternalLink, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useData, type Machine, type TaskState } from "../api";
-import { ago, shortRepo } from "../format";
+import { ago, short, shortRepo } from "../format";
+import { Chip } from "./Chip";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { Keys } from "./Keys";
 import { Markdown } from "./Markdown";
 import { GitHubMark } from "./RepoChooser";
-import { Tag } from "./Status";
 import { MachinePicker } from "./MachinePicker";
 import { Select } from "./Select";
 import { toast } from "./Toast";
@@ -126,18 +126,16 @@ export function IssueRow({ issue, onOpen }: { issue: IssueLine; onOpen: () => vo
 // IssueCard is an issue on the tasks' board, in the backlog's column.
 export function IssueCard({ issue, onOpen }: { issue: IssueLine; onOpen: () => void }) {
   return (
-    <button className="tcard issue-card" onClick={onOpen}>
-      <div className="top">
-        <IssueIcon issue={issue} />
-        <span>{shortRef(issue)}</span>
-        <span className="when">{ago(issue.updated)}</span>
+    <button className="wb-card issue-card" onClick={onOpen}>
+      <div className="wb-top">
+        <SourceMark kind={issue.kind} />
+        <span className="wb-ref">{shortRef(issue)}</span>
+        <span className="wb-age">{short(issue.updated)}</span>
       </div>
-      <div className="t">{issue.title}</div>
-      <div className="bottom">
-        <Tag>
-          <SourceMark kind={issue.kind} /> {issue.kind === "github" ? shortRepo(issue.where) : issue.where}
-        </Tag>
-        <PriorityTag issue={issue} />
+      <div className="wb-title">{issue.title}</div>
+      <div className="wb-chips">
+        <Chip tone={issue.kind === "linear" ? "blue" : "green"}>{issue.kind === "github" ? shortRepo(issue.where) : issue.where}</Chip>
+        {!!issue.priority && issue.priority <= 2 && <Chip tone={issue.priority === 1 ? "red" : "orange"}>{issue.priority_label}</Chip>}
       </div>
     </button>
   );

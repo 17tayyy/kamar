@@ -88,7 +88,8 @@ var tools = []tool{
 		Title: "What is going on",
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
-			"repository and who holds the next one while preparing it, how much of the Claude plan is used, and when each " +
+			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
+			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, and when each " +
 			"repository was last read from GitHub.",
 		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg)}),
 		Annotations: readOnly,
@@ -271,7 +272,8 @@ var tools = []tool{
 			"in short: what it does, why, its high risks, how many risks are new since its brief before, and what it does beyond " +
 			"what it was asked. The open ones are " +
 			"those waiting for a merge; overlaps_with names the open ones of the same repository that touch a file it " +
-			"touches. brief_status says whether the brief read its latest commit.",
+			"touches. brief_status says whether the brief read its latest commit. merged_alone marks the merged ones kamar " +
+			"merged by itself, with nobody asking.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
@@ -380,6 +382,10 @@ type taskLine struct {
 	// GatesPassed and Review say how the gates and the reviewer judged its last round, once it ended.
 	GatesPassed *bool        `json:"gates_passed,omitempty"`
 	Review      *verdictLine `json:"review,omitempty"`
+	// Round is the round it runs or the last one it ran, and Phase, while it runs, what that round does now: setup,
+	// work, gates, try or review.
+	Round int    `json:"round,omitempty"`
+	Phase string `json:"phase,omitempty"`
 }
 
 type verdictLine struct {
@@ -416,6 +422,15 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		}
 		if last.Review != nil {
 			l.Review = &verdictLine{Approved: last.Review.Approved(), Summary: clip(last.Review.Summary, 300)}
+		}
+	}
+	if r, ok := report(t); ok {
+		l.Round = len(r.Rounds)
+	}
+	if t.State == store.Running && s.Data != "" {
+		var round int
+		if l.Phase, round = phaseOf(s.Data, t.ID); round > 0 {
+			l.Round = round
 		}
 	}
 	l.PRState = s.prState(t)
@@ -628,7 +643,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 			v.Pending.Overlapping++
 		}
 		if i < 10 {
-			v.Pending.Newest = append(v.Pending.Newest, pullLineOf(p, overlaps, b))
+			l := pullLineOf(p, overlaps, b)
+			l.AutoMerge = s.verdict(ctx, p)
+			v.Pending.Newest = append(v.Pending.Newest, l)
 		}
 	}
 	rels, err := s.Store.Releases("", 1000)
@@ -1340,6 +1357,7 @@ type pullLine struct {
 	Created     *time.Time `json:"created"`
 	Merged      *time.Time `json:"merged,omitempty"`
 	URL         string     `json:"url"`
+	HeadSHA     string     `json:"head_sha"`
 	Task        string     `json:"task,omitempty"`
 	Files       int        `json:"files"`
 	Additions   int        `json:"additions"`
@@ -1348,6 +1366,10 @@ type pullLine struct {
 	BriefStatus string     `json:"brief_status"`
 	BriefAsked  bool       `json:"brief_asked,omitempty"`
 	Brief       *briefLine `json:"brief,omitempty"`
+	// AutoMerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself, and if not,
+	// what it misses; MergedAlone, on a merged one, that kamar merged it with nobody asking.
+	AutoMerge   *watch.Verdict `json:"automerge,omitempty"`
+	MergedAlone bool           `json:"merged_alone,omitempty"`
 }
 
 type briefLine struct {
@@ -1361,7 +1383,7 @@ type briefLine struct {
 
 func pullLineOf(p store.Pull, overlaps map[string][]int, b briefing) pullLine {
 	l := pullLine{Pull: key(p), Title: p.Pull.Title, Author: p.Pull.Author, State: pullState(p.Pull), Created: at(p.Pull.Created),
-		URL: p.Pull.URL, Task: p.TaskID, Files: len(p.Files), Overlaps: overlaps[key(p)], BriefStatus: b.status(p)}
+		URL: p.Pull.URL, HeadSHA: p.Pull.HeadSHA, Task: p.TaskID, Files: len(p.Files), Overlaps: overlaps[key(p)], BriefStatus: b.status(p)}
 	l.BriefAsked = p.AskedNow() && l.BriefStatus != "fresh"
 	if p.Pull.Merged != nil {
 		l.Merged = at(*p.Pull.Merged)
@@ -1384,6 +1406,19 @@ func pullLineOf(p store.Pull, overlaps map[string][]int, b briefing) pullLine {
 	return l
 }
 
+// verdict is whether kamar merges an open pull request of one of its tasks by itself; nil on any other.
+func (s *Server) verdict(ctx context.Context, p store.Pull) *watch.Verdict {
+	if p.TaskID == "" || !p.Pull.Open() {
+		return nil
+	}
+	for _, r := range s.Config.Get().Repos {
+		if s.repoOf(ctx, r.Source) == p.Repo {
+			return new(watch.Assess(s.Store, r, p))
+		}
+	}
+	return nil
+}
+
 func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		Repo   string `json:"repo"`
@@ -1404,6 +1439,14 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		return nil, err
 	}
 	overlaps, b := watch.Overlaps(pulls), s.briefing(ctx)
+	alone, err := s.Store.FlagsWith(watch.MergedAlone)
+	if err != nil {
+		return nil, err
+	}
+	byKamar := map[string]bool{}
+	for _, pull := range alone {
+		byKamar[pull] = true
+	}
 	words := strings.Fields(strings.ToLower(a.Query))
 	out := []pullLine{}
 	skipping := a.After != ""
@@ -1431,7 +1474,9 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			}
 			continue
 		}
-		out = append(out, pullLineOf(p, overlaps, b))
+		l := pullLineOf(p, overlaps, b)
+		l.MergedAlone = p.Pull.Merged != nil && byKamar[key(p)]
+		out = append(out, l)
 	}
 	return out, nil
 }
@@ -1441,14 +1486,10 @@ type pullView struct {
 	Body       string        `json:"body"`
 	Head       string        `json:"head"`
 	Base       string        `json:"base"`
-	HeadSHA    string        `json:"head_sha"`
 	Touched    []github.File `json:"files_touched"`
 	Brief      *briefView    `json:"brief,omitempty"`
 	ReleasedIn string        `json:"released_in,omitempty"`
 	ReleasedAt *time.Time    `json:"released_at,omitempty"`
-	// AutoMerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself, and if not,
-	// what it misses.
-	AutoMerge *watch.Verdict `json:"automerge,omitempty"`
 }
 
 type briefView struct {
@@ -1497,19 +1538,12 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	p := found[0]
 	v := pullView{pullLine: pullLineOf(p, watch.Overlaps(all), s.briefing(ctx)), Body: p.Pull.Body, Head: p.Pull.Head, Base: p.Pull.Base,
-		HeadSHA: p.Pull.HeadSHA, Touched: p.Files}
+		Touched: p.Files}
 	if b, ok := brief(p); ok {
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
 			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}
 	}
-	if p.TaskID != "" && p.Pull.Open() {
-		for _, r := range s.Config.Get().Repos {
-			if s.repoOf(ctx, r.Source) == p.Repo {
-				v.AutoMerge = new(watch.Assess(s.Store, r, p))
-				break
-			}
-		}
-	}
+	v.AutoMerge = s.verdict(ctx, p)
 	if p.Pull.Merged != nil {
 		rels, err := s.Store.Releases(p.Repo, 1000)
 		if err != nil {

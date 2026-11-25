@@ -9,6 +9,7 @@ what it learned. Changes and Session are the other two tabs.
 
 - `tasks-list` lists the tasks in groups: Backlog, Needs you, In review, Stopped short.
 - `tasks-search` narrows the list by text.
+- `tasks-board` shows the same tasks, under the same tabs and filter, as a board by where they stand.
 - `task-rounds` shows in the activity each round: what the agent said (folded), the gates passed or failed, the review
   approved or not, with the time of what has one.
 - `task-done-when` shows each point of when the task is done with the files that prove it, and its screenshots inline.
@@ -55,7 +56,10 @@ Preconditions:
   and for the failed task `"goto=/tasks/$F" "expect=.props::The computer running it stopped answering" "expect=.props::Try again" shot=failed`.
 - **The question, once.** `$V browse task-asks goto=/tasks/$A "expect=.props::Should the farewell say adiós" "expect=.feed::asks you: answer in Next" shot=asks`;
   the page's text has the question once (`document.querySelector(".scroll").innerText` counts one «hasta luego»).
-- **Search.** `$V browse tasks-search goto=/tasks "fill=input[type=search]::French" "expect=.scroll::Greet in French" "gone=text=Greet in Spanish" shot=search`.
+- **Search.** The search is behind Filter: `$V browse tasks-search goto=/tasks click=.wb-filter "fill=input[type=search]::French" "expect=.scroll::Greet in French" "gone=text=Greet in Spanish" shot=search`.
+- **Board.** `$V browse tasks-board goto=/tasks "click=button[aria-label=Board]" "wait=.wb-board" "expect=.wb-board::Greet in Spanish" sleep=400 shot=board "click=.wb-folded" "wait=section[aria-label=\"Stopped short\"]" sleep=400 shot=stopped`.
+  The board has Backlog, Running, Needs you, In review and Done, with Stopped short folded on the right; the choice
+  of view stays after a reload. Compare with `docs/rediseno/tablero.png`.
 - **Terminal.** `$V cli tasks -- kamar tasks` lists the five tasks with their states and `#7` on the done one;
   `$V cli task-done -- kamar task $D` shows both rounds, `FAIL test`, `review: changes asked`, `ok   test`,
   `review: approved` and the draft pull request #7.

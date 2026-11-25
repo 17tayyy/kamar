@@ -3,7 +3,8 @@
 # verify-kamar launch copies it into the run's bin/, and it keeps each call's prompt and arguments in the run's agent/.
 # As the implementer it leaves the output of test.sh in KAMAR_EVIDENCE and commits a line to double.txt, or, when the task says [ask] and it has not asked in that
 # worktree yet, asks the user instead. As the reviewer (a call with --json-schema) it approves; told "The work is
-# over", it learned nothing, or, when the task said [learn], two notes for the project, in the JSON block learn reads; as
+# over", it learned nothing, or, when the task said [learn], two notes for the project, in the JSON block learn reads;
+# asked for the description of a public repository's pull request, it writes one between its markers; as
 # the reviewer of those notes it keeps the first and drops the second as ya-en-docs. Trying the change, it leaves
 # log.md and a screenshot there. Asked for an evidence map, it cites what it left for every point, but the last one in
 # its first round in a worktree when the task says [skip-proof]. As the planner of an issue, it makes a task with two
@@ -52,6 +53,10 @@ if grep -q "The work is over" "$S/prompt-$n"; then
 		notes="$notes"'{\"name\":\"test-runs-greet\",\"description\":\"test.sh runs greet.sh\",\"kind\":\"reference\",\"body\":\"The gate is sh test.sh.\",\"sources\":[\"file:demo/test.sh\"]}]}'
 	fi
 	result "Here is what I learned.\n\n\`\`\`json\n$notes\n\`\`\`"
+	exit 0
+fi
+if grep -q "write the pull request's description" "$S/prompt-$n"; then
+	result "Here it is.\nDESCRIPTION\ndouble.txt gains a line, so that the demo has something to show.\nEND DESCRIPTION"
 	exit 0
 fi
 if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then

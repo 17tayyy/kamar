@@ -65,6 +65,11 @@ if grep -q "The work is over" "$S/prompt-$n"; then
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Learned.\n\n'"$f"'json\n'"$out"'\n'"$f"'","session_id":"impl-1"}'
 	exit 0
 fi
+if grep -q "write the pull request's description" "$S/prompt-$n"; then
+	d=$(cat "$S/description" 2>/dev/null || echo 'The README now greets its readers.')
+	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Here it is.\nDESCRIPTION\n'"$d"'\nEND DESCRIPTION","session_id":"impl-1"}'
+	exit 0
+fi
 if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
 	prev=""; for a in "$@"; do if [ "$prev" = "--add-dir" ]; then (cd "$a" && find . -type f | sort | while read -r f; do echo "== $f"; cat "$f"; done) > "$S/brain-$n"; fi; prev=$a; done
 	if [ -f "$S/tamper-notes" ]; then echo x > notes-tampered.txt; fi
@@ -264,7 +269,7 @@ func TestMinorFindingsGoBackToTheAgentOnce(t *testing.T) {
 		t.Errorf("the minor findings of the second review opened another round: %s runs", n)
 	}
 
-	body := f.PullRequest(r, task).Body
+	body := f.PullRequest(r, task, false).Body
 	if !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, since the task wants it so.\n") {
 		t.Errorf("the body does not say what the agent left:\n%s", body)
 	}
@@ -381,7 +386,7 @@ func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
 	if fix := fk.get(t, "prompt-5"); !strings.Contains(fix, "[minor] work.txt:1: the minor problem") || !strings.Contains(fix, `"Not fixed:"`) {
 		t.Errorf("the round after the minor one was not asked what it still leaves:\n%s", fix)
 	}
-	if body := f.PullRequest(r, task).Body; strings.Contains(body, "chose not to fix") {
+	if body := f.PullRequest(r, task, false).Body; strings.Contains(body, "chose not to fix") {
 		t.Errorf("the body lists what a later round fixed:\n%s", body)
 	}
 
@@ -402,7 +407,7 @@ func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
 	if goOn := fk.get(t, "prompt-4"); !strings.Contains(goOn, "[minor] work.txt:1: the minor problem") {
 		t.Errorf("the round that went on was not reminded of the minor findings:\n%s", goOn)
 	}
-	if body := f.PullRequest(r2, task).Body; !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, as the user said.\n") {
+	if body := f.PullRequest(r2, task, false).Body; !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, as the user said.\n") {
 		t.Errorf("the body lacks what the agent left after going on:\n%s", body)
 	}
 }

@@ -107,3 +107,8 @@ export function usd(n?: number): string {
 export function tokenCount(n: number): string {
   return compact.format(n);
 }
+
+// pct says a rate as a percentage, or a dash without one.
+export function pct(r?: number): string {
+  return r === undefined ? "–" : `${Math.round(r * 100)} %`;
+}

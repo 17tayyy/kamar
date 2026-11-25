@@ -67,6 +67,7 @@ type fakePublisher struct {
 	live bool
 	// branch is the branch it pushed last, and prHead the head of the pull request it opened last.
 	branch, prHead string
+	public         bool
 }
 
 func (p *fakePublisher) Push(ctx context.Context, w repo.Worktree) error {
@@ -77,6 +78,9 @@ func (p *fakePublisher) Push(ctx context.Context, w repo.Worktree) error {
 	p.branch = w.Branch
 	return nil
 }
+
+// Public says the repository is private, as GitHub would, unless public says it became public.
+func (p *fakePublisher) Public(context.Context) (bool, error) { return p.public, nil }
 
 func (p *fakePublisher) Pushed(_ context.Context, _, sha string) (bool, error) {
 	return p.head != "" && p.head == sha, nil
@@ -485,5 +489,36 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	got, _ = s.Get(task.ID)
 	if got.State != store.Done || p.opened != 1 || p.pushed != 2 || len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") {
 		t.Errorf("after going on: %+v, pushed %d, edited %+v", got, p.pushed, p.edited)
+	}
+}
+
+func TestATaskOfARepositoryThatBecamePublicDoesNotPushItsBranch(t *testing.T) {
+	st := t.TempDir()
+	s, f := setup(t, `n=$(( $(cat "`+st+`/n" 2>/dev/null || echo 0) + 1 )); echo $n > "`+st+`/n"
+echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.PRNumber != 9 || p.pushed != 1 {
+		t.Fatalf("a task that needs a person = %+v, pushed %d", got, p.pushed)
+	}
+	p.public = true
+	if err := s.Answer(task.ID, "Make fixed.txt."); err != nil {
+		t.Fatal(err)
+	}
+	again, _, _ := s.Claim()
+	if _, err := e.Run(context.Background(), again, nil); !errors.Is(err, factory.ErrMadePrivate) {
+		t.Errorf("going on: %v", err)
+	}
+	if got, _ := s.Get(task.ID); p.pushed != 1 || !strings.Contains(got.Error, "a person has to take it") {
+		t.Errorf("after going on: %+v, pushed %d", got, p.pushed)
+	}
+	if len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") || strings.Contains(p.edited[0].Body, "Fix it") ||
+		strings.Contains(p.edited[0].Body, "kamar") || !strings.Contains(p.edited[0].Body, "- fixed: passed") {
+		t.Errorf("the pull request was edited as %+v", p.edited)
 	}
 }

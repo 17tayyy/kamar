@@ -58,7 +58,8 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		return err
 	}
 	name := gr.String()
-	if public, err := client.Public(ctx, gr); err == nil {
+	public, verr := client.Public(ctx, gr)
+	if verr == nil {
 		if err := w.Store.SetVisibility(name, public); err != nil {
 			return err
 		}
@@ -86,6 +87,10 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 			if t, err := w.Store.Get(id); err == nil && t.ID == id {
 				task = id
 			}
+		} else if factory.PublicBranch(p.Head) {
+			if task, err = w.Store.TaskOnBranch(p.Head); err != nil {
+				return err
+			}
 		}
 		before, berr := w.Store.GetPull(name, p.Number)
 		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {
@@ -95,10 +100,64 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 			w.Closed(ctx, task)
 		}
 	}
+	if public || verr != nil {
+		if err := w.publicTexts(ctx, gr, client); err != nil {
+			return err
+		}
+	}
 	if err := w.releases(ctx, r, gr, client.Token); err != nil {
 		return err
 	}
+	if r.Release.Branch == "" {
+		if err := w.ci(ctx, r, gr, client); err != nil {
+			return err
+		}
+	}
 	return w.Store.SetSynced(name, started)
+}
+
+// PublicText is the flag kept once kamar rewrote the title and text of a task's pull request for anyone to read.
+func PublicText(name string, number int) string {
+	return fmt.Sprintf("public-text:%s#%d", name, number)
+}
+
+// publicTexts rewrites, once, the title and text of the open pull requests of the tasks of a repository that is
+// public now, or whose visibility GitHub did not say, when they were opened for a private one. Their branches stay as
+// they are: kamar pushes nothing.
+func (w *Watcher) publicTexts(ctx context.Context, gr github.Repo, client github.Client) error {
+	name := gr.String()
+	pulls, err := w.Store.Pulls(name, true, 1000)
+	if err != nil {
+		return err
+	}
+	for _, p := range pulls {
+		if p.TaskID == "" || !p.Pull.Open() {
+			continue
+		}
+		if done, _, err := w.Store.Flag(PublicText(name, p.Pull.Number)); err != nil {
+			return err
+		} else if done != "" {
+			continue
+		}
+		t, err := w.Store.Get(p.TaskID)
+		if err != nil {
+			continue
+		}
+		var r factory.Report
+		if json.Unmarshal(t.Report, &r) != nil || r.Public {
+			continue
+		}
+		task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
+		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, task, true)); err != nil {
+			w.say("%s#%d, of task %s, still says what only made sense in kamar: %v", name, p.Pull.Number, t.ID, err)
+			continue
+		}
+		if err := w.Store.SetFlag(PublicText(name, p.Pull.Number), "done"); err != nil {
+			return err
+		}
+		w.say("%s is public: kamar rewrote the title and text of #%d, of task %s, for anyone to read", name, p.Pull.Number, t.ID)
+	}
+	return nil
 }
 
 // releases records the repository's releases it has not yet: each new tag that matches its pattern, with the merged
