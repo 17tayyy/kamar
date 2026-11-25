@@ -1,20 +1,18 @@
-import { Plus, Search, WifiOff } from "lucide-react";
+import { WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
 import { notice, startNotices, type Notice } from "./notify";
 import { takeAgentEvent } from "./agents";
 import { NewTask } from "./components/NewTask";
 import { Palette } from "./components/Palette";
-import { Keys } from "./components/Keys";
-import { PlanRings } from "./components/Plan";
-import { Activity, setPaused } from "./components/Queue";
+import { setPaused } from "./components/Queue";
 import { toast, Toaster } from "./components/Toast";
 import { startDesktop, updateDesktop, updateWaits } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
 import { Wong } from "./pages/wong/Wong";
 import { Metrics } from "./pages/Metrics";
-import { Now } from "./pages/Now";
+import { Inbox, InboxNav, useInbox } from "./pages/Inbox";
 import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
 import { Pulls } from "./pages/Pulls";
@@ -49,6 +47,9 @@ function Shell() {
   const [offline, setOffline] = useState(false);
   const pendingG = useRef(0);
   const section = sectionOf(path);
+  const home = path.split("?")[0] === "/" || path.split("?")[0] === "";
+  // The inbox's count goes on the rail and the title wherever the user is.
+  const inbox = useInbox(true);
   // backTo is where Esc in the settings goes back to: the page the user was on before them.
   const backTo = useRef("/");
   if (section !== "settings") backTo.current = path;
@@ -145,8 +146,7 @@ function Shell() {
     if (action === "newTask") setAdding(true);
   }, []);
 
-  const waiting = status?.proposals_waiting?.length || 0;
-  const needs = waiting + (status?.waiting_for_user?.length || 0) + (status?.ended_last_day.filter((x) => x.state === "needs_human").length || 0);
+  const needs = inbox.waits.length;
   useEffect(() => {
     document.title = needs > 0 ? `(${needs}) Kamar` : "Kamar";
   }, [needs]);
@@ -166,32 +166,14 @@ function Shell() {
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
-  else if (path.split("?")[0] === "/" || path.split("?")[0] === "") page = <Now onNewTask={newTask} />;
+  else if (home) page = <Inbox inbox={inbox} onNewTask={newTask} />;
   else page = <NotFound />;
 
   // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
   let side;
   if (section === "settings") side = <SettingsNav page={match("/settings/:page", path)?.page} />;
   else if (section === "releases") side = <ReleasesNav status={status} path={path} />;
-  else if (section === "")
-    side = (
-      <>
-        <div className="side-tools">
-          <button className="search-btn" onClick={() => setPalette(true)}>
-            <Search size={14} /> {t("palette.search")}
-            <Keys k={["Mod", "K"]} />
-          </button>
-          <button className="square-btn" onClick={newTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
-            <Plus size={15} />
-          </button>
-        </div>
-        <div className="side-foot">
-          <Activity status={status} />
-          {status?.plan && <div className="side-label" style={{ padding: "0" }}>{t("plan.title")}</div>}
-          <PlanRings plan={status?.plan} />
-        </div>
-      </>
-    );
+  else if (home) side = <InboxNav inbox={inbox} onSearch={() => setPalette(true)} onNewTask={newTask} />;
 
   return (
     <div className={"app" + (side ? " sided" : "")}>

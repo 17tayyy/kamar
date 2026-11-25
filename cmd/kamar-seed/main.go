@@ -237,6 +237,10 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err := seedAlone(s, &got, data, source, now); err != nil {
 		return got, err
 	}
+	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.12, ResetsAt: now.Add(3 * time.Hour)},
+		SevenDay: agent.Window{Utilization: 0.88, ResetsAt: now.Add(72 * time.Hour)}}); err != nil {
+		return got, err
+	}
 	return got, s.SetSynced(name, now)
 }
 

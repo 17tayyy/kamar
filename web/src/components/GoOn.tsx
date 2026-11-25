@@ -30,7 +30,8 @@ function useGoOn(task: TaskLine) {
   return { text, setText, busy, send };
 }
 
-function Reply({ task, placeholder, label }: { task: TaskLine; placeholder: string; label: string }) {
+// Reply is a box to answer a task's agent, or tell it how to go on, with its button.
+export function Reply({ task, placeholder, label, focus }: { task: TaskLine; placeholder: string; label: string; focus?: boolean }) {
   const { text, setText, busy, send } = useGoOn(task);
   return (
     <div className="go-on">
@@ -40,6 +41,7 @@ function Reply({ task, placeholder, label }: { task: TaskLine; placeholder: stri
         value={text}
         placeholder={placeholder}
         disabled={busy}
+        autoFocus={focus}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
