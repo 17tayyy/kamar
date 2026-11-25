@@ -52,6 +52,7 @@ import { useTick } from "../components/TaskRow";
 import { Tile } from "../components/Tile";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
+import { WorkDone } from "../components/WorkDone";
 import { at, clock, lasted, shortRepo, usd, whyText } from "../format";
 import { t, tn } from "../i18n";
 import { link, navigate, query } from "../router";
@@ -201,6 +202,7 @@ export function Task({ id }: { id: string }) {
     );
   const rounds = task.rounds || [];
   const proved = [...rounds].reverse().find((r) => r.proofs?.length);
+  const worked = [...rounds].reverse().find((r) => r.work?.length);
   const tried = proved ? undefined : [...rounds].reverse().find((r) => r.evidence?.length);
   const reviewed = [...rounds].reverse().find((r) => r.review);
   return (
@@ -225,9 +227,10 @@ export function Task({ id }: { id: string }) {
                   </div>
                 </div>
               ) : (
-                <Asks task={task} withoutDoneWhen={!!proved} />
+                <Asks task={task} withoutDoneWhen={!!proved} withoutToDo={!!worked} />
               )}
               {proved && <DoneWhen task={task.id} round={proved} />}
+              {worked && <WorkDone round={worked} />}
               {tried && (
                 <section className="tk-section">
                   <div className="block-title">{t("done.evidence")}</div>
@@ -347,12 +350,14 @@ function Head({ task }: { task: TaskView }) {
 }
 
 // Asks is what the task asks, below its title, without the title again and, when the page shows them with their
-// proofs, without the points of when it is done; a long one shows its start until opened.
-function Asks({ task, withoutDoneWhen }: { task: TaskView; withoutDoneWhen: boolean }) {
+// proofs or with where they are done, without the points of when it is done or of what to do; a long one shows its
+// start until opened.
+function Asks({ task, withoutDoneWhen, withoutToDo }: { task: TaskView; withoutDoneWhen: boolean; withoutToDo: boolean }) {
   const [open, setOpen] = useState(false);
   let lines = task.asked.trim().split("\n");
   if (lines[0]?.trim() === task.task.trim()) lines = lines.slice(1);
-  if (withoutDoneWhen) lines = dropDoneWhen(lines);
+  if (withoutDoneWhen) lines = dropList(lines, doneWhen);
+  if (withoutToDo) lines = dropList(lines, toDo);
   const text = lines.join("\n").trim();
   if (!text) return null;
   const long = text.length > 900;
@@ -371,10 +376,11 @@ function Asks({ task, withoutDoneWhen }: { task: TaskView; withoutDoneWhen: bool
 }
 
 const doneWhen = /^\s*(#+\s*)?(\*\*|__)?\s*(hecho cuando|done when|listo cuando)\b/i;
+const toDo = /^\s*(#+\s*)?(\*\*|__)?\s*(qu[ée] hacer|what to do)\s*(:|\*\*|__|$)/i;
 
-// dropDoneWhen is a task's text without its list of when it is done: the line that opens it and the list after it.
-function dropDoneWhen(lines: string[]): string[] {
-  const at = lines.findIndex((l) => doneWhen.test(l));
+// dropList is a task's text without the list that a line heading matches opens: that line and the list after it.
+function dropList(lines: string[], heading: RegExp): string[] {
+  const at = lines.findIndex((l) => heading.test(l));
   if (at < 0) return lines;
   let end = at + 1;
   while (end < lines.length && (/^\s*([-*+]|\d+[.)])\s/.test(lines[end]) || (lines[end].trim() === "" && end + 1 < lines.length && /^\s*([-*+]|\d+[.)])\s/.test(lines[end + 1])) || /^\s{2,}\S/.test(lines[end])))
@@ -548,6 +554,23 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
               >
                 {r.tried ? t("act.tried") : t("activity.evidence").toLocaleLowerCase()}
                 {!!r.evidence?.length && <span className="faint"> · {tn("evidence.count", r.evidence.length)}</span>}
+              </Line>
+            )}
+            {!!r.undone?.length && (
+              <Line
+                icon={ListChecks}
+                tone="orange"
+                who="kamar"
+                when={r.ended}
+                more={
+                  <ul className="faint">
+                    {r.undone.map((u) => (
+                      <li key={u}>{u}</li>
+                    ))}
+                  </ul>
+                }
+              >
+                {t("act.workBack", { n: r.number })}
               </Line>
             )}
             {!!r.unproven?.length && (

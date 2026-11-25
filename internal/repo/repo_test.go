@@ -310,6 +310,39 @@ func TestTheBranchsCommitsAndChangesFileByFile(t *testing.T) {
 	if small, _ := w.Changes(context.Background(), 10); small[0].Patch != "" && small[1].Patch != "" {
 		t.Error("diffs past the limit were kept")
 	}
+	lines, err := w.ChangedLines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(path string, first, last int) bool {
+		return slices.ContainsFunc(lines[path], func(l Lines) bool { return l.Has(first, last) })
+	}
+	for _, c := range []struct {
+		path        string
+		first, last int
+		want        bool
+	}{
+		{"new.go", 4, 4, true}, {"new.go", 5, 5, true}, {"new.go", 1, 1, false}, {"new.go", 2, 3, false}, {"new.go", 1, 4, true},
+		{"added.go", 1, 1, true}, {"added.go", 2, 2, false},
+		{"gone.txt", 1, 1, true},
+		{"old.go", 1, 1, false}, {"README.md", 1, 1, false},
+	} {
+		if got := has(c.path, c.first, c.last); got != c.want {
+			t.Errorf("%s:%d-%d in the diff = %v, want %v (%+v)", c.path, c.first, c.last, got, c.want, lines)
+		}
+	}
+}
+
+func TestTheLinesAHunkTakesIn(t *testing.T) {
+	got := parseChangedLines("diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -3 +3 @@\n-a\n+b\n@@ -9,2 +8,0 @@\n-c\n-d\n" +
+		"@@ -20,0 +20,2 @@\n+++ b/not-a-file\n+e\n")
+	want := []Lines{{3, 3}, {9, 8}, {20, 21}}
+	if !slices.Equal(got["x.go"], want) || len(got) != 1 {
+		t.Errorf("lines = %+v, want x.go %+v", got, want)
+	}
+	if !(Lines{9, 8}).Has(8, 8) || !(Lines{9, 8}).Has(9, 9) || (Lines{9, 8}).Has(10, 12) {
+		t.Error("a place of removed lines does not take in the lines beside it")
+	}
 }
 
 func TestWhatASessionLeftUncommittedIsAmongItsChanges(t *testing.T) {
@@ -377,5 +410,38 @@ func TestConflictsListsTheFilesBothSidesChangedApart(t *testing.T) {
 	}
 	if _, err := c.Conflicts(ctx, "task", "nothing"); err == nil {
 		t.Error("a commit that does not exist has no error")
+	}
+}
+
+func TestTheLinesOfFilesWithAccentsAndSpaces(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Ann", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=Ann", "GIT_COMMITTER_EMAIL=a@a")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "--quiet", "--initial-branch=main")
+	os.WriteFile(filepath.Join(dir, "café.go"), []byte("a\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "old name.go"), []byte("a\n"), 0o644)
+	run("add", ".")
+	run("commit", "--quiet", "-m", "init")
+	run("checkout", "--quiet", "-b", "work")
+	os.WriteFile(filepath.Join(dir, "café.go"), []byte("a\nb\n"), 0o644)
+	run("mv", "old name.go", "new name.go")
+	os.WriteFile(filepath.Join(dir, "new name.go"), []byte("a\nb\n"), 0o644)
+	run("commit", "--quiet", "-am", "work")
+	lines, err := Worktree{Dir: dir, Base: "main"}.ChangedLines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Lines{{2, 2}}; !slices.Equal(lines["café.go"], want) || !slices.Equal(lines["new name.go"], want) || len(lines) != 2 {
+		t.Errorf("lines = %+v", lines)
+	}
+	if got := parseChangedLines("diff --git \"a/caf\\303\\251.go\" \"b/caf\\303\\251.go\"\n--- \"a/caf\\303\\251.go\"\n+++ \"b/caf\\303\\251.go\"\n@@ -1,0 +2 @@\n+b\n"); !slices.Equal(got["café.go"], []Lines{{2, 2}}) {
+		t.Errorf("a quoted path = %+v", got)
 	}
 }

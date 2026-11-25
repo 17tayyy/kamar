@@ -108,6 +108,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		dirs = []string{dir}
 		prompt += proofsPrompt(round.Proofs, dir)
 	}
+	prompt += workPrompt(round.Work, round.Removes, round.RemovesNothing)
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{

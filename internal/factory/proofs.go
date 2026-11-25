@@ -21,8 +21,14 @@ type Proof struct {
 const proofsMarker = "EVIDENCE MAP"
 
 // doneHeading is a line that starts the part of a task that says when it is done, in the languages tasks are written
-// in, as a Markdown heading, in bold, or followed by a colon, and what comes after it on the same line.
-var doneHeading = regexp.MustCompile(`(?i)^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:hecho cuando|done when|listo cuando)\s*(?:$|:\s*(?:\*\*|__)?\s*(.*)$|(?:\*\*|__)\s*:?\s*(.*)$)`)
+// in.
+var doneHeading = headingOf(`hecho cuando|done when|listo cuando`)
+
+// headingOf is a line that starts the part of a task with one of names, as a Markdown heading, in bold, or followed
+// by a colon, and what comes after it on the same line.
+func headingOf(names string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:` + names + `)\s*(?:$|:\s*(?:\*\*|__)?\s*(.*)$|(?:\*\*|__)\s*:?\s*(.*)$)`)
+}
 
 // sectionHeading is a line that starts another part of a task: a Markdown heading, or a line in bold on its own.
 var sectionHeading = regexp.MustCompile(`^\s*(?:#{1,6}\s+\S|(?:\*\*|__)[^*_]+(?:\*\*|__)\s*:?\s*$)`)
@@ -32,12 +38,16 @@ var bullet = regexp.MustCompile(`^(\s*)(?:[-*+•]|\d{1,3}[.)])\s+(.*)$`)
 // donePoints are the points of when a task is done, from the part of its text under «Hecho cuando» or "Done when":
 // each item of its list at the outermost level, with the items nested in it, or the whole part when it has no list.
 // None when the task does not say.
-func donePoints(text string) []string {
+func donePoints(text string) []string { return pointsUnder(text, doneHeading) }
+
+// pointsUnder are the points of the part of a task that heading starts: each item of its list at the outermost
+// level, with the items nested in it, or the whole part when it has no list. None when the task has no such part.
+func pointsUnder(text string, heading *regexp.Regexp) []string {
 	lines := strings.Split(text, "\n")
 	start := -1
 	var inline string
 	for i, line := range lines {
-		if m := doneHeading.FindStringSubmatch(line); m != nil {
+		if m := heading.FindStringSubmatch(line); m != nil {
 			start, inline = i+1, strings.TrimSpace(m[1]+m[2])
 			break
 		}
