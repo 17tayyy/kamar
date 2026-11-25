@@ -178,6 +178,16 @@ function weekText(id: Role, a: AgentWeek | undefined, status?: Status): string {
   return "";
 }
 
+const dayTime = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// ended says when a computer ended its last task: the time when it was today, the day and the time when it was not.
+function ended(when: string): string {
+  const d = new Date(when);
+  return d.toDateString() === new Date().toDateString()
+    ? t("agents.machine.lastToday", { when: at(when) })
+    : t("agents.machine.lastOn", { when: dayTime.format(d) });
+}
+
 function MachineCard({ m }: { m: Machine }) {
   const free = Math.max(m.slots - m.running, 0);
   const state = !m.online ? "off" : m.slots === 0 ? "none" : free > 0 ? "free" : "busy";
@@ -192,20 +202,20 @@ function MachineCard({ m }: { m: Machine }) {
         </span>
       </div>
       {m.slots > 0 && (
-        <div className="ag-slots" aria-label={t("agents.machine.slots", { running: m.running, slots: m.slots })}>
+        <div className="ag-slots" aria-label={tn("agents.machine.slots", m.slots, { running: m.running })}>
           {Array.from({ length: m.slots }, (_, i) => (
             <span key={i} className={"ag-slot" + (i < m.running ? " used" : "")} />
           ))}
         </div>
       )}
       <p className="ag-card-sub faint">
-        {m.slots > 0 ? t("agents.machine.slots", { running: m.running, slots: m.slots }) : t("agents.machine.noTasks")}
+        {m.slots > 0 ? tn("agents.machine.slots", m.slots, { running: m.running }) : t("agents.machine.noTasks")}
         {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
         {!m.online && m.seen && " · " + t("agents.machine.seen", { when: ago(m.seen) })}
         {". "}
         {m.last ? (
           <>
-            {t("agents.machine.last", { when: at(m.last.ended) })}{" "}
+            {ended(m.last.ended)}{" "}
             <a className="ag-link" {...link("/tasks/" + m.last.id)}>
               {m.last.task}
             </a>
@@ -234,7 +244,7 @@ function ServerCard({ settings, repos }: { settings?: Settings; repos?: number }
         )}
       </div>
       <div className="ag-big">
-        <span className="num">{repos ?? "–"}</span> <span className="faint">{t("agents.server.repos")}</span>
+        <span className="num">{repos ?? "–"}</span> <span className="faint">{tn("agents.server.repos", repos ?? 0)}</span>
       </div>
       <p className="ag-card-sub faint">
         {u ? (u.on ? t("agents.server.on", { version: u.version, repo: u.repo, branch: u.branch }) : t("agents.server.off", { version: u.version })) : ""}
