@@ -1,21 +1,31 @@
 # The inbox
 
-The home page, `/`, is the inbox: what only the user can decide (Waiting for you: pull requests to merge, a task's
-question, a task that needs a person, Strange's proposals, a repository's setup to accept and the next release once
-something merged after the latest one), the notices that ask nothing (tasks running, queued and ended, a release in
-production) and the pull requests kamar merged by itself this week. The one picked opens beside the list: a pull
-request with how far it is from merging by itself (`automerge.missing`, in words), what it does, its task's evidence
-and its top risk, and Merge and Ask for changes below; a question with the box to answer it. On a phone each is a card
-with two buttons, and the quick view opens over the page.
+The home page, `/`, is the inbox, in three views that filter the list, the view and its filter in the address
+(`?view=notices|alone`, `type`, `repo`, `show`):
+
+- Waiting for you, by type (other people's pull requests, releases to ship, kamar's pull requests, questions: a task's
+  question, a task that needs a person, Strange's proposals, a repository's setup) and by project, each with its count
+  in the sidebar. Rows take two lines; tags only for what needs attention (clashes with, a release stopped by the CI of
+  its branch, high risk).
+- Notices, the last 7 days by day, what repeats on a day in one row that unfolds, a dot on the unread; filters Unread,
+  Asking for something, All and by type. Read and taken off are kept on the server (`/api/inbox/marks`), the same on
+  every device.
+- Merged by itself, this week.
+
+Nothing of a repository no longer in kamar's configuration shows. The one picked opens beside the list: someone
+else's pull request with its CI, what it clashes with, what it touches, what it does and why, and Review on GitHub and
+Merge; one of kamar's with how far it is from merging by itself (`automerge.missing`, in words), its evidence and Merge
+and Ask for changes; a notice that asks for something with what the user can do and its button. On a phone the views
+are the tabs, the filters a row of chips under them, and the quick view opens over the page.
 
 ## Sub-features
 
-- `inbox-groups` lists the three groups, with how many each holds in the sidebar and in the phone's tabs.
-- `inbox-quick` opens the picked one beside the list; J and K move, E takes one off (kept per browser), Enter opens its
-  page.
+- `inbox-views` the three views and the filters, each count matching what the list shows.
+- `inbox-quick` opens the picked one beside the list; J and K move, E takes a notice or a wait off (kept on the
+  server), Enter opens its page.
 - `inbox-merge` merges the pull request picked, from its quick view or with M, at a second press.
 - `inbox-answer` answers a task's question from its quick view.
-- `inbox-phone` shows the cards with their buttons, and the quick view as a sheet.
+- `inbox-phone` the tabs and chips, and the quick view as a sheet.
 
 ## How to get to it (user POV)
 
@@ -46,14 +56,20 @@ Preconditions:
 - **Answer a question.** `$V browse inbox-answer goto=/ "click=[data-ib^=\"ask:$A:\"]" "fill=.ib-quick .go-on textarea::adiós" "click=.ib-quick .go-on button.primary" "expect=.toast::Answer sent" shot=answered`;
   read it back with `$V cli after-answer -- kamar task $A`, which says `queued` (then `failed` with `the task's worktree
   is gone`, see answer-and-go-on.md).
-- **On a phone.** `VK_SIZE=390x844 $V browse inbox-phone goto=/ "expect=.ib-tabs::Waiting for you" sleep=400 shot=cards`.
+- **Notices.** `$V browse inbox-notices goto=/ "click=.side .ib-nav:has-text('Notices')" "click=.ib-notice.asks" "expect=.ib-quick::What you can do" press=e "expect=.toast::Notice taken off" "click=text=Mark all as read" shot=read`;
+  read the marks back with `$V api GET /inbox/marks`. The seed's failed task is the notice that asks for something.
+- **On a phone.** `VK_SIZE=390x844 $V browse inbox-phone goto=/ "expect=.ib-tabs::Waiting for you" "click=.ib-chipbar button:has-text('Kamar')" "url=/?type=kamar" sleep=400 shot=cards`.
 
 ## Gotchas
 
-- Rows are `div.ib-row` with `data-ib` set to their key (`pull:<owner/name#n>:…`, `ask:<id>:…`, `alone:<pull>`), not
-  `a.row`: the shell's J and K leave them to the page.
-- What E takes off stays off in that browser (`localStorage`, `kamar:inbox-hidden`) until the item changes or the user
-  puts them back.
+- Rows are `div.ib-row` and `div.ib-notice` with `data-ib` set to their key (`pull:<owner/name#n>:…`, `ask:<id>:…`,
+  `alone:<pull>`, `notice:…`, `bundle:<day>:<sort>` with `data-n` notices), not `a.row`: the shell's J and K leave them
+  to the page.
+- The seed has three open pull requests of `verify-kamar-seed/archived`, not in the configuration: the inbox must not
+  show them, though `/api/pulls` still lists them.
+- A notice is read once the user picks it, not the first one shown; the marks of notices go after 8 days.
+- Over five full reloads in one page of the run's Chromium, every request waits (also on Work and PRs): navigate in
+  the app or open a new browse for each journey.
 - Merging needs GitHub, which the isolated kamar has not: the journey stops at GitHub's answer.
 - Merge stays disabled until kamar knows the pull request's head (`head_sha`): it merges only the commit the user saw.
 - The line «It only lacks your OK: …» needs a pull request that misses exactly one condition; the seed has none.
