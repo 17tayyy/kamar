@@ -9822,6 +9822,11 @@ kbd.ui-key {
   flex: none;
 }
 
+.rp-am-text {
+  flex: 1;
+  min-width: 0;
+}
+
 .input.rp-am-lines {
   width: 62px;
   padding: 3px 6px;
@@ -9891,6 +9896,10 @@ kbd.ui-key {
 
   .rp-head {
     flex-wrap: wrap;
+  }
+
+  .rp-title {
+    flex: 1;
   }
 
   .rp-chips {

@@ -509,7 +509,7 @@ function AutoMerge({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put })
           {fixed.map((k) => (
             <div key={k} className="rp-am-cond">
               <Check size={14} className="faint" />
-              <span>{t(k)}</span>
+              <span className="rp-am-text">{t(k)}</span>
             </div>
           ))}
           <div className="rp-am-cond">
