@@ -199,7 +199,7 @@ export function RepoPage({ s, error, repoKey: key, tab, onSettings }: { s?: Sett
                 )}
                 {open === "deploy" && <Deploy r={r} put={put} />}
               </div>
-              <p className="set-file faint">{t("settings.file", { file: s.file })}</p>
+              {open !== "secrets" && <p className="set-file faint">{t("settings.file", { file: s.file })}</p>}
             </>
           )}
         </div>
@@ -670,7 +670,7 @@ function RepoSuggestion({ r }: { r: RepoSetting }) {
     body = (
       <>
         <div className="rp-suggest-what">
-          <b>{t("repo.proposeTitle")}</b>
+          <b>{t("repo.proposeTitle", { repo: r.name })}</b>
           <div className="faint">{sg?.state === "failed" ? <span className="red">{t("suggest.failed", { why: sg.error || "" })}</span> : t("suggest.detectHint")}</div>
         </div>
         <div className="repo-suggest-acts">
