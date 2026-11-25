@@ -10098,9 +10098,17 @@ kbd.ui-key {
     display: none;
   }
 
+  .cb-new {
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+
   .cb-phone.mobile-only {
     display: flex !important;
     flex-direction: column;
+    flex: none;
     gap: 8px;
     padding: 10px 12px 2px;
   }
@@ -10108,6 +10116,7 @@ kbd.ui-key {
   .cb-phone-shelves,
   .cb-phone-views {
     display: flex;
+    flex: none;
     gap: 6px;
     overflow-x: auto;
     scrollbar-width: none;
