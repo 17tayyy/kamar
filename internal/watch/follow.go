@@ -41,6 +41,9 @@ func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%
 // Follow looks at the open pull requests of kamar's tasks and the ones to merge when ready.
 func (w *Watcher) Follow(ctx context.Context) error {
 	var errs []string
+	if err := w.staleBaseFixes(ctx); err != nil {
+		errs = append(errs, err.Error())
+	}
 	fixes := w.Config.Get().FixesCI()
 	for _, r := range w.Config.Get().Repos {
 		gr, client, err := w.GitHub(ctx, r.Source)
@@ -213,10 +216,9 @@ func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Clie
 	if st.Merged || st.State != "open" || !conflicts {
 		return nil
 	}
-	key := "basefix:" + t.ID
+	key := baseFixFlag(t.ID)
 	last, _, _ := w.Store.Flag(key)
-	tries, pair, _ := strings.Cut(last, " ")
-	n, _ := strconv.Atoi(tries)
+	n, pair, _ := baseFixed(last)
 	// GitHub's base.sha may be the base's head at the pull request's last push, not now: it only tells pairs apart.
 	at := st.HeadSHA + " " + st.BaseSHA
 	if pair == at {
@@ -270,11 +272,91 @@ func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Clie
 	if err := w.Store.GoOnForKamar(t.ID, b.String()); err != nil {
 		return err
 	}
-	if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", n+1, at)); err != nil {
+	// Going on empties when the task ended: if its pull request settles before it runs, it gets it back.
+	if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s %s", n+1, at, t.Finished.UTC().Format(time.RFC3339))); err != nil {
 		return err
 	}
 	w.say("%s#%d conflicts with %s: task %s goes on to bring it up to date (%d of %d)", repo.Name(t.Source), p.Pull.Number, base, t.ID, n+1, BaseFixes)
 	return nil
+}
+
+func baseFixFlag(id string) string { return "basefix:" + id }
+
+// baseFixed reads the basefix flag: how many times the task went on to bring its pull request up to date, the head
+// and base it last did for, and when the task had ended before it went on that time.
+func baseFixed(flag string) (n int, pair string, finished time.Time) {
+	f := strings.Fields(flag)
+	if len(f) > 0 {
+		n, _ = strconv.Atoi(f[0])
+	}
+	if len(f) > 2 {
+		pair = f[1] + " " + f[2]
+	}
+	if len(f) > 3 {
+		finished, _ = time.Parse(time.RFC3339, f[3])
+	}
+	return n, pair, finished
+}
+
+// Stale says whether a queued task that is to bring its pull request up to date no longer has to, because its pull
+// request was merged or closed or no longer conflicts with its base, and then gives it back: done again as it ended
+// before, with no round nor going on kept. When GitHub does not say, the task runs as it was to.
+func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
+	if t.State != store.Queued || !strings.HasPrefix(t.Reply, BaseFix) || t.PRNumber == 0 {
+		return false
+	}
+	gr, client, err := w.GitHub(ctx, t.Source)
+	if err != nil {
+		return false
+	}
+	st, err := client.PullState(ctx, gr, t.PRNumber)
+	if err != nil {
+		w.say("reading #%d of task %s before it brings it up to date: %v", t.PRNumber, t.ID, err)
+		return false
+	}
+	why := ""
+	switch {
+	case st.Merged:
+		why = "was merged"
+	case st.State != "open":
+		why = "was closed"
+	case st.Mergeable != nil && *st.Mergeable && st.MergeableState != "dirty":
+		why = "no longer conflicts with its base"
+	default:
+		return false
+	}
+	key := baseFixFlag(t.ID)
+	last, _, _ := w.Store.Flag(key)
+	n, _, finished := baseFixed(last)
+	if finished.IsZero() {
+		// Queued before kamar kept when it had ended: the time it went on is the closest it knows.
+		finished = t.Created
+		if rs, err := w.Store.RepliesOf(t.ID); err == nil && len(rs) > 0 {
+			finished = rs[len(rs)-1].At
+		}
+	}
+	back, err := w.Store.TakeBack(t.ID, t.Reply, finished)
+	if err != nil {
+		w.say("giving task %s back as done: %v", t.ID, err)
+		return false
+	}
+	if !back {
+		return false
+	}
+	// It did not go on, so it keeps its tries, and a conflict that comes again is a new one.
+	_ = w.Store.SetFlag(key, strconv.Itoa(max(n-1, 0)))
+	w.say("%s#%d %s before task %s brought it up to date: the task is done again, as it was", repo.Name(t.Source), t.PRNumber, why, t.ID)
+	return true
+}
+
+// staleBaseFixes gives back the queued tasks to bring their pull requests up to date whose pull requests no longer need
+// it, without waiting for their turn.
+func (w *Watcher) staleBaseFixes(ctx context.Context) error {
+	ts, err := w.Store.QueuedWith(BaseFix)
+	for _, t := range ts {
+		w.Stale(ctx, t)
+	}
+	return err
 }
 
 // baseNews is what kamar's clone of the repository, fetched now, knows of a pull request that conflicts with its base:

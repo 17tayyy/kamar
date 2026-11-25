@@ -139,6 +139,11 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			out.Publish = append(out.Publish, s.claimed(r.Context(), t))
 		}
 		for free > 0 && !s.holding() {
+			if s.Stale != nil {
+				if t, ok, err := s.Store.Next(in.Machine); err == nil && ok && s.Stale(r.Context(), t) {
+					continue
+				}
+			}
 			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, err)

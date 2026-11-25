@@ -184,6 +184,8 @@ func newServeCmd() *cobra.Command {
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor = st.ShelvesFor
+			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed}
+			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			apps.Notes = f.ReleaseNotes
 			apps.Tools.Issues = apps.Issues
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
@@ -222,7 +224,6 @@ func newServeCmd() *cobra.Command {
 			}
 			watched := make(chan struct{})
 			if watchTime > 0 {
-				wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed}
 				say(fmt.Sprintf("following the pull requests and releases of kamar's repositories every %s", watchTime))
 				wake := make(chan struct{}, 1)
 				apps.WakeWatcher = func() {
