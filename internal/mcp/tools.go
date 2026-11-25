@@ -865,6 +865,13 @@ type roundView struct {
 	// could not, and Unproven what kamar found it lacks, which sent the round back to the agent without a review.
 	Proofs   []factory.Proof `json:"proofs,omitempty"`
 	Unproven []string        `json:"unproven,omitempty"`
+	// Work is the agent's work map, each point of what the task says to do with where its change does it or why not;
+	// Removes is what it says its change removes, each with why, and RemovesNothing that it says it removes nothing;
+	// Undone is what kamar found they lack, which sent the round back to the agent without a review.
+	Work           []factory.WorkPoint `json:"work,omitempty"`
+	Removes        []string            `json:"removes,omitempty"`
+	RemovesNothing bool                `json:"removes_nothing,omitempty"`
+	Undone         []string            `json:"undone,omitempty"`
 	// Started, Worked, TriedAt and Ended are when the round started, its agent finished, its trial did and it ended,
 	// when kamar kept them.
 	Started *time.Time `json:"started,omitempty"`
@@ -976,6 +983,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
+			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
 			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}
 		if rd.Tried || len(rd.Evidence) > 0 {
 			rv.Evidence = s.evidence(t.ID, rd.Number)

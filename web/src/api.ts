@@ -64,6 +64,12 @@ export interface Proof {
   not_done?: string;
 }
 
+export interface WorkPoint {
+  point: string;
+  where?: string[];
+  not_done?: string;
+}
+
 export interface Round {
   number: number;
   agent_said?: string;
@@ -80,6 +86,12 @@ export interface Round {
   cut?: boolean;
   proofs?: Proof[];
   unproven?: string[];
+  // work is the agent's work map over what the task says to do, removes what it says its change removes, each with why,
+  // removes_nothing that it says it removes nothing, and undone what kamar found they lack.
+  work?: WorkPoint[];
+  removes?: string[];
+  removes_nothing?: boolean;
+  undone?: string[];
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
   review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
   // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
