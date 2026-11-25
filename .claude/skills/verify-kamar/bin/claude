@@ -28,6 +28,13 @@ case " $* " in
 *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;;
 *) cat > "$S/prompt-$n" ;;
 esac
+# Asked /usage, as kamar does while the plan holds the queue, it says the plan's usage: what the run's usage.txt holds,
+# such as "Current session: 12% used · resets 11pm (UTC)" and a "Current week (all models): ..." line, or little.
+if [ "$(cat "$S/prompt-$n")" = "/usage" ]; then
+	text=$(cat "$RUN/usage.txt" 2>/dev/null || printf 'Current session: 5%% used · resets 11pm (UTC)\nCurrent week (all models): 10%% used · resets Dec 31, 9am (UTC)')
+	printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","num_turns":0,"total_cost_usd":0}\n' "$(printf '%s' "$text" | sed ':a;N;$!ba;s/\n/\\n/g')"
+	exit 0
+fi
 # proofs is the evidence map of the reply, citing $1 for each point the prompt numbers, and leaving out the last one
 # when $2 says skip; nothing when the prompt asks for none.
 proofs() {

@@ -8,6 +8,10 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 )
 
+// NextRead is the flag of kamar's store that says when kamar reads the plan's usage again while the queue waits for
+// the plan; empty while it does not.
+const NextRead = "usage_next_read"
+
 // Limits is the share of each usage window at which kamar starts no new agent until the window starts over; 0 never
 // waits.
 type Limits struct {

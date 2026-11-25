@@ -329,7 +329,14 @@ CREATE TABLE IF NOT EXISTS task_messages (
 );
 CREATE INDEX IF NOT EXISTS task_messages_task ON task_messages(task, seq);`, `
 ALTER TABLE tasks ADD COLUMN plan INTEGER NOT NULL DEFAULT 0;`, `
-ALTER TABLE tasks ADD COLUMN issue_read TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN issue_read TEXT NOT NULL DEFAULT '';`, `
+CREATE TABLE usage_reads (
+	at      TEXT NOT NULL,
+	usd     REAL NOT NULL DEFAULT 0,
+	tokens  TEXT NOT NULL DEFAULT '{}',
+	seconds INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX usage_reads_at ON usage_reads(at);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -762,6 +769,46 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 		return u, time.Time{}, err
 	}
 	return u, parse(at), nil
+}
+
+// UsageRead is one time kamar asked Claude Code for the plan's usage while the queue waited for it, apart from any
+// task: when, and what it cost, as Claude Code estimates it, its tokens and how long it took.
+type UsageRead struct {
+	At      time.Time
+	USD     float64
+	Tokens  agent.Tokens
+	Seconds int64
+}
+
+// AddUsageRead keeps what a reading of the plan's usage cost.
+func (s *Store) AddUsageRead(r UsageRead) error {
+	tokens, err := json.Marshal(r.Tokens)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO usage_reads (at, usd, tokens, seconds) VALUES (?, ?, ?, ?)`, stamp(r.At), r.USD, string(tokens), r.Seconds)
+	return err
+}
+
+// UsageReads are the readings of the plan's usage since a time, the oldest first.
+func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
+	rows, err := s.db.Query(`SELECT at, usd, tokens, seconds FROM usage_reads WHERE at >= ? ORDER BY at`, stamp(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UsageRead
+	for rows.Next() {
+		var r UsageRead
+		var at, tokens string
+		if err := rows.Scan(&at, &r.USD, &tokens, &r.Seconds); err != nil {
+			return nil, err
+		}
+		r.At = parse(at)
+		_ = json.Unmarshal([]byte(tokens), &r.Tokens)
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read`

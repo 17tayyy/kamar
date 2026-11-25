@@ -58,6 +58,8 @@ type Spec struct {
 	Writable []string
 	// HookEvents puts what the hooks of the run do, and what they answer, in its stream and so in its log.
 	HookEvents bool
+	// Ephemeral keeps no session of the run on disk, so it cannot be resumed.
+	Ephemeral bool
 }
 
 // Result is how a run ended, as its last event says. CostUSD is its total_cost_usd, what the run's whole session cost
@@ -264,6 +266,9 @@ func (s Spec) args() []string {
 	}
 	if s.HookEvents {
 		a = append(a, "--include-hook-events")
+	}
+	if s.Ephemeral {
+		a = append(a, "--no-session-persistence")
 	}
 	if len(s.Allowed) > 0 {
 		a = append(a, "--allowedTools", strings.Join(s.Allowed, ","))

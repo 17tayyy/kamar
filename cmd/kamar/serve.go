@@ -51,6 +51,8 @@ func newServeCmd() *cobra.Command {
 			"open the draft pull requests of those that asked for one.\n\n" +
 			"Each run reports how much of the Claude plan is used; once the five-hour window or the week\n" +
 			"reach --pause-5h or --pause-week percent, no new task starts until that window starts over.\n" +
+			"Meanwhile kamar asks Claude Code for the plan's usage every 15 minutes, with no task, and the\n" +
+			"queue goes on as soon as it is below them again.\n" +
 			"The running ones finish. Ctrl-C stops the running agents, and their tasks are marked failed.\n\n" +
 			"kamar's apps reach it at --listen: the desktop app, a phone or a browser, each paired once\n" +
 			"with kamar pair and the code it shows.\n\n" +
@@ -129,6 +131,11 @@ func newServeCmd() *cobra.Command {
 				Pause:   plan.Limits{FiveHour: pause5h / 100, SevenDay: pauseWeek / 100},
 				Say:     say,
 				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
+				ReadUsage: func(ctx context.Context) (agent.Usage, agent.Result, error) {
+					ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+					defer cancel()
+					return f.Runner.ReadUsage(ctx, filepath.Join(k.data, "usage"))
+				},
 			}
 			st, err := k.strange(cfg, af.claude)
 			if err != nil {

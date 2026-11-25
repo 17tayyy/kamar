@@ -1,0 +1,112 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ErrNoUsage marks a reading of the plan's usage that said nothing of it, as with an API key instead of a plan.
+var ErrNoUsage = errors.New("claude said nothing of the plan's usage")
+
+// ReadUsage asks Claude Code where the plan stands, from dir, a folder of no repository, without working on anything:
+// first with its /usage command, which spends nothing; when its answer cannot be read, with the smallest run that
+// reports a rate limit event. The result is that of the run that said the usage, for what it cost.
+func (r Runner) ReadUsage(ctx context.Context, dir string) (Usage, Result, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Usage{}, Result{}, err
+	}
+	r.OnEvent = nil
+	spec := Spec{Dir: dir, Prompt: "/usage", Untrusted: true, Ephemeral: true, Settings: `{"disableAllHooks":true}`, MaxTurns: 1}
+	res, err := r.Run(ctx, spec)
+	if err != nil {
+		return Usage{}, res, err
+	}
+	if u, ok := parseUsage(res.Text, time.Now()); ok {
+		return u, res, nil
+	}
+	if res.Usage.Status != "" {
+		return res.Usage, res, nil
+	}
+	spec.Prompt, spec.Model, spec.System = "ok", "haiku", "Answer with the single word ok."
+	res, err = r.Run(ctx, spec)
+	if err != nil {
+		return Usage{}, res, err
+	}
+	if res.Usage.Status == "" {
+		return Usage{}, res, ErrNoUsage
+	}
+	return res.Usage, res, nil
+}
+
+// usageLine is a window in what /usage says, such as "Current week (all models): 9% used · resets Nov 28, 1:59am
+// (Europe/Madrid)".
+var usageLine = regexp.MustCompile(`(?m)^\s*Current (session|week \(all models\)):\s*([0-9]+(?:\.[0-9]+)?)% used(?:\s*·\s*resets\s+([^(\n]+?)\s*(?:\(([^)\n]+)\))?)?\s*$`)
+
+// parseUsage reads the plan's usage in what /usage says, now being when it said it; false unless both windows are in
+// it.
+func parseUsage(text string, now time.Time) (Usage, bool) {
+	u := Usage{Status: "allowed"}
+	var session, week bool
+	for _, m := range usageLine.FindAllStringSubmatch(text, -1) {
+		pct, err := strconv.ParseFloat(m[2], 64)
+		if err != nil {
+			return Usage{}, false
+		}
+		w := Window{Utilization: pct / 100, Status: "allowed"}
+		if m[3] != "" {
+			at, ok := resetTime(m[3], m[4], now)
+			if !ok {
+				return Usage{}, false
+			}
+			w.ResetsAt = at
+		}
+		if m[1] == "session" {
+			u.FiveHour, session = w, true
+		} else {
+			u.SevenDay, week = w, true
+		}
+	}
+	return u, session && week
+}
+
+// resetTime reads when /usage says a window starts over, such as "Nov 28, 1:59am" or "2pm", in the time zone it names:
+// the soonest such time from a day before now on.
+func resetTime(when, zone string, now time.Time) (time.Time, bool) {
+	loc := time.Local
+	if zone != "" {
+		if l, err := time.LoadLocation(zone); err == nil {
+			loc = l
+		}
+	}
+	now = now.In(loc)
+	when = strings.ToLower(strings.TrimSpace(when))
+	for _, layout := range []string{"Jan 2, 3:04pm", "Jan 2, 3pm", "Jan 2 3:04pm", "Jan 2 3pm"} {
+		if t, err := time.ParseInLocation(layout, when, loc); err == nil {
+			t = time.Date(now.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, loc)
+			if t.Before(now.Add(-24 * time.Hour)) {
+				t = t.AddDate(1, 0, 0)
+			}
+			return t, true
+		}
+	}
+	for _, layout := range []string{"3:04pm", "3pm"} {
+		if t, err := time.ParseInLocation(layout, when, loc); err == nil {
+			t = time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, loc)
+			if t.Before(now) {
+				t = t.AddDate(0, 0, 1)
+			}
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func (u Usage) String() string {
+	return fmt.Sprintf("%.0f%% of the five-hour window, %.0f%% of the week", 100*u.FiveHour.Utilization, 100*u.SevenDay.Utilization)
+}
