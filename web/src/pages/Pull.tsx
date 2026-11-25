@@ -199,7 +199,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const { data: open } = useData<PullLine[]>(p?.overlaps_with?.length ? "/pulls?state=open&limit=200" : null);
   const { data: activity, error: activityError } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
   const repo = `${owner}/${name}`;
-  const crumbs = [{ to: "/pulls", label: t("nav.pulls") }, `${repo}#${number}`];
+  const crumbs = [{ to: "/pulls", label: t("pulls.title") }, `${repo}#${number}`];
   if (error)
     return (
       <>

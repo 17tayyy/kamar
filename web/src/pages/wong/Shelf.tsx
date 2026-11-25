@@ -245,7 +245,7 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
               </a>
             ))}
           </nav>
-          <a className="btn cb-ink cb-new" {...link("/memory/new" + (shelf ? "?shelf=" + encodeURIComponent(shelf) : ""))}>
+          <a className="btn primary cb-new" {...link("/memory/new" + (shelf ? "?shelf=" + encodeURIComponent(shelf) : ""))}>
             <Plus size={13} className="mobile-only" />
             <span className="desktop-only">{t("wong.new")}</span>
             <Kbd k="N" />
@@ -293,7 +293,7 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
               <span>
                 <b>{tn("cb.waitingBanner", lib!.waiting!)}.</b> {t("cb.waitingBannerDesc")}
               </span>
-              <a className="btn cb-ink small" {...link("/memory/waiting")}>
+              <a className="btn primary small" {...link("/memory/waiting")}>
                 {t("cb.review")}
               </a>
             </div>

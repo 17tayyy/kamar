@@ -65,7 +65,7 @@ export function Pulls() {
         }));
   return (
     <>
-      <Topbar crumbs={[t("nav.pulls")]}>
+      <Topbar crumbs={[t("pulls.title")]}>
         <div className="seg">
           {tabs.map((s) => (
             <button
