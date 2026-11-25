@@ -26,12 +26,15 @@ func init() {
 			"found out of date (notes_stale); and what the tasks cost: in all, by part, the median by task, the tasks " +
 			"that ended done against those that ended needs_human or failed, and the costliest. Costs are " +
 			"estimates at API prices (cost_note): with a subscription plan nobody pays them, they serve to compare. With " +
-			"tasks, each task's own figures.",
+			"tasks, each task's own figures. With agents, what each of the agents a task goes through did in the current " +
+			"week (planner, agent of the task, its trial end to end, reviewer, what it learned, reviewer of the notes): " +
+			"what it cost, which adds up to the week's cost_usd, its runs, what it counts and its latest results.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
 			"weeks":   integer("How many weeks, the current one and those before it. Default 4, at most 52."),
 			"tasks":   boolean("Also each task's own figures."),
+			"agents":  boolean("Also what each agent did in the current week."),
 		}),
 		Annotations: readOnly,
 		scoped:      true,
@@ -41,9 +44,10 @@ func init() {
 
 func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		Repo  string `json:"repo"`
-		Weeks int    `json:"weeks"`
-		Tasks bool   `json:"tasks"`
+		Repo   string `json:"repo"`
+		Weeks  int    `json:"weeks"`
+		Tasks  bool   `json:"tasks"`
+		Agents bool   `json:"agents"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -97,6 +101,9 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID]})
 	}
 	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
+	if a.Agents {
+		rep.Agents = metrics.AgentsOf(ins, rep.Weeks[0], time.Local)
+	}
 	if !a.Tasks {
 		rep.Tasks = nil
 	}

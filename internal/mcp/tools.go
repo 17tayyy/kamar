@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -572,6 +573,15 @@ type planView struct {
 	Week           int        `json:"week_used_percent"`
 	WeekResets     *time.Time `json:"week_resets,omitempty"`
 	AsOf           *time.Time `json:"as_of"`
+	// FiveHourPause and WeekPause are the percent of each window at which kamar starts no new task, when it stops at one.
+	FiveHourPause int `json:"five_hour_pause_percent,omitempty"`
+	WeekPause     int `json:"week_pause_percent,omitempty"`
+}
+
+func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+	return &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
+		Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read),
+		FiveHourPause: percent(s.Pause.FiveHour), WeekPause: percent(s.Pause.SevenDay)}
 }
 
 type repoView struct {
@@ -672,8 +682,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 	}
 	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
-		v.Plan = &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
-			Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read)}
+		v.Plan = s.planView(u, read)
 	}
 	for _, r := range s.repos() {
 		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source, Project: r.InProject()}
@@ -1772,8 +1781,7 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 		}
 	}
 	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
-		v.Plan = &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
-			Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read)}
+		v.Plan = s.planView(u, read)
 	}
 	return v, nil
 }

@@ -88,9 +88,19 @@ func TestMetricsSayWhatPartOfTheWorkWentWithoutAPerson(t *testing.T) {
 		t.Errorf("get_task short's cost = %v", sv.CostUSD)
 	}
 
+	var with metrics.Report
+	callOK(t, s, "get_metrics", `{"weeks":1,"agents":true}`, &with)
+	sum := 0.0
+	for _, a := range with.Agents {
+		sum += a.USD
+	}
+	if len(with.Agents) != 6 || with.Agents[1].Agent != metrics.AgentTask || with.Agents[1].Tasks != 3 || sum != with.Summaries[0].CostUSD {
+		t.Errorf("agents = %+v, which cost $%v of $%v", with.Agents, sum, with.Summaries[0].CostUSD)
+	}
+
 	var short map[string]any
 	callOK(t, s, "get_metrics", `{}`, &short)
-	if short["tasks"] != nil || len(short["weeks"].([]any)) != 4 {
+	if short["tasks"] != nil || short["agents"] != nil || len(short["weeks"].([]any)) != 4 {
 		t.Errorf("without tasks = %v", short)
 	}
 	var none metrics.Report
