@@ -1,13 +1,13 @@
 import { Archive, ArchiveRestore, ArrowUpRight, CircleAlert, CircleCheck, CircleDashed, Code, Eye, Sparkles, X } from "lucide-react";
 import { useState } from "react";
-import { useData } from "../../api";
+import { api, changed, useData } from "../../api";
 import { findingText } from "../../components/Upkeep";
 import { Markdown } from "../../components/Markdown";
 import { Skeleton } from "../../components/Skeleton";
 import { t } from "../../i18n";
 import { link, navigate } from "../../router";
 import type { NoteView } from "./Note";
-import { toast } from "../../components/Toast";
+import { dismiss, toast } from "../../components/Toast";
 import { day, KindChip, linked, noteOp, pagePath, taskLabel, type WongFinding } from "./shared";
 
 // givenTo says which tasks kamar gives a note to: the ones that touch the paths it applies to, else every task of
@@ -146,12 +146,29 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                     onClick={async () => {
                       setBusy(true);
                       try {
-                        const out = await noteOp<{ path?: string }>("archive", { path: n.path, base: data.sha, back: true }, t("memory.unarchivedOne"), n.name);
-                        if (out.path && out.path !== n.path) {
+                        const before = n.path;
+                        const out = await noteOp<{ path?: string; op?: string }>("archive", { path: before, base: data.sha, back: true });
+                        const at = (p: string) => {
                           const q = new URLSearchParams(location.search);
-                          q.set("note", out.path);
+                          q.set("note", p);
                           navigate("/memory?" + q, true);
-                        }
+                        };
+                        if (out.path && out.path !== before) at(out.path);
+                        const id: number = toast(t("memory.unarchivedOne"), {
+                          sub: n.name,
+                          undo: out.op
+                            ? () => {
+                                dismiss(id);
+                                api("/wong/ops/" + encodeURIComponent(out.op!) + "/undo", {})
+                                  .then(() => {
+                                    changed();
+                                    if (new URLSearchParams(location.search).get("note") === out.path) at(before);
+                                    toast(t("wong.undone"));
+                                  })
+                                  .catch((e) => toast((e as Error).message, { kind: "error" }));
+                              }
+                            : undefined,
+                        });
                       } catch (e) {
                         toast((e as Error).message, { kind: "error" });
                       } finally {
