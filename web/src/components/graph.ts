@@ -1,6 +1,8 @@
 // The brain as a graph, as wong drew it: a force layout in the manner of d3-force, where links pull, notes push each
 // other apart and a weak gravity keeps the notes without links near.
 
+import { onTheme } from "../theme";
+
 export interface GraphNode {
   p: string;
   n: string;
@@ -482,7 +484,6 @@ export function drawGraph(
     return legend;
   }
 
-  const scheme = matchMedia("(prefers-color-scheme: dark)");
   const repaint = () => {
     palette();
     opts.onRepaint?.();
@@ -493,7 +494,7 @@ export function drawGraph(
   degrees();
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
-  scheme.addEventListener("change", repaint);
+  const unsubscribe = onTheme(repaint);
   resize();
   settle(steps());
   return {
@@ -504,7 +505,7 @@ export function drawGraph(
     destroy() {
       cancelAnimationFrame(frame);
       observer.disconnect();
-      scheme.removeEventListener("change", repaint);
+      unsubscribe();
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", end);
