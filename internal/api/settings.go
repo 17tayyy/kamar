@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -47,6 +48,22 @@ type repoSetting struct {
 	Visibility string `json:"visibility,omitempty"`
 	// Suggestion is what an agent proposed for its setup and gates, while it is not decided.
 	Suggestion *suggestion `json:"suggestion,omitempty"`
+	// Last is how each of its gates went, by name, the last time a task of the repository ran it.
+	Last map[string]gateLast `json:"last,omitempty"`
+}
+
+type gateLast struct {
+	OK    bool      `json:"ok"`
+	Flaky bool      `json:"flaky,omitempty"`
+	At    time.Time `json:"at"`
+	Task  string    `json:"task"`
+}
+
+// automergeDefaults are the paths and the lines a repository's pull requests merged on their own keep to when its
+// settings leave them out.
+type automergeDefaults struct {
+	Protected []string `json:"protected"`
+	Lines     int      `json:"lines"`
 }
 
 type projectView struct {
@@ -76,6 +93,8 @@ type settingsView struct {
 	Brain brainUpkeepView `json:"brain"`
 	// Update is the version that runs, and how kamar's updates of itself went.
 	Update *upgrade.Status `json:"update,omitempty"`
+	// AutoMerge is what a repository's automerge keeps to when it says nothing else.
+	AutoMerge automergeDefaults `json:"automerge"`
 }
 
 type brainUpkeepView struct {
@@ -107,7 +126,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
-		Linear: c.Linear, Keys: map[string]keyView{},
+		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
@@ -128,6 +147,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		v.Update = &u
 	}
 	seen, _ := s.Store.Visibilities()
+	last := s.gatesLast()
 	var wg sync.WaitGroup
 	for i, r := range c.Repos {
 		wg.Add(1)
@@ -135,6 +155,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 			defer wg.Done()
 			v.Repos[i] = describe(ctx, r, s.Data)
 			v.Repos[i].Visibility = seen[v.Repos[i].GitHub]
+			v.Repos[i].Last = last[r.Source]
 			if sg, ok := s.suggestionOf(r.Source); ok && (sg.State == "ready" || sg.State == "detecting" || sg.State == "failed") {
 				v.Repos[i].Suggestion = &sg
 			}
@@ -153,6 +174,54 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	}
 	wg.Wait()
 	return v
+}
+
+// gatesLast is how each gate of each repository went the last time one of its recent tasks ran it, by source and
+// gate name.
+func (s *Server) gatesLast() map[string]map[string]gateLast {
+	out := map[string]map[string]gateLast{}
+	tasks, err := s.Store.List(200)
+	if err != nil {
+		return out
+	}
+	for _, t := range tasks {
+		if len(t.Report) == 0 {
+			continue
+		}
+		var rep struct {
+			Rounds []struct {
+				Gates []struct {
+					Gate  struct{ Name string }
+					OK    bool
+					Flaky bool
+				}
+			}
+		}
+		if json.Unmarshal(t.Report, &rep) != nil {
+			continue
+		}
+		at := t.Finished
+		if at.IsZero() {
+			at = t.Started
+		}
+		for i := len(rep.Rounds) - 1; i >= 0; i-- {
+			if len(rep.Rounds[i].Gates) == 0 {
+				continue
+			}
+			for _, g := range rep.Rounds[i].Gates {
+				byName := out[t.Source]
+				if byName == nil {
+					byName = map[string]gateLast{}
+					out[t.Source] = byName
+				}
+				if _, ok := byName[g.Gate.Name]; !ok {
+					byName[g.Gate.Name] = gateLast{OK: g.OK, Flaky: g.Flaky, At: at, Task: t.ID}
+				}
+			}
+			break
+		}
+	}
+	return out
 }
 
 // describe says what kamar knows of a repository for its settings: where it is, its default branch and the checks
@@ -582,7 +651,13 @@ func projectFor(c *config.Config, src, login string) string {
 }
 
 func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
-	var in config.Repo
+	var in struct {
+		config.Repo
+		// The automerge settings change only when they come, as from an app older than them.
+		AutoMerge          *string   `json:"automerge"`
+		AutoMergeProtected *[]string `json:"automerge_protected"`
+		AutoMergeLines     *int      `json:"automerge_lines"`
+	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -617,6 +692,24 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 			rel.Files = nonEmpty(in.Release.Files)
 		}
 		c.Repos[i].Release = rel
+		if in.AutoMerge != nil {
+			c.Repos[i].AutoMerge = ""
+			if mode := trim(*in.AutoMerge); mode != "" && mode != config.AutoMergeOff {
+				c.Repos[i].AutoMerge = mode
+			}
+		}
+		if in.AutoMergeProtected != nil {
+			c.Repos[i].AutoMergeProtected = nonEmpty(*in.AutoMergeProtected)
+			if slices.Equal(c.Repos[i].AutoMergeProtected, config.DefaultProtected) {
+				c.Repos[i].AutoMergeProtected = nil
+			}
+		}
+		if in.AutoMergeLines != nil {
+			c.Repos[i].AutoMergeLines = *in.AutoMergeLines
+			if *in.AutoMergeLines == config.DefaultAutoMergeLines {
+				c.Repos[i].AutoMergeLines = 0
+			}
+		}
 		return nil
 	})
 }
