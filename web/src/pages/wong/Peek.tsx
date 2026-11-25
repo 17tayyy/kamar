@@ -5,7 +5,7 @@ import { findingText } from "../../components/Upkeep";
 import { Markdown } from "../../components/Markdown";
 import { Skeleton } from "../../components/Skeleton";
 import { t } from "../../i18n";
-import { link } from "../../router";
+import { link, navigate } from "../../router";
 import type { NoteView } from "./Note";
 import { toast } from "../../components/Toast";
 import { day, KindChip, linked, noteOp, pagePath, taskLabel, type WongFinding } from "./shared";
@@ -146,7 +146,12 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                     onClick={async () => {
                       setBusy(true);
                       try {
-                        await noteOp("archive", { path: n.path, base: data.sha, back: true }, t("memory.unarchivedOne"), n.name);
+                        const out = await noteOp<{ path?: string }>("archive", { path: n.path, base: data.sha, back: true }, t("memory.unarchivedOne"), n.name);
+                        if (out.path && out.path !== n.path) {
+                          const q = new URLSearchParams(location.search);
+                          q.set("note", out.path);
+                          navigate("/memory?" + q, true);
+                        }
                       } catch (e) {
                         toast((e as Error).message, { kind: "error" });
                       } finally {
