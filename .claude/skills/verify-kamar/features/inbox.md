@@ -35,7 +35,7 @@ Preconditions:
 
 - **The groups and a pull request's quick view.** `$V browse inbox goto=/ "expect=.ib-head::Waiting for you" "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=.ib-alone::To merge by itself" "expect=.ib-alone::9 of 9" sleep=400 shot=pull`.
   The quick view says what #17 meets; #7's says what it lacks.
-- **Merge from the quick view.** Continue with `"click=.ib-quick-foot button.ib-go" "expect=.ib-quick-foot::Sure?" "click=.ib-quick-foot button.ib-go" sleep=1500 shot=merged`.
+- **Merge from the quick view.** Continue with `"click=.ib-quick-foot button.primary" "expect=.ib-quick-foot::Sure?" "click=.ib-quick-foot button.primary" sleep=1500 shot=merged`.
   The isolated kamar has no GitHub: the request reaches the server, which asks GitHub to merge #17 and shows GitHub's
   refusal in a toast. That the server merges through GitHub, at the commit the quick view read, is `TestMergingAPullRequestFromTheApp` in
   `internal/api`.
