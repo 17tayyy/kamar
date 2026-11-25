@@ -108,6 +108,11 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 	if err := w.releases(ctx, r, gr, client.Token); err != nil {
 		return err
 	}
+	if r.Release.Branch == "" {
+		if err := w.ci(ctx, r, gr, client); err != nil {
+			return err
+		}
+	}
 	return w.Store.SetSynced(name, started)
 }
 

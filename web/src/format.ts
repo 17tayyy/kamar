@@ -41,7 +41,12 @@ export function clock(since?: string): string {
 // lasted says how long something took, in words: 42 s, 6 min, 1 h 20 min.
 export function lasted(from?: string, to?: string): string {
   if (!from || !to) return "";
-  const s = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000));
+  return took(Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000));
+}
+
+// took says a number of seconds in words, as lasted does.
+export function took(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
   if (s < 60) return `${s} s`;
   if (s < 3600) return `${Math.round(s / 60)} min`;
   return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
@@ -101,4 +106,9 @@ export function usd(n?: number): string {
 // tokenCount says a number of tokens in short, as 1.2M.
 export function tokenCount(n: number): string {
   return compact.format(n);
+}
+
+// pct says a rate as a percentage, or a dash without one.
+export function pct(r?: number): string {
+  return r === undefined ? "–" : `${Math.round(r * 100)} %`;
 }

@@ -225,3 +225,28 @@ func TestTheRunsOfASessionCountWhatEachAddsToIt(t *testing.T) {
 		t.Errorf("cost = %+v", c)
 	}
 }
+
+func TestATaskCostSaysHowLongItsRunsTook(t *testing.T) {
+	took := func(usd float64, d time.Duration) agent.Result {
+		r := ran(usd, tokens(1))
+		r.Duration = d
+		return r
+	}
+	trial := took(0.5, 90*time.Second)
+	review := reviewed(approve, 0.25, tokens(1))
+	review.Agent.Duration = 30 * time.Second
+	r := factory.Report{Rounds: []factory.Round{
+		{Number: 1, Agent: took(1, 4*time.Minute), Gates: broken},
+		{Number: 2, Agent: took(1.5, 2*time.Minute+500*time.Millisecond), Gates: passed, Trial: &trial, Review: review},
+	}}
+	c := costOf(r, []string{ForTask, ForGates})
+	if c.Seconds != 240+120+90+30 {
+		t.Errorf("the task took %d s", c.Seconds)
+	}
+	for _, p := range c.Parts {
+		want := map[string]int64{ForTask: 240, ForGates: 120, PartTrial: 90, PartReviewer: 30}[p.Part]
+		if p.Seconds != want {
+			t.Errorf("%s took %d s, want %d", p.Part, p.Seconds, want)
+		}
+	}
+}
