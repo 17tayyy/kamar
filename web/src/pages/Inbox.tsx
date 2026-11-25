@@ -25,7 +25,7 @@ import { Reply } from "../components/GoOn";
 import { Kbd } from "../components/Kbd";
 import { Keys } from "../components/Keys";
 import { Markdown } from "../components/Markdown";
-import { PlanRings, PlanWeek } from "../components/Plan";
+import { PlanRings, PlanWeek, planRead } from "../components/Plan";
 import { ProposalCard } from "../components/Proposal";
 import { Activity } from "../components/Queue";
 import { RepoChooser } from "../components/RepoChooser";
@@ -136,6 +136,9 @@ export function useInbox(on: boolean): InboxData {
     if (status) {
       if (status.queue_paused_since)
         notices.push({ key: "paused", tone: "orange", title: t("queue.paused"), detail: status.queue_paused_why, at: status.queue_paused_since, to: "/tasks" });
+      const plan = status.plan;
+      if (plan?.held_until)
+        notices.push({ key: "held", tone: "orange", title: t("plan.held", { when: clockAt(plan.held_until) }), detail: planRead(plan), at: plan.as_of, to: "/agents" });
       for (const task of status.running)
         notices.push({ key: "run:" + task.id, tone: "blue", title: t("inbox.notice.running", { task: firstLine(task.task) }), detail: task.machine, at: task.started || task.created, to: "/tasks/" + task.id });
       if (status.queued.length)

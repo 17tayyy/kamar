@@ -510,3 +510,30 @@ func TestTheOpenIssuesToChooseFrom(t *testing.T) {
 		t.Errorf("limit 1 = %d issues", len(got.Issues))
 	}
 }
+
+func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
+	s, _ := world(t)
+	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	var v struct {
+		Plan map[string]any `json:"plan"`
+	}
+	callOK(t, s, "status", `{}`, &v)
+	if _, held := v.Plan["held_until"]; held {
+		t.Errorf("the plan holds the queue at 60%%: %v", v.Plan)
+	}
+	resets := time.Now().Add(48 * time.Hour)
+	s.Store.SetUsage(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: resets}})
+	_, read, _ := s.Store.Usage()
+	next := read.Add(15 * time.Minute)
+	s.Store.SetFlag(plan.NextRead, next.UTC().Format(time.RFC3339))
+	callOK(t, s, "status", `{}`, &v)
+	if v.Plan["held_why"] != "the plan is at 92% of the week" {
+		t.Errorf("held_why = %v", v.Plan["held_why"])
+	}
+	for field, want := range map[string]time.Time{"held_until": resets, "as_of": read, "next_read": next} {
+		got, _ := time.Parse(time.RFC3339, fmt.Sprint(v.Plan[field]))
+		if !got.Equal(want.Truncate(time.Second)) {
+			t.Errorf("%s = %v, not %s", field, v.Plan[field], want)
+		}
+	}
+}

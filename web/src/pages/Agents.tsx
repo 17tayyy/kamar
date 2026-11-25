@@ -19,6 +19,7 @@ import {
 import { useEffect } from "react";
 import { useData, type AgentName, type AgentWeek, type Machine, type Metrics, type Plan, type PullLine, type Settings, type Status } from "../api";
 import { Chip, type Tone } from "../components/Chip";
+import { planRead } from "../components/Plan";
 import { Skeleton } from "../components/Skeleton";
 import { StatusIcon } from "../components/Status";
 import { Tile } from "../components/Tile";
@@ -284,6 +285,11 @@ function PlanCard({ plan }: { plan?: Plan }) {
             {stop > 0 ? t("agents.claude.stops", { n: stop }) : t("agents.claude.never")}
             {plan.week_resets && " " + t("agents.claude.resets", { when: dayName.format(new Date(plan.week_resets)) })}
           </p>
+          {plan.held_until && (
+            <p className="ag-card-sub faint">
+              {t("plan.held", { when: at(plan.held_until) })} · {planRead(plan)}
+            </p>
+          )}
         </>
       ) : (
         <p className="ag-card-sub faint">{t("agents.claude.unknown")}</p>

@@ -250,3 +250,20 @@ func TestATaskCostSaysHowLongItsRunsTook(t *testing.T) {
 		}
 	}
 }
+
+func TestReadingsOfThePlansUsageCountApartFromAnyTask(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	rep := Weekly(nil, now, 2, time.UTC)
+	rep.Summaries = append(rep.Summaries, Summary{Repo: "acme/api", Week: rep.Weeks[0]})
+	AddUsageReads(&rep, []store.UsageRead{{At: now.Add(-time.Hour), USD: 0.0012}, {At: now.Add(-2 * time.Hour)}, {At: now.AddDate(0, 0, -7)}}, time.UTC)
+	this, before, repo := rep.Summaries[0], rep.Summaries[1], rep.Summaries[2]
+	if this.UsageReads != 2 || this.UsageReadsUSD != 0.0012 || this.CostUSD != 0 {
+		t.Errorf("this week = %d readings, $%v, cost_usd %v", this.UsageReads, this.UsageReadsUSD, this.CostUSD)
+	}
+	if before.UsageReads != 1 {
+		t.Errorf("the week before = %d readings", before.UsageReads)
+	}
+	if repo.UsageReads != 0 {
+		t.Errorf("a repository's summary counts %d readings", repo.UsageReads)
+	}
+}

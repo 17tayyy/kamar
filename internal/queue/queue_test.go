@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -520,5 +521,205 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	if len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") || strings.Contains(p.edited[0].Body, "Fix it") ||
 		strings.Contains(p.edited[0].Body, "kamar") || !strings.Contains(p.edited[0].Body, "- fixed: passed") {
 		t.Errorf("the pull request was edited as %+v", p.edited)
+	}
+}
+
+// usageAnswer is what the claude of setupReading says to /usage: the session at a share, the week at 10%.
+func usageAnswer(session int) string {
+	text := fmt.Sprintf(`Current session: %d%% used · resets 11:59pm (UTC)\nCurrent week (all models): 10%% used · resets Dec 31, 9am (UTC)`, session)
+	return `{"type":"result","subtype":"success","is_error":false,"result":"` + text + `","num_turns":0,"total_cost_usd":0}`
+}
+
+// setupReading is setup with a claude that also answers /usage, with what usage.json beside it holds, counting each
+// time it is asked in reads beside it; the worker it makes reads the plan's usage with it every 150ms while the plan
+// holds the queue.
+func setupReading(t *testing.T, answer string) (*store.Store, *Worker, string) {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	script := `#!/bin/sh
+here=$(dirname "$0")
+case " $* " in *" --input-format stream-json "*) read -r _ ;; *) in=$(cat) ;; esac
+if [ "$in" = "/usage" ]; then echo read >> "$here/reads"; cat "$here/usage.json"; exit 0; fi
+echo hi > done.txt
+echo '` + usage + `'
+echo '` + result + `'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "usage.json"), []byte(answer+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
+	read := filepath.Join(t.TempDir(), "usage")
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond, Pause: plan.Limits{FiveHour: 0.9, SevenDay: 0.9},
+		ReadEvery: 150 * time.Millisecond,
+		ReadUsage: func(ctx context.Context) (agent.Usage, agent.Result, error) { return f.Runner.ReadUsage(ctx, read) }}
+	return s, w, filepath.Join(dir, "reads")
+}
+
+func readsIn(path string) int {
+	data, _ := os.ReadFile(path)
+	return strings.Count(string(data), "read")
+}
+
+func TestAPlanThatStartsOverSoonerLetsTheQueueGoOnByItself(t *testing.T) {
+	s, w, reads := setupReading(t, usageAnswer(12))
+	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.95, ResetsAt: time.Now().Add(4 * time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
+	var mu sync.Mutex
+	var said []string
+	w.Say = func(line string) { mu.Lock(); said = append(said, line); mu.Unlock() }
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	for ctx.Err() == nil {
+		if got, _ := s.Get(task.ID); got.State == store.Done {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.State != store.Done {
+		t.Fatalf("the task is %s once the plan's usage read below the limit", got.State)
+	}
+	if n := readsIn(reads); n != 1 {
+		t.Errorf("the plan's usage was read %d times, not once", n)
+	}
+	if rs, _ := s.UsageReads(time.Time{}); len(rs) != 1 || rs[0].USD != 0 {
+		t.Errorf("the readings kept: %+v", rs)
+	}
+	if next, _, _ := s.Flag(plan.NextRead); next != "" {
+		t.Errorf("the next reading is still at %s once the queue goes on", next)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Logf("the worker said: %q", said)
+	joined := strings.Join(said, "\n")
+	for _, want := range []string{"paused until", "the plan's usage, read again: 12% of the five-hour window, 10% of the week",
+		"the plan no longer holds the queue: it goes on", task.ID + " started", task.ID + " done"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the worker did not say %q", want)
+		}
+	}
+}
+
+func TestAPlanStillAtItsLimitStartsNothingAndIsReadAgainLater(t *testing.T) {
+	s, w, reads := setupReading(t, usageAnswer(96))
+	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.95, ResetsAt: time.Now().Add(4 * time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	_, had, _ := s.Usage()
+	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
+	var mu sync.Mutex
+	var said []string
+	w.Say = func(line string) { mu.Lock(); said = append(said, line); mu.Unlock() }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- w.Run(ctx) }()
+	for readsIn(reads) < 1 && time.Since(start) < 10*time.Second {
+		time.Sleep(5 * time.Millisecond)
+	}
+	first := time.Now()
+	if since := first.Sub(had); since < 150*time.Millisecond {
+		t.Errorf("the first reading came %s after the usage kamar had, before the interval", since)
+	}
+	next, _, _ := s.Flag(plan.NextRead)
+	for readsIn(reads) < 2 && time.Since(start) < 10*time.Second {
+		time.Sleep(5 * time.Millisecond)
+	}
+	second := time.Now()
+	time.Sleep(40 * time.Millisecond)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := readsIn(reads); n != 2 {
+		t.Fatalf("the plan's usage was read %d times", n)
+	}
+	if gap := second.Sub(first); gap < 120*time.Millisecond {
+		t.Errorf("the second reading came %s after the first, before the interval", gap)
+	}
+	if got, _ := s.Get(task.ID); got.State != store.Queued {
+		t.Errorf("a task started while the plan read above its limit: %s", got.State)
+	}
+	if u, _, _ := s.Usage(); u.FiveHour.Utilization != 0.96 {
+		t.Errorf("the usage kept is %+v, not the one read", u)
+	}
+	if at, err := time.Parse(time.RFC3339, next); err != nil || !at.Equal(had.Add(150*time.Millisecond).Truncate(time.Second)) {
+		t.Errorf("the next reading was said to be at %q", next)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Logf("first reading %s after the usage kamar had, second %s after it; the worker said: %q", first.Sub(had), second.Sub(first), said)
+}
+
+func TestWithoutAPauseForThePlanNothingIsRead(t *testing.T) {
+	s, w, reads := setupReading(t, usageAnswer(12))
+	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.5, ResetsAt: time.Now().Add(4 * time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if got, _ := s.Get(task.ID); got.State == store.Done {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// An idle queue, several intervals long.
+	time.Sleep(600 * time.Millisecond)
+	// The manual pause holds the queue too, but is not the plan's.
+	s.SetPaused(true)
+	time.Sleep(400 * time.Millisecond)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.State != store.Done {
+		t.Errorf("the task is %s", got.State)
+	}
+	if n := readsIn(reads); n != 0 {
+		t.Errorf("the plan's usage was read %d times without a pause for the plan", n)
+	}
+	if rs, _ := s.UsageReads(time.Time{}); len(rs) != 0 {
+		t.Errorf("readings were kept: %+v", rs)
+	}
+}
+
+func TestThePlanIsReadAgainAQuarterOfAnHourAfterTheUsageKamarHas(t *testing.T) {
+	s, w, reads := setupReading(t, usageAnswer(12))
+	w.ReadEvery = 0
+	if err := s.SetUsage(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: time.Now().Add(72 * time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	_, had, _ := s.Usage()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	next, _, _ := s.Flag(plan.NextRead)
+	if want := had.Add(15 * time.Minute).UTC().Format(time.RFC3339); next != want {
+		t.Errorf("the next reading is at %q, not %q", next, want)
+	}
+	if n := readsIn(reads); n != 0 {
+		t.Errorf("the plan's usage was read %d times before a quarter of an hour", n)
 	}
 }

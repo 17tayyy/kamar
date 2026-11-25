@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -576,12 +577,26 @@ type planView struct {
 	// FiveHourPause and WeekPause are the percent of each window at which kamar starts no new task, when it stops at one.
 	FiveHourPause int `json:"five_hour_pause_percent,omitempty"`
 	WeekPause     int `json:"week_pause_percent,omitempty"`
+	// HeldUntil and HeldWhy say until when, and why, the plan holds the queue, by the usage of AsOf; NextRead is when
+	// kamar reads the usage again meanwhile.
+	HeldUntil *time.Time `json:"held_until,omitempty"`
+	HeldWhy   string     `json:"held_why,omitempty"`
+	NextRead  *time.Time `json:"next_read,omitempty"`
 }
 
 func (s *Server) planView(u agent.Usage, read time.Time) *planView {
-	return &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
+	v := &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
 		Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read),
 		FiveHourPause: percent(s.Pause.FiveHour), WeekPause: percent(s.Pause.SevenDay)}
+	if until, why := s.Pause.Wait(u, s.clock()); !until.IsZero() {
+		v.HeldUntil, v.HeldWhy = at(until), why
+		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
+			if t, err := time.Parse(time.RFC3339, next); err == nil && !t.Before(read) {
+				v.NextRead = at(t)
+			}
+		}
+	}
+	return v
 }
 
 type repoView struct {

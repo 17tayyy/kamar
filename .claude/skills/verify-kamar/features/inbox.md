@@ -31,6 +31,10 @@ Preconditions:
   kamar merged by itself. Launch's `kamar.yaml` has `automerge: safe`, so #17's row says it merges by itself as soon
   as GitHub lets it, and the seed's plan usage (88 % of the week) shows under the title on a phone. `A` holds the id of
   `asks` (`$V seed`).
+- **The plan's pause.** `$V api POST /worker/usage` with the week at `0.95` and its `ResetsAt` days ahead puts the
+  queue on hold: the notices say until when, the time of that usage and of the next reading, 15 minutes later, and so
+  does the Claude plan card on Agents. The agent double answers that reading, kamar's `/usage`, with what
+  `$RUN/usage.txt` holds (lines as Claude Code writes them), or 5 % and 10 % without it.
 - For the mockups, `VK_SIZE=1440x900` or `VK_SIZE=390x844`, `VK_SCHEME=light|dark` and `VK_LOCALE=es-ES`.
 
 - **The groups and a pull request's quick view.** `$V browse inbox goto=/ "expect=.ib-head::Waiting for you" "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=.ib-alone::To merge by itself" "expect=.ib-alone::9 of 9" sleep=400 shot=pull`.

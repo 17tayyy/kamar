@@ -562,6 +562,7 @@ function CostSection({ s, before }: { s: MetricsSummary; before?: MetricsSummary
               <div className="faint">{t("metrics.costMedianLow")}</div>
             </div>
           </div>
+          {!!s.usage_reads && <div className="faint">{tn("metrics.usageReads", s.usage_reads, { usd: usd(s.usage_reads_usd) })}</div>}
           <div className="cf-parts">
             {by.map((x) => (
               <div className="cf-part" key={x.p}>
