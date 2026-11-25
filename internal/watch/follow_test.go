@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/metrics"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -22,7 +24,9 @@ import (
 // head unless a test makes it older.
 type conflictWorld struct {
 	*world
-	states  map[int]string
+	states map[int]string
+	// gone says how GitHub has a pull request that is no longer open: "merged" or "closed".
+	gone    map[int]string
 	baseSHA string
 	ghBase  string
 	said    *[]string
@@ -31,7 +35,7 @@ type conflictWorld struct {
 func newConflictWorld(t *testing.T) *conflictWorld {
 	t.Helper()
 	w := newWorld(t)
-	c := &conflictWorld{world: w, states: map[int]string{7: "dirty", 8: "clean"}, said: &[]string{}}
+	c := &conflictWorld{world: w, states: map[int]string{7: "dirty", 8: "clean"}, gone: map[int]string{}, said: &[]string{}}
 	c.moveBase(t, "Retry with backoff (#9)")
 	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
 		var n int
@@ -47,8 +51,9 @@ func newConflictWorld(t *testing.T) *conflictWorld {
 			if mergeable == "" {
 				mergeable = "true"
 			}
-			fmt.Fprintf(rw, `{"state":"open","draft":false,"merged":false,"mergeable":%s,"mergeable_state":%q,"head":{"sha":%q},"base":{"ref":"main","sha":%q}}`,
-				mergeable, c.states[n], head, c.ghBase)
+			state := map[bool]string{true: "closed", false: "open"}[c.gone[n] != ""]
+			fmt.Fprintf(rw, `{"state":%q,"draft":false,"merged":%v,"mergeable":%s,"mergeable_state":%q,"head":{"sha":%q},"base":{"ref":"main","sha":%q}}`,
+				state, c.gone[n] == "merged", mergeable, c.states[n], head, c.ghBase)
 		default:
 			return false
 		}
@@ -106,7 +111,7 @@ func TestAPullRequestThatConflictsWithItsBaseHasItsTaskCatchUpOncePerHeadAndBase
 			t.Errorf("the task is not told %q:\n%s", want, task.Reply)
 		}
 	}
-	if tries, _, _ := c.store.Flag("basefix:" + c.taskID); tries != "1 "+c.head7+" "+c.baseSHA {
+	if tries, _, _ := c.store.Flag("basefix:" + c.taskID); !strings.HasPrefix(tries, "1 "+c.head7+" "+c.baseSHA+" ") {
 		t.Errorf("the try is not counted: %q", tries)
 	}
 	if replies, _ := c.store.RepliesOf(c.taskID); len(replies) != 1 || replies[0].By != store.ByKamar || replies[0].After != store.Done {
@@ -124,7 +129,7 @@ func TestAPullRequestThatConflictsWithItsBaseHasItsTaskCatchUpOncePerHeadAndBase
 	if task.State != store.Queued || !strings.Contains(task.Reply, "Retry only idempotent webhooks (#10)") {
 		t.Errorf("the task does not go on with a new base: %s %q", task.State, task.Reply)
 	}
-	if tries, _, _ := c.store.Flag("basefix:" + c.taskID); tries != "2 "+c.head7+" "+c.baseSHA {
+	if tries, _, _ := c.store.Flag("basefix:" + c.taskID); !strings.HasPrefix(tries, "2 "+c.head7+" "+c.baseSHA+" ") {
 		t.Errorf("the second try is not counted: %q", tries)
 	}
 	if len(*c.said) != 2 || !strings.Contains((*c.said)[0], "goes on to bring it up to date (1 of 2)") || !strings.Contains((*c.said)[1], "(2 of 2)") {
@@ -261,4 +266,143 @@ func TestARoundThatEndsDoneWithTheConflictStillThereLeavesItToTheUser(t *testing
 		t.Errorf("kamar had the task go on %d times", len(replies))
 	}
 	t.Logf("kamar said: %q\nthe task waits with: %s", *c.said, task.Error)
+}
+
+// queuedToCatchUp has #7's task, done at 10:00 the day before, go on to bring #7 up to date, and returns it as it was
+// before.
+func (c *conflictWorld) queuedToCatchUp(t *testing.T) store.Task {
+	t.Helper()
+	c.store.SetPR(c.taskID, 7, "https://github.com/acme/api/pull/7")
+	if _, err := c.store.DB().Exec(`UPDATE tasks SET finished_at = ? WHERE id = ?`, "2026-11-24T10:00:00Z", c.taskID); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := c.store.Get(c.taskID)
+	if task := c.follow(t); task.State != store.Queued || !strings.HasPrefix(task.Reply, BaseFix) {
+		t.Fatalf("the task does not go on to catch up: %s %q", task.State, task.Reply)
+	}
+	return before
+}
+
+// serve runs kamar's queue on the task until it ran or for a while, and says whether its agent started and how many
+// times kamar went to push.
+func (c *conflictWorld) serve(t *testing.T, wait time.Duration) (started bool, pushes int) {
+	t.Helper()
+	var mu sync.Mutex
+	e := queue.Exec{Store: c.store, Factory: c.watcher.Factory,
+		Publisher: func(context.Context, string) (factory.Publisher, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			pushes++
+			return nil, fmt.Errorf("no pushing in a test")
+		},
+		OnStart: func(context.Context, string) { mu.Lock(); started = true; mu.Unlock() }}
+	q := &queue.Worker{Exec: e, Agents: 1, Every: 20 * time.Millisecond, Stale: c.watcher.Stale,
+		Say: func(s string) { mu.Lock(); *c.said = append(*c.said, s); mu.Unlock() }}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	if err := q.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return started, pushes
+}
+
+// measure is how trust counts the task now.
+func (c *conflictWorld) measure(t *testing.T) metrics.Task {
+	t.Helper()
+	task, _ := c.store.Get(c.taskID)
+	replies, _ := c.store.RepliesOf(c.taskID)
+	return metrics.Measure(metrics.Input{Task: task, Repo: "acme/api", Replies: replies}, time.UTC)
+}
+
+func TestACatchUpWhosePullRequestSettledBeforeItRanGivesTheTaskBackAsDone(t *testing.T) {
+	for _, how := range []string{"merged", "closed", "brought up to date"} {
+		t.Run(how, func(t *testing.T) {
+			c := newConflictWorld(t)
+			before := c.queuedToCatchUp(t)
+			trust := c.measure(t)
+			if how == "brought up to date" {
+				c.states[7] = "clean"
+			} else {
+				c.gone[7] = how
+			}
+			prompts, _ := os.ReadDir(c.prompts)
+
+			started, pushes := c.serve(t, 500*time.Millisecond)
+			task, _ := c.store.Get(c.taskID)
+			if task.State != store.Done || task.Reply != "" || !task.Finished.Equal(before.Finished) || !task.Started.Equal(before.Started) {
+				t.Fatalf("the task is not done as it was: %s %q, finished %s (was %s), started %s (was %s)",
+					task.State, task.Reply, task.Finished, before.Finished, task.Started, before.Started)
+			}
+			if after, _ := os.ReadDir(c.prompts); started || pushes != 0 || len(after) != len(prompts) {
+				t.Errorf("the agent ran (%v, %d prompts) or kamar went to push (%d times)", started, len(after)-len(prompts), pushes)
+			}
+			if replies, _ := c.store.RepliesOf(c.taskID); len(replies) != 0 {
+				t.Errorf("kamar's going on is still kept: %+v", replies)
+			}
+			if tries, _, _ := c.store.Flag("basefix:" + c.taskID); tries != "0" {
+				t.Errorf("the catch-up that did not run spent a try: %q", tries)
+			}
+			m := c.measure(t)
+			if m.Rounds != 1 || m.Interventions.Kamar != 0 || m.Interventions.Total != 0 || !m.Autonomous && trust.Autonomous ||
+				!slices.Equal(m.Reasons, []string{metrics.ForTask}) {
+				t.Errorf("trust counts a round or an intervention: rounds %d %v, interventions %+v", m.Rounds, m.Reasons, m.Interventions)
+			}
+			said := strings.Join(*c.said, "\n")
+			if !strings.Contains(said, "before task "+c.taskID+" brought it up to date: the task is done again, as it was") {
+				t.Errorf("kamar does not say it:\n%s", said)
+			}
+			t.Logf("before: %s finished %s; after: %s finished %s; trust: rounds %d %v, interventions %+v\nkamar said:\n%s",
+				before.State, before.Finished, task.State, task.Finished, m.Rounds, m.Reasons, m.Interventions, said)
+		})
+	}
+}
+
+func TestACatchUpWhosePullRequestStillConflictsRunsAsBefore(t *testing.T) {
+	c := newConflictWorld(t)
+	c.queuedToCatchUp(t)
+	started, _ := c.serve(t, 1500*time.Millisecond)
+	task, _ := c.store.Get(c.taskID)
+	if !started || task.State == store.Queued || task.State == store.Done {
+		t.Fatalf("the catch-up did not run: started %v, %s", started, task.State)
+	}
+	if replies, _ := c.store.RepliesOf(c.taskID); len(replies) != 1 || replies[0].By != store.ByKamar {
+		t.Errorf("replies = %+v", replies)
+	}
+	for _, s := range *c.said {
+		if strings.Contains(s, "done again") {
+			t.Errorf("kamar gave the task back: %q", s)
+		}
+	}
+	t.Logf("the queue took it: %s %q\nkamar said: %q", task.State, task.Error, *c.said)
+}
+
+func TestTheWatcherGivesBackACatchUpWhosePullRequestWasMergedWithoutWaitingForItsTurn(t *testing.T) {
+	c := newConflictWorld(t)
+	before := c.queuedToCatchUp(t)
+	c.gone[7] = "merged"
+	task := c.follow(t)
+	if task.State != store.Done || task.Reply != "" || !task.Finished.Equal(before.Finished) {
+		t.Fatalf("the task is not done as it was: %s %q, finished %s (was %s)", task.State, task.Reply, task.Finished, before.Finished)
+	}
+	if replies, _ := c.store.RepliesOf(c.taskID); len(replies) != 0 {
+		t.Errorf("kamar's going on is still kept: %+v", replies)
+	}
+	if task := c.follow(t); task.State != store.Done {
+		t.Errorf("the merged pull request has its task go on again: %s", task.State)
+	}
+	t.Logf("kamar said: %q", *c.said)
+}
+
+func TestACatchUpQueuedBeforeKamarKeptWhenItEndedIsGivenBackAtWhenItWentOn(t *testing.T) {
+	c := newConflictWorld(t)
+	c.queuedToCatchUp(t)
+	c.store.SetFlag("basefix:"+c.taskID, "1 "+c.head7+" "+c.baseSHA)
+	c.gone[7] = "merged"
+	task := c.follow(t)
+	replies, _ := c.store.RepliesOf(c.taskID)
+	if task.State != store.Done || task.Finished.IsZero() || len(replies) != 0 {
+		t.Fatalf("the task is not done again: %s finished %s, replies %+v", task.State, task.Finished, replies)
+	}
 }

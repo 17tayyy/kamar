@@ -579,7 +579,7 @@ function WaitRow({ w, on, onPick, onMerged, onHide }: { w: Wait; on: boolean; on
     </a>
   );
   const look = (label: Key, focus = false) => (
-    <button className="btn ib-act ib-go" onClick={() => onPick(focus ? "focus" : "open")}>
+    <button className="btn primary ib-act" onClick={() => onPick(focus ? "focus" : "open")}>
       {t(label)}
     </button>
   );
@@ -600,7 +600,7 @@ function WaitRow({ w, on, onPick, onMerged, onHide }: { w: Wait; on: boolean; on
           onPick={onPick}
           actions={
             <>
-              {p.state === "draft" ? open : <MergeButton pull={p.pull} sha={p.head_sha} className="btn ib-act ib-go" onMerged={onMerged} />}
+              {p.state === "draft" ? open : <MergeButton pull={p.pull} sha={p.head_sha} className="btn primary ib-act" onMerged={onMerged} />}
               <button className="btn ib-act" onClick={() => onPick("open")}>
                 {t("inbox.act.proofs")}
               </button>
@@ -708,7 +708,7 @@ function WaitRow({ w, on, onPick, onMerged, onHide }: { w: Wait; on: boolean; on
           onPick={onPick}
           actions={
             <>
-              <a className="btn ib-act ib-go" {...link(nextPath(w.repo))}>
+              <a className="btn primary ib-act" {...link(nextPath(w.repo))}>
                 {t("inbox.act.prepare")}
               </a>
               <button className="btn ib-act" onClick={() => onPick("open")}>
@@ -1006,14 +1006,14 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
                 <button className="btn quiet" onClick={() => setAsking(false)}>
                   {t("common.cancel")}
                 </button>
-                <button className="btn ib-go" disabled={sending || !text.trim()} onClick={ask}>
+                <button className="btn primary" disabled={sending || !text.trim()} onClick={ask}>
                   {t("inbox.changes")}
                 </button>
               </div>
             </div>
           ) : (
             <>
-              <button className="btn ib-go ib-foot-btn" disabled={busy || !head} onClick={run}>
+              <button className="btn primary ib-foot-btn" disabled={busy || !head} onClick={run}>
                 <GitMerge size={14} /> {sure ? t("inbox.sure") : t("inbox.merge")}
               </button>
               <button className="btn ib-foot-btn" onClick={() => setAsking(true)}>
@@ -1029,7 +1029,7 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
       )}
       {line.state === "draft" && (
         <div className="ib-quick-foot">
-          <a className="btn ib-go ib-foot-btn" {...link(pullPath(line.pull))}>
+          <a className="btn primary ib-foot-btn" {...link(pullPath(line.pull))}>
             {t("inbox.act.open")}
           </a>
         </div>
@@ -1105,7 +1105,7 @@ function ReleaseQuick({ w, onClose }: { w: Extract<Wait, { kind: "release" }>; o
         </div>
       </div>
       <div className="ib-quick-foot">
-        <a className="btn ib-go ib-foot-btn" {...link(nextPath(w.repo))}>
+        <a className="btn primary ib-foot-btn" {...link(nextPath(w.repo))}>
           <Rocket size={14} /> {t("inbox.act.prepare")}
         </a>
       </div>
