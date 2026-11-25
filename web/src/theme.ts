@@ -9,8 +9,11 @@ export const themes: Theme[] = ["system", "light", "dark"];
 const key = "kamar:theme";
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const listeners = new Set<() => void>();
+// unsaved holds the choice when the browser could not keep it, until the page reloads.
+let unsaved: Theme | undefined;
 
 export function theme(): Theme {
+  if (unsaved) return unsaved;
   try {
     const v = localStorage.getItem(key);
     return v === "light" || v === "dark" ? v : "system";
@@ -37,8 +40,9 @@ export function setTheme(next: Theme) {
   try {
     if (next === "system") localStorage.removeItem(key);
     else localStorage.setItem(key, next);
+    unsaved = undefined;
   } catch {
-    // Without storage the choice lasts until the page reloads.
+    unsaved = next;
   }
   apply();
 }
