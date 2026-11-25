@@ -9082,70 +9082,6 @@ tr.ctx-on > td {
   padding: 22px 24px 48px;
 }
 
-.m-week {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin: 0 2px 12px;
-}
-
-.m-week-name {
-  font-size: 15px;
-  font-weight: var(--w-semi);
-}
-
-.m-cards {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 28px;
-}
-
-.m-card {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 14px 16px;
-  min-width: 0;
-}
-
-.m-label {
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: var(--w-medium);
-}
-
-.m-value {
-  font-size: 26px;
-  font-weight: var(--w-semi);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25;
-}
-
-.m-card.main .m-value {
-  font-size: 34px;
-}
-
-.m-sub {
-  font-size: 12px;
-}
-
-.m-delta {
-  margin-top: 6px;
-  color: var(--text-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.m-delta.up {
-  color: var(--green);
-}
-
-.m-delta.down {
-  color: var(--red);
-}
-
 .m-table {
   overflow-x: auto;
 }
@@ -9194,40 +9130,6 @@ tr.ctx-on > td {
   background: var(--active);
 }
 
-.m-split {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin-bottom: 28px;
-}
-
-.m-break {
-  padding: 12px 14px;
-}
-
-.m-break-head {
-  margin-bottom: 8px;
-  font-size: 12.5px;
-  font-weight: var(--w-semi);
-}
-
-.m-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 3px 0;
-}
-
-.m-line .num {
-  font-variant-numeric: tabular-nums;
-}
-
-.m-none,
-.m-times {
-  padding-top: 6px;
-  font-size: 12px;
-}
-
 .m-why {
   flex: 1;
   min-width: 0;
@@ -9264,18 +9166,6 @@ tr.ctx-on > td {
 @media (max-width: 760px) {
   .metrics {
     padding: 14px 12px 40px;
-  }
-
-  .m-cards {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .m-card.main {
-    grid-column: 1 / -1;
-  }
-
-  .m-split {
-    grid-template-columns: 1fr;
   }
 
   .m-task-tags {
@@ -9353,38 +9243,469 @@ a.proof-file:hover {
   line-height: 1.5;
 }
 
-.m-costs {
-  grid-template-columns: repeat(4, 1fr);
-  margin-bottom: 12px;
-}
-
-.m-cost-split {
-  grid-template-columns: 1fr 1fr;
-  margin-bottom: 8px;
-}
-
-.m-costly {
-  align-items: center;
-  justify-content: flex-start;
-  color: inherit;
-  text-decoration: none;
-  border-radius: 6px;
-}
-
-.m-costly:hover {
-  background: var(--hover);
-}
-
-.m-cost-note {
-  margin: 0 2px 28px;
-  font-size: 12px;
-}
-
 .m-task-cost {
   flex: none;
   min-width: 64px;
   font-size: 12px;
   text-align: right;
+}
+
+.topbar:has(> .seg[role="tablist"]) .crumbs {
+  margin-right: 6px;
+}
+
+.cf-step {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--hover);
+  font-size: 12.5px;
+  font-weight: var(--w-semi);
+  white-space: nowrap;
+}
+
+.cf-step span {
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-step .icon-btn {
+  width: 26px;
+}
+
+.cf-step .icon-btn:disabled {
+  color: var(--text-4);
+  background: transparent;
+  cursor: default;
+}
+
+.cf {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 20px 28px 32px;
+}
+
+.cf-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 2px 10px;
+  font-size: 12.5px;
+}
+
+.cf-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--w-semi);
+}
+
+.cf-goals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.cf-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 13px 14px 14px;
+}
+
+.cf-goal-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cf-goal-label {
+  font-size: 12.5px;
+  font-weight: var(--w-semi);
+  line-height: 1.35;
+}
+
+.cf-goal-state {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  color: var(--tone);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+}
+
+.cf-goal-state.green {
+  --tone: var(--green);
+}
+
+.cf-goal-state.orange {
+  --tone: var(--orange);
+}
+
+.cf-goal-state.gray {
+  --tone: var(--text-3);
+}
+
+.cf-goal-state svg {
+  fill: color-mix(in oklch, var(--tone) 18%, transparent);
+}
+
+.cf-goal-value {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 34px;
+  font-size: 12px;
+}
+
+.cf-goal-value .v {
+  white-space: nowrap;
+  font-size: 26px;
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.cf-dash {
+  display: inline-block;
+  width: 24px;
+  height: 2px;
+  margin-right: 4px;
+  border-radius: 1px;
+  background: var(--text-4);
+  vertical-align: middle;
+  align-self: center;
+}
+
+.cf-meter {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--active);
+}
+
+.cf-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--text);
+}
+
+.cf-goal.met .cf-fill {
+  background: var(--green);
+}
+
+.cf-aim {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  box-shadow: 0 0 0 1.5px var(--panel);
+}
+
+.cf-goal-sub {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cf-mid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-bottom: 24px;
+}
+
+.cf-causes {
+  overflow: hidden;
+}
+
+.cf-cause {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 8px 14px 8px 12px;
+}
+
+.cf-cause + .cf-cause {
+  border-top: var(--hair) solid var(--line);
+}
+
+.cf-cause-n {
+  flex: none;
+  min-width: 28px;
+  font-size: 15px;
+  font-weight: var(--w-semi);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cf-cause-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-weight: var(--w-medium);
+}
+
+.cf-cause-text > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-cause-goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  --tone: var(--orange);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.cf-more {
+  width: 100%;
+  padding: 7px;
+  border: none;
+  border-top: var(--hair) solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.cf-more:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.cf-none {
+  padding: 14px 16px;
+}
+
+.cf-repos th,
+.cf-repos td {
+  padding: 10px 10px;
+}
+
+.cf-repos th:first-child,
+.cf-repos td:first-child {
+  padding-left: 14px;
+}
+
+.cf-repos th:last-child,
+.cf-repos td:last-child {
+  padding-right: 14px;
+}
+
+.cf-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--w-medium);
+}
+
+.ui-tile.cf-mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: var(--w-bold);
+}
+
+.cf-note {
+  margin: 10px 2px 0;
+  font-size: 12px;
+}
+
+.cf-cost {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 28px;
+}
+
+.cf-cost-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-size: 12px;
+}
+
+.cf-big {
+  font-size: 26px;
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.cf-median {
+  font-size: 19px;
+  font-weight: var(--w-semi);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.cf-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cf-part {
+  display: grid;
+  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr) 68px 34px;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.cf-part-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-part .num {
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-bar {
+  height: 8px;
+}
+
+.cf-bar span {
+  display: block;
+  height: 100%;
+  min-width: 1px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+
+.cf-sub-head {
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: var(--w-semi);
+}
+
+.cf-costly {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.cf-costly:hover {
+  background: var(--hover);
+}
+
+.cf-costly .num {
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+}
+
+.cf-filter:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+@media (max-width: 1180px) {
+  .cf-goals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .cf-mid,
+  .cf-cost {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 820px) {
+  .topbar:has(> .seg[role="tablist"]) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .topbar > .seg[role="tablist"] {
+    order: 3;
+  }
+
+  .cf {
+    padding: 14px 12px 40px;
+  }
+
+  .cf-goals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cf-cause {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  .cf-cause-text > span:first-child {
+    white-space: normal;
+  }
+
+  .cf-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .cf-goal-value {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .cf-goal-value .v {
+    font-size: 22px;
+  }
+
+  .cf-parts {
+    gap: 8px;
+  }
+
+  .cf-part {
+    grid-template-columns: minmax(0, 1fr) auto 36px;
+    row-gap: 3px;
+  }
+
+  .cf-part .cf-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 .cost-total,
@@ -9409,13 +9730,6 @@ a.proof-file:hover {
   padding-top: 6px;
   font-size: 11.5px;
   line-height: 1.45;
-}
-
-@media (max-width: 760px) {
-  .m-costs,
-  .m-cost-split {
-    grid-template-columns: 1fr;
-  }
 }
 
 .learned-list {
