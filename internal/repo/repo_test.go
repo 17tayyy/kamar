@@ -310,6 +310,39 @@ func TestTheBranchsCommitsAndChangesFileByFile(t *testing.T) {
 	if small, _ := w.Changes(context.Background(), 10); small[0].Patch != "" && small[1].Patch != "" {
 		t.Error("diffs past the limit were kept")
 	}
+	lines, err := w.ChangedLines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(path string, first, last int) bool {
+		return slices.ContainsFunc(lines[path], func(l Lines) bool { return l.Has(first, last) })
+	}
+	for _, c := range []struct {
+		path        string
+		first, last int
+		want        bool
+	}{
+		{"new.go", 4, 4, true}, {"new.go", 5, 5, true}, {"new.go", 1, 1, false}, {"new.go", 2, 3, false}, {"new.go", 1, 4, true},
+		{"added.go", 1, 1, true}, {"added.go", 2, 2, false},
+		{"gone.txt", 1, 1, true},
+		{"old.go", 1, 1, false}, {"README.md", 1, 1, false},
+	} {
+		if got := has(c.path, c.first, c.last); got != c.want {
+			t.Errorf("%s:%d-%d in the diff = %v, want %v (%+v)", c.path, c.first, c.last, got, c.want, lines)
+		}
+	}
+}
+
+func TestTheLinesAHunkTakesIn(t *testing.T) {
+	got := parseChangedLines("diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -3 +3 @@\n-a\n+b\n@@ -9,2 +8,0 @@\n-c\n-d\n" +
+		"@@ -20,0 +20,2 @@\n+++ b/not-a-file\n+e\n")
+	want := []Lines{{3, 3}, {9, 8}, {20, 21}}
+	if !slices.Equal(got["x.go"], want) || len(got) != 1 {
+		t.Errorf("lines = %+v, want x.go %+v", got, want)
+	}
+	if !(Lines{9, 8}).Has(8, 8) || !(Lines{9, 8}).Has(9, 9) || (Lines{9, 8}).Has(10, 12) {
+		t.Error("a place of removed lines does not take in the lines beside it")
+	}
 }
 
 func TestWhatASessionLeftUncommittedIsAmongItsChanges(t *testing.T) {

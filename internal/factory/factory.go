@@ -203,6 +203,14 @@ type Round struct {
 	// to the agent before any review.
 	Proofs   []Proof  `json:",omitempty"`
 	Unproven []string `json:",omitempty"`
+	// Work is the agent's work map, each point of what the task says to do with where its change does it, when the task
+	// says what to do; Removes is what the agent says its change removes that existed, each with why, and RemovesNothing
+	// that it says it removes nothing. Undone is what kamar found the map and the list lack, which sent the round back to
+	// the agent before any review.
+	Work           []WorkPoint `json:",omitempty"`
+	Removes        []string    `json:",omitempty"`
+	RemovesNothing bool        `json:",omitempty"`
+	Undone         []string    `json:",omitempty"`
 	// Started is when the round started, Worked when its agent finished, TriedAt when its trial did and Ended when the
 	// round ended; zero in the reports of before kamar kept them.
 	Started time.Time `json:",omitzero"`
@@ -286,11 +294,11 @@ func (r Report) Usage() agent.Usage {
 }
 
 // Done reports whether the task is finished: its last round's agent ended well, left commits, every gate passed, its
-// evidence map lacked nothing and the reviewer, when there is one, approved.
+// evidence map and its work map lacked nothing and the reviewer, when there is one, approved.
 func (r Report) Done() bool {
 	l := r.Last()
 	return len(r.Rounds) > 0 && !r.NeedsHuman && r.Question == "" && !l.Agent.IsError && len(r.Commits) > 0 &&
-		gates.Passed(l.Gates) && len(l.Unproven) == 0 && (l.Review == nil || l.Review.Approved())
+		gates.Passed(l.Gates) && len(l.Unproven) == 0 && len(l.Undone) == 0 && (l.Review == nil || l.Review.Approved())
 }
 
 var (
@@ -465,7 +473,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			return texts
 		}
 	}
-	points := donePoints(t.Text)
+	points, todo := donePoints(t.Text), todoPoints(t.Text)
 	for n := 1; n <= f.rounds(); n++ {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
@@ -500,6 +508,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		if len(points) > 0 {
 			prompt += proofsAsk(points)
+		}
+		if len(todo) > 0 {
+			prompt += workAsk(todo)
 		}
 		prompt += evidenceNote(evidence)
 		if t.public {
@@ -559,6 +570,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if len(points) > 0 {
 			round.Agent.Text, given = proofsOf(round.Agent.Text)
 		}
+		var work workSaid
+		if len(todo) > 0 {
+			round.Agent.Text, work = workOf(round.Agent.Text)
+		}
 		round.Verified = verifiedOf(round.Agent.Text)
 		if minorsHad {
 			round.Left = notFixedOf(round.Agent.Text)
@@ -587,7 +602,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		}
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
 			inFlight = &round
-			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points)
+			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points, todo)
 			lastInbox = false
 			inFlight = nil
 			round.Tried, round.Trial, round.TriedAt = true, &trial, time.Now().UTC()
@@ -602,6 +617,15 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 			if _, g := proofsOf(trial.Text); g != nil && len(points) > 0 {
 				given = g
+			}
+			if _, w := workOf(trial.Text); len(todo) > 0 {
+				// What the trial says again is the latest: it may have changed the code.
+				if w.Map != nil {
+					work.Map = w.Map
+				}
+				if w.listed() {
+					work.Removes, work.Nothing = w.Removes, w.Nothing
+				}
 			}
 			if v := verifiedOf(trial.Text); v != "" {
 				round.Verified = v
@@ -628,6 +652,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if len(points) > 0 {
 			round.Proofs = mapProofs(points, given, round, evidence)
 		}
+		if len(todo) > 0 {
+			round.Work, round.Removes, round.RemovesNothing = mapWork(todo, work.Map, r.Worktree.Dir), work.Removes, work.Nothing
+		}
 		if !gates.Passed(round.Gates) {
 			end(round)
 			feedback = gateFeedback(round.Gates)
@@ -647,9 +674,26 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			break
 		}
 		// What can be checked without judgement goes back to the agent before a reviewer reads the change.
-		if round.Unproven = unproven(round.Proofs, round, evidence); len(round.Unproven) > 0 {
+		round.Unproven = unproven(round.Proofs, round, evidence)
+		if len(todo) > 0 {
+			changed, cerr := r.Worktree.ChangedLines(ctx)
+			if cerr != nil {
+				if cutShort(ctx) {
+					return cutAt(round)
+				}
+				return r, cerr
+			}
+			round.Undone = undone(round.Work, work.listed(), changed)
+		}
+		if len(round.Unproven) > 0 || len(round.Undone) > 0 {
 			end(round)
-			feedback = proofsFeedback(round.Unproven, evidence)
+			feedback = ""
+			if len(round.Unproven) > 0 {
+				feedback = proofsFeedback(round.Unproven, evidence)
+			}
+			if len(round.Undone) > 0 {
+				feedback += workFeedback(round.Undone)
+			}
 			if round.Minors {
 				extra++
 				n--
@@ -657,6 +701,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 			if n == f.rounds() {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)
+				if len(round.Unproven) == 0 {
+					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", n)
+				}
 			}
 			continue
 		}

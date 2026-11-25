@@ -494,6 +494,81 @@ func (w Worktree) Changes(ctx context.Context, limit int) ([]Change, error) {
 	return parseDiff(out, limit), nil
 }
 
+// Lines is a run of lines of a file, from First to Last. A run with Last before First is a place where the branch
+// removed lines, between the line before and First.
+type Lines struct{ First, Last int }
+
+// Has says the run takes in a line from first to last. A place of removed lines takes in the line on each side of it,
+// and a removed file, at 0, any line.
+func (l Lines) Has(first, last int) bool {
+	if l.First == 0 {
+		return true
+	}
+	lo, hi := min(l.First, l.Last), max(l.First, l.Last)
+	return first <= hi && last >= lo
+}
+
+// ChangedLines are the lines the branch adds or changes over its base, by the path of their file as the branch has
+// it. A file the branch removes has a single run of no lines, at 0.
+func (w Worktree) ChangedLines(ctx context.Context) (map[string][]Lines, error) {
+	out, err := git(ctx, w.Dir, "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", w.Base+"...HEAD")
+	if err != nil {
+		return nil, err
+	}
+	return parseChangedLines(out), nil
+}
+
+var hunkHeader = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
+
+func parseChangedLines(out string) map[string][]Lines {
+	changed := map[string][]Lines{}
+	var path, previous string
+	// inHunk says the lines are a hunk's, whose + and - lines are the file's, not git's headers; renamed says the file
+	// was renamed, which, with no hunk, takes in its first line.
+	var inHunk, renamed bool
+	flush := func() {
+		if renamed && !inHunk && path != "" {
+			changed[path] = append(changed[path], Lines{First: 1, Last: 0})
+		}
+	}
+	for _, l := range strings.Split(out, "\n") {
+		switch {
+		case strings.HasPrefix(l, "diff --git "):
+			flush()
+			path, previous, inHunk, renamed = "", "", false, false
+		case inHunk && !strings.HasPrefix(l, "@@"):
+		case strings.HasPrefix(l, "--- a/"):
+			previous = strings.TrimPrefix(l, "--- a/")
+		case strings.HasPrefix(l, "+++ b/"):
+			path = strings.TrimPrefix(l, "+++ b/")
+		case l == "+++ /dev/null" && previous != "":
+			path = previous
+			changed[path] = append(changed[path], Lines{First: 0, Last: -1})
+		case strings.HasPrefix(l, "rename to "):
+			path, renamed = strings.TrimPrefix(l, "rename to "), true
+		default:
+			m := hunkHeader.FindStringSubmatch(l)
+			if m == nil || path == "" {
+				continue
+			}
+			inHunk = true
+			first, _ := strconv.Atoi(m[1])
+			n := 1
+			if m[2] != "" {
+				n, _ = strconv.Atoi(m[2])
+			}
+			if n == 0 {
+				// Only removed: git names the line before the gap.
+				changed[path] = append(changed[path], Lines{First: first + 1, Last: first})
+				continue
+			}
+			changed[path] = append(changed[path], Lines{First: first, Last: first + n - 1})
+		}
+	}
+	flush()
+	return changed
+}
+
 // ChangesBetween is what changed from one commit to another, file by file.
 func (w Worktree) ChangesBetween(ctx context.Context, from, to string, limit int) ([]Change, error) {
 	out, err := git(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "-M", from+".."+to)
