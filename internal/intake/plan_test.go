@@ -51,6 +51,12 @@ case " $* " in
 	echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"
 	echo "go test: ok" > "$KAMAR_EVIDENCE/out.txt"
 	m=""; i=1; while [ $i -le $(cat "$S/points" 2>/dev/null || echo 0) ]; do m="$m\n$i: out.txt"; i=$((i+1)); done
+	if grep -q "WORK MAP" "$S/prompt-$n"; then
+		l=$(wc -l < work.txt | tr -d ' ')
+		m="$m\n\nWORK MAP"
+		for p in $(sed 's/\\n/\n/g' "$S/prompt-$n" | sed -n '/The task says what to do:$/,/^After your evidence map/p' | grep -oE '^[0-9]+\.' | tr -d .); do m="$m\n$p: work.txt:$l"; done
+		m="$m\n\nREMOVED\n- nothing\n"
+	fi
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Did it.\n\nEVIDENCE MAP'"$m"'\nVerified: ran it","session_id":"impl-1","num_turns":2}' ;;
 esac
 `
