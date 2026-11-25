@@ -21,6 +21,7 @@ type Run struct {
 	Status     string    `json:"status"`
 	Conclusion string    `json:"conclusion"`
 	Created    time.Time `json:"created_at"`
+	URL        string    `json:"html_url"`
 }
 
 // Green says whether the run ended and all of it passed.

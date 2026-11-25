@@ -22,6 +22,12 @@ export interface TaskLine {
   question?: string;
   // secret is the name of a secret it asks for, which the user stores in kamar for it to go on.
   secret?: string;
+  // gates_passed and review say how the gates and the reviewer judged its last round, once it ended.
+  gates_passed?: boolean;
+  review?: { approved: boolean; summary?: string };
+  // round is the round it runs or last ran, and phase, while it runs, what that round does now.
+  round?: number;
+  phase?: "setup" | "work" | "gates" | "try" | "review";
 }
 
 // Machine is one of the user's computers that runs tasks for kamar.
@@ -75,7 +81,12 @@ export interface Round {
   proofs?: Proof[];
   unproven?: string[];
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
-  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
+  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
+  // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
+  started?: string;
+  worked?: string;
+  tried_at?: string;
+  ended?: string;
 }
 
 export interface TaskView extends TaskLine {
@@ -88,6 +99,7 @@ export interface TaskView extends TaskLine {
   commits?: string[];
   changes?: string;
   worktree?: string;
+  branch?: string;
   resume?: string;
   resume_on?: string;
   can_go_on?: boolean;
@@ -123,12 +135,13 @@ export interface Tokens {
 
 export type CostPart = RoundReason | "plan" | "trial" | "reviewer" | "learn" | "notes";
 
-// Cost is what the runs of a task cost, as Claude Code estimates it at API prices, in all and by part; tokens are
-// missing for the tasks of before kamar kept them.
+// Cost is what the runs of a task cost, as Claude Code estimates it at API prices, and how long they took, in all and
+// by part; tokens are missing for the tasks of before kamar kept them.
 export interface Cost {
   usd: number;
   tokens?: Tokens;
-  parts: { part: CostPart; runs: number; usd: number; tokens?: Tokens }[];
+  seconds?: number;
+  parts: { part: CostPart; runs: number; usd: number; tokens?: Tokens; seconds?: number }[];
 }
 
 export interface Item {
@@ -175,6 +188,7 @@ export interface PullLine {
   created: string;
   merged?: string;
   url: string;
+  head_sha: string;
   task?: string;
   files: number;
   additions: number;
@@ -183,6 +197,10 @@ export interface PullLine {
   brief_status: "fresh" | "stale" | "none" | "failed" | "ask";
   brief_asked?: boolean;
   brief?: BriefLine;
+  // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
+  automerge?: AutoMerge;
+  // merged_alone, on a merged one, says kamar merged it by itself, with nobody asking.
+  merged_alone?: boolean;
 }
 
 export interface Risk {
@@ -196,7 +214,6 @@ export interface PullView extends Omit<PullLine, "brief"> {
   body: string;
   head: string;
   base: string;
-  head_sha: string;
   files_touched: { path: string; status: string; additions: number; deletions: number }[];
   brief?: {
     summary: string;
@@ -215,8 +232,6 @@ export interface PullView extends Omit<PullLine, "brief"> {
   };
   released_in?: string;
   released_at?: string;
-  // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
-  automerge?: AutoMerge;
 }
 
 export interface AutoMerge {
@@ -256,11 +271,23 @@ export interface ReleaseCheck {
   at: string;
 }
 
+// BranchCI is how GitHub Actions went on the latest pushes to a repository's main branch, as kamar last read them.
+export interface BranchCI {
+  branch: string;
+  state: "passing" | "failing" | "running";
+  workflow?: string;
+  url?: string;
+  since: string;
+  read: string;
+}
+
 export interface NextRelease {
   repo: string;
   after?: string;
   after_at?: string;
   branch?: string;
+  deploys: "tag" | "merge";
+  ci?: BranchCI;
   holder?: ReleaseHolder;
   pulls: {
     number: number;
@@ -268,10 +295,13 @@ export interface NextRelease {
     author: string;
     url?: string;
     task?: string;
+    issue?: string;
     merged: string;
     summary?: string;
     why?: string;
     risks?: Risk[];
+    areas?: string[];
+    check?: string[];
     sections?: { item: string; heading: string; text: string; done?: ReleaseCheck }[];
     files?: { item: string; path: string; status?: string; done?: ReleaseCheck }[];
   }[];
@@ -328,6 +358,8 @@ export interface RepoSetting {
   linear: { team: string; project: string; started: string; review: string };
   release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null };
   briefs: "" | "auto" | "ask";
+  // automerge is "safe" when kamar merges on its own the pull requests of its tasks that meet every safe condition.
+  automerge?: "" | "off" | "safe";
   visibility?: "public" | "private";
 }
 

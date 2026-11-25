@@ -2,8 +2,9 @@ import { ChevronLeft, Search } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { link } from "../router";
 
-// Topbar is the bar on top of a page: where it is, as links back up, what the page is, and what can be done there.
-export function Topbar({ crumbs, back, sub, children }: { crumbs: (string | { to: string; label: string })[]; back?: string; sub?: string; children?: ReactNode }) {
+// Topbar is the bar on top of a page: where it is, as links back up, what the page is, what it shows beside that, such
+// as tabs, and what can be done there.
+export function Topbar({ crumbs, back, sub, after, children }: { crumbs: (string | { to: string; label: string })[]; back?: string; sub?: string; after?: ReactNode; children?: ReactNode }) {
   return (
     <div className="topbar">
       {back && (
@@ -20,6 +21,7 @@ export function Topbar({ crumbs, back, sub, children }: { crumbs: (string | { to
         ))}
         {sub && <span className="crumbs-sub">{sub}</span>}
       </div>
+      {after}
       <div className="right">
         {children}
         <button className="icon-btn mobile-only" onClick={() => window.dispatchEvent(new Event("kamar:palette"))} aria-label="Search">
