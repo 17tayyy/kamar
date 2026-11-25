@@ -477,9 +477,19 @@ type machineView struct {
 	Running int        `json:"running"`
 	Waiting int        `json:"waiting"`
 	This    bool       `json:"this,omitempty"`
+	// Last is the task it ended last.
+	Last *machineTask `json:"last,omitempty"`
 }
 
-// machines lists the user's computers that run tasks: whether each is on, and how many tasks it runs and has waiting.
+type machineTask struct {
+	ID    string    `json:"id"`
+	Task  string    `json:"task"`
+	State string    `json:"state"`
+	Ended time.Time `json:"ended"`
+}
+
+// machines lists the user's computers that run tasks: whether each is on, how many tasks it runs and has waiting, and
+// the task it ended last.
 func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	ms, err := s.Store.Machines()
@@ -509,6 +519,10 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 				v.Running++
 			case store.Queued:
 				v.Waiting++
+			}
+			if !t.Finished.IsZero() && t.State != store.Running && t.State != store.Queued && (v.Last == nil || t.Finished.After(v.Last.Ended)) {
+				text, _, _ := strings.Cut(strings.TrimSpace(t.Text), "\n")
+				v.Last = &machineTask{ID: t.ID, Task: text, State: string(t.State), Ended: t.Finished}
 			}
 		}
 		out = append(out, v)

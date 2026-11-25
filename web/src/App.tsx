@@ -13,6 +13,7 @@ import { startDesktop, updateDesktop, updateWaits } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
 import { Wong } from "./pages/wong/Wong";
+import { Agents } from "./pages/Agents";
 import { Metrics } from "./pages/Metrics";
 import { Now } from "./pages/Now";
 import { Pair } from "./pages/Pair";
@@ -161,7 +162,7 @@ function Shell() {
   else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
   else if (match("/metrics", path)) page = <Metrics />;
-  else if (match("/agents", path)) page = <Settings page="computers" agents />;
+  else if (match("/agents", path)) page = <Agents />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;

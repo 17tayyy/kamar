@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -206,6 +207,14 @@ func TestStatusSaysWhatIsGoingOn(t *testing.T) {
 	}
 	if len(v.Repos) != 1 || v.Repos[0].Repo != "acme/api" || v.Repos[0].Synced == nil {
 		t.Errorf("repos = %+v", v.Repos)
+	}
+	if v.Plan.WeekPause != 0 || v.Plan.FiveHourPause != 0 {
+		t.Errorf("without a pause, the plan = %+v", v.Plan)
+	}
+	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	callOK(t, s, "status", `{}`, &v)
+	if v.Plan.WeekPause != 90 || v.Plan.FiveHourPause != 90 {
+		t.Errorf("kamar stops at %d %% of the week and %d %% of the five hours", v.Plan.WeekPause, v.Plan.FiveHourPause)
 	}
 }
 
