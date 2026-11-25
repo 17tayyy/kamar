@@ -220,6 +220,31 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
       at: status.queue_paused_since,
       asks: { what: t("inbox.ask.paused"), act: { label: t("queue.resume"), run: () => setPaused(false) } },
     });
+  // A release waiting to ship whose deploy stops because the CI of its branch fails asks for the user.
+  for (const w of waits) {
+    if (w.kind !== "release" || !w.stopped) continue;
+    const ci = status.repos.find((r) => r.repo === w.repo)?.ci;
+    if (!ci) continue;
+    out.push({
+      key: `notice:stopped:${w.repo}:${ci.branch}:${ci.since}`,
+      kind: "releases",
+      group: "stopped",
+      tone: "red",
+      icon: TriangleAlert,
+      title: t("inbox.notice.stopped", { repo: shortRepo(w.repo!) }),
+      detail: w.stopped,
+      place: shortRepo(w.repo!),
+      at: recent(ci.since) ? ci.since : ci.read,
+      to: nextPath(w.repo!),
+      asks: {
+        what: t("inbox.ask.stopped", { branch: ci.branch, n: w.pulls.length }),
+        steps: ci.url ? [t("inbox.ask.stopped.fix"), t("inbox.ask.stopped.then")] : undefined,
+        act: ci.url
+          ? { label: t("inbox.act.seeCI"), run: async () => void window.open(ci.url, "_blank", "noopener") }
+          : { label: t("inbox.act.seeRelease"), to: nextPath(w.repo!) },
+      },
+    });
+  }
   const plan = status.plan;
   if (plan?.held_until)
     out.push({ key: "notice:held:" + plan.held_until, kind: "kamar", group: "held", tone: "orange", icon: Clock, title: t("plan.heldShort"), detail: planRead(plan), at: plan.as_of, to: "/agents" });
@@ -243,7 +268,8 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
     if (!recent(task.ended) || !kept(task.repo) || waiting.has(task.id)) continue;
     const base = { kind: "tasks" as const, place: shortRepo(task.repo) + (task.issue ? " · " + task.issue : ""), at: task.ended!, to: "/tasks/" + task.id, task };
     const name = quoted(task.task);
-    if (task.state === "done" && !task.pr && task.wants_pr && !task.publishing && task.why?.startsWith("publishing:")) {
+    const unpublished = task.why?.includes("publishing:") ? task.why.slice(task.why.indexOf("publishing:") + "publishing:".length).trim() : undefined;
+    if (task.state === "done" && !task.pr && task.wants_pr && !task.publishing && unpublished !== undefined) {
       out.push({
         ...base,
         key: "notice:unpublished:" + task.id,
@@ -251,9 +277,9 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
         tone: "red",
         icon: CircleAlert,
         title: t("inbox.notice.unpublished", { task: name }),
-        detail: task.why.replace(/^publishing:\s*/, ""),
+        detail: unpublished,
         asks: {
-          what: t("inbox.ask.unpublished", { why: task.why.replace(/^publishing:\s*/, "") }),
+          what: t("inbox.ask.unpublished", { why: unpublished }),
           steps: [t("inbox.ask.unpublished.fix"), t("inbox.ask.unpublished.again")],
           act: {
             label: t("inbox.act.publish"),
@@ -547,12 +573,13 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
   const [keep, setKeep] = useState<Set<string>>(new Set());
   useEffect(() => setKeep(new Set()), [place.view, place.filter]);
 
+  const noCI = (repo: string) => !s?.repos.find((r) => r.repo === repo)?.ci;
   const listed = waitsIn(waits, place.type, place.repo).filter((w) => !merging.includes(w.key));
   const shownNotices = place.filter === "unread" ? notices.filter((n) => !read.has(n.key) || keep.has(n.key)) : noticesIn(notices, place.filter, read);
   const days = useMemo(() => byDay(shownNotices), [shownNotices]);
 
   const items: Item[] = [];
-  if (place.view === "waits") for (const g of groupsOf(listed)) for (const w of g.waits) items.push({ key: w.key, wait: w });
+  if (place.view === "waits") for (const g of groupsOf(listed, noCI)) for (const w of g.waits) items.push({ key: w.key, wait: w });
   if (place.view === "notices")
     for (const d of days)
       for (const row of d.rows) {
@@ -723,7 +750,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
                   <CircleCheck size={16} color="var(--green)" /> {place.type || place.repo ? t("inbox.noneHere") : t("now.calm")}
                 </div>
               )}
-              {groupsOf(listed).map((g) => (
+              {groupsOf(listed, noCI).map((g) => (
                 <section className="ib-group" key={g.type}>
                   <div className="ib-group-head">
                     {t(typeKeys[g.type])} <span className="ib-group-n">{g.waits.length}</span>
@@ -808,7 +835,11 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
         ) : current && "notice" in current ? (
           <NoticeQuick key={current.key} x={current.notice} onClose={() => setSheet("")} onGone={() => takeOff(current)} />
         ) : current && "bundle" in current ? (
-          <BundleQuick key={current.key} rows={current.bundle} onClose={() => setSheet("")} onGone={() => takeOff(current)} onPick={(k) => pick(k, "")} />
+          <BundleQuick key={current.key} rows={current.bundle} onClose={() => setSheet("")} onGone={() => takeOff(current)} onPick={(k) => {
+              setOpen((o) => (o.includes(current.key) ? o : [...o, current.key]));
+              pick(k, "");
+            }}
+          />
         ) : (
           <div className="ib-quick-empty faint">
             <CircleCheck size={18} /> {place.view === "notices" ? t("inbox.noNotices") : t("now.calm")}
@@ -857,7 +888,7 @@ function PhoneFilters({ inbox, place, go }: { inbox: InboxData; place: Place; go
 }
 
 // groupsOf puts the waits by their type, in the order of the sidebar, each with what all of them share, if anything.
-function groupsOf(waits: Wait[]): { type: WaitType; waits: Wait[]; common?: string; repo?: string }[] {
+function groupsOf(waits: Wait[], noCI: (repo: string) => boolean): { type: WaitType; waits: Wait[]; common?: string; repo?: string }[] {
   const out = [];
   for (const type of waitTypes) {
     const these = waits.filter((w) => w.type === type);
@@ -869,6 +900,7 @@ function groupsOf(waits: Wait[]): { type: WaitType; waits: Wait[]; common?: stri
     const parts: string[] = [];
     if (these.length > 1 && pulls.length === these.length && authors.size === 1 && type === "others") parts.push(t("inbox.common.author", { who: pulls[0].author }));
     if (these.length > 1 && repo) parts.push(t("inbox.common.repo", { repo: shortRepo(repo) }));
+    if (these.length > 1 && these.every((w) => w.repo && noCI(w.repo))) parts.push(t("inbox.common.noCI"));
     out.push({ type, waits: these.sort((a, b) => b.at.localeCompare(a.at)), common: parts.join(", ") || undefined, repo: these.length > 1 ? repo : undefined });
   }
   return out;
