@@ -34,7 +34,7 @@ func init() {
 				"each with its brief, its risks, the sections of its description and the files it touches that the repository " +
 				"says matter on deploying (such as steps to deploy or scripts to run); the notes of the user's brain left for " +
 				"the release (pending: release); a checklist of each of those with who checked it as done and when; and who " +
-				"holds the release. Prepare a release only after taking it with take_release.",
+				"holds the release; and how GitHub Actions last went on the main branch (ci), as kamar last read it. Prepare a release only after taking it with take_release.",
 			InputSchema: object(nil, repoProp),
 			Annotations: readOnly,
 			run:         getNextRelease,
@@ -144,10 +144,13 @@ type nextPull struct {
 	Author   string              `json:"author"`
 	URL      string              `json:"url,omitempty"`
 	Task     string              `json:"task,omitempty"`
+	Issue    string              `json:"issue,omitempty"`
 	Merged   *time.Time          `json:"merged"`
 	Summary  string              `json:"summary,omitempty"`
 	Why      string              `json:"why,omitempty"`
 	Risks    []factory.BriefRisk `json:"risks,omitempty"`
+	Areas    []string            `json:"areas,omitempty"`
+	Check    []string            `json:"check,omitempty"`
 	Sections []sectionView       `json:"sections,omitempty"`
 	Files    []fileView          `json:"files,omitempty"`
 }
@@ -161,13 +164,16 @@ type noteView struct {
 }
 
 type nextReleaseView struct {
-	Repo    string      `json:"repo"`
-	After   string      `json:"after,omitempty"`
-	AfterAt *time.Time  `json:"after_at,omitempty"`
-	Branch  string      `json:"branch,omitempty"`
-	Holder  *holderView `json:"holder,omitempty"`
-	Pulls   []nextPull  `json:"pulls"`
-	Notes   []noteView  `json:"notes"`
+	Repo    string     `json:"repo"`
+	After   string     `json:"after,omitempty"`
+	AfterAt *time.Time `json:"after_at,omitempty"`
+	Branch  string     `json:"branch,omitempty"`
+	// Deploys is how the repository reaches production: "tag", or "merge" when each merge into a branch does.
+	Deploys string          `json:"deploys"`
+	CI      *store.BranchCI `json:"ci,omitempty"`
+	Holder  *holderView     `json:"holder,omitempty"`
+	Pulls   []nextPull      `json:"pulls"`
+	Notes   []noteView      `json:"notes"`
 	// Sections and Files are what the repository's release settings pick from each pull request.
 	Sections  []string    `json:"sections,omitempty"`
 	Files     []string    `json:"files,omitempty"`
@@ -389,7 +395,15 @@ func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, 
 		return nextReleaseView{}, err
 	}
 	v := nextReleaseView{Repo: name, Pulls: []nextPull{}, Notes: []noteView{}, Checklist: []checkView{},
-		Sections: r.Release.Sections, Files: r.Release.Files, Branch: s.branchOf(ctx, r)}
+		Sections: r.Release.Sections, Files: r.Release.Files, Branch: s.branchOf(ctx, r), Deploys: "tag"}
+	if r.Release.Branch != "" {
+		v.Deploys = "merge"
+	}
+	if ci, ok, err := s.Store.BranchCIOf(name); err != nil {
+		return v, err
+	} else if ok {
+		v.CI = &ci
+	}
 	rels, err := s.Store.Releases(name, 5000)
 	if err != nil {
 		return v, err
@@ -427,7 +441,17 @@ func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, 
 	for _, p := range NextPulls(pulls, rels, v.Branch) {
 		np := nextPull{Number: p.Pull.Number, Title: p.Pull.Title, Author: p.Pull.Author, URL: p.Pull.URL, Task: p.TaskID, Merged: at(*p.Pull.Merged)}
 		if b, ok := brief(p); ok && b.Error == "" {
-			np.Summary, np.Why, np.Risks = b.Summary, b.Why, b.Risks
+			np.Summary, np.Why, np.Risks, np.Check = b.Summary, b.Why, b.Risks, b.Check
+			for _, c := range b.Changes {
+				if a := strings.TrimSpace(c.Area); a != "" && !slices.Contains(np.Areas, a) {
+					np.Areas = append(np.Areas, a)
+				}
+			}
+		}
+		if p.TaskID != "" {
+			if t, err := s.Store.Get(p.TaskID); err == nil {
+				np.Issue = t.Issue
+			}
 		}
 		for _, sec := range Sections(p.Pull.Body, r.Release.Sections) {
 			item := fmt.Sprintf("section:%d:%s", p.Pull.Number, sec.Asked)
