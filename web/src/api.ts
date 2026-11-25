@@ -39,6 +39,8 @@ export interface Machine {
   running: number;
   waiting: number;
   this?: boolean;
+  // last is the task it ended last.
+  last?: { id: string; task: string; state: TaskState; ended: string };
 }
 
 export interface Finding {
@@ -316,6 +318,9 @@ export interface Plan {
   week_used_percent: number;
   week_resets?: string;
   as_of: string;
+  // The percent of each window at which kamar starts no new task, when it stops at one.
+  five_hour_pause_percent?: number;
+  week_pause_percent?: number;
 }
 
 export interface Status {
@@ -778,10 +783,25 @@ export interface MetricsSummary {
   costliest: { id: string; repo: string; task: string; state: TaskState; usd: number }[];
 }
 
+export type AgentName = "plan" | "task" | "trial" | "reviewer" | "learn" | "notes";
+
+// AgentWeek is what one of the agents a task goes through did in the week: what it cost, which with the others' adds up
+// to the week's cost_usd, what it counts, which depends on the agent, and its latest results.
+export interface AgentWeek {
+  agent: AgentName;
+  usd: number;
+  runs: number;
+  tasks: number;
+  counts: Record<string, number>;
+  repos: string[];
+  latest: { id: string; task: string; repo: string; at: string; verdict: string; round?: number; n?: number; text?: string }[];
+}
+
 export interface Metrics {
   now: string;
   cost_note: string;
   weeks: string[];
   summaries: MetricsSummary[];
   tasks?: MetricsTask[];
+  agents?: AgentWeek[];
 }

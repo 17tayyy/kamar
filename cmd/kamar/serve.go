@@ -179,7 +179,7 @@ func newServeCmd() *cobra.Command {
 			}
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
 				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
-				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide,
+				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide, Pause: w.Pause,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor

@@ -17,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -106,6 +107,9 @@ type Server struct {
 	// Decide, when set, settles a proposal as the user decided it: the items numbered in keep, counting from 1, run;
 	// with none, it is rejected.
 	Decide func(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error)
+
+	// Pause is the share of each window of the Claude plan at which kamar starts no new task, for the status to say.
+	Pause plan.Limits
 
 	// PublishWait is how long publish_task waits for another computer that is on to open a task's pull request; a
 	// minute when zero.

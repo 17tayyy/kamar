@@ -181,7 +181,7 @@ func (s *Server) Handler() http.Handler {
 
 	paired("GET /api/status", s.tool("status", query("project")))
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project")))
-	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks")))
+	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks", "agents")))
 	paired("GET /api/tasks", s.tool("list_tasks", query("state", "repo", "limit", "project", "q", "after")))
 	paired("POST /api/tasks", s.tool("add_task", body))
 	paired("GET /api/tasks/{id}", s.tool("get_task", path("id")))
@@ -617,7 +617,7 @@ func query(names ...string) func(*http.Request) (map[string]any, error) {
 			if v == "" {
 				continue
 			}
-			if n == "tasks" {
+			if n == "tasks" || n == "agents" {
 				in[n] = v == "true" || v == "1"
 				continue
 			}
