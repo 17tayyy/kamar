@@ -9110,6 +9110,7 @@ a.proof-file:hover {
 }
 
 .cf-goal-value .v {
+  white-space: nowrap;
   font-size: 26px;
   font-weight: var(--w-semi);
   letter-spacing: -0.02em;
@@ -9135,18 +9136,18 @@ a.proof-file:hover {
   background: var(--active);
 }
 
-.cf-meter .fill {
+.cf-fill {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 3px;
   background: var(--text);
 }
 
-.cf-goal.met .cf-meter .fill {
+.cf-goal.met .cf-fill {
   background: var(--green);
 }
 
-.cf-meter .mark {
+.cf-aim {
   position: absolute;
   top: -3px;
   bottom: -3px;
@@ -9238,9 +9239,19 @@ a.proof-file:hover {
   padding: 14px 16px;
 }
 
+.cf-repos th,
 .cf-repos td {
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding: 10px 10px;
+}
+
+.cf-repos th:first-child,
+.cf-repos td:first-child {
+  padding-left: 14px;
+}
+
+.cf-repos th:last-child,
+.cf-repos td:last-child {
+  padding-right: 14px;
 }
 
 .cf-repo {
@@ -9299,7 +9310,7 @@ a.proof-file:hover {
 
 .cf-part {
   display: grid;
-  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) 64px 34px;
+  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr) 68px 34px;
   align-items: center;
   gap: 12px;
   font-size: 12.5px;
@@ -9312,6 +9323,7 @@ a.proof-file:hover {
 }
 
 .cf-part .num {
+  white-space: nowrap;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -9413,8 +9425,27 @@ a.proof-file:hover {
     white-space: normal;
   }
 
+  .cf-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .cf-goal-value {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .cf-goal-value .v {
+    font-size: 22px;
+  }
+
+  .cf-parts {
+    gap: 8px;
+  }
+
   .cf-part {
-    grid-template-columns: minmax(0, 1fr) 60px 30px;
+    grid-template-columns: minmax(0, 1fr) auto 36px;
+    row-gap: 3px;
   }
 
   .cf-part .cf-bar {

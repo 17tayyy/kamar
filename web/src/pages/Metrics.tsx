@@ -503,8 +503,8 @@ function GoalCard({ g }: { g: Goal }) {
         <span className="faint">{t(("metrics.aim." + g.id) as Key)}</span>
       </div>
       <div className="cf-meter" role="meter" aria-valuenow={g.value} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-        {g.value !== undefined && <span className="fill" style={{ width: Math.min(100, g.value) + "%" }} />}
-        {g.target !== undefined && <span className="mark" style={{ left: g.target + "%" }} />}
+        {g.value !== undefined && <span className="cf-fill" style={{ width: Math.min(100, g.value) + "%" }} />}
+        {g.target !== undefined && <span className="cf-aim" style={{ left: g.target + "%" }} />}
       </div>
       <div className="cf-goal-sub faint">
         {g.state === "unmeasured"
