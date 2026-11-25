@@ -12,8 +12,11 @@ import {
   FolderKanban,
   KeyRound,
   Monitor,
+  Moon,
   Plus,
   Smartphone,
+  Sun,
+  SunMoon,
   TriangleAlert,
   X,
   Copy,
@@ -32,6 +35,7 @@ import { link, navigate, query } from "../router";
 import { ago } from "../format";
 import { t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
+import { setTheme, themes, useTheme, type Theme } from "../theme";
 import { askWorker, desktop, openOutside, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
 
 // Settings is everything kamar.yaml holds, changed from the app: the repositories, the computers, Linear and the
@@ -63,6 +67,7 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
   {
     group: "settings.groupAccount",
     pages: [
+      { id: "appearance", label: "theme.title", icon: SunMoon },
       { id: "notifications", label: "notify.title", icon: Bell },
       { id: "devices", label: "settings.devices", icon: Smartphone },
       { id: "app", label: "app.title", icon: AppWindow },
@@ -198,6 +203,9 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         break;
       case "notifications":
         body = <NotifySection s={s} save={save} />;
+        break;
+      case "appearance":
+        body = <Appearance />;
         break;
       case "devices":
         body = <Devices />;
@@ -1155,6 +1163,31 @@ function DesktopSection() {
           </span>
         </div>
         {!desktop && <p className="set-sub faint">{t("app.installHint")}</p>}
+      </div>
+    </Section>
+  );
+}
+
+const themeIcons: Record<Theme, typeof Bell> = { system: Monitor, light: Sun, dark: Moon };
+
+// Appearance chooses the theme of this device, which kamar keeps in the browser and not on the server.
+function Appearance() {
+  const chosen = useTheme();
+  return (
+    <Section title={t("theme.title")} desc={t("theme.desc")}>
+      <div className="boxed set-fields">
+        <Field label={t("theme.label")} desc={t("theme.labelDesc")}>
+          <div className="seg" role="radiogroup" aria-label={t("theme.label")}>
+            {themes.map((th) => {
+              const Icon = themeIcons[th];
+              return (
+                <button key={th} role="radio" aria-checked={chosen === th} className={chosen === th ? "on" : ""} onClick={() => setTheme(th)}>
+                  <Icon size={13} /> {t(("theme." + th) as Key)}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
       </div>
     </Section>
   );
