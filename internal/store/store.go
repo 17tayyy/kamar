@@ -554,6 +554,41 @@ func (s *Store) Hold(id, why string) error {
 	return affected(res, err, fmt.Errorf("task %s is not done", id))
 }
 
+// TakeBack undoes GoOnForKamar on a task still queued with reply, before it ran: the task is done again, ended at
+// finished, and kamar's going on is not kept. It reports whether the task was so.
+func (s *Store) TakeBack(id, reply string, finished time.Time) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = '', finished_at = ? WHERE id = ? AND state = ? AND reply = ?`,
+		Done, stamp(finished), id, Queued, reply)
+	if n, err := rows(res, err); err != nil || n == 0 {
+		return false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM task_replies WHERE seq = (SELECT max(seq) FROM task_replies WHERE task = ? AND by = ? AND after = ?)`,
+		id, ByKamar, Done); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// Next is the queued task that runs next on the computer called machine, kamar's server when empty, without taking it.
+func (s *Store) Next(machine string) (Task, bool, error) {
+	t, err := scan(s.db.QueryRow(`SELECT `+columns+` FROM tasks WHERE state = ? AND machine = ? ORDER BY created_at, rowid LIMIT 1`, Queued, machine))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, false, nil
+	}
+	return t, err == nil, err
+}
+
+// QueuedWith returns the queued tasks whose reply starts with prefix, oldest first.
+func (s *Store) QueuedWith(prefix string) ([]Task, error) {
+	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND substr(reply, 1, ?) = ? ORDER BY created_at, rowid`, scan,
+		Queued, len(prefix), prefix)
+}
+
 // SetPR records the pull request a task got.
 func (s *Store) SetPR(id string, number int, url string) error {
 	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ? WHERE id = ?`, number, url, id)
