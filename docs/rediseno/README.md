@@ -4,7 +4,9 @@ Maquetas de la propuesta del 24 de noviembre de 2026, a tamaño real (1440 px; e
 
 | Maqueta | Pantalla |
 |---|---|
-| `bandeja.png` | Bandeja (hoy «Ahora»), con la vista rápida de un PR |
+| `bandeja.png` | Bandeja, primera versión: ya no vale, la sustituyen las dos siguientes |
+| `bandeja-v3.png` | Bandeja: «Te esperan» filtrada por tipo y proyecto, filas compactas y la vista rápida de un PR de otra persona |
+| `avisos-v3.png` | Bandeja: «Avisos» por día, con leídos y sin leer, lo repetido junto y un aviso que pide algo |
 | `tarea.png` | Una tarea, pestaña Revisión |
 | `ejecucion.png` | El diálogo de una ejecución |
 | `tablero.png` | Trabajo en tablero |
