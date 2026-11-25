@@ -10167,3 +10167,19 @@ kbd.ui-key {
     animation: pop 160ms var(--ease-out);
   }
 }
+
+.btn.cb-ink {
+  background: var(--text);
+  box-shadow: 0 0 0 var(--hair) var(--text), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  color: var(--panel);
+}
+
+.btn.cb-ink:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--text) 86%, var(--panel));
+}
+
+.btn.cb-ink kbd.ui-key {
+  background: color-mix(in oklch, var(--panel) 16%, transparent);
+  box-shadow: none;
+  color: color-mix(in oklch, var(--panel) 80%, transparent);
+}
