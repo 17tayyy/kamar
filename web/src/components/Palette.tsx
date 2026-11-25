@@ -51,7 +51,7 @@ export function Palette({ onClose, onNewTask, paused }: { onClose: () => void; o
     const found: Item[] = [
       ...actions.filter((a) => fits(a.text)),
       ...tasks.map((x) => ({ group: t("nav.tasks"), icon: <StatusIcon state={x.state} />, label: x.task, run: go("/tasks/" + x.id), text: "" })),
-      ...pulls.map((p) => ({ group: t("nav.pulls"), icon: <PullIcon state={p.state} />, label: `${p.title}`, run: go("/pulls/" + p.pull.replace("#", "/")), text: "" })),
+      ...pulls.map((p) => ({ group: t("pulls.title"), icon: <PullIcon state={p.state} />, label: `${p.title}`, run: go("/pulls/" + p.pull.replace("#", "/")), text: "" })),
       ...notes.map((n) => ({ group: t("nav.memory"), icon: <BookOpen size={15} />, label: n.name, run: go("/memory?note=" + encodeURIComponent(n.path)), text: "" })),
     ];
     return found;
