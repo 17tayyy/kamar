@@ -380,6 +380,10 @@ type taskLine struct {
 	// GatesPassed and Review say how the gates and the reviewer judged its last round, once it ended.
 	GatesPassed *bool        `json:"gates_passed,omitempty"`
 	Review      *verdictLine `json:"review,omitempty"`
+	// Round is the round it runs or the last one it ran, and Phase, while it runs, what that round does now: setup,
+	// work, gates, try or review.
+	Round int    `json:"round,omitempty"`
+	Phase string `json:"phase,omitempty"`
 }
 
 type verdictLine struct {
@@ -416,6 +420,15 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		}
 		if last.Review != nil {
 			l.Review = &verdictLine{Approved: last.Review.Approved(), Summary: clip(last.Review.Summary, 300)}
+		}
+	}
+	if r, ok := report(t); ok {
+		l.Round = len(r.Rounds)
+	}
+	if t.State == store.Running && s.Data != "" {
+		var round int
+		if l.Phase, round = phaseOf(s.Data, t.ID); round > 0 {
+			l.Round = round
 		}
 	}
 	l.PRState = s.prState(t)
