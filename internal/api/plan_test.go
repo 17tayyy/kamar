@@ -42,3 +42,37 @@ func TestAComputerSaysWhatItsPlannerMade(t *testing.T) {
 		t.Errorf("an empty planned task = %d", code)
 	}
 }
+
+func TestAComputerDoesNotGetATaskThatNoLongerHasToRun(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var desk struct{ Token string }
+	json.Unmarshal([]byte(body), &desk)
+	k.token = desk.Token
+	stale, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Catch up", Machine: "desk"})
+	k.s.Store.Start(stale.ID)
+	k.s.Store.Finish(stale.ID, store.Done, []byte(`{}`), "")
+	k.s.Store.GoOnForKamar(stale.ID, "bring it up to date")
+	next, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Next", Machine: "desk"})
+	ended := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
+	var asked []string
+	k.s.Stale = func(_ context.Context, t store.Task) bool {
+		asked = append(asked, t.ID)
+		if t.ID != stale.ID {
+			return false
+		}
+		back, _ := k.s.Store.TakeBack(t.ID, t.Reply, ended)
+		return back
+	}
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":2}`)
+	if strings.Contains(body, stale.ID) || !strings.Contains(body, next.ID) {
+		t.Fatalf("the computer got %s", body)
+	}
+	if got, _ := k.s.Store.Get(stale.ID); got.State != store.Done || !got.Finished.Equal(ended) || got.Reply != "" {
+		t.Errorf("the task given back is %s, finished %s, %q", got.State, got.Finished, got.Reply)
+	}
+	if len(asked) != 2 || asked[0] != stale.ID || asked[1] != next.ID {
+		t.Errorf("asked of %v", asked)
+	}
+}

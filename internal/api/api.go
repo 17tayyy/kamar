@@ -80,6 +80,8 @@ type Server struct {
 	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
+	// Stale, when set, says whether the next queued task of a computer no longer has to run, after giving it back.
+	Stale func(ctx context.Context, t store.Task) bool
 	// OnPlanned, when set, hears of each task a computer runs whose planner made it ready for an agent.
 	OnPlanned func(ctx context.Context, id string)
 	// Notes, when set, writes the notes of a release, as the factory does.

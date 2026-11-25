@@ -377,7 +377,9 @@ type Worker struct {
 	PollEvery time.Duration
 	Say       func(string)
 	OnEvent   func(task string, e agent.Event)
-	now       func() time.Time
+	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
+	Stale func(ctx context.Context, t store.Task) bool
+	now   func() time.Time
 }
 
 // Run works until ctx ends, then lets the running tasks stop and returns. Tasks left running by a kamar that stopped
@@ -424,6 +426,12 @@ func (w *Worker) Run(ctx context.Context) error {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
 			return nil
+		}
+		if w.Stale != nil {
+			if t, ok, err := w.Exec.Store.Next(""); err == nil && ok && w.Stale(ctx, t) {
+				<-slots
+				continue
+			}
 		}
 		t, ok, err := w.Exec.Store.Claim()
 		if err != nil || !ok {
