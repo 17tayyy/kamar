@@ -344,6 +344,13 @@ function parseGate(spec: string): { name: string; command: string; bare: boolean
   return { name, command: spec.slice(i + 1).trim(), bare: false };
 }
 
+// at finds a gate shown at i in the gates as they are with the changes still on their way, by its spec, which a
+// change before it may have moved; when it is no longer there, the gates stay as they are.
+function at(gates: string[], spec: string, i: number, change: (j: number) => string[]): string[] {
+  const j = gates[i] === spec ? i : gates.indexOf(spec);
+  return j < 0 ? gates : change(j);
+}
+
 function gateSpec(name: string, command: string) {
   name = name.trim();
   command = command.trim();
@@ -377,8 +384,8 @@ function Quality({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
               key={i + ":" + g}
               spec={g}
               last={r.last?.[parseGate(g).name]}
-              onChange={(spec) => setGates((gates) => gates.map((x, j) => (j === i ? spec : x)).filter(Boolean))}
-              onRemove={() => setGates((gates) => gates.filter((_, j) => j !== i))}
+              onChange={(spec) => setGates((gates) => at(gates, g, i, (j) => gates.map((x, k) => (k === j ? spec : x)).filter(Boolean)))}
+              onRemove={() => setGates((gates) => at(gates, g, i, (j) => gates.filter((_, k) => k !== j)))}
             />
           ))}
           {adding && (
