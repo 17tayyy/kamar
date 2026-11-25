@@ -9746,7 +9746,7 @@ a.ag-row.on:hover {
   white-space: nowrap;
 }
 
-.ag-cell.r {
+.ag-row .r {
   text-align: right;
 }
 
