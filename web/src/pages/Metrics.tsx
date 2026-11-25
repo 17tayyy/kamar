@@ -116,7 +116,16 @@ function filtered(tasks: MetricsTask[], f?: Filter): MetricsTask[] {
   if (!f) return tasks;
   if (f.kind === "reason") return tasks.filter((x) => x.round_reasons.slice(1).includes(f.reason));
   if (f.kind === "intervened") return tasks.filter((x) => x.interventions.total > 0);
-  return tasks.filter((x) => x.why === f.why && x.state === f.state);
+  return tasks.filter((x) => reasonOf(x.why) === f.why && x.state === f.state);
+}
+
+// reasonOf is why a task ended short as the summary's whys count it, as metrics.Reason does: its first line, before its
+// first ": ", with its numbers as N.
+function reasonOf(why?: string): string {
+  let r = (why || "").trim().split("\n")[0].trim();
+  const at = r.indexOf(": ");
+  if (at >= 0) r = r.slice(0, at);
+  return r ? r.replace(/\d+/g, "N") : "unknown";
 }
 
 function filterName(f: Filter): string {
@@ -173,7 +182,7 @@ function causesOf(now: MetricsSummary, goals: Goal[], tasks: MetricsTask[], manu
     });
   }
   for (const w of now.whys) {
-    const one = w.n === 1 ? tasks.find((x) => x.why === w.why && x.state === w.state) : undefined;
+    const one = w.n === 1 ? tasks.find((x) => reasonOf(x.why) === w.why && x.state === w.state) : undefined;
     out.push({
       key: "why-" + w.state + w.why,
       n: w.n,
@@ -448,7 +457,7 @@ function Summary({
                   <tr>
                     <th>{t("prop.repo")}</th>
                     <th className="r">{t("metrics.tasks")}</th>
-                    <th className="r">{t("metrics.autonomousShort")}</th>
+                    <th className="r">{t("metrics.autonomousCol")}</th>
                     <th className="r">{t("metrics.firstPassShort")}</th>
                     <th className="r">{t("metrics.aloneShort")}</th>
                     <th className="r">{t("metrics.cost")}</th>
