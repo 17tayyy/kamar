@@ -1,5 +1,6 @@
 import { Copy, ExternalLink, Link2, Trash2 } from "lucide-react";
 import { api, changed } from "../../api";
+import { Chip, type Tone } from "../../components/Chip";
 import { copyLink } from "../../components/Menu";
 import { Select as KamarSelect } from "../../components/Select";
 import { dismiss, toast } from "../../components/Toast";
@@ -53,9 +54,20 @@ export interface LibNote {
   status?: "stale" | "review" | "verified";
   findings?: WongFinding[];
   changed?: Change;
+  learned?: LearnedBy;
+}
+
+// LearnedBy is the task that learned a note, and who let it into the brain: the notes' reviewer (kept) or the user.
+export interface LearnedBy {
+  task: string;
+  issue?: string;
+  outcome: "kept" | "accepted";
+  why?: string;
+  at: string;
 }
 
 export interface Library {
+  waiting?: number;
   notes: LibNote[];
   tags: { tag: string; n: number }[];
   edition?: Change;
@@ -80,8 +92,33 @@ export function KindTag({ kind }: { kind?: string }) {
   return <span className={"tag tint kind-" + (kinds.includes(kind as never) ? kind : "other")}>{kindName(kind)}</span>;
 }
 
+export const kindTone: Record<string, Tone> = {
+  preference: "gray",
+  project: "yellow",
+  decision: "purple",
+  reference: "blue",
+  pitfall: "red",
+  person: "green",
+  client: "green",
+};
+
+export function KindChip({ kind }: { kind?: string }) {
+  if (!kind) return <span className="faint">{t("wong.empty")}</span>;
+  return <Chip tone={kindTone[kind] || "gray"}>{kindName(kind)}</Chip>;
+}
+
+// taskLabel is how a task that learned a note reads: its issue, or else its id.
+export function taskLabel(l: { task: string; issue?: string }) {
+  return l.issue || l.task;
+}
+
 export function notePath(path: string) {
   return "/memory?note=" + encodeURIComponent(path);
+}
+
+// pagePath is a note as a page of its own, to edit it, rather than beside the list.
+export function pagePath(path: string) {
+  return notePath(path) + "&full=1";
 }
 
 export function StatusPill({ status, n }: { status?: string; n?: number }) {
