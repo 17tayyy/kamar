@@ -22,6 +22,12 @@ export interface TaskLine {
   question?: string;
   // secret is the name of a secret it asks for, which the user stores in kamar for it to go on.
   secret?: string;
+  // gates_passed and review say how the gates and the reviewer judged its last round, once it ended.
+  gates_passed?: boolean;
+  review?: { approved: boolean; summary?: string };
+  // round is the round it runs or last ran, and phase, while it runs, what that round does now.
+  round?: number;
+  phase?: "setup" | "work" | "gates" | "try" | "review";
 }
 
 // Machine is one of the user's computers that runs tasks for kamar.
@@ -33,6 +39,8 @@ export interface Machine {
   running: number;
   waiting: number;
   this?: boolean;
+  // last is the task it ended last.
+  last?: { id: string; task: string; state: TaskState; ended: string };
 }
 
 export interface Finding {
@@ -73,7 +81,12 @@ export interface Round {
   proofs?: Proof[];
   unproven?: string[];
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
-  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
+  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
+  // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
+  started?: string;
+  worked?: string;
+  tried_at?: string;
+  ended?: string;
 }
 
 export interface TaskView extends TaskLine {
@@ -86,6 +99,7 @@ export interface TaskView extends TaskLine {
   commits?: string[];
   changes?: string;
   worktree?: string;
+  branch?: string;
   resume?: string;
   resume_on?: string;
   can_go_on?: boolean;
@@ -121,12 +135,13 @@ export interface Tokens {
 
 export type CostPart = RoundReason | "plan" | "trial" | "reviewer" | "learn" | "notes";
 
-// Cost is what the runs of a task cost, as Claude Code estimates it at API prices, in all and by part; tokens are
-// missing for the tasks of before kamar kept them.
+// Cost is what the runs of a task cost, as Claude Code estimates it at API prices, and how long they took, in all and
+// by part; tokens are missing for the tasks of before kamar kept them.
 export interface Cost {
   usd: number;
   tokens?: Tokens;
-  parts: { part: CostPart; runs: number; usd: number; tokens?: Tokens }[];
+  seconds?: number;
+  parts: { part: CostPart; runs: number; usd: number; tokens?: Tokens; seconds?: number }[];
 }
 
 export interface Item {
@@ -173,6 +188,7 @@ export interface PullLine {
   created: string;
   merged?: string;
   url: string;
+  head_sha: string;
   task?: string;
   files: number;
   additions: number;
@@ -181,6 +197,10 @@ export interface PullLine {
   brief_status: "fresh" | "stale" | "none" | "failed" | "ask";
   brief_asked?: boolean;
   brief?: BriefLine;
+  // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
+  automerge?: AutoMerge;
+  // merged_alone, on a merged one, says kamar merged it by itself, with nobody asking.
+  merged_alone?: boolean;
 }
 
 export interface Risk {
@@ -194,7 +214,6 @@ export interface PullView extends Omit<PullLine, "brief"> {
   body: string;
   head: string;
   base: string;
-  head_sha: string;
   files_touched: { path: string; status: string; additions: number; deletions: number }[];
   brief?: {
     summary: string;
@@ -213,8 +232,6 @@ export interface PullView extends Omit<PullLine, "brief"> {
   };
   released_in?: string;
   released_at?: string;
-  // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
-  automerge?: AutoMerge;
 }
 
 export interface AutoMerge {
@@ -254,11 +271,23 @@ export interface ReleaseCheck {
   at: string;
 }
 
+// BranchCI is how GitHub Actions went on the latest pushes to a repository's main branch, as kamar last read them.
+export interface BranchCI {
+  branch: string;
+  state: "passing" | "failing" | "running";
+  workflow?: string;
+  url?: string;
+  since: string;
+  read: string;
+}
+
 export interface NextRelease {
   repo: string;
   after?: string;
   after_at?: string;
   branch?: string;
+  deploys: "tag" | "merge";
+  ci?: BranchCI;
   holder?: ReleaseHolder;
   pulls: {
     number: number;
@@ -266,10 +295,13 @@ export interface NextRelease {
     author: string;
     url?: string;
     task?: string;
+    issue?: string;
     merged: string;
     summary?: string;
     why?: string;
     risks?: Risk[];
+    areas?: string[];
+    check?: string[];
     sections?: { item: string; heading: string; text: string; done?: ReleaseCheck }[];
     files?: { item: string; path: string; status?: string; done?: ReleaseCheck }[];
   }[];
@@ -286,6 +318,9 @@ export interface Plan {
   week_used_percent: number;
   week_resets?: string;
   as_of: string;
+  // The percent of each window at which kamar starts no new task, when it stops at one.
+  five_hour_pause_percent?: number;
+  week_pause_percent?: number;
 }
 
 export interface Status {
@@ -324,6 +359,12 @@ export interface RepoSetting {
   release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null };
   briefs: "" | "auto" | "ask";
   visibility?: "public" | "private";
+  // automerge is "safe" when kamar merges on its own the pull requests of its tasks that meet every safe condition.
+  automerge: "" | "off" | "safe";
+  automerge_protected?: string[] | null;
+  automerge_lines: number;
+  // last is how each of its checks went, by name, the last time a task of the repository ran it.
+  last?: Record<string, { ok: boolean; flaky?: boolean; at: string; task: string }>;
 }
 
 export interface KeyState {
@@ -352,6 +393,8 @@ export interface Settings {
   ci_fix: boolean;
   brain: { on: boolean; fixes_per_day: number };
   update?: ServerUpdate;
+  // automerge is what a repository's automerge keeps to when it says nothing else.
+  automerge: { protected: string[]; lines: number };
 }
 
 // ServerUpdate is the version kamar's server runs, and how its updates of itself went.
@@ -746,10 +789,25 @@ export interface MetricsSummary {
   costliest: { id: string; repo: string; task: string; state: TaskState; usd: number }[];
 }
 
+export type AgentName = "plan" | "task" | "trial" | "reviewer" | "learn" | "notes";
+
+// AgentWeek is what one of the agents a task goes through did in the week: what it cost, which with the others' adds up
+// to the week's cost_usd, what it counts, which depends on the agent, and its latest results.
+export interface AgentWeek {
+  agent: AgentName;
+  usd: number;
+  runs: number;
+  tasks: number;
+  counts: Record<string, number>;
+  repos: string[];
+  latest: { id: string; task: string; repo: string; at: string; verdict: string; round?: number; n?: number; text?: string }[];
+}
+
 export interface Metrics {
   now: string;
   cost_note: string;
   weeks: string[];
   summaries: MetricsSummary[];
   tasks?: MetricsTask[];
+  agents?: AgentWeek[];
 }

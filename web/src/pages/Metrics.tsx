@@ -1,25 +1,23 @@
+import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, X } from "lucide-react";
 import { useState } from "react";
-import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type RoundReason } from "../api";
-import { tokensText, tokensTitle } from "../components/Cost";
+import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type RoundReason, type Settings, type TaskState } from "../api";
+import type { Tone } from "../components/Chip";
+import { tokensTitle } from "../components/Cost";
 import { Empty } from "../components/Empty";
 import { Select } from "../components/Select";
 import { Skeleton } from "../components/Skeleton";
 import { StatusIcon, stateName } from "../components/Status";
 import { Topbar } from "../components/Topbar";
-import { usd, whyText } from "../format";
+import { pct, usd, whyText } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
-import { link } from "../router";
+import { link, navigate, query, usePath } from "../router";
 
 const reasons: RoundReason[] = ["task", "gates", "review", "minors", "person", "kamar", "base", "evidence", "unfinished"];
-const parts: CostPart[] = [...reasons, "trial", "reviewer", "learn", "notes"];
+const parts: CostPart[] = [...reasons, "trial", "reviewer", "learn", "notes", "plan"];
 const ways: (keyof Interventions)[] = ["answered", "after_end", "after_stop", "while_working"];
 
 const dayMonth = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
-
-function pct(r?: number): string {
-  return r === undefined ? "–" : `${Math.round(r * 100)} %`;
-}
 
 // span says a number of seconds in words: 42 s, 6 min, 1 h 20 min, 2 d 3 h.
 function span(s?: number): string {
@@ -37,85 +35,268 @@ function rounds(n?: number): string {
 function weekName(week: string, weeks: string[]): string {
   if (week === weeks[0]) return t("metrics.thisWeek");
   if (week === weeks[1]) return t("metrics.lastWeek");
+  return weekOf(week);
+}
+
+function weekOf(week: string): string {
   return t("metrics.weekOf", { day: dayMonth.format(new Date(week + "T12:00:00")) });
 }
 
-// Metrics is how far kamar's work goes without a person, week by week: the part of its tasks that reached an approved
-// change with nobody stepping in, first, and then what explains it.
+// The five goals of kamar working on its own. The last two are not measured yet.
+type GoalId = "autonomous" | "firstPass" | "alone" | "prodFailures" | "toProd";
+
+interface GoalDef {
+  id: GoalId;
+  target?: number;
+  rate?: (s: MetricsSummary) => number | undefined;
+  count?: (s: MetricsSummary) => number;
+}
+
+const goalDefs: GoalDef[] = [
+  { id: "autonomous", target: 85, rate: (s) => s.autonomous_rate, count: (s) => s.autonomous },
+  { id: "firstPass", target: 70, rate: (s) => s.first_pass_rate, count: (s) => s.first_pass },
+  { id: "alone", target: 80, rate: (s) => (s.ended ? s.merged_alone / s.ended : undefined), count: (s) => s.merged_alone },
+  { id: "prodFailures" },
+  { id: "toProd" },
+];
+
+// A goal at most this many points short is near; beyond, far.
+const near = 15;
+
+interface Goal {
+  id: GoalId;
+  target?: number;
+  value?: number;
+  before?: number;
+  n: number;
+  of: number;
+  // gap is how many points it is short of its target, zero when it meets it or is not measured.
+  gap: number;
+  state: "met" | "near" | "far" | "unmeasured";
+}
+
+function goalsOf(now: MetricsSummary, before?: MetricsSummary): Goal[] {
+  return goalDefs.map((d) => {
+    const r = d.rate?.(now);
+    const value = r === undefined ? undefined : Math.round(r * 100);
+    const b = before && d.rate?.(before);
+    const gap = value === undefined || d.target === undefined ? 0 : Math.max(0, d.target - value);
+    return {
+      id: d.id,
+      target: d.target,
+      value,
+      before: b === undefined ? undefined : Math.round(b * 100),
+      n: d.count?.(now) ?? 0,
+      of: now.ended,
+      gap,
+      state: value === undefined ? "unmeasured" : gap === 0 ? "met" : gap <= near ? "near" : "far",
+    };
+  });
+}
+
+// Which goal each kind of extra round keeps kamar from.
+const reasonGoal: Partial<Record<RoundReason, GoalId>> = {
+  gates: "firstPass",
+  review: "firstPass",
+  minors: "firstPass",
+  evidence: "firstPass",
+  unfinished: "firstPass",
+  person: "autonomous",
+  kamar: "alone",
+  base: "alone",
+};
+
+type Filter = { kind: "reason"; reason: RoundReason } | { kind: "intervened" } | { kind: "why"; why: string; state: TaskState };
+
+function filtered(tasks: MetricsTask[], f?: Filter): MetricsTask[] {
+  if (!f) return tasks;
+  if (f.kind === "reason") return tasks.filter((x) => x.round_reasons.slice(1).includes(f.reason));
+  if (f.kind === "intervened") return tasks.filter((x) => x.interventions.total > 0);
+  return tasks.filter((x) => reasonOf(x.why) === f.why && x.state === f.state);
+}
+
+// reasonOf is why a task ended short as the summary's whys count it, as metrics.Reason does: its first line, before its
+// first ": ", with its numbers as N.
+function reasonOf(why?: string): string {
+  let r = (why || "").trim().split("\n")[0].trim();
+  const at = r.indexOf(": ");
+  if (at >= 0) r = r.slice(0, at);
+  return r ? r.replace(/\d+/g, "N") : "unknown";
+}
+
+function filterName(f: Filter): string {
+  if (f.kind === "reason") return t(("metrics.reason." + f.reason) as Key);
+  if (f.kind === "intervened") return t("metrics.interventions");
+  return stateName(f.state) + ": " + whyText(f.why);
+}
+
+interface Cause {
+  key: string;
+  n: number;
+  text: string;
+  goal: GoalId;
+  action: { label: string; to?: string; filter?: Filter };
+}
+
+// causesOf are what keeps the week from its goals, what keeps it furthest first: the rounds beyond the first, the times
+// a person stepped in, why tasks stopped short, and the tasks of repositories kamar may not merge on its own.
+function causesOf(now: MetricsSummary, goals: Goal[], tasks: MetricsTask[], manual: MetricsSummary[]): Cause[] {
+  const out: Cause[] = [];
+  const shut = manual.filter((s) => s.ended > 0);
+  const n = shut.reduce((a, s) => a + s.ended, 0);
+  if (n > 0) {
+    out.push({
+      key: "automerge",
+      n,
+      text: t("metrics.cause.automerge", { repos: listOf(shut.map((s) => short(s.repo || ""))) }),
+      goal: "alone",
+      action: { label: t("metrics.cause.settings"), to: "/settings/repos" },
+    });
+  }
+  for (const r of reasons) {
+    const goal = reasonGoal[r];
+    const k = now.round_reasons[r] || 0;
+    if (!goal || !k) continue;
+    const reason = t(("metrics.reason." + r) as Key);
+    out.push({
+      key: "reason-" + r,
+      n: k,
+      text: t("metrics.cause.rounds", { reason: reason[0].toLocaleLowerCase(locale) + reason.slice(1) }),
+      goal,
+      action: { label: t("metrics.cause.which"), filter: { kind: "reason", reason: r } },
+    });
+  }
+  const i = now.interventions;
+  if (i.total > 0) {
+    const how = ways.filter((w) => i[w]).map((w) => t(("metrics.way." + w) as Key).toLocaleLowerCase(locale) + " (" + i[w] + ")");
+    out.push({
+      key: "interventions",
+      n: i.total,
+      text: t("metrics.cause.interventions", { how: how.join(", ") }),
+      goal: "autonomous",
+      action: { label: t("metrics.cause.which"), filter: { kind: "intervened" } },
+    });
+  }
+  for (const w of now.whys) {
+    const one = w.n === 1 ? tasks.find((x) => reasonOf(x.why) === w.why && x.state === w.state) : undefined;
+    out.push({
+      key: "why-" + w.state + w.why,
+      n: w.n,
+      text: stateName(w.state) + ": " + whyText(w.why) + (one ? " · " + one.id : ""),
+      goal: "autonomous",
+      action: one ? { label: t("metrics.cause.open"), to: "/tasks/" + one.id } : { label: t("metrics.cause.which"), filter: { kind: "why", why: w.why, state: w.state } },
+    });
+  }
+  const gap = (c: Cause) => goals.find((g) => g.id === c.goal)?.gap || 0;
+  return out.sort((a, b) => b.n * gap(b) - a.n * gap(a) || b.n - a.n);
+}
+
+function short(repo: string): string {
+  return repo.split("/").pop() || repo;
+}
+
+function listOf(items: string[]): string {
+  if (items.length < 2) return items.join("");
+  const last = items[items.length - 1];
+  // In Spanish, «y» becomes «e» before an i sound.
+  const and = /^h?i(?![aeiou])/i.test(last) ? t("metrics.andI") : t("metrics.and");
+  return items.slice(0, -1).join(", ") + " " + and + " " + last;
+}
+
+type Tab = "summary" | "weeks" | "tasks";
+
+// Metrics is how far kamar's work goes without a person: the five goals of the week and what keeps it from them, by
+// repository and in cost; week by week; and the week's tasks.
 export function Metrics() {
+  usePath();
   const project = useProject();
   const [repo, setRepo] = useState("");
   const [weeks, setWeeks] = useState("6");
   const [picked, setPicked] = useState("");
+  const [filter, setFilter] = useState<Filter>();
   const { data, error } = useData<Data>(scoped(`/metrics?tasks=true&weeks=${weeks}&repo=${encodeURIComponent(repo)}`, project));
   const { data: all } = useData<Data>(scoped(`/metrics?weeks=${weeks}`, project));
+  const { data: settings } = useData<Settings>("/settings");
   const repos = [...new Set((all?.summaries || []).map((s) => s.repo).filter(Boolean) as string[])].sort();
+  const q = query("tab");
+  const tab: Tab = q === "weeks" || q === "tasks" ? q : "summary";
+  const go = (to: Tab) => navigate("/metrics" + (to === "summary" ? "" : "?tab=" + to), true);
   const week = picked && data?.weeks.includes(picked) ? picked : data?.weeks[0] || "";
+  const at = data ? data.weeks.indexOf(week) : -1;
   const total = (w: string) => data?.summaries.find((s) => s.week === w && !s.repo);
   const now = total(week);
-  const before = data ? total(data.weeks[data.weeks.indexOf(week) + 1]) : undefined;
+  const before = data ? total(data.weeks[at + 1]) : undefined;
   const byRepo = (data?.summaries || []).filter((s) => s.week === week && s.repo);
   const tasks = (data?.tasks || []).filter((x) => x.week === week);
+  const shown = filtered(tasks, filter);
   const empty = data && data.summaries.every((s) => s.tasks === 0);
+  const merges = (name?: string) => {
+    const r = settings?.repos.find((r) => name && (r.shown === name || r.name === name || r.github === name));
+    return r ? r.automerge === "safe" : undefined;
+  };
+
+  const tabs = (
+    <div className="seg" role="tablist">
+      {(["summary", "weeks", "tasks"] as const).map((x) => (
+        <button key={x} role="tab" aria-selected={tab === x} className={tab === x ? "on" : ""} onClick={() => go(x)}>
+          {t(("metrics.tab." + x) as Key)}
+          {x === "tasks" && data && <span className="n">{tasks.length}</span>}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <>
-      <Topbar crumbs={[t("nav.metrics")]}>
+      <Topbar crumbs={[t("nav.metrics")]} after={tabs}>
         {repos.length > 1 && (
           <Select value={repo} onChange={setRepo} label={t("prop.repo")} align="right" options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
         )}
-        <Select
-          value={weeks}
-          onChange={setWeeks}
-          label={t("metrics.weeks")}
-          align="right"
-          options={["4", "6", "12", "26"].map((n) => ({ value: n, label: tn("metrics.weeksN", Number(n)) }))}
-        />
+        {data && week && (
+          <div className="cf-step">
+            <button className="icon-btn" disabled={at >= data.weeks.length - 1} onClick={() => setPicked(data.weeks[at + 1])} aria-label={t("metrics.olderWeek")}>
+              <ChevronLeft size={15} />
+            </button>
+            <span title={weekName(week, data.weeks)}>{weekOf(week)}</span>
+            <button className="icon-btn" disabled={at <= 0} onClick={() => setPicked(data.weeks[at - 1])} aria-label={t("metrics.newerWeek")}>
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        )}
       </Topbar>
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
         {!data && !error && <Skeleton />}
         {empty && <Empty kind="tasks" title={t("metrics.empty")} desc={t("metrics.emptyDesc")} />}
-        {data && now && !empty && (
+        {data && now && !empty && tab === "summary" && (
+          <Summary
+            now={now}
+            before={before}
+            byRepo={byRepo}
+            tasks={tasks}
+            merges={merges}
+            known={!!settings}
+            go={(f) => {
+              setFilter(f);
+              go("tasks");
+            }}
+          />
+        )}
+        {data && now && !empty && tab === "weeks" && (
           <div className="metrics">
-            <div className="m-week">
-              <span className="m-week-name">{weekName(week, data.weeks)}</span>
-              <span className="faint">{tn("metrics.tasksN", now.tasks)} · {tn("metrics.endedN", now.ended)}</span>
-            </div>
-            <div className="m-cards">
-              <Figure
-                main
-                label={t("metrics.autonomous")}
-                value={pct(now.autonomous_rate)}
-                sub={t("metrics.autonomousSub", { n: now.autonomous, of: now.ended })}
-                delta={delta(now.autonomous_rate, before?.autonomous_rate)}
-              />
-              <Figure
-                label={t("metrics.firstPass")}
-                value={pct(now.first_pass_rate)}
-                sub={t("metrics.firstPassSub", { n: now.first_pass, of: now.ended })}
-                delta={delta(now.first_pass_rate, before?.first_pass_rate)}
-              />
-              <Figure label={t("metrics.medianRounds")} value={rounds(now.median_rounds)} sub={t("metrics.medianRoundsSub")} />
-              <Figure
-                label={t("metrics.toMerge")}
-                value={span(now.median_to_merge_seconds)}
-                sub={tn("metrics.mergedN", now.merged) + (now.merged_alone ? " · " + tn("metrics.mergedAlone", now.merged_alone) : "")}
-              />
-              <Figure
-                label={t("metrics.notesKept")}
-                value={String(now.notes_kept ?? 0)}
-                sub={tn("metrics.notesStale", now.notes_stale ?? 0)}
-              />
-              <Figure
-                label={t("metrics.planned")}
-                value={String(now.planned_ready ?? 0)}
-                sub={t("metrics.plannedSub", { alone: now.planned_alone ?? 0, waited: now.planned_waited ?? 0 })}
-              />
-            </div>
-
             <div className="section">
-              <div className="section-head">{t("metrics.byWeek")}</div>
+              <div className="section-head">
+                {t("metrics.byWeek")}
+                <span className="right">
+                  <Select
+                    value={weeks}
+                    onChange={setWeeks}
+                    label={t("metrics.weeks")}
+                    align="right"
+                    options={["4", "6", "12", "26"].map((n) => ({ value: n, label: tn("metrics.weeksN", Number(n)) }))}
+                  />
+                </span>
+              </div>
               <div className="m-table card">
                 <table>
                   <thead>
@@ -156,98 +337,27 @@ export function Metrics() {
                 </table>
               </div>
             </div>
-
-            {byRepo.length > 1 && (
-              <div className="section">
-                <div className="section-head">
-                  {t("metrics.byRepo")} <span className="n">{weekName(week, data.weeks)}</span>
-                </div>
-                <div className="m-table card">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>{t("prop.repo")}</th>
-                        <th className="r">{t("metrics.tasks")}</th>
-                        <th className="r">{t("metrics.autonomousShort")}</th>
-                        <th className="r">{t("metrics.firstPassShort")}</th>
-                        <th className="r">{t("metrics.roundsShort")}</th>
-                        <th className="r">{t("metrics.intervened")}</th>
-                        <th className="r">{t("metrics.toMergeShort")}</th>
-                        <th className="r">{t("metrics.cost")}</th>
-                        <th className="r">{t("metrics.costMedian")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {byRepo.map((s) => (
-                        <tr key={s.repo}>
-                          <td>{s.repo}</td>
-                          <td className="r">{s.ended}/{s.tasks}</td>
-                          <td className="r strong">{pct(s.autonomous_rate)}</td>
-                          <td className="r">{pct(s.first_pass_rate)}</td>
-                          <td className="r">{rounds(s.median_rounds)}</td>
-                          <td className="r">{s.intervened}</td>
-                          <td className="r">{span(s.median_to_merge_seconds)}</td>
-                          <td className="r">{usd(s.cost_usd)}</td>
-                          <td className="r">{usd(s.median_cost_usd)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+          </div>
+        )}
+        {data && now && !empty && tab === "tasks" && (
+          <div className="metrics">
+            <div className="section">
+              <div className="section-head">
+                {t("nav.tasks")} <span className="n">{shown.length}</span>
+                {filter && (
+                  <button className="cf-filter" onClick={() => setFilter(undefined)} title={t("metrics.unfilter")}>
+                    {filterName(filter)} <X size={12} />
+                  </button>
+                )}
               </div>
-            )}
-
-            <div className="m-split">
-              <Breakdown title={t("metrics.interventions")} n={now.interventions.total} empty={t("metrics.noInterventions")}>
-                {ways.map((w) => (
-                  <Line key={w} label={t(("metrics.way." + w) as Key)} n={now.interventions[w] || 0} />
-                ))}
-                {!!now.interventions.by_kamar && <Line label={t("metrics.way.by_kamar")} n={now.interventions.by_kamar} faint />}
-              </Breakdown>
-              <Breakdown title={t("metrics.roundsWhy")} n={Object.values(now.round_reasons).reduce((a, b) => a + (b || 0), 0)}>
-                {reasons.map((r) => (
-                  <Line key={r} label={t(("metrics.reason." + r) as Key)} n={now.round_reasons[r] || 0} />
-                ))}
-              </Breakdown>
-              <Breakdown title={t("metrics.ended")} n={now.ended + now.waiting}>
-                {(["done", "needs_human", "failed", "waiting", "not_done", "cancelled"] as const).map((s) => (
-                  <Line key={s} label={stateName(s)} n={now[s]} />
-                ))}
-                <div className="m-times faint">
-                  {t("metrics.times", { queued: span(now.median_queued_seconds), worked: span(now.median_worked_seconds) })}
-                </div>
-              </Breakdown>
-            </div>
-
-            <CostSection s={now} />
-
-            {now.whys.length > 0 && (
-              <div className="section">
-                <div className="section-head">{t("metrics.whys")}</div>
+              {shown.length > 0 && (
                 <div className="boxed">
-                  {now.whys.map((w) => (
-                    <div className="row" key={w.state + w.why}>
-                      <StatusIcon state={w.state} />
-                      <span className="m-why">{whyText(w.why)}</span>
-                      <span className="faint num">{w.n}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {tasks.length > 0 && (
-              <div className="section">
-                <div className="section-head">
-                  {t("nav.tasks")} <span className="n">{tasks.length}</span>
-                </div>
-                <div className="boxed">
-                  {tasks.map((x) => (
+                  {shown.map((x) => (
                     <TaskRow key={x.id} x={x} />
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -255,82 +365,227 @@ export function Metrics() {
   );
 }
 
-// delta is how many points a rate moved since the week before, or nothing when either is unknown.
-function delta(now?: number, before?: number): number | undefined {
-  return now === undefined || before === undefined ? undefined : Math.round((now - before) * 100);
+function Summary({
+  now,
+  before,
+  byRepo,
+  tasks,
+  merges,
+  known,
+  go,
+}: {
+  now: MetricsSummary;
+  before?: MetricsSummary;
+  byRepo: MetricsSummary[];
+  tasks: MetricsTask[];
+  merges: (repo?: string) => boolean | undefined;
+  known: boolean;
+  go: (f: Filter) => void;
+}) {
+  const goals = goalsOf(now, before);
+  const met = goals.filter((g) => g.state === "met").length;
+  const causes = causesOf(now, goals, tasks, known ? byRepo.filter((s) => merges(s.repo) === false) : []);
+  const [more, setMore] = useState(false);
+  const listed = more ? causes : causes.slice(0, 5);
+  const alone = byRepo.filter((s) => merges(s.repo)).map((s) => short(s.repo || ""));
+  return (
+    <div className="cf">
+      <div className="cf-head">
+        <h2>{t("metrics.goalsTitle")}</h2>
+        <span className="faint">
+          {t("metrics.goalsMet", { n: met, of: goals.length })} · {tn("metrics.endedN", now.ended)}
+        </span>
+      </div>
+      <div className="cf-goals">
+        {goals.map((g) => (
+          <GoalCard key={g.id} g={g} />
+        ))}
+      </div>
+
+      <div className="cf-mid">
+        <div>
+          <div className="cf-head">
+            <h2>{t("metrics.causesTitle")}</h2>
+            <span className="faint">{t("metrics.causesSub")}</span>
+          </div>
+          {causes.length === 0 ? (
+            <div className="card cf-none faint">{t("metrics.noCauses")}</div>
+          ) : (
+            <div className="card cf-causes">
+              {listed.map((c) => (
+                <div className="cf-cause" key={c.key}>
+                  <span className="cf-cause-n">{c.n}</span>
+                  <span className="cf-cause-text">
+                    <span>{c.text}</span>
+                    <span className="cf-cause-goal">
+                      <span className="ui-dot" />
+                      {t(("metrics.goal." + c.goal) as Key)}
+                    </span>
+                  </span>
+                  {c.action.to ? (
+                    <a className="btn" {...link(c.action.to)}>
+                      {c.action.label}
+                    </a>
+                  ) : (
+                    <button className="btn" onClick={() => c.action.filter && go(c.action.filter)}>
+                      {c.action.label}
+                    </button>
+                  )}
+                </div>
+              ))}
+              {causes.length > 5 && (
+                <button className="cf-more" onClick={() => setMore(!more)}>
+                  {more ? t("metrics.causesLess") : t("metrics.causesMore", { n: causes.length - 5 })}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {byRepo.length > 0 && (
+          <div>
+            <div className="cf-head">
+              <h2>{t("metrics.byRepo")}</h2>
+            </div>
+            <div className="m-table card cf-repos">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("prop.repo")}</th>
+                    <th className="r">{t("metrics.tasks")}</th>
+                    <th className="r">{t("metrics.autonomousCol")}</th>
+                    <th className="r">{t("metrics.firstPassShort")}</th>
+                    <th className="r">{t("metrics.aloneShort")}</th>
+                    <th className="r">{t("metrics.cost")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {byRepo.map((s) => (
+                    <tr key={s.repo}>
+                      <td title={s.repo}>
+                        <span className="cf-repo">
+                          <RepoMark name={s.repo || ""} />
+                          {short(s.repo || "")}
+                        </span>
+                      </td>
+                      <td className="r">{s.ended}</td>
+                      <td className="r">{pct(s.autonomous_rate)}</td>
+                      <td className="r">{pct(s.first_pass_rate)}</td>
+                      <td className="r">{merges(s.repo) === false ? <span className="faint">{t("metrics.aloneOff")}</span> : t("metrics.nOf", { n: s.merged_alone, of: s.ended })}</td>
+                      <td className="r">{usd(s.cost_usd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {known && <div className="cf-note faint">{alone.length ? t("metrics.aloneNote", { repos: listOf(alone) }) : t("metrics.aloneNoteNone")}</div>}
+          </div>
+        )}
+      </div>
+
+      <CostSection s={now} before={before} />
+    </div>
+  );
 }
 
-function Figure({ label, value, sub, delta, main, title }: { label: string; value: string; sub: string; delta?: number; main?: boolean; title?: string }) {
+function GoalCard({ g }: { g: Goal }) {
+  const label = t(("metrics.goal." + g.id) as Key);
+  const tone: Tone = g.state === "met" ? "green" : g.state === "unmeasured" ? "gray" : "orange";
+  const Icon = g.state === "met" ? CircleCheck : CircleDashed;
+  const status =
+    g.state === "met" ? t("metrics.goalMet") : g.state === "near" ? t("metrics.goalShort", { n: g.gap }) : g.state === "far" ? t("metrics.goalFar") : t("metrics.goalUnmeasured");
   return (
-    <div className={"m-card card" + (main ? " main" : "")} title={title}>
-      <div className="m-label">{label}</div>
-      <div className="m-value">{value}</div>
-      <div className="m-sub faint">{sub}</div>
-      {delta !== undefined && (
-        <div className={"m-delta" + (delta > 0 ? " up" : delta < 0 ? " down" : "")}>
-          {delta === 0 ? t("metrics.same") : t("metrics.delta", { n: (delta > 0 ? "+" : "") + delta })}
+    <div className={"card cf-goal " + g.state}>
+      <div className="cf-goal-top">
+        <span className="cf-goal-label">{label}</span>
+        <span className={"cf-goal-state " + tone}>
+          <Icon size={14} strokeWidth={1.9} />
+          {status}
+        </span>
+      </div>
+      <div className="cf-goal-value">
+        {g.value === undefined ? <span className="cf-dash" /> : <span className="v">{g.value} %</span>}
+        <span className="faint">{t(("metrics.aim." + g.id) as Key)}</span>
+      </div>
+      <div className="cf-meter" role="meter" aria-valuenow={g.value} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+        {g.value !== undefined && <span className="cf-fill" style={{ width: Math.min(100, g.value) + "%" }} />}
+        {g.target !== undefined && <span className="cf-aim" style={{ left: g.target + "%" }} />}
+      </div>
+      <div className="cf-goal-sub faint">
+        {g.state === "unmeasured"
+          ? t(("metrics.why." + g.id) as Key)
+          : t("metrics.nOfTasks", { n: g.n, of: g.of }) + (g.before !== undefined ? " · " + t("metrics.lastWeekPct", { n: g.before }) : "")}
+      </div>
+    </div>
+  );
+}
+
+const marks: Tone[] = ["blue", "purple", "green", "orange", "yellow", "red"];
+
+function RepoMark({ name }: { name: string }) {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return <span className={"ui-tile cf-mark " + marks[h % marks.length]}>{short(name)[0]?.toUpperCase()}</span>;
+}
+
+// CostSection is what the week's tasks cost, as Claude Code estimates it: in all and the median by task, by part, and
+// the costliest of them.
+function CostSection({ s, before }: { s: MetricsSummary; before?: MetricsSummary }) {
+  const by = parts
+    .map((p) => ({ p, usd: s.cost_parts[p] || 0 }))
+    .filter((x) => x.usd > 0)
+    .sort((a, b) => b.usd - a.usd);
+  const top = by[0]?.usd || 0;
+  const share = (n: number) => {
+    const r = s.cost_usd > 0 ? (n / s.cost_usd) * 100 : 0;
+    return r > 0 && r < 1 ? "<1 %" : Math.round(r) + " %";
+  };
+  return (
+    <div className="cf-cost-wrap">
+      <div className="cf-head">
+        <h2>{t("metrics.costTitle")}</h2>
+        <span className="faint" title={t("cost.note")}>
+          {t("metrics.costShortNote")}
+        </span>
+      </div>
+      {s.cost_usd === 0 ? (
+        <div className="card cf-none faint">{t("metrics.noCost")}</div>
+      ) : (
+        <div className="cf-cost">
+          <div className="cf-cost-totals">
+            <div title={tokensTitle(s.tokens)}>
+              <div className="cf-big">{usd(s.cost_usd)}</div>
+              <div className="faint">{before ? t("metrics.costBefore", { usd: usd(before.cost_usd) }) : tn("metrics.tasksN", s.tasks)}</div>
+            </div>
+            <div>
+              <div className="cf-median">{usd(s.median_cost_usd)}</div>
+              <div className="faint">{t("metrics.costMedianLow")}</div>
+            </div>
+          </div>
+          <div className="cf-parts">
+            {by.map((x) => (
+              <div className="cf-part" key={x.p}>
+                <span className="cf-part-name">{t(("cost.part." + x.p) as Key)}</span>
+                <span className="cf-bar">
+                  <span style={{ width: Math.max(0.5, (x.usd / top) * 100) + "%" }} />
+                </span>
+                <span className="num">{usd(x.usd)}</span>
+                <span className="num faint">{share(x.usd)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="cf-costliest">
+            <div className="cf-sub-head">{t("metrics.costliest")}</div>
+            {s.costliest.slice(0, 5).map((c) => (
+              <a className="cf-costly" key={c.id} {...link("/tasks/" + c.id)}>
+                <StatusIcon state={c.state} />
+                <span className="m-why">{c.task}</span>
+                <span className="num">{usd(c.usd)}</span>
+              </a>
+            ))}
+          </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function Breakdown({ title, n, count, empty, children }: { title: string; n: number; count?: string; empty?: string; children: React.ReactNode }) {
-  return (
-    <div className="m-break card">
-      <div className="m-break-head">
-        {title} <span className="faint num">{count ?? n}</span>
-      </div>
-      {n === 0 && empty ? <div className="faint m-none">{empty}</div> : children}
-    </div>
-  );
-}
-
-function Line({ label, n, faint, value }: { label: string; n: number; faint?: boolean; value?: string }) {
-  return (
-    <div className={"m-line" + (n === 0 || faint ? " faint" : "")}>
-      <span>{label}</span>
-      <span className="num">{value ?? n}</span>
-    </div>
-  );
-}
-
-// CostSection is what the week's tasks cost, as Claude Code estimates it: in all, by task, done against ended short,
-// by part, and the costliest of them.
-function CostSection({ s }: { s: MetricsSummary }) {
-  return (
-    <div className="section">
-      <div className="section-head">{t("metrics.costTitle")}</div>
-      <div className="m-cards m-costs">
-        <Figure
-          label={t("metrics.costTotal")}
-          value={usd(s.cost_usd)}
-          sub={s.tokens ? t("metrics.costTotalSub", { tasks: tn("metrics.tasksN", s.tasks), tokens: tokensText(s.tokens) }) : tn("metrics.tasksN", s.tasks)}
-          title={tokensTitle(s.tokens)}
-        />
-        <Figure label={t("metrics.costMedian")} value={usd(s.median_cost_usd)} sub={t("metrics.costMedianSub")} />
-        <Figure label={t("metrics.costDone")} value={usd(s.cost_done_usd)} sub={t("metrics.costOutcomeSub", { median: usd(s.median_cost_done_usd) })} />
-        <Figure label={t("metrics.costShort")} value={usd(s.cost_short_usd)} sub={t("metrics.costOutcomeSub", { median: usd(s.median_cost_short_usd) })} />
-      </div>
-      <div className="m-split m-cost-split">
-        <Breakdown title={t("metrics.costParts")} n={s.cost_usd > 0 ? 1 : 0} count={usd(s.cost_usd)} empty={t("metrics.noCost")}>
-          {parts
-            .filter((p) => s.cost_parts[p])
-            .map((p) => (
-              <Line key={p} label={t(("cost.part." + p) as Key)} n={1} value={usd(s.cost_parts[p])} />
-            ))}
-        </Breakdown>
-        <Breakdown title={t("metrics.costliest")} n={s.costliest.length} empty={t("metrics.noCost")}>
-          {s.costliest.map((c) => (
-            <a className="m-line m-costly" key={c.id} {...link("/tasks/" + c.id)}>
-              <StatusIcon state={c.state} />
-              <span className="m-why">{c.task}</span>
-              <span className="num">{usd(c.usd)}</span>
-            </a>
-          ))}
-        </Breakdown>
-      </div>
-      <div className="m-cost-note faint">{t("cost.note")}</div>
     </div>
   );
 }

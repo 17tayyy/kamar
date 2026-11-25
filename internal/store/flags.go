@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -83,4 +84,41 @@ func (s *Store) FlagsWith(prefix string) (map[string]string, error) {
 		out[name[len(prefix):]] = value
 	}
 	return out, rows.Err()
+}
+
+// BranchCI is how GitHub Actions went on the latest pushes to a repository's main branch, as kamar last read them.
+// State is "passing", "failing" or "running"; Since is when it started failing, or when it last passed.
+type BranchCI struct {
+	Branch   string    `json:"branch"`
+	State    string    `json:"state"`
+	Workflow string    `json:"workflow,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	Since    time.Time `json:"since"`
+	Read     time.Time `json:"read"`
+}
+
+// SetBranchCI keeps how the CI of a repository's main branch went, or forgets it with nil.
+func (s *Store) SetBranchCI(repo string, ci *BranchCI) error {
+	value := ""
+	if ci != nil {
+		b, err := json.Marshal(ci)
+		if err != nil {
+			return err
+		}
+		value = string(b)
+	}
+	return s.SetFlag("ci:"+repo, value)
+}
+
+// BranchCIOf is what SetBranchCI kept of a repository, and whether it kept anything.
+func (s *Store) BranchCIOf(repo string) (BranchCI, bool, error) {
+	value, _, err := s.Flag("ci:" + repo)
+	if err != nil || value == "" {
+		return BranchCI{}, false, err
+	}
+	var ci BranchCI
+	if err := json.Unmarshal([]byte(value), &ci); err != nil {
+		return BranchCI{}, false, nil
+	}
+	return ci, true, nil
 }

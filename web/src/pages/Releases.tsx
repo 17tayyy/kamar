@@ -15,6 +15,7 @@ import { copyLink } from "../components/Menu";
 import { toast } from "../components/Toast";
 import { releasePath } from "./Release";
 import { actorName, nextPath } from "./NextRelease";
+import { ReleaseRepos, releaseRepos } from "./ReleasesNav";
 
 // ReleaseItems are what a release can do, on a right click on it.
 function ReleaseItems({ r, close }: { r: Release; close: () => void }) {
@@ -79,6 +80,12 @@ export function Releases() {
         {data?.length === 0 && pending.length === 0 && <Empty kind="shipped" title={t("releases.empty")} desc={t("releases.none")} />}
         {data && (data.length > 0 || pending.length > 0) && (
           <div className="timeline">
+            {releaseRepos(status).length > 0 && (
+              <div className="rn rn-phone mobile-only">
+                <div className="side-label">{t("relnav.byRepo")}</div>
+                <ReleaseRepos repos={releaseRepos(status)} />
+              </div>
+            )}
             {latest.size > 0 && (
               <div className="prod-now">
                 {[...latest.values()].map((r) => (

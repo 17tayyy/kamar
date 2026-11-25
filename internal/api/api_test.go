@@ -667,6 +667,19 @@ func TestAPairedDeviceConnectsItsComputer(t *testing.T) {
 		t.Fatalf("the computer asking for work with its token: %d %s", code, body)
 	}
 	k.token = app
+	older, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Older\nmore", Machine: "desk"})
+	k.s.Store.Start(older.ID)
+	k.s.Store.Finish(older.ID, store.Done, nil, "")
+	ended, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Ended last\nmore", Machine: "desk"})
+	k.s.Store.Start(ended.ID)
+	time.Sleep(10 * time.Millisecond)
+	k.s.Store.Finish(ended.ID, store.Failed, nil, "it broke")
+	_, body = k.do("GET", "/api/machines", "")
+	var ms []machineView
+	json.Unmarshal([]byte(body), &ms)
+	if len(ms) != 1 || ms[0].Last == nil || ms[0].Last.ID != ended.ID || ms[0].Last.Task != "Ended last" || ms[0].Last.State != "failed" {
+		t.Errorf("machines = %s", body)
+	}
 	code, body = k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
 	json.Unmarshal([]byte(body), &got)
 	if code != 200 {

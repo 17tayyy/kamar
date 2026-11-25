@@ -1,0 +1,82 @@
+package watch
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/github"
+)
+
+func TestCIOfTheMainBranch(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 9, 0, 0, 0, time.UTC) }
+	run := func(name, status, conclusion string, d int) github.Run {
+		return github.Run{Workflow: name, Branch: "main", Event: "push", Status: status, Conclusion: conclusion, Created: day(d), URL: name + "/" + conclusion}
+	}
+	for _, c := range []struct {
+		name  string
+		runs  []github.Run
+		state string
+		since int
+		flow  string
+	}{
+		{"every workflow passed", []github.Run{run("test", "completed", "success", 20), run("deploy", "completed", "success", 19)}, "passing", 20, "test"},
+		{"failing since the first failure in a row",
+			[]github.Run{run("deploy", "completed", "failure", 22), run("test", "completed", "success", 22), run("deploy", "completed", "startup_failure", 18),
+				run("deploy", "completed", "success", 17)}, "failing", 18, "deploy"},
+		{"a run in progress does not hide a failure", []github.Run{run("deploy", "in_progress", "", 23), run("deploy", "completed", "failure", 21)}, "failing", 21, "deploy"},
+		{"none completed yet", []github.Run{run("deploy", "queued", "", 23)}, "running", 23, "deploy"},
+		{"the oldest failure of two workflows", []github.Run{run("a", "completed", "failure", 21), run("b", "completed", "timed_out", 19)}, "failing", 19, "b"},
+	} {
+		ci, ok := CIOf(c.runs, "main")
+		if !ok || ci.State != c.state || !ci.Since.Equal(day(c.since)) || ci.Workflow != c.flow || ci.Branch != "main" {
+			t.Errorf("%s: %+v, %v", c.name, ci, ok)
+		}
+	}
+	other := github.Run{Workflow: "x", Branch: "feature", Event: "push", Status: "completed", Conclusion: "failure"}
+	pr := github.Run{Workflow: "x", Branch: "main", Event: "pull_request", Status: "completed", Conclusion: "failure"}
+	if _, ok := CIOf([]github.Run{other, pr}, "main"); ok {
+		t.Error("runs of other branches or of pull requests say how main goes")
+	}
+}
+
+func TestSyncKeepsHowTheCIOfTheMainBranchGoes(t *testing.T) {
+	w := newWorld(t)
+	asked := ""
+	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/actions/runs") {
+			return false
+		}
+		asked = r.URL.Query().Get("branch")
+		rw.Write([]byte(`{"workflow_runs":[
+			{"id":2,"name":"deploy","head_branch":"main","event":"push","status":"completed","conclusion":"failure","created_at":"2026-11-20T10:00:00Z","html_url":"https://ci/2"},
+			{"id":1,"name":"deploy","head_branch":"main","event":"push","status":"completed","conclusion":"failure","created_at":"2026-11-18T10:00:00Z","html_url":"https://ci/1"}]}`))
+		return true
+	}
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ci, ok, err := w.store.BranchCIOf("acme/api")
+	if err != nil || !ok || asked != "main" || ci.State != "failing" || ci.URL != "https://ci/2" || ci.Since.Format(time.DateOnly) != "2026-11-18" || ci.Read.IsZero() {
+		t.Errorf("ci = %+v, %v, %v; asked for %q", ci, ok, err, asked)
+	}
+}
+
+func TestSyncGoesOnWhenGitHubDoesNotShowTheRuns(t *testing.T) {
+	w := newWorld(t)
+	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/actions/runs") {
+			return false
+		}
+		rw.WriteHeader(http.StatusForbidden)
+		return true
+	}
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := w.store.BranchCIOf("acme/api"); ok {
+		t.Error("kamar keeps a CI it could not read")
+	}
+}
