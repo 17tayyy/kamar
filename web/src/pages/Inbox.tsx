@@ -138,7 +138,7 @@ export function useInbox(on: boolean): InboxData {
         notices.push({ key: "paused", tone: "orange", title: t("queue.paused"), detail: status.queue_paused_why, at: status.queue_paused_since, to: "/tasks" });
       const plan = status.plan;
       if (plan?.held_until)
-        notices.push({ key: "held", tone: "orange", title: t("plan.held", { when: clockAt(plan.held_until) }), detail: planRead(plan), at: plan.as_of, to: "/agents" });
+        notices.push({ key: "held", tone: "orange", title: t("plan.heldShort"), detail: planRead(plan), at: plan.as_of, to: "/agents" });
       for (const task of status.running)
         notices.push({ key: "run:" + task.id, tone: "blue", title: t("inbox.notice.running", { task: firstLine(task.task) }), detail: task.machine, at: task.started || task.created, to: "/tasks/" + task.id });
       if (status.queued.length)
