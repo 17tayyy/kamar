@@ -108,6 +108,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		}
 		r.ID = t.ID
 		r.Worktree = repo.Worktree{Dir: filepath.Join(data, "worktrees", t.ID), Branch: "kamar/" + t.ID, Base: "main"}
+		stamp(&r, now)
 		report, err := json.Marshal(r)
 		if err != nil {
 			return err
@@ -261,7 +262,7 @@ Done when:
 func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) error {
 	name := got.Repo
 	test := gates.Gate{Name: "test", Command: "sh test.sh"}
-	t, err := s.Add(store.Task{Source: source, Text: aloneText, Gates: []gates.Gate{test}, WantsPR: true})
+	t, err := s.Add(store.Task{Source: source, Text: aloneText, Issue: "DEMO-17", Gates: []gates.Gate{test}, WantsPR: true})
 	if err != nil {
 		return err
 	}
@@ -281,6 +282,7 @@ func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		Commits: []string{"feat: greet in Galician"},
 		Log:     []repo.Made{{SHA: "h17", Subject: "feat: greet in Galician", Author: "Kamar Verify", Date: now.Add(-20 * time.Minute)}},
 	}
+	stamp(&r, now)
 	report, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -457,9 +459,11 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	return s.SetPR(before, 16, pr(16))
 }
 
-// paid is res as a run that cost usd, with tokens in the proportions of a real one, mostly reads of the cache.
+// paid is res as a run that cost usd, with tokens in the proportions of a real one, mostly reads of the cache, and as
+// long as one that costs that takes.
 func paid(res agent.Result, usd float64) agent.Result {
 	res.CostUSD = usd
+	res.Duration = time.Duration(usd * float64(6*time.Minute)).Round(time.Second)
 	res.Tokens = agent.Tokens{Input: int64(usd * 40), Output: int64(usd * 9000), CacheWrite: int64(usd * 45000), CacheRead: int64(usd * 700000)}
 	return res
 }
@@ -472,6 +476,20 @@ func after(res agent.Result, before float64) agent.Result {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// stamp gives the rounds of a seeded task the times kamar keeps of them, all at when it was seeded, as it starts then.
+func stamp(r *factory.Report, at time.Time) {
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
+		rd.Started, rd.Worked, rd.Ended = at, at, at
+		if rd.Tried {
+			rd.TriedAt = at
+		}
+		if rd.Review != nil {
+			rd.Review.At = at
+		}
+	}
+}
 
 // costOnly is res as kamar kept it before it read the tokens: its cost alone.
 func costOnly(res agent.Result) agent.Result {

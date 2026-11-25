@@ -93,10 +93,12 @@ func world(t *testing.T) (*Server, map[string]string) {
 		ids[name] = task.ID
 	}
 	s.Start(ids["done"])
-	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's"}, Rounds: []factory.Round{{Number: 1,
-		Agent:  agent.Result{Text: "Retried the webhooks.", Turns: 4, SessionID: "s-42"},
-		Proofs: []factory.Proof{{Point: "It retries", Files: []string{"go-test.txt"}}, {Point: "CI passes", NotDone: "it runs on the PR"}},
-		Review: &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}}}}})
+	roundAt := time.Date(2026, 11, 25, 10, 2, 0, 0, time.UTC)
+	r, _ := json.Marshal(factory.Report{Commits: []string{"feat: retry"}, Worktree: repo.Worktree{Dir: "/w/it's", Branch: "kamar/retry"}, Rounds: []factory.Round{{Number: 1,
+		Agent:   agent.Result{Text: "Retried the webhooks.", Turns: 4, SessionID: "s-42"},
+		Proofs:  []factory.Proof{{Point: "It retries", Files: []string{"go-test.txt"}}, {Point: "CI passes", NotDone: "it runs on the PR"}},
+		Review:  &factory.Review{Summary: "Fine.", Findings: []factory.Finding{{File: "a.go", Severity: "minor", Problem: "a name"}}, At: roundAt.Add(3 * time.Minute)},
+		Started: roundAt, Worked: roundAt.Add(2 * time.Minute), Ended: roundAt.Add(3 * time.Minute)}}})
 	s.Finish(ids["done"], store.Done, r, "")
 	s.SetPR(ids["done"], 7, "https://github.com/acme/api/pull/7")
 	s.Start(ids["running"])
@@ -229,6 +231,13 @@ func TestTasksAndWhatCameOfThem(t *testing.T) {
 	}
 	if p := v.Rounds[0].Proofs; len(p) != 2 || p[0].Files[0] != "go-test.txt" || p[1].NotDone != "it runs on the PR" {
 		t.Errorf("the evidence map = %+v", p)
+	}
+	if rd := v.Rounds[0]; rd.Started == nil || !rd.Started.Equal(time.Date(2026, 11, 25, 10, 2, 0, 0, time.UTC)) || rd.Worked == nil ||
+		!rd.Worked.Equal(rd.Started.Add(2*time.Minute)) || rd.TriedAt != nil || rd.Review.At == nil || rd.Ended == nil || !rd.Review.At.Equal(*rd.Ended) {
+		t.Errorf("the round's times = %+v, its review's %v", rd, rd.Review.At)
+	}
+	if v.Branch != "kamar/retry" {
+		t.Errorf("branch = %q", v.Branch)
 	}
 	if v.Resume != `cd '/w/it'\''s' && claude --resume s-42` || v.ResumeOn != "server" {
 		t.Errorf("going on in Claude Code: %q on %q", v.Resume, v.ResumeOn)

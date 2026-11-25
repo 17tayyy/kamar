@@ -79,7 +79,12 @@ export interface Round {
   proofs?: Proof[];
   unproven?: string[];
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
-  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string };
+  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
+  // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
+  started?: string;
+  worked?: string;
+  tried_at?: string;
+  ended?: string;
 }
 
 export interface TaskView extends TaskLine {
@@ -92,6 +97,7 @@ export interface TaskView extends TaskLine {
   commits?: string[];
   changes?: string;
   worktree?: string;
+  branch?: string;
   resume?: string;
   resume_on?: string;
   can_go_on?: boolean;
@@ -127,12 +133,13 @@ export interface Tokens {
 
 export type CostPart = RoundReason | "plan" | "trial" | "reviewer" | "learn" | "notes";
 
-// Cost is what the runs of a task cost, as Claude Code estimates it at API prices, in all and by part; tokens are
-// missing for the tasks of before kamar kept them.
+// Cost is what the runs of a task cost, as Claude Code estimates it at API prices, and how long they took, in all and
+// by part; tokens are missing for the tasks of before kamar kept them.
 export interface Cost {
   usd: number;
   tokens?: Tokens;
-  parts: { part: CostPart; runs: number; usd: number; tokens?: Tokens }[];
+  seconds?: number;
+  parts: { part: CostPart; runs: number; usd: number; tokens?: Tokens; seconds?: number }[];
 }
 
 export interface Item {
