@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { oneInFlight } from "./flight";
 import { locale } from "./i18n";
 
 export type TaskState = "backlog" | "queued" | "running" | "stopping" | "waiting" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
@@ -643,30 +644,37 @@ function remember(path: string, value: unknown) {
   if (seen.size > 300) seen.delete(seen.keys().next().value as string);
 }
 
+// fetched asks for an address with one request in flight at a time, so that a slow kamar does not pile them up.
+const fetched = oneInFlight((path) => api<unknown>(path));
+
 export function useData<T>(path: string | null): { data: T | undefined; error: string | undefined; reload: () => void } {
   const [data, setData] = useState<T | undefined>(() => (path ? (seen.get(path) as T | undefined) : undefined));
   const [error, setError] = useState<string>();
   const current = useRef(path);
   current.current = path;
-  const load = useCallback(() => {
-    if (!path) return;
-    api<T>(path)
-      .then((d) => {
-        remember(path, d);
-        if (current.current === path) {
-          setData(d);
-          setError(undefined);
-        }
-      })
-      .catch((e: Error) => {
-        if (current.current === path) setError(e.message);
-      });
-  }, [path]);
+  const ask = useCallback(
+    (fresh: boolean) => {
+      if (!path) return;
+      (fetched(path, fresh) as Promise<T>)
+        .then((d) => {
+          remember(path, d);
+          if (current.current === path) {
+            setData(d);
+            setError(undefined);
+          }
+        })
+        .catch((e: Error) => {
+          if (current.current === path) setError(e.message);
+        });
+    },
+    [path],
+  );
+  const load = useCallback(() => ask(true), [ask]);
   useEffect(() => {
     setData(path ? (seen.get(path) as T | undefined) : undefined);
     setError(undefined);
-    load();
-  }, [load]);
+    ask(false);
+  }, [ask]);
   const timer = useRef<number | undefined>(undefined);
   useLive((e) => {
     if (e.type !== "changed") return;
@@ -687,27 +695,31 @@ export function usePaged<T>(path: string | null, after: (last: T) => string, pag
   current.current = path;
   const shown = useRef(pageSize);
   const join = (p: string, q: string) => p + (p.includes("?") ? "&" : "?") + q;
-  const load = useCallback(() => {
-    if (!path) return;
-    const want = Math.min(Math.max(shown.current, pageSize), 200);
-    api<T[]>(join(path, "limit=" + want))
-      .then((got) => {
-        remember("paged:" + path, got);
-        if (current.current !== path) return;
-        setItems(got);
-        setMore(got.length === want);
-        setError(undefined);
-      })
-      .catch((e: Error) => current.current === path && setError(e.message));
-  }, [path, pageSize]);
+  const ask = useCallback(
+    (fresh: boolean) => {
+      if (!path) return;
+      const want = Math.min(Math.max(shown.current, pageSize), 200);
+      (fetched(join(path, "limit=" + want), fresh) as Promise<T[]>)
+        .then((got) => {
+          remember("paged:" + path, got);
+          if (current.current !== path) return;
+          setItems(got);
+          setMore(got.length === want);
+          setError(undefined);
+        })
+        .catch((e: Error) => current.current === path && setError(e.message));
+    },
+    [path, pageSize],
+  );
+  const load = useCallback(() => ask(true), [ask]);
   useEffect(() => {
     shown.current = pageSize;
     const kept = path ? (seen.get("paged:" + path) as T[] | undefined) : undefined;
     setItems(kept);
     setMore(!!kept && kept.length >= pageSize);
     setError(undefined);
-    load();
-  }, [load, pageSize]);
+    ask(false);
+  }, [ask, pageSize]);
   const timer = useRef<number | undefined>(undefined);
   useLive((e) => {
     if (e.type !== "changed") return;
