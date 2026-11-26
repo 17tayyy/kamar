@@ -293,6 +293,7 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	exec.SetupFor = func(string) string { return ct.Setup }
 	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
 	exec.VerifyFor = func(string) string { return ct.Verify }
+	exec.Live = func() (time.Duration, int) { return ct.LiveEvery, ct.LiveLimit }
 	if author != "" && w.Identity != nil {
 		if id, ok := w.Identity(author); ok {
 			exec.IdentityFor = func(string) (repo.Identity, bool) { return id, true }

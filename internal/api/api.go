@@ -236,6 +236,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/report", s.workReport)
+	paired("POST /api/worker/tasks/{id}/live", s.workLive)
 	paired("POST /api/worker/tasks/{id}/planned", s.workPlanned)
 	paired("POST /api/worker/tasks/{id}/pr", s.workPR)
 	paired("POST /api/worker/tasks/{id}/published", s.workPublished)

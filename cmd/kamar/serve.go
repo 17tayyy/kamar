@@ -120,6 +120,10 @@ func newServeCmd() *cobra.Command {
 			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 			e := k.exec(f)
 			e.Steer = true
+			e.Live = func() (time.Duration, int) {
+				l := cfg.Get().Live
+				return l.Interval(), l.Limit()
+			}
 			e.IdentityFor = func(source string) (repo.Identity, bool) {
 				c := cfg.Get()
 				p := c.ProjectNamed(c.ProjectOf(source))

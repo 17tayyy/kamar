@@ -1,5 +1,5 @@
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, ExternalLink, FileCode2, GitCommitHorizontal, MessageSquarePlus, Rows2, Search, Send, Trash2 } from "lucide-react";
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, useData } from "../api";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
@@ -17,6 +17,8 @@ export interface Patch {
   additions: number;
   deletions: number;
   patch?: string;
+  // touched is when the file was last written, in the changes of a task that runs.
+  touched?: string;
 }
 
 export interface Commit {
@@ -368,6 +370,7 @@ function FileDiff({
           {f.additions > 0 && <span className="plus">+{f.additions}</span>}
           {f.deletions > 0 && <span className="minus">−{f.deletions}</span>}
         </span>
+        {f.touched && <span className="cd-touched faint">{ago(f.touched)}</span>}
         <label className="cd-viewed">
           <input type="checkbox" className="check" checked={viewed} onChange={(e) => onViewed(e.target.checked)} /> {t("changes.viewed")}
         </label>
@@ -397,6 +400,26 @@ function fingerprint(patch?: string): string {
   const p = patch || "";
   for (let i = 0; i < p.length; i++) h = ((h << 5) + h + p.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36) + ":" + p.length;
+}
+
+// scroller is the element that scrolls el: the nearest ancestor that scrolls, or the page.
+function scroller(el: HTMLElement | null): HTMLElement {
+  for (let p = el; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return (document.scrollingElement as HTMLElement) || document.documentElement;
+}
+
+// anchorOf is the first file whose diff shows at the top of what scrolls, and how far from the top it is.
+function anchorOf(main: HTMLElement | null): { id: string; top: number } | null {
+  if (!main) return null;
+  const top = Math.max(scroller(main).getBoundingClientRect().top, 0);
+  for (const el of main.querySelectorAll<HTMLElement>(".cd-file")) {
+    const r = el.getBoundingClientRect();
+    if (r.bottom > top) return { id: el.id, top: r.top };
+  }
+  return null;
 }
 
 function readViewed(key: string): Record<string, string | boolean> {
@@ -464,6 +487,21 @@ export function ChangesView({
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [q, setQ] = useState("");
   const main = useRef<HTMLDivElement>(null);
+  // When the files change under the user, as those of a task that runs do, the file they read stays where it was.
+  const shownFiles = useRef(all);
+  const kept = useRef<{ id: string; top: number } | null>(null);
+  if (shownFiles.current !== all) {
+    shownFiles.current = all;
+    kept.current = anchorOf(main.current);
+  }
+  useLayoutEffect(() => {
+    const a = kept.current;
+    kept.current = null;
+    const el = a && document.getElementById(a.id);
+    if (!a || !el || !main.current) return;
+    const moved = el.getBoundingClientRect().top - a.top;
+    if (moved) scroller(main.current).scrollTop += moved;
+  }, [all]);
   useEffect(() => setViewed(readViewed(key)), [key]);
   useEffect(() => {
     try {
@@ -590,12 +628,46 @@ export function Changes({ repo, number, url }: { repo: string; number: string; h
   return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
 }
 
-// TaskChanges is what a task's branch changed, as its run left it.
-export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: string; state?: string; canGoOn?: boolean }) {
-  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[]; rounds?: { number: number; files: Patch[] }[] }>(
-    `/tasks/${id}/changes`,
+// LiveTag says the changes are those of a task that runs, as they were a moment ago.
+function LiveTag({ at }: { at: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const s = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 1000));
+  return (
+    <span className="cd-live" title={new Date(at).toLocaleString()}>
+      <span className="cd-live-dot pulse" aria-hidden="true" />
+      {s < 60 ? t("changes.live", { s }) : t("changes.liveAgo", { ago: ago(at) })}
+    </span>
   );
+}
+
+interface TaskChangesData {
+  files: Patch[];
+  commits: { sha: string; subject: string; author: string; date: string }[];
+  rounds?: { number: number; files: Patch[] }[];
+  // live says they are what the task's worktree changes now, as it was at at, while it runs.
+  live?: boolean;
+  at?: string;
+  // every is how often, in seconds, to ask again while the task runs; 0 when they do not follow it.
+  every?: number;
+}
+
+// TaskChanges is what a task's branch changed, as its run left it, or, while it runs, as its worktree is now.
+export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: string; state?: string; canGoOn?: boolean }) {
+  const { data, error, reload } = useData<TaskChangesData>(`/tasks/${id}/changes`);
   const [round, setRound] = useState(0);
+  const running = state === "running";
+  const every = running ? data?.every || 0 : 0;
+  useEffect(() => {
+    if (!every) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") reload();
+    }, every * 1000);
+    return () => window.clearInterval(timer);
+  }, [every, reload]);
   if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
   if (!data)
     return (
@@ -605,7 +677,6 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
     );
   const commits = data.commits.map((c) => ({ sha: c.sha, message: c.subject, author: c.author, date: c.date }));
   // Comments go to the task's agent: while it works it reads them at once, and once it ended it goes on with them.
-  const running = state === "running";
   const review: Review = {
     key: "task:" + id,
     send: (text) => (running ? api(`/tasks/${id}/say`, { text }) : api(`/tasks/${id}/answer`, { answer: text })),
@@ -613,24 +684,29 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
   };
   const rounds = data.rounds || [];
   const shown = round ? rounds.find((r) => r.number === round)?.files || data.files : data.files;
-  const bar = rounds.length > 1 && (
-    <div className="seg" role="group" aria-label={t("changes.round", { n: "" })}>
-      <button className={round === 0 ? "on" : ""} onClick={() => setRound(0)}>
-        {t("changes.allRounds")}
-      </button>
-      {[...rounds].reverse().map((r) => (
-        <button key={r.number} className={round === r.number ? "on" : ""} onClick={() => setRound(r.number)}>
-          {t("changes.round", { n: r.number })}
+  const live = running && data.live && data.at;
+  const bar = live ? (
+    <LiveTag at={data.at!} />
+  ) : (
+    rounds.length > 1 && (
+      <div className="seg" role="group" aria-label={t("changes.round", { n: "" })}>
+        <button className={round === 0 ? "on" : ""} onClick={() => setRound(0)}>
+          {t("changes.allRounds")}
         </button>
-      ))}
-    </div>
+        {[...rounds].reverse().map((r) => (
+          <button key={r.number} className={round === r.number ? "on" : ""} onClick={() => setRound(r.number)}>
+            {t("changes.round", { n: r.number })}
+          </button>
+        ))}
+      </div>
+    )
   );
   return (
     <ChangesView
       files={shown}
       bar={bar}
       commits={commits}
-      viewedKey={`kamar:viewed:task:${id}` + (round ? ":r" + round : "")}
+      viewedKey={`kamar:viewed:task:${id}` + (round && !live ? ":r" + round : "")}
       commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined}
       review={review}
     />

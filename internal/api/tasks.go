@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -21,12 +23,41 @@ func (s *Server) taskOf(w http.ResponseWriter, r *http.Request) (store.Task, boo
 	return t, true
 }
 
-// taskChanges is what a task's branch changed, file by file, and its commits, as its run left them.
+// taskChanges is what a task's branch changed, file by file, and its commits: as its worktree is now while it runs and
+// its run says so, or else as its run left them.
 func (s *Server) taskChanges(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.taskOf(w, r)
 	if !ok {
 		return
 	}
+	// While the task runs, what its worktree changes now, as its run last sent it, and how often the tab asks again.
+	if t.State == store.Running {
+		every := 0
+		if s.Config != nil {
+			every = int(s.Config.Get().Live.Interval() / time.Second)
+		}
+		if data, at, err := s.Store.LiveChangesOf(t.ID); err == nil && data != nil && !at.Before(t.Started.Truncate(time.Second)) {
+			var now queue.LiveChanges
+			if err := json.Unmarshal(data, &now); err == nil {
+				if now.Files == nil {
+					now.Files = []repo.Touched{}
+				}
+				if now.Commits == nil {
+					now.Commits = []repo.Made{}
+				}
+				reply(w, http.StatusOK, map[string]any{"files": now.Files, "commits": now.Commits, "pr": t.PRURL,
+					"rounds": []any{}, "live": true, "at": now.At, "every": every})
+				return
+			}
+		}
+		s.changesOf(w, t, every)
+		return
+	}
+	s.changesOf(w, t, 0)
+}
+
+// changesOf answers with what a task's branch changed as its report says, and how often to ask again, if at all.
+func (s *Server) changesOf(w http.ResponseWriter, t store.Task, every int) {
 	var rep struct {
 		Log     []repo.Made   `json:"Log"`
 		Changes []repo.Change `json:"Changes"`
@@ -58,7 +89,7 @@ func (s *Server) taskChanges(w http.ResponseWriter, r *http.Request) {
 	if len(rounds) < 2 {
 		rounds = []roundChanges{}
 	}
-	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL, "rounds": rounds})
+	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL, "rounds": rounds, "every": every})
 }
 
 // duplicateTask makes a new task asking the same on the same repository, in the backlog or started at once.
