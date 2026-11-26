@@ -4,6 +4,7 @@ package chat
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,8 +23,10 @@ const (
 	Cost             = "cost"
 	TurnEnd          = "turn_end"
 	Notice           = "notice"
-	Delta            = "delta"
-	State            = "state"
+	// ToolDetail is more of a call to a tool that came apart from its result, such as the instructions of a skill.
+	ToolDetail = "tool_detail"
+	Delta      = "delta"
+	State      = "state"
 )
 
 // The notices kamar adds to a conversation, by code, for the apps to say in the user's language.
@@ -85,8 +88,18 @@ type Read struct {
 // maxOutput is the most of a tool's output kamar keeps.
 const maxOutput = 64 << 10
 
-// ReadLine reads a line of Claude Code's output.
-func ReadLine(line []byte) Read {
+// ReadLine reads a line of Claude Code's output on its own, without the lines before it.
+func ReadLine(line []byte) Read { return new(Reader).Line(line) }
+
+// Reader reads the lines of one Claude Code's output in order, remembering what a line needs of those before it: the
+// calls to Skill whose instructions have not come yet, which Claude Code sends after their result as a message of
+// its own.
+type Reader struct {
+	skills []string
+}
+
+// Line reads the next line of Claude Code's output.
+func (rd *Reader) Line(line []byte) Read {
 	var r Read
 	var head struct {
 		Type      string `json:"type"`
@@ -94,6 +107,9 @@ func ReadLine(line []byte) Read {
 		SessionID string `json:"session_id"`
 		Model     string `json:"model"`
 		Title     string `json:"title"`
+		// Synthetic and Meta mark a message Claude Code adds as the user's, not one the user wrote.
+		Synthetic bool `json:"isSynthetic"`
+		Meta      bool `json:"isMeta"`
 	}
 	if json.Unmarshal(line, &head) != nil {
 		return r
@@ -154,7 +170,11 @@ func ReadLine(line []byte) Read {
 		if json.Unmarshal(e.Message.Content, &blocks) != nil {
 			var text string
 			if json.Unmarshal(e.Message.Content, &text) == nil && strings.TrimSpace(text) != "" && head.Type == "user" {
-				add(Event{Kind: Notice, Text: text})
+				if head.Synthetic || head.Meta {
+					rd.added(text, add)
+				} else {
+					add(Event{Kind: Notice, Text: text})
+				}
 			}
 			break
 		}
@@ -162,6 +182,8 @@ func ReadLine(line []byte) Read {
 			switch {
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && head.Type == "assistant":
 				add(Event{Kind: Text, Text: b.Text})
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && (head.Synthetic || head.Meta):
+				rd.added(b.Text, add)
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "":
 				if strings.HasPrefix(b.Text, "[Request interrupted") {
 					add(Event{Kind: Notice, Code: NoticeInterrupted})
@@ -171,8 +193,14 @@ func ReadLine(line []byte) Read {
 			case b.Type == "thinking" && strings.TrimSpace(b.Thinking) != "":
 				add(Event{Kind: Thinking, Text: b.Thinking})
 			case b.Type == "tool_use":
+				if b.Name == SkillTool {
+					rd.skills = append(rd.skills, b.ID)
+				}
 				add(Event{Kind: ToolUse, Tool: b.Name, ToolID: b.ID, Input: b.Input})
 			case b.Type == "tool_result":
+				if b.IsError {
+					rd.skills = slices.DeleteFunc(rd.skills, func(id string) bool { return id == b.ToolUseID })
+				}
 				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError})
 			}
 		}
@@ -205,6 +233,20 @@ func ReadLine(line []byte) Read {
 		add(end)
 	}
 	return r
+}
+
+// SkillTool is Claude Code's tool that loads a skill.
+const SkillTool = "Skill"
+
+// added takes what Claude Code adds to the conversation as the user's: the instructions of a skill go with the call
+// that loaded it, as its detail; the rest, such as the context of hooks and its reminders, is not shown.
+func (rd *Reader) added(text string, add func(Event)) {
+	if len(rd.skills) == 0 {
+		return
+	}
+	id := rd.skills[0]
+	rd.skills = rd.skills[1:]
+	add(Event{Kind: ToolDetail, ToolID: id, Text: clip(text, maxOutput)})
 }
 
 // output is a tool result's content as text: it comes as a string or as blocks of text and images.

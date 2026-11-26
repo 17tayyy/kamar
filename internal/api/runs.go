@@ -199,6 +199,7 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 	}
 	st.From, st.Size = offset, offset
 	br := bufio.NewReaderSize(f, 64<<10)
+	var rd chat.Reader
 	for {
 		line, err := br.ReadBytes('\n')
 		if err != nil {
@@ -218,7 +219,7 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 			st.Events = append(st.Events, chat.Event{Kind: chat.User, Text: head.Text, At: head.At})
 			continue
 		}
-		for _, e := range chat.ReadLine(line).Events {
+		for _, e := range rd.Line(line).Events {
 			if e.Kept() {
 				// A run's log does not say when each line came.
 				e.At = time.Time{}
