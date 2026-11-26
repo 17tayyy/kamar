@@ -250,6 +250,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats", s.createChat)
 	paired("GET /api/chats/{id}", s.getChat)
 	paired("GET /api/chats/{id}/events", s.chatStream)
+	paired("GET /api/chats/{id}/files/{file}", s.chatFile)
 	paired("POST /api/chats/{id}/messages", s.sayChat)
 	paired("POST /api/chats/{id}/interrupt", s.interruptChat)
 	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)

@@ -47,7 +47,7 @@ export function Rail({ section, waiting }: { section: string; waiting: number })
   );
 }
 
-const extra = ["chat", "pulls", "agents", "memory", "settings"];
+const extra = ["pulls", "agents", "memory", "settings"];
 
 // Tabbar is the sections on a phone: the four most used, and More with the rest and the settings.
 export function Tabbar({ section, waiting }: { section: string; waiting: number }) {

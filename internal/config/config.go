@@ -110,11 +110,15 @@ func (c Config) OOMScoreAdj() int {
 // Chat is how the user's conversations with Claude Code run: on one of the user's computers when one has a free
 // slot, or else on kamar's server, in up to ServerSlots at once (2 unless set; 0 is the default too, and a negative
 // number runs none there). Permission is the permission mode a new one starts in, auto unless set; Idle how long one
-// may wait for the user before its Claude Code stops, to start again on the next message, 30m unless set.
+// may wait for the user before its Claude Code stops, to start again on the next message, 30m unless set. AttachMB is
+// the most megabytes of files a message may carry, 20 unless set; Dictation off hides the microphone of the box,
+// which only shows where the browser turns speech into text on the device itself.
 type Chat struct {
 	ServerSlots int    `yaml:"server_slots,omitempty" json:"server_slots"`
 	Permission  string `yaml:"permission,omitempty" json:"permission"`
 	Idle        string `yaml:"idle,omitempty" json:"idle"`
+	AttachMB    int    `yaml:"attach_mb,omitempty" json:"attach_mb"`
+	Dictation   *bool  `yaml:"dictation,omitempty" json:"dictation"`
 }
 
 // What conversations keep to unless kamar.yaml says otherwise.
@@ -122,6 +126,9 @@ const (
 	DefaultChatSlots      = 2
 	DefaultChatPermission = "auto"
 	DefaultChatIdle       = 30 * time.Minute
+	DefaultChatAttachMB   = 20
+	// MaxChatAttachMB is the most a message may carry, as a computer takes the files of a message with the message.
+	MaxChatAttachMB = 40
 )
 
 // PermissionModes are the permission modes of Claude Code a conversation may run in.
@@ -153,6 +160,18 @@ func (c Chat) Quiet() time.Duration {
 	}
 	return DefaultChatIdle
 }
+
+// AttachLimit is the most bytes of files a message to a conversation may carry.
+func (c Chat) AttachLimit() int {
+	mb := c.AttachMB
+	if mb <= 0 {
+		mb = DefaultChatAttachMB
+	}
+	return min(mb, MaxChatAttachMB) << 20
+}
+
+// Dictates says whether the box offers dictation where the browser can.
+func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
 
 // Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,
 // looking every Every, once no task runs; if tasks still run after Wait, it pauses the queue until they end. API is

@@ -471,8 +471,9 @@ func (s *Server) writeChat(c store.ClaudeChat, line []byte) error {
 
 var errChatClosed = errors.New("this conversation is closed")
 
-// sayToChat has a conversation's Claude Code read what the user says, starting it again when it stopped.
-func (s *Server) sayToChat(ctx context.Context, id, text string) error {
+// sayToChat has a conversation's Claude Code read what the user says, with the files attached to it, starting it
+// again when it stopped.
+func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.Attachment) error {
 	c, err := s.Store.GetChat(id)
 	if err != nil {
 		return err
@@ -486,12 +487,37 @@ func (s *Server) sayToChat(ctx context.Context, id, text string) error {
 	if c, err = s.Store.GetChat(id); err != nil {
 		return err
 	}
+	kept, err := s.keepFiles(id, files)
+	if err != nil {
+		return err
+	}
 	if line, _, _ := strings.Cut(strings.TrimSpace(text), "\n"); line != "" {
 		_ = s.Store.SetChatTitle(id, clip(line, 80), false)
+	} else if len(files) > 0 {
+		_ = s.Store.SetChatTitle(id, clip(files[0].Name, 80), false)
 	}
-	s.addChatEvent(id, chat.Event{Kind: chat.User, Text: text})
+	s.addChatEvent(id, chat.Event{Kind: chat.User, Text: text, Files: kept})
 	s.setChatState(id, store.ChatAnswering)
-	return s.writeChat(c, agent.UserLine(text))
+	if len(files) == 0 {
+		return s.writeChat(c, agent.UserLine(text))
+	}
+	m := chat.Message{Text: text, Files: files}
+	if c.Machine == "" {
+		h := s.chatHost()
+		if h == nil {
+			return chat.ErrNotRunning
+		}
+		return h.Say(c.ID, m)
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.QueueChatCommand(c.ID, c.Device, "say", data); err != nil {
+		return err
+	}
+	s.wakeWorker(c.Device)
+	return nil
 }
 
 // chatFail answers a request about conversations with what went wrong.
@@ -564,13 +590,18 @@ func (s *Server) chatRepo(name string) (string, error) {
 // when it comes with one.
 func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Where      string `json:"where"`
-		Repo       string `json:"repo"`
-		Model      string `json:"model"`
-		Permission string `json:"permission"`
-		Text       string `json:"text"`
+		Where      string            `json:"where"`
+		Repo       string            `json:"repo"`
+		Model      string            `json:"model"`
+		Permission string            `json:"permission"`
+		Text       string            `json:"text"`
+		Files      []chat.Attachment `json:"files"`
 	}
-	if err := read(r, &in); err != nil {
+	if err := s.readSaid(w, r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.checkFiles(in.Files); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -609,8 +640,8 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if text := strings.TrimSpace(in.Text); text != "" {
-		if err := s.sayToChat(r.Context(), c.ID, in.Text); err != nil {
+	if text := strings.TrimSpace(in.Text); text != "" || len(in.Files) > 0 {
+		if err := s.sayToChat(r.Context(), c.ID, in.Text, in.Files); err != nil {
 			chatFail(w, err)
 			return
 		}
@@ -654,13 +685,22 @@ func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) sayChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text string `json:"text"`
+		Text  string            `json:"text"`
+		Files []chat.Attachment `json:"files"`
 	}
-	if err := read(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
-		fail(w, http.StatusBadRequest, errors.New("say something in text"))
+	if err := s.readSaid(w, r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.sayToChat(r.Context(), r.PathValue("id"), in.Text); err != nil {
+	if strings.TrimSpace(in.Text) == "" && len(in.Files) == 0 {
+		fail(w, http.StatusBadRequest, errors.New("say something in text, or attach files"))
+		return
+	}
+	if err := s.checkFiles(in.Files); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.sayToChat(r.Context(), r.PathValue("id"), in.Text, in.Files); err != nil {
 		chatFail(w, err)
 		return
 	}
@@ -826,7 +866,7 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if err := s.sayToChat(r.Context(), n.ID, summarize(c, events)); err != nil {
+	if err := s.sayToChat(r.Context(), n.ID, summarize(c, events), nil); err != nil {
 		chatFail(w, err)
 		return
 	}
@@ -841,6 +881,9 @@ func summarize(c store.ClaudeChat, events []chat.Event) string {
 		switch e.Kind {
 		case chat.User:
 			fmt.Fprintf(&b, "\nUser: %s\n", e.Text)
+			for _, f := range e.Files {
+				fmt.Fprintf(&b, "(the user attached %s, which is not here)\n", f.Name)
+			}
 		case chat.Text:
 			fmt.Fprintf(&b, "\nClaude: %s\n", e.Text)
 		case chat.ToolUse:

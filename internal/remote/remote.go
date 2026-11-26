@@ -122,7 +122,8 @@ func (c Client) do(ctx context.Context, method, path, ctype string, body []byte,
 		return 0, err
 	}
 	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	// The files of a message to a conversation come in the answer to a poll, whole.
+	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
 	if err != nil {
 		return res.StatusCode, err
 	}

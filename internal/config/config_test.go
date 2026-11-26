@@ -288,3 +288,18 @@ func TestConversationsAndTheOOMScoreHaveDefaultsForAnyone(t *testing.T) {
 		t.Errorf("out of range: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
 	}
 }
+
+func TestAttachmentsAndDictationHaveDefaultsForAnyone(t *testing.T) {
+	var c Chat
+	if c.AttachLimit() != 20<<20 || !c.Dictates() {
+		t.Errorf("defaults: %d %v", c.AttachLimit(), c.Dictates())
+	}
+	off := false
+	c = Chat{AttachMB: 5, Dictation: &off}
+	if c.AttachLimit() != 5<<20 || c.Dictates() {
+		t.Errorf("set: %d %v", c.AttachLimit(), c.Dictates())
+	}
+	if c = (Chat{AttachMB: 500}); c.AttachLimit() != MaxChatAttachMB<<20 {
+		t.Errorf("too much: %d", c.AttachLimit())
+	}
+}

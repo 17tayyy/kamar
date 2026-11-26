@@ -4,6 +4,7 @@ import { useState, type PropsWithChildren, type ReactNode } from "react";
 import { useData, type TaskLine } from "../api";
 import { diffOf, kamarRef, mcpName, toolCounts, toolKind, toolSubject, turnOf, type ToolKind, type Turn } from "../chat";
 import { t, tn, type Key } from "../i18n";
+import { usePhone } from "../pages/Settings";
 import { link } from "../router";
 import { Markdown } from "./Markdown";
 import { StatusIcon } from "./Status";
@@ -66,7 +67,14 @@ export function ToolGroup({ startIndex, endIndex, children }: PropsWithChildren<
   );
   const running = useAuiState((s) => s.message.status?.type === "running" && s.message.parts.length - 1 === endIndex);
   const [open, setOpen] = useState<boolean | null>(null);
+  const phone = usePhone();
   const tools = names.split("\n").filter(Boolean);
+  if (phone)
+    return (
+      <ToolChips tools={tools} open={!!open} toggle={() => setOpen(!open)}>
+        {children}
+      </ToolChips>
+    );
   if (tools.length < 3 || tools.some((n) => ["edit", "kamar", "agent"].includes(toolKind(n)))) return <>{children}</>;
   const shown = open ?? running;
   return (
@@ -76,6 +84,34 @@ export function ToolGroup({ startIndex, endIndex, children }: PropsWithChildren<
         {summary(tools)}
       </button>
       {shown && <div className="ch-fold-body ch-tools">{children}</div>}
+    </div>
+  );
+}
+
+const kinds: ToolKind[] = ["command", "read", "edit", "search", "web", "agent", "kamar", "mcp", "other"];
+
+// ToolChips is a run of tools on a phone: a chip for each kind of thing they did, which opens them all.
+function ToolChips({ tools, open, toggle, children }: PropsWithChildren<{ tools: string[]; open: boolean; toggle: () => void }>) {
+  const counts = toolCounts(tools);
+  const kamar = tools.filter((n) => toolKind(n) === "kamar").map((n) => mcpName(n)!.tool);
+  return (
+    <div className={"ch-chips" + (open ? " open" : "")}>
+      <div className="ch-chips-row">
+        {kinds
+          .filter((k) => counts[k])
+          .map((k) => {
+            const Icon = k === "kamar" ? null : icons[k];
+            const label = k === "kamar" && new Set(kamar).size === 1 ? kamar[0] : tn(("chat.chip." + k) as Key, counts[k]!);
+            return (
+              <button key={k} className="ch-chip-btn" onClick={toggle} aria-expanded={open}>
+                {Icon ? <Icon size={13} /> : <img src="/icon.svg" alt="" />}
+                {label}
+                <ChevronRight size={12} className="ch-chev" />
+              </button>
+            );
+          })}
+      </div>
+      {open && <div className="ch-fold-body ch-tools">{children}</div>}
     </div>
   );
 }
@@ -98,6 +134,7 @@ export function ToolCard(props: ToolCallMessagePartProps) {
   const turn = useTurn();
   const waiting = useAuiState((s) => !!turnOf(s.message)?.waiting && s.message.status?.type === "running");
   const [open, setOpen] = useState<boolean | null>(null);
+  const phone = usePhone();
   const done = result !== undefined;
   const failed = !!isError;
   const running = !done && status.type === "running";
@@ -110,7 +147,7 @@ export function ToolCard(props: ToolCallMessagePartProps) {
   }
   const diff = diffOf(toolName, a);
   const long = typeof a.command === "string" && (a.command.length > 90 || a.command.includes("\n"));
-  const shown = open ?? (failed || (kind === "command" && (output !== "" || long)));
+  const shown = open ?? (failed || (!phone && kind === "command" && (output !== "" || long)));
   const Icon = icons[kind];
   const subject = toolSubject(toolName, a);
   const took = turn?.took[toolCallId];

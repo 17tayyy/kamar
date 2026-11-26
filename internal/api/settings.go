@@ -117,6 +117,8 @@ type chatView struct {
 	ServerSlots int      `json:"server_slots"`
 	Permission  string   `json:"permission"`
 	Idle        string   `json:"idle"`
+	AttachMB    int      `json:"attach_mb"`
+	Dictation   *bool    `json:"dictation"`
 	Modes       []string `json:"modes"`
 }
 
@@ -150,8 +152,9 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
-		Notify:   notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
-		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
+		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
+		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
+			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(),
 		Live:     liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20}}
 	if v.Notify.Off == nil {
@@ -394,6 +397,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time of a minute or more, such as 30m", in.Chat.Idle))
 			return
 		}
+		if in.Chat.AttachMB < 0 || in.Chat.AttachMB > config.MaxChatAttachMB {
+			fail(w, http.StatusBadRequest, fmt.Errorf("a message carries 1 to %d MB of files", config.MaxChatAttachMB))
+			return
+		}
 	}
 	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
@@ -406,6 +413,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.changeSettings(w, r, func(c *config.Config) error {
 		if in.Chat != nil {
+			was := c.Chat
 			slots := in.Chat.ServerSlots
 			if slots == 0 {
 				slots = -1
@@ -414,6 +422,19 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 				slots = 0
 			}
 			c.Chat = config.Chat{ServerSlots: min(slots, 32), Permission: in.Chat.Permission, Idle: strings.TrimSpace(in.Chat.Idle)}
+			switch in.Chat.AttachMB {
+			case 0:
+				c.Chat.AttachMB = was.AttachMB
+			case config.DefaultChatAttachMB:
+			default:
+				c.Chat.AttachMB = in.Chat.AttachMB
+			}
+			switch {
+			case in.Chat.Dictation == nil:
+				c.Chat.Dictation = was.Dictation
+			case !*in.Chat.Dictation:
+				c.Chat.Dictation = in.Chat.Dictation
+			}
 		}
 		if in.OOM != nil {
 			c.OOMScore = in.OOM

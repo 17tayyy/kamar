@@ -119,6 +119,15 @@ func (c *Chats) do(cmd store.ChatCommand) {
 		c.say("conversation " + cmd.Chat + " runs here")
 	case "write":
 		_ = c.Host.Write(cmd.Chat, cmd.Data)
+	case "say":
+		var m chat.Message
+		if err := json.Unmarshal(cmd.Data, &m); err != nil {
+			c.say("conversation " + cmd.Chat + ": the server's message: " + err.Error())
+			return
+		}
+		if err := c.Host.Say(cmd.Chat, m); err != nil {
+			c.say("conversation " + cmd.Chat + ": giving Claude Code the files attached: " + err.Error())
+		}
 	case "close":
 		var in struct {
 			Repo string `json:"repo"`

@@ -80,9 +80,14 @@ func (h *Host) Start(id string, spec Spec) error {
 	if err != nil {
 		return err
 	}
+	files := FilesDir(h.Data, id)
+	if err := os.MkdirAll(files, 0o700); err != nil {
+		return err
+	}
 	r := &running{idle: spec.Idle, gone: make(chan struct{})}
 	ready := make(chan struct{})
-	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env},
+	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
+		AddDirs: []string{files}},
 		func(line []byte) {
 			<-ready
 			h.saw(id, r, line)
@@ -195,6 +200,22 @@ func (h *Host) Write(id string, line []byte) error {
 	return r.c.Write(line)
 }
 
+// Say sends Claude Code what the user says, with the files attached to it, which it writes to the conversation's
+// folder of files here.
+func (h *Host) Say(id string, m Message) error {
+	h.mu.Lock()
+	_, ok := h.convs[id]
+	h.mu.Unlock()
+	if !ok {
+		return ErrNotRunning
+	}
+	line, err := m.Line(FilesDir(h.Data, id))
+	if err != nil {
+		return err
+	}
+	return h.Write(id, line)
+}
+
 // Close ends the conversation's Claude Code, and returns once it ended and is no longer here, so that it can start
 // again at once.
 func (h *Host) Close(id string) {
@@ -302,8 +323,11 @@ func Dir(data, id, source, token string) (string, error) {
 // Remove takes away the worktree Dir made for the conversation id on the repository at source, and its branch, once
 // the conversation is closed: the worktree only when it holds no change left uncommitted, and the branch only when it
 // holds no commit origin lacks, so that nothing of the user's goes. A repository that is a folder here, and the home
-// folder, it leaves as they are.
+// folder, it leaves as they are. The files the user attached go always.
 func Remove(data, id, source string) error {
+	if err := os.RemoveAll(FilesDir(data, id)); err != nil {
+		return err
+	}
 	if source == "" {
 		return nil
 	}

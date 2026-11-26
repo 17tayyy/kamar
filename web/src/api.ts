@@ -454,6 +454,17 @@ export interface Settings {
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
   automerge: { protected: string[]; lines: number };
+  // chat is how the conversations with Claude Code run, defaults filled in.
+  chat: ChatSettings;
+}
+
+export interface ChatSettings {
+  server_slots: number;
+  permission: string;
+  idle: string;
+  attach_mb: number;
+  dictation: boolean;
+  modes: string[];
 }
 
 export interface LiveChanges {
