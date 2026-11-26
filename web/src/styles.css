@@ -13899,6 +13899,7 @@ a.ag-row.on:hover {
 .dc-ctx {
   margin-top: -4px;
   color: var(--text-2);
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -13907,6 +13908,10 @@ a.ag-row.on:hover {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.next .dc-opt + .dc-opt {
+  margin-top: 0;
 }
 
 .btn.dc-opt {
@@ -13999,6 +14004,11 @@ a.ag-row.on:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+}
+
+.next .dc-more .btn {
+  width: auto;
+  margin-top: 0;
 }
 
 .dc-keys {
