@@ -39,8 +39,8 @@ technical one.
   question's black button is "Change it to lowercase, as now" with "Recommended", the second's is "Leave it as it is".
 - Change it: `… 'click=text=Change it to lowercase, as now' sleep=6000 'wait=text=Review comment, waiting for your OK'
   sleep=400 shot=draft`; `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` says the answer's `draft` and
-  `proposal`, with no `posted`, and `$V api GET /proposals` has a pending note of kind decision on the shelf `demo`
-  with `https://github.com/verify-kamar-seed/demo/pull/8` in its sources and `greet.sh` in `applies_to`.
+  `proposal`, with no `posted`, and `$V api GET /proposals` has a pending rewrite of `greetings-stay-lowercase` with
+  `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources.
 - The inbox: `$V browse decisions-inbox goto=/ 'click=text=Greet in uppercase >> nth=0'` shows "a comment waits for your
   OK" and the draft in the quick view.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
@@ -54,6 +54,9 @@ technical one.
 
 - The double never writes a brief: the decisions to answer are the seed's; a new brief only comes from Claude.
 - Answering waits 5 s behind a toast with Undo before it is sent: give the next step the time.
-- The proposal's note is named after what stays: changing #8's first decision proposes `lowercase-as-now`.
+- When the question cites a note, the proposal rewrites that note: changing #8's first decision, to lowercase, adds #8
+  to the sources of `greetings-stay-lowercase`, and leaving it rewrites that note with the new criterion. A question
+  with no note cited proposes a new note named after what the decision is about, such as
+  `the-greeting-ends-with-three-exclamation-marks`.
 - A seeded task has no worktree: "Change it" on #7, a task's pull request, queues the task, which then fails with
   `the task's worktree is gone`.

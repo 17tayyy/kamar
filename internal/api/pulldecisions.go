@@ -38,7 +38,7 @@ func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[stri
 	var b factory.Brief
 	kinds := s.Config.Get().PullDecisions.Asked()
 	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &b) != nil || !b.Good() || len(kinds) == 0 {
-		return out
+		b = factory.Brief{}
 	}
 	if qs := watch.Questions(b, kinds, s.decisionNotes(ctx, p.Repo), answers, p.TaskID != ""); qs != nil {
 		out.Questions = qs
@@ -197,7 +197,8 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := q.Decision
-	a := store.PullAnswer{Repo: p.Repo, Number: number, ID: q.ID, What: d.What, Note: in.Note, At: time.Now().UTC().Truncate(time.Second)}
+	a := store.PullAnswer{Repo: p.Repo, Number: number, ID: q.ID, What: d.What, Instead: d.Instead, Kind: d.Kind, Note: in.Note,
+		At: time.Now().UTC().Truncate(time.Second)}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 	switch in.Option {
@@ -239,7 +240,8 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 		if a.Choice == store.AnswerChange {
 			kept, rejected = d.Instead, d.What
 		}
-		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Kept: kept, Rejected: rejected, Changed: a.Choice == store.AnswerChange, Why: in.Note, Files: d.Files})
+		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Subject: d.What, Kept: kept, Rejected: rejected,
+			Changed: a.Choice == store.AnswerChange, Why: in.Note, Files: d.Files, Cites: q.Cites, Against: q.Against})
 		if err != nil {
 			log.Printf("proposing the note of the decision %s of %s: %v", q.ID, k, err)
 		} else if a.Proposal = id; s.Store.SetPullAnswerDone(p.Repo, number, q.ID, a.Proposal, a.Task) != nil {

@@ -402,7 +402,9 @@ CREATE TABLE pull_answers (
 	dropped  INTEGER NOT NULL DEFAULT 0,
 	at       TEXT NOT NULL,
 	PRIMARY KEY (repo, number, id)
-);`}
+);`, `
+ALTER TABLE pull_answers ADD COLUMN instead TEXT NOT NULL DEFAULT '';
+ALTER TABLE pull_answers ADD COLUMN kind TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

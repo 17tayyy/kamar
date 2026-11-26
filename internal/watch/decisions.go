@@ -2,6 +2,7 @@ package watch
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -63,6 +64,19 @@ func Questions(b factory.Brief, kinds []string, notes []memory.DecisionNote, ans
 			q.Answer = &a
 		}
 		out = append(out, q)
+	}
+	// A review comment that waits for the user's OK stays, though a later brief no longer has its decision as it was
+	// worded then: it goes to GitHub, or not, only as the user says.
+	var left []store.PullAnswer
+	for id, a := range answers {
+		if !seen[id] && a.Drafted() {
+			left = append(left, a)
+		}
+	}
+	slices.SortFunc(left, func(a, b store.PullAnswer) int { return a.At.Compare(b.At) })
+	for _, a := range left {
+		d := factory.BriefDecision{What: a.What, Instead: a.Instead, Kind: a.Kind}
+		out = append(out, Question{ID: a.ID, Decision: d, Ask: ask(d, nil, false, ours), Answer: &a})
 	}
 	return out
 }
