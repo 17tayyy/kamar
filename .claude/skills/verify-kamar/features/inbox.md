@@ -62,9 +62,9 @@ Preconditions:
   is gone`, see answer-and-go-on.md).
 - **Notices.** `$V browse inbox-notices goto=/ "click=.side .ib-nav:has-text('Notices')" "click=.ib-notice.asks" "expect=.ib-quick::What you can do" press=e "expect=.toast::Notice taken off" "click=text=Mark all as read" shot=read`;
   read the marks back with `$V api GET /inbox/marks`. The seed's failed task is the notice that asks for something.
-- **Merged by itself.** `$V browse inbox-alone goto=/?view=alone "expect=.side .ib-nav:has-text('Merged by itself')::1 not seen" "expect=.rail::<waits + 1>" "click=[data-ib=\"alone:verify-kamar-seed/demo#11\"]" "expect=.ib-quick::What the reviewer said" "expect=.ib-quick::Only in main" sleep=400 shot=unseen press=v "expect=.side .ib-nav:has-text('Merged by itself')::0" sleep=400 shot=seen`;
+- **Merged by itself.** `$V browse inbox-alone goto=/?view=alone "expect=.side .ib-nav:has-text('Merged by itself')::1 not seen" "expect=.rail-count::7" "click=[data-ib=\"alone:verify-kamar-seed/demo#11\"]" "expect=.ib-quick::What the reviewer said" "expect=.ib-quick::Only in main" sleep=400 shot=unseen press=v "expect=.side .ib-nav:has-text('Merged by itself')::0" sleep=400 shot=seen`;
   read it back with `$V api GET /inbox/marks` (`alone:verify-kamar-seed/demo#11` in `read`), then a new browse
-  (another device reads the same marks) still shows it seen. #11 is `first_pass`, with a brief, a review and a «Done
+  (another device reads the same marks) still shows it seen. The rail's 7 is the seed's 6 waits and #11. #11 is `first_pass`, with a brief, a review and a «Done
   when» with `greeting.png`.
 - **On a phone.** `VK_SIZE=390x844 $V browse inbox-phone goto=/ "expect=.ib-tabs::Waiting for you" "click=.ib-chipbar button:has-text('Kamar')" "url=/?type=kamar" sleep=400 shot=cards`.
 
