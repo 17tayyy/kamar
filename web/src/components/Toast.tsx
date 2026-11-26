@@ -21,15 +21,18 @@ export function dismiss(id: number) {
   emit();
 }
 
-// later runs an action after a few seconds unless the user takes it back from the toast that announces it.
-export function later(text: string, run: () => Promise<unknown>, ms = 5000) {
+// later runs an action after a few seconds unless the user takes it back from the toast that announces it, which
+// then runs onUndo.
+export function later(text: string, run: () => Promise<unknown>, { ms = 5000, sub, onUndo }: { ms?: number; sub?: string; onUndo?: () => void } = {}) {
   let undone = false;
   const id = toast(text, {
+    sub,
     kind: "info",
     ms,
     undo: () => {
       undone = true;
       dismiss(id);
+      onUndo?.();
     },
   });
   window.setTimeout(() => {

@@ -598,13 +598,16 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
   const [picked, setPicked] = useState<string>();
   const [sheet, setSheet] = useState<"" | "open" | "focus">("");
   const [merging, setMerging] = useState<string[]>([]);
+  // answering are the rows of the decisions the user just answered, out of the list until their task moves on.
+  const [answering, setAnswering] = useState<string[]>([]);
+  useEffect(() => setAnswering((a) => (a.some((k) => !waits.some((w) => w.key === k)) ? a.filter((k) => waits.some((w) => w.key === k)) : a)), [waits]);
   const [open, setOpen] = useState<string[]>([]);
   // What this visit read stays in the list of the unread until the filter changes.
   const [keep, setKeep] = useState<Set<string>>(new Set());
   useEffect(() => setKeep(new Set()), [place.view, place.filter]);
 
   const noCI = (repo: string) => !s?.repos.find((r) => r.repo === repo)?.ci;
-  const listed = waitsIn(waits, place.type, place.repo).filter((w) => !merging.includes(w.key));
+  const listed = waitsIn(waits, place.type, place.repo).filter((w) => !merging.includes(w.key) && !answering.includes(w.key));
   const shownNotices = place.filter === "unread" ? notices.filter((n) => !read.has(n.key) || keep.has(n.key)) : noticesIn(notices, place.filter, read);
   const days = useMemo(() => byDay(shownNotices), [shownNotices]);
 
@@ -642,16 +645,19 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
     return () => window.clearTimeout(timer);
   }, [currentKey, place.view]);
 
-  const takeOff = (i: Item, quiet = false) => {
+  const nextOf = (i: Item) => {
     const at = items.indexOf(i);
-    const next = items.slice(at + 1).find((x) => !("notice" in i && "bundle" in x && x.bundle.includes(i.notice))) || items[at - 1];
+    return items.slice(at + 1).find((x) => !("notice" in i && "bundle" in x && x.bundle.includes(i.notice))) || items[at - 1];
+  };
+
+  const takeOff = (i: Item) => {
+    const next = nextOf(i);
     if ("notice" in i) inbox.mark({ gone: [i.notice.key], read: [i.notice.key] });
     else if ("bundle" in i) inbox.mark({ gone: i.bundle.map((n) => n.key), read: i.bundle.map((n) => n.key) });
     else if ("wait" in i) inbox.mark({ gone: [i.wait.key] });
     else return;
     shownAfter.current = next?.key;
     setPicked(next?.key);
-    if (quiet) return;
     toast("wait" in i ? t("inbox.hidden") : t("inbox.noticeGone"), { sub: "wait" in i ? titleOf(i.wait) : "notice" in i ? i.notice.title : bundleTitle(i.bundle) });
   };
 
@@ -726,10 +732,13 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
   const answered = (i: Item) => () => {
     if (!("wait" in i)) return () => {};
     const key = i.wait.key;
-    takeOff(i, true);
+    const next = nextOf(i);
+    setAnswering((a) => [...a, key]);
+    shownAfter.current = next?.key;
+    setPicked(next?.key);
     if (phone()) setSheet("");
     return () => {
-      inbox.mark({ back: [key] });
+      setAnswering((a) => a.filter((k) => k !== key));
       setPicked(key);
     };
   };

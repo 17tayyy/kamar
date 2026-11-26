@@ -95,7 +95,7 @@ export function AskCard({ task }: { task: TaskLine }) {
 
 // GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on, after why
 // it stopped when there is one.
-export function GoOn({ task, why }: { task: TaskLine; why?: string }) {
+export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: string; canGoOn?: boolean }) {
   const asks = task.state === "waiting";
   if (asks && task.secret)
     return (
@@ -107,7 +107,7 @@ export function GoOn({ task, why }: { task: TaskLine; why?: string }) {
     return (
       <div className="block next">
         <div className="label">{asks ? t("ask.question") : t("pull.next")}</div>
-        <Decide task={task} decision={task.decision} />
+        <Decide task={task} decision={task.decision} canGoOn={canGoOn} />
       </div>
     );
   // A done task goes on with what the user wants changed after reading it, until its pull request is merged.

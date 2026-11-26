@@ -4,69 +4,71 @@ import { api, changed, type Decision, type TaskLine } from "../api";
 import { t } from "../i18n";
 import { Reply } from "./GoOn";
 import { Kbd } from "./Kbd";
-import { dismiss, toast } from "./Toast";
+import { later } from "./Toast";
 
 type Option = Decision["options"][number];
-
-// How long a pick waits before it is sent, while its toast lets the user take it back.
-const undoFor = 5000;
 
 // takesNote says whether an option reaches the agent, and so whether a note can go with it.
 const takesNote = (o: Option) => !o.does || o.does === "go_on";
 
 // Decide is the decision a task waits on, answered with a click or the keys 1 to 4: an optional note goes with the
 // option picked, and «Another answer» opens the box to answer in words. onLeave runs as the pick goes, and gives back
-// what puts things back when the user takes it back.
-export function Decide({ task, decision: d, keys = true, onLeave }: { task: TaskLine; decision: Decision; keys?: boolean; onLeave?: () => () => void }) {
+// what puts things back when the user takes it back, or when the task still waits after it. Without canGoOn the task's
+// agent cannot go on, so only the options that do not reach it are left.
+export function Decide({ task, decision: d, keys = true, canGoOn = true, onLeave }: { task: TaskLine; decision: Decision; keys?: boolean; canGoOn?: boolean; onLeave?: () => () => void }) {
   const asks = task.state === "waiting";
   const [chosen, setChosen] = useState<number>();
-  const [noting, setNoting] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [note, setNote] = useState("");
   const [free, setFree] = useState(false);
-  const noted = noting && !!note.trim();
+  const noted = writing && !!note.trim();
 
   function choose(n: number) {
     const o = d.options.find((x) => x.option === n);
-    if (!o || chosen || (noted && !takesNote(o))) return;
+    if (!o || chosen || offOf(o)) return;
     const say = takesNote(o) ? note.trim() : "";
     setChosen(n);
     const back = onLeave?.();
-    let undone = false;
-    const id = toast(t("decision.chose", { label: o.label }), {
-      sub: task.task,
-      kind: "info",
-      ms: undoFor,
-      undo: () => {
-        undone = true;
-        dismiss(id);
-        setChosen(undefined);
-        back?.();
-      },
-    });
-    window.setTimeout(async () => {
-      if (undone) return;
-      try {
-        await api(`/tasks/${task.id}/answer`, say ? { option: n, note: say } : { option: n });
+    const undo = () => {
+      setChosen(undefined);
+      back?.();
+    };
+    later(
+      t("decision.chose", { label: o.label }),
+      async () => {
+        try {
+          await api(`/tasks/${task.id}/answer`, say ? { option: n, note: say } : { option: n });
+        } catch (e) {
+          undo();
+          throw e;
+        }
         changed();
         // Looking at it oneself leaves the task waiting as it is, with its decision.
-        if (o.does === "look") setChosen(undefined);
-      } catch (e) {
-        toast((e as Error).message, { kind: "error" });
-        setChosen(undefined);
-        back?.();
-      }
-    }, undoFor);
+        if (o.does === "look") undo();
+      },
+      { sub: task.task, onUndo: undo },
+    );
+  }
+
+  // offOf says why an option cannot be picked now, if it cannot.
+  function offOf(o: Option): string | undefined {
+    if (!canGoOn && takesNote(o)) return t("decision.cannotGoOn");
+    if (noted && !takesNote(o)) return t("decision.noNote");
   }
 
   const pick = useRef(choose);
   pick.current = choose;
+  const noting = useRef(false);
+  noting.current = writing;
   useEffect(() => {
     if (!keys) return;
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (document.querySelector(".dialog, .overlay, .ctx-menu, .more-sheet")) return;
-      if (/^[1-4]$/.test(e.key)) {
+      if (e.key === "Escape" && noting.current) {
+        closeNote();
+      } else if (/^[1-4]$/.test(e.key)) {
         e.preventDefault();
         pick.current(Number(e.key));
       }
@@ -76,7 +78,7 @@ export function Decide({ task, decision: d, keys = true, onLeave }: { task: Task
   }, [keys]);
 
   const closeNote = () => {
-    setNoting(false);
+    setWriting(false);
     setNote("");
   };
 
@@ -87,13 +89,13 @@ export function Decide({ task, decision: d, keys = true, onLeave }: { task: Task
       <div className="dc-opts" role="group" aria-label={d.question}>
         {d.options.map((o) => {
           const rec = o.option === d.recommended;
-          const off = noted && !takesNote(o);
+          const off = offOf(o);
           return (
             <button
               key={o.option}
               className={"btn dc-opt" + (rec ? " primary" : "") + (chosen === o.option ? " on" : "")}
-              disabled={!!chosen || off}
-              title={off ? t("decision.noNote") : undefined}
+              disabled={!!chosen || !!off}
+              title={off}
               onClick={() => choose(o.option)}
             >
               <span className="dc-opt-head">
@@ -106,7 +108,7 @@ export function Decide({ task, decision: d, keys = true, onLeave }: { task: Task
           );
         })}
       </div>
-      {noting && (
+      {writing && (
         <div className="dc-note">
           <textarea
             className="textarea"
@@ -117,15 +119,17 @@ export function Decide({ task, decision: d, keys = true, onLeave }: { task: Task
             placeholder={t("decision.notePlaceholder")}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
+              // Esc keeps a note with text, out of the box, for the keys 1 to 4 to send it with their option.
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
-                closeNote();
+                if (note.trim()) e.currentTarget.blur();
+                else closeNote();
               }
             }}
           />
           <span className="dc-note-keys">
-            <Kbd k="Esc" label={t("decision.keys.close")} />
+            <Kbd k="Esc" label={note.trim() ? t("decision.keys.keep", { n: d.options.length }) : t("decision.keys.close")} />
           </span>
         </div>
       )}
@@ -139,12 +143,12 @@ export function Decide({ task, decision: d, keys = true, onLeave }: { task: Task
         />
       )}
       <div className="dc-more">
-        {!noting && !free && (
-          <button className="btn quiet" disabled={!!chosen} onClick={() => setNoting(true)}>
+        {!writing && !free && canGoOn && (
+          <button className="btn quiet" disabled={!!chosen} onClick={() => setWriting(true)}>
             <PenLine size={13} /> {t("decision.addNote")}
           </button>
         )}
-        {!free && (
+        {!free && canGoOn && (
           <button
             className="btn quiet"
             disabled={!!chosen}
@@ -156,7 +160,7 @@ export function Decide({ task, decision: d, keys = true, onLeave }: { task: Task
             <MessageSquareText size={13} /> {t("decision.other")}
           </button>
         )}
-        {keys && !noting && !free && (
+        {keys && !writing && !free && (
           <span className="dc-keys">
             <Kbd k={"1–" + d.options.length} label={t("decision.keys.pick")} />
           </span>
