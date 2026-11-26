@@ -23,17 +23,19 @@ const fileNotesMatcher = "Read|Edit|MultiEdit|Write|NotebookEdit|Bash"
 // TaskBrainDir is where kamar keeps the notes of a task's brain for its agent's hook, and what the hook already showed.
 func TaskBrainDir(data, id string) string { return filepath.Join(data, "task-brain", id) }
 
-// fileHookFor writes the notes of the task's shelves in t.Brain where its agent's hook reads them, keeping what the hook
+// fileHookFor writes the notes of the task's shelves in t.Brain and t.Decisions where its agent's hook reads them, keeping what the hook
 // already showed in the task, and returns the hook; none when kamar has no binary to run it or the brain no notes.
 func (f Factory) fileHookFor(t Task, id string, w repo.Worktree) fileHook {
 	if f.Kamar == "" || len(t.Shelves) == 0 || w.Dir == "" {
 		return fileHook{}
 	}
 	notes := map[string]string{}
-	for p, content := range t.Brain {
-		if shelf, archived := memory.ShelfOf(p); memory.IsNote(p) && !archived && strings.HasPrefix(p, "projects/") &&
-			slices.Contains(t.Shelves, shelf) && filepath.IsLocal(p) {
-			notes[p] = content
+	for _, from := range []map[string]string{t.Brain, t.Decisions} {
+		for p, content := range from {
+			if shelf, archived := memory.ShelfOf(p); memory.IsNote(p) && !archived && strings.HasPrefix(p, "projects/") &&
+				slices.Contains(t.Shelves, shelf) && filepath.IsLocal(p) {
+				notes[p] = content
+			}
 		}
 	}
 	if len(notes) == 0 {

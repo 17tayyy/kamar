@@ -94,8 +94,9 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 }
 
 // waitingCount is how many things wait for the user in the inbox, counted as the inbox counts them: tasks that ask
-// them something or need them, Strange's proposals, the setups ready to apply, the conversations that ask them
-// something, the open pull requests and the releases to ship, of the repositories in kamar's configuration, less those the user took off it.
+// them something or need them, Strange's proposals, the decisions of pull requests to settle, the setups ready to apply,
+// the conversations that ask them something, the open pull requests and the releases to ship, of the repositories in
+// kamar's configuration, less those the user took off it.
 func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
@@ -183,6 +184,13 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		}
 	}
 	keys = append(keys, s.chatWaitKeys()...)
+	if decided, err := s.decisionsWaiting(ctx); err == nil {
+		for _, pq := range decided {
+			if kept(pq.Repo) {
+				keys = append(keys, decisionsKey(pq))
+			}
+		}
+	}
 	for _, r := range v.Repos {
 		if n := s.releaseWaits(r.Repo); n > 0 {
 			keys = append(keys, fmt.Sprintf("release:%s:%d", r.Repo, n))

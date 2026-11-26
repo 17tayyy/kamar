@@ -285,6 +285,9 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	if ct.Shelves != nil {
 		exec.ShelvesFor = func(context.Context, store.Task) []string { return ct.Shelves }
 	}
+	if ct.Decisions != nil {
+		exec.DecisionsFor = func(context.Context, store.Task) map[string]string { return ct.Decisions }
+	}
 	ev := &evidenceSent{sent: map[string]int64{}}
 	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
 	if ct.Notes != "" {

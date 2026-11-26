@@ -48,7 +48,8 @@ Launch, from nothing:
    local Linear takes. kamar serve, and every command `iso` runs, reach it through `KAMAR_LINEAR_API`.
 5. Seeds the server's data with `kamar-seed` (see `cmd/kamar-seed`): five tasks, three pull requests with briefs,
    a release with notes, two pull requests merged after it with a note of the brain left for the next release, and
-   the device the browser signs in with, and the plan's usage (12 % of five hours, 88 % of the week). `$V seed` prints what it made, ids included.
+   the device the browser signs in with, a task of two months ago (`big`) whose change is about 5000 lines in 40
+   files, to try the Changes tab on a phone, and the plan's usage (12 % of five hours, 88 % of the week). `$V seed` prints what it made, ids included.
 6. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 --agents 1 --claude <double> --author "Kamar Verify
    <verify@kamar.invalid>"` and a headless Chromium with `--remote-debugging-port=<free port>`, each in a process
    group of its own.

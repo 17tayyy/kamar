@@ -205,7 +205,12 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         body = <NotifySection s={s} save={save} />;
         break;
       case "appearance":
-        body = <Appearance />;
+        body = (
+          <>
+            <Appearance />
+            <DiffSection s={s} save={save} />
+          </>
+        );
         break;
       case "devices":
         body = <Devices />;
@@ -1041,6 +1046,37 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         <Field label={t("settings.ciFix")} desc={t("settings.ciFixDesc")}>
           <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
         </Field>
+        <Field label={t("settings.pullDecisions")} desc={t("settings.pullDecisionsDesc")}>
+          <input
+            type="checkbox"
+            className="check"
+            checked={s.pull_decisions.on}
+            onChange={(e) => save("/settings", { pull_decisions: { ...s.pull_decisions, on: e.target.checked } }, t("settings.saved"))}
+          />
+        </Field>
+        {s.pull_decisions.on && (
+          <Field label={t("settings.pullDecisionsKinds")} desc={t("settings.pullDecisionsKindsDesc")}>
+            <span className="set-kinds">
+              {(s.pull_decisions.all || ["product", "design", "technical"]).map((k) => {
+                const on = s.pull_decisions.kinds.includes(k);
+                return (
+                  <label key={k} className="set-kind">
+                    <input
+                      type="checkbox"
+                      className="check"
+                      checked={on}
+                      disabled={on && s.pull_decisions.kinds.length === 1}
+                      onChange={() =>
+                        save("/settings", { pull_decisions: { on: true, kinds: on ? s.pull_decisions.kinds.filter((x) => x !== k) : [...s.pull_decisions.kinds, k] } }, t("settings.saved"))
+                      }
+                    />
+                    {t(("pd.kind." + k) as Key)}
+                  </label>
+                );
+              })}
+            </span>
+          </Field>
+        )}
         <LiveFields live={s.live_changes} save={save} />
         {data && data.length > 0 && (
           <Field label={t("where.default")} desc={t("where.defaultDesc")}>
@@ -1258,6 +1294,51 @@ function Appearance() {
               );
             })}
           </div>
+        </Field>
+      </div>
+    </Section>
+  );
+}
+
+function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
+  const [lines, setLines] = useState<string>();
+  const [gen, setGen] = useState<string>();
+  const commitGen = () => {
+    setGen(undefined);
+    if (gen === undefined) return;
+    const next = gen.split("\n").map((g) => g.trim()).filter(Boolean);
+    if (next.join("\n") !== s.generated.join("\n")) save("/settings", { generated: next }, t("settings.saved"));
+  };
+  const commit = () => {
+    const n = Math.round(Number(lines));
+    setLines(undefined);
+    if (lines !== undefined && lines.trim() !== "" && n >= 0 && n !== s.fold_lines) save("/settings", { fold_lines: n }, t("settings.saved"));
+  };
+  return (
+    <Section title={t("diff.title")} desc={t("diff.desc")}>
+      <div className="boxed set-fields">
+        <Field label={t("diff.fold")} desc={t("diff.foldDesc")}>
+          <input
+            className="input set-fold-lines"
+            type="number"
+            min={0}
+            value={lines ?? String(s.fold_lines)}
+            aria-label={t("diff.fold")}
+            onChange={(e) => setLines(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === "Enter" && commit()}
+          />
+        </Field>
+        <Field label={t("diff.generated")} desc={t("diff.generatedDesc")}>
+          <textarea
+            className="input mono set-generated"
+            rows={6}
+            spellCheck={false}
+            value={gen ?? s.generated.join("\n")}
+            aria-label={t("diff.generated")}
+            onChange={(e) => setGen(e.target.value)}
+            onBlur={commitGen}
+          />
         </Field>
       </div>
     </Section>

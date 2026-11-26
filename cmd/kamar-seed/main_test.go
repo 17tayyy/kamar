@@ -67,6 +67,9 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 	if done.PRNumber != 7 || len(r.Rounds[1].Evidence) != 2 {
 		t.Errorf("the done task = PR %d, evidence %+v", done.PRNumber, r.Rounds[1].Evidence)
 	}
+	if runs, _ := filepath.Glob(filepath.Join(data, "runs", done.ID, "*.jsonl")); len(runs) != 4 {
+		t.Errorf("the done task's runs = %v, so its Session tab has nothing to show", runs)
+	}
 	if len(r.Learned) != 2 || len(r.NoteVerdicts) != 2 {
 		t.Errorf("the done task learned %+v, judged %+v: its page has no notes to show", r.Learned, r.NoteVerdicts)
 	}
@@ -104,8 +107,13 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 		t.Errorf("the scripts of #9 = %+v", files)
 	}
 	notes, err := memory.Brain{Store: s}.Notes("demo", false, "")
-	if err != nil || len(notes) != 1 || notes[0].Pending != "release" || notes[0].Path != got.Note {
+	if err != nil || len(notes) != 2 || notes[0].Pending != "release" || notes[0].Path != got.Note || notes[1].Path != got.Decision || notes[1].Kind != "decision" {
 		t.Errorf("the brain's notes = %+v, %v", notes, err)
+	}
+	eight, _ := s.GetPull(got.Repo, 8)
+	var b factory.Brief
+	if json.Unmarshal(eight.Brief, &b) != nil || len(b.Decisions) != 3 || b.Decisions[0].Against != "greetings-stay-lowercase" {
+		t.Errorf("the decisions of #8 = %+v", b.Decisions)
 	}
 }
 
@@ -249,5 +257,38 @@ func TestOneSeededPullRequestMergesByItselfAndAnotherSaysWhatItLacks(t *testing.
 	}
 	if v := watch.Assess(s, config.Repo{Source: "/src/demo"}, seventeen); v.Ready || v.Mode != config.AutoMergeOff {
 		t.Errorf("#17 with automerge off = %+v", v)
+	}
+}
+
+func TestTheBigTaskChangesFiveThousandLinesInFortyFiles(t *testing.T) {
+	data := t.TempDir()
+	var out bytes.Buffer
+	if err := run([]string{"--data", data, "--repo", "/src/demo"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var got Seeded
+	json.Unmarshal(out.Bytes(), &got)
+	s, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	task, err := s.Get(got.Tasks["big"])
+	if err != nil || task.State != store.Done {
+		t.Fatalf("big = %+v, %v", task, err)
+	}
+	var r factory.Report
+	if err := json.Unmarshal(task.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	lines := 0
+	for _, c := range r.Changes {
+		lines += strings.Count(c.Patch, "\n")
+		if c.Additions+c.Deletions+1 != strings.Count(c.Patch, "\n") {
+			t.Errorf("%s says +%d −%d but its patch has %d lines", c.Path, c.Additions, c.Deletions, strings.Count(c.Patch, "\n"))
+		}
+	}
+	if len(r.Changes) != 40 || lines < 4800 || lines > 5400 {
+		t.Errorf("the big change has %d files and %d lines", len(r.Changes), lines)
 	}
 }

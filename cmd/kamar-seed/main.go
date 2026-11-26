@@ -2,7 +2,7 @@
 // task with two rounds, its gates, reviews, evidence and pull request, one that asks the user something, one that needs
 // a person, one that failed and one in the backlog, two pull requests merged since the release with what they leave to
 // do on deploying, a note of the brain left for the next release, the tasks the page of trust measures, a pull request
-// kamar merges by itself, and a device the browser signs in with.
+// kamar merges by itself, a task with a change of 5000 lines, and a device the browser signs in with.
 package main
 
 import (
@@ -41,6 +41,8 @@ type Seeded struct {
 	// left for it.
 	Next []int  `json:"next"`
 	Note string `json:"note"`
+	// Decision is the brain's decision note that someone else's pull request, #8, goes against.
+	Decision string `json:"decision"`
 }
 
 func main() {
@@ -154,6 +156,9 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 	doneID := got.Tasks["done"]
+	if err := seedRuns(data, doneID, now); err != nil {
+		return got, err
+	}
 	if err := s.SetPR(doneID, 7, pr(7)); err != nil {
 		return got, err
 	}
@@ -208,6 +213,18 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err != nil {
 		return got, err
 	}
+	// #8, someone else's, made two choices nobody asked for, the first against a decision the brain keeps.
+	eight, err := json.Marshal(factory.Brief{SHA: "h8", Summary: "Shouts the greeting: HELLO instead of hello.", Why: "Nothing says why.",
+		Changes: []factory.BriefChange{{Area: "greeting", What: "the greeting goes through tr to uppercase", Files: []string{"greet.sh"}}},
+		Decisions: []factory.BriefDecision{
+			{What: "The greeting is written in uppercase.", Instead: "lowercase, as now", Kind: factory.DecisionProduct, Files: []string{"greet.sh"}, Against: "greetings-stay-lowercase"},
+			{What: "The greeting ends with three exclamation marks.", Instead: "a single exclamation mark", Kind: factory.DecisionDesign, Files: []string{"greet.sh"}},
+			{What: "It changes the case with tr.", Instead: "awk", Kind: factory.DecisionTechnical, Files: []string{"greet.sh"}},
+		},
+		Risks: []factory.BriefRisk{{Level: "low", Area: "greeting", What: "scripts that read the greeting expect lowercase"}}})
+	if err != nil {
+		return got, err
+	}
 	for _, p := range []store.Pull{
 		{Repo: name, TaskID: doneID, Pull: github.Pull{Number: 7, Title: "Greet in Spanish", Author: "kamar-bot", State: "open", Draft: true,
 			Head: "kamar/" + doneID, HeadSHA: "h7", Base: "main", URL: pr(7), Created: now.Add(-30 * time.Minute), Updated: now.Add(-30 * time.Minute)},
@@ -228,6 +245,15 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 	if err := s.SetBrief(name, 6, "h6", six); err != nil {
+		return got, err
+	}
+	if err := s.SetBrief(name, 8, "h8", eight); err != nil {
+		return got, err
+	}
+	got.Decision = "projects/" + repo.Name(source) + "/greetings-stay-lowercase.md"
+	decision := "---\nname: greetings-stay-lowercase\ndescription: The greetings are written in lowercase, as every text of the product\n" +
+		"kind: decision\nscope: project:" + repo.Name(source) + "\napplies_to: [greet.sh]\n---\nDecided when the greeting was first written.\n"
+	if _, err := s.PutBrain(got.Decision, []byte(decision), "", "kamar-seed", "seed"); err != nil {
 		return got, err
 	}
 	if err := s.SetVisibility(name, false); err != nil {
@@ -255,6 +281,9 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 	if err := seedGone(s, now); err != nil {
+		return got, err
+	}
+	if err := seedBig(s, &got, data, source, now); err != nil {
 		return got, err
 	}
 	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.12, ResetsAt: now.Add(3 * time.Hour)},

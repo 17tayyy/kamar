@@ -1,0 +1,321 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
+	"github.com/17tayyy/kamar/internal/watch"
+)
+
+// pullQuestions are the questions about the decisions of a pull request, with what each answer did.
+type pullQuestions struct {
+	Pull      string           `json:"pull"`
+	Repo      string           `json:"repo"`
+	Number    int              `json:"number"`
+	Title     string           `json:"title"`
+	Author    string           `json:"author"`
+	Task      string           `json:"task,omitempty"`
+	Public    bool             `json:"public"`
+	Updated   time.Time        `json:"updated"`
+	Questions []watch.Question `json:"questions"`
+}
+
+// questionsOf are the questions about the decisions the brief of a pull request found, of the kinds kamar asks about.
+func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[string]store.PullAnswer, public bool) pullQuestions {
+	out := pullQuestions{Pull: fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), Repo: p.Repo, Number: p.Pull.Number, Title: p.Pull.Title,
+		Author: p.Pull.Author, Task: p.TaskID, Public: public, Questions: []watch.Question{}}
+	var b factory.Brief
+	kinds := s.Config.Get().PullDecisions.Asked()
+	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &b) != nil || !b.Good() || len(kinds) == 0 {
+		b = factory.Brief{}
+	}
+	if qs := watch.Questions(b, kinds, s.decisionNotes(ctx, p.Repo), answers, p.TaskID != ""); qs != nil {
+		out.Questions = qs
+	}
+	for _, a := range answers {
+		out.Updated = later(out.Updated, a.At)
+	}
+	return out
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func (s *Server) decisionNotes(ctx context.Context, repo string) []memory.DecisionNote {
+	if s.Strange == nil {
+		return nil
+	}
+	return s.Strange.DecisionNotes(ctx, repo)
+}
+
+func (s *Server) public(repo string) bool {
+	seen, _ := s.Store.Visibilities()
+	return seen[repo] != "private"
+}
+
+// pullDecisions are the questions about the decisions of a pull request.
+func (s *Server) pullDecisions(w http.ResponseWriter, r *http.Request) {
+	repo, number, err := pullOf(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	p, err := s.Store.GetPull(repo.String(), number)
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	answers, err := s.Store.PullAnswers(p.Repo, number)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, s.questionsOf(r.Context(), p, answers[fmt.Sprintf("%s#%d", p.Repo, number)], s.public(p.Repo)))
+}
+
+// openDecisions are the pull requests with decisions that wait for the user, for the inbox: open pull requests with
+// questions nobody answered or left to talk over, and any with a review comment that waits for the user's OK.
+func (s *Server) openDecisions(w http.ResponseWriter, r *http.Request) {
+	out, err := s.decisionsWaiting(r.Context())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, out)
+}
+
+// decisionsKey is the key of the inbox's row of a pull request's decisions that wait, as the inbox makes it: a new
+// decision makes it a new row, and an answer that leaves it waiting does not.
+func decisionsKey(pq pullQuestions) string {
+	var ids []string
+	for _, q := range pq.Questions {
+		ids = append(ids, q.ID)
+	}
+	return "decisions:" + pq.Pull + ":" + strings.Join(ids, ",")
+}
+
+func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) {
+	pulls, err := s.Store.Pulls("", false, 500)
+	if err != nil {
+		return nil, err
+	}
+	answers, err := s.Store.PullAnswers("", 0)
+	if err != nil {
+		return nil, err
+	}
+	seen, _ := s.Store.Visibilities()
+	out := []pullQuestions{}
+	for _, p := range pulls {
+		k := fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number)
+		if !p.Pull.Open() && len(answers[k]) == 0 {
+			continue
+		}
+		pq := s.questionsOf(ctx, p, answers[k], seen[p.Repo] != "private")
+		var open []watch.Question
+		for _, q := range pq.Questions {
+			if q.Open() && (p.Pull.Open() || q.Answer != nil && q.Answer.Drafted()) {
+				open = append(open, q)
+			}
+		}
+		if len(open) == 0 {
+			continue
+		}
+		pq.Questions = open
+		pq.Updated = later(pq.Updated, p.Pull.Updated)
+		out = append(out, pq)
+	}
+	return out, nil
+}
+
+// answerPullDecision does what the user answered to a decision of a pull request. Leaving it or changing it proposes
+// what they decided as a note of their brain; changing it also has the agent of the pull request's task change it,
+// or, on someone else's pull request, drafts a review comment that goes to GitHub only once they say so. Talking it
+// over leaves it open.
+func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
+	repo, number, err := pullOf(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var in struct {
+		Option int    `json:"option"`
+		Note   string `json:"note"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	in.Note = strings.TrimSpace(in.Note)
+	switch {
+	case in.Option < watch.OptionKeep || in.Option > watch.OptionTalk:
+		fail(w, http.StatusBadRequest, fmt.Errorf("option %d is not one of the question's: 1 leaves it, 2 changes it, 3 talks it over", in.Option))
+		return
+	case len(in.Note) > 4000:
+		fail(w, http.StatusBadRequest, errors.New("say why in at most 4000 characters"))
+		return
+	}
+	p, err := s.Store.GetPull(repo.String(), number)
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	k := fmt.Sprintf("%s#%d", p.Repo, number)
+	answers, err := s.Store.PullAnswers(p.Repo, number)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	public := s.public(p.Repo)
+	var q *watch.Question
+	for _, x := range s.questionsOf(r.Context(), p, answers[k], public).Questions {
+		if x.ID == r.PathValue("id") {
+			q = &x
+			break
+		}
+	}
+	switch {
+	case q == nil:
+		fail(w, http.StatusNotFound, fmt.Errorf("%w: %s has no decision %s to ask about", store.ErrNotFound, k, r.PathValue("id")))
+		return
+	case q.Answer != nil && q.Answer.Choice != store.AnswerTalk:
+		fail(w, http.StatusConflict, fmt.Errorf("you already answered this decision of %s", k))
+		return
+	}
+	d := q.Decision
+	a := store.PullAnswer{Repo: p.Repo, Number: number, ID: q.ID, What: d.What, Instead: d.Instead, Kind: d.Kind, Note: in.Note,
+		At: time.Now().UTC().Truncate(time.Second)}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	switch in.Option {
+	case watch.OptionTalk:
+		a.Choice = store.AnswerTalk
+	case watch.OptionKeep:
+		a.Choice = store.AnswerKeep
+	case watch.OptionChange:
+		a.Choice = store.AnswerChange
+		if p.TaskID != "" {
+			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+			if in.Note != "" {
+				say += "\nWhy: " + in.Note
+			}
+			if len(d.Files) > 0 {
+				say += "\nIt lives in: " + strings.Join(d.Files, ", ")
+			}
+			say += "\nChange that, and leave the rest of the change as it is."
+			args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
+			if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+				fail(w, http.StatusBadRequest, fmt.Errorf("the task of %s cannot change it: %w", k, err))
+				return
+			}
+			a.Task = p.TaskID
+		} else {
+			a.Draft = watch.DraftComment(d, in.Note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
+		}
+	}
+	if err := s.Store.AnswerPull(a); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrAnswered) {
+			status = http.StatusConflict
+		}
+		fail(w, status, err)
+		return
+	}
+	if a.Choice != store.AnswerTalk && s.Strange != nil {
+		kept, rejected := d.What, d.Instead
+		if a.Choice == store.AnswerChange {
+			kept, rejected = d.Instead, d.What
+		}
+		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Subject: d.What, Kept: kept, Rejected: rejected,
+			Changed: a.Choice == store.AnswerChange, Why: in.Note, Files: d.Files, Cites: q.Cites, Against: q.Against})
+		if err != nil {
+			log.Printf("proposing the note of the decision %s of %s: %v", q.ID, k, err)
+		} else if a.Proposal = id; s.Store.SetPullAnswerDone(p.Repo, number, q.ID, a.Proposal, a.Task) != nil {
+			log.Printf("keeping the proposal of the decision %s of %s", q.ID, k)
+		}
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, a)
+}
+
+// pullDraft sends to GitHub the review comment kamar drafted for a decision of someone else's pull request, as the
+// user leaves it, once they say so; or drops it.
+func (s *Server) pullDraft(w http.ResponseWriter, r *http.Request) {
+	repo, number, err := pullOf(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+		Body   string `json:"body"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	id := r.PathValue("id")
+	answers, err := s.Store.PullAnswers(repo.String(), number)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	a, ok := answers[fmt.Sprintf("%s#%d", repo, number)][id]
+	if !ok || !a.Drafted() {
+		fail(w, http.StatusNotFound, fmt.Errorf("%w: the decision %s of %s#%d has no review comment that waits", store.ErrNotFound, id, repo, number))
+		return
+	}
+	switch in.Action {
+	case "drop":
+		if err := s.Store.DropDraft(a.Repo, a.Number, a.ID); err != nil {
+			fail(w, http.StatusConflict, err)
+			return
+		}
+	case "publish":
+		body := strings.TrimSpace(in.Body)
+		if body == "" {
+			body = a.Draft
+		}
+		if len(body) > 20000 {
+			fail(w, http.StatusBadRequest, errors.New("keep the comment under 20000 characters"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}
+		if c.Token == "" {
+			fail(w, http.StatusBadGateway, github.ErrNotConnected)
+			return
+		}
+		if err := c.ReviewPull(ctx, repo, number, "COMMENT", body); err != nil {
+			fail(w, http.StatusBadGateway, err)
+			return
+		}
+		if err := s.Store.PostedDraft(a.Repo, a.Number, a.ID, body, time.Now()); err != nil {
+			fail(w, http.StatusConflict, err)
+			return
+		}
+		if s.WakeWatcher != nil {
+			s.WakeWatcher()
+		}
+	default:
+		fail(w, http.StatusBadRequest, errors.New("say publish to send the comment to GitHub, or drop to leave it"))
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"done": in.Action})
+}

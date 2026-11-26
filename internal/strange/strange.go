@@ -175,6 +175,13 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			if _, err := b.Save(it.Path, []byte(it.Note), base, "Strange"); err != nil {
 				return "not written: " + err.Error(), ""
 			}
+			if it.Rename != "" {
+				to, _, err := b.RenameNote("Strange", it.Path, it.Rename)
+				if err != nil {
+					return "rewrote the note " + it.Path + ", not renamed to " + it.Rename + ": " + err.Error(), ""
+				}
+				return "rewrote the note " + it.Path + " as " + to, ""
+			}
 			return "rewrote the note " + it.Path, ""
 		}
 		p, err := b.Create(it.Shelf, []byte(it.Note), "Strange")
