@@ -177,6 +177,12 @@ on goes off in the middle, the conversation goes on on the server from a summary
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
 out the kernel kills them before kamar serve.
 
+The Changes tab of a task or a pull request draws the lines near the screen first and the rest
+while the browser is idle. It comes with the files that match `diff.generated` closed (globs, by
+default lockfiles, snapshots, minified, vendored and built files), and any file of more than
+`diff.fold_lines` lines of diff (600 by default, 0 for none) behind a button; Settings,
+Appearance changes both.
+
 ### Deploying the server
 
 `KAMAR_DEPLOY_SSH=<user@host> make deploy` updates a server that runs kamar as the systemd
