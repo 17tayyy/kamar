@@ -607,7 +607,7 @@ export function ChangesView({
             url={fileURL}
           />
         ))}
-        {files.length === 0 && <p className="faint cd-empty">{t("changes.none")}</p>}
+        {files.length === 0 && <p className="faint cd-empty">{all.length || q ? t("changes.none") : t("changes.nothingYet")}</p>}
         {review && reviewState && <ReviewBar review={review} state={reviewState} clear={() => saveComments([])} />}
       </div>
     </div>
