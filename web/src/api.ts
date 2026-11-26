@@ -42,6 +42,8 @@ export interface Decision {
   context?: string;
   options: { option: number; label: string; effect?: string; does?: "go_on" | "publish" | "look" | "cancel" }[];
   recommended: number;
+  // no_agent says the task's agent cannot go on, so only the options that do not reach it can be picked.
+  no_agent?: boolean;
 }
 
 // Machine is one of the user's computers that runs tasks for kamar.

@@ -409,6 +409,8 @@ type decisionView struct {
 	Context     string       `json:"context,omitempty"`
 	Options     []optionView `json:"options"`
 	Recommended int          `json:"recommended"`
+	// NoAgent says the task's agent cannot go on, so only the options that do not reach it can be picked.
+	NoAgent bool `json:"no_agent,omitempty"`
 }
 
 type optionView struct {
@@ -456,6 +458,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if r, ok := report(t); ok && r.Decision != nil && (t.State == store.Waiting || t.State == store.NeedsHuman) {
 		l.Decision = viewDecision(*r.Decision)
+		l.Decision.NoAgent = canGoOn(t, r, "") != nil
 	}
 	if r, ok := report(t); ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
 		last := r.Rounds[len(r.Rounds)-1]
