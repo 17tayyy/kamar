@@ -58,9 +58,28 @@ type Config struct {
 }
 
 // Diff is how the web shows a change: a file whose diff has more than FoldLines lines comes folded, behind a button
-// that shows it; DefaultFoldLines unless set, and a negative number folds none.
+// that shows it; DefaultFoldLines unless set, and a negative number folds none. A file whose path matches one of
+// Generated, globs where * stays within a folder and ** crosses folders, comes closed; DefaultGenerated unless set.
 type Diff struct {
-	FoldLines int `yaml:"fold_lines,omitempty" json:"fold_lines"`
+	FoldLines int      `yaml:"fold_lines,omitempty" json:"fold_lines"`
+	Generated []string `yaml:"generated,omitempty" json:"generated"`
+}
+
+// DefaultGenerated are the files the web closes by default: lockfiles, snapshots, minified and built files.
+var DefaultGenerated = []string{
+	"**/go.sum", "**/go.work.sum", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/pnpm-lock.yaml", "**/yarn.lock",
+	"**/bun.lock", "**/bun.lockb", "**/Cargo.lock", "**/poetry.lock", "**/uv.lock", "**/Pipfile.lock", "**/Gemfile.lock",
+	"**/composer.lock", "**/flake.lock", "**/mix.lock", "**/Package.resolved",
+	"**/dist/**", "**/vendor/**", "**/node_modules/**", "**/build/**", "**/__snapshots__/**",
+	"**/*.min.js", "**/*.min.css", "**/*.js.map", "**/*.css.map", "**/*.snap",
+}
+
+// Closed are the globs of the files the web closes by default.
+func (d Diff) Closed() []string {
+	if len(d.Generated) == 0 {
+		return DefaultGenerated
+	}
+	return d.Generated
 }
 
 // DefaultFoldLines is how many lines a file's diff may have before the web folds it.

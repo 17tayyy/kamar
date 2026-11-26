@@ -3,6 +3,7 @@ import { createContext, Fragment, memo, startTransition, useCallback, useContext
 import { api, useData } from "../api";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
+import { globs } from "../glob";
 import { highlight, langOf } from "./highlight";
 import { Skeleton } from "./Skeleton";
 import { toast } from "./Toast";
@@ -87,9 +88,6 @@ function split(ls: Line[]): Row[] {
   }
   return rows;
 }
-
-const generated =
-  /(^|\/)(go\.sum|go\.work\.sum|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|flake\.lock|mix\.lock|Package\.resolved)$|(^|\/)(dist|vendor|node_modules|build|__snapshots__)\/|\.min\.(js|css)$|\.(js|css)\.map$|\.snap$/;
 
 function anchor(path: string) {
   return "f-" + path.replace(/[^a-zA-Z0-9]+/g, "-");
@@ -555,12 +553,15 @@ export function ChangesView({
   review,
   bar,
   fold = 600,
+  generated = [],
 }: {
   files: Patch[];
   commits: Commit[];
   viewedKey: string;
   // fold is how many lines a file's diff may have before it comes folded, 0 for no limit.
   fold?: number;
+  // generated are the globs of the files that come closed, such as lockfiles.
+  generated?: string[];
   commitURL?: (sha: string) => string;
   fileURL?: string;
   review?: Review;
@@ -634,7 +635,8 @@ export function ChangesView({
   }, [mode]);
   const data = { files: all, commits };
   const files = data.files.filter((f) => !q || f.path.toLowerCase().includes(q.toLowerCase()));
-  const isOpen = (f: Patch) => (f.path in closed ? !closed[f.path] : !(viewed[f.path] || generated.test(f.path)));
+  const closedByDefault = useMemo(() => globs(generated), [generated.join("\n")]);
+  const isOpen = (f: Patch) => (f.path in closed ? !closed[f.path] : !(viewed[f.path] || closedByDefault(f.path)));
   const now = useRef({ marks, prints, key });
   now.current = { marks, prints, key };
   const mark = useCallback((path: string, v: boolean) => {
@@ -750,7 +752,7 @@ export function ChangesView({
 
 // Changes is a pull request's files and diffs, read from GitHub when the user opens them.
 export function Changes({ repo, number, url }: { repo: string; number: string; head?: string; url: string }) {
-  const { data, error } = useData<{ files: Patch[]; commits: Commit[]; fold_lines?: number }>(`/pulls/${repo}/${number}/changes`);
+  const { data, error } = useData<{ files: Patch[]; commits: Commit[]; fold_lines?: number; generated?: string[] }>(`/pulls/${repo}/${number}/changes`);
   if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
   if (!data)
     return (
@@ -758,12 +760,12 @@ export function Changes({ repo, number, url }: { repo: string; number: string; h
         <Skeleton rows={10} />
       </div>
     );
-  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} fold={data.fold_lines} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
+  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} fold={data.fold_lines} generated={data.generated} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
 }
 
 // TaskChanges is what a task's branch changed, as its run left it.
 export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: string; state?: string; canGoOn?: boolean }) {
-  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[]; rounds?: { number: number; files: Patch[] }[]; fold_lines?: number }>(
+  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[]; rounds?: { number: number; files: Patch[] }[]; fold_lines?: number; generated?: string[] }>(
     `/tasks/${id}/changes`,
   );
   const [round, setRound] = useState(0);
@@ -805,6 +807,7 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
       commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined}
       review={review}
       fold={data.fold_lines}
+      generated={data.generated}
     />
   );
 }

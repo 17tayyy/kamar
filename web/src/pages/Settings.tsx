@@ -1221,6 +1221,13 @@ function Appearance() {
 
 function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
   const [lines, setLines] = useState<string>();
+  const [gen, setGen] = useState<string>();
+  const commitGen = () => {
+    setGen(undefined);
+    if (gen === undefined) return;
+    const next = gen.split("\n").map((g) => g.trim()).filter(Boolean);
+    if (next.join("\n") !== s.generated.join("\n")) save("/settings", { generated: next }, t("settings.saved"));
+  };
   const commit = () => {
     const n = Math.round(Number(lines));
     setLines(undefined);
@@ -1239,6 +1246,17 @@ function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
             onChange={(e) => setLines(e.target.value)}
             onBlur={commit}
             onKeyDown={(e) => e.key === "Enter" && commit()}
+          />
+        </Field>
+        <Field label={t("diff.generated")} desc={t("diff.generatedDesc")}>
+          <textarea
+            className="input mono set-generated"
+            rows={6}
+            spellCheck={false}
+            value={gen ?? s.generated.join("\n")}
+            aria-label={t("diff.generated")}
+            onChange={(e) => setGen(e.target.value)}
+            onBlur={commitGen}
           />
         </Field>
       </div>

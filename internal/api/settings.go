@@ -103,6 +103,8 @@ type settingsView struct {
 	OOMScore int `json:"oom_score_adj"`
 	// FoldLines is how many lines a file's diff may have before the web folds it, 0 for no limit.
 	FoldLines int `json:"fold_lines"`
+	// Generated are the globs of the files the web closes by default.
+	Generated []string `json:"generated"`
 }
 
 type chatView struct {
@@ -144,7 +146,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Notify:   notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
 		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds()}
+		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed()}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}
@@ -355,6 +357,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Chat    *chatView        `json:"chat"`
 		OOM     *int             `json:"oom_score_adj"`
 		Fold    *int             `json:"fold_lines"`
+		Gen     *[]string        `json:"generated"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -394,7 +397,25 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("fold_lines goes from 0, for no limit, to 100000"))
 		return
 	}
+	var gen []string
+	if in.Gen != nil {
+		for _, g := range *in.Gen {
+			if g = strings.TrimSpace(g); g != "" {
+				gen = append(gen, clip(g, 200))
+			}
+		}
+		if len(gen) > 200 {
+			fail(w, http.StatusBadRequest, errors.New("generated takes up to 200 globs"))
+			return
+		}
+		if slices.Equal(gen, config.DefaultGenerated) {
+			gen = nil
+		}
+	}
 	s.changeSettings(w, r, func(c *config.Config) error {
+		if in.Gen != nil {
+			c.Diff.Generated = gen
+		}
 		if in.Fold != nil {
 			c.Diff.FoldLines = *in.Fold
 			switch *in.Fold {

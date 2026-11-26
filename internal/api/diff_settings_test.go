@@ -30,4 +30,16 @@ func TestTheLinesADiffFoldsAtComeFromTheSettings(t *testing.T) {
 	if code, _ := k.do("POST", "/api/settings", `{"fold_lines":-3}`); code != http.StatusBadRequest {
 		t.Errorf("a negative number = %d", code)
 	}
+	if _, body := k.do("GET", "/api/tasks/"+task.ID+"/changes", ""); !strings.Contains(body, `"**/pnpm-lock.yaml"`) {
+		t.Errorf("the generated files by default = %s", body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"generated":[" gen/** ",""]}`); code != http.StatusOK || !strings.Contains(body, `"generated":["gen/**"]`) {
+		t.Errorf("setting the generated files = %d %s", code, body)
+	}
+	if _, body := k.do("GET", "/api/tasks/"+task.ID+"/changes", ""); !strings.Contains(body, `"generated":["gen/**"]`) {
+		t.Errorf("the changes after setting them = %s", body)
+	}
+	if code, _ := k.do("POST", "/api/settings", `{"generated":[]}`); code != http.StatusOK || k.s.Config.Get().Diff.Generated != nil {
+		t.Errorf("an empty list goes back to the default: %+v", k.s.Config.Get().Diff)
+	}
 }

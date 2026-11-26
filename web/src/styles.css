@@ -14086,3 +14086,10 @@ a.ag-row.on:hover {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.input.set-generated {
+  width: 260px;
+  min-height: 120px;
+  font-size: 12px;
+  resize: vertical;
+}

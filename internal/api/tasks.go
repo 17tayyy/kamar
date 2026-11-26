@@ -58,7 +58,8 @@ func (s *Server) taskChanges(w http.ResponseWriter, r *http.Request) {
 	if len(rounds) < 2 {
 		rounds = []roundChanges{}
 	}
-	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL, "rounds": rounds, "fold_lines": s.foldLines()})
+	fold, closed := s.diffView()
+	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL, "rounds": rounds, "fold_lines": fold, "generated": closed})
 }
 
 // duplicateTask makes a new task asking the same on the same repository, in the backlog or started at once.

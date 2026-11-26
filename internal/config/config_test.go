@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -295,8 +296,11 @@ func TestADiffFoldsPastSixHundredLinesUnlessSaidOtherwise(t *testing.T) {
 			t.Errorf("fold_lines %d folds at %d, want %d", in, got, want)
 		}
 	}
-	c, err := LoadFile(write(t, "diff:\n  fold_lines: 250\n"))
-	if err != nil || c.Diff.Folds() != 250 {
-		t.Errorf("kamar.yaml's diff.fold_lines = %+v, %v", c.Diff, err)
+	c, err := LoadFile(write(t, "diff:\n  fold_lines: 250\n  generated: [\"gen/**\"]\n"))
+	if err != nil || c.Diff.Folds() != 250 || !slices.Equal(c.Diff.Closed(), []string{"gen/**"}) {
+		t.Errorf("kamar.yaml's diff = %+v, %v", c.Diff, err)
+	}
+	if !slices.Contains((Diff{}).Closed(), "**/pnpm-lock.yaml") {
+		t.Errorf("by default the lockfiles are not closed: %v", (Diff{}).Closed())
 	}
 }
