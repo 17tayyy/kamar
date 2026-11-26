@@ -28,7 +28,8 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 Preconditions:
 
 - A fresh launch with `$V doctor` all `ok`, then `$V worker`, and `$V doctor` again with the worker lines `ok`. The
-  agent double answers a conversation by a word in each message: `LIST` runs `ls` with Bash, `ASK` asks the permission
+  agent double answers a conversation by a word in each message: `LIST` runs `ls` with Bash, `SKILL` loads a skill as
+  Claude Code does (its instructions and a reminder come as messages of the user's), `ASK` asks the permission
   to `touch chat-made.txt` (denied with words, it says them back), `QUESTION` asks with AskUserQuestion which file to
   start with (`README.md` recommended), writes the answer to `chat-chosen.txt` and says it back, `SLOW` writes a little and waits for an interrupt, `TOUR` thinks, runs Bash, Read, Grep,
   Edit and kamar's `get_task` and answers in markdown, and `STREAM` writes an answer over about twenty seconds.
@@ -41,6 +42,9 @@ Preconditions:
 - **Create on the worker.** `$V api POST /chats '{"repo":"demo","text":"LIST the files"}'` answers the conversation,
   `C`, with `"machine":"verify-worker"`; the worker log says `conversation C runs here`. `$V api GET /chats/C` shows
   `user`, `tool_use` (Bash, ls), `tool_result` with `greet.sh`, `text`, `cost` and `turn_end`, `"state":"idle"`.
+- **Skill.** `$V api POST /chats/C/messages '{"text":"SKILL"}'`: `GET /chats/C` has the `tool_use` Skill, its
+  `tool_result` and a `tool_detail` with the skill's instructions, and no `notice`; in the thread the Skill card,
+  opened, shows them, and nothing is said after the answer.
 - **Permission.** `$V api POST /chats/C/messages '{"text":"ASK"}'`; `GET /chats/C` says `"state":"waiting"` and the
   last event is a `permission` with its `request`, `R`. `$V api POST /chats/C/permissions/R '{"decision":"allow"}'`;
   the turn ends with `Made chat-made.txt.` and the file is in the repository's folder, `$RUN/src/demo`: its source is a
