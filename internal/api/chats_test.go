@@ -501,3 +501,19 @@ func TestAWorkerWaitsForWhatItIsToDo(t *testing.T) {
 		t.Errorf("after %s the computer got %+v", time.Since(start), cmds)
 	}
 }
+
+func TestAComputerClosesWhatItRunsThatKamarNoLongerHasItRun(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 2)
+	c := k.newChat(`{"text":"hi"}`)
+	w.poll()
+	if cmds := w.poll(c.ID); len(cmds) != 0 {
+		t.Errorf("a conversation it runs as kamar has it run got %+v", cmds)
+	}
+	k.s.checkChats(time.Now().Add(2 * store.MachineGone))
+	cmds := w.poll(c.ID)
+	if len(cmds) != 1 || cmds[0].Kind != "close" || cmds[0].Chat != c.ID {
+		t.Errorf("back on, with the lost conversation still running there, the computer got %+v", cmds)
+	}
+}

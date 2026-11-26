@@ -824,6 +824,14 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		}
 		s.chatEnded(c.ID, chat.EndFailed, d.Name+" no longer runs it")
 	}
+	// What the computer runs that kamar no longer has it run, as a conversation left to read only while the computer
+	// was out of reach, it closes.
+	var strays []store.ChatCommand
+	for _, id := range in.Running {
+		if !slices.ContainsFunc(thought, func(c store.ClaudeChat) bool { return c.ID == id }) {
+			strays = append(strays, store.ChatCommand{Chat: id, Kind: "close"})
+		}
+	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
 		woken := s.workerWoken(d.ID)
@@ -832,6 +840,7 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, err)
 			return
 		}
+		cmds = append(strays, cmds...)
 		if len(cmds) > 0 || !time.Now().Before(deadline) {
 			reply(w, http.StatusOK, map[string]any{"commands": cmds})
 			return
