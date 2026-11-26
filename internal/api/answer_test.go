@@ -209,3 +209,20 @@ func TestTheUserPicksAnOptionOfTheDecisionATaskWaitsOn(t *testing.T) {
 		t.Errorf("the agent hears %q", got.Reply)
 	}
 }
+
+func TestATaskThatAsksWithADecisionIsNewsWithItsQuestionAndTheRecommended(t *testing.T) {
+	now := time.Now()
+	task := store.Task{ID: "t1", Source: "/code/api", Text: "Add a flag", State: store.Waiting, Finished: now,
+		Report: json.RawMessage(`{"Question":"A or B?\n\n1. A\n2. B (recommended)","Decision":{"question":"A or B?",` +
+			`"options":[{"label":"A","effect":"a"},{"label":"B","effect":"b"}],"recommended":2}}`)}
+	h, ok := taskNews(task, now)
+	if !ok || h.Kind != hWaiting {
+		t.Fatalf("news = %+v, %v", h, ok)
+	}
+	if n := h.notice("es"); n.Title != "A or B?" || n.Body != "Recomendada: B" {
+		t.Errorf("notice = %+v", n)
+	}
+	if n := h.notice("en"); n.Title != "A or B?" || n.Body != "Recommended: B" {
+		t.Errorf("notice = %+v", n)
+	}
+}

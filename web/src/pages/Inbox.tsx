@@ -27,6 +27,7 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, changed, useData, type AutoMerge, type NextRelease, type Proposal, type PullLine, type PullView, type Release, type Status, type TaskLine, type TaskView } from "../api";
 import { Chip, type Tone } from "../components/Chip";
+import { Decide } from "../components/Decision";
 import { DoneWhen } from "../components/DoneWhen";
 import { Reply } from "../components/GoOn";
 import { Kbd } from "../components/Kbd";
@@ -597,13 +598,16 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
   const [picked, setPicked] = useState<string>();
   const [sheet, setSheet] = useState<"" | "open" | "focus">("");
   const [merging, setMerging] = useState<string[]>([]);
+  // answering are the rows of the decisions the user just answered, out of the list until their task moves on.
+  const [answering, setAnswering] = useState<string[]>([]);
+  useEffect(() => setAnswering((a) => (a.some((k) => !waits.some((w) => w.key === k)) ? a.filter((k) => waits.some((w) => w.key === k)) : a)), [waits]);
   const [open, setOpen] = useState<string[]>([]);
   // What this visit read stays in the list of the unread until the filter changes.
   const [keep, setKeep] = useState<Set<string>>(new Set());
   useEffect(() => setKeep(new Set()), [place.view, place.filter]);
 
   const noCI = (repo: string) => !s?.repos.find((r) => r.repo === repo)?.ci;
-  const listed = waitsIn(waits, place.type, place.repo).filter((w) => !merging.includes(w.key));
+  const listed = waitsIn(waits, place.type, place.repo).filter((w) => !merging.includes(w.key) && !answering.includes(w.key));
   const shownNotices = place.filter === "unread" ? notices.filter((n) => !read.has(n.key) || keep.has(n.key)) : noticesIn(notices, place.filter, read);
   const days = useMemo(() => byDay(shownNotices), [shownNotices]);
 
@@ -641,9 +645,13 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
     return () => window.clearTimeout(timer);
   }, [currentKey, place.view]);
 
-  const takeOff = (i: Item) => {
+  const nextOf = (i: Item) => {
     const at = items.indexOf(i);
-    const next = items.slice(at + 1).find((x) => !("notice" in i && "bundle" in x && x.bundle.includes(i.notice))) || items[at - 1];
+    return items.slice(at + 1).find((x) => !("notice" in i && "bundle" in x && x.bundle.includes(i.notice))) || items[at - 1];
+  };
+
+  const takeOff = (i: Item) => {
+    const next = nextOf(i);
     if ("notice" in i) inbox.mark({ gone: [i.notice.key], read: [i.notice.key] });
     else if ("bundle" in i) inbox.mark({ gone: i.bundle.map((n) => n.key), read: i.bundle.map((n) => n.key) });
     else if ("wait" in i) inbox.mark({ gone: [i.wait.key] });
@@ -719,6 +727,20 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
     shownAfter.current = undefined;
     setPicked(key);
     if (open) setSheet(open);
+  };
+  // answered takes a task's row off as the user answers its decision, and gives back what puts it back.
+  const answered = (i: Item) => () => {
+    if (!("wait" in i)) return () => {};
+    const key = i.wait.key;
+    const next = nextOf(i);
+    setAnswering((a) => [...a, key]);
+    shownAfter.current = next?.key;
+    setPicked(next?.key);
+    if (phone()) setSheet("");
+    return () => {
+      setAnswering((a) => a.filter((k) => k !== key));
+      setPicked(key);
+    };
   };
   const merged = (key: string) => {
     setMerging((m) => [...m, key]);
@@ -879,7 +901,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
       </div>
       <aside className="ib-quick" aria-label={t("inbox.quick")}>
         {current && "wait" in current ? (
-          <Quick key={current.key} w={current.wait} focus={sheet === "focus"} onClose={() => setSheet("")} onMerged={() => merged(current.key)} mergeRef={merge} onHide={() => takeOff(current)} />
+          <Quick key={current.key} w={current.wait} focus={sheet === "focus"} onClose={() => setSheet("")} onMerged={() => merged(current.key)} mergeRef={merge} onHide={() => takeOff(current)} onAnswer={answered(current)} />
         ) : current && "pull" in current ? (
           <AloneQuick key={current.key} line={current.pull} seen={!unseen.has(current.key)} onSee={() => see(current)} onClose={() => setSheet("")} />
         ) : current && "notice" in current ? (
@@ -1017,7 +1039,7 @@ function titleOf(w: Wait): string {
     case "pull":
       return w.pull.title;
     case "ask":
-      return w.task.secret && !w.task.question ? t("inbox.ask.secret", { name: w.task.secret }) : w.task.question || firstLine(w.task.task);
+      return w.task.secret && !w.task.question ? t("inbox.ask.secret", { name: w.task.secret }) : w.task.decision?.question || w.task.question || firstLine(w.task.task);
     case "task":
       return firstLine(w.task.task);
     case "proposal":
@@ -1296,13 +1318,13 @@ function QuickHead({ icon: Icon, tone, crumb, strong, to, toLabel, onClose }: { 
   );
 }
 
-function Quick({ w, focus, onClose, onMerged, mergeRef, onHide }: { w: Wait; focus: boolean; onClose: () => void; onMerged: () => void; mergeRef: React.RefObject<() => void>; onHide: () => void }) {
+function Quick({ w, focus, onClose, onMerged, mergeRef, onHide, onAnswer }: { w: Wait; focus: boolean; onClose: () => void; onMerged: () => void; mergeRef: React.RefObject<() => void>; onHide: () => void; onAnswer: () => () => void }) {
   switch (w.kind) {
     case "pull":
       return <PullQuick line={w.pull} onClose={onClose} onMerged={onMerged} mergeRef={mergeRef} />;
     case "ask":
     case "task":
-      return <TaskQuick task={w.task} focus={focus} onClose={onClose} />;
+      return <TaskQuick task={w.task} focus={focus} onClose={onClose} onAnswer={onAnswer} />;
     case "proposal":
       return (
         <>
@@ -1767,7 +1789,7 @@ function rank(level: string): number {
   return level === "high" ? 3 : level === "medium" ? 2 : level === "low" ? 1 : 0;
 }
 
-function TaskQuick({ task, focus, onClose }: { task: TaskLine; focus: boolean; onClose: () => void }) {
+function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: boolean; onClose: () => void; onAnswer: () => () => void }) {
   const asks = task.state === "waiting";
   return (
     <>
@@ -1779,6 +1801,11 @@ function TaskQuick({ task, focus, onClose }: { task: TaskLine; focus: boolean; o
         </div>
         {asks && task.secret ? (
           <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />
+        ) : task.decision ? (
+          <>
+            <h3>{asks ? t("ask.question") : t("pull.next")}</h3>
+            <Decide task={task} decision={task.decision} onLeave={onAnswer} />
+          </>
         ) : (
           <>
             <h3>{asks ? t("ask.question") : t("pull.next")}</h3>

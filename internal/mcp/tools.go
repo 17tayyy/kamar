@@ -409,18 +409,23 @@ type decisionView struct {
 	Context     string       `json:"context,omitempty"`
 	Options     []optionView `json:"options"`
 	Recommended int          `json:"recommended"`
+	// NoAgent says the task's agent cannot go on, so only the options that do not reach it can be picked.
+	NoAgent bool `json:"no_agent,omitempty"`
 }
 
 type optionView struct {
 	Option int    `json:"option"`
 	Label  string `json:"label"`
 	Effect string `json:"effect,omitempty"`
+	// Does is what kamar does with it, for kamar's own stops: go_on, publish, look or cancel; only an option that does
+	// nothing or go_on takes a note.
+	Does string `json:"does,omitempty"`
 }
 
 func viewDecision(d factory.Decision) *decisionView {
 	v := &decisionView{Question: d.Question, Context: d.Context, Recommended: d.Recommended, Options: []optionView{}}
 	for i, o := range d.Options {
-		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect})
+		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect, Does: o.Do})
 	}
 	return v
 }
@@ -453,6 +458,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if r, ok := report(t); ok && r.Decision != nil && (t.State == store.Waiting || t.State == store.NeedsHuman) {
 		l.Decision = viewDecision(*r.Decision)
+		l.Decision.NoAgent = canGoOn(t, r, "") != nil
 	}
 	if r, ok := report(t); ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
 		last := r.Rounds[len(r.Rounds)-1]

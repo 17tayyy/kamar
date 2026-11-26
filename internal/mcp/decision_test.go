@@ -173,3 +173,29 @@ func TestTheOptionsOfAStopDoWhatTheySay(t *testing.T) {
 		t.Errorf("choosing again once cancelled: %s", text)
 	}
 }
+
+func TestADecisionSaysWhenItsAgentCannotGoOn(t *testing.T) {
+	s, _ := world(t)
+	can := waitingOn(t, s, store.NeedsHuman, reviewerStop, "the reviewer still finds problems after 2 rounds")
+	task, _ := s.Store.Add(store.Task{Source: src, Text: "Say goodbye"})
+	s.Store.Start(task.ID)
+	report, _ := json.Marshal(factory.Report{Decision: &reviewerStop, NeedsHuman: true, Lost: "the computer that ran it was removed"})
+	if err := s.Store.Finish(task.ID, store.NeedsHuman, report, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	var st statusView
+	callOK(t, s, "status", `{}`, &st)
+	got := map[string]bool{}
+	for _, l := range st.Ended {
+		if l.Decision != nil {
+			got[l.ID] = l.Decision.NoAgent
+		}
+	}
+	if no, ok := got[can]; !ok || no {
+		t.Errorf("a task whose agent can go on: no_agent %v, in the status %v", no, ok)
+	}
+	if no, ok := got[task.ID]; !ok || !no {
+		t.Errorf("a task whose agent is lost: no_agent %v, in the status %v", no, ok)
+	}
+}

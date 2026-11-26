@@ -29,7 +29,9 @@ type happening struct {
 	Repo    string
 	Subject string
 	Detail  string
-	Count   int
+	// Recommended is, for a task that asks with a decision, the label of the option its agent recommends.
+	Recommended string
+	Count       int
 	// Waits and Lines are, in a summary, how many things wait for the user and the pull requests that merged alone.
 	Waits int
 	Lines []string
@@ -77,7 +79,7 @@ type notice struct {
 var noticeTitles = map[string]map[string]string{
 	"en": {
 		hPull: "Pull request ready · %s", hDone: "Task done · %s", hNeedsHuman: "Needs you · %s", hFailed: "Did not work out · %s",
-		hWaiting:  "A task asks you · %s",
+		hWaiting: "A task asks you · %s", hWaiting + "rec": "Recommended: %s",
 		hProposal: "Strange proposes a task", hProposal + "s": "Strange proposes %d tasks", hAsk: "Strange asks for your go-ahead",
 		hTest: "Kamar will notify you here", hTest + "body": "This is how tasks and proposals will reach you.",
 		hSummary + "merged": "%d changes merged on their own", hSummary + "merged1": "1 change merged on its own",
@@ -86,7 +88,7 @@ var noticeTitles = map[string]map[string]string{
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
-		hWaiting:  "Un trabajo te pregunta · %s",
+		hWaiting: "Un trabajo te pregunta · %s", hWaiting + "rec": "Recomendada: %s",
 		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
 		hTest: "Kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos y las propuestas.",
 		hSummary + "merged": "Entraron solos %d cambios", hSummary + "merged1": "Entró solo 1 cambio",
@@ -108,7 +110,12 @@ func (h happening) notice(lang string) notice {
 	t := noticeTitles[langOf(lang)]
 	n := notice{Kind: h.group(), Tag: h.Key, URL: h.URL, Body: h.Detail}
 	switch h.Kind {
-	case hPull, hDone, hNeedsHuman, hFailed, hWaiting:
+	case hWaiting:
+		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
+		if h.Recommended != "" {
+			n.Title, n.Body = h.Subject, fmt.Sprintf(t[hWaiting+"rec"], h.Recommended)
+		}
+	case hPull, hDone, hNeedsHuman, hFailed:
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
 	case hProposal:
 		n.Title = t[hProposal]
@@ -203,6 +210,9 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 		var r factory.Report
 		if json.Unmarshal(t.Report, &r) == nil && r.Question != "" {
 			h.Subject = firstLine(r.Question, 160)
+		}
+		if d := r.Decision; d != nil && d.Recommended >= 1 && d.Recommended <= len(d.Options) {
+			h.Subject, h.Recommended = firstLine(d.Question, 160), d.Options[d.Recommended-1].Label
 		}
 	case store.Done, store.NeedsHuman:
 		if t.WantsPR && t.PRURL == "" && !strings.Contains(t.Error, "publishing:") && now.Sub(t.Finished) < 2*time.Minute {
