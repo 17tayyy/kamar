@@ -452,6 +452,10 @@ export interface Settings {
   live_changes: LiveChanges;
   inbox_review: ReviewSettings;
   brain: { on: boolean; fixes_per_day: number };
+  // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
+  fold_lines: number;
+  // generated are the globs of the files the Changes tab closes by default.
+  generated: string[];
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
   automerge: { protected: string[]; lines: number };

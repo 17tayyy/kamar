@@ -7560,6 +7560,17 @@ select.input,
 
 .cd-body {
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+
+.cd-table.unified {
+  table-layout: fixed;
+}
+
+/* A block drawn but not yet in view is neither laid out nor painted. */
+.cd-block.drawn {
+  content-visibility: auto;
 }
 
 .cd-table {
@@ -7663,6 +7674,11 @@ select.input,
 
   .cd-main {
     padding: 0 10px 40px;
+  }
+
+  /* The lines wrap, so a swipe over them only ever scrolls the page. */
+  .cd-body {
+    overflow-x: clip;
   }
 }
 
@@ -14290,6 +14306,20 @@ a.ag-row.on:hover {
   .dc-more .btn {
     height: 40px;
   }
+}
+
+.input.set-fold-lines {
+  width: 80px;
+  padding: 3px 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.input.set-generated {
+  width: 260px;
+  min-height: 120px;
+  font-size: 12px;
+  resize: vertical;
 }
 
 /* Chat: the conversations with Claude Code */
