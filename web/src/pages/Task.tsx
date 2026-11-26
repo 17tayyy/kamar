@@ -1,6 +1,7 @@
 import {
   Bot,
   ChevronRight,
+  Circle,
   CircleCheck,
   CircleX,
   Cloud,
@@ -31,11 +32,11 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type PullView, type Risk, type Round, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { Chip, type Tone } from "../components/Chip";
-import { DoneWhen } from "../components/DoneWhen";
+import { DoneWhen, proofCount } from "../components/DoneWhen";
 import { Evidence } from "../components/Evidence";
 import { Findings } from "../components/Findings";
 import { GoOn, Reply } from "../components/GoOn";
@@ -55,7 +56,7 @@ import { Topbar } from "../components/Topbar";
 import { Undo } from "../components/Undo";
 import { WorkDone } from "../components/WorkDone";
 import { at, clock, lasted, shortRepo, usd, whyText } from "../format";
-import { t, tn } from "../i18n";
+import { t, tn, type Key } from "../i18n";
 import { link, navigate, query } from "../router";
 
 function counts(changes?: string): [number, number] | undefined {
@@ -86,6 +87,11 @@ export function Task({ id }: { id: string }) {
   const { data: activity, error: activityError } = useData<Activity>(pull ? pull.path + "/activity" : null);
   const [editing, setEditing] = useState<string>();
   const tab = query("tab") === "changes" ? "changes" : query("tab") === "session" ? "session" : "review";
+  const part = partOf(query("part"));
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [part]);
   const running = task?.state === "running" || task?.state === "stopping";
   useTick(!!running);
 
@@ -206,30 +212,111 @@ export function Task({ id }: { id: string }) {
   const worked = [...rounds].reverse().find((r) => r.work?.length);
   const tried = proved ? undefined : [...rounds].reverse().find((r) => r.evidence?.length);
   const reviewed = [...rounds].reverse().find((r) => r.review);
+  const title = (
+    <>
+      <Head task={task} />
+      <h1>{task.task}</h1>
+    </>
+  );
+  const asks =
+    editing !== undefined ? (
+      <div className="task-edit">
+        <textarea className="input mono" rows={14} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
+        <div className="task-edit-foot">
+          <button className="btn quiet" onClick={() => setEditing(undefined)}>
+            {t("common.cancel")}
+          </button>
+          <button className="btn primary" disabled={!editing.trim() || editing === task.asked} onClick={saveText}>
+            {t("settings.save")}
+          </button>
+        </div>
+      </div>
+    ) : (
+      <Asks task={task} withoutDoneWhen={!!proved} withoutToDo={!!worked} />
+    );
+  const props = <Props task={task} pull={pull} activity={activity} activityError={!!activityError} />;
+  const next = <Next task={task} pull={pull} activity={activity} pr={pr} />;
+  // A task that has not run yet has only what it asks and how to start it: one page, without parts.
+  if (!tabs)
+    return (
+      <>
+        {bar}
+        <div className="scroll">
+          <div className="detail">
+            <div className="detail-main">
+              <div className="inner">
+                {title}
+                {asks}
+              </div>
+            </div>
+            <aside className="props">
+              {next}
+              {props}
+            </aside>
+          </div>
+        </div>
+      </>
+    );
+  const shown = proved ? proofCount(proved) : undefined;
+  const findings = reviewed?.review?.findings?.length || 0;
+  const count: Record<Part, string> = {
+    resumen: "",
+    pruebas: shown ? `${shown[0]}/${shown[1]}` : tried?.evidence?.length ? String(tried.evidence.length) : "",
+    revisor: findings ? String(findings) : "",
+    actividad: rounds.length ? String(rounds.length) : "",
+    mas: task.notes?.length ? String(task.notes.length) : "",
+  };
+  const solo = (body: ReactNode) => (
+    <div className="detail tk-solo">
+      <div className="detail-main">
+        <div className="inner">
+          {title}
+          {body}
+        </div>
+      </div>
+    </div>
+  );
   return (
     <>
       {bar}
-      <div className="scroll">
-        <div className="detail">
-          <div className="detail-main">
-            <div className="inner">
-              <Head task={task} />
-              <h1>{task.task}</h1>
-              {editing !== undefined ? (
-                <div className="task-edit">
-                  <textarea className="input mono" rows={14} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
-                  <div className="task-edit-foot">
-                    <button className="btn quiet" onClick={() => setEditing(undefined)}>
-                      {t("common.cancel")}
-                    </button>
-                    <button className="btn primary" disabled={!editing.trim() || editing === task.asked} onClick={saveText}>
-                      {t("settings.save")}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <Asks task={task} withoutDoneWhen={!!proved} withoutToDo={!!worked} />
-              )}
+      <div className="scroll" ref={scroller}>
+        <nav className="tk-parts" role="tablist" aria-label={t("task.parts")}>
+          {parts.map((p) => (
+            <a
+              key={p}
+              role="tab"
+              aria-selected={part === p}
+              className={part === p ? "on" : ""}
+              href={taskPath(task.id, p)}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                navigate(taskPath(task.id, p), true);
+              }}
+            >
+              {t(("task.part." + p) as Key)}
+              {count[p] && <span className="n">{count[p]}</span>}
+            </a>
+          ))}
+        </nav>
+        {part === "resumen" && (
+          <div className="detail">
+            <div className="detail-main">
+              <div className="inner">
+                {title}
+                <Glance task={task} reviewed={reviewed} proved={proved} tried={tried} />
+              </div>
+            </div>
+            <aside className="props">
+              {next}
+              {props}
+            </aside>
+          </div>
+        )}
+        {part === "pruebas" &&
+          solo(
+            <>
+              {asks}
               {proved && <DoneWhen task={task.id} round={proved} />}
               {worked && <WorkDone round={worked} />}
               {tried && (
@@ -238,93 +325,242 @@ export function Task({ id }: { id: string }) {
                   <Evidence task={task.id} round={tried.number} tried={tried.tried} files={tried.evidence} dropped={tried.evidence_dropped} flattened={tried.evidence_flattened} />
                 </section>
               )}
-              {reviewed && <Verdict task={task} round={reviewed} risks={pr?.brief?.risks} />}
-              <section className="tk-section">
-                <div className="block-title">{t("task.activity")}</div>
-                <Feed task={task} shown={[proved?.number, tried?.number].filter((n): n is number => n !== undefined)} reviewed={reviewed?.number} />
-              </section>
-            </div>
-          </div>
-          <aside className="props">
-            <Next task={task} pull={pull} activity={activity} pr={pr} />
-            <div className="block tk-props">
-              <Prop label={t("prop.status")}>
-                <StatusIcon state={task.state} /> <span className="strong">{stateName(task.state)}</span>
-              </Prop>
-              <Prop label={t("prop.repo")}>
-                <span className="strong">{task.repo}</span>
-              </Prop>
-              <Prop label={t("prop.machine")}>
-                <Where task={task} />
-              </Prop>
-              {(task.branch || task.base) && (
-                <Prop label={t("prop.branch")}>
-                  <span className="mono tk-branch">
-                    {task.branch}
-                    {task.base && <span className="faint"> → {task.base}</span>}
-                  </span>
-                </Prop>
+              {!proved && !tried && <p className="faint tk-none">{t("task.part.noProofs")}</p>}
+            </>,
+          )}
+        {part === "revisor" &&
+          solo(
+            <>
+              {reviewed ? (
+                [...rounds]
+                  .reverse()
+                  .filter((r) => r.review)
+                  .map((r, i) => <Verdict key={r.number} task={task} round={r} risks={i === 0 ? pr?.brief?.risks : undefined} titled={i === 0} />)
+              ) : (
+                <section className="tk-section">
+                  <div className="block-title">{t("task.review")}</div>
+                  <p className="faint tk-none">{t("task.part.noReview")}</p>
+                </section>
               )}
-              <Gates task={task} />
-              <Prop label={t("pull.ci")}>
-                {!pull ? (
-                  <span className="faint">{t("prop.ciNone")}</span>
-                ) : activity ? (
-                  activity.checks_forbidden ? <span className="faint">{t("pull.checksForbidden")}</span> : <Checks checks={activity.checks} />
-                ) : activityError ? (
-                  <span className="faint">{t("prop.ciUnread")}</span>
-                ) : null}
-              </Prop>
-              <Prop label={t("prop.pr")}>
-                {pull ? (
-                  <span className="inline">
-                    <a className="link inline" {...link(pull.path)}>
-                      <GitPullRequest size={13} /> #{pull.number}
-                    </a>
-                    <a className="faint inline" href={task.pr} target="_blank" rel="noreferrer" title="GitHub">
-                      <ExternalLink size={11} />
-                    </a>
-                  </span>
-                ) : (
-                  <span className="faint">{task.wants_pr ? t("prop.prWhenDone") : t("prop.noPR")}</span>
-                )}
-              </Prop>
-            </div>
-            {task.cost && (
-              <div className="block">
-                <h4>{t("runs.title")}</h4>
-                <Runs cost={task.cost} />
-              </div>
-            )}
-            {task.notes && task.notes.length > 0 && (
-              <div className="block">
-                <h4>{t("learned.title")}</h4>
-                <LearnedNotes notes={task.notes} />
-              </div>
-            )}
-            {task.resume && (
-              <div className="block">
-                <h4>{t("task.resume")}</h4>
-                <div className="resume">
-                  <code className="mono">{task.resume}</code>
-                  <button
-                    className="icon-btn"
-                    title={t("task.resumeCopy")}
-                    aria-label={t("task.resumeCopy")}
-                    onClick={() => navigator.clipboard?.writeText(task.resume!).then(() => toast(t("task.resumeCopied")), () => {})}
-                  >
-                    <Copy size={13} />
-                  </button>
-                </div>
-                <div className="faint resume-on">
-                  {task.resume_on === "server" ? t("task.resumeOnServer") : t("task.resumeOn", { machine: task.resume_on || "" })}
-                </div>
-              </div>
-            )}
-          </aside>
-        </div>
+              <GateList task={task} />
+            </>,
+          )}
+        {part === "actividad" &&
+          solo(
+            <section className="tk-section">
+              <div className="block-title">{t("task.activity")}</div>
+              <Feed task={task} />
+            </section>,
+          )}
+        {part === "mas" &&
+          solo(
+            <>
+              {task.notes && task.notes.length > 0 && (
+                <section className="tk-section">
+                  <div className="block-title">{t("learned.title")}</div>
+                  <LearnedNotes notes={task.notes} />
+                </section>
+              )}
+              {task.cost && (
+                <section className="tk-section">
+                  <div className="block-title">{t("runs.title")}</div>
+                  <Runs cost={task.cost} />
+                </section>
+              )}
+              {task.resume && <Resume task={task} />}
+              {!task.notes?.length && !task.cost && !task.resume && <p className="faint tk-none">{t("task.part.noMore")}</p>}
+            </>,
+          )}
       </div>
     </>
+  );
+}
+
+// Part is one of the parts the review of a task is split in; its name goes in the page's address as it is.
+export type Part = "resumen" | "pruebas" | "revisor" | "actividad" | "mas";
+
+const parts: Part[] = ["resumen", "pruebas", "revisor", "actividad", "mas"];
+
+// taskPath is the address of a task's page, open on one part of its review.
+export function taskPath(id: string, part: Part = "resumen"): string {
+  return "/tasks/" + id + (part === "resumen" ? "" : "?tab=review&part=" + part);
+}
+
+function partOf(name: string): Part {
+  return (parts as string[]).includes(name) ? (name as Part) : "resumen";
+}
+
+// Glance is the summary of a task: its state and what its reviewer said in one line, and what each other part holds,
+// with the way to it.
+function Glance({ task, reviewed, proved, tried }: { task: TaskView; reviewed?: Round; proved?: Round; tried?: Round }) {
+  const r = reviewed?.review;
+  const minors = r?.findings?.length || 0;
+  const shown = proved ? proofCount(proved) : undefined;
+  const rounds = task.rounds || [];
+  const more = [task.notes?.length ? tn("task.part.notesN", task.notes.length) : "", task.cost ? usd(task.cost.usd) : "", task.resume ? t("task.resume") : ""].filter(Boolean);
+  const rows: { part: Part; icon: LucideIcon; what: string; tone?: string }[] = [
+    {
+      part: "pruebas",
+      icon: ListChecks,
+      what: shown ? t("done.proven", { n: shown[0], of: shown[1] }) : tried?.evidence?.length ? tn("evidence.count", tried.evidence.length) : t("task.part.noProofs"),
+      tone: shown ? (shown[0] === shown[1] ? "tk-good" : "tk-bad") : undefined,
+    },
+    {
+      part: "revisor",
+      icon: ShieldCheck,
+      what: r ? (minors ? tn("task.part.findingsN", minors) : r.approved ? t("review.clean") : t("activity.changesAsked")) : t("task.part.noReview"),
+    },
+    { part: "actividad", icon: MessagesSquare, what: rounds.length ? tn("task.roundsN", rounds.length) : t("task.part.noActivity") },
+    { part: "mas", icon: MoreHorizontal, what: more.length ? more.join(" · ") : t("task.part.noMore") },
+  ];
+  return (
+    <>
+      <div className="tk-state">
+        <StatusIcon state={task.state} /> <span className="strong">{stateName(task.state)}</span>
+        {r && (
+          <span className="tk-state-review">
+            {" · "}
+            <b>{t("review.reviewer")}</b> {r.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+            {rounds.length > 1 && <span className="faint"> · {t("review.round", { n: reviewed!.number })}</span>}
+          </span>
+        )}
+      </div>
+      <div className="tk-glance">
+        {rows.map((x) => (
+          <a key={x.part} className="tk-glance-row" {...partLink(task.id, x.part)}>
+            <x.icon size={14} className="faint" />
+            <span className="tk-glance-name">{t(("task.part." + x.part) as Key)}</span>
+            <span className={"tk-glance-what " + (x.tone || "faint")}>{x.what}</span>
+            <ChevronRight size={13} className="faint" />
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function partLink(id: string, part: Part) {
+  const to = taskPath(id, part);
+  return {
+    href: to,
+    onClick: (e: React.MouseEvent) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      navigate(to, true);
+    },
+  };
+}
+
+// Props are where a task is: its repository, the computer that runs it, its branch, gates, CI and pull request.
+function Props({ task, pull, activity, activityError }: { task: TaskView; pull?: Pull; activity?: Activity; activityError: boolean }) {
+  return (
+    <div className="block tk-props">
+      <Prop label={t("prop.repo")}>
+        <span className="strong">{task.repo}</span>
+      </Prop>
+      <Prop label={t("prop.machine")}>
+        <Where task={task} />
+      </Prop>
+      {(task.branch || task.base) && (
+        <Prop label={t("prop.branch")}>
+          <span className="mono tk-branch">
+            {task.branch}
+            {task.base && <span className="faint"> → {task.base}</span>}
+          </span>
+        </Prop>
+      )}
+      <Prop label={t("prop.pr")}>
+        {pull ? (
+          <span className="inline">
+            <a className="link inline" {...link(pull.path)}>
+              <GitPullRequest size={13} /> #{pull.number}
+            </a>
+            <a className="faint inline" href={task.pr} target="_blank" rel="noreferrer" title="GitHub">
+              <ExternalLink size={11} />
+            </a>
+          </span>
+        ) : (
+          <span className="faint">{task.wants_pr ? t("prop.prWhenDone") : t("prop.noPR")}</span>
+        )}
+      </Prop>
+      <Prop label={t("pull.ci")}>
+        {!pull ? (
+          <span className="faint">{t("prop.ciNone")}</span>
+        ) : activity ? (
+          activity.checks_forbidden ? <span className="faint">{t("pull.checksForbidden")}</span> : <Checks checks={activity.checks} />
+        ) : activityError ? (
+          <span className="faint">{t("prop.ciUnread")}</span>
+        ) : null}
+      </Prop>
+      <Gates task={task} />
+    </div>
+  );
+}
+
+// Resume is how to go on with the task's session in Claude Code, and where.
+function Resume({ task }: { task: TaskView }) {
+  return (
+    <section className="tk-section">
+      <div className="block-title">{t("task.resume")}</div>
+      <div className="resume">
+        <code className="mono">{task.resume}</code>
+        <button
+          className="icon-btn"
+          title={t("task.resumeCopy")}
+          aria-label={t("task.resumeCopy")}
+          onClick={() => navigator.clipboard?.writeText(task.resume!).then(() => toast(t("task.resumeCopied")), () => {})}
+        >
+          <Copy size={13} />
+        </button>
+      </div>
+      <div className="faint resume-on">{task.resume_on === "server" ? t("task.resumeOnServer") : t("task.resumeOn", { machine: task.resume_on || "" })}</div>
+    </section>
+  );
+}
+
+// GateList is each gate of the last round that ran them, whether it passed and what a failing one printed; or the
+// gates the task has, before they ran.
+function GateList({ task }: { task: TaskView }) {
+  const ran = [...(task.rounds || [])].reverse().find((r) => r.gates?.length);
+  if (!ran && !task.gates?.length) return null;
+  return (
+    <section className="tk-section">
+      <div className="block-title">
+        {t("task.gates")}
+        {ran && (task.rounds?.length || 0) > 1 && <span className="n">{t("review.round", { n: ran.number })}</span>}
+      </div>
+      <div className="tk-box tk-gates">
+        {ran
+          ? ran.gates!.map((g) => {
+              const head = (
+                <>
+                  {g.passed ? <CircleCheck size={15} className={g.flaky ? "tk-warn" : "tk-ok"} /> : <CircleX size={15} className="tk-bad" />}
+                  <span className="mono tk-gate-what">{g.name}</span>
+                  <span className={"tk-gate-state " + (g.passed ? "faint" : "tk-bad")}>{g.flaky ? t("repo.gateFlaky") : g.passed ? t("repo.gatePassed") : t("repo.gateFailed")}</span>
+                </>
+              );
+              return g.output && (!g.passed || g.flaky) ? (
+                <details key={g.name} className="tk-gate-row">
+                  <summary>{head}</summary>
+                  <pre className="gate-output">{g.output}</pre>
+                </details>
+              ) : (
+                <div key={g.name} className="tk-gate-row">
+                  <div className="tk-gate-head">{head}</div>
+                </div>
+              );
+            })
+          : task.gates!.map((name) => (
+              <div key={name} className="tk-gate-row">
+                <div className="tk-gate-head">
+                  <Circle size={15} className="faint" />
+                  <span className="mono tk-gate-what">{name}</span>
+                  <span className="tk-gate-state faint">{t("repo.gateNever")}</span>
+                </div>
+              </div>
+            ))}
+      </div>
+    </section>
   );
 }
 
@@ -391,16 +627,16 @@ function dropList(lines: string[], heading: RegExp): string[] {
 
 const level: Record<string, number> = { high: 0, medium: 1, low: 2 };
 
-// Verdict is what the last reviewer said: approved or not, its summary and findings, and the risks of the change as
+// Verdict is what a round's reviewer said: approved or not, its summary and findings, and the risks of the change as
 // the brief of its pull request reads them.
-function Verdict({ task, round, risks }: { task: TaskView; round: Round; risks?: Risk[] }) {
+function Verdict({ task, round, risks, titled }: { task: TaskView; round: Round; risks?: Risk[]; titled: boolean }) {
   const r = round.review!;
   const rounds = task.rounds || [];
   const minors = r.findings?.length || 0;
   const sorted = [...(risks || [])].sort((a, b) => (level[a.level] ?? 3) - (level[b.level] ?? 3)).slice(0, 3);
   return (
-    <section className="tk-section">
-      <div className="block-title">{t("task.review")}</div>
+    <section className={"tk-section" + (titled ? "" : " tk-earlier")}>
+      {titled && <div className="block-title">{t("task.review")}</div>}
       <div className="tk-verdict">
         <Tile icon={ShieldCheck} tone={r.approved ? "green" : "orange"} size={26} />
         <div className="tk-verdict-body">
@@ -465,9 +701,8 @@ function Line({ icon, tone, who, children, when, more }: { icon: LucideIcon; ton
 }
 
 // Feed is who did what on a task and when: kamar, its agents, its reviewers and the user. The question the agent
-// waits on is in Next, so here it says only that it asked; the evidence and the review the page shows above are not
-// repeated.
-function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; reviewed?: number }) {
+// waits on is in Next, so here it says only that it asked.
+function Feed({ task }: { task: TaskView }) {
   const rounds = task.rounds || [];
   const last = rounds[rounds.length - 1]?.number;
   const agent = t("activity.agent");
@@ -543,12 +778,10 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
                 who={agent}
                 when={r.tried_at || r.worked}
                 more={
-                  (r.verified || (!shown.includes(r.number) && (r.evidence?.length || r.evidence_dropped?.length))) && (
+                  (r.verified || r.evidence?.length || r.evidence_dropped?.length) && (
                     <>
                       {r.verified && <Markdown text={r.verified} />}
-                      {!shown.includes(r.number) && (
-                        <Evidence task={task.id} round={r.number} tried={r.tried} files={r.evidence} dropped={r.evidence_dropped} flattened={r.evidence_flattened} />
-                      )}
+                      <Evidence task={task.id} round={r.number} tried={r.tried} files={r.evidence} dropped={r.evidence_dropped} flattened={r.evidence_flattened} />
                     </>
                   )
                 }
@@ -586,7 +819,6 @@ function Feed({ task, shown, reviewed }: { task: TaskView; shown: number[]; revi
                 who={t("review.reviewer")}
                 when={r.review.at}
                 more={
-                  r.number !== reviewed &&
                   (r.review.summary || r.review.problem || r.review.findings?.length) && (
                     <>
                       {r.review.problem && <div className="tk-problem">{r.review.problem}</div>}
