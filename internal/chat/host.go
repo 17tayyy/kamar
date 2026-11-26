@@ -64,6 +64,8 @@ type running struct {
 	busy   bool
 	asking bool
 	why    string
+	// gone closes once the conversation is no longer here and OnEnd heard it ended.
+	gone chan struct{}
 }
 
 // Start starts the conversation id's Claude Code as spec says.
@@ -78,7 +80,7 @@ func (h *Host) Start(id string, spec Spec) error {
 	if err != nil {
 		return err
 	}
-	r := &running{idle: spec.Idle}
+	r := &running{idle: spec.Idle, gone: make(chan struct{})}
 	ready := make(chan struct{})
 	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env},
 		func(line []byte) {
@@ -121,6 +123,7 @@ func (h *Host) Start(id string, spec Spec) error {
 		if h.OnEnd != nil {
 			h.OnEnd(id, why, err)
 		}
+		close(r.gone)
 	}()
 	return nil
 }
@@ -192,7 +195,8 @@ func (h *Host) Write(id string, line []byte) error {
 	return r.c.Write(line)
 }
 
-// Close ends the conversation's Claude Code, and returns once it ended.
+// Close ends the conversation's Claude Code, and returns once it ended and is no longer here, so that it can start
+// again at once.
 func (h *Host) Close(id string) {
 	h.mu.Lock()
 	r, ok := h.convs[id]
@@ -202,7 +206,7 @@ func (h *Host) Close(id string) {
 	h.mu.Unlock()
 	if ok {
 		r.c.Close()
-		<-r.c.Done()
+		<-r.gone
 	}
 }
 
