@@ -11,6 +11,7 @@ import {
   FolderGit2,
   FolderKanban,
   KeyRound,
+  ListChecks,
   Monitor,
   Moon,
   Plus,
@@ -22,7 +23,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PushState, type Settings as SettingsData } from "../api";
+import { api, useData, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type ReviewSettings, type PushState, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -48,6 +49,7 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
     pages: [
       { id: "projects", label: "settings.projects", icon: FolderKanban },
       { id: "repos", label: "settings.repos", icon: FolderGit2 },
+      { id: "review", label: "inboxReview.settings", icon: ListChecks },
     ],
   },
   {
@@ -203,6 +205,9 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         break;
       case "notifications":
         body = <NotifySection s={s} save={save} />;
+        break;
+      case "review":
+        body = <ReviewSection review={s.inbox_review} save={save} />;
         break;
       case "appearance":
         body = (
@@ -973,6 +978,40 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
       )}
       {state.enabled && error && <div className="error" style={{ margin: "0 14px 12px" }}>{error}</div>}
     </div>
+  );
+}
+
+// ReviewSection is how the review of the inbox puts alike things together, and how much of the inbox it reads.
+function ReviewSection({ review, save }: { review: ReviewSettings; save: Save }) {
+  const [draft, setDraft] = useState<Partial<Record<keyof ReviewSettings, string>>>({});
+  const fields: { key: keyof ReviewSettings; label: Key; desc: Key; min: number; max: number }[] = [
+    { key: "batch", label: "inboxReview.batch", desc: "inboxReview.batchDesc", min: 2, max: 20 },
+    { key: "small_lines", label: "inboxReview.small", desc: "inboxReview.smallDesc", min: 1, max: 5000 },
+    { key: "max", label: "inboxReview.max", desc: "inboxReview.maxDesc", min: 1, max: 150 },
+    { key: "notices", label: "inboxReview.notices", desc: "inboxReview.noticesDesc", min: 1, max: 100 },
+  ];
+  return (
+    <Section title={t("inboxReview.settings")} desc={t("inboxReview.settingsDesc")}>
+      <div className="boxed set-fields">
+        {fields.map((f) => (
+          <Field key={f.key} label={t(f.label)} desc={t(f.desc)}>
+            <input
+              className="input live-number"
+              type="number"
+              min={f.min}
+              max={f.max}
+              value={draft[f.key] ?? String(review[f.key])}
+              onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+              onBlur={() => {
+                const n = Math.min(Math.max(parseInt(draft[f.key] ?? "", 10) || review[f.key], f.min), f.max);
+                setDraft((d) => ({ ...d, [f.key]: undefined }));
+                if (n !== review[f.key]) save("/settings", { inbox_review: { ...review, [f.key]: n } }, t("settings.saved"));
+              }}
+            />
+          </Field>
+        ))}
+      </div>
+    </Section>
   );
 }
 

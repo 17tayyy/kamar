@@ -79,8 +79,8 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 			t.Errorf("evidence %+v on disk: %v", f, err)
 		}
 	}
-	pulls, err := s.Pulls(got.Repo, false, 10)
-	if err != nil || len(pulls) != 8 {
+	pulls, err := s.Pulls(got.Repo, false, 20)
+	if err != nil || len(pulls) != 11 || len(got.Small) != 3 || got.Proposal == "" {
 		t.Fatalf("pulls = %+v, %v", pulls, err)
 	}
 	seven, err := s.GetPull(got.Repo, 7)

@@ -199,7 +199,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const { data: p, error } = useData<PullView>(`/pulls/${owner}/${name}/${number}`);
   const { data: open } = useData<PullLine[]>(p?.overlaps_with?.length ? "/pulls?state=open&limit=200" : null);
   const { data: activity, error: activityError } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
-  const { data: decided } = useData<PullQuestions>(p?.brief?.summary ? `/pulls/${owner}/${name}/${number}/decisions` : null);
+  const { data: decided } = useData<PullQuestions>(p ? `/pulls/${owner}/${name}/${number}/decisions` : null);
   const repo = `${owner}/${name}`;
   const crumbs = [{ to: "/pulls", label: t("pulls.title") }, `${repo}#${number}`];
   if (error)
@@ -347,6 +347,15 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                     </div>
                   )}
                 </div>
+              )}
+              {/* A pull request kamar did not brief can still have a review comment the user drafted, that waits. */}
+              {!b && decided && decided.questions.length > 0 && (
+                <>
+                  <h3>
+                    {t("pd.title")} <span className="n">{decided.questions.length}</span>
+                  </h3>
+                  <PullDecisions pq={decided} />
+                </>
               )}
               {b && (
                 <>

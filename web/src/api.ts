@@ -502,6 +502,7 @@ export interface Settings {
   ci_fix: boolean;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
+  inbox_review: ReviewSettings;
   // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
   brain: { on: boolean; fixes_per_day: number };
@@ -512,6 +513,14 @@ export interface Settings {
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
   automerge: { protected: string[]; lines: number };
+}
+
+// ReviewSettings are how the review of the inbox puts alike things together and how much of it it reads.
+export interface ReviewSettings {
+  batch: number;
+  small_lines: number;
+  max: number;
+  notices: number;
 }
 
 export interface LiveChanges {
@@ -616,8 +625,9 @@ export interface Step {
 }
 
 export interface LiveEvent {
-  // chat says the tool a conversation's Claude Code uses now, in data, without anything else changing.
-  type: "hello" | "changed" | "agent" | "notify" | "chat";
+  // chat says the tool a conversation's Claude Code uses now, in data, without anything else changing; inbox-review
+  // that the review of the inbox with the key in data is kept.
+  type: "hello" | "changed" | "agent" | "notify" | "chat" | "inbox-review";
   data?: any;
 }
 

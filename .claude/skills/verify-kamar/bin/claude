@@ -10,7 +10,8 @@
 # its first round in a worktree when the task says [skip-proof]; asked for a work map, it cites the line it added to
 # double.txt for every point, and says it removes nothing. As the planner of an issue, it makes a task with two
 # points of when it is done, or, when the issue says [unclear], asks which name greet.sh greets; once the user answers,
-# going on in its session, it makes the task.
+# going on in its session, it makes the task. As the reviewer of the inbox, it decides what the prompt lists, as
+# a person would, with the small pull requests of one author in a batch.
 RUN="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
 S="$RUN/agent"
@@ -183,6 +184,77 @@ if grep -q "you turn the issue into its task" "$S/prompt-$n" || grep -q "The use
 	else
 		result "planned" ',"structured_output":{"verdict":"ready","why":"greet.sh greets nobody by name, and the issue wants it to.","what":["Make `greet.sh` say the name it is given.","Have `test.sh` check it."],"done_when":[{"point":"greet.sh says the name it is given","proof":"the output of sh test.sh"},{"point":"test.sh still passes","proof":"the output of sh test.sh, with its exit code"}],"out":["Greetings in other languages."],"decided":["The name comes as the first argument."],"questions":[],"done_in":""}'
 	fi
+	exit 0
+fi
+if grep -q "Prepare a review of the inbox" "$S/prompt-$n"; then
+	# As the reviewer of the inbox it decides what the prompt lists, in Spanish: the questions first with the task's own
+	# options, then releases, proposals and pull requests, three or more small ones of one author in a batch; and it
+	# puts each notice aside.
+	review=$(awk '
+	function esc(x) { gsub(/\\/, "\\\\", x); gsub(/"/, "\\\"", x); return x }
+	function opt(label, effect, does, answer, draft) { return "{\"label\":\"" esc(label) "\",\"effect\":\"" esc(effect) "\",\"does\":\"" does "\",\"answer\":" (answer + 0) ",\"draft\":\"" esc(draft) "\"}" }
+	function dec(ids, title, summary, why, unasked, facts, question, opts, rec) {
+		return "{\"items\":[" ids "],\"title\":\"" esc(title) "\",\"summary\":\"" esc(summary) "\",\"why\":\"" esc(why) "\",\"unasked\":\"" esc(unasked) "\",\"facts\":[" facts "],\"question\":\"" esc(question) "\",\"options\":[" opts "],\"recommended\":" rec "}"
+	}
+	/^\[[^]]+\] [a-z]+/ {
+		n++; id[n] = substr($0, 2, index($0, "] ") - 2); rest = substr($0, index($0, "] ") + 2)
+		kind[n] = rest; sub(/ .*/, "", kind[n]); sub(/:$/, "", kind[n])
+		t = rest; sub(/^[^"]*"/, "", t); sub(/".*/, "", t); title[n] = t
+		a = rest; if (a ~ /, by /) { sub(/.*, by /, "", a); sub(/,.*/, "", a); author[n] = a }
+		mine[n] = rest ~ /opened by one of kamar/; draft[n] = rest ~ /, a draft/
+		r = rest; sub(/^[a-z]+ in /, "", r); sub(/:.*/, "", r); repo[n] = r
+		next
+	}
+	n && /^[0-9]+ lines changed/ { lines[n] = $1 + 0; next }
+	n && /^High risks:/ { high[n] = 1; next }
+	n && /^It asks: / { q = $0; sub(/^It asks: /, "", q); ask[n] = q; next }
+	n && /^Its options:/ {
+		o = $0; sub(/^Its options: /, "", o)
+		if (o ~ /\(its asker would pick [0-9]+\)/) { p = o; sub(/.*would pick /, "", p); sub(/\).*/, "", p); picked[n] = p + 0; sub(/ \(its asker.*/, "", o) }
+		k = split(o, parts, / ?[0-9]+\. /); c = 0
+		for (j = 1; j <= k; j++) if (parts[j] != "") { c++; optl[n, c] = parts[j] }
+		nopts[n] = c; next
+	}
+	/^And kamar tells them this/ { notices = 1; next }
+	notices && /^- \(/ {
+		nk = $0; sub(/^- \(/, "", nk); sub(/\).*/, "", nk); tx = $0; sub(/^- \([^)]*\) /, "", tx); sub(/, [0-9]+[mhd] ago$/, "", tx)
+		ak = nk == "alone" ? "alone" : nk == "run" ? "running" : nk == "release" ? "shipped" : (nk == "failed" || nk == "stopped") ? "error" : "other"
+		if (na < 6) { na++; aside[na] = "{\"text\":\"" esc(tx) "\",\"kind\":\"" ak "\"}" }
+		next
+	}
+	/^Prepare a review/ { notices = 0 }
+	END {
+		out = ""
+		for (i = 1; i <= n; i++) if (kind[i] == "ask" || kind[i] == "task") {
+			opts = ""; rec = 1
+			if (nopts[i] > 0) {
+				for (j = 1; j <= nopts[i] && j <= 3; j++) { l = optl[i, j]; e = ""; if (index(l, ": ")) { e = substr(l, index(l, ": ") + 2); l = substr(l, 1, index(l, ": ") - 1) }
+					opts = opts (opts ? "," : "") opt(l, e, "answer", j, ""); if (j == picked[i]) rec = j }
+			} else opts = opt("Contestar", "Escribes la respuesta para su agente.", "reply", 0, "")
+			opts = opts "," opt("Dejarlo para luego", "Sigue esperando en la Bandeja.", "later", 0, "")
+			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], "La tarea se paró a preguntar: " ask[i], "Su agente no sigue hasta que contestes.", "", "", ask[i], opts, rec)
+		}
+		for (i = 1; i <= n; i++) if (kind[i] == "release")
+			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", "Próxima release de " repo[i], "Hay PRs mergeados que aún no han salido.", "Sacarla es cosa tuya.", "", "{\"text\":\"CI en verde\",\"tone\":\"good\"}", "¿La preparas?", opt("Prepararla yo", "Te quedas la release para sacarla.", "prepare", 0, "") "," opt("Verla", "Abre la próxima release.", "look", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, ""), 1)
+		for (i = 1; i <= n; i++) if (kind[i] == "proposal")
+			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], "Propone guardar una nota en el cerebro.", "Lo que entra en el cerebro lo apruebas tú.", "", "", "¿La guardo?", opt("Aprobar", "La nota entra en el cerebro.", "approve", 0, "") "," opt("Rechazar", "No se guarda nada.", "reject", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, ""), 1)
+		for (i = 1; i <= n; i++) if (kind[i] == "pull" && !mine[i] && !draft[i] && !high[i] && lines[i] <= 200 && author[i] != "") count[author[i]]++
+		for (i = 1; i <= n; i++) if (kind[i] == "pull" && !mine[i] && !draft[i] && !high[i] && lines[i] <= 200 && count[author[i]] >= 3 && !(author[i] in done)) {
+			done[author[i]] = 1; ids = ""; m = 0
+			for (j = 1; j <= n; j++) if (kind[j] == "pull" && author[j] == author[i] && !mine[j] && !draft[j] && !high[j] && lines[j] <= 200) { ids = ids (ids ? "," : "") "\"" esc(id[j]) "\""; m++; batched[j] = 1 }
+			out = out (out ? "," : "") dec(ids, "Arreglos pequeños de " author[i], m " PRs de pocas líneas, sin riesgos altos.", "Son de otra persona: no entran solos.", "", "{\"text\":\"Sin riesgos altos\",\"tone\":\"good\"},{\"text\":\"CI sin correr\",\"tone\":\"bad\"}", "¿Los mergeo los " m "?", opt("Mergear los " m, "Entran en main y salen en la próxima release.", "merge", 0, "") "," opt("Uno a uno", "Te los enseño por separado, cada uno con su pregunta.", "split", 0, "") "," opt("Pedir cambios a " author[i], "Borrador de comentario; solo se publica con tu OK.", "changes", 0, "Gracias por los arreglos. Antes de mergearlos, ¿puedes añadir una línea al README?") "," opt("Para luego", "Vuelven a la Bandeja como estaban.", "later", 0, ""), 1)
+		}
+		for (i = 1; i <= n; i++) if (kind[i] == "pull" && !batched[i]) {
+			if (draft[i]) opts = opt("Abrirlo", "Es un borrador: míralo en su página.", "look", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, "")
+			else opts = opt("Mergear", "Entra en main ahora.", "merge", 0, "") "," opt("Pedir cambios", mine[i] ? "Escribes qué cambiar y la tarea hace otra ronda." : "Borrador de comentario; solo se publica con tu OK.", "changes", 0, mine[i] ? "" : "Gracias. Antes de mergear, ¿puedes explicar el cambio en la descripción?") "," opt("Dejarlo para luego", "Vuelve a la Bandeja tal como estaba.", "later", 0, "")
+			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], mine[i] ? "Lo hizo una tarea de kamar." : "Un cambio de " author[i] ".", draft[i] ? "Aún es un borrador." : mine[i] ? "No cumple todo para entrar solo." : "Es de otra persona: no entra solo.", mine[i] ? "Eligió el texto del saludo." : "", "{\"text\":\"" lines[i] " líneas\",\"tone\":\"good\"}", draft[i] ? "¿Lo abres?" : "¿Lo mergeo?", opts, 1)
+		}
+		for (i = 1; i <= n; i++) if (kind[i] == "setup")
+			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], "Un agente propone cómo preparar y comprobar el repo.", "Cambia kamar.yaml.", "", "", "¿La aplico?", opt("Aplicar", "kamar se queda con su configuración.", "apply", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, ""), 1)
+		as = ""; for (i = 1; i <= na; i++) as = as (as ? "," : "") aside[i]
+		printf "{\"decisions\":[%s],\"aside\":[%s]}", out, as
+	}' "$S/prompt-$n")
+	result "reviewed the inbox" ',"structured_output":'"$review"
 	exit 0
 fi
 case " $* " in
