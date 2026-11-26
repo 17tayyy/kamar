@@ -223,16 +223,21 @@ function AddButton({ path, l }: { path: string; l: Line }) {
   );
 }
 
-// A diff is drawn in blocks of lines, each only while it is near the screen; away from it, a block is an empty row of
-// the height it had, so that scrolling, the scrollbar and jumping to a file stay as they were.
+// A diff is drawn in blocks of lines: first those near the screen, then the rest one at a time while the browser is
+// idle, so that its search finds every line in the end. A block once drawn stays, and the browser neither lays out nor
+// paints it while it is off screen; before it is drawn, it is an empty box of the height its lines will take.
 const BLOCK = 40;
 const ROW = 18.6;
+const CHAR = 7.2;
 
 interface Near {
-  watch: (el: Element, on: (near: boolean) => void) => () => void;
+  watch: (el: Element, show: () => void) => () => void;
 }
 
 const NearContext = createContext<Near | null>(null);
+
+// WrapContext is how many characters fit in a line of code before it wraps, side by side and not.
+const WrapContext = createContext({ unified: 120, split: 60 });
 
 function chunks<T>(xs: T[]): T[][] {
   const out: T[][] = [];
@@ -240,52 +245,73 @@ function chunks<T>(xs: T[]): T[][] {
   return out;
 }
 
-// Lazy is a block of a diff, a table of its own with the same columns as the others, its rows drawn while near the
-// screen or while keep says so. Tables apart keep drawing one block from laying out the rest of the file again.
-function Lazy({ count, table, cols, keep, children }: { count: number; table: string; cols: ReactNode; keep: boolean; children: () => ReactNode }) {
+// tall is about the height lines of code take, wrapped at so many characters.
+function tall(texts: string[], wrap: number): number {
+  let rows = 0;
+  for (const t of texts) rows += Math.max(1, Math.ceil((t.length + 2) / Math.max(wrap, 10)));
+  return rows * ROW;
+}
+
+function makeNear(root: () => Element | null): Near | null {
+  if (typeof IntersectionObserver === "undefined") return null;
+  const waiting = new Map<Element, () => void>();
+  const idle: (cb: (d: { timeRemaining: () => number }) => void) => void =
+    typeof requestIdleCallback === "function" ? (cb) => requestIdleCallback(cb) : (cb) => window.setTimeout(() => cb({ timeRemaining: () => 12 }), 40);
+  let io: IntersectionObserver | undefined;
+  let pumping = false;
+  const show = (el: Element) => {
+    const f = waiting.get(el);
+    if (!f) return;
+    waiting.delete(el);
+    io?.unobserve(el);
+    f();
+  };
+  const pump = (d: { timeRemaining: () => number }) => {
+    if (d.timeRemaining() > 8) {
+      const first = waiting.keys().next();
+      if (!first.done) show(first.value);
+    }
+    if (waiting.size) idle(pump);
+    else pumping = false;
+  };
+  return {
+    watch(el, f) {
+      io ??= new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && show(e.target)), { root: root(), rootMargin: "1600px 0px" });
+      waiting.set(el, f);
+      io.observe(el);
+      if (!pumping) {
+        pumping = true;
+        idle(pump);
+      }
+      return () => {
+        waiting.delete(el);
+        io?.unobserve(el);
+      };
+    },
+  };
+}
+
+// Lazy is a block of a diff, a table of its own with the same columns as the others, so that drawing one does not lay
+// out the rest of the file again.
+function Lazy({ estimate, table, cols, children }: { estimate: number; table: string; cols: ReactNode; children: () => ReactNode }) {
   const near = useContext(NearContext);
   const ref = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState(!near);
-  const height = useRef(count * ROW);
-  const drawn = shown || keep;
+  const [drawn, setDrawn] = useState(!near);
   useEffect(() => {
     const el = ref.current;
-    if (!near || !el) return;
-    // A transition, so that drawing blocks while the user scrolls gives way to the next frame.
-    return near.watch(el, (n) => startTransition(() => setShown(n)));
-  }, [near]);
-  useEffect(() => {
-    const el = ref.current;
-    if (!drawn || !el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => {
-      if (e.contentRect.height) height.current = e.contentRect.height;
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [drawn]);
+    if (!near || !el || drawn) return;
+    return near.watch(el, () => startTransition(() => setDrawn(true)));
+  }, [near, drawn]);
   return (
-    <div className={"cd-block" + (drawn ? " drawn" : "")} ref={ref} style={drawn ? { containIntrinsicSize: `auto ${Math.round(height.current)}px` } : undefined}>
-      {drawn ? (
+    <div className={"cd-block" + (drawn ? " drawn" : "")} ref={ref} style={drawn ? { containIntrinsicSize: `auto ${Math.round(estimate)}px` } : { height: estimate }}>
+      {drawn && (
         <table className={table}>
           {cols}
           <tbody>{children()}</tbody>
         </table>
-      ) : (
-        <div style={{ height: height.current }} />
       )}
     </div>
   );
-}
-
-// editingIn says whether the line being commented on is one of these.
-function useEditingIn(path: string, ls: (Line | undefined)[]): boolean {
-  const review = useContext(ReviewContext);
-  const editing = review?.editing;
-  if (!editing || !editing.startsWith(path + "|")) return false;
-  return ls.some((l) => {
-    const side = l && sideOf(l);
-    return !!side && lineKey(path, side[0], side[1]) === editing;
-  });
 }
 
 const UnifiedRows = memo(function UnifiedRows({ ls, path, lang }: { ls: Line[]; path: string; lang: ReturnType<typeof langOf> }) {
@@ -316,9 +342,10 @@ const UnifiedRows = memo(function UnifiedRows({ ls, path, lang }: { ls: Line[]; 
 });
 
 function UnifiedBlock({ ls, path, lang, cols }: { ls: Line[]; path: string; lang: ReturnType<typeof langOf>; cols: ReactNode }) {
-  const keep = useEditingIn(path, ls);
+  const wrap = useContext(WrapContext).unified;
+  const estimate = useMemo(() => tall(ls.map((l) => l.text), wrap), [ls, wrap]);
   return (
-    <Lazy count={ls.length} table="cd-table unified" cols={cols} keep={keep}>
+    <Lazy estimate={estimate} table="cd-table unified" cols={cols}>
       {() => <UnifiedRows ls={ls} path={path} lang={lang} />}
     </Lazy>
   );
@@ -388,10 +415,10 @@ const splitCols = (
 );
 
 function SplitBlock({ rows, path, lang }: { rows: Row[]; path: string; lang: ReturnType<typeof langOf> }) {
-  const sides = useMemo(() => rows.flatMap((r) => [r.left?.op === "removed" ? r.left : undefined, r.right]), [rows]);
-  const keep = useEditingIn(path, sides);
+  const wrap = useContext(WrapContext).split;
+  const estimate = useMemo(() => tall(rows.map((r) => r.hunk || ((r.left?.text.length || 0) > (r.right?.text.length || 0) ? r.left!.text : r.right?.text || "")), wrap), [rows, wrap]);
   return (
-    <Lazy count={rows.length} table="cd-table split" cols={splitCols} keep={keep}>
+    <Lazy estimate={estimate} table="cd-table split" cols={splitCols}>
       {() => <SplitRows rows={rows} path={path} lang={lang} />}
     </Lazy>
   );
@@ -460,6 +487,7 @@ const FileDiff = memo(function FileDiff({
   url?: string;
 }) {
   const ls = useMemo(() => lines(f.patch || ""), [f.patch]);
+  const print = useMemo(() => fingerprint(f.patch), [f.patch]);
   const [big, setBig] = useState(fold > 0 && ls.length > fold);
   const onToggle = () => setOpen(f.path, !open);
   return (
@@ -495,7 +523,7 @@ const FileDiff = memo(function FileDiff({
             {t("changes.showBig", { n: ls.length })}
           </button>
         ) : (
-          <div className="cd-body">{mode === "split" ? <Split ls={ls} path={f.path} /> : <Unified ls={ls} path={f.path} />}</div>
+          <div className="cd-body" key={print}>{mode === "split" ? <Split ls={ls} path={f.path} /> : <Unified ls={ls} path={f.path} />}</div>
         ))}
     </section>
   );
@@ -586,23 +614,16 @@ export function ChangesView({
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [q, setQ] = useState("");
   const main = useRef<HTMLDivElement>(null);
-  const near = useMemo<Near | null>(() => {
-    if (typeof IntersectionObserver === "undefined") return null;
-    const subs = new Map<Element, (near: boolean) => void>();
-    let io: IntersectionObserver | undefined;
-    return {
-      watch(el, on) {
-        // Blocks start drawing a couple of screens before they come into view, and stop as far after they leave it.
-        io ??= new IntersectionObserver((es) => es.forEach((e) => subs.get(e.target)?.(e.isIntersecting)), { root: main.current, rootMargin: "1600px 0px" });
-        subs.set(el, on);
-        io.observe(el);
-        return () => {
-          subs.delete(el);
-          io?.unobserve(el);
-        };
-      },
-    };
+  const near = useMemo(() => makeNear(() => main.current), []);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = main.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width / 40) * 40));
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
+  const wrap = useMemo(() => (width ? { unified: Math.floor((width - 110) / CHAR), split: Math.floor((width - 130) / 2 / CHAR) } : { unified: 120, split: 60 }), [width]);
   useEffect(() => setViewed(readViewed(key)), [key]);
   useEffect(() => {
     try {
@@ -640,6 +661,7 @@ export function ChangesView({
   return (
     <ReviewContext.Provider value={reviewState}>
     <NearContext.Provider value={near}>
+    <WrapContext.Provider value={wrap}>
     <div className={"cd" + (review ? " reviewing" : "")}>
       <aside className="cd-tree">
         <label className="cd-find">
@@ -720,6 +742,7 @@ export function ChangesView({
         {review && reviewState && <ReviewBar review={review} state={reviewState} clear={() => saveComments([])} />}
       </div>
     </div>
+    </WrapContext.Provider>
     </NearContext.Provider>
     </ReviewContext.Provider>
   );
