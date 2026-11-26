@@ -449,9 +449,10 @@ function AssistantMessage() {
 function Tail() {
   const status = useAuiState((s) => s.message.status);
   const turn = useAuiState((s) => turnOf(s.message));
+  // The tool it uses now is the latest called of those whose result has not come, as several may run at once.
   const last = useAuiState((s) => {
-    const p = s.message.parts[s.message.parts.length - 1];
-    return p?.type === "tool-call" && p.result === undefined ? p.toolName : "";
+    const open = s.message.parts.findLast((p) => p.type === "tool-call" && p.result === undefined);
+    return open?.type === "tool-call" ? open.toolName : "";
   });
   const out: ReactNode[] = [];
   if (turn) {
