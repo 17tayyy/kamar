@@ -133,11 +133,11 @@ export default function TaskSession({ task }: { task: TaskView }) {
           system={Note}
           foot={
             <>
-              {steps && steps.length === 0 && !running && <p className="ch-note tk-session-none">{t("task.noSession")}</p>}
+              {steps && steps.length === 0 && !running && rounds === 0 && <p className="ch-note tk-session-none">{t("task.noSession")}</p>}
               {canTalk ? (
                 <Composer placeholder={running ? t("tc.sayRunning") : t("tc.sayGoOn")} state={running ? "working" : undefined} autoFocus={false} />
               ) : (
-                <div className="ch-closed">{task.state === "backlog" ? t("tc.notStarted") : t("tc.ended")}</div>
+                <div className="ch-closed">{task.state === "backlog" ? t("tc.notStarted") : task.state === "queued" ? t("tc.queued") : t("tc.ended")}</div>
               )}
             </>
           }
