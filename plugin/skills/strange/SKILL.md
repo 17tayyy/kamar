@@ -22,6 +22,7 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
 - `get_next_release` for what the next release of a repository carries and what is left to do on deploying. Before
   preparing a release, take it with `take_release`; when another session holds it, tell the user who and since when,
   and leave it. Check each thing done with `check_release_item`, and let it go with `drop_release` if you give up.
+  A repository that ships on each merge (`on_merge`) has no next release: say what runs in production instead.
 - `search_notes` and `read_note` for what the brain says of a repository.
 - Say so when kamar does not know something.
 

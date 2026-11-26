@@ -34,7 +34,8 @@ func init() {
 				"each with its brief, its risks, the sections of its description and the files it touches that the repository " +
 				"says matter on deploying (such as steps to deploy or scripts to run); the notes of the user's brain left for " +
 				"the release (pending: release); a checklist of each of those with who checked it as done and when; and who " +
-				"holds the release; and how GitHub Actions last went on the main branch (ci), as kamar last read it. Prepare a release only after taking it with take_release.",
+				"holds the release; and how GitHub Actions last went on the main branch (ci), as kamar last read it. Prepare a release only after taking it with take_release. " +
+				"A repository that ships on each merge (on_merge) has no next release: it lists no pull requests and says what runs in production instead (running, says).",
 			InputSchema: object(nil, repoProp),
 			Annotations: readOnly,
 			run:         getNextRelease,
@@ -45,7 +46,7 @@ func init() {
 			Description: "Hold the next release of a repository while you prepare it: a release is prepared only after taking " +
 				"it, and by one session at a time. When another session or the user holds it, this fails and says who and " +
 				"since when: then do not prepare it, and tell the user. It is let go with drop_release, or on its own when " +
-				"the new release's tag appears. kamar never tags nor deploys.",
+				"the new release's tag appears. kamar never tags nor deploys. A repository that ships on each merge has no release to take.",
 			InputSchema: object(nil, repoProp),
 			Annotations: idempotent,
 			run:         takeRelease,
@@ -179,6 +180,27 @@ type nextReleaseView struct {
 	Files     []string    `json:"files,omitempty"`
 	Checklist []checkView `json:"checklist"`
 	Left      int         `json:"left_to_do"`
+	// OnMerge says each merge reaches production on its own: the repository has no next release, and Running says
+	// what runs instead.
+	OnMerge bool         `json:"on_merge,omitempty"`
+	Running *runningView `json:"running,omitempty"`
+	Says    string       `json:"says,omitempty"`
+}
+
+// runningView is the version of a repository that ships on each merge that runs in production, and since when.
+type runningView struct {
+	Commit string     `json:"commit,omitempty"`
+	Since  *time.Time `json:"since,omitempty"`
+	// From is how kamar knows it: "update", what kamar's update of itself installed and runs, or "ci", the newest
+	// commit of the main branch whose CI passed, as kamar last read it.
+	From string `json:"from"`
+	// Workers are the computers that run tasks, on now, with another version of kamar.
+	Workers []workerVersion `json:"workers,omitempty"`
+}
+
+type workerVersion struct {
+	Machine string `json:"machine"`
+	Version string `json:"version"`
 }
 
 // releaseRepo is the one of kamar's repositories a reference names, with its owner/name.
@@ -404,6 +426,9 @@ func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, 
 	} else if ok {
 		v.CI = &ci
 	}
+	if s.Config.Get().ShipsOnMerge(r, name) {
+		return s.shipsOnMerge(v)
+	}
 	rels, err := s.Store.Releases(name, 5000)
 	if err != nil {
 		return v, err
@@ -477,6 +502,87 @@ func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, 
 	return v, nil
 }
 
+// shipsOnMerge is what runs of a repository that reaches production with each merge, which has no next release.
+func (s *Server) shipsOnMerge(v nextReleaseView) (nextReleaseView, error) {
+	v.Deploys, v.OnMerge, v.Sections, v.Files = "merge", true, nil, nil
+	branch := v.Branch
+	if branch == "" {
+		branch = "main"
+	}
+	from, _ := s.Config.Get().Update.From()
+	run := &runningView{From: "ci"}
+	if strings.EqualFold(v.Repo, from) {
+		var err error
+		if run, err = s.kamarRunning(); err != nil {
+			return v, err
+		}
+	} else if v.CI != nil && v.CI.Green != "" {
+		run.Commit, run.Since = v.CI.Green, at(v.CI.GreenAt)
+	}
+	v.Running = run
+	says := []string{fmt.Sprintf("%s ships on each merge into %s: it has no next release and no pull request waits for one.", v.Repo, branch)}
+	switch {
+	case run.Commit == "":
+		says = append(says, fmt.Sprintf("kamar has not read yet a commit of %s whose CI passed.", branch))
+	case run.From == "update":
+		says = append(says, fmt.Sprintf("kamar %s runs%s, as kamar's update of itself installed it.", run.Commit, sinceText(run.Since)))
+	default:
+		says = append(says, fmt.Sprintf("In production runs %s, the newest commit of %s whose CI passed%s, as kamar last read it.", short(run.Commit), branch, sinceText(run.Since)))
+	}
+	for _, w := range run.Workers {
+		says = append(says, fmt.Sprintf("The computer %s runs kamar %s.", w.Machine, w.Version))
+	}
+	v.Says = strings.Join(says, " ")
+	return v, nil
+}
+
+func sinceText(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return " since " + t.Format(time.RFC3339)
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+// kamarRunning is the version of kamar that runs here, since when, and the computers on now that run another.
+func (s *Server) kamarRunning() (*runningView, error) {
+	run := &runningView{From: "update", Commit: s.Version}
+	if !s.Started.IsZero() {
+		run.Since = at(s.Started)
+	}
+	if s.Update != nil {
+		if st := s.Update(); st.Installed != "" && st.InstalledAt != nil && sameVersion(st.Installed, s.Version) {
+			run.Since = at(*st.InstalledAt)
+		}
+	}
+	machines, err := s.Store.Machines()
+	if err != nil {
+		return nil, err
+	}
+	now := s.clock()
+	for _, m := range machines {
+		if m.Online(now) && m.Version != "" && !sameVersion(m.Version, s.Version) {
+			run.Workers = append(run.Workers, workerVersion{Machine: m.Name, Version: m.Version})
+		}
+	}
+	return run, nil
+}
+
+// sameVersion says whether two versions of kamar name the same commit, one perhaps longer than the other.
+func sameVersion(a, b string) bool {
+	a, b = strings.TrimSuffix(a, "-dirty"), strings.TrimSuffix(b, "-dirty")
+	if a == "" || b == "" {
+		return a == b
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
 type repoArgs struct {
 	Repo string `json:"repo"`
 }
@@ -498,9 +604,12 @@ func takeRelease(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	_, name, err := s.releaseRepo(ctx, a.Repo)
+	r, name, err := s.releaseRepo(ctx, a.Repo)
 	if err != nil {
 		return nil, err
+	}
+	if s.Config.Get().ShipsOnMerge(r, name) {
+		return nil, fmt.Errorf("%s ships on each merge: there is no release to prepare", name)
 	}
 	h, err := s.Store.TakeRelease(name, by)
 	if err != nil {

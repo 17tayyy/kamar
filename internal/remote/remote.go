@@ -157,12 +157,12 @@ func (c Client) postStatus(ctx context.Context, path string, in, out any) (int, 
 
 // Claim asks for work as the computer called machine, which runs up to slots tasks and is running those of running,
 // waiting up to wait for some.
-func (c Client) Claim(ctx context.Context, machine string, slots int, running []string, wait time.Duration) (Claimed, error) {
+func (c Client) Claim(ctx context.Context, machine, version string, slots int, running []string, wait time.Duration) (Claimed, error) {
 	var out Claimed
 	if running == nil {
 		running = []string{}
 	}
-	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": machine, "slots": slots, "running": running, "wait": int(wait.Seconds())}, &out)
+	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": machine, "version": version, "slots": slots, "running": running, "wait": int(wait.Seconds())}, &out)
 	return out, err
 }
 

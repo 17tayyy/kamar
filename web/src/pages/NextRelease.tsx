@@ -27,6 +27,22 @@ export function actorName(a: Actor, you?: boolean) {
 }
 
 export const shortDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+const hourOnly = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+const dayHour = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// sinceWhen is a moment as its hour when it was today, and with its day when it was not.
+export function sinceWhen(iso: string) {
+  const d = new Date(iso);
+  return (d.toDateString() === new Date().toDateString() ? hourOnly : dayHour).format(d);
+}
+
+export const shortSha = (sha: string) => sha.slice(0, 7);
+
+// onMergeLine says in a line what runs of a repository that ships on each merge.
+export function onMergeLine(data: NextData) {
+  const r = data.running;
+  return r?.commit && r.since ? t("relnav.onMerge", { sha: shortSha(r.commit), when: sinceWhen(r.since) }) : t("relnav.onMergeNone");
+}
 const list = new Intl.ListFormat(locale, { type: "conjunction" });
 
 type Pull = NextData["pulls"][number];
@@ -408,6 +424,38 @@ function summary(data: NextData) {
   return first + " " + (left.length > 0 ? t("next.there", { what: list.format(left) }) : t("next.nothingLeft"));
 }
 
+// OnMerge is the page of a repository that ships on each merge: it has no next release, only the version that runs.
+function OnMerge({ data }: { data: NextData }) {
+  const r = data.running;
+  const branch = data.branch || "main";
+  const sha = r?.commit ? shortSha(r.commit) : "";
+  const when = r?.since ? sinceWhen(r.since) : "";
+  return (
+    <div className="nr-page">
+      <header className="nr-head">
+        {sha && (
+          <div className="nr-chips">
+            <Chip tone="green">
+              <span className="mono">{sha}</span>
+              {when && " · " + when}
+            </Chip>
+          </div>
+        )}
+        <h1>{onMergeLine(data)}</h1>
+        <p className="nr-lead">{t("next.onMergeDesc", { branch })}</p>
+        <p className="nr-lead">
+          {!sha ? t("next.running.none", { branch }) : r?.from === "update" ? t("next.running.update", { sha, when }) : t("next.running.ci", { sha, when, branch })}
+        </p>
+        {r?.workers?.map((w) => (
+          <p className="nr-lead faint" key={w.machine}>
+            {t("next.running.worker", { machine: w.machine, version: w.version })}
+          </p>
+        ))}
+      </header>
+    </div>
+  );
+}
+
 // NextRelease is what the next release of a repository carries: the pull requests merged since its latest release,
 // what to watch, what to do on deploying, who prepares it and how it goes out.
 export function NextRelease({ owner, name }: { owner: string; name: string }) {
@@ -428,7 +476,8 @@ export function NextRelease({ owner, name }: { owner: string; name: string }) {
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
         {!data && !error && <Skeleton />}
-        {data && (
+        {data?.on_merge && <OnMerge data={data} />}
+        {data && !data.on_merge && (
           <div className="nr-page">
             <header className="nr-head">
               <div className="nr-chips">

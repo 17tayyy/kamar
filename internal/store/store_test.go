@@ -242,8 +242,14 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 	if err := s.SetMachine(d2.ID, "desktop", 2); err != nil {
 		t.Fatal(err)
 	}
-	if ms, _ := s.Machines(); len(ms) != 1 || ms[0].Device != d2.ID || ms[0].Slots != 2 || !ms[0].Online(time.Now()) {
+	if ms, _ := s.Machines(); len(ms) != 1 || ms[0].Device != d2.ID || ms[0].Slots != 2 || !ms[0].Online(time.Now()) || ms[0].Version != "" {
 		t.Errorf("machines = %+v", ms)
+	}
+	if err := s.SetMachineVersion(d2.ID, "abc1234"); err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ := s.Machines(); len(ms) != 1 || ms[0].Version != "abc1234" {
+		t.Errorf("machines after saying its version = %+v", ms)
 	}
 }
 

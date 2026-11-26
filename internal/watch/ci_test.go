@@ -42,6 +42,27 @@ func TestCIOfTheMainBranch(t *testing.T) {
 	}
 }
 
+func TestLastGreenCommitOfTheMainBranch(t *testing.T) {
+	at := func(h int) time.Time { return time.Date(2026, 11, 20, h, 0, 0, 0, time.UTC) }
+	run := func(sha, name, status, conclusion string, h int) github.Run {
+		return github.Run{SHA: sha, Workflow: name, Branch: "main", Event: "push", Status: status, Conclusion: conclusion, Created: at(h - 1), Updated: at(h)}
+	}
+	runs := []github.Run{
+		run("c3", "test", "in_progress", "", 12),
+		run("c2", "test", "completed", "failure", 11),
+		run("c2", "build", "completed", "success", 11),
+		run("c1", "test", "completed", "success", 9),
+		run("c1", "build", "completed", "skipped", 10),
+		{SHA: "pr", Workflow: "test", Branch: "main", Event: "pull_request", Status: "completed", Conclusion: "success", Updated: at(13)},
+	}
+	if sha, ended := LastGreen(runs, "main"); sha != "c1" || !ended.Equal(at(10)) {
+		t.Errorf("last green = %s at %v, want c1 at %v", sha, ended, at(10))
+	}
+	if sha, _ := LastGreen(runs[:3], "main"); sha != "" {
+		t.Errorf("last green with none green = %q", sha)
+	}
+}
+
 func TestSyncKeepsHowTheCIOfTheMainBranchGoes(t *testing.T) {
 	w := newWorld(t)
 	asked := ""

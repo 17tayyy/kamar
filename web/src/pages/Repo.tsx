@@ -214,7 +214,7 @@ export function RepoPage({ s, error, repoKey: key, tab, onSettings }: { s?: Sett
 
 function RepoHead({ r }: { r: RepoSetting }) {
   const branch = r.base || r.branch || "main";
-  const prod = r.release.tags ? t("repo.prodTags", { tags: r.release.tags }) : r.release.branch ? t("repo.prodBranch", { branch: r.release.branch }) : t("repo.prodTags", { tags: "v*" });
+  const prod = r.ships_on_merge ? t("repo.prodMerge") : r.release.tags ? t("repo.prodTags", { tags: r.release.tags }) : r.release.branch ? t("repo.prodBranch", { branch: r.release.branch }) : t("repo.prodTags", { tags: "v*" });
   return (
     <div className="rp-head">
       <span className="rp-mark" aria-hidden="true">
@@ -291,6 +291,9 @@ function General({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
             <Text className="mono" placeholder={t("settings.tags")} value={r.release.tags} onCommit={(tags) => setRelease({ tags })} />
             <Text className="mono" placeholder={t("settings.releaseBranch")} value={r.release.branch} onCommit={(branch) => setRelease({ branch })} />
           </div>
+        </Field>
+        <Field label={t("settings.onMerge")} desc={t("settings.onMergeDesc")}>
+          <input type="checkbox" className="check" checked={r.ships_on_merge} onChange={(e) => setRelease({ on_merge: e.target.checked })} />
         </Field>
       </div>
       <div className="boxed set-fields rp-remove">

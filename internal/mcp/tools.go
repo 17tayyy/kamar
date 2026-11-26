@@ -608,6 +608,8 @@ type repoView struct {
 	Synced  *time.Time `json:"last_read_from_github,omitempty"`
 	// CI is how the CI of its main branch went, as kamar last read it, when kamar read it.
 	CI *store.BranchCI `json:"ci,omitempty"`
+	// OnMerge says each merge reaches production on its own: the repository has no next release.
+	OnMerge bool `json:"on_merge,omitempty"`
 }
 
 func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -705,6 +707,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	for _, r := range s.repos() {
 		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source, Project: r.InProject()}
+		rv.OnMerge = s.Config.Get().ShipsOnMerge(r, rv.Repo)
 		if synced, err := s.Store.Synced(rv.Repo); err == nil {
 			rv.Synced = at(synced)
 		}
