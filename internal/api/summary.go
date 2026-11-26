@@ -50,7 +50,9 @@ func (s *Server) summarize(ctx context.Context, now time.Time) bool {
 	since, _ := time.Parse(time.RFC3339, kept)
 	// A flag keeps whole seconds: what merged in this second goes in the next summary.
 	until := now.Truncate(time.Second).Add(-time.Second)
-	if !since.IsZero() && !since.Add(time.Second).Before(at) {
+	// One a day: none once a summary went today, though the user moved its time later.
+	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	if !since.IsZero() && !since.Add(time.Second).Before(day) {
 		return false
 	}
 	if since.IsZero() {
@@ -91,55 +93,128 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 	return short
 }
 
-// waitingCount is how many things wait for the user in the inbox: tasks that ask them something or need them,
-// Strange's proposals, the open pull requests and the releases to ship.
+// waitingCount is how many things wait for the user in the inbox, counted as the inbox counts them: tasks that ask
+// them something or need them, Strange's proposals, the setups ready to apply, the open pull requests and the
+// releases to ship, of the repositories in kamar's configuration, less those the user took off it.
 func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
 	}
-	out, err := s.Tools.Call(ctx, "status", json.RawMessage(`{}`))
-	if err != nil {
-		log.Printf("summary: %v", err)
-		return 0
-	}
-	raw, _ := json.Marshal(out)
 	var v struct {
-		Waiting []struct{} `json:"waiting_for_user"`
-		Ended   []struct {
+		Waiting []struct {
+			ID       string `json:"id"`
+			Repo     string `json:"repo"`
+			Question string `json:"question"`
+			Secret   string `json:"secret"`
+		} `json:"waiting_for_user"`
+		Ended []struct {
+			ID    string `json:"id"`
+			Repo  string `json:"repo"`
 			State string `json:"state"`
+			Ended string `json:"ended"`
 		} `json:"ended_last_day"`
-		Proposals []struct{} `json:"proposals_waiting"`
-		Pending   struct {
-			Open int `json:"open"`
-		} `json:"pending_merge"`
+		Proposals []struct {
+			ID string `json:"id"`
+		} `json:"proposals_waiting"`
 		Repos []struct {
 			Repo string `json:"repo"`
 		} `json:"repos"`
 	}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	var open []struct {
+		Pull      string `json:"pull"`
+		State     string `json:"state"`
+		Additions int    `json:"additions"`
+		Deletions int    `json:"deletions"`
+	}
+	if err := s.callInto(ctx, "status", `{}`, &v); err != nil {
 		log.Printf("summary: %v", err)
 		return 0
 	}
-	n := len(v.Waiting) + len(v.Proposals) + v.Pending.Open
+	if err := s.callInto(ctx, "list_pulls", `{"state":"open","limit":500}`, &open); err != nil {
+		log.Printf("summary: %v", err)
+		return 0
+	}
+	marks, err := s.Store.Marks()
+	if err != nil {
+		log.Printf("summary: %v", err)
+	}
+	gone := map[string]bool{}
+	for _, k := range marks.Gone {
+		gone[k] = true
+	}
+	known := map[string]bool{}
+	for _, r := range v.Repos {
+		known[strings.ToLower(r.Repo)] = true
+	}
+	kept := func(name string) bool { return name == "" || known[strings.ToLower(name)] }
+
+	var keys []string
+	for _, t := range v.Waiting {
+		if kept(t.Repo) {
+			what := t.Question
+			if what == "" {
+				what = t.Secret
+			}
+			keys = append(keys, "ask:"+t.ID+":"+what)
+		}
+	}
 	for _, t := range v.Ended {
-		if t.State == string(store.NeedsHuman) {
-			n++
+		if t.State == string(store.NeedsHuman) && kept(t.Repo) {
+			keys = append(keys, "task:"+t.ID+":"+t.Ended)
+		}
+	}
+	for _, p := range v.Proposals {
+		keys = append(keys, "proposal:"+p.ID)
+	}
+	if s.Config != nil {
+		for _, rp := range s.Config.Get().Repos {
+			sg, ok := s.suggestionOf(rp.Source)
+			if !ok || sg.State != "ready" || !kept(s.Tools.RepoOf(ctx, rp.Source)) {
+				continue
+			}
+			at, _ := json.Marshal(sg.At)
+			keys = append(keys, "setup:"+rp.Source+":"+strings.Trim(string(at), `"`))
+		}
+	}
+	for _, p := range open {
+		name, _, _ := strings.Cut(p.Pull, "#")
+		if kept(name) {
+			keys = append(keys, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
 		}
 	}
 	for _, r := range v.Repos {
-		if s.releaseWaits(r.Repo) {
+		if n := s.releaseWaits(r.Repo); n > 0 {
+			keys = append(keys, fmt.Sprintf("release:%s:%d", r.Repo, n))
+		}
+	}
+	n := 0
+	for _, k := range keys {
+		if !gone[k] {
 			n++
 		}
 	}
 	return n
 }
 
-// releaseWaits says whether a repository's next release waits: a pull request merged after its latest release and
-// went in none.
-func (s *Server) releaseWaits(name string) bool {
+// callInto calls one of kamar's tools and reads its answer into out.
+func (s *Server) callInto(ctx context.Context, tool, args string, out any) error {
+	got, err := s.Tools.Call(ctx, tool, json.RawMessage(args))
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// releaseWaits is how many pull requests a repository's next release waits with: those merged after its latest
+// release that went in none.
+func (s *Server) releaseWaits(name string) int {
 	rels, err := s.Store.Releases(name, 1000)
 	if err != nil || len(rels) == 0 {
-		return false
+		return 0
 	}
 	shipped := map[int]bool{}
 	for _, r := range rels {
@@ -149,14 +224,15 @@ func (s *Server) releaseWaits(name string) bool {
 	}
 	pulls, err := s.Store.Pulls(name, false, 200)
 	if err != nil {
-		return false
+		return 0
 	}
+	n := 0
 	for _, p := range pulls {
 		if p.Pull.Merged != nil && p.Pull.Merged.After(rels[0].At) && !shipped[p.Pull.Number] {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // summaryNotice is the summary as a device shows it, in its language.

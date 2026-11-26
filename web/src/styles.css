@@ -4091,7 +4091,7 @@ a.tl-repo:hover {
 }
 
 .set-control > .input.summary-time {
-  width: 9rem;
+  width: auto;
 }
 
 .set-control .textarea {
