@@ -700,7 +700,8 @@ func TestAPlanStillAtItsLimitStartsNothingAndIsReadAgainLater(t *testing.T) {
 	defer cancel()
 	clock := &fakeClock{at: had, end: had.Add(10 * time.Minute), stop: cancel}
 	clock.drive(w)
-	w.ReadEvery = time.Minute
+	// In steps of the worker's own default, as the clock moves only when it waits.
+	w.Every, w.ReadEvery = 2*time.Second, time.Minute
 	type reading struct {
 		at   time.Time
 		next string
@@ -787,7 +788,7 @@ func TestWithoutAPauseForThePlanNothingIsRead(t *testing.T) {
 
 func TestThePlanIsReadAgainAQuarterOfAnHourAfterTheUsageKamarHas(t *testing.T) {
 	s, w, reads := setupReading(t, usageAnswer(12))
-	w.ReadEvery = 0
+	w.Every, w.ReadEvery = 2*time.Second, 0
 	had := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
 	if err := s.SetUsageAt(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: had.Add(72 * time.Hour)}}, had); err != nil {
 		t.Fatal(err)
