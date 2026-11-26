@@ -132,7 +132,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	free := in.Slots - (len(in.Running) - len(stop))
+	// The computer's conversations take its slots as its tasks do.
+	chats, err := s.Store.RunningChats(d.ID)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	free := in.Slots - (len(in.Running) - len(stop)) - len(chats)
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)

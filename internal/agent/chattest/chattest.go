@@ -1,0 +1,130 @@
+// Package chattest is a claude for tests of conversations: it reads stream-json from its input, a line at a time,
+// and answers as Claude Code does, by what each message says.
+package chattest
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
+// and says how it was answered, SLOW writes a little and waits for what comes next, which an interrupt stops, and
+// CRASH ends with an error. Anything else gets "Hello" in two fragments. It keeps its arguments, input and pid next
+// to itself, and runs in its own folder, since kamar gives it no environment of the test's.
+const script = `#!/bin/sh
+dir="$(dirname "$0")"
+{ for a in "$@"; do printf '%s\n' "$a"; done; echo ---; } >> "$dir/args"
+echo $$ >> "$dir/pids"
+pwd > "$dir/pwd"
+session=s-new
+prev=
+for a in "$@"; do [ "$prev" = "--resume" ] && session="$a"; prev="$a"; done
+started=
+emit() { printf '%s\n' "$1"; }
+delta() { emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$1"'"}}}'; }
+text() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
+result() { emit '{"type":"result","subtype":"'"${1:-success}"'","is_error":false,"result":"","session_id":"'$session'","num_turns":1,"total_cost_usd":0.25,"usage":{"input_tokens":3,"output_tokens":7}}'; }
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/stdin"
+  case "$line" in
+  *'"type":"user"'*) ;;
+  *) continue ;;
+  esac
+  if [ -z "$started" ]; then
+    emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"claude-fake-1"}'
+    started=1
+  fi
+  case "$line" in
+  *LIST*)
+    emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"thinking","thinking":"I will list them."}]}}'
+    emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-1","name":"Bash","input":{"command":"ls"}}]}}'
+    emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-1","content":"'"$(ls | tr '\n' ' ')"'","is_error":false}]}}'
+    text "Listed."
+    result ;;
+  *ASK*)
+    emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-2","name":"Bash","input":{"command":"touch made.txt"}}]}}'
+    emit '{"type":"control_request","request_id":"p-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch made.txt"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch made.txt"}],"behavior":"allow","destination":"localSettings"}],"tool_use_id":"t-2"}}'
+    IFS= read -r answer
+    printf '%s\n' "$answer" >> "$dir/stdin"
+    case "$answer" in
+    *'"behavior":"allow"'*)
+      touch made.txt
+      emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-2","content":"","is_error":false}]}}'
+      text "Made it." ;;
+    *)
+      emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-2","content":"denied","is_error":true}]}}'
+      text "I was not let." ;;
+    esac
+    result ;;
+  *SLOW*)
+    delta "Working"
+    IFS= read -r next
+    printf '%s\n' "$next" >> "$dir/stdin"
+    case "$next" in
+    *'"interrupt"'*)
+      id=$(printf '%s' "$next" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+      emit '{"type":"control_response","response":{"subtype":"success","request_id":"'$id'","response":{}}}'
+      emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}'
+      result error_during_execution ;;
+    *)
+      text "Done slowly."
+      result ;;
+    esac ;;
+  *CRASH*)
+    echo "it broke" >&2
+    exit 3 ;;
+  *)
+    delta "Hel"
+    delta "lo"
+    text "Hello"
+    result ;;
+  esac
+done
+`
+
+// Claude is a claude that answers as script says, in a folder of its own, which it returns too.
+func Claude(t testing.TB) (bin, dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	bin = filepath.Join(dir, "claude")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, dir
+}
+
+// Read is what the claude in dir kept in its file name: args, stdin, pwd or pids.
+func Read(t testing.TB, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// Runs are the arguments of each time the claude in dir was started.
+func Runs(t testing.TB, dir string) [][]string {
+	var out [][]string
+	for _, run := range strings.Split(Read(t, dir, "args"), "---\n") {
+		if run = strings.TrimSpace(run); run != "" {
+			out = append(out, strings.Split(run, "\n"))
+		}
+	}
+	return out
+}
+
+// Eventually waits up to five seconds for ok.
+func Eventually(t testing.TB, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited 5s for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

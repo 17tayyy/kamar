@@ -194,6 +194,10 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   for the project, `greet-says-hello-twice` and `test-runs-greet`, in the JSON block `learn` reads; as the reviewer of
   those notes it keeps the first and drops the second as `ya-en-docs`.
 
+- run as a conversation of the user's (`--permission-prompts host`), it stays alive and answers each message by a word
+  in it: `LIST` runs `ls` with Bash, `ASK` asks the permission to `touch chat-made.txt`, `SLOW` waits for an interrupt
+  (features/chat-conversations.md).
+
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
 work. Nothing else stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at
 `publishing: github: connect GitHub in kamar's settings`, before any request leaves the computer.
@@ -249,7 +253,8 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 
 - `verify-kamar launch [--no-web] [--linear]` builds and starts the isolated kamar and Chromium; with `--linear`, also
   a local Linear that kamar serve takes labeled issues from.
-- `verify-kamar worker` connects and starts a kamar worker, `verify-worker`, to it.
+- `verify-kamar worker` connects and starts a kamar worker, `verify-worker`, to it; `verify-kamar worker restart` stops
+  it and starts it again.
 - `verify-kamar doctor` says whether the instance is worth driving.
 - `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
 - `verify-kamar cli [--worker] <name> -- kamar <args>` runs a kamar command as the server or the worker.

@@ -48,6 +48,69 @@ type Config struct {
 	Address string `yaml:"address,omitempty" json:"address"`
 	// Update is whether kamar serve installs the builds of kamar that CI makes on its own.
 	Update Update `yaml:"update,omitempty" json:"update"`
+	// Chat is how the user's conversations with Claude Code run.
+	Chat Chat `yaml:"chat,omitempty" json:"chat"`
+	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
+	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
+	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
+}
+
+// DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.
+const DefaultOOMScore = 500
+
+// OOMScoreAdj is the oom_score_adj of what kamar serve starts, 0 for none.
+func (c Config) OOMScoreAdj() int {
+	if c.OOMScore == nil {
+		return DefaultOOMScore
+	}
+	return min(max(*c.OOMScore, 0), 1000)
+}
+
+// Chat is how the user's conversations with Claude Code run: on one of the user's computers when one has a free
+// slot, or else on kamar's server, in up to ServerSlots at once (2 unless set; 0 is the default too, and a negative
+// number runs none there). Permission is the permission mode a new one starts in, auto unless set; Idle how long one
+// may wait for the user before its Claude Code stops, to start again on the next message, 30m unless set.
+type Chat struct {
+	ServerSlots int    `yaml:"server_slots,omitempty" json:"server_slots"`
+	Permission  string `yaml:"permission,omitempty" json:"permission"`
+	Idle        string `yaml:"idle,omitempty" json:"idle"`
+}
+
+// What conversations keep to unless kamar.yaml says otherwise.
+const (
+	DefaultChatSlots      = 2
+	DefaultChatPermission = "auto"
+	DefaultChatIdle       = 30 * time.Minute
+)
+
+// PermissionModes are the permission modes of Claude Code a conversation may run in.
+var PermissionModes = []string{"auto", "manual", "acceptEdits", "plan", "dontAsk", "bypassPermissions"}
+
+// Slots is how many conversations kamar's server runs at once.
+func (c Chat) Slots() int {
+	switch {
+	case c.ServerSlots < 0:
+		return 0
+	case c.ServerSlots == 0:
+		return DefaultChatSlots
+	}
+	return min(c.ServerSlots, 32)
+}
+
+// Mode is the permission mode a new conversation starts in.
+func (c Chat) Mode() string {
+	if slices.Contains(PermissionModes, c.Permission) {
+		return c.Permission
+	}
+	return DefaultChatPermission
+}
+
+// Quiet is how long a conversation's Claude Code waits for the user before it stops.
+func (c Chat) Quiet() time.Duration {
+	if d, err := time.ParseDuration(c.Idle); err == nil && d >= time.Minute {
+		return d
+	}
+	return DefaultChatIdle
 }
 
 // Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,

@@ -1,0 +1,336 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// ChatState is where a conversation with Claude Code stands.
+type ChatState string
+
+const (
+	// ChatAnswering is a conversation whose Claude Code is in a turn.
+	ChatAnswering ChatState = "answering"
+	// ChatWaiting is one whose Claude Code asks the user for a permission.
+	ChatWaiting ChatState = "waiting"
+	// ChatIdle is one that waits for the user's next message.
+	ChatIdle ChatState = "idle"
+	// ChatClosed is one that takes no more messages.
+	ChatClosed ChatState = "closed"
+)
+
+// ClaudeChat is a conversation of the user's with Claude Code: where it runs, on kamar's server when Machine is empty or
+// on the user's computer of that name, through its paired Device; in the checkout of Repo, or the home folder when
+// empty; with Model and Permission, in Claude Code's Session. Running says its Claude Code runs now, and Lost that the
+// computer it ran on went off in the middle, which leaves it to read only. Follows is the conversation it goes on from.
+type ClaudeChat struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Machine    string    `json:"machine"`
+	Device     string    `json:"-"`
+	Repo       string    `json:"repo"`
+	Model      string    `json:"model"`
+	Permission string    `json:"permission"`
+	Session    string    `json:"session,omitempty"`
+	State      ChatState `json:"state"`
+	Running    bool      `json:"running"`
+	Lost       bool      `json:"lost,omitempty"`
+	Follows    string    `json:"follows,omitempty"`
+	CostUSD    float64   `json:"cost_usd"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
+}
+
+// ChatEvent is something that happened in a conversation, as JSON of its kind, numbered in order from 1.
+type ChatEvent struct {
+	Seq  int64
+	Kind string
+	Data json.RawMessage
+	At   time.Time
+}
+
+// ChatCommand is what a computer is to do with a conversation it runs: start its Claude Code, write a line to it or
+// close it.
+type ChatCommand struct {
+	Seq  int64           `json:"seq"`
+	Chat string          `json:"chat"`
+	Kind string          `json:"kind"`
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// ErrNoChat marks a conversation the store does not have.
+var ErrNoChat = errors.New("no such conversation")
+
+const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at`
+
+func scanChat(row interface{ Scan(...any) error }) (ClaudeChat, error) {
+	var c ClaudeChat
+	var created, updated string
+	err := row.Scan(&c.ID, &c.Title, &c.Machine, &c.Device, &c.Repo, &c.Model, &c.Permission, &c.Session, &c.State, &c.Running,
+		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrNoChat
+	}
+	c.Created, c.Updated = parseNano(created), parseNano(updated)
+	return c, err
+}
+
+func nano(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+func parseNano(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, s)
+	return t
+}
+
+// AddChat keeps a new conversation, idle, and returns it with its id.
+func (s *Store) AddChat(c ClaudeChat) (ClaudeChat, error) {
+	now := time.Now().UTC()
+	c.Created, c.Updated, c.State = now, now, ChatIdle
+	var err error
+	for range 5 {
+		c.ID = newID()
+		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ID, c.Title, c.Machine, c.Device, c.Repo, c.Model, c.Permission, c.Session, c.State, c.Running, c.Lost, c.Follows, c.CostUSD,
+			nano(now), nano(now))
+		if err == nil || !isUnique(err) {
+			break
+		}
+	}
+	return c, err
+}
+
+// GetChat is the conversation id.
+func (s *Store) GetChat(id string) (ClaudeChat, error) {
+	return scanChat(s.db.QueryRow(`SELECT `+chatColumns+` FROM chats WHERE id = ?`, id))
+}
+
+// Chats are the conversations, the latest changed first, up to limit.
+func (s *Store) Chats(limit int) ([]ClaudeChat, error) {
+	return s.chats(`SELECT `+chatColumns+` FROM chats ORDER BY updated_at DESC, id LIMIT ?`, limit)
+}
+
+// RunningChats are the conversations whose Claude Code runs, or was started, on the paired device, or on kamar's
+// server when device is empty.
+func (s *Store) RunningChats(device string) ([]ClaudeChat, error) {
+	return s.chats(`SELECT `+chatColumns+` FROM chats WHERE running = 1 AND device = ? ORDER BY id`, device)
+}
+
+// RunningRemoteChats are the conversations whose Claude Code runs on one of the user's computers.
+func (s *Store) RunningRemoteChats() ([]ClaudeChat, error) {
+	return s.chats(`SELECT ` + chatColumns + ` FROM chats WHERE running = 1 AND machine != '' ORDER BY id`)
+}
+
+func (s *Store) chats(query string, args ...any) ([]ClaudeChat, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ClaudeChat{}
+	for rows.Next() {
+		c, err := scanChat(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) updateChat(id, set string, args ...any) error {
+	res, err := s.db.Exec(`UPDATE chats SET `+set+`, updated_at = ? WHERE id = ?`, append(args, nano(time.Now()), id)...)
+	return affected(res, err, ErrNoChat)
+}
+
+// SetChatState moves the conversation to state, and says whether it was in another.
+func (s *Store) SetChatState(id string, state ChatState) (bool, error) {
+	res, err := s.db.Exec(`UPDATE chats SET state = ?, updated_at = ? WHERE id = ? AND state != ?`, state, nano(time.Now()), id, state)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// SetChatRunning keeps whether the conversation's Claude Code runs.
+func (s *Store) SetChatRunning(id string, running bool) error {
+	return s.updateChat(id, `running = ?`, running)
+}
+
+// SetChatDevice keeps the paired device the conversation's computer is now kamar through.
+func (s *Store) SetChatDevice(id, device string) error {
+	return s.updateChat(id, `device = ?`, device)
+}
+
+// RemoveChat forgets a conversation and all of it.
+func (s *Store) RemoveChat(id string) error {
+	for _, q := range []string{`DELETE FROM chat_commands WHERE chat = ?`, `DELETE FROM chat_events WHERE chat = ?`, `DELETE FROM chats WHERE id = ?`} {
+		if _, err := s.db.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetChatLost leaves the conversation to read only, closed, since the computer it ran on went off.
+func (s *Store) SetChatLost(id string) error {
+	return s.updateChat(id, `lost = 1, running = 0, state = ?`, ChatClosed)
+}
+
+// SetChatSession keeps the Claude Code session the conversation goes on in, and the model it runs, when it says.
+func (s *Store) SetChatSession(id, session, model string) error {
+	if model == "" {
+		return s.updateChat(id, `session = ?`, session)
+	}
+	return s.updateChat(id, `session = ?, model = ?`, session, model)
+}
+
+// SetChatTitle gives the conversation a title: over the one it has when replace says so, or else only when it has none.
+func (s *Store) SetChatTitle(id, title string, replace bool) error {
+	if replace {
+		return s.updateChat(id, `title = ?`, title)
+	}
+	_, err := s.db.Exec(`UPDATE chats SET title = ? WHERE id = ? AND title = ''`, title, id)
+	return err
+}
+
+// SetChatCost keeps what the conversation cost so far.
+func (s *Store) SetChatCost(id string, usd float64) error {
+	return s.updateChat(id, `cost = ?`, usd)
+}
+
+// AddChatEvent keeps an event of the conversation, as data, and returns its number.
+func (s *Store) AddChatEvent(id, kind string, data json.RawMessage, at time.Time) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var seq int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM chat_events WHERE chat = ?`, id).Scan(&seq); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO chat_events (chat, seq, kind, data, at) VALUES (?, ?, ?, ?, ?)`, id, seq, kind, string(data), nano(at)); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`UPDATE chats SET updated_at = ? WHERE id = ?`, nano(time.Now()), id); err != nil {
+		return 0, err
+	}
+	return seq, tx.Commit()
+}
+
+// ChatEvents are the conversation's events after seq, in order, up to limit.
+func (s *Store) ChatEvents(id string, after int64, limit int) ([]ChatEvent, error) {
+	return s.chatEvents(`SELECT seq, kind, data, at FROM chat_events WHERE chat = ? AND seq > ? ORDER BY seq LIMIT ?`, id, after, limit)
+}
+
+// ChatEventsOf are the conversation's events of the kinds given, in order.
+func (s *Store) ChatEventsOf(id string, kinds ...string) ([]ChatEvent, error) {
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+	args := []any{id}
+	for _, k := range kinds {
+		args = append(args, k)
+	}
+	return s.chatEvents(`SELECT seq, kind, data, at FROM chat_events WHERE chat = ? AND kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) ORDER BY seq`, args...)
+}
+
+func (s *Store) chatEvents(query string, args ...any) ([]ChatEvent, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ChatEvent{}
+	for rows.Next() {
+		var e ChatEvent
+		var data, at string
+		if err := rows.Scan(&e.Seq, &e.Kind, &data, &at); err != nil {
+			return nil, err
+		}
+		e.Data, e.At = json.RawMessage(data), parseNano(at)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// QueueChatCommand has the paired device do what kind says with the conversation it runs, when it next asks.
+func (s *Store) QueueChatCommand(chat, device, kind string, data json.RawMessage) error {
+	if device == "" {
+		return fmt.Errorf("conversation %s runs on no computer", chat)
+	}
+	_, err := s.db.Exec(`INSERT INTO chat_commands (chat, device, kind, data, created_at) VALUES (?, ?, ?, ?, ?)`, chat, device, kind, string(data),
+		nano(time.Now()))
+	return err
+}
+
+// TakeChatCommands hands the paired device what it is to do with its conversations, in order, once.
+func (s *Store) TakeChatCommands(device string) ([]ChatCommand, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT seq, chat, kind, data FROM chat_commands WHERE device = ? AND delivered = '' ORDER BY seq`, device)
+	if err != nil {
+		return nil, err
+	}
+	out := []ChatCommand{}
+	for rows.Next() {
+		var c ChatCommand
+		var data string
+		if err := rows.Scan(&c.Seq, &c.Chat, &c.Kind, &data); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if data != "" {
+			c.Data = json.RawMessage(data)
+		}
+		out = append(out, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	now := nano(time.Now())
+	if _, err := tx.Exec(`UPDATE chat_commands SET delivered = ? WHERE device = ? AND delivered = '' AND seq <= ?`, now, device, out[len(out)-1].Seq); err != nil {
+		return nil, err
+	}
+	// What was handed a day ago or more is of no more use.
+	if _, err := tx.Exec(`DELETE FROM chat_commands WHERE delivered != '' AND delivered < ?`, nano(time.Now().Add(-24*time.Hour))); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}
+
+// UntakenChatStart says since when the conversation waits for its computer to take the command that starts it, if it
+// does.
+func (s *Store) UntakenChatStart(chat string) (time.Time, bool, error) {
+	var at string
+	err := s.db.QueryRow(`SELECT created_at FROM chat_commands WHERE chat = ? AND kind = 'start' AND delivered = '' ORDER BY seq LIMIT 1`, chat).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	return parseNano(at), err == nil, err
+}
+
+// DropChatCommands drops what the conversation's computer has yet to take.
+func (s *Store) DropChatCommands(chat string) error {
+	_, err := s.db.Exec(`DELETE FROM chat_commands WHERE chat = ? AND delivered = ''`, chat)
+	return err
+}
+
+// RunningOn is how many tasks run on the user's computer called machine.
+func (s *Store) RunningOn(machine string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE machine = ? AND state = ?`, machine, Running).Scan(&n)
+	return n, err
+}

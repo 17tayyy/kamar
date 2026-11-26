@@ -272,3 +272,19 @@ update: {repo: acme/own}
 		t.Error("a repository with no name ships on merge")
 	}
 }
+
+func TestConversationsAndTheOOMScoreHaveDefaultsForAnyone(t *testing.T) {
+	var c Config
+	if c.Chat.Slots() != 2 || c.Chat.Mode() != "auto" || c.Chat.Quiet() != 30*time.Minute || c.OOMScoreAdj() != 500 {
+		t.Errorf("defaults: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
+	}
+	none, high := 0, 2000
+	c = Config{Chat: Chat{ServerSlots: -1, Permission: "plan", Idle: "2h"}, OOMScore: &none}
+	if c.Chat.Slots() != 0 || c.Chat.Mode() != "plan" || c.Chat.Quiet() != 2*time.Hour || c.OOMScoreAdj() != 0 {
+		t.Errorf("set: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
+	}
+	c = Config{Chat: Chat{ServerSlots: 4, Permission: "whatever", Idle: "5s"}, OOMScore: &high}
+	if c.Chat.Slots() != 4 || c.Chat.Mode() != "auto" || c.Chat.Quiet() != 30*time.Minute || c.OOMScoreAdj() != 1000 {
+		t.Errorf("out of range: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
+	}
+}

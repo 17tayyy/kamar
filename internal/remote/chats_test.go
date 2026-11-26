@@ -1,0 +1,130 @@
+package remote
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent/chattest"
+	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// call asks kamar's server at url something as the paired device of token.
+func call(t *testing.T, url, token, method, path, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, url+path, bytes.NewReader([]byte(body)))
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(data)
+}
+
+func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
+	s, st, url, token := server(t)
+	s.Config = config.Fixed(config.Config{})
+	d, err := st.DeviceByToken(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetMachine(d.ID, "desk", 2)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	os.WriteFile(filepath.Join(home, "notes.md"), []byte("x"), 0o644)
+	bin, dir := chattest.Claude(t)
+
+	run := func() (stop func()) {
+		c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Wait: time.Second, Every: 10 * time.Millisecond}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			c.Run(ctx)
+		}()
+		return func() { cancel(); <-done }
+	}
+	stop := run()
+	defer func() { stop() }()
+
+	code, body := call(t, url, token, "POST", "/api/chats", `{"text":"LIST the files"}`)
+	var c store.ClaudeChat
+	if code != http.StatusCreated || json.Unmarshal([]byte(body), &c) != nil || c.Machine != "desk" {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	events := func() []chat.Event {
+		_, body := call(t, url, token, "GET", "/api/chats/"+c.ID, "")
+		var out struct{ Events []chat.Event }
+		json.Unmarshal([]byte(body), &out)
+		return out.Events
+	}
+	state := func() store.ClaudeChat {
+		got, _ := st.GetChat(c.ID)
+		return got
+	}
+	ended := func(n int) func() bool {
+		return func() bool {
+			ends := 0
+			for _, e := range events() {
+				if e.Kind == chat.TurnEnd {
+					ends++
+				}
+			}
+			return ends == n && state().State == store.ChatIdle
+		}
+	}
+	chattest.Eventually(t, "the files listed", ended(1))
+	evs := events()
+	i := slices.IndexFunc(evs, func(e chat.Event) bool { return e.Kind == chat.ToolResult })
+	if i < 0 || !strings.Contains(evs[i].Text, "notes.md") || evs[i-1].Tool != "Bash" {
+		t.Fatalf("events = %+v", evs)
+	}
+
+	call(t, url, token, "POST", "/api/chats/"+c.ID+"/messages", `{"text":"ASK for it"}`)
+	chattest.Eventually(t, "the permission", func() bool { return state().State == store.ChatWaiting })
+	if code, body := call(t, url, token, "POST", "/api/chats/"+c.ID+"/permissions/p-1", `{"decision":"allow"}`); code != http.StatusOK {
+		t.Fatalf("answer = %d %s", code, body)
+	}
+	chattest.Eventually(t, "the allowed turn", ended(2))
+	if _, err := os.Stat(filepath.Join(home, "made.txt")); err != nil {
+		t.Errorf("the permission allowed did not let it make the file: %v", err)
+	}
+
+	call(t, url, token, "POST", "/api/chats/"+c.ID+"/messages", `{"text":"SLOW now"}`)
+	chattest.Eventually(t, "the slow turn", func() bool { return strings.Contains(chattest.Read(t, dir, "stdin"), "SLOW") })
+	if code, body := call(t, url, token, "POST", "/api/chats/"+c.ID+"/interrupt", `{}`); code != http.StatusAccepted {
+		t.Fatalf("interrupt = %d %s", code, body)
+	}
+	chattest.Eventually(t, "the stopped turn", ended(3))
+
+	stop()
+	chattest.Eventually(t, "the server to hear it ended", func() bool { return !state().Running })
+	if runs := chattest.Runs(t, dir); len(runs) != 1 {
+		t.Fatalf("claude ran %d times before the restart", len(runs))
+	}
+	stop = run()
+	call(t, url, token, "POST", "/api/chats/"+c.ID+"/messages", `{"text":"hi again"}`)
+	chattest.Eventually(t, "the turn after the restart", ended(4))
+	runs := chattest.Runs(t, dir)
+	if len(runs) != 2 || !slices.Contains(runs[1], "--resume") || runs[1][slices.Index(runs[1], "--resume")+1] != "s-new" {
+		t.Errorf("after the restart claude ran with %v", runs)
+	}
+	if got := strings.TrimSpace(chattest.Read(t, dir, "pwd")); got != home {
+		t.Errorf("ran in %s, not the home folder", got)
+	}
+}

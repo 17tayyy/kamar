@@ -20,12 +20,14 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -110,6 +112,8 @@ func newServeCmd() *cobra.Command {
 			if cfg, err = config.Open(""); err != nil {
 				return err
 			}
+			// When memory runs out, the kernel kills the agents, gates and conversations before kamar serve.
+			proc.SetOOMScore(func() int { return cfg.Get().OOMScoreAdj() })
 			f.Language = func() string { return cfg.Get().Strange.Language }
 			f.Learn = func() bool { return cfg.Get().Learns() }
 			f.ReviewNotes = func() bool { return cfg.Get().ReviewsNotes() }
@@ -192,6 +196,9 @@ func newServeCmd() *cobra.Command {
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor = st.ShelvesFor
+			chats := &chat.Host{Binary: af.claude, Data: k.data}
+			apps.RunChats(chats)
+			defer chats.CloseAll()
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			apps.Revert = wt.Revert

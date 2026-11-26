@@ -19,6 +19,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/desktop"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -101,6 +102,9 @@ type Server struct {
 	writingNotes writing
 	joining      joins
 	address      string
+	chats        *chat.Host
+	feeds        map[string]*Hub
+	chatWake     map[string]chan struct{}
 }
 
 const cookie = "kamar_token"
@@ -125,6 +129,8 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go s.watch(ctx, 2*time.Second)
+	s.settleChats()
+	go s.watchChats(ctx, 5*time.Second)
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -235,6 +241,18 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/published", s.workPublished)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
+	paired("POST /api/worker/chats/poll", s.pollChats)
+	paired("POST /api/worker/chats/{id}/lines", s.workChatLines)
+	paired("POST /api/worker/chats/{id}/ended", s.workChatEnded)
+	paired("GET /api/chats", s.listChats)
+	paired("POST /api/chats", s.createChat)
+	paired("GET /api/chats/{id}", s.getChat)
+	paired("GET /api/chats/{id}/events", s.chatStream)
+	paired("POST /api/chats/{id}/messages", s.sayChat)
+	paired("POST /api/chats/{id}/interrupt", s.interruptChat)
+	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)
+	paired("POST /api/chats/{id}/close", s.closeChat)
+	paired("POST /api/chats/{id}/continue", s.continueChat)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)
