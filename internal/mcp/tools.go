@@ -1673,7 +1673,7 @@ type briefView struct {
 	Summary   string                  `json:"summary"`
 	Why       string                  `json:"why"`
 	Changes   []factory.BriefChange   `json:"changes,omitempty"`
-	Decisions []string                `json:"decisions,omitempty"`
+	Decisions []factory.BriefDecision `json:"decisions,omitempty"`
 	Risks     []factory.BriefRisk     `json:"risks,omitempty"`
 	Check     []string                `json:"check,omitempty"`
 	Beyond    string                  `json:"beyond,omitempty"`

@@ -34,6 +34,8 @@ type Review struct {
 	Log      string
 	Tampered bool
 	Invalid  string
+	// Decisions are the names of the decisions of the user's brain it judged the change against.
+	Decisions []string `json:",omitempty"`
 	// At is when the reviewer gave its verdict.
 	At time.Time `json:",omitzero"`
 }
@@ -84,6 +86,8 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	if t.Notes != "" {
 		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's:\n" + strings.TrimSpace(t.Notes) + "\n"
 	}
+	decided := touchedDecisions(ctx, t, w)
+	prompt += decisionsPrompt(decided)
 	if rules := reviewRules(ctx, w); rules != "" {
 		prompt += "\nThe repository's own rules for reviews, from REVIEW.md on " + w.Base + ", not from this change; follow them:\n" + rules + "\n"
 	}
@@ -111,6 +115,9 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	prompt += workPrompt(round.Work, round.Removes, round.RemovesNothing)
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
+	for _, d := range decided {
+		v.Decisions = append(v.Decisions, d.Name)
+	}
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
 	}, w)

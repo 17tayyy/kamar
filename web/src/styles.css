@@ -14292,6 +14292,93 @@ a.ag-row.on:hover {
   }
 }
 
+.set-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.set-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+/* The decisions of a pull request, put to the user */
+
+.pd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pd-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+}
+
+.pd-head .dc-q {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+
+.pd-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.pd-done svg {
+  vertical-align: -2px;
+}
+
+.pd-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--sunk);
+}
+
+.pd-draft-head {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: var(--w-semi);
+}
+
+.pd-draft-text {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-draft .textarea {
+  min-height: 96px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.45;
+}
+
+.pd-hint {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pd-draft-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* Chat: the conversations with Claude Code */
 
 .ch-new-btn {

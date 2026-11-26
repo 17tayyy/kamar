@@ -1,0 +1,59 @@
+# The decisions of a pull request
+
+A pull request's brief lists the choices it made that nobody asked for, each with the alternative it did not take and
+whether it is about the product, the design or only technical. Those of product and design come as questions, on the
+pull request's page and in the inbox, grouped by pull request: leave it, change it to the alternative, or talk it
+over. The recommended answer is "Change it" when the decision goes against a decision note of the user's brain, which
+the question cites, and "Leave it" otherwise. What the user decides is proposed as a note of kind decision of the
+project, with the pull request as its source; changing a decision of someone else's pull request drafts a review
+comment that goes to GitHub only when the user publishes it, and on a pull request of a kamar task it has the task go
+on with a round that changes it. Each task's reviewer is then told the decision notes its change touches.
+
+## Sub-features
+
+- The pull request's page: "Decisions to settle", one question per product or design decision, under "Why"; the
+  technical ones stay in "Decided without asking" as text.
+- The inbox: a row per pull request with decisions that wait ("N decisions to settle", "a comment waits for your OK"),
+  and its quick view with the same questions.
+- The answer: the proposal of the note (`GET /proposals`), the draft with "Publish on GitHub" and "Drop it", or the
+  task that goes on.
+- The setting: Settings, Computers, "Ask about the decisions of pull requests" and "Which decisions"
+  (`pull_decisions` in kamar.yaml).
+- The reviewer: a new task's review prompt lists the decision notes its change touches, and `get_task`'s review names
+  them in `Decisions`.
+
+## How to get to it (user POV)
+
+Open the inbox, pick the row of #8's decisions, or open `/pulls/verify-kamar-seed/demo/8`; answer a question; read
+the draft, edit it if needed and publish it; approve the proposed note in the inbox; queue a task that touches the file
+the note applies to and read its review.
+
+## Driving it with verify-kamar
+
+Preconditions: a fresh `$V launch` and `$V doctor` all `ok`. The seed gives #8, by `teammate`, a brief with a product
+decision against the brain's `greetings-stay-lowercase` (`$V seed` says its path in `decision`), a design one and a
+technical one.
+
+- The questions: `$V browse pull-decisions goto=/pulls/verify-kamar-seed/demo/8 'wait=text=Decisions to settle'
+  'expect=.scroll::It goes against your decision «greetings-stay-lowercase»' sleep=400 shot=before`; the first
+  question's black button is "Change it to lowercase, as now" with "Recommended", the second's is "Leave it as it is".
+- Change it: `… 'click=text=Change it to lowercase, as now' sleep=6000 'wait=text=Review comment, waiting for your OK'
+  sleep=400 shot=draft`; `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` says the answer's `draft` and
+  `proposal`, with no `posted`, and `$V api GET /proposals` has a pending note of kind decision on the shelf `demo`
+  with `https://github.com/verify-kamar-seed/demo/pull/8` in its sources and `greet.sh` in `applies_to`.
+- The inbox: `$V browse decisions-inbox goto=/ 'click=text=Greet in uppercase >> nth=0'` shows "a comment waits for your
+  OK" and the draft in the quick view.
+- Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
+  kamar has no token), and the answer keeps no `posted`: nothing left the computer.
+- The reviewer: approve the proposal (`$V api POST /proposals/<id>/decide '{"keep":[1]}'`), then `$V mcp add-task
+  add_task '{"repo":"verify-kamar-seed/demo","task":"Change greet.sh to greet twice","start":true}'`; once done, the
+  reviewer's prompt in `$RUN/agent/prompt-*` lists the note, and `$V api GET /tasks/<id>` has its name in the review's
+  `Decisions`.
+
+## Gotchas
+
+- The double never writes a brief: the decisions to answer are the seed's; a new brief only comes from Claude.
+- Answering waits 5 s behind a toast with Undo before it is sent: give the next step the time.
+- The proposal's note is named after what stays: changing #8's first decision proposes `lowercase-as-now`.
+- A seeded task has no worktree: "Change it" on #7, a task's pull request, queues the task, which then fails with
+  `the task's worktree is gone`.

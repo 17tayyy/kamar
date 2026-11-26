@@ -251,7 +251,7 @@ export interface PullView extends Omit<PullLine, "brief"> {
     summary: string;
     why: string;
     changes?: { area: string; what: string; files?: string[] }[];
-    decisions?: string[];
+    decisions?: BriefDecision[];
     risks?: Risk[];
     check?: string[];
     beyond?: string;
@@ -265,6 +265,58 @@ export interface PullView extends Omit<PullLine, "brief"> {
   released_in?: string;
   released_at?: string;
 }
+
+// BriefDecision is a choice a pull request made that nobody asked for: what, the alternative it did not take, and
+// whether it is about the product, the design or only technical. A brief from before has only what.
+export interface BriefDecision {
+  what: string;
+  instead?: string;
+  kind?: "product" | "design" | "technical" | "";
+  files?: string[];
+  against?: string;
+  follows?: string;
+}
+
+export interface PullAnswer {
+  repo: string;
+  number: number;
+  id: string;
+  what: string;
+  choice: "keep" | "change" | "talk";
+  note?: string;
+  proposal?: string;
+  task?: string;
+  draft?: string;
+  posted?: string;
+  dropped?: boolean;
+  at: string;
+}
+
+// PullQuestion is a decision of a pull request put to the user: leave it (1), change it (2) or talk it over (3), the
+// recommended one by the decisions of their brain, which cites names when one bears on it.
+export interface PullQuestion {
+  id: string;
+  decision: BriefDecision;
+  ask: { question: string; context?: string; options: { label: string; effect?: string; do: "keep" | "change" | "talk" }[]; recommended: number };
+  cites?: { path: string; name: string; description: string; applies_to?: string[] };
+  against?: boolean;
+  answer?: PullAnswer;
+}
+
+export interface PullQuestions {
+  pull: string;
+  repo: string;
+  number: number;
+  title: string;
+  author: string;
+  task?: string;
+  public: boolean;
+  updated: string;
+  questions: PullQuestion[];
+}
+
+// drafted says whether an answer has a review comment that waits for the user's OK to go to GitHub.
+export const drafted = (a?: PullAnswer) => !!a?.draft && !a.posted && !a.dropped;
 
 export interface AutoMerge {
   mode: "off" | "safe";
@@ -450,6 +502,8 @@ export interface Settings {
   ci_fix: boolean;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
+  // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
+  pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
   brain: { on: boolean; fixes_per_day: number };
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
