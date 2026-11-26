@@ -13,6 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func kinds(evs []Event) []string {
@@ -154,23 +155,67 @@ func TestAHostRunsConversationsInTheFolderAsked(t *testing.T) {
 	}
 }
 
-func TestAConversationInARepositoryClonesItTheFirstTime(t *testing.T) {
+func TestAConversationInARepositoryRunsInAWorktreeOfItsOwnFromOriginsTip(t *testing.T) {
 	h, hd, dir := newHost(t)
 	upstream := t.TempDir()
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"}} {
-		if out, err := gitIn(upstream, args...); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
+	commit := func(msg string) {
+		t.Helper()
+		if out, err := gitIn(upstream, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", msg); err != nil {
+			t.Fatalf("git commit: %v: %s", err, out)
 		}
 	}
-	source := "file://" + upstream
-	if err := h.Start("c", Spec{Repo: source}); err != nil {
-		t.Fatal(err)
+	if out, err := gitIn(upstream, "init", "-q", "-b", "main"); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
 	}
-	_ = h.Write("c", agent.UserLine("hi"))
-	chattest.Eventually(t, "its answer", func() bool { return hd.count("c", `"type":"result"`) == 1 })
-	got := strings.TrimSpace(chattest.Read(t, dir, "pwd"))
-	if _, err := os.Stat(filepath.Join(got, ".git")); err != nil || !strings.HasPrefix(got, h.Data) {
-		t.Errorf("ran in %s, not in a clone in kamar's data folder", got)
+	commit("first")
+	source := "file://" + upstream
+	head := func(d string) string {
+		out, err := gitIn(d, "log", "-1", "--format=%s")
+		if err != nil {
+			t.Fatalf("git log in %s: %v: %s", d, err, out)
+		}
+		return strings.TrimSpace(out)
+	}
+	talk := func(id string) string {
+		t.Helper()
+		if err := h.Start(id, Spec{Repo: source}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine("hi"))
+		chattest.Eventually(t, id+"'s answer", func() bool { return hd.count(id, `"type":"result"`) >= 1 })
+		h.Close(id)
+		return strings.TrimSpace(chattest.Read(t, dir, "pwd"))
+	}
+	a := talk("a")
+	clone := repo.CloneDir(h.Data, source)
+	if a == clone || a != filepath.Join(h.Data, "chats", "a") || head(a) != "first" {
+		t.Fatalf("ran in %s (at %q), not in a worktree of its own of the clone %s", a, head(a), clone)
+	}
+	if out, _ := gitIn(a, "branch", "--show-current"); strings.TrimSpace(out) != "kamar/chat-a" {
+		t.Errorf("its worktree is on %q", out)
+	}
+
+	commit("second")
+	b := talk("b")
+	if b != filepath.Join(h.Data, "chats", "b") || head(b) != "second" {
+		t.Errorf("a later conversation ran in %s at %q, not at origin's tip", b, head(b))
+	}
+	if head(clone) != "first" {
+		t.Errorf("the tasks' clone itself moved to %q", head(clone))
+	}
+
+	os.WriteFile(filepath.Join(a, "draft.txt"), []byte("kept"), 0o644)
+	if again := talk("a"); again != a {
+		t.Errorf("going on, a ran in %s, not its own worktree %s", again, a)
+	}
+	if _, err := os.Stat(filepath.Join(a, "draft.txt")); err != nil {
+		t.Errorf("going on lost what it had in its worktree: %v", err)
+	}
+
+	os.RemoveAll(a)
+	gitIn(clone, "worktree", "prune")
+	if again := talk("a"); again != a || head(again) != "first" {
+		t.Errorf("with its worktree gone, a ran in %s at %q, not again on its own branch", again, head(again))
 	}
 }
 

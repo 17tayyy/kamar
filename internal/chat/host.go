@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,7 +74,7 @@ func (h *Host) Start(id string, spec Spec) error {
 		return ErrRunning
 	}
 	h.mu.Unlock()
-	dir, err := Dir(h.Data, spec.Repo, spec.GitHub)
+	dir, err := Dir(h.Data, id, spec.Repo, spec.GitHub)
 	if err != nil {
 		return err
 	}
@@ -235,10 +238,11 @@ func (h *Host) Len() int {
 	return len(h.convs)
 }
 
-// Dir is the folder a conversation on the repository at source runs in on this computer: the repository itself when
-// source is a folder here, or else kamar's clone of it, made with token the first time; the home folder when source
-// is empty.
-func Dir(data, source, token string) (string, error) {
+// Dir is the folder the conversation id on the repository at source runs in on this computer: the repository itself
+// when source is a folder here, or else a worktree of its own of kamar's clone, on the branch kamar/chat-<id> from
+// the tip of origin's default branch, made with token the first time and kept for it to go on in; the home folder
+// when source is empty. kamar's clone itself, which the tasks share, it never works in.
+func Dir(data, id, source, token string) (string, error) {
 	if source == "" {
 		return os.UserHomeDir()
 	}
@@ -247,18 +251,45 @@ func Dir(data, source, token string) (string, error) {
 			return source, nil
 		}
 	}
-	dir := repo.CloneDir(data, source)
-	if info, err := os.Stat(filepath.Join(dir, ".git")); err == nil && info.IsDir() {
+	dir := filepath.Join(data, "chats", id)
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		return dir, nil
 	}
+	clone := repo.CloneDir(data, source)
+	branch := "kamar/chat-" + id
 	var err error
-	repo.Locked(dir, func() {
+	repo.Locked(clone, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		_, err = repo.Sync(ctx, source, dir, token)
+		var c repo.Clone
+		if c, err = repo.Sync(ctx, source, clone, token); err != nil {
+			return
+		}
+		if err = os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+			return
+		}
+		if branches, berr := c.LocalBranches(ctx, branch); berr == nil && len(branches) > 0 {
+			// Its worktree went, but not its branch, which may hold what it committed: it goes on from there.
+			err = git(ctx, clone, "worktree", "add", "--quiet", dir, branch)
+			return
+		}
+		var base string
+		if base, err = c.DefaultBranch(ctx); err != nil {
+			return
+		}
+		_, err = c.AddWorktree(ctx, dir, branch, base)
 	})
 	if err != nil {
 		return "", err
 	}
 	return dir, nil
+}
+
+func git(ctx context.Context, dir string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
