@@ -150,8 +150,15 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 
-	question := "Should the farewell say adiós or hasta luego? I would pick adiós."
-	asks := factory.Report{Question: question, Rounds: []factory.Round{{Number: 1, Asked: question,
+	farewell := factory.Decision{Question: "Should the farewell say adiós or hasta luego?",
+		Context: "Both fit the greeting; the README shows the farewell in its example.",
+		Options: []factory.Option{
+			{Label: "adiós", Effect: "Short and as formal as the greeting; I would pick it for that."},
+			{Label: "hasta luego", Effect: "Friendlier; the README example changes with it."},
+			{Label: "Both, by an option", Effect: "greet.sh takes --casual; more to test."},
+		}, Recommended: 1}
+	question := farewell.Text()
+	asks := factory.Report{Question: question, Decision: &farewell, Rounds: []factory.Round{{Number: 1, Asked: question,
 		Agent: agent.Result{Text: "Two ways to say goodbye fit.\n\nQUESTION FOR THE USER\n" + question, Turns: 4, SessionID: "seed-asks"}}}}
 	if err := ended("asks", "Say goodbye in Spanish too", machine, store.Waiting, asks, ""); err != nil {
 		return got, err
@@ -165,6 +172,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 			Review: &factory.Review{Summary: "UTC is not the user's zone either.", Agent: paid(agent.Result{Subtype: "success", Turns: 5}, 0.44),
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "UTC is not the user's time zone", Fix: "read TZ"}}}},
 	}}
+	human.Decision = factory.ReviewerStop(2, "A reviewer who read your change found these problems:\n- [blocker] greet.sh:2: UTC is not the user's time zone Fix: read TZ\n")
 	if err := ended("needs_human", "Greet with today's date", "", store.NeedsHuman, human, "the reviewer still blocks it after 2 rounds"); err != nil {
 		return got, err
 	}
