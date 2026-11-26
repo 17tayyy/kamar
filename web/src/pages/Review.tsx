@@ -5,7 +5,7 @@ import { Chip, type Tone } from "../components/Chip";
 import { Kbd } from "../components/Kbd";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
-import { ago, short, shortRepo } from "../format";
+import { ago, shortRepo } from "../format";
 import { t, tn, type Key } from "../i18n";
 import {
   draftOnly,
@@ -119,7 +119,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
   const [writing, setWriting] = useState<{ option: ReviewOption; text: string }>();
   const [sending, setSending] = useState(false);
   const [asideOpen, setAsideOpen] = useState(false);
-  const loaded = !!inbox.status;
+  const loaded = inbox.ready;
 
   const snapshot = () => {
     const now = Date.now();
@@ -527,7 +527,7 @@ function TagsOf({ d, waits, position, of }: { d: ReviewDecision; waits: Map<stri
       {kind && <span className="rv-kind">{kind}</span>}
       {ws.length > 1 && <span className="faint">{t("inboxReview.inBatch")}</span>}
       {task && ws.length === 1 && <span className="rv-tag mono">{t("inbox.ref.task", { id: task })}</span>}
-      {w && ws.length === 1 && w.at && <span className="faint">{t("inbox.ago", { when: short(w.at) })}</span>}
+      {w && ws.length === 1 && w.at && <span className="faint">{ago(w.at)}</span>}
       <span className="faint">· {t("inboxReview.progress", { n: position, of })}</span>
     </div>
   );

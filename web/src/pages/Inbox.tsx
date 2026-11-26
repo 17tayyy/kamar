@@ -111,6 +111,8 @@ export interface InboxData {
   gone: number;
   mark: (change: { read?: string[]; unread?: string[]; gone?: string[]; back?: string[] }) => void;
   hiddenWaits: string[];
+  // ready says everything the inbox reads has loaded once.
+  ready: boolean;
 }
 
 const day = 86400000;
@@ -218,6 +220,7 @@ export function useInbox(on: boolean): InboxData {
       gone: notices.length - shown.length,
       mark,
       hiddenWaits,
+      ready: !!(status && whole && suggestions && releases && merged && open && happened && saved),
     };
   }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending]);
 }
