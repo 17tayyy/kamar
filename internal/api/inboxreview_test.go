@@ -160,7 +160,9 @@ func TestTheInboxReviewSaysHowManyItLeftOut(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	k.s.Config.Update(func(c *config.Config) error { c.Review.Max = 1; return nil })
-	k.s.Review = func(_ context.Context, in factory.ReviewInput) (factory.InboxReview, error) { return factory.InboxReview{}, nil }
+	k.s.Review = func(_ context.Context, in factory.ReviewInput) (factory.InboxReview, error) {
+		return factory.InboxReview{}, nil
+	}
 	body := `{"items":[{"id":"proposal:a","kind":"proposal","title":"a"},{"id":"proposal:b","kind":"proposal","title":"b"},{"id":"proposal:c","kind":"proposal","title":"c"}]}`
 	k.ready(body)
 	if _, got := k.do("POST", "/api/inbox/review", body); !strings.Contains(got, `"left":2`) {
