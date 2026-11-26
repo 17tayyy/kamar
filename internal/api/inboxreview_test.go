@@ -1,0 +1,116 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+type reviewReply struct {
+	State  string
+	Key    string
+	Review *factory.InboxReview
+}
+
+// ready asks for the review of body until it is ready.
+func (k *kit) ready(body string) reviewReply {
+	k.t.Helper()
+	var r reviewReply
+	for range 200 {
+		code, got := k.do("POST", "/api/inbox/review", body)
+		if code != 200 {
+			k.t.Fatalf("review = %d %s", code, got)
+		}
+		r = reviewReply{}
+		json.Unmarshal([]byte(got), &r)
+		if r.State == "ready" {
+			return r
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	k.t.Fatalf("the review never got ready: %+v", r)
+	return r
+}
+
+func TestTheInboxReviewIsKeptForWhatTheInboxHolds(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	st := k.s.Store
+	st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "fix(widget): sign", Author: "ada"}})
+	st.SetBrief("acme/api", 7, "abc", json.RawMessage(`{"summary":"Signed data only.","decisions":["keeps the old key a week"],"risks":[{"level":"high","what":"old widgets stop"}]}`))
+	k.s.Config.Update(func(c *config.Config) error { c.Review = config.InboxReview{Batch: 4, Max: 2}; return nil })
+	runs := make(chan factory.ReviewInput, 10)
+	k.s.Review = func(_ context.Context, in factory.ReviewInput) (factory.InboxReview, error) {
+		runs <- in
+		r := factory.InboxReview{Aside: []factory.ReviewAside{{Text: "nada nuevo", Kind: "other"}}}
+		r.Tidy(in)
+		return r, nil
+	}
+	body := `{"items":[{"id":"pull:acme/api#7:3:1:open","kind":"pull","title":"fix(widget): sign"},{"id":"ask:t1:q","kind":"ask","title":"¿Renombro?"},{"id":"proposal:p","kind":"proposal","title":"x"}],"notices":[{"kind":"alone","text":"#5"}]}`
+	first := k.ready(body)
+	in := <-runs
+	if len(in.Items) != 2 || in.Batch != 4 || in.Small != config.DefaultReviewSmall {
+		t.Errorf("the review reads %d items in batches of %d of %d lines", len(in.Items), in.Batch, in.Small)
+	}
+	if p := in.Items[0]; len(p.Unasked) != 1 || p.Unasked[0] != "keeps the old key a week" || len(p.HighRisks) != 1 {
+		t.Errorf("a pull request goes with what its brief says: %+v", p)
+	}
+	if first.Review == nil || len(first.Review.Decisions) != 2 || first.Review.Aside[0].Text != "nada nuevo" {
+		t.Fatalf("the review: %+v", first)
+	}
+	again := k.ready(body)
+	if again.Key != first.Key || len(runs) != 0 {
+		t.Errorf("the same inbox was reviewed again: %s, %s, %d runs", first.Key, again.Key, len(runs))
+	}
+	if code, got := k.do("POST", "/api/inbox/review", strings.Replace(body, `"notices"`, `"again":true,"notices"`, 1)); code != 200 || !strings.Contains(got, `"preparing"`) {
+		t.Fatalf("«Redo»: %d %s", code, got)
+	}
+	redo := k.ready(body)
+	if redo.Key != first.Key || len(runs) != 1 {
+		t.Errorf("«Redo» did not review it anew: %d runs", len(runs))
+	}
+	<-runs
+	changed := k.ready(strings.Replace(body, "¿Renombro?", "¿Borro?", 1))
+	if changed.Key == first.Key || len(runs) != 1 {
+		t.Errorf("an inbox that changed kept its review: %d runs", len(runs))
+	}
+}
+
+func TestAReviewThatFailsSaysWhy(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Review = func(context.Context, factory.ReviewInput) (factory.InboxReview, error) {
+		return factory.InboxReview{}, context.DeadlineExceeded
+	}
+	r := k.ready(`{"items":[{"id":"proposal:p","kind":"proposal","title":"x"}]}`)
+	if r.Review == nil || !strings.Contains(r.Review.Error, "deadline") {
+		t.Errorf("a review that failed: %+v", r.Review)
+	}
+	if r := k.ready(`{"items":[],"notices":[]}`); r.Review == nil || len(r.Review.Decisions) != 0 {
+		t.Errorf("an empty inbox: %+v", r)
+	}
+}
+
+func TestTheInboxReviewIsSetInTheSettings(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if _, body := k.do("GET", "/api/settings", ""); !strings.Contains(body, `"inbox_review":{"batch":3,"small_lines":200,"max":40}`) {
+		t.Errorf("the settings before: %s", body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"inbox_review":{"batch":1,"small_lines":200,"max":40}}`); code != 400 {
+		t.Errorf("a batch of one: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"inbox_review":{"batch":5,"small_lines":200,"max":40}}`); code != 200 || !strings.Contains(body, `"batch":5`) {
+		t.Errorf("saving: %d %s", code, body)
+	}
+	if got := k.s.Config.Get().Review; got != (config.InboxReview{Batch: 5}) {
+		t.Errorf("kamar.yaml keeps %+v", got)
+	}
+}

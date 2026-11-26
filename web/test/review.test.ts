@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { PullLine, TaskLine } from "../src/api.ts";
+import type { Wait } from "../src/pages/Inbox.tsx";
+import { itemOf, run, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "../src/review.ts";
+
+const now = Date.parse("2026-11-26T12:00:00Z");
+
+function pull(n: number, more: Partial<PullLine> = {}): Wait {
+  const p: PullLine = {
+    pull: "acme/web#" + n,
+    title: "fix " + n,
+    author: "bo",
+    state: "open",
+    created: "2026-11-26T10:00:00Z",
+    url: "https://github.com/acme/web/pull/" + n,
+    head_sha: "sha" + n,
+    files: 2,
+    additions: 10,
+    deletions: 3,
+    brief_status: "fresh",
+    ...more,
+  };
+  return { key: `pull:${p.pull}:10:3:open`, type: p.task ? "kamar" : "others", repo: "acme/web", kind: "pull", at: p.created, pull: p };
+}
+
+function asks(): Wait {
+  const task: TaskLine = {
+    id: "t1",
+    state: "waiting",
+    repo: "acme/web",
+    task: "Rename the table\nmore",
+    created: "2026-11-26T09:00:00Z",
+    question: "Rename it?",
+    decision: { question: "Rename it?", options: [{ option: 1, label: "Yes", effect: "renames it" }, { option: 2, label: "No" }], recommended: 2 },
+  };
+  return { key: "ask:t1:Rename it?", type: "questions", repo: "acme/web", kind: "ask", at: task.created, task };
+}
+
+const option = (does: ReviewOption["does"], more: Partial<ReviewOption> = {}): ReviewOption => ({ label: does, effect: "", does, ...more });
+
+test("a wait is read as the review's server takes it", () => {
+  const p = itemOf(pull(7, { brief: { summary: "Signs it.", why: "An audit.", high_risks: ["old widgets"] }, overlaps_with: [9] }), now);
+  assert.equal(p.id, "pull:acme/web#7:10:3:open");
+  assert.equal(p.lines, 13);
+  assert.equal(p.age, "2h");
+  assert.deepEqual(p.high_risks, ["old widgets"]);
+  assert.deepEqual(p.overlaps, [9]);
+  assert.equal(p.mine, false);
+  const a = itemOf(asks(), now);
+  assert.equal(a.title, "Rename the table");
+  assert.deepEqual(a.options, ["Yes: renames it", "No"]);
+  assert.equal(a.picked, 2);
+});
+
+test("merging merges at the head the user saw", () => {
+  const steps = stepsOf(option("merge"), [pull(7)], "", "rebase");
+  assert.deepEqual(steps, [{ call: "/pulls/acme/web/7/act", body: { action: "merge", method: "rebase", sha: "sha7" }, item: "pull:acme/web#7:10:3:open" }]);
+  assert.throws(() => stepsOf(option("merge"), [pull(8, { head_sha: "" })]));
+  assert.throws(() => stepsOf(option("merge"), [pull(8, { state: "draft" })]));
+  assert.throws(() => stepsOf(option("merge"), [asks()]));
+});
+
+test("a batch merges each of its pull requests", () => {
+  const steps = stepsOf(option("merge"), [pull(1), pull(2), pull(3)]);
+  assert.deepEqual(
+    steps.map((s) => ("call" in s ? s.call : "")),
+    ["/pulls/acme/web/1/act", "/pulls/acme/web/2/act", "/pulls/acme/web/3/act"],
+  );
+});
+
+test("an answer goes to the task as its own option", () => {
+  assert.deepEqual(stepsOf(option("answer", { answer: 2 }), [asks()]), [{ call: "/tasks/t1/answer", body: { option: 2 }, item: "ask:t1:Rename it?" }]);
+  assert.throws(() => stepsOf(option("answer", { answer: 3 }), [asks()]));
+  assert.deepEqual(stepsOf(option("reply"), [asks()], " keep it "), [{ call: "/tasks/t1/answer", body: { answer: "keep it" }, item: "ask:t1:Rename it?" }]);
+  assert.throws(() => stepsOf(option("reply"), [asks()], "  "));
+});
+
+test("leaving for later or taking a batch apart does nothing", async () => {
+  for (const does of ["later", "split"] as const) {
+    const steps = stepsOf(option(does), [pull(1), asks()]);
+    assert.deepEqual(steps, []);
+    const calls: string[] = [];
+    await run(steps, async (p) => void calls.push(p), () => calls.push("draft"));
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("asking for changes on someone else's pull request publishes nothing: it keeps a draft", async () => {
+  const steps = stepsOf(option("changes", { draft: "Add a test" }), [pull(7)], "Add a test, please");
+  assert.deepEqual(steps, [{ draft: "acme/web#7", text: "Add a test, please", item: "pull:acme/web#7:10:3:open" }]);
+  const calls: string[] = [];
+  const drafts: string[] = [];
+  await run(steps, async (p) => void calls.push(p), (pull, text) => void drafts.push(pull + ": " + text));
+  assert.deepEqual(calls, [], "nothing reaches kamar's server, nor GitHub through it");
+  assert.deepEqual(drafts, ["acme/web#7: Add a test, please"]);
+});
+
+test("asking for changes on a task's pull request tells its agent", () => {
+  assert.deepEqual(stepsOf(option("changes"), [pull(7, { task: "t9" })], "Rename the flag"), [{ call: "/tasks/t9/answer", body: { answer: "Rename the flag" }, item: "pull:acme/web#7:10:3:open" }]);
+});
+
+test("a proposal is approved whole, or rejected", () => {
+  const p: Wait = { key: "proposal:p1", type: "questions", kind: "proposal", at: "", proposal: { id: "p1", why: "Two tasks", items: [{ kind: "task" }, { kind: "note" }], created: "" } };
+  assert.deepEqual(stepsOf(option("approve"), [p]), [{ call: "/proposals/p1/decide", body: { keep: [1, 2], start: true }, item: "proposal:p1" }]);
+  assert.deepEqual(stepsOf(option("reject"), [p]), [{ call: "/proposals/p1/decide", body: { keep: [] }, item: "proposal:p1" }]);
+});
+
+test("a release is taken to prepare it, and looking opens its page", () => {
+  const r: Wait = { key: "release:acme/web:3", type: "releases", repo: "acme/web", kind: "release", at: "", pulls: [], last: { repo: "acme/web", name: "v1", at: "", sha: "", pulls: [] } as never };
+  assert.deepEqual(stepsOf(option("prepare"), [r]), [{ call: "/next/acme/web/take", body: {}, item: "release:acme/web:3" }]);
+  assert.deepEqual(stepsOf(option("look"), [r]), [{ open: "/releases/next/acme/web", item: "release:acme/web:3" }]);
+});
+
+test("a batch taken apart is a decision for each, with its own options", () => {
+  const waits = new Map([pull(1), pull(2, { state: "draft" })].map((w) => [w.key, w]));
+  const batch: ReviewDecision = { items: [...waits.keys()], title: "2 fixes", summary: "", why: "", unasked: "", facts: [], question: "", options: [option("merge"), option("split")], recommended: 1 };
+  const one = splitOf(batch, waits);
+  assert.equal(one.length, 2);
+  assert.deepEqual(one[0].items, ["pull:acme/web#1:10:3:open"]);
+  assert.deepEqual(
+    one[0].options.map((o) => o.does),
+    ["merge", "changes", "later"],
+  );
+  assert.deepEqual(
+    one[1].options.map((o) => o.does),
+    ["look", "later"],
+  );
+});
+
+test("the summary counts what each decision did, a batch by its size", () => {
+  const got = tally(
+    [
+      { does: "merge", label: "" },
+      { does: "answer", label: "" },
+      { does: "later", label: "" },
+      { does: "changes", label: "", draft: true },
+    ],
+    [8, 1, 1, 1],
+  );
+  assert.equal(got.merged, 8);
+  assert.equal(got.answered, 1);
+  assert.equal(got.later, 1);
+  assert.equal(got.drafts, 1);
+});

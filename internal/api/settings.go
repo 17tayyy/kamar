@@ -103,6 +103,8 @@ type settingsView struct {
 	OOMScore int `json:"oom_score_adj"`
 	// Live is how the Changes of a running task follow its worktree, as it runs now, defaults filled in.
 	Live liveView `json:"live_changes"`
+	// InboxReview is how the review of the inbox puts alike things together, defaults filled in.
+	InboxReview config.InboxReview `json:"inbox_review"`
 }
 
 // liveView is how often, in seconds, the worktree of a running task is read for its Changes, and the most megabytes
@@ -150,10 +152,11 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
-		Notify:   notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
-		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(),
-		Live:     liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20}}
+		Notify:      notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
+		Chat:        chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
+		OOMScore:    c.OOMScoreAdj(),
+		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
+		InboxReview: c.Review.Filled()}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}
@@ -353,17 +356,18 @@ func (s *Server) changeSettings(w http.ResponseWriter, r *http.Request, change f
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Strange *config.Strange  `json:"strange"`
-		Linear  *config.Linear   `json:"linear"`
-		Notify  *config.Notify   `json:"notify"`
-		Machine *string          `json:"machine"`
-		Learn   *bool            `json:"learn"`
-		Review  *bool            `json:"review_notes"`
-		CIFix   *bool            `json:"ci_fix"`
-		Brain   *brainUpkeepView `json:"brain"`
-		Chat    *chatView        `json:"chat"`
-		OOM     *int             `json:"oom_score_adj"`
-		Live    *liveView        `json:"live_changes"`
+		Strange *config.Strange     `json:"strange"`
+		Linear  *config.Linear      `json:"linear"`
+		Notify  *config.Notify      `json:"notify"`
+		Machine *string             `json:"machine"`
+		Learn   *bool               `json:"learn"`
+		Review  *bool               `json:"review_notes"`
+		CIFix   *bool               `json:"ci_fix"`
+		Brain   *brainUpkeepView    `json:"brain"`
+		Chat    *chatView           `json:"chat"`
+		OOM     *int                `json:"oom_score_adj"`
+		Live    *liveView           `json:"live_changes"`
+		Inbox   *config.InboxReview `json:"inbox_review"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -400,6 +404,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
 		return
 	}
+	if rv := in.Inbox; rv != nil && (rv.Batch < 2 || rv.Batch > config.MaxReviewBatch || rv.Small < 1 || rv.Small > config.MaxReviewSmall || rv.Max < 1 || rv.Max > config.MaxReviewMax) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("the inbox review puts 2 to %d things in a batch, of pull requests of 1 to %d lines, and reads 1 to %d things",
+			config.MaxReviewBatch, config.MaxReviewSmall, config.MaxReviewMax))
+		return
+	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
 		return
@@ -419,6 +428,19 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			c.OOMScore = in.OOM
 			if *in.OOM == config.DefaultOOMScore {
 				c.OOMScore = nil
+			}
+		}
+		if rv := in.Inbox; rv != nil {
+			def := config.InboxReview{}.Filled()
+			c.Review = config.InboxReview{}
+			if rv.Batch != def.Batch {
+				c.Review.Batch = rv.Batch
+			}
+			if rv.Small != def.Small {
+				c.Review.Small = rv.Small
+			}
+			if rv.Max != def.Max {
+				c.Review.Max = rv.Max
 			}
 		}
 		if l := in.Live; l != nil {

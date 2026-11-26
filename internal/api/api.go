@@ -90,6 +90,8 @@ type Server struct {
 	OnPlanned func(ctx context.Context, id string)
 	// Notes, when set, writes the notes of a release, as the factory does.
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
+	// Review, when set, prepares the review of the inbox, as the factory does.
+	Review func(ctx context.Context, in factory.ReviewInput) (factory.InboxReview, error)
 
 	ctx          context.Context
 	turns        sync.WaitGroup
@@ -100,6 +102,7 @@ type Server struct {
 	rereading    map[string]bool
 	detecting    map[string]bool
 	writingNotes writing
+	reviewing    writing
 	joining      joins
 	address      string
 	chats        *chat.Host
@@ -298,6 +301,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/queue", s.pause)
 	paired("GET /api/inbox/marks", s.inboxMarks)
 	paired("POST /api/inbox/marks", s.markInbox)
+	paired("POST /api/inbox/review", s.reviewInbox)
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/found", s.found)

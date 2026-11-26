@@ -11,6 +11,7 @@ import {
   FolderGit2,
   GitMerge,
   GitPullRequest,
+  ListChecks,
   MessageCircleQuestionMark,
   Pause,
   Plus,
@@ -49,6 +50,7 @@ import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
 import { nextPath } from "./NextRelease";
+import { reviewPath } from "./Review";
 import { taskPath, type Part } from "./Task";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
@@ -776,6 +778,9 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
               <>
                 <Kbd k={["J", "K"]} label={t("inbox.keys.move")} />
                 <Kbd k="↵" label={t("inbox.keys.open")} />
+                <a className="btn" {...link(reviewPath)} title={t("inboxReview.openTitle")}>
+                  <ListChecks size={14} /> {t("inboxReview.open")}
+                </a>
               </>
             )}
           </span>
@@ -785,9 +790,14 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
             <h1>{t("nav.now")}</h1>
             <PlanWeek plan={s?.plan} />
           </div>
-          <button className="ib-round" onClick={() => window.dispatchEvent(new Event("kamar:palette"))} aria-label={t("common.search")}>
-            <Search size={18} />
-          </button>
+          <span className="ib-round-pair">
+            <a className="ib-round" {...link(reviewPath)} aria-label={t("inboxReview.openTitle")} title={t("inboxReview.openTitle")}>
+              <ListChecks size={18} />
+            </a>
+            <button className="ib-round" onClick={() => window.dispatchEvent(new Event("kamar:palette"))} aria-label={t("common.search")}>
+              <Search size={18} />
+            </button>
+          </span>
         </div>
         <div className="ib-tabs" role="tablist">
           {views.map((v) => {
