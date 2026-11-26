@@ -62,3 +62,28 @@ func TestInboxMarksOfWhatMergedAloneOutlastTheWeek(t *testing.T) {
 		t.Fatalf("Marks = %+v, %v; want a pull request seen a month ago still seen", m, err)
 	}
 }
+
+func TestInboxMarksOfWhatMergedAloneDoNotMakeRoomForWhatWaits(t *testing.T) {
+	s, _ := open(t)
+	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	if err := s.Mark(MarkChange{Read: []string{"alone:o/r#1"}}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for i := range KeptMarks + 3 {
+		if err := s.Mark(MarkChange{Gone: []string{fmt.Sprintf("pull:%04d", i)}}, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := s.Marks()
+	if err != nil || !slices.Equal(m.Read, []string{"alone:o/r#1"}) || len(m.Gone) != KeptMarks {
+		t.Fatalf("Marks read %v, %d gone, %v; want the pull request seen still seen", m.Read, len(m.Gone), err)
+	}
+	for i := range KeptAlone + 1 {
+		if err := s.Mark(MarkChange{Read: []string{fmt.Sprintf("alone:o/r#%d", i+2)}}, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if m, _ := s.Marks(); len(m.Read) != KeptAlone || slices.Contains(m.Read, "alone:o/r#1") || len(m.Gone) != KeptMarks {
+		t.Fatalf("Marks kept %d seen (first %q) and %d gone; want the newest %d seen", len(m.Read), m.Read[0], len(m.Gone), KeptAlone)
+	}
+}
