@@ -191,6 +191,10 @@ export function Review({ inbox }: { inbox: InboxData }) {
   const current = queue[Math.min(at, Math.max(queue.length - 1, 0))];
   const finished = queue.length > 0 && done === queue.length;
   const fresh = inbox.waits.filter((w) => !waits.has(w.key)).length;
+  // Taking the last decision shows the summary, wherever the user went before.
+  useEffect(() => {
+    if (finished) setLooking(false);
+  }, [finished]);
 
   const save = (next: Kept) => {
     setKept(next);
