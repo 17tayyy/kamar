@@ -4482,6 +4482,34 @@ button.row {
   .days {
     flex-wrap: wrap;
   }
+
+  /* The buttons of a row go under its text instead of squeezing it. */
+  .settings .row.tall:has(> .end .btn) {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .settings .row.tall:has(> .end .btn) > .end {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-left: 25px;
+  }
+
+  .settings .row.tall > .lines > .title {
+    white-space: normal;
+  }
+
+  .settings .row.tall > .lines > .title:has(> .tag.here) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  .settings .row.tall > .lines > .title > .tag.here {
+    margin-left: 0;
+  }
 }
 
 /* The queue */
