@@ -1,6 +1,6 @@
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { ArrowUp, AtSign, BookOpen, FileText, GitPullRequest, Mic, Paperclip, Plus, Rocket, Square, SquareKanban, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { api, type PullLine, type Release, type TaskLine } from "../api";
 import { fileSize, isImage, readFile, tooMuch, type Picked } from "../attach";
 import type { ChatFile } from "../chat";
@@ -130,6 +130,15 @@ export function Composer({ placeholder, state, tools }: { placeholder: string; s
     aui.composer.setText(now + (now && !/\s$/.test(now) ? " " : "") + said);
   });
   useEffect(() => setSel(0), [q?.query]);
+  // The caret goes after a mention picked as soon as the text with it is in the box, before the next key lands.
+  const caret = useRef<{ text: string; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el || !caret.current || el.value !== caret.current.text) return;
+    el.focus();
+    el.setSelectionRange(caret.current.at, caret.current.at);
+    caret.current = null;
+  }, [text]);
   const look = () => {
     const el = input.current;
     if (!el) return;
@@ -141,10 +150,7 @@ export function Composer({ placeholder, state, tools }: { placeholder: string; s
     aui.composer.setText(next.text);
     box.mention(m);
     setQ(null);
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.setSelectionRange(next.caret, next.caret);
-    });
+    caret.current = { text: next.text, at: next.caret };
   };
   const startMention = () => {
     setPlus(false);
