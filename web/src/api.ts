@@ -305,6 +305,7 @@ export interface Running {
   commit?: string;
   since?: string;
   from: "update" | "ci";
+  installed?: boolean;
   workers?: { machine: string; version: string }[];
 }
 

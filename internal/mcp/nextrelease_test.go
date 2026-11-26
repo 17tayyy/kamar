@@ -370,7 +370,7 @@ func TestKamarsRepositoryShipsOnMergeWithTheVersionItsUpdateInstalled(t *testing
 		t.Fatalf("kamar's repository has a next release: %+v", v)
 	}
 	r := v.Running
-	if r == nil || r.From != "update" || r.Commit != "abc1234" || r.Since == nil || !r.Since.Equal(installed) {
+	if r == nil || r.From != "update" || !r.Installed || r.Commit != "abc1234" || r.Since == nil || !r.Since.Equal(installed) {
 		t.Fatalf("running = %+v", r)
 	}
 	if !reflect.DeepEqual(r.Workers, []workerVersion{{Machine: "PC-Casa", Version: "old7777"}}) {
@@ -378,6 +378,15 @@ func TestKamarsRepositoryShipsOnMergeWithTheVersionItsUpdateInstalled(t *testing
 	}
 	if !strings.Contains(v.Says, "kamar abc1234 runs since ") || !strings.Contains(v.Says, "PC-Casa runs kamar old7777") {
 		t.Errorf("says %q", v.Says)
+	}
+
+	started := installed.Add(time.Hour)
+	s.Version, s.Started = "def5678", started
+	v = nextReleaseView{}
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if r := v.Running; r == nil || r.Installed || r.Commit != "def5678" || !r.Since.Equal(started) || !strings.Contains(v.Says, "def5678 runs since ") ||
+		!strings.Contains(v.Says, "when it started") {
+		t.Errorf("a kamar its update did not install: %+v, says %q", r, v.Says)
 	}
 
 	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main", Release: config.Release{OnMerge: new(false)}}},

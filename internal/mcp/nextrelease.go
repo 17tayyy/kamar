@@ -194,6 +194,8 @@ type runningView struct {
 	// From is how kamar knows it: "update", what kamar's update of itself installed and runs, or "ci", the newest
 	// commit of the main branch whose CI passed, as kamar last read it.
 	From string `json:"from"`
+	// Installed says kamar's update of itself installed it; otherwise Since is when this kamar started.
+	Installed bool `json:"installed,omitempty"`
 	// Workers are the computers that run tasks, on now, with another version of kamar.
 	Workers []workerVersion `json:"workers,omitempty"`
 }
@@ -524,8 +526,10 @@ func (s *Server) shipsOnMerge(v nextReleaseView) (nextReleaseView, error) {
 	switch {
 	case run.Commit == "":
 		says = append(says, fmt.Sprintf("kamar has not read yet a commit of %s whose CI passed.", branch))
-	case run.From == "update":
+	case run.From == "update" && run.Installed:
 		says = append(says, fmt.Sprintf("kamar %s runs%s, as kamar's update of itself installed it.", run.Commit, sinceText(run.Since)))
+	case run.From == "update":
+		says = append(says, fmt.Sprintf("kamar %s runs%s, when it started.", run.Commit, sinceText(run.Since)))
 	default:
 		says = append(says, fmt.Sprintf("In production runs %s, the newest commit of %s whose CI passed%s, as kamar last read it.", short(run.Commit), branch, sinceText(run.Since)))
 	}
@@ -558,7 +562,7 @@ func (s *Server) kamarRunning() (*runningView, error) {
 	}
 	if s.Update != nil {
 		if st := s.Update(); st.Installed != "" && st.InstalledAt != nil && sameVersion(st.Installed, s.Version) {
-			run.Since = at(*st.InstalledAt)
+			run.Since, run.Installed = at(*st.InstalledAt), true
 		}
 	}
 	machines, err := s.Store.Machines()

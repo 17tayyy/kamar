@@ -36,7 +36,8 @@ export function sinceWhen(iso: string) {
   return (d.toDateString() === new Date().toDateString() ? hourOnly : dayHour).format(d);
 }
 
-export const shortSha = (sha: string) => sha.slice(0, 7);
+// shortSha shortens a commit's sha, leaving a version that is not one as it is.
+export const shortSha = (sha: string) => (/^[0-9a-f]{8,}$/.test(sha) ? sha.slice(0, 7) : sha);
 
 // onMergeLine says in a line what runs of a repository that ships on each merge.
 export function onMergeLine(data: NextData) {
@@ -444,7 +445,7 @@ function OnMerge({ data }: { data: NextData }) {
         <h1>{onMergeLine(data)}</h1>
         <p className="nr-lead">{t("next.onMergeDesc", { branch })}</p>
         <p className="nr-lead">
-          {!sha ? t("next.running.none", { branch }) : r?.from === "update" ? t("next.running.update", { sha, when }) : t("next.running.ci", { sha, when, branch })}
+          {!sha ? t("next.running.none", { branch }) : r?.from === "update" ? t(r.installed ? "next.running.update" : "next.running.started", { sha, when }) : t("next.running.ci", { sha, when, branch })}
         </p>
         {r?.workers?.map((w) => (
           <p className="nr-lead faint" key={w.machine}>
