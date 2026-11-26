@@ -4,7 +4,6 @@ package chat
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 
@@ -91,11 +90,12 @@ const maxOutput = 64 << 10
 // ReadLine reads a line of Claude Code's output on its own, without the lines before it.
 func ReadLine(line []byte) Read { return new(Reader).Line(line) }
 
-// Reader reads the lines of one Claude Code's output in order, remembering what a line needs of those before it: the
-// calls to Skill whose instructions have not come yet, which Claude Code sends after their result as a message of
-// its own.
+// Reader reads the lines of one Claude Code's output in order, remembering what a line needs of those before it: a
+// skill's instructions come as a message of Claude Code's right after the result of the call to Skill that loaded it.
 type Reader struct {
-	skills []string
+	// skills are the calls to Skill whose result has not come; loaded is the one whose result was the latest message.
+	skills map[string]bool
+	loaded string
 }
 
 // Line reads the next line of Claude Code's output.
@@ -113,6 +113,10 @@ func (rd *Reader) Line(line []byte) Read {
 	}
 	if json.Unmarshal(line, &head) != nil {
 		return r
+	}
+	loaded := rd.loaded
+	if head.Type == "assistant" || head.Type == "user" || head.Type == "result" {
+		rd.loaded = ""
 	}
 	now := time.Now().UTC()
 	add := func(e Event) {
@@ -171,7 +175,7 @@ func (rd *Reader) Line(line []byte) Read {
 			var text string
 			if json.Unmarshal(e.Message.Content, &text) == nil && strings.TrimSpace(text) != "" && head.Type == "user" {
 				if head.Synthetic || head.Meta {
-					rd.added(text, add)
+					added(loaded, text, add)
 				} else {
 					add(Event{Kind: Notice, Text: text})
 				}
@@ -183,7 +187,7 @@ func (rd *Reader) Line(line []byte) Read {
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && head.Type == "assistant":
 				add(Event{Kind: Text, Text: b.Text})
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && (head.Synthetic || head.Meta):
-				rd.added(b.Text, add)
+				added(loaded, b.Text, add)
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "":
 				if strings.HasPrefix(b.Text, "[Request interrupted") {
 					add(Event{Kind: Notice, Code: NoticeInterrupted})
@@ -194,12 +198,18 @@ func (rd *Reader) Line(line []byte) Read {
 				add(Event{Kind: Thinking, Text: b.Thinking})
 			case b.Type == "tool_use":
 				if b.Name == SkillTool {
-					rd.skills = append(rd.skills, b.ID)
+					if rd.skills == nil {
+						rd.skills = map[string]bool{}
+					}
+					rd.skills[b.ID] = true
 				}
 				add(Event{Kind: ToolUse, Tool: b.Name, ToolID: b.ID, Input: b.Input})
 			case b.Type == "tool_result":
-				if b.IsError {
-					rd.skills = slices.DeleteFunc(rd.skills, func(id string) bool { return id == b.ToolUseID })
+				if rd.skills[b.ToolUseID] {
+					delete(rd.skills, b.ToolUseID)
+					if !b.IsError {
+						rd.loaded = b.ToolUseID
+					}
 				}
 				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError})
 			}
@@ -238,15 +248,13 @@ func (rd *Reader) Line(line []byte) Read {
 // SkillTool is Claude Code's tool that loads a skill.
 const SkillTool = "Skill"
 
-// added takes what Claude Code adds to the conversation as the user's: the instructions of a skill go with the call
-// that loaded it, as its detail; the rest, such as the context of hooks and its reminders, is not shown.
-func (rd *Reader) added(text string, add func(Event)) {
-	if len(rd.skills) == 0 {
-		return
+// added takes what Claude Code adds to the conversation as the user's: right after the result of the call to Skill
+// loaded, it is the skill's instructions, which go with the call as its detail; the rest, such as the context of hooks
+// and its reminders, is not shown.
+func added(loaded, text string, add func(Event)) {
+	if loaded != "" {
+		add(Event{Kind: ToolDetail, ToolID: loaded, Text: clip(text, maxOutput)})
 	}
-	id := rd.skills[0]
-	rd.skills = rd.skills[1:]
-	add(Event{Kind: ToolDetail, ToolID: id, Text: clip(text, maxOutput)})
 }
 
 // output is a tool result's content as text: it comes as a string or as blocks of text and images.

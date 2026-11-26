@@ -112,6 +112,12 @@ func TestAddedTextWithoutASkillIsNotShown(t *testing.T) {
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s-1","name":"Skill","input":{"skill":"a"}}]}}`,
 		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s-1","content":"Unknown skill: a","is_error":true}]}}`,
 		`{"type":"user","isSynthetic":true,"message":{"content":[{"type":"text","text":"later context"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s-2","name":"Skill","input":{"skill":"b"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s-2","content":"Launching skill: b"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`,
+		`{"type":"user","isMeta":true,"message":{"content":"<system-reminder>y</system-reminder>"}}`,
+		`{"type":"result","subtype":"success"}`,
+		`{"type":"user","isSynthetic":true,"message":{"content":"next turn's context"}}`,
 	} {
 		for _, e := range rd.Line([]byte(line)).Events {
 			if e.Kind == Notice || e.Kind == ToolDetail {
