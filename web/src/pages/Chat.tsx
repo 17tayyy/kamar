@@ -9,11 +9,12 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { ArrowDown, ArrowUp, Ellipsis, Folder, Plus, Search, Server, Square, SquareTerminal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
-import { addDelta, day, orbitOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
-import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices, Waiting } from "../components/ChatParts";
+import { addDelta, askTool, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
+import { AskCard } from "../components/ChatAsk";
+import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices } from "../components/ChatParts";
 import { Keys } from "../components/Keys";
 import { Orbit, type OrbitState } from "../components/Orbit";
 import { Select, type Option } from "../components/Select";
@@ -133,7 +134,13 @@ export function ChatNav({ current }: { current?: string }) {
 
 // Chat is a conversation with Claude Code, or a new one without id.
 export function Chat({ id, waiting }: { id?: string; waiting: number }) {
-  return id ? <Thread id={id} key={id} /> : <NewChat waiting={waiting} />;
+  return id ? (
+    <ThreadChat.Provider value={id} key={id}>
+      <Thread id={id} />
+    </ThreadChat.Provider>
+  ) : (
+    <NewChat waiting={waiting} />
+  );
 }
 
 interface Feed {
@@ -229,9 +236,17 @@ function useSteady(messages: ThreadMessageLike[]): ThreadMessageLike[] {
   }, [messages]);
 }
 
+// ThreadChat is the id of the conversation a thread shows, for what Claude asks in it to be answered there.
+const ThreadChat = createContext("");
+
+function focusComposer() {
+  document.querySelector<HTMLTextAreaElement>(".ch-input")?.focus();
+}
+
 function Thread({ id }: { id: string }) {
   const feed = useFeed(id);
   const c = feed.chat;
+  const ask = useMemo(() => (c?.state === "waiting" ? pendingAsk(feed.events) : undefined), [c?.state, feed.events]);
   const [pending, setPending] = useState<{ text: string; after: number }[]>([]);
   const [count, setCount] = useState(page);
   const running = !!c && (c.state === "answering" || c.state === "waiting");
@@ -252,6 +267,21 @@ function Thread({ id }: { id: string }) {
     async (m: AppendMessage) => {
       const text = m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
       if (!text.trim()) return;
+      // While Claude waits on a permission, what the user writes denies it and tells Claude what to do instead; while it
+      // waits on a question, it answers it in the user's words.
+      if (ask) {
+        const body =
+          ask.tool === askTool
+            ? { decision: "answer", answers: Object.fromEntries(questionsOf(ask.input).map((q) => [q.question, text.trim()])) }
+            : { decision: "deny", message: text.trim() };
+        try {
+          await api(`/chats/${encodeURIComponent(id)}/permissions/${encodeURIComponent(ask.request)}`, body);
+        } catch (e) {
+          toast(t("chat.notAnswered"), { sub: (e as Error).message, kind: "error" });
+          throw e;
+        }
+        return;
+      }
       setPending((p) => [...p, { text, after: lastSeq }]);
       stick.scrollToBottom();
       try {
@@ -261,7 +291,7 @@ function Thread({ id }: { id: string }) {
         toast(t("chat.notSent"), { sub: (e as Error).message, kind: "error" });
       }
     },
-    [id, lastSeq, stick],
+    [id, lastSeq, stick, ask],
   );
   const onCancel = useCallback(async () => {
     await api(`/chats/${encodeURIComponent(id)}/interrupt`, {}).catch((e: Error) => toast(t("chat.notStopped"), { sub: e.message, kind: "error" }));
@@ -269,7 +299,8 @@ function Thread({ id }: { id: string }) {
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages,
     convertMessage: (m) => m,
-    isRunning: running,
+    // While Claude waits on the user, the box answers it, as a turn that does not run.
+    isRunning: running && !ask,
     isDisabled: !c || c.state === "closed" || !!c.lost,
     hasEarlier: all.length > count,
     onLoadEarlier: async () => setCount((n) => n + page),
@@ -309,7 +340,12 @@ function Thread({ id }: { id: string }) {
           ) : c?.state === "closed" ? (
             <div className="ch-closed">{t("chat.closed")}</div>
           ) : (
-            <Composer placeholder={t("chat.reply")} state={c?.state} />
+            <Composer
+              placeholder={!ask ? t("chat.reply") : ask.tool === askTool ? t("chat.replyAnswer") : t("chat.replyInstead")}
+              state={c?.state}
+              question={ask?.tool === askTool}
+              onStop={ask ? onCancel : undefined}
+            />
           )}
           {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
         </div>
@@ -444,9 +480,10 @@ function AssistantMessage() {
   );
 }
 
-// Tail is what goes after Claude's turn: the permission it waits for, kamar's notices, and, while it answers, the mark
-// that says what it does now.
+// Tail is what goes after Claude's turn: the permission or the question it waits on, to answer here, kamar's notices,
+// and, while it answers, the mark that says what it does now.
 function Tail() {
+  const chat = useContext(ThreadChat);
   const status = useAuiState((s) => s.message.status);
   const turn = useAuiState((s) => turnOf(s.message));
   // The tool it uses now is the latest called of those whose result has not come, as several may run at once.
@@ -456,12 +493,12 @@ function Tail() {
   });
   const out: ReactNode[] = [];
   if (turn) {
-    out.push(<Waiting key="w" turn={turn} />);
+    if (turn.waiting && status?.type === "running") out.push(<AskCard key={turn.waiting.request} chat={chat} ask={turn.waiting} onWrite={focusComposer} />);
     out.push(<Notices key="n" turn={turn} />);
   }
   if (status?.type === "running") {
     const state: OrbitState = turn?.waiting ? "waiting" : last ? "tool" : "thinking";
-    const say = turn?.waiting ? t("chat.waitingYou") : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
+    const say = turn?.waiting ? (turn.waiting.tool === askTool ? t("chat.waitingAnswer") : t("chat.waitingYou")) : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
     out.push(
       <div key="s" className={"ch-live " + state}>
         <Orbit size={16} state={state} />
@@ -486,8 +523,8 @@ function Tail() {
 }
 
 // Composer is the box to write to Claude: Enter sends and Shift+Enter goes to a new line; while Claude answers, a
-// button stops it, and it says what Claude does.
-function Composer({ placeholder, state, tools }: { placeholder: string; state?: string; tools?: ReactNode }) {
+// button stops it, and it says what Claude does. While Claude waits on the user, onStop stops the turn beside Send.
+function Composer({ placeholder, state, question, onStop, tools }: { placeholder: string; state?: string; question?: boolean; onStop?: () => void; tools?: ReactNode }) {
   const running = useAuiState((s) => s.thread.isRunning);
   return (
     <ComposerPrimitive.Root className="ch-box">
@@ -497,13 +534,18 @@ function Composer({ placeholder, state, tools }: { placeholder: string; state?: 
         <span className="ch-box-end">
           {state === "waiting" ? (
             <span className="ch-state waiting">
-              <span className="ch-dot" /> {t("chat.waitingYou")}
+              <span className="ch-dot" /> {question ? t("chat.waitingAnswer") : t("chat.waitingYou")}
             </span>
           ) : state === "answering" ? (
             <span className="ch-state">
               <span className="ch-dot" /> {t("chat.answering")}
             </span>
           ) : null}
+          {onStop && (
+            <button type="button" className="ch-send stop" onClick={onStop} aria-label={t("chat.stop")} title={t("chat.stop")}>
+              <Square size={11} fill="currentColor" />
+            </button>
+          )}
           {running ? (
             <ComposerPrimitive.Cancel className="ch-send stop" aria-label={t("chat.stop")} title={t("chat.stop") + " (Esc)"}>
               <Square size={11} fill="currentColor" />

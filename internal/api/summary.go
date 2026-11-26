@@ -94,8 +94,8 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 }
 
 // waitingCount is how many things wait for the user in the inbox, counted as the inbox counts them: tasks that ask
-// them something or need them, Strange's proposals, the setups ready to apply, the open pull requests and the
-// releases to ship, of the repositories in kamar's configuration, less those the user took off it.
+// them something or need them, Strange's proposals, the setups ready to apply, the conversations that ask them
+// something, the open pull requests and the releases to ship, of the repositories in kamar's configuration, less those the user took off it.
 func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
@@ -182,6 +182,7 @@ func (s *Server) waitingCount(ctx context.Context) int {
 			keys = append(keys, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
 		}
 	}
+	keys = append(keys, s.chatWaitKeys()...)
 	for _, r := range v.Repos {
 		if n := s.releaseWaits(r.Repo); n > 0 {
 			keys = append(keys, fmt.Sprintf("release:%s:%d", r.Repo, n))
@@ -194,6 +195,24 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		}
 	}
 	return n
+}
+
+// chatWaitKeys are the inbox's keys of the conversations that wait for the user, each by the first thing it asks.
+func (s *Server) chatWaitKeys() []string {
+	cs, err := s.Store.Chats(500)
+	if err != nil {
+		return nil
+	}
+	var keys []string
+	for _, c := range cs {
+		if c.State != store.ChatWaiting {
+			continue
+		}
+		if pending, err := s.pendingAsks(c.ID); err == nil && len(pending) > 0 {
+			keys = append(keys, "chat:"+c.ID+":"+pending[0].Request)
+		}
+	}
+	return keys
 }
 
 // callInto calls one of kamar's tools and reads its answer into out.

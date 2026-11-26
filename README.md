@@ -171,7 +171,9 @@ repositories: its folder when it is one on that computer, or else a worktree of 
 kamar's clone, on the branch `kamar/chat-<id>` from the tip of the default branch. A conversation runs on one of your computers when one has a
 free slot, where it takes that slot, or else on the server, in up to `chat.server_slots` at once
 (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
-you each permission Claude Code would ask, and stops its Claude Code after `chat.idle` (30m)
+you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
+options, in the chat and in the Inbox, with a notification unless `notify.off` lists `chats`; kamar
+never answers one for you. It stops its Claude Code after `chat.idle` (30m)
 waiting for you, to go on in the same session with your next message. If the computer it runs
 on goes off in the middle, the conversation goes on on the server from a summary of it. On the
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs

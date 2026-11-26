@@ -9932,6 +9932,23 @@ a.proof-file:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.rail-dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--app);
+}
+
+.rail-dot.inline {
+  position: static;
+  margin-left: auto;
+  box-shadow: none;
+}
+
 .rail-foot {
   display: flex;
   flex-direction: column;
@@ -14786,27 +14803,176 @@ a.ag-row.on:hover {
 .ch-ask {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: color-mix(in oklch, var(--accent) 4%, var(--elev));
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: color-mix(in oklch, var(--accent) 3%, var(--elev));
   box-shadow: 0 0 0 1px var(--accent-line);
 }
 
 .ch-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ch-ask-head b {
+  min-width: 0;
   font-weight: var(--w-semi);
+  overflow-wrap: anywhere;
+}
+
+.ch-ask-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: color-mix(in oklch, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.ch-question .ch-ask-icon {
+  width: auto;
+  height: auto;
+  background: none;
+}
+
+.ch-ask-label {
+  color: var(--accent);
+  font-size: 12.5px;
+}
+
+.ch-ask-step,
+.ch-ask-since {
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ch-ask-since {
+  margin-left: auto;
 }
 
 .ch-ask pre {
-  padding: 8px 10px;
-  border-radius: 7px;
+  padding: 9px 12px;
+  border-radius: 8px;
   background: var(--sunk);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.ch-ask p {
+.ch-ask-why {
   margin: 0;
   color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ch-ask-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ch-ask-acts .btn .ui-keys {
+  margin-left: 2px;
+}
+
+.ch-ask-instead {
+  margin-left: auto;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
   font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ch-ask-instead:hover:not(:disabled) {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.ch-asked {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 13px;
+}
+
+.ch-asked-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ch-asked-row svg {
+  flex: none;
+  align-self: center;
+  color: var(--text-3);
+}
+
+.ch-asked-q {
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.ch-asked-a {
+  margin-left: auto;
+  font-weight: var(--w-semi);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.ch-decided {
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ch-decided.denied {
+  color: var(--red);
+}
+
+@media (max-width: 820px) {
+  .ch-ask {
+    padding: 14px;
+  }
+
+  .ch-ask-since {
+    display: none;
+  }
+
+  .ch-ask-acts .btn {
+    justify-content: center;
+    width: 100%;
+    height: 44px;
+  }
+
+  .ch-ask-acts .btn .ui-keys {
+    display: none;
+  }
+
+  .ch-ask-instead {
+    width: 100%;
+    margin: 0;
+    padding: 6px 0;
+    text-align: center;
+  }
 }
 
 .ch-notice {
