@@ -237,3 +237,13 @@ func mustRead(path string) []byte {
 	data, _ := os.ReadFile(path)
 	return data
 }
+
+func TestThePullRequestDecisionsWaitingAreOpenedOrLeftForLater(t *testing.T) {
+	r := InboxReview{Decisions: []ReviewDecision{{Items: []string{"decisions:a/b#8:q1"}, Title: "x",
+		Options: []ReviewOption{{Label: "Mergear", Does: DoMerge}, {Label: "Abrirlo", Does: DoLook}, {Label: "Luego", Does: DoLater}}}}}
+	r.Tidy(ReviewInput{Items: []ReviewItem{{ID: "decisions:a/b#8:q1", Kind: "decisions", Title: "x"}}})
+	d := r.Decisions[0]
+	if len(d.Options) != 2 || d.Options[0].Does != DoLook || d.Options[1].Does != DoLater {
+		t.Errorf("the decisions of a pull request are answered on its page: %+v", d.Options)
+	}
+}

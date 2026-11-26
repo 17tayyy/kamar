@@ -199,3 +199,23 @@ func TestADecisionSaysWhenItsAgentCannotGoOn(t *testing.T) {
 		t.Errorf("a task whose agent is lost: no_agent %v, in the status %v", no, ok)
 	}
 }
+
+func TestATasksReviewNamesTheDecisionsItWasJudgedAgainst(t *testing.T) {
+	s, _ := world(t)
+	task, _ := s.Store.Add(store.Task{Source: src, Text: "Greet twice"})
+	s.Store.Start(task.ID)
+	r := factory.Report{Rounds: []factory.Round{{Number: 1, Review: &factory.Review{Summary: "Fine.", Decisions: []string{"greetings-stay-lowercase"}}}}}
+	raw, _ := json.Marshal(r)
+	s.Store.Finish(task.ID, store.Done, raw, "")
+	var out struct {
+		Rounds []struct {
+			Review struct {
+				Decisions []string `json:"decisions"`
+			} `json:"review"`
+		} `json:"rounds"`
+	}
+	callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &out)
+	if len(out.Rounds) != 1 || strings.Join(out.Rounds[0].Review.Decisions, ",") != "greetings-stay-lowercase" {
+		t.Errorf("get_task = %+v", out)
+	}
+}

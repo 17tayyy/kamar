@@ -183,7 +183,7 @@ Prepare a review of the inbox, for the user to see in a minute what there is and
   - options: two to four, each a short label, its effect in one sentence, and what kamar does with it (does):
     - a pull request: merge, changes (ask for changes; on someone else's, give the comment you propose in draft, which kamar only keeps until the user publishes it), look or later. A draft cannot merge.
     - a task that asks or needs a person: answer, with answer the number of the task's own option it picks, for each of its options worth offering; reply when it asks in words and has no options; look when it asks for a secret; later.
-    - a proposal: approve, reject or later. A setup: apply, look or later. A release: prepare, look or later.
+    - a proposal: approve, reject or later. A setup: apply, look or later. A release: prepare, look or later. The decisions of a pull request (decisions): look, where they are answered, or later.
     - a batch: merge (or approve) all of them, split to see them one by one, changes on all, or later.
     Always offer later as one of the options. Give answer 0 and draft "" where they do not apply.
   - recommended: the number, from 1, of the option you would pick.
@@ -389,6 +389,8 @@ func can(it ReviewItem, o ReviewOption) bool {
 		return slices.Contains([]string{DoApply, DoLook, DoLater}, o.Does)
 	case "release":
 		return slices.Contains([]string{DoPrepare, DoLook, DoLater}, o.Does)
+	case "decisions":
+		return o.Does == DoLook || o.Does == DoLater
 	}
 	return o.Does == DoLater
 }

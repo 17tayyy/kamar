@@ -16,6 +16,7 @@ import {
   Pause,
   Plus,
   Rocket,
+  Scale,
   Search,
   Settings2,
   ShieldCheck,
@@ -26,7 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, changed, useData, type AutoMerge, type NextRelease, type Proposal, type PullLine, type PullView, type Release, type Status, type TaskLine, type TaskView } from "../api";
+import { api, changed, drafted, useData, type AutoMerge, type NextRelease, type Proposal, type PullLine, type PullQuestions, type PullView, type Release, type Status, type TaskLine, type TaskView } from "../api";
 import { Chip, type Tone } from "../components/Chip";
 import { Decide } from "../components/Decision";
 import { DoneWhen } from "../components/DoneWhen";
@@ -36,6 +37,7 @@ import { Keys } from "../components/Keys";
 import { Markdown } from "../components/Markdown";
 import { PlanRings, PlanWeek, planRead } from "../components/Plan";
 import { ProposalCard } from "../components/Proposal";
+import { PullDecisions } from "../components/PullDecision";
 import type { Activity as PullActivity } from "../components/PullActivity";
 import { Activity, setPaused } from "../components/Queue";
 import { RepoChooser } from "../components/RepoChooser";
@@ -68,7 +70,8 @@ export type Wait =
   | { key: string; type: WaitType; repo?: string; kind: "ask" | "task"; at: string; task: TaskLine }
   | { key: string; type: WaitType; repo?: string; kind: "proposal"; at: string; proposal: Proposal }
   | { key: string; type: WaitType; repo?: string; kind: "setup"; at: string; setup: SuggestionLine }
-  | { key: string; type: WaitType; repo?: string; kind: "release"; at: string; pulls: PullLine[]; last: Release; holder?: string; stopped?: string };
+  | { key: string; type: WaitType; repo?: string; kind: "release"; at: string; pulls: PullLine[]; last: Release; holder?: string; stopped?: string }
+  | { key: string; type: WaitType; repo?: string; kind: "decisions"; at: string; decisions: PullQuestions };
 
 type NoticeKind = "tasks" | "releases" | "kamar";
 
@@ -136,6 +139,7 @@ export function useInbox(on: boolean): InboxData {
   const { data: open, error: openError } = useData<PullLine[]>(on ? scoped("/pulls?state=open&limit=500", project) : null);
   const { data: happened, error: happenedError } = useData<Happened>(on ? scoped("/happened?since=7d", project) : null);
   const { data: saved, error: savedError, reload } = useData<Marks>(on ? "/inbox/marks" : null);
+  const { data: decided, error: decidedError } = useData<PullQuestions[]>(on ? "/decisions" : null);
   // Marks the user made on this device show at once, before the server answers.
   const [pending, setPending] = useState<{ read: Map<string, boolean>; gone: Map<string, boolean> }>({ read: new Map(), gone: new Map() });
 
@@ -183,6 +187,18 @@ export function useInbox(on: boolean): InboxData {
         const proposal = whole?.find((w) => w.id === p.id) || p;
         all.push({ key: `proposal:${p.id}`, type: "questions", kind: "proposal", at: p.created, proposal });
       }
+      // The decisions of a pull request wait together, in one row, as long as one is unanswered, left to talk over, or
+      // has a comment that waits for the user's OK; the key changes with a new decision, not with an answer, as the
+      // server's summary counts it.
+      for (const pq of (decided || []).filter((x) => kept(x.repo)))
+        all.push({
+          key: `decisions:${pq.pull}:${pq.questions.map((q) => q.id).join(",")}`,
+          type: "questions",
+          repo: pq.repo,
+          kind: "decisions",
+          at: pq.updated,
+          decisions: pq,
+        });
       for (const setup of (suggestions || []).filter((x) => x.state === "ready" && kept(x.repo)))
         all.push({ key: `setup:${setup.source}:${setup.at}`, type: "questions", repo: setup.repo, kind: "setup", at: setup.at, setup });
       for (const pull of (open || status.pending_merge.newest).filter((p) => kept(repoOf(p.pull))))
@@ -234,7 +250,7 @@ export function useInbox(on: boolean): InboxData {
       ready: loads.every(([data, why]) => data !== undefined || !!why),
       missing: loads.flatMap(([data, why, name]) => (data === undefined && why ? [name] : [])),
     };
-  }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending, wholeError, suggestionsError, releasesError, mergedError, openError, happenedError, savedError]);
+  }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending, decided, wholeError, suggestionsError, releasesError, mergedError, openError, happenedError, savedError, decidedError]);
 }
 
 // noticesOf is what kamar has to tell from the last week, newest first.
@@ -1056,6 +1072,8 @@ function openPath(i: Item): string | undefined {
       return nextPath(w.repo!);
     case "setup":
       return "/settings/repos";
+    case "decisions":
+      return pullPath(w.decisions.pull);
     default:
       return undefined;
   }
@@ -1075,6 +1093,8 @@ function titleOf(w: Wait): string {
       return t("suggest.title", { repo: w.setup.repo });
     case "release":
       return tn("inbox.release.title", w.pulls.length, { repo: shortRepo(w.repo!) });
+    case "decisions":
+      return w.decisions.title;
   }
 }
 
@@ -1216,6 +1236,27 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
       return <Row id={w.key} on={on} icon={Sparkle} tone="accent" title={w.proposal.why} sub={tn("inbox.why.proposal", w.proposal.items.length)} at={w.at} onPick={pick} />;
     case "setup":
       return <Row id={w.key} on={on} icon={Settings2} tone="blue" title={titleOf(w)} sub={tn("inbox.why.setup", w.setup.gates?.length || 0)} at={w.at} onPick={pick} />;
+    case "decisions": {
+      const pq = w.decisions;
+      const open = pq.questions.filter((q) => !q.answer || q.answer.choice === "talk").length;
+      const waiting = pq.questions.some((q) => drafted(q.answer));
+      return (
+        <Row
+          id={w.key}
+          on={on}
+          icon={Scale}
+          tone="accent"
+          title={titleOf(w)}
+          sub={
+            <>
+              {shortRepo(pq.repo)} · #{pq.number} · {[open > 0 ? tn("pd.rows", open) : "", waiting ? t("pd.rowsDraft") : ""].filter(Boolean).join(" · ")}
+            </>
+          }
+          at={w.at}
+          onPick={() => onPick("focus")}
+        />
+      );
+    }
     case "release":
       return (
         <Row
@@ -1377,6 +1418,19 @@ function Quick({ w, focus, onClose, onMerged, mergeRef, onHide, onAnswer }: { w:
       );
     case "release":
       return <ReleaseQuick w={w} onClose={onClose} />;
+    case "decisions":
+      return (
+        <>
+          <QuickHead icon={Scale} crumb={shortRepo(w.decisions.repo) + " #" + w.decisions.number} strong={t("pd.title")} to={pullPath(w.decisions.pull)} onClose={onClose} />
+          <div className="ib-quick-body">
+            <h2>{w.decisions.title}</h2>
+            <div className="ib-quick-meta">
+              <span>{w.decisions.author}</span>
+            </div>
+            <PullDecisions pq={w.decisions} keys />
+          </div>
+        </>
+      );
   }
 }
 

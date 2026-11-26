@@ -144,6 +144,13 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
       };
     case "setup":
       return { ...base, title: "setup of " + w.setup.repo, facts: (w.setup.gates || []).map((g) => "check: " + g.name) };
+    case "decisions":
+      return {
+        ...base,
+        title: w.decisions.title,
+        author: w.decisions.author,
+        summary: "decisions its brief found, which wait for an answer: " + w.decisions.questions.map((q) => q.decision.what).join("; "),
+      };
     case "release":
       return {
         ...base,
@@ -253,6 +260,8 @@ export function pathOf(w: Target): string {
       return "/settings/repos";
     case "release":
       return "/releases/next/" + w.repo;
+    case "decisions":
+      return pullPath(w.decisions.pull);
   }
 }
 
@@ -338,6 +347,8 @@ export function titleOf(w: Target): string {
       return w.setup.repo;
     case "release":
       return w.repo || "";
+    case "decisions":
+      return w.decisions.title;
   }
 }
 

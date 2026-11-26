@@ -1,0 +1,287 @@
+package strange
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// What the user decides of the decisions of pull requests, kept as notes of kind decision of the project's shelf.
+
+// pullSource is the source of the repository "owner/name" as kamar.yaml has it, or its address on GitHub.
+func (s *Strange) pullSource(name string) string {
+	for _, r := range s.Config.Get().Repos {
+		if gr, ok := github.ParseRemote(r.Source); ok && strings.EqualFold(gr.String(), name) {
+			return r.Source
+		}
+	}
+	return "https://github.com/" + name + ".git"
+}
+
+// pullShelves are the shelves of the brain of the repository "owner/name", with the one where what is learned on it
+// goes, which is me when the repository has no project; and that one.
+func (s *Strange) pullShelves(ctx context.Context, name string) (shelves []string, home string) {
+	shelves = memory.Brain{Store: s.Store}.ShelvesOf([]string{name})
+	home, _ = s.shelfFor(ctx, s.pullSource(name))
+	if !slices.Contains(shelves, home) {
+		shelves = append(shelves, home)
+	}
+	return slices.DeleteFunc(shelves, func(shelf string) bool { return shelf == "me" }), home
+}
+
+// DecisionNotes are the decisions the user's brain keeps for the project of the repository "owner/name".
+func (s *Strange) DecisionNotes(ctx context.Context, name string) []memory.DecisionNote {
+	shelves, _ := s.pullShelves(ctx, name)
+	return memory.Brain{Store: s.Store}.Decisions(shelves)
+}
+
+// DecisionsFor are the decision notes of a task's project, by path, which reach its agent on the files they apply to
+// and its reviewer on the change, whatever kamar.yaml says of learning.
+func (s *Strange) DecisionsFor(ctx context.Context, t store.Task) map[string]string {
+	notes := memory.Brain{Store: s.Store}.Decisions(s.ShelvesFor(ctx, t))
+	if len(notes) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, n := range notes {
+		out[n.Path] = n.Content
+	}
+	return out
+}
+
+// Decided is what the user decided of a decision of a pull request: what it was about, what stays, what they turned
+// down, whether they changed what the pull request decided, why, and the files it applies to. Cites is the decision of
+// their brain the question cited, which the pull request went against when Against.
+type Decided struct {
+	Pull     store.Pull
+	Subject  string
+	Kept     string
+	Rejected string
+	Changed  bool
+	Why      string
+	Files    []string
+	Cites    *memory.DecisionNote
+	Against  bool
+}
+
+// Contradicts says whether what the user decided goes against the decision of their brain the question cited: they
+// kept what goes against it, or changed what keeps to it.
+func (d Decided) Contradicts() bool { return d.Cites != nil && d.Against != d.Changed }
+
+// ProposeDecision proposes what the user decided of a decision of a pull request as a note of kind decision of the
+// project's shelf, with the pull request as its source, for them to approve as they do the notes tasks learn. When the
+// question cited a decision of the brain, it proposes rewriting that note rather than writing a second one: with what
+// they decided now when it goes against it, or with the pull request among its sources when it keeps to it. A new
+// note is named after what the decision is about; when the shelf has one of that name, it proposes rewriting it. It
+// returns the proposal's id.
+func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error) {
+	p := d.Pull
+	es := s.speaksSpanish()
+	var it store.Item
+	var err error
+	if d.Cites != nil && !d.Contradicts() {
+		it, err = s.confirmDecision(d, es)
+	} else {
+		it, err = s.newDecision(ctx, d, es)
+	}
+	if err != nil {
+		return "", err
+	}
+	why := fmt.Sprintf("What you decided on pull request %s#%d (%s), to keep in your brain.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
+	if es {
+		why = fmt.Sprintf("Lo que decidiste en el PR %s#%d (%s), para guardarlo en tu cerebro.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
+	}
+	made, err := s.Store.Propose(store.Proposal{Why: why, Items: []store.Item{it}})
+	if err != nil {
+		return "", err
+	}
+	return made.ID, nil
+}
+
+// newDecision is the item that writes what the user decided as a note: over the note the question cited when it goes
+// against it, or as a new note named after what the decision is about.
+func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.Item, error) {
+	if d.Contradicts() {
+		return s.overturnDecision(d, es)
+	}
+	p := d.Pull
+	body := fmt.Sprintf("Decided on reviewing %s (%q).\n\nIt stays: %s\nTurned down: %s\n", p.Pull.URL, p.Pull.Title, d.Kept, d.Rejected)
+	if es {
+		body = fmt.Sprintf("Decidido al repasar %s («%s»).\n\nSe queda: %s\nDescartado: %s\n", p.Pull.URL, p.Pull.Title, d.Kept, d.Rejected)
+	}
+	if why := strings.TrimSpace(d.Why); why != "" {
+		if es {
+			body += "\nPor qué: " + why + "\n"
+		} else {
+			body += "\nWhy: " + why + "\n"
+		}
+	}
+	var sources []string
+	if p.Pull.URL != "" {
+		sources = []string{p.Pull.URL}
+	}
+	files := d.Files
+	if len(files) == 0 {
+		for _, f := range p.Files {
+			files = append(files, f.Path)
+		}
+	}
+	if len(files) > 10 {
+		files = files[:10]
+	}
+	desc := d.description(es)
+	name := noteName(d.subject())
+	_, shelf := s.pullShelves(ctx, p.Repo)
+	if shelf == "" {
+		shelf = "me"
+	}
+	l := memory.Lesson{Name: name, Description: clip(desc, 200), Kind: "decision", Body: body,
+		Sources: sources, AppliesTo: files, Tags: []string{"decisions"}}
+	shelf, content, err := l.Note(shelf)
+	if err != nil {
+		return store.Item{}, err
+	}
+	stem, _ := memory.Stem(name)
+	it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + l.Description}
+	folder, _ := memory.Folder(shelf)
+	if f, err := s.Store.BrainFile(folder + "/" + stem + ".md"); err == nil {
+		it.Path, it.Sha = f.Path, f.Sha
+	}
+	return it, nil
+}
+
+func (d Decided) subject() string {
+	if d.Subject != "" {
+		return d.Subject
+	}
+	return d.Kept
+}
+
+// description is the line of the note of what the user decided: what stays, and, when they changed it, what it takes
+// the place of.
+func (d Decided) description(es bool) string {
+	desc := firstLine(d.Kept)
+	if !d.Changed {
+		return desc
+	}
+	if es {
+		return fmt.Sprintf("%s, en vez de: %s", strings.TrimSuffix(desc, "."), firstLine(d.Rejected))
+	}
+	return fmt.Sprintf("%s, instead of: %s", strings.TrimSuffix(desc, "."), firstLine(d.Rejected))
+}
+
+// overturnDecision is the item that rewrites the note the question cited with what the user decided now, which goes
+// against it: from the note as it is, keeping its tags and sources and the files it applies to beside this pull
+// request's, with what it said before under the new decision. It renames the note after what the decision is about,
+// as its old name may say the opposite.
+func (s *Strange) overturnDecision(d Decided, es bool) (store.Item, error) {
+	f, err := s.Store.BrainFile(d.Cites.Path)
+	if err != nil {
+		return store.Item{}, err
+	}
+	n, err := note.Parse(f.Content)
+	if err != nil {
+		return store.Item{}, err
+	}
+	p := d.Pull
+	body := fmt.Sprintf("Decided on reviewing %s (%q).\n\nIt stays: %s\nTurned down: %s\n", p.Pull.URL, p.Pull.Title, d.Kept, d.Rejected)
+	before := "It said before"
+	if es {
+		body = fmt.Sprintf("Decidido al repasar %s («%s»).\n\nSe queda: %s\nDescartado: %s\n", p.Pull.URL, p.Pull.Title, d.Kept, d.Rejected)
+		before = "Antes decía"
+	}
+	if why := strings.TrimSpace(d.Why); why != "" {
+		if es {
+			body += "\nPor qué: " + why + "\n"
+		} else {
+			body += "\nWhy: " + why + "\n"
+		}
+	}
+	body += "\n" + before + ": " + n.Description + "\n"
+	if old := strings.TrimSpace(n.Body); old != "" {
+		body += "\n" + old + "\n"
+	}
+	n.Description, n.Body = clip(d.description(es), 200), "\n"+body
+	if p.Pull.URL != "" && !slices.Contains(n.Sources, p.Pull.URL) {
+		n.Sources = append(n.Sources, p.Pull.URL)
+	}
+	for _, file := range d.Files {
+		if !slices.Contains(n.AppliesTo, file) {
+			n.AppliesTo = append(n.AppliesTo, file)
+		}
+	}
+	content, err := n.Marshal()
+	if err != nil {
+		return store.Item{}, err
+	}
+	if _, err := memory.Valid(content); err != nil {
+		return store.Item{}, err
+	}
+	shelf, _ := memory.ShelfOf(f.Path)
+	it := store.Item{Kind: store.ItemNote, Shelf: shelf, Path: f.Path, Sha: f.Sha, Note: string(content), Task: n.Name + ": " + n.Description}
+	if name := noteName(d.subject()); name != strings.TrimSuffix(path.Base(f.Path), ".md") {
+		it.Rename, it.Task = name, name+": "+n.Description
+	}
+	return it, nil
+}
+
+// confirmDecision is the item that rewrites the note the question cited, which what the user decided keeps to, with
+// the pull request among its sources and a line on it.
+func (s *Strange) confirmDecision(d Decided, es bool) (store.Item, error) {
+	f, err := s.Store.BrainFile(d.Cites.Path)
+	if err != nil {
+		return store.Item{}, err
+	}
+	n, err := note.Parse(f.Content)
+	if err != nil {
+		return store.Item{}, err
+	}
+	p := d.Pull
+	line := fmt.Sprintf("Confirmed on reviewing %s (%q).", p.Pull.URL, p.Pull.Title)
+	if es {
+		line = fmt.Sprintf("Confirmado al repasar %s («%s»).", p.Pull.URL, p.Pull.Title)
+	}
+	if why := strings.TrimSpace(d.Why); why != "" {
+		if es {
+			line += " Por qué: " + why
+		} else {
+			line += " Why: " + why
+		}
+	}
+	n.Body = strings.TrimRight(n.Body, "\n") + "\n\n" + line + "\n"
+	if p.Pull.URL != "" && !slices.Contains(n.Sources, p.Pull.URL) {
+		n.Sources = append(n.Sources, p.Pull.URL)
+	}
+	content, err := n.Marshal()
+	if err != nil {
+		return store.Item{}, err
+	}
+	shelf, _ := memory.ShelfOf(f.Path)
+	return store.Item{Kind: store.ItemNote, Shelf: shelf, Path: f.Path, Sha: f.Sha, Note: string(content), Task: n.Name + ": " + n.Description}, nil
+}
+
+// noteName is a note's name from what it decided: its first words, as a file name.
+func noteName(text string) string {
+	words := strings.FieldsFunc(strings.ToLower(firstLine(text)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	name := ""
+	for _, w := range words {
+		next := strings.Trim(name+"-"+w, "-")
+		if stem, err := memory.Stem(next); err != nil || len(stem) > 60 {
+			break
+		}
+		name = next
+	}
+	stem, err := memory.Stem(name)
+	if err != nil {
+		return "decision"
+	}
+	return stem
+}

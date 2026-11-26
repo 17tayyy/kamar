@@ -163,6 +163,7 @@ func newServeCmd() *cobra.Command {
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.BrainFor = st.BrainFor
 			w.Exec.ShelvesFor = st.ShelvesFor
+			w.Exec.DecisionsFor = st.DecisionsFor
 			w.Exec.SetupFor = setupOf(cfg)
 			w.Exec.VerifyFor = func(source string) string {
 				for _, rp := range cfg.Get().Repos {
@@ -199,11 +200,11 @@ func newServeCmd() *cobra.Command {
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
-			apps.ShelvesFor = st.ShelvesFor
+			apps.ShelvesFor, apps.DecisionsFor = st.ShelvesFor, st.DecisionsFor
 			chats := &chat.Host{Binary: af.claude, Data: k.data}
 			apps.RunChats(chats)
 			defer chats.CloseAll()
-			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed}
+			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox

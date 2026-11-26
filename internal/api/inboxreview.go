@@ -157,7 +157,11 @@ func (s *Server) withBriefs(items []factory.ReviewItem) {
 			if len(it.Unasked) == 5 {
 				break
 			}
-			it.Unasked = append(it.Unasked, clip(strings.TrimSpace(d), 200))
+			what := strings.TrimSpace(d.What)
+			if d.Instead != "" {
+				what += " (instead of " + strings.TrimSpace(d.Instead) + ")"
+			}
+			it.Unasked = append(it.Unasked, clip(what, 200))
 		}
 		if len(it.HighRisks) == 0 {
 			for _, rk := range b.Risks {

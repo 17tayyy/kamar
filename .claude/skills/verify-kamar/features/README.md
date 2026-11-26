@@ -47,6 +47,9 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [Answer or go on](./answer-and-go-on.md): answering a task's question, or telling a stopped task how to go on, from
   the web.
 - [A pull request's page](./pull-request-page.md): the list of pull requests and one's brief, risks and overlaps.
+- [The decisions of a pull request](./pull-decisions.md): a brief's product and design decisions as questions, on the
+  pull request's page and in the inbox; the note proposed, the draft comment that waits for the user's OK, and the
+  reviewer of a later task told the decision.
 - [Releases](./releases.md): what reached production and a release's notes.
 - [The next release](./next-release.md): what the next release carries and leaves to do on deploying, who holds it,
   and its checklist, in the web and the MCP tools.

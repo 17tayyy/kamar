@@ -44,7 +44,7 @@ func TestTheInboxReviewIsKeptForWhatTheInboxHolds(t *testing.T) {
 	k.pair()
 	st := k.s.Store
 	st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "fix(widget): sign", Author: "ada"}})
-	st.SetBrief("acme/api", 7, "abc", json.RawMessage(`{"summary":"Signed data only.","decisions":["keeps the old key a week"],"risks":[{"level":"high","what":"old widgets stop"}]}`))
+	st.SetBrief("acme/api", 7, "abc", json.RawMessage(`{"summary":"Signed data only.","decisions":[{"what":"keeps the old key a week","kind":"technical"}],"risks":[{"level":"high","what":"old widgets stop"}]}`))
 	k.s.Config.Update(func(c *config.Config) error { c.Review = config.InboxReview{Batch: 4, Max: 2}; return nil })
 	runs := make(chan factory.ReviewInput, 10)
 	k.s.Review = func(_ context.Context, in factory.ReviewInput) (factory.InboxReview, error) {

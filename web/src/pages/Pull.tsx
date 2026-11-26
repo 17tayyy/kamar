@@ -1,7 +1,7 @@
 import { CommentDraft, useDrafts } from "../components/CommentDraft";
 import { MessageSquare, ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitMerge, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api, useData, type AutoMerge, type PullLine, type PullView, type Risk } from "../api";
+import { api, useData, type AutoMerge, type PullLine, type PullQuestions, type PullView, type Risk } from "../api";
 import { Diffstat } from "../components/Diffstat";
 import { Markdown } from "../components/Markdown";
 import { Avatar } from "../components/People";
@@ -13,6 +13,7 @@ import { link, navigate, query } from "../router";
 import { Changes } from "../components/Changes";
 import { Checks, Conversation, PullActions, Reviews, type Activity } from "../components/PullActivity";
 import { toast } from "../components/Toast";
+import { PullDecisions } from "../components/PullDecision";
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -200,6 +201,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const { data: open } = useData<PullLine[]>(p?.overlaps_with?.length ? "/pulls?state=open&limit=200" : null);
   const { data: activity, error: activityError } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
   const { data: drafts } = useDrafts();
+  const { data: decided } = useData<PullQuestions>(p?.brief?.summary ? `/pulls/${owner}/${name}/${number}/decisions` : null);
   const repo = `${owner}/${name}`;
   const draft = drafts?.[`${repo}#${number}`];
   const crumbs = [{ to: "/pulls", label: t("pulls.title") }, `${repo}#${number}`];
@@ -217,6 +219,8 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const zones = b ? zonesOf(b, p.files_touched) : [];
   const fresh = risks.filter((r) => r.new).length;
   const resolved = b?.resolved || [];
+  const asked = new Set((decided?.questions || []).map((q) => q.decision.what));
+  const told = (b?.decisions || []).filter((d) => !asked.has(d.what)).map((d) => d.what);
   const adds = p.files_touched.reduce((n, f) => n + f.additions, 0);
   const dels = p.files_touched.reduce((n, f) => n + f.deletions, 0);
   const waiting = p.state === "open" || p.state === "draft";
@@ -352,6 +356,14 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                 <>
                   <h3>{t("pull.why")}</h3>
                   <Markdown text={b.why} />
+                  {decided && decided.questions.length > 0 && (
+                    <>
+                      <h3>
+                        {t("pd.title")} <span className="n">{decided.questions.length}</span>
+                      </h3>
+                      <PullDecisions pq={decided} />
+                    </>
+                  )}
                   <Items title={t("pull.check")} items={b.check} />
                   {zones.length > 0 && (
                     <>
@@ -388,7 +400,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                       ))}
                     </>
                   )}
-                  <Items title={t("pull.decisions")} items={b.decisions} />
+                  <Items title={t("pull.decisions")} items={told} />
                   {b.beyond && (
                     <>
                       <h3>{t("pull.beyond")}</h3>
