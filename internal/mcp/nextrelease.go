@@ -528,8 +528,10 @@ func (s *Server) shipsOnMerge(v nextReleaseView) (nextReleaseView, error) {
 		says = append(says, fmt.Sprintf("kamar has not read yet a commit of %s whose CI passed.", branch))
 	case run.From == "update" && run.Installed:
 		says = append(says, fmt.Sprintf("kamar %s runs%s, as kamar's update of itself installed it.", run.Commit, sinceText(run.Since)))
-	case run.From == "update":
+	case run.From == "update" && run.Since != nil:
 		says = append(says, fmt.Sprintf("kamar %s runs%s, when it started.", run.Commit, sinceText(run.Since)))
+	case run.From == "update":
+		says = append(says, fmt.Sprintf("kamar %s runs.", run.Commit))
 	default:
 		says = append(says, fmt.Sprintf("In production runs %s, the newest commit of %s whose CI passed%s, as kamar last read it.", short(run.Commit), branch, sinceText(run.Since)))
 	}

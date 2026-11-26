@@ -388,6 +388,12 @@ func TestKamarsRepositoryShipsOnMergeWithTheVersionItsUpdateInstalled(t *testing
 		!strings.Contains(v.Says, "when it started") {
 		t.Errorf("a kamar its update did not install: %+v, says %q", r, v.Says)
 	}
+	s.Started = time.Time{}
+	v = nextReleaseView{}
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if v.Running == nil || v.Running.Since != nil || !strings.Contains(v.Says, "kamar def5678 runs.") {
+		t.Errorf("a kamar that does not know when it started: %+v, says %q", v.Running, v.Says)
+	}
 
 	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main", Release: config.Release{OnMerge: new(false)}}},
 		Update: config.Update{On: true, Repo: "acme/api"}})
