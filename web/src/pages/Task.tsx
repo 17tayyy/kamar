@@ -698,7 +698,7 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
         </Card>
       );
     case "waiting":
-      return <GoOn task={task} />;
+      return <GoOn task={task} canGoOn={!!task.can_go_on} />;
     case "done": {
       if (!pull)
         return (
@@ -747,9 +747,9 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
         </Card>
       );
     }
-    default:
+    default: {
       if (task.can_go_on) return <GoOn task={task} why={sentence(whyText(task.why))} />;
-      return (
+      const again = (
         <Card icon={task.state === "cancelled" ? CircleX : RotateCcw} tone={task.state === "cancelled" ? "gray" : "red"} title={stateName(task.state)}>
           {task.why && <div className="tk-next-what">{sentence(whyText(task.why))}</div>}
           <div className="tk-next-what faint">{t("task.next.retryWhat")}</div>
@@ -758,6 +758,16 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
           </button>
         </Card>
       );
+      // Its agent cannot go on, but the options of kamar's stop that do not reach it still can be picked.
+      if (task.decision && task.state === "needs_human")
+        return (
+          <>
+            <GoOn task={task} canGoOn={false} />
+            {again}
+          </>
+        );
+      return again;
+    }
   }
 }
 
