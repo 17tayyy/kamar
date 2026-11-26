@@ -32,7 +32,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, changed, useData, type Machine, type PullView, type Risk, type Round, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { Chip, type Tone } from "../components/Chip";
@@ -48,7 +48,6 @@ import { Proofs } from "../components/Proofs";
 import { Checks, PullActions, type Activity } from "../components/PullActivity";
 import { Runs } from "../components/Runs";
 import { StatusIcon, stateName } from "../components/Status";
-import { TaskChat } from "../components/TaskChat";
 import { useTick } from "../components/TaskRow";
 import { Tile } from "../components/Tile";
 import { later, toast } from "../components/Toast";
@@ -58,6 +57,9 @@ import { WorkDone } from "../components/WorkDone";
 import { at, clock, lasted, shortRepo, usd, whyText } from "../format";
 import { t, tn, type Key } from "../i18n";
 import { link, navigate, query } from "../router";
+
+// The session uses the chat's thread, loaded apart as the chat is, so as not to weigh on the rest of the web.
+const TaskSession = lazy(() => import("../components/TaskSession"));
 
 function counts(changes?: string): [number, number] | undefined {
   if (!changes) return undefined;
@@ -206,7 +208,9 @@ export function Task({ id }: { id: string }) {
     return (
       <>
         {bar}
-        <TaskChat task={task} />
+        <Suspense fallback={null}>
+          <TaskSession task={task} />
+        </Suspense>
       </>
     );
   if (tab === "changes")
