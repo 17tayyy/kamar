@@ -5,14 +5,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/strange"
 )
 
@@ -99,7 +103,17 @@ type step struct {
 	Parts []part `json:"parts"`
 }
 
-// taskLog is what the agents of a task did, step by step, as their runs were logged.
+// chatStep is a run of an agent of a task as the events of a conversation, read from From up to Size of its log.
+type chatStep struct {
+	Name   string       `json:"name"`
+	From   int64        `json:"from"`
+	Size   int64        `json:"size"`
+	Events []chat.Event `json:"events"`
+}
+
+// taskLog is what the agents of a task did, step by step, as their runs were logged. With events, it is each run as
+// the events of a conversation, which the apps show as the chat does, and each after=<step>:<offset> says where the
+// app already read that run up to, to get only what came after.
 func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 	t, err := s.Store.Get(r.PathValue("id"))
 	if err != nil {
@@ -118,6 +132,23 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.SortFunc(runs, func(a, b run) int { return int(a.mod - b.mod) })
+	if r.URL.Query().Has("events") {
+		read := map[string]int64{}
+		for _, a := range r.URL.Query()["after"] {
+			name, at, _ := strings.Cut(a, ":")
+			if n, err := strconv.ParseInt(at, 10, 64); err == nil && n > 0 {
+				read[name] = n
+			}
+		}
+		steps := []chatStep{}
+		for _, rn := range runs {
+			if st, err := chatEvents(rn.path, read[strings.TrimSuffix(filepath.Base(rn.path), ".jsonl")]); err == nil {
+				steps = append(steps, st)
+			}
+		}
+		reply(w, http.StatusOK, map[string]any{"task": t.ID, "steps": steps})
+		return
+	}
 	steps := []step{}
 	for _, rn := range runs {
 		st := step{Name: strings.TrimSuffix(filepath.Base(rn.path), ".jsonl"), Parts: []part{}}
@@ -147,4 +178,53 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 		steps = append(steps, st)
 	}
 	reply(w, http.StatusOK, map[string]any{"task": t.ID, "steps": steps})
+}
+
+// chatEvents reads the log of a run from offset on as the events of a conversation, up to its last whole line. An
+// offset past its end reads it again from the start.
+func chatEvents(path string, offset int64) (chatStep, error) {
+	st := chatStep{Name: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Events: []chat.Event{}}
+	f, err := os.Open(path)
+	if err != nil {
+		return st, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil {
+		return st, err
+	} else if offset > info.Size() {
+		offset = 0
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return st, err
+	}
+	st.From, st.Size = offset, offset
+	br := bufio.NewReaderSize(f, 64<<10)
+	for {
+		line, err := br.ReadBytes('\n')
+		if err != nil {
+			break
+		}
+		st.Size += int64(len(line))
+		line = bytes.TrimSpace(line)
+		var head struct {
+			Type string    `json:"type"`
+			Text string    `json:"text"`
+			At   time.Time `json:"at"`
+		}
+		if json.Unmarshal(line, &head) != nil {
+			continue
+		}
+		if head.Type == "kamar_user" {
+			st.Events = append(st.Events, chat.Event{Kind: chat.User, Text: head.Text, At: head.At})
+			continue
+		}
+		for _, e := range chat.ReadLine(line).Events {
+			if e.Kept() {
+				// A run's log does not say when each line came.
+				e.At = time.Time{}
+				st.Events = append(st.Events, e)
+			}
+		}
+	}
+	return st, nil
 }

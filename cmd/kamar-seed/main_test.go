@@ -67,6 +67,9 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 	if done.PRNumber != 7 || len(r.Rounds[1].Evidence) != 2 {
 		t.Errorf("the done task = PR %d, evidence %+v", done.PRNumber, r.Rounds[1].Evidence)
 	}
+	if runs, _ := filepath.Glob(filepath.Join(data, "runs", done.ID, "*.jsonl")); len(runs) != 4 {
+		t.Errorf("the done task's runs = %v, so its Session tab has nothing to show", runs)
+	}
 	if len(r.Learned) != 2 || len(r.NoteVerdicts) != 2 {
 		t.Errorf("the done task learned %+v, judged %+v: its page has no notes to show", r.Learned, r.NoteVerdicts)
 	}
