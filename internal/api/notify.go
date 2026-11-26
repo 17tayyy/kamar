@@ -20,8 +20,8 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// happening is something to tell the user about: a task that finished, work Strange proposes, a digest, or one of
-// Strange's answers. Key names it, so that it is told once; URL is where the app shows it.
+// happening is something to tell the user about: a task that finished, work Strange proposes, the day's summary, or
+// one of Strange's answers. Key names it, so that it is told once; URL is where the app shows it.
 type happening struct {
 	Kind    string
 	Key     string
@@ -30,6 +30,9 @@ type happening struct {
 	Subject string
 	Detail  string
 	Count   int
+	// Waits and Lines are, in a summary, how many things wait for the user and the pull requests that merged alone.
+	Waits int
+	Lines []string
 }
 
 // Kinds of happening.
@@ -42,6 +45,7 @@ const (
 	hProposal   = "proposal"
 	hAsk        = "ask"
 	hTest       = "test"
+	hSummary    = "summary"
 )
 
 // group is the kind of notification a happening is, as the user turns them on and off.
@@ -49,7 +53,7 @@ func (h happening) group() string {
 	switch h.Kind {
 	case hProposal, hAsk:
 		return config.NotifyProposals
-	case hTest:
+	case hTest, hSummary:
 		return ""
 	}
 	return config.NotifyTasks
@@ -76,12 +80,18 @@ var noticeTitles = map[string]map[string]string{
 		hWaiting:  "A task asks you · %s",
 		hProposal: "Strange proposes a task", hProposal + "s": "Strange proposes %d tasks", hAsk: "Strange asks for your go-ahead",
 		hTest: "Kamar will notify you here", hTest + "body": "This is how tasks and proposals will reach you.",
+		hSummary + "merged": "%d changes merged on their own", hSummary + "merged1": "1 change merged on its own",
+		hSummary + "waits": "%d things wait for you in the Inbox", hSummary + "waits1": "1 thing waits for you in the Inbox",
+		hSummary + "more": "and %d more",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
 		hWaiting:  "Un trabajo te pregunta · %s",
 		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
 		hTest: "Kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos y las propuestas.",
+		hSummary + "merged": "Entraron solos %d cambios", hSummary + "merged1": "Entró solo 1 cambio",
+		hSummary + "waits": "Te esperan %d cosas en la Bandeja", hSummary + "waits1": "Te espera 1 cosa en la Bandeja",
+		hSummary + "more": "y %d más",
 	},
 }
 
@@ -107,6 +117,8 @@ func (h happening) notice(lang string) notice {
 		}
 	case hTest:
 		n.Title, n.Body = t[hTest], t[hTest+"body"]
+	case hSummary:
+		n.Title, n.Body = h.summaryNotice(t)
 	default:
 		n.Title = t[h.Kind]
 	}

@@ -4089,6 +4089,10 @@ a.tl-repo:hover {
   width: 100%;
 }
 
+.set-control > .input.summary-time {
+  width: 7.5rem;
+}
+
 .set-control .textarea {
   resize: vertical;
   font: inherit;

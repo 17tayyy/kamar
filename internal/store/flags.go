@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -83,6 +84,35 @@ func (s *Store) FlagsWith(prefix string) (map[string]string, error) {
 		}
 		out[name[len(prefix):]] = value
 	}
+	return out, rows.Err()
+}
+
+// FlagAt is a flag as SetFlag last kept it: the rest of its name after a prefix, its value, and when.
+type FlagAt struct {
+	Name  string
+	Value string
+	At    time.Time
+}
+
+// FlagsBetween reads the flags under a name that starts with prefix that SetFlag last kept after after and no later
+// than until, oldest first; those set empty are left out.
+func (s *Store) FlagsBetween(prefix string, after, until time.Time) ([]FlagAt, error) {
+	rows, err := s.db.Query(`SELECT name, value, updated_at FROM flags WHERE substr(name, 1, ?) = ? AND value != ''`, len(prefix), prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FlagAt
+	for rows.Next() {
+		var name, value, at string
+		if err := rows.Scan(&name, &value, &at); err != nil {
+			return nil, err
+		}
+		if t := parse(at); t.After(after) && !t.After(until) {
+			out = append(out, FlagAt{Name: name[len(prefix):], Value: value, At: t})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b FlagAt) int { return a.At.Compare(b.At) })
 	return out, rows.Err()
 }
 

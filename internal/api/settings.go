@@ -363,7 +363,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every)}
 		}
 		if in.Notify != nil {
-			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact)}
+			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact), Summary: strings.TrimSpace(in.Notify.Summary)}
 		}
 		if in.Machine != nil {
 			c.Machine = *in.Machine

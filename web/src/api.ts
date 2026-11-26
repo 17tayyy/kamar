@@ -404,6 +404,8 @@ export interface Settings {
   repos: RepoSetting[];
   linear: { label: string; every: string };
   notify: NotifySettings;
+  // strange.zone is the user's time zone, such as Europe/Madrid; the server's when empty.
+  strange: { zone: string };
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;
@@ -483,6 +485,8 @@ export interface Device {
 export interface NotifySettings {
   off: string[];
   contact: string;
+  // summary is the time of day, such as 09:00, of the daily summary; off when the user turned it off, empty for 09:00.
+  summary: string;
   kinds: string[];
   default_contact: string;
   ready: boolean;
