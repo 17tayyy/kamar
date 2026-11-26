@@ -109,6 +109,23 @@ type drafts struct {
 	// tools are the calls to tools each conversation's Claude Code has open, in the order it made them, which the list of
 	// conversations shows by the latest.
 	tools map[string][]openTool
+	// readers read each running conversation's lines, which need some of those before them.
+	readers map[string]*chat.Reader
+}
+
+// readChatLine reads a line of a conversation's Claude Code with the reader of that conversation.
+func (s *Server) readChatLine(id string, line []byte) chat.Read {
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	rd := s.drafts.readers[id]
+	if rd == nil {
+		if s.drafts.readers == nil {
+			s.drafts.readers = map[string]*chat.Reader{}
+		}
+		rd = &chat.Reader{}
+		s.drafts.readers[id] = rd
+	}
+	return rd.Line(line)
 }
 
 // openTool is a call to a tool whose result has not come yet.
@@ -265,7 +282,7 @@ func (s *Server) chatChanged(id string) {
 
 // chatLine takes a line of a conversation's Claude Code.
 func (s *Server) chatLine(id string, line []byte) {
-	r := chat.ReadLine(line)
+	r := s.readChatLine(id, line)
 	if r.SessionID != "" {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
@@ -340,6 +357,9 @@ func permissionSubject(p agent.PermissionAsked) string {
 // chatEnded takes that a conversation's Claude Code ended, why, and the error it failed with: in the middle of a turn,
 // the conversation waits for the user again, and says so.
 func (s *Server) chatEnded(id, why, failure string) {
+	s.drafts.mu.Lock()
+	delete(s.drafts.readers, id)
+	s.drafts.mu.Unlock()
 	if err := s.Store.SetChatRunning(id, false); err != nil {
 		return
 	}

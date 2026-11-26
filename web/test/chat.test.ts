@@ -52,6 +52,18 @@ test("a tool call carries its arguments and, once it comes, its result", () => {
   assert.equal((failed[1].content as any[])[1].isError, true);
 });
 
+test("a skill's instructions go in its card after its result, not as a notice of the turn", () => {
+  const msgs = toMessages([
+    { seq: 1, kind: "user", at: at(0), text: "greet me" },
+    { seq: 2, kind: "tool_use", at: at(1), tool: "Skill", tool_id: "s1", input: { skill: "greet" } },
+    { seq: 3, kind: "tool_result", at: at(2), tool_id: "s1", text: "Launching skill: greet" },
+    { seq: 4, kind: "tool_detail", at: at(2), tool_id: "s1", text: "# Greet\n\nSay hello." },
+    { seq: 5, kind: "turn_end", at: at(3), subtype: "success" },
+  ]);
+  assert.equal((msgs[1].content as any[])[0].result, "Launching skill: greet\n\n# Greet\n\nSay hello.");
+  assert.equal(turnOf(msgs[1] as any)!.notices.length, 0);
+});
+
 test("what Claude is writing now goes on the turn it is in, after what was kept, and the turn runs", () => {
   const msgs = toMessages(turn.slice(0, 4), {
     running: true,
