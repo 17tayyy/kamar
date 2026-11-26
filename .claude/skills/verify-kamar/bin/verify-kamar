@@ -223,8 +223,15 @@ YAML
 	echo "evidence: $EVID"
 }
 
-cmd_worker() {
+cmd_worker() { # worker [restart]
 	load
+	if [ "${1:-}" = restart ]; then
+		alive "${WORKER_PID:-}" || die "no worker runs to restart"
+		stop_group "$WORKER_PID"
+		alive "$WORKER_PID" && die "the worker (pid $WORKER_PID) did not stop"
+		mv "$RUN/logs/worker.log" "$RUN/logs/worker-$(date +%H%M%S).log"
+		WORKER_PID=
+	fi
 	alive "${WORKER_PID:-}" && { echo "the worker runs already (pid $WORKER_PID)"; return; }
 	if [ ! -f "$RUN/worker/home/.config/kamar/worker.yaml" ]; then
 		local cmd code

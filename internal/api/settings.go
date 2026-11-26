@@ -97,6 +97,17 @@ type settingsView struct {
 	Update *upgrade.Status `json:"update,omitempty"`
 	// AutoMerge is what a repository's automerge keeps to when it says nothing else.
 	AutoMerge automergeDefaults `json:"automerge"`
+	// Chat is how the conversations with Claude Code run, as they run now, defaults filled in.
+	Chat chatView `json:"chat"`
+	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
+	OOMScore int `json:"oom_score_adj"`
+}
+
+type chatView struct {
+	ServerSlots int      `json:"server_slots"`
+	Permission  string   `json:"permission"`
+	Idle        string   `json:"idle"`
+	Modes       []string `json:"modes"`
 }
 
 type brainUpkeepView struct {
@@ -129,7 +140,9 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
-		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil}}
+		Notify:   notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
+		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
+		OOMScore: c.OOMScoreAdj()}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}
@@ -337,6 +350,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Review  *bool            `json:"review_notes"`
 		CIFix   *bool            `json:"ci_fix"`
 		Brain   *brainUpkeepView `json:"brain"`
+		Chat    *chatView        `json:"chat"`
+		OOM     *int             `json:"oom_score_adj"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -358,7 +373,37 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.Chat != nil {
+		if in.Chat.Permission != "" && !slices.Contains(config.PermissionModes, in.Chat.Permission) {
+			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no permission mode: say one of %s", in.Chat.Permission, strings.Join(config.PermissionModes, ", ")))
+			return
+		}
+		if d, err := time.ParseDuration(in.Chat.Idle); in.Chat.Idle != "" && (err != nil || d < time.Minute) {
+			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time of a minute or more, such as 30m", in.Chat.Idle))
+			return
+		}
+	}
+	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
+		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
+		return
+	}
 	s.changeSettings(w, r, func(c *config.Config) error {
+		if in.Chat != nil {
+			slots := in.Chat.ServerSlots
+			if slots == 0 {
+				slots = -1
+			}
+			if slots == config.DefaultChatSlots {
+				slots = 0
+			}
+			c.Chat = config.Chat{ServerSlots: min(slots, 32), Permission: in.Chat.Permission, Idle: strings.TrimSpace(in.Chat.Idle)}
+		}
+		if in.OOM != nil {
+			c.OOMScore = in.OOM
+			if *in.OOM == config.DefaultOOMScore {
+				c.OOMScore = nil
+			}
+		}
 		if in.Strange != nil {
 			c.Strange = *in.Strange
 		}

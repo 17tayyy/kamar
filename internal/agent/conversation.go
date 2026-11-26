@@ -1,0 +1,264 @@
+package agent
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/proc"
+)
+
+// Chat is a conversation with Claude Code as the user runs it: with the user's own settings, plugins and MCP servers,
+// in Dir, which stays alive between messages. Each permission it would ask for reaches kamar as a control request,
+// for the user to answer. Resume goes on in a session it had before.
+type Chat struct {
+	Dir        string
+	Model      string
+	Permission string
+	Resume     string
+	Env        []string
+}
+
+// Args are the arguments of claude for the conversation.
+func (c Chat) Args() []string {
+	mode := c.Permission
+	if mode == "" {
+		mode = "auto"
+	}
+	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+		"--permission-mode", mode, "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
+		"--setting-sources", "user,project,local"}
+	if c.Model != "" {
+		a = append(a, "--model", c.Model)
+	}
+	if c.Resume != "" {
+		a = append(a, "--resume", c.Resume)
+	}
+	return a
+}
+
+// Conversation is a running Chat: what is written to it goes to Claude Code's input, and each line of its output goes
+// to the function StartChat was given, in order, until it ends.
+type Conversation struct {
+	cmd    *exec.Cmd
+	mu     sync.Mutex
+	stdin  io.WriteCloser
+	closed bool
+	done   chan struct{}
+	err    error
+	stderr tail
+	grace  time.Duration
+}
+
+// StartChat starts c with claude at bin, handing each line it writes to out.
+func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error) {
+	if bin == "" {
+		bin = "claude"
+	}
+	cmd := proc.Command(bin, c.Args()...)
+	cmd.Dir = c.Dir
+	cmd.Env = append(chatEnv(), c.Env...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	v := &Conversation{cmd: cmd, stdin: stdin, done: make(chan struct{}), grace: 10 * time.Second}
+	cmd.Stderr = &v.stderr
+	proc.OwnGroup(cmd)
+	if err := proc.Start(cmd); err != nil {
+		return nil, err
+	}
+	go func() {
+		br := bufio.NewReaderSize(stdout, 1<<16)
+		for {
+			line, err := br.ReadBytes('\n')
+			if line = bytes.TrimSpace(line); len(line) > 0 && out != nil {
+				out(line)
+			}
+			if err != nil {
+				break
+			}
+		}
+		werr := cmd.Wait()
+		v.mu.Lock()
+		closed := v.closed
+		v.closed = true
+		v.mu.Unlock()
+		if werr != nil && !closed {
+			if tail := v.stderr.String(); tail != "" {
+				werr = errors.New(werr.Error() + ": " + tail)
+			}
+			v.err = werr
+		}
+		close(v.done)
+	}()
+	return v, nil
+}
+
+// chatEnv is what a conversation gets of kamar's environment: what CleanEnv keeps, and what the user's tools may need
+// besides, such as the shell and the SSH agent; never the variables of a Claude Code session that started kamar.
+func chatEnv() []string {
+	env := proc.CleanEnv()
+	for _, k := range []string{"SHELL", "TERM", "TZ", "LC_ALL", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSH_AUTH_SOCK"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+// Write sends line to Claude Code as it is, such as a message or the answer to a permission.
+func (v *Conversation) Write(line []byte) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.closed {
+		return ErrChatEnded
+	}
+	_, err := v.stdin.Write(append(bytes.TrimSpace(line), '\n'))
+	return err
+}
+
+// ErrChatEnded is how Write says the conversation's Claude Code is no longer running.
+var ErrChatEnded = errors.New("the conversation's Claude Code has ended")
+
+// Done closes once Claude Code has ended.
+func (v *Conversation) Done() <-chan struct{} { return v.done }
+
+// Err is why Claude Code ended, once Done is closed: nil when it was closed or ended well.
+func (v *Conversation) Err() error { return v.err }
+
+// Close ends the conversation: its input closes, which ends Claude Code once it is done, and what is still running
+// after a while is stopped.
+func (v *Conversation) Close() {
+	v.mu.Lock()
+	if !v.closed {
+		v.closed = true
+		v.stdin.Close()
+	}
+	v.mu.Unlock()
+	select {
+	case <-v.done:
+		return
+	case <-time.After(v.grace):
+	}
+	proc.Terminate(v.cmd)
+	select {
+	case <-v.done:
+	case <-time.After(v.grace):
+		proc.Kill(v.cmd)
+		<-v.done
+	}
+}
+
+// UserLine is a message of the user's, as Claude Code reads it.
+func UserLine(text string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+		"content": []map[string]string{{"type": "text", "text": text}}}})
+	return line
+}
+
+// InterruptLine asks Claude Code to stop the turn it is in, as id.
+func InterruptLine(id string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]string{"subtype": "interrupt"}})
+	return line
+}
+
+// PermissionAsked is a permission Claude Code asks for: a use of a tool, with what it would change for good to let it
+// through without asking again.
+type PermissionAsked struct {
+	ID          string            `json:"id"`
+	Tool        string            `json:"tool"`
+	Input       json.RawMessage   `json:"input,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Suggestions []json.RawMessage `json:"suggestions,omitempty"`
+	ToolUseID   string            `json:"tool_use_id,omitempty"`
+	BlockedPath string            `json:"blocked_path,omitempty"`
+}
+
+// AskedPermission reads the permission a control request asks for, or says the line is no such request.
+func AskedPermission(line []byte) (PermissionAsked, bool) {
+	var e struct {
+		Type    string `json:"type"`
+		ID      string `json:"request_id"`
+		Request struct {
+			Subtype     string            `json:"subtype"`
+			Tool        string            `json:"tool_name"`
+			Input       json.RawMessage   `json:"input"`
+			Description string            `json:"description"`
+			Suggestions []json.RawMessage `json:"permission_suggestions"`
+			ToolUseID   string            `json:"tool_use_id"`
+			BlockedPath string            `json:"blocked_path"`
+		} `json:"request"`
+	}
+	if json.Unmarshal(line, &e) != nil || e.Type != "control_request" || e.Request.Subtype != "can_use_tool" || e.ID == "" {
+		return PermissionAsked{}, false
+	}
+	r := e.Request
+	return PermissionAsked{ID: e.ID, Tool: r.Tool, Input: r.Input, Description: r.Description, Suggestions: r.Suggestions,
+		ToolUseID: r.ToolUseID, BlockedPath: r.BlockedPath}, true
+}
+
+// The ways the user answers a permission.
+const (
+	Allow       = "allow"
+	AllowAlways = "allow_always"
+	Deny        = "deny"
+)
+
+// PermissionLine is the answer to p: Allow lets this use through, AllowAlways also lets the like of it through for
+// the rest of the conversation, and Deny refuses it, with message telling Claude why when it says something.
+func PermissionLine(p PermissionAsked, decision, message string) []byte {
+	var answer map[string]any
+	switch decision {
+	case Allow, AllowAlways:
+		input := p.Input
+		if len(input) == 0 {
+			input = json.RawMessage(`{}`)
+		}
+		answer = map[string]any{"behavior": "allow", "updatedInput": input}
+		if decision == AllowAlways {
+			answer["updatedPermissions"] = forSession(p)
+		}
+	default:
+		if strings.TrimSpace(message) == "" {
+			message = "The user denied this."
+		}
+		answer = map[string]any{"behavior": "deny", "message": message}
+	}
+	line, _ := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success",
+		"request_id": p.ID, "response": answer}})
+	return line
+}
+
+// forSession are the rules Claude Code suggested to let the like of p through, kept to this conversation; a rule for
+// the whole tool when it suggested none.
+func forSession(p PermissionAsked) []any {
+	var out []any
+	for _, raw := range p.Suggestions {
+		var s map[string]any
+		if json.Unmarshal(raw, &s) != nil {
+			continue
+		}
+		if t, _ := s["type"].(string); t != "addRules" && t != "addDirectories" {
+			continue
+		}
+		s["destination"] = "session"
+		out = append(out, s)
+	}
+	if len(out) == 0 && p.Tool != "" {
+		out = append(out, map[string]any{"type": "addRules", "rules": []map[string]string{{"toolName": p.Tool}}, "behavior": "allow",
+			"destination": "session"})
+	}
+	return out
+}
