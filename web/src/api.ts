@@ -462,6 +462,7 @@ export interface ReviewSettings {
   batch: number;
   small_lines: number;
   max: number;
+  notices: number;
 }
 
 export interface LiveChanges {

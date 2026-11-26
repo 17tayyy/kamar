@@ -404,9 +404,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
 		return
 	}
-	if rv := in.Inbox; rv != nil && (rv.Batch < 2 || rv.Batch > config.MaxReviewBatch || rv.Small < 1 || rv.Small > config.MaxReviewSmall || rv.Max < 1 || rv.Max > config.MaxReviewMax) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the inbox review puts 2 to %d things in a batch, of pull requests of 1 to %d lines, and reads 1 to %d things",
-			config.MaxReviewBatch, config.MaxReviewSmall, config.MaxReviewMax))
+	if rv := in.Inbox; rv != nil && (rv.Batch < 2 || rv.Batch > config.MaxReviewBatch || rv.Small < 1 || rv.Small > config.MaxReviewSmall || rv.Max < 1 || rv.Max > config.MaxReviewMax || rv.Notices < 1 || rv.Notices > config.MaxReviewNotes) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("the inbox review puts 2 to %d things in a batch, of pull requests of 1 to %d lines, reads 1 to %d things and sums up 1 to %d notices",
+			config.MaxReviewBatch, config.MaxReviewSmall, config.MaxReviewMax, config.MaxReviewNotes))
 		return
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
@@ -441,6 +441,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if rv.Max != def.Max {
 				c.Review.Max = rv.Max
+			}
+			if rv.Notices != def.Notices {
+				c.Review.Notices = rv.Notices
 			}
 		}
 		if l := in.Live; l != nil {

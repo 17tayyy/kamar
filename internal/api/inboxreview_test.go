@@ -101,13 +101,13 @@ func TestAReviewThatFailsSaysWhy(t *testing.T) {
 func TestTheInboxReviewIsSetInTheSettings(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	if _, body := k.do("GET", "/api/settings", ""); !strings.Contains(body, `"inbox_review":{"batch":3,"small_lines":200,"max":40}`) {
+	if _, body := k.do("GET", "/api/settings", ""); !strings.Contains(body, `"inbox_review":{"batch":3,"small_lines":200,"max":40,"notices":20}`) {
 		t.Errorf("the settings before: %s", body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"inbox_review":{"batch":1,"small_lines":200,"max":40}}`); code != 400 {
+	if code, body := k.do("POST", "/api/settings", `{"inbox_review":{"batch":1,"small_lines":200,"max":40,"notices":20}}`); code != 400 {
 		t.Errorf("a batch of one: %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"inbox_review":{"batch":5,"small_lines":200,"max":40}}`); code != 200 || !strings.Contains(body, `"batch":5`) {
+	if code, body := k.do("POST", "/api/settings", `{"inbox_review":{"batch":5,"small_lines":200,"max":40,"notices":20}}`); code != 200 || !strings.Contains(body, `"batch":5`) {
 		t.Errorf("saving: %d %s", code, body)
 	}
 	if got := k.s.Config.Get().Review; got != (config.InboxReview{Batch: 5}) {
@@ -133,5 +133,25 @@ func TestTheInboxReviewKeyIsWhatTheInboxHoldsNotHowOld(t *testing.T) {
 	other := k.ready(`{"items":[{"id":"proposal:p","kind":"proposal","title":"x"}],"notices":[{"key":"notice:run:t2","kind":"run","text":"t1 runs"}]}`)
 	if other.Key == first.Key || runs != 2 {
 		t.Errorf("another notice kept the review: %d runs", runs)
+	}
+}
+
+func TestTheInboxReviewSumsUpAsManyNoticesAsKamarYamlSays(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	got := make(chan factory.ReviewInput, 1)
+	k.s.Review = func(_ context.Context, in factory.ReviewInput) (factory.InboxReview, error) {
+		got <- in
+		return factory.InboxReview{}, nil
+	}
+	notices := `[{"key":"notice:a","kind":"done","text":"newest"},{"key":"notice:b","kind":"done","text":"older"},{"key":"notice:c","kind":"done","text":"oldest"}]`
+	k.ready(`{"items":[],"notices":` + notices + `}`)
+	if in := <-got; len(in.Notices) != 3 {
+		t.Errorf("by default the review sums up 20 notices, and it got %d of 3", len(in.Notices))
+	}
+	k.s.Config.Update(func(c *config.Config) error { c.Review.Notices = 2; return nil })
+	k.ready(`{"items":[],"notices":` + notices + `}`)
+	if in := <-got; len(in.Notices) != 2 || in.Notices[0].Text != "newest" || in.Notices[1].Text != "older" {
+		t.Errorf("with notices: 2 the review got %+v", in.Notices)
 	}
 }

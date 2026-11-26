@@ -20,9 +20,6 @@ import (
 // reviewFlag keeps the last review of the inbox, with the key of what the inbox held when it was made.
 const reviewFlag = "inbox-review"
 
-// reviewNotices is the most notices a review reads.
-const reviewNotices = 60
-
 // keptReview is a review of the inbox as kamar keeps it.
 type keptReview struct {
 	Key    string              `json:"key"`
@@ -49,8 +46,8 @@ func (s *Server) reviewInbox(w http.ResponseWriter, r *http.Request) {
 	if len(in.Items) > set.Max {
 		in.Items = in.Items[:set.Max]
 	}
-	if len(in.Notices) > reviewNotices {
-		in.Notices = in.Notices[:reviewNotices]
+	if len(in.Notices) > set.Notices {
+		in.Notices = in.Notices[:set.Notices]
 	}
 	input := factory.ReviewInput{Items: in.Items, Notices: in.Notices, Batch: set.Batch, Small: set.Small}
 	if input.Items == nil {

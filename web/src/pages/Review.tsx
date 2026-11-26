@@ -516,11 +516,9 @@ export function Review({ inbox }: { inbox: InboxData }) {
   );
 }
 
-// reviewNotices is the most notices a review reads, the newest of those not read.
-const reviewNotices = 20;
-
+// unreadNotices are the notices not read, the newest first; kamar's server keeps as many as kamar.yaml says.
 function unreadNotices(inbox: InboxData) {
-  return inbox.notices.filter((n) => !inbox.read.has(n.key)).slice(0, reviewNotices);
+  return inbox.notices.filter((n) => !inbox.read.has(n.key)).sort((a, b) => b.at.localeCompare(a.at));
 }
 
 const asideTone: Record<string, Tone> = { alone: "green", running: "yellow", shipped: "blue", error: "red", other: "gray" };

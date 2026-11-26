@@ -983,6 +983,7 @@ function ReviewSection({ review, save }: { review: ReviewSettings; save: Save })
     { key: "batch", label: "inboxReview.batch", desc: "inboxReview.batchDesc", min: 2, max: 20 },
     { key: "small_lines", label: "inboxReview.small", desc: "inboxReview.smallDesc", min: 1, max: 5000 },
     { key: "max", label: "inboxReview.max", desc: "inboxReview.maxDesc", min: 1, max: 150 },
+    { key: "notices", label: "inboxReview.notices", desc: "inboxReview.noticesDesc", min: 1, max: 100 },
   ];
   return (
     <Section title={t("inboxReview.settings")} desc={t("inboxReview.settingsDesc")}>
