@@ -34,13 +34,13 @@ func TestAnInboxIsReviewedByAnAgentWithNoTools(t *testing.T) {
 	os.WriteFile(bin, []byte(`#!/bin/sh
 cat > `+got+`
 echo "$@" > `+got+`.args
-echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"r","num_turns":1,"structured_output":{"decisions":[{"items":["pull:acme/api#7"],"title":"Firma los widgets","summary":"s","why":"w","unasked":"","facts":[{"text":"CI en verde","tone":"good"}],"question":"¿Lo mergeo?","options":[{"label":"Mergear","effect":"e","does":"merge","answer":0,"draft":""},{"label":"Luego","effect":"e","does":"later","answer":0,"draft":""}],"recommended":1}],"aside":[{"text":"#5 entró solo","kind":"alone"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"r","num_turns":1,"structured_output":{"decisions":[{"items":["w1"],"title":"Firma los widgets","summary":"s","why":"w","unasked":"","facts":[{"text":"CI en verde","tone":"good"}],"question":"¿Lo mergeo?","options":[{"label":"Mergear","effect":"e","does":"merge","answer":0,"draft":""},{"label":"Luego","effect":"e","does":"later","answer":0,"draft":""}],"recommended":1}],"aside":[{"text":"#5 entró solo","kind":"alone"}]}}'
 `), 0o755)
 	f := Factory{Runner: agent.Runner{Binary: bin}, Language: func() string { return "español" }}
 	r, err := f.ReviewInbox(context.Background(), ReviewInput{
 		Items: []ReviewItem{
 			{ID: "pull:acme/api#7", Kind: "pull", Repo: "acme/api", Title: "fix(widget): sign", Author: "ada", Lines: 40, Files: 2, Summary: "Trusts signed data only.", Unasked: []string{"keeps the old key a week"}},
-			{ID: "ask:t1:", Kind: "ask", Repo: "acme/api", Title: "Rename the table?", Question: "Rename the table?", Options: []string{"Yes: renames it", "No: keeps it"}, Picked: 2},
+			{ID: "ask:t1:Rename the table?\nIt is old.", Kind: "ask", Repo: "acme/api", Title: "Rename the table?", Question: "Rename the table?", Options: []string{"Yes: renames it", "No: keeps it"}, Picked: 2},
 		},
 		Notices: []ReviewNotice{{Kind: "alone", Text: "#5 merged by itself", Age: "2h"}},
 	})
@@ -50,12 +50,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 	if len(r.Decisions) != 2 || r.Decisions[0].Items[0] != "pull:acme/api#7" || !r.Decisions[1].Fallback {
 		t.Fatalf("decisions = %+v", r.Decisions)
 	}
+	if r.Decisions[1].Items[0] != "ask:t1:Rename the table?\nIt is old." {
+		t.Errorf("the short id did not come back as the inbox's key: %v", r.Decisions[1].Items)
+	}
+	if strings.Contains(string(mustRead(got)), "ask:t1:") {
+		t.Errorf("the prompt shows the inbox's keys")
+	}
 	ask := r.Decisions[1]
 	if len(ask.Options) != 3 || ask.Options[0].Does != DoAnswer || ask.Options[0].Answer != 1 || ask.Options[0].Label != "Yes" || ask.Options[2].Does != DoLater || ask.Recommend != 2 {
 		t.Errorf("what the agent left out gets the task's own options: %+v", ask)
 	}
 	prompt, _ := os.ReadFile(got)
-	for _, want := range []string{`[pull:acme/api#7] pull in acme/api: "fix(widget): sign", by ada`, "40 lines changed in 2 files", "Chosen without being asked: keeps the old key a week",
+	for _, want := range []string{`[w1] pull in acme/api: "fix(widget): sign", by ada`, `[w2] ask in acme/api: "Rename the table?"`, "40 lines changed in 2 files", "Chosen without being asked: keeps the old key a week",
 		"Its options: 1. Yes: renames it 2. No: keeps it (its asker would pick 2)", "(alone) #5 merged by itself, 2h ago", "put together only 3 or more", "at most 200 lines", "in español"} {
 		if !strings.Contains(string(prompt), want) {
 			t.Errorf("the prompt lacks %q:\n%s", want, prompt)
@@ -225,4 +231,9 @@ func TestATaskWithNoRecommendedOptionRecommendsItsFirst(t *testing.T) {
 	if d.Options[d.Recommend-1].Does != DoAnswer || d.Recommend != 1 {
 		t.Errorf("with no option picked, later was recommended: %+v", d)
 	}
+}
+
+func mustRead(path string) []byte {
+	data, _ := os.ReadFile(path)
+	return data
 }

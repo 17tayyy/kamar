@@ -201,11 +201,20 @@ func (f Factory) ReviewInbox(ctx context.Context, in ReviewInput) (InboxReview, 
 		return InboxReview{}, ErrNothingToReview
 	}
 	in = in.normal()
+	// The agent reads each thing by a short id of its own: an inbox's key can be long and span lines, as a task's
+	// question does, and the agent has to give it back as it is.
+	shown, real := in, map[string]string{}
+	shown.Items = slices.Clone(in.Items)
+	for i := range shown.Items {
+		id := fmt.Sprintf("w%d", i+1)
+		real[id] = shown.Items[i].ID
+		shown.Items[i].ID = id
+	}
 	var b strings.Builder
 	if err := inboxReviewTemplate.Execute(&b, struct {
 		ReviewInput
 		Asides int
-	}{in, reviewAsides}); err != nil {
+	}{shown, reviewAsides}); err != nil {
 		return InboxReview{}, err
 	}
 	prompt := b.String() + f.writeIn("Write every text of the review in %s, keeping the names of code, files, people and repositories as they are.")
@@ -222,7 +231,7 @@ func (f Factory) ReviewInbox(ctx context.Context, in ReviewInput) (InboxReview, 
 	if res.IsError || len(res.Structured) == 0 {
 		return InboxReview{}, fmt.Errorf("the review run ended without a review: %s", strings.TrimSpace(res.Subtype+" "+clip(res.Text, 300)))
 	}
-	r, err := ReadReview(res.Structured, in)
+	r, err := readReview(res.Structured, in, real)
 	if err != nil {
 		return InboxReview{}, err
 	}
@@ -232,9 +241,21 @@ func (f Factory) ReviewInbox(ctx context.Context, in ReviewInput) (InboxReview, 
 
 // ReadReview reads what the agent answered and keeps it to what kamar can do: see Tidy.
 func ReadReview(raw json.RawMessage, in ReviewInput) (InboxReview, error) {
+	return readReview(raw, in, nil)
+}
+
+// readReview is ReadReview of an answer that names each thing by the short id the prompt gave it, in real.
+func readReview(raw json.RawMessage, in ReviewInput, real map[string]string) (InboxReview, error) {
 	var r InboxReview
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return InboxReview{}, fmt.Errorf("the review run gave a review kamar cannot read: %w", err)
+	}
+	if real != nil {
+		for i := range r.Decisions {
+			for j, id := range r.Decisions[i].Items {
+				r.Decisions[i].Items[j] = real[strings.TrimSpace(id)]
+			}
+		}
 	}
 	r.Tidy(in)
 	return r, nil
