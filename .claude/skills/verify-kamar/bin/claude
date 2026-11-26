@@ -28,7 +28,7 @@ printf '%s\n' "$@" > "$S/args-$n"
 pwd > "$S/dir-$n"
 # A conversation of the user's (--permission-prompts host) stays alive, reading stream-json a line at a time, and
 # answers each message by a word in it: LIST runs ls with Bash, ASK asks the permission to touch chat-made.txt and does
-# what the answer says, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
+# what the answer says, QUESTION asks with AskUserQuestion which file to start with and says what was chosen, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
 # Edit and one of kamar's tools and answers in markdown, STREAM writes an answer over about twenty seconds; anything
 # else gets "Hello".
 case " $* " in
@@ -49,13 +49,28 @@ case " $* " in
 		[ -n "$started" ] || { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"verify-kamar-double"}'; started=1; }
 		case "$line" in
 		*LIST*) tool t-ls ls; output t-ls "$(ls | tr '\n' ' ')"; say "Those are the files in $(pwd)."; ended ;;
-		*ASK*)
-			tool t-touch "touch chat-made.txt"
-			emit '{"type":"control_request","request_id":"perm-'$n'","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch chat-made.txt"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch chat-made.txt"}],"behavior":"allow","destination":"localSettings"}],"tool_use_id":"t-touch"}}'
+		*QUESTION*)
+			q='{"questions":[{"question":"Which file should I start with?","header":"Start","options":[{"label":"README.md (Recommended)","description":"Short, and the first thing people read"},{"label":"greet.sh","description":"The script: changing it needs a test"},{"label":"Neither","description":"Leave the repository as it is"}],"multiSelect":false}]}'
+			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-ask","name":"AskUserQuestion","input":'"$q"'}]}}'
+			emit '{"type":"control_request","request_id":"ask-'$n'","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":'"$q"',"tool_use_id":"t-ask","requires_user_interaction":true}}'
 			IFS= read -r answer; printf '%s\n' "$answer" >> "$S/chat-$n"
+			chose=$(printf '%s' "$answer" | sed -n 's/.*"answers":{"[^"]*":"\([^"]*\)".*/\1/p')
+			case "$answer" in
+			*'"behavior":"allow"'*)
+				output t-ask "Your questions have been answered: Which file should I start with?=$chose. You can now continue with these answers in mind."
+				printf '%s\n' "$chose" > chat-chosen.txt
+				say "You chose $chose: I start with that." ;;
+			*) output t-ask "The user declined to answer." true; say "Then I wait for you." ;;
+			esac
+			ended ;;
+		*ASK*)
+			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-touch","name":"Bash","input":{"command":"touch chat-made.txt","description":"Make chat-made.txt to try the permissions"}}]}}'
+			emit '{"type":"control_request","request_id":"perm-'$n'","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch chat-made.txt","description":"Make chat-made.txt to try the permissions"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch chat-made.txt"}],"behavior":"allow","destination":"localSettings"}],"tool_use_id":"t-touch"}}'
+			IFS= read -r answer; printf '%s\n' "$answer" >> "$S/chat-$n"
+			said=$(printf '%s' "$answer" | sed -n 's/.*"message":"\([^"]*\)".*/\1/p')
 			case "$answer" in
 			*'"behavior":"allow"'*) touch chat-made.txt; output t-touch ""; say "Made chat-made.txt." ;;
-			*) output t-touch "The user denied this." true; say "I left it, as you said." ;;
+			*) output t-touch "The user denied this. $said" true; say "I left it, as you said: $said" ;;
 			esac
 			ended ;;
 		*TOUR*)

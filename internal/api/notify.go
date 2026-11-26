@@ -23,9 +23,10 @@ import (
 // happening is something to tell the user about: a task that finished, work Strange proposes, the day's summary, or
 // one of Strange's answers. Key names it, so that it is told once; URL is where the app shows it.
 type happening struct {
-	Kind    string
-	Key     string
-	URL     string
+	Kind string
+	Key  string
+	URL  string
+	// Repo is the short name of the repository it is about, or the title of a conversation that asks something.
 	Repo    string
 	Subject string
 	Detail  string
@@ -48,6 +49,10 @@ const (
 	hAsk        = "ask"
 	hTest       = "test"
 	hSummary    = "summary"
+	// hChatAsk and hChatPermission are a conversation with Claude Code that waits for the user: for an answer to its
+	// question, or for a permission.
+	hChatAsk        = "chat_ask"
+	hChatPermission = "chat_permission"
 )
 
 // group is the kind of notification a happening is, as the user turns them on and off.
@@ -55,6 +60,8 @@ func (h happening) group() string {
 	switch h.Kind {
 	case hProposal, hAsk:
 		return config.NotifyProposals
+	case hChatAsk, hChatPermission:
+		return config.NotifyChats
 	case hTest, hSummary:
 		return ""
 	}
@@ -62,7 +69,11 @@ func (h happening) group() string {
 }
 
 func (h happening) urgent() bool {
-	return h.Kind == hNeedsHuman || h.Kind == hWaiting || h.Kind == hProposal || h.Kind == hAsk
+	switch h.Kind {
+	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission:
+		return true
+	}
+	return false
 }
 
 // notice is a happening as a device shows it, in its language. Looking says whether the user is looking at kamar
@@ -85,6 +96,7 @@ var noticeTitles = map[string]map[string]string{
 		hSummary + "merged": "%d changes merged on their own", hSummary + "merged1": "1 change merged on its own",
 		hSummary + "waits": "%d things wait for you in the Inbox", hSummary + "waits1": "1 thing waits for you in the Inbox",
 		hSummary + "more": "and %d more",
+		hChatPermission:   "Claude asks your permission · %s", hChatPermission + "untitled": "Claude asks your permission",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
@@ -94,6 +106,7 @@ var noticeTitles = map[string]map[string]string{
 		hSummary + "merged": "Entraron solos %d cambios", hSummary + "merged1": "Entró solo 1 cambio",
 		hSummary + "waits": "Te esperan %d cosas en la Bandeja", hSummary + "waits1": "Te espera 1 cosa en la Bandeja",
 		hSummary + "more": "y %d más",
+		hChatPermission:   "Claude te pide permiso · %s", hChatPermission + "untitled": "Claude te pide permiso",
 	},
 }
 
@@ -115,6 +128,17 @@ func (h happening) notice(lang string) notice {
 		if h.Recommended != "" {
 			n.Title, n.Body = h.Subject, fmt.Sprintf(t[hWaiting+"rec"], h.Recommended)
 		}
+	case hChatAsk:
+		n.Title, n.Body = h.Subject, h.Repo
+		if h.Recommended != "" {
+			n.Body = fmt.Sprintf(t[hWaiting+"rec"], h.Recommended)
+		}
+	case hChatPermission:
+		n.Title = t[hChatPermission+"untitled"]
+		if h.Repo != "" {
+			n.Title = fmt.Sprintf(t[hChatPermission], h.Repo)
+		}
+		n.Body = h.Subject
 	case hPull, hDone, hNeedsHuman, hFailed:
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
 	case hProposal:

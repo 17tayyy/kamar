@@ -198,7 +198,7 @@ function Shell() {
 
   return (
     <div className={"app" + (side ? " sided" : "")}>
-      <Rail section={section} waiting={needs} />
+      <Rail section={section} waiting={needs} chats={inbox.chats} />
       {side && (
         <aside className="side">
           <Suspense fallback={null}>{side}</Suspense>
@@ -209,7 +209,7 @@ function Shell() {
           <Suspense fallback={null}>{page}</Suspense>
         </div>
       </main>
-      <Tabbar section={section} waiting={needs} />
+      <Tabbar section={section} waiting={needs} chats={inbox.chats} />
       <Toaster />
       <ContextMenuHost />
       {offline && (

@@ -389,7 +389,7 @@ func can(it ReviewItem, o ReviewOption) bool {
 		return slices.Contains([]string{DoApply, DoLook, DoLater}, o.Does)
 	case "release":
 		return slices.Contains([]string{DoPrepare, DoLook, DoLater}, o.Does)
-	case "decisions":
+	case "decisions", "chat":
 		return o.Does == DoLook || o.Does == DoLater
 	}
 	return o.Does == DoLater

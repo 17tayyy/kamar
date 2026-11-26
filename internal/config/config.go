@@ -449,17 +449,19 @@ func (n Notify) SummaryAt() (hour, minute int, on bool) {
 	return t.Hour(), t.Minute(), true
 }
 
-// What kamar can notify about: tasks that finish, work Strange proposes, digests, and Strange's answers.
+// What kamar can notify about: tasks that finish, work Strange proposes, conversations that ask the user something,
+// digests, and Strange's answers.
 const (
 	NotifyTasks     = "tasks"
 	NotifyProposals = "proposals"
+	NotifyChats     = "chats"
 	NotifyDigests   = "digests"
 	NotifyReplies   = "replies"
 )
 
 // NotifyKinds are the kinds of notifications, in the order the apps show them. Digests and Strange's answers were
 // kinds too, before kamar's chat moved to Claude Code: a kamar.yaml that turns them off still loads.
-var NotifyKinds = []string{NotifyTasks, NotifyProposals}
+var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats}
 
 // Wants says whether the user wants notifications of a kind.
 func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }

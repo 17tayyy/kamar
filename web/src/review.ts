@@ -154,6 +154,8 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
       };
     case "setup":
       return { ...base, title: "setup of " + w.setup.repo, facts: (w.setup.gates || []).map((g) => "check: " + g.name) };
+    case "chat":
+      return { ...base, title: w.chat.title, why: "a conversation with Claude Code waits for the user's answer, in the chat" };
     case "decisions":
       return {
         ...base,
@@ -284,6 +286,8 @@ export function pathOf(w: Target): string {
       return "/releases/next/" + w.repo;
     case "decisions":
       return pullPath(w.decisions.pull);
+    case "chat":
+      return "/chat/" + w.chat.id;
   }
 }
 
@@ -420,6 +424,8 @@ export function titleOf(w: Target): string {
       return w.repo || "";
     case "decisions":
       return w.decisions.title;
+    case "chat":
+      return w.chat.title;
   }
 }
 

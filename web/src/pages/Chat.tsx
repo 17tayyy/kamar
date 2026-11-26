@@ -9,8 +9,9 @@ import { Ellipsis, Folder, Plus, Search, Server, SquareTerminal } from "lucide-r
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
-import { addDelta, day, orbitOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
-import { Composer, page, ThreadView, useSteady } from "../components/ChatThread";
+import { addDelta, askTool, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
+import { answerEvent } from "../components/ChatAsk";
+import { Composer, page, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
 import { Keys } from "../components/Keys";
 import { Orbit } from "../components/Orbit";
 import { Select, type Option } from "../components/Select";
@@ -128,7 +129,13 @@ export function ChatNav({ current }: { current?: string }) {
 
 // Chat is a conversation with Claude Code, or a new one without id.
 export function Chat({ id, waiting }: { id?: string; waiting: number }) {
-  return id ? <Thread id={id} key={id} /> : <NewChat waiting={waiting} />;
+  return id ? (
+    <ThreadChat.Provider value={id} key={id}>
+      <Thread id={id} />
+    </ThreadChat.Provider>
+  ) : (
+    <NewChat waiting={waiting} />
+  );
 }
 
 interface Feed {
@@ -210,6 +217,7 @@ function useFeed(id: string): Feed {
 function Thread({ id }: { id: string }) {
   const feed = useFeed(id);
   const c = feed.chat;
+  const ask = useMemo(() => (c?.state === "waiting" ? pendingAsk(feed.events) : undefined), [c?.state, feed.events]);
   const [pending, setPending] = useState<{ text: string; after: number }[]>([]);
   const [count, setCount] = useState(page);
   const running = !!c && (c.state === "answering" || c.state === "waiting");
@@ -230,6 +238,26 @@ function Thread({ id }: { id: string }) {
     async (m: AppendMessage) => {
       const text = m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
       if (!text.trim()) return;
+      // While Claude waits on a permission, what the user writes denies it and tells Claude what to do instead; while it
+      // waits on a question, it answers it in the user's words.
+      if (ask) {
+        // Several questions are answered one at a time, on the card: the box answers the one it is on.
+        if (ask.tool === askTool && questionsOf(ask.input).length > 1) {
+          window.dispatchEvent(new CustomEvent(answerEvent, { detail: text.trim() }));
+          return;
+        }
+        const body =
+          ask.tool === askTool
+            ? { decision: "answer", answers: Object.fromEntries(questionsOf(ask.input).map((q) => [q.question, text.trim()])) }
+            : { decision: "deny", message: text.trim() };
+        try {
+          await api(`/chats/${encodeURIComponent(id)}/permissions/${encodeURIComponent(ask.request)}`, body);
+        } catch (e) {
+          toast(t("chat.notAnswered"), { sub: (e as Error).message, kind: "error" });
+          throw e;
+        }
+        return;
+      }
       setPending((p) => [...p, { text, after: lastSeq }]);
       stick.scrollToBottom();
       try {
@@ -239,7 +267,7 @@ function Thread({ id }: { id: string }) {
         toast(t("chat.notSent"), { sub: (e as Error).message, kind: "error" });
       }
     },
-    [id, lastSeq, stick],
+    [id, lastSeq, stick, ask],
   );
   const onCancel = useCallback(async () => {
     await api(`/chats/${encodeURIComponent(id)}/interrupt`, {}).catch((e: Error) => toast(t("chat.notStopped"), { sub: e.message, kind: "error" }));
@@ -247,7 +275,8 @@ function Thread({ id }: { id: string }) {
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages,
     convertMessage: (m) => m,
-    isRunning: running,
+    // While Claude waits on the user, the box answers it, as a turn that does not run.
+    isRunning: running && !ask,
     isDisabled: !c || c.state === "closed" || !!c.lost,
     hasEarlier: all.length > count,
     onLoadEarlier: async () => setCount((n) => n + page),
@@ -277,7 +306,12 @@ function Thread({ id }: { id: string }) {
             ) : c?.state === "closed" ? (
               <div className="ch-closed">{t("chat.closed")}</div>
             ) : (
-              <Composer placeholder={t("chat.reply")} state={c?.state} />
+              <Composer
+                placeholder={!ask ? t("chat.reply") : ask.tool === askTool ? t("chat.replyAnswer") : t("chat.replyInstead")}
+                state={c?.state}
+                question={ask?.tool === askTool}
+                onStop={ask ? onCancel : undefined}
+              />
             )}
             {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
           </>
