@@ -228,6 +228,13 @@ func (s *Store) ChatEvents(id string, after int64, limit int) ([]ChatEvent, erro
 	return s.chatEvents(`SELECT seq, kind, data, at FROM chat_events WHERE chat = ? AND seq > ? ORDER BY seq LIMIT ?`, id, after, limit)
 }
 
+// LastChatEvent is the number of the conversation's latest event, 0 when it has none.
+func (s *Store) LastChatEvent(id string) (int64, error) {
+	var seq int64
+	err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE chat = ?`, id).Scan(&seq)
+	return seq, err
+}
+
 // ChatEventsOf are the conversation's events of the kinds given, in order.
 func (s *Store) ChatEventsOf(id string, kinds ...string) ([]ChatEvent, error) {
 	if len(kinds) == 0 {

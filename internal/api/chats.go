@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -100,6 +101,19 @@ func (s *Server) workerWoken(device string) <-chan struct{} {
 	return c
 }
 
+// drafts are what each conversation's Claude Code has written since its latest kept event, from the fragments it
+// streams, for a stream that starts in the middle of an answer to show at once.
+type drafts struct {
+	mu sync.Mutex
+	of map[string]*draft
+}
+
+// draft is the fragments written after the kept event after, joined by block.
+type draft struct {
+	After int64        `json:"after"`
+	Parts []chat.Event `json:"parts"`
+}
+
 // addChatEvent keeps an event of a conversation and shows it.
 func (s *Server) addChatEvent(id string, e chat.Event) {
 	if e.At.IsZero() {
@@ -109,12 +123,47 @@ func (s *Server) addChatEvent(id string, e chat.Event) {
 	if err != nil {
 		return
 	}
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
 	seq, err := s.Store.AddChatEvent(id, e.Kind, data, e.At)
 	if err != nil {
 		log.Printf("conversation %s: keeping its event: %v", id, err)
 		return
 	}
 	e.Seq = seq
+	if e.Kind == chat.TurnEnd {
+		delete(s.drafts.of, id)
+	} else {
+		if s.drafts.of == nil {
+			s.drafts.of = map[string]*draft{}
+		}
+		s.drafts.of[id] = &draft{After: seq}
+	}
+	s.feed(id).Publish(Event{Type: "event", Data: e})
+}
+
+// addDelta shows a fragment of what a conversation's Claude Code writes, and keeps it in its draft.
+func (s *Server) addDelta(id string, e chat.Event) {
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	d := s.drafts.of[id]
+	if d == nil {
+		last, err := s.Store.LastChatEvent(id)
+		if err != nil {
+			return
+		}
+		if s.drafts.of == nil {
+			s.drafts.of = map[string]*draft{}
+		}
+		d = &draft{After: last}
+		s.drafts.of[id] = d
+	}
+	e.After = d.After
+	if n := len(d.Parts); n > 0 && d.Parts[n-1].Block == e.Block {
+		d.Parts[n-1].Text += e.Text
+	} else {
+		d.Parts = append(d.Parts, chat.Event{Kind: chat.Delta, Block: e.Block, Text: e.Text, After: d.After})
+	}
 	s.feed(id).Publish(Event{Type: "event", Data: e})
 }
 
@@ -147,6 +196,10 @@ func (s *Server) chatLine(id string, line []byte) {
 		_ = s.Store.SetChatTitle(id, clip(r.Title, 120), true)
 	}
 	for _, e := range r.Events {
+		if e.Kind == chat.Delta {
+			s.addDelta(id, e)
+			continue
+		}
 		if !e.Kept() {
 			s.feed(id).Publish(Event{Type: "event", Data: e})
 			continue
@@ -713,7 +766,9 @@ func summarize(c store.ClaudeChat, events []chat.Event) string {
 }
 
 // chatStream streams a conversation's events after the seq asked for, as they happen: each event as event, the
-// fragments of what Claude writes among them, and the conversation as chat whenever it changes how it stands.
+// fragments of what Claude writes among them, and the conversation as chat whenever it changes how it stands. In the
+// middle of an answer, what Claude wrote so far comes once as draft after the kept events, and then only the fragments
+// that follow the latest event sent: the earlier ones are in it already.
 func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
@@ -725,7 +780,13 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, errors.New("this connection cannot stream"))
 		return
 	}
+	s.drafts.mu.Lock()
 	events, stop := s.feed(c.ID).Subscribe()
+	var now draft
+	if d := s.drafts.of[c.ID]; d != nil {
+		now = draft{After: d.After, Parts: slices.Clone(d.Parts)}
+	}
+	s.drafts.mu.Unlock()
 	defer stop()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -759,6 +820,9 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	if len(now.Parts) > 0 && now.After == last && !send(Event{Type: "draft", Data: now}) {
+		return
+	}
 	beat := time.NewTicker(20 * time.Second)
 	defer beat.Stop()
 	for {
@@ -771,6 +835,8 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				last = ce.Seq
+			} else if ok && ce.Kind == chat.Delta && ce.After != last {
+				continue
 			}
 			if !send(e) {
 				return

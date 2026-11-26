@@ -306,6 +306,44 @@ func TestTheStreamOfAConversationStartsFromWhereTheAppWas(t *testing.T) {
 	}
 }
 
+func TestAStreamThatStartsInTheMiddleOfAnAnswerShowsWhatWasWritten(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{"where":"server","text":"SLOW please"}`)
+	chattest.Eventually(t, "the first fragment", func() bool {
+		k.s.drafts.mu.Lock()
+		defer k.s.drafts.mu.Unlock()
+		d := k.s.drafts.of[c.ID]
+		return d != nil && len(d.Parts) == 1
+	})
+	got := k.listenAt("/api/chats/"+c.ID+"/events", func(e Event) bool { return e.Type == "draft" })
+	if len(got) != 3 || got[0].Type != "chat" || got[1].Data.(map[string]any)["kind"] != chat.User {
+		t.Fatalf("the stream = %+v", got)
+	}
+	d := got[2].Data.(map[string]any)
+	parts := d["parts"].([]any)
+	if d["after"].(float64) != 1 || len(parts) != 1 || parts[0].(map[string]any)["text"] != "Working" || parts[0].(map[string]any)["block"] != chat.Text {
+		t.Errorf("the draft = %+v", d)
+	}
+
+	// Once the kept events say more than the draft, it is not sent, nor are the fragments it held.
+	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"go on"}`); code != http.StatusAccepted {
+		t.Fatal(code)
+	}
+	chattest.Eventually(t, "the answer", func() bool { return strings.Contains(chattest.Read(t, dir, "stdin"), "go on") })
+	k.waitChat(c.ID, "the turn", turns(1))
+	got = k.listenAt("/api/chats/"+c.ID+"/events", func(e Event) bool {
+		ev, _ := e.Data.(map[string]any)
+		return e.Type == "event" && ev["kind"] == chat.TurnEnd
+	})
+	for _, e := range got {
+		if ev, _ := e.Data.(map[string]any); e.Type == "draft" || ev["kind"] == chat.Delta {
+			t.Errorf("after the turn the stream gave %+v", e)
+		}
+	}
+}
+
 func TestAServerRestartedInTheMiddleOfATurnSaysSo(t *testing.T) {
 	k := setup(t)
 	k.pair()

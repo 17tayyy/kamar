@@ -1,0 +1,320 @@
+import type { ThreadMessageLike } from "@assistant-ui/react";
+
+// A conversation of the user's with Claude Code, as /api/chats gives it.
+export type ChatState = "answering" | "waiting" | "idle" | "closed";
+
+export interface ClaudeChat {
+  id: string;
+  title: string;
+  machine: string;
+  repo: string;
+  model: string;
+  permission: string;
+  session?: string;
+  state: ChatState;
+  running: boolean;
+  lost?: boolean;
+  follows?: string;
+  cost_usd: number;
+  created: string;
+  updated: string;
+}
+
+// ChatEvent is something that happened in a conversation: kept, with its seq, or a delta of what Claude writes, with
+// the seq of the latest kept event when it came in after.
+export interface ChatEvent {
+  seq?: number;
+  kind: string;
+  at: string;
+  text?: string;
+  block?: "text" | "thinking";
+  after?: number;
+  tool?: string;
+  tool_id?: string;
+  input?: unknown;
+  is_error?: boolean;
+  permission?: { id: string; tool: string; input?: unknown; tool_use_id?: string };
+  request?: string;
+  decision?: string;
+  cost_usd?: number;
+  subtype?: string;
+  code?: string;
+}
+
+// Draft is what Claude wrote after the kept event after, as the stream gives it to an app that joins in the middle.
+export interface Draft {
+  after: number;
+  parts: ChatEvent[];
+}
+
+export interface Notice {
+  code?: string;
+  text?: string;
+}
+
+// Turn is what kamar adds to an assistant message: how long it thought before each reasoning part and each tool took,
+// by part index and tool call, the permission it waits for, the notices said in it, and how it ended.
+export interface Turn {
+  sig: string;
+  started?: string;
+  seconds?: number;
+  thought: Record<number, number>;
+  took: Record<string, number>;
+  waiting?: { tool: string; input?: unknown };
+  notices: Notice[];
+  error?: string;
+  cost?: number;
+}
+
+type Part = Exclude<ThreadMessageLike["content"], string>[number];
+
+interface Building {
+  id: string;
+  parts: Part[];
+  turn: Turn;
+  last: number;
+  ended?: { complete: boolean; error?: string };
+  cancelled: boolean;
+  calls: Map<string, number>;
+  asked: Map<string, string>;
+  prevAt: string;
+}
+
+const secs = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000);
+
+// toMessages turns a conversation's events into the messages of its thread: one per thing the user said, and one per
+// turn of Claude's with its text, reasoning and tools, each tool with its result. draft is what Claude is writing
+// now, added to the turn it is in; running says the conversation is in a turn, which leaves the last one running;
+// pending are messages the user sent that kamar has not shown back yet.
+export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; running?: boolean; pending?: string[] } = {}): ThreadMessageLike[] {
+  const out: ThreadMessageLike[] = [];
+  let cur: Building | null = null;
+  let lastUser = "";
+  let userAt = "";
+  const close = () => {
+    if (!cur) return;
+    out.push(finish(cur, false));
+    cur = null;
+  };
+  const open = (e: ChatEvent): Building => {
+    if (cur) return cur;
+    cur = {
+      id: lastUser ? "t" + lastUser : "a" + (e.seq ?? 0),
+      parts: [],
+      turn: { sig: "", thought: {}, took: {}, notices: [] },
+      last: e.seq ?? 0,
+      cancelled: false,
+      calls: new Map(),
+      asked: new Map(),
+      prevAt: lastUser && userAt ? userAt : e.at,
+    };
+    lastUser = "";
+    return cur;
+  };
+  for (const e of events) {
+    if (e.kind === "user") {
+      close();
+      lastUser = String(e.seq ?? out.length);
+      userAt = e.at;
+      out.push({ id: "u" + lastUser, role: "user", content: [{ type: "text", text: e.text || "" }], createdAt: new Date(e.at) });
+      continue;
+    }
+    if (e.kind === "delta" || e.kind === "state") continue;
+    const b = open(e);
+    if (!b.turn.started && userAt) b.turn.started = userAt;
+    b.last = e.seq ?? b.last;
+    switch (e.kind) {
+      case "text":
+        b.parts.push({ type: "text", text: e.text || "" });
+        break;
+      case "thinking":
+        b.turn.thought[b.parts.length] = Math.round(secs(b.prevAt, e.at));
+        b.parts.push({ type: "reasoning", text: e.text || "" });
+        break;
+      case "tool_use": {
+        const id = e.tool_id || "tool-" + (e.seq ?? b.parts.length);
+        b.calls.set(id, b.parts.length);
+        b.asked.set(id, e.at);
+        const args = (e.input && typeof e.input === "object" ? e.input : {}) as Record<string, unknown>;
+        b.parts.push({ type: "tool-call", toolCallId: id, toolName: e.tool || "", args: args as never, argsText: JSON.stringify(e.input ?? {}) });
+        break;
+      }
+      case "tool_result": {
+        const i = b.calls.get(e.tool_id || "");
+        if (i === undefined) break;
+        const p = b.parts[i] as Extract<Part, { type: "tool-call" }>;
+        b.parts[i] = { ...p, result: e.text ?? "", isError: !!e.is_error };
+        const at = b.asked.get(e.tool_id || "");
+        if (at) b.turn.took[e.tool_id || ""] = secs(at, e.at);
+        break;
+      }
+      case "permission":
+        b.turn.waiting = { tool: e.tool || e.permission?.tool || "", input: e.permission?.input };
+        break;
+      case "permission_answer":
+        b.turn.waiting = undefined;
+        break;
+      case "cost":
+        b.turn.cost = e.cost_usd;
+        break;
+      case "notice":
+        if (e.code === "interrupted") b.cancelled = true;
+        else b.turn.notices.push({ code: e.code, text: e.text });
+        break;
+      case "turn_end":
+        b.turn.waiting = undefined;
+        if (b.turn.started) b.turn.seconds = Math.round(secs(b.turn.started, e.at));
+        b.ended = { complete: !e.is_error && (e.subtype === "success" || !e.subtype), error: e.is_error ? e.text || e.subtype : undefined };
+        if (b.ended.error) b.turn.error = b.ended.error;
+        close();
+        continue;
+    }
+    b.prevAt = e.at;
+  }
+  const parts = opts.draft?.parts || [];
+  if (parts.length > 0 || opts.running) {
+    const at = parts[0]?.at || new Date().toISOString();
+    const b = cur ?? open({ kind: "draft", at, seq: (opts.draft?.after ?? 0) + 0.5 });
+    if (!b.turn.started && userAt) b.turn.started = userAt;
+    for (const d of parts) if (d.text) b.parts.push({ type: d.block === "thinking" ? "reasoning" : "text", text: d.text });
+    out.push(finish(b, !!opts.running, parts.reduce((n, d) => n + (d.text?.length || 0), 0)));
+    cur = null;
+  }
+  close();
+  for (const [i, text] of (opts.pending || []).entries()) out.push({ id: "p" + i, role: "user", content: [{ type: "text", text }], metadata: { isOptimistic: true } });
+  return out;
+}
+
+function finish(b: Building, running: boolean, live = 0): ThreadMessageLike {
+  let status: ThreadMessageLike["status"];
+  if (running) status = { type: "running" };
+  else if (b.cancelled) status = { type: "incomplete", reason: "cancelled" };
+  else if (b.ended?.complete) status = { type: "complete", reason: "stop" };
+  else if (b.ended) status = { type: "incomplete", reason: "error", error: b.ended.error };
+  else status = { type: "incomplete", reason: b.turn.notices.length ? "error" : "other" };
+  b.turn.sig = [b.last, b.parts.length, live, status.type, b.turn.waiting ? "w" : "", b.turn.notices.length].join(":");
+  return { id: b.id, role: "assistant", content: b.parts, status, metadata: { custom: { kamar: b.turn } } };
+}
+
+// addDelta adds a fragment of what Claude writes to the draft, joined to the part before when it is of the same block.
+export function addDelta(draft: Draft | null, after: number, e: ChatEvent): Draft {
+  const parts = draft && draft.after === after ? draft.parts.slice() : [];
+  const prev = parts[parts.length - 1];
+  if (prev && prev.block === e.block) parts[parts.length - 1] = { ...prev, text: (prev.text || "") + (e.text || "") };
+  else parts.push({ kind: "delta", block: e.block, at: e.at, text: e.text || "" });
+  return { after, parts };
+}
+
+// turnOf is what kamar added to an assistant message.
+export function turnOf(m: { metadata?: { custom?: Record<string, unknown> } }): Turn | undefined {
+  return m.metadata?.custom?.kamar as Turn | undefined;
+}
+
+// Tools are grouped, in a turn's summary, by what they did.
+export type ToolKind = "command" | "read" | "edit" | "search" | "web" | "agent" | "kamar" | "mcp" | "other";
+
+export function toolKind(name: string): ToolKind {
+  if (name === "Bash" || name === "BashOutput" || name === "KillShell") return "command";
+  if (name === "Read" || name === "NotebookRead" || name === "LS") return "read";
+  if (["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(name)) return "edit";
+  if (name === "Grep" || name === "Glob") return "search";
+  if (name === "WebFetch" || name === "WebSearch") return "web";
+  if (name === "Task" || name === "Agent") return "agent";
+  const mcp = mcpName(name);
+  if (mcp) return mcp.kamar ? "kamar" : "mcp";
+  return "other";
+}
+
+// mcpName splits the name Claude Code gives a tool of an MCP server, mcp__<server>__<tool>, and says whether the
+// server is kamar's own.
+export function mcpName(name: string): { server: string; tool: string; kamar: boolean } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  if (!m) return null;
+  const server = m[1].replace(/^plugin_[^_]+_/, "");
+  return { server, tool: m[2], kamar: server === "kamar" };
+}
+
+// toolCounts counts the tools of a turn by kind, for its summary.
+export function toolCounts(names: string[]): Partial<Record<ToolKind, number>> {
+  const out: Partial<Record<ToolKind, number>> = {};
+  for (const n of names) {
+    const k = toolKind(n);
+    out[k] = (out[k] || 0) + 1;
+  }
+  return out;
+}
+
+// toolSubject is the one thing a tool call is about, to show beside its name: the command, the file, the pattern.
+export function toolSubject(name: string, args: Record<string, unknown> | undefined): string {
+  const a = args || {};
+  const s = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : "");
+  switch (toolKind(name)) {
+    case "command":
+      return s("command") || s("bash_id") || s("shell_id");
+    case "read":
+    case "edit":
+      return s("file_path") || s("notebook_path") || s("path");
+    case "search":
+      return s("pattern") + (s("path") ? "  " + s("path") : "");
+    case "web":
+      return s("url") || s("query");
+    case "agent":
+      return s("description");
+  }
+  return s("description") || s("command") || s("query") || s("id") || "";
+}
+
+export interface DiffLine {
+  sign: "+" | "-";
+  text: string;
+}
+
+// diffOf is what an edit tool changes, as lines taken out and put in, or null for a tool that edits nothing.
+export function diffOf(name: string, args: Record<string, unknown> | undefined): DiffLine[] | null {
+  const a = args || {};
+  const lines = (sign: "+" | "-", v: unknown) =>
+    typeof v === "string" && v !== "" ? v.replace(/\n$/, "").split("\n").map((text) => ({ sign, text })) : [];
+  switch (name) {
+    case "Edit":
+      return [...lines("-", a.old_string), ...lines("+", a.new_string)];
+    case "MultiEdit":
+      return ((a.edits as { old_string?: string; new_string?: string }[]) || []).flatMap((e) => [...lines("-", e.old_string), ...lines("+", e.new_string)]);
+    case "Write":
+      return lines("+", a.content);
+    case "NotebookEdit":
+      return lines("+", a.new_source);
+  }
+  return null;
+}
+
+// kamarRef is the task or the pull request a call to one of kamar's own tools is about, from its arguments or its
+// result.
+export function kamarRef(tool: string, args: Record<string, unknown> | undefined, result: unknown): { task?: string; pull?: string } {
+  const a = args || {};
+  const text = typeof result === "string" ? result : "";
+  if (/pull/.test(tool)) {
+    const repo = typeof a.repo === "string" ? a.repo : "";
+    const n = typeof a.number === "number" || typeof a.number === "string" ? String(a.number) : "";
+    if (repo.includes("/") && n) return { pull: `/pulls/${repo}/${n}` };
+    const url = /github\.com\/([^/\s"]+)\/([^/\s"]+)\/pull\/(\d+)/.exec(text);
+    if (url) return { pull: `/pulls/${url[1]}/${url[2]}/${url[3]}` };
+    return {};
+  }
+  if (/task/.test(tool)) {
+    if (typeof a.id === "string" && a.id) return { task: a.id };
+    const m = /"id"\s*:\s*"([0-9a-z-]{6,})"/i.exec(text);
+    if (m) return { task: m[1] };
+  }
+  return {};
+}
+
+// day is which group of the list a conversation changed in: today, yesterday, this week or earlier.
+export function day(at: string, now = new Date()): "today" | "yesterday" | "week" | "earlier" {
+  const d = new Date(at);
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const t = d.getTime();
+  if (t >= start) return "today";
+  if (t >= start - 86400000) return "yesterday";
+  if (t >= start - 6 * 86400000) return "week";
+  return "earlier";
+}

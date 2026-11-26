@@ -1,0 +1,231 @@
+import { useAuiState, type ToolCallMessagePartProps } from "@assistant-ui/react";
+import { Bot, Check, ChevronRight, FileText, Globe, Pencil, Plug, Search, SquareTerminal, Wrench, X } from "lucide-react";
+import { useState, type PropsWithChildren, type ReactNode } from "react";
+import { useData, type TaskLine } from "../api";
+import { diffOf, kamarRef, mcpName, toolCounts, toolKind, toolSubject, turnOf, type ToolKind, type Turn } from "../chat";
+import { t, tn, type Key } from "../i18n";
+import { link } from "../router";
+import { Markdown } from "./Markdown";
+import { StatusIcon } from "./Status";
+
+const icons: Record<ToolKind, typeof Wrench> = {
+  command: SquareTerminal,
+  read: FileText,
+  edit: Pencil,
+  search: Search,
+  web: Globe,
+  agent: Bot,
+  kamar: Plug,
+  mcp: Plug,
+  other: Wrench,
+};
+
+function useTurn(): Turn | undefined {
+  return useAuiState((s) => turnOf(s.message));
+}
+
+const seconds = (s: number) => (s < 10 ? s.toLocaleString(undefined, { maximumFractionDigits: 1 }) : String(Math.round(s))) + " s";
+
+export function TextPart({ text }: { text: string }) {
+  return <Markdown text={text} />;
+}
+
+export function ReasoningPart({ text }: { text: string }) {
+  return (
+    <div className="ch-thought">
+      <Markdown text={text} />
+    </div>
+  );
+}
+
+// ReasoningGroup is what Claude thought, folded under how long it took.
+export function ReasoningGroup({ startIndex, endIndex, children }: PropsWithChildren<{ startIndex: number; endIndex: number }>) {
+  const [open, setOpen] = useState(false);
+  const turn = useTurn();
+  const live = useAuiState((s) => s.message.status?.type === "running" && s.message.parts.length - 1 === endIndex);
+  const took = turn?.thought[startIndex];
+  return (
+    <div className={"ch-fold" + (open ? " open" : "")}>
+      <button className="ch-fold-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <ChevronRight size={13} />
+        {live ? t("chat.thinking") : took ? t("chat.thought", { n: took }) : t("chat.thoughtShort")}
+      </button>
+      {open && <div className="ch-fold-body">{children}</div>}
+    </div>
+  );
+}
+
+// ToolGroup is the tools Claude used one after another: a few show as they are, more fold under what they did, unless
+// one of them changed something, which stays in sight.
+export function ToolGroup({ startIndex, endIndex, children }: PropsWithChildren<{ startIndex: number; endIndex: number }>) {
+  const names = useAuiState((s) =>
+    s.message.parts
+      .slice(startIndex, endIndex + 1)
+      .map((p) => (p.type === "tool-call" ? p.toolName : ""))
+      .join("\n"),
+  );
+  const running = useAuiState((s) => s.message.status?.type === "running" && s.message.parts.length - 1 === endIndex);
+  const [open, setOpen] = useState<boolean | null>(null);
+  const tools = names.split("\n").filter(Boolean);
+  if (tools.length < 3 || tools.some((n) => ["edit", "kamar", "agent"].includes(toolKind(n)))) return <>{children}</>;
+  const shown = open ?? running;
+  return (
+    <div className={"ch-fold" + (shown ? " open" : "")}>
+      <button className="ch-fold-head" onClick={() => setOpen(!shown)} aria-expanded={shown}>
+        <ChevronRight size={13} />
+        {summary(tools)}
+      </button>
+      {shown && <div className="ch-fold-body ch-tools">{children}</div>}
+    </div>
+  );
+}
+
+// summary says what a run of tools did, as "Ran 4 commands and read 3 files".
+export function summary(tools: string[]): string {
+  const counts = toolCounts(tools);
+  const order: ToolKind[] = ["command", "read", "edit", "search", "web", "agent", "kamar", "mcp", "other"];
+  const parts = order.filter((k) => counts[k]).map((k) => tn(("chat.did." + k) as Key, counts[k]!));
+  if (parts.length === 0) return "";
+  const said = parts.length === 1 ? parts[0] : parts.slice(0, -1).join(", ") + t("chat.and") + parts[parts.length - 1];
+  return said[0].toUpperCase() + said.slice(1);
+}
+
+// ToolCard is a call to a tool, folded to its name and what it is about, open to its input and its result: a command
+// and what it printed, an edit as its diff, a call to kamar as the task or pull request it is about.
+export function ToolCard(props: ToolCallMessagePartProps) {
+  const { toolName, toolCallId, args, result, isError, status } = props;
+  const kind = toolKind(toolName);
+  const turn = useTurn();
+  const waiting = useAuiState((s) => !!turnOf(s.message)?.waiting && s.message.status?.type === "running");
+  const [open, setOpen] = useState<boolean | null>(null);
+  const done = result !== undefined;
+  const failed = !!isError;
+  const running = !done && status.type === "running";
+  const a = (args || {}) as Record<string, unknown>;
+  const output = typeof result === "string" ? result : result === undefined ? "" : JSON.stringify(result, null, 2);
+  const mcp = mcpName(toolName);
+  if (kind === "kamar" && mcp) {
+    const ref = kamarRef(mcp.tool, a, result);
+    if (ref.task || ref.pull) return <KamarCard tool={mcp.tool} task={ref.task} pull={ref.pull} failed={failed} />;
+  }
+  const diff = diffOf(toolName, a);
+  const shown = open ?? (failed || (kind === "command" && (done || running)));
+  const Icon = icons[kind];
+  const subject = toolSubject(toolName, a);
+  const took = turn?.took[toolCallId];
+  const added = diff?.filter((l) => l.sign === "+").length || 0;
+  const removed = diff?.filter((l) => l.sign === "-").length || 0;
+  return (
+    <div className={"ch-tool" + (shown ? " open" : "") + (failed ? " failed" : "")}>
+      <button className="ch-tool-head" onClick={() => setOpen(!shown)} aria-expanded={shown}>
+        <ChevronRight size={13} className="ch-chev" />
+        <Icon size={14} />
+        <b>{mcp ? mcp.server + " · " + mcp.tool : toolLabel(toolName)}</b>
+        <span className="ch-tool-sub">{subject}</span>
+        <span className="ch-tool-end">
+          {diff && (
+            <span className="ch-diffstat">
+              <span className="add">+{added}</span> <span className="del">−{removed}</span>
+            </span>
+          )}
+          {took !== undefined && took >= 0.05 && <span>{seconds(took)}</span>}
+          {failed ? <X size={14} className="ch-bad" /> : done ? <Check size={14} className="ch-ok" /> : running && !waiting ? <span className="ch-spin" /> : null}
+        </span>
+      </button>
+      {shown && (
+        <div className="ch-tool-body">
+          {kind === "command" && typeof a.command === "string" && <pre className="ch-cmd">{a.command}</pre>}
+          {diff ? (
+            <pre className="ch-diff">
+              {diff.slice(0, 400).map((l, i) => (
+                <div key={i} className={l.sign === "+" ? "add" : "del"}>
+                  <span>{l.sign}</span>
+                  {l.text || " "}
+                </div>
+              ))}
+            </pre>
+          ) : (
+            kind !== "command" && Object.keys(a).length > 0 && <pre className="ch-args">{JSON.stringify(a, null, 2)}</pre>
+          )}
+          {output && kind !== "edit" && <pre className={"ch-out" + (failed ? " failed" : "")}>{output}</pre>}
+          {output && kind === "edit" && failed && <pre className="ch-out failed">{output}</pre>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function toolLabel(name: string): string {
+  return name === "Task" || name === "Agent" ? t("chat.subagent") : name;
+}
+
+const kamarVerbs: Record<string, Key> = {
+  add_task: "chat.kamar.add_task",
+  start_task: "chat.kamar.start_task",
+  cancel_task: "chat.kamar.cancel_task",
+  answer_task: "chat.kamar.answer_task",
+  publish_task: "chat.kamar.publish_task",
+};
+
+// KamarCard is a call to one of kamar's tools as the task or the pull request it is about.
+function KamarCard({ tool, task, pull, failed }: { tool: string; task?: string; pull?: string; failed: boolean }) {
+  const { data } = useData<TaskLine>(task ? "/tasks/" + task : null);
+  const verb = kamarVerbs[tool] ? t(kamarVerbs[tool]) : pull ? t("chat.kamar.pull") : t("chat.kamar.task");
+  const to = task ? "/tasks/" + task : pull!;
+  return (
+    <div className={"ch-kamar" + (failed ? " failed" : "")}>
+      <div className="ch-kamar-head">
+        <img src="/icon.svg" alt="" />
+        <b>kamar</b> · {verb}
+      </div>
+      <a className="ch-kamar-body" {...link(to)}>
+        {data ? <StatusIcon state={data.state} /> : <span className="ch-kamar-dot" />}
+        <span className="ch-kamar-text">
+          <b>{data?.task.split("\n")[0] || (task ? task : pull)}</b>
+          {data && (
+            <span>
+              {task} · {data.repo}
+              {data.machine ? " · " + data.machine : ""}
+            </span>
+          )}
+        </span>
+        <span className="ch-kamar-open">{t("chat.open")}</span>
+      </a>
+    </div>
+  );
+}
+
+// Waiting says Claude waits for the user's permission to use a tool, and for what.
+export function Waiting({ turn }: { turn: Turn }) {
+  if (!turn.waiting) return null;
+  const subject = toolSubject(turn.waiting.tool, (turn.waiting.input || {}) as Record<string, unknown>);
+  return (
+    <div className="ch-ask">
+      <div className="ch-ask-head">{t("chat.asks", { tool: turn.waiting.tool })}</div>
+      {subject && <pre className="ch-cmd">{subject}</pre>}
+      <p>{t("chat.asksLater")}</p>
+    </div>
+  );
+}
+
+export function Notices({ turn }: { turn: Turn }): ReactNode {
+  return turn.notices.map((n, i) => (
+    <div key={i} className="ch-notice">
+      {noticeText(n.code, n.text)}
+    </div>
+  ));
+}
+
+function noticeText(code?: string, text?: string): string {
+  switch (code) {
+    case "ended":
+      return t("chat.notice.ended") + (text ? ": " + text : "");
+    case "restarted":
+      return t("chat.notice.restarted");
+    case "not_started":
+      return t("chat.notice.notStarted") + (text ? ": " + text : "");
+    case "lost":
+      return t("chat.notice.lost", { machine: text || "" });
+  }
+  return text || "";
+}
