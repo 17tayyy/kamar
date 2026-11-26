@@ -191,7 +191,7 @@ function useKeyboard(on: boolean) {
   }, [on]);
 }
 
-// ChatId is the conversation a thread shows, for its messages to fetch their files.
+// ChatId is the conversation a thread shows, for its messages to fetch their files, which went once it was closed.
 const ChatId = createContext("");
 
 // toSend is what the box holds as a message carries it: the text with what it mentions, and the files.
@@ -358,7 +358,7 @@ function Thread({ id }: { id: string }) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <BoxProvider box={box} sendFiles={() => say("")} dictation={!!settings?.dictation}>
-        <ChatId.Provider value={id}>
+        <ChatId.Provider value={c?.state === "closed" ? "" : id}>
           <ThreadPrimitive.Root className={"ch-page" + (drop.over ? " dropping" : "")} {...drop.props}>
             <Head chat={c} seconds={seconds} />
             <div className="ch-scroll" ref={stick.scrollRef}>
@@ -531,7 +531,7 @@ function UserMessage() {
   const text = useAuiState((s) => s.message.parts.map((p) => (p.type === "text" ? p.text : "")).join(""));
   const id = useContext(ChatId);
   const split = useMemo(() => splitMentions(text), [text]);
-  const file = (fid?: string) => (fid ? `/api/chats/${encodeURIComponent(id)}/files/${encodeURIComponent(fid)}` : undefined);
+  const file = (fid?: string) => (fid && id ? `/api/chats/${encodeURIComponent(id)}/files/${encodeURIComponent(fid)}` : undefined);
   return (
     <MessagePrimitive.Root className={"ch-msg ch-user" + (pending ? " pending" : "")}>
       {(files?.length || split.mentions.length) > 0 && (

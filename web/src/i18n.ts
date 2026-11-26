@@ -2171,7 +2171,7 @@ const en = {
   "chat.settings.idle": "Stops after",
   "chat.settings.idleDesc": "How long Claude Code waits for you before it stops; your next message starts it again where it was. Such as 30m or 2h.",
   "chat.settings.attach": "Files a message carries",
-  "chat.settings.attachDesc": "The most megabytes of files a message may carry, from 1 to 40.",
+  "chat.settings.attachDesc": "The most megabytes of files a message may carry, from 1 to 40. kamar's server keeps a copy of each to show it in the thread, and removes it, with the one where Claude Code ran, once the conversation is closed.",
   "chat.settings.dictation": "Dictation",
   "chat.settings.dictationDesc": "A microphone in the box, only where the browser turns speech into text on the device itself: no audio leaves it.",
 };
@@ -4351,7 +4351,7 @@ const es: Record<Key, string> = {
   "chat.settings.idle": "Se para tras",
   "chat.settings.idleDesc": "Cuánto te espera Claude Code antes de pararse; tu siguiente mensaje lo arranca donde estaba. Por ejemplo 30m o 2h.",
   "chat.settings.attach": "Archivos por mensaje",
-  "chat.settings.attachDesc": "Los megas de archivos que puede llevar un mensaje, de 1 a 40.",
+  "chat.settings.attachDesc": "Los megas de archivos que puede llevar un mensaje, de 1 a 40. El servidor de kamar guarda una copia de cada uno para enseñarlo en el hilo y la borra, junto con la del ordenador donde corrió Claude Code, al cerrar la conversación.",
   "chat.settings.dictation": "Dictado",
   "chat.settings.dictationDesc": "Un micrófono en la caja, solo donde el navegador pasa la voz a texto en el propio dispositivo: el audio no sale de él.",
 };

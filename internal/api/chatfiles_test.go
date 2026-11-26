@@ -105,6 +105,19 @@ func TestFilesAttachedReachClaudeAndShowInTheThread(t *testing.T) {
 			t.Errorf("file %s = %d", bad, code)
 		}
 	}
+
+	// Closing the conversation takes away the server's copies of its files, and those where it ran.
+	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/close", `{}`); code != http.StatusOK {
+		t.Fatalf("closing = %d", code)
+	}
+	if code, _, _ := k.get("/api/chats/" + c.ID + "/files/" + said.Files[0].ID); code != http.StatusNotFound {
+		t.Errorf("the screenshot once closed = %d", code)
+	}
+	chattest.Eventually(t, "the files to go", func() bool {
+		_, err := os.Stat(files)
+		_, kept := os.Stat(k.s.attachmentsDir(c.ID))
+		return os.IsNotExist(err) && os.IsNotExist(kept)
+	})
 }
 
 func TestAMessageCarriesNoMoreFilesThanTheSettingsLet(t *testing.T) {
@@ -172,5 +185,44 @@ func TestHowMuchAMessageCarriesAndDictationAreSettings(t *testing.T) {
 	k.do("POST", "/api/settings", `{"chat":{"server_slots":2,"attach_mb":20,"dictation":true}}`)
 	if c := k.s.Config.Get().Chat; c.AttachMB != 0 || c.Dictation != nil {
 		t.Errorf("the defaults are written in kamar.yaml: %+v", c)
+	}
+}
+
+func TestMessagesWithLargeFilesReachAComputerOnePollEach(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	w := k.worker("desk", 1)
+	c := k.newChat(`{"text":"hi"}`)
+	if cmds := w.poll(); len(cmds) != 2 {
+		t.Fatalf("the computer got %+v", cmds)
+	}
+	big := b64(make([]byte, 5<<20))
+	for i := range 3 {
+		body := fmt.Sprintf(`{"text":"part %d","files":[{"name":"big.bin","data":%q}]}`, i, big)
+		if code, out := k.do("POST", "/api/chats/"+c.ID+"/messages", body); code != http.StatusAccepted {
+			t.Fatalf("message %d = %d %s", i, code, out)
+		}
+	}
+	k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"small"}`)
+	var got []string
+	for range 4 {
+		cmds := w.poll(c.ID)
+		if len(cmds) == 0 {
+			break
+		}
+		size := 0
+		for _, cmd := range cmds {
+			size += len(cmd.Data)
+			var m chat.Message
+			json.Unmarshal(cmd.Data, &m)
+			got = append(got, cmd.Kind+":"+m.Text)
+		}
+		if len(cmds) > 1 && size > chatPollBytes {
+			t.Errorf("one poll handed %d commands of %d bytes", len(cmds), size)
+		}
+	}
+	if want := "say:part 0,say:part 1,say:part 2,write:"; strings.Join(got, ",") != want {
+		t.Errorf("the computer got %v, want %s", got, want)
 	}
 }

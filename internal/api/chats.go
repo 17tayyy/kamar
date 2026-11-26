@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,10 @@ import (
 // The user's conversations with Claude Code run on one of the user's computers when one has a free slot, where each
 // takes one of its slots, or else on kamar's server, in slots of their own. What their Claude Code says goes to each
 // conversation's own stream, never to /api/events: only a conversation's change of state is told there, as changed.
+
+// chatPollBytes is about the most a computer is handed at once of what to do with its conversations: the files of a
+// message take up to chat.attach_mb, so those of several go one poll each, within what kamar worker reads of an answer.
+const chatPollBytes = 8 << 20
 
 // chatStartPatience is how long a computer may take to start a conversation's Claude Code before kamar gives up.
 const chatStartPatience = 45 * time.Second
@@ -814,6 +819,10 @@ func (s *Server) closeChat(w http.ResponseWriter, r *http.Request) {
 	if c.State != store.ChatClosed {
 		s.setChatState(c.ID, store.ChatClosed)
 	}
+	// The copies of the files the user attached, kept to show them in the thread, go with it.
+	if err := os.RemoveAll(s.attachmentsDir(c.ID)); err != nil {
+		log.Printf("conversation %s: removing its files: %v", c.ID, err)
+	}
 	// Its Claude Code stops, and its worktree goes, where it runs, even when it no longer runs: on the computer once
 	// it next asks.
 	if c.Machine == "" {
@@ -1045,7 +1054,7 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
 		woken := s.workerWoken(d.ID)
-		cmds, err := s.Store.TakeChatCommands(d.ID)
+		cmds, err := s.Store.TakeChatCommands(d.ID, chatPollBytes)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return

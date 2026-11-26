@@ -14,7 +14,7 @@ import (
 )
 
 // The files the user attaches to a message reach Claude Code with it, where it runs; kamar's server keeps a copy of
-// each, in chat-attachments/<conversation>/<id>, for the apps to show in the thread.
+// each, in chat-attachments/<conversation>/<id>, for the apps to show in the thread until the conversation is closed.
 
 // readSaid reads what the user says to a conversation: its text, and the files attached to it, as base64, up to what
 // chat.attach_mb lets a message carry.
