@@ -32,7 +32,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
 
   function choose(n: number) {
     const o = q.ask.options[n - 1];
-    if (!o || chosen || !open) return;
+    if (!o || chosen || !open || (o.do === "talk" && a?.choice === "talk")) return;
     setChosen(n);
     const note = why.trim();
     later(
@@ -44,6 +44,8 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
           setChosen(undefined);
           throw e;
         }
+        // Talking it over leaves the question open, to answer later.
+        if (o.do === "talk") setChosen(undefined);
         changed();
       },
       { sub: pq.title, onUndo: () => setChosen(undefined) },
@@ -144,7 +146,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
           </button>
           {keys && (
             <span className="dc-keys">
-              <Kbd k="1–3" label={t("decision.keys.pick")} />
+              <Kbd k={a?.choice === "talk" ? "1–2" : "1–3"} label={t("decision.keys.pick")} />
             </span>
           )}
         </div>
