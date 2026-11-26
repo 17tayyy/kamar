@@ -1,0 +1,175 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+var farewell = factory.Decision{Question: "Should the farewell say adiós or hasta luego?", Context: "Both fit.",
+	Options:     []factory.Option{{Label: "adiós", Effect: "Short."}, {Label: "hasta luego", Effect: "Friendlier."}},
+	Recommended: 1}
+
+var reviewerStop = factory.Decision{Question: "The reviewer still finds problems after 2 rounds. How does the task go on?",
+	Options: []factory.Option{
+		{Label: "Another round with what the reviewer asks", Effect: "The agent fixes it.", Do: factory.DoGoOn, Say: "Do another round.\n\n- [major] a.go:1: the problem"},
+		{Label: "Open the PR as it is", Effect: "kamar opens it.", Do: factory.DoPublish},
+		{Label: "I'll look at it myself", Effect: "It waits.", Do: factory.DoLook},
+		{Label: "Cancel the task", Effect: "It ends.", Do: factory.DoCancel},
+	}, Recommended: 1}
+
+// waitingOn adds a task that ended in state with its agent's session and worktree, waiting on d.
+func waitingOn(t *testing.T, s *Server, state store.State, d factory.Decision, why string) string {
+	t.Helper()
+	task, err := s.Store.Add(store.Task{Source: src, Text: "Say goodbye"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Store.Start(task.ID)
+	r := factory.Report{Decision: &d, Worktree: repo.Worktree{Dir: "/w/" + task.ID, Branch: "kamar/" + task.ID},
+		Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: "Two fit.", SessionID: "s-" + task.ID}}}}
+	if state == store.Waiting {
+		r.Question = d.Text()
+	} else {
+		r.NeedsHuman, r.Why = true, why
+	}
+	report, _ := json.Marshal(r)
+	if err := s.Store.Finish(task.ID, state, report, ""); err != nil {
+		t.Fatal(err)
+	}
+	return task.ID
+}
+
+func TestATaskShowsTheDecisionItWaitsOn(t *testing.T) {
+	s, _ := world(t)
+	asks := waitingOn(t, s, store.Waiting, farewell, "")
+	stuck := waitingOn(t, s, store.NeedsHuman, reviewerStop, "the reviewer still finds problems after 2 rounds")
+
+	var st statusView
+	callOK(t, s, "status", `{}`, &st)
+	if len(st.Waiting) != 1 || st.Waiting[0].ID != asks || st.Waiting[0].Decision == nil {
+		t.Fatalf("waiting = %+v", st.Waiting)
+	}
+	d := st.Waiting[0].Decision
+	if d.Question != farewell.Question || d.Recommended != 1 || len(d.Options) != 2 || d.Options[1] != (optionView{Option: 2, Label: "hasta luego", Effect: "Friendlier."}) {
+		t.Errorf("the decision in the status = %+v", d)
+	}
+	if st.Waiting[0].Question == "" {
+		t.Error("the question in words is gone")
+	}
+	found := false
+	for _, l := range st.Ended {
+		if l.ID == stuck {
+			found = l.Decision != nil && len(l.Decision.Options) == 4 && l.Decision.Options[0].Label == "Another round with what the reviewer asks"
+		}
+	}
+	if !found {
+		t.Errorf("the task that needs a person has no decision in the status: %+v", st.Ended)
+	}
+
+	var v taskView
+	callOK(t, s, "get_task", `{"id":"`+stuck+`"}`, &v)
+	if v.Decision == nil || v.Decision.Recommended != 1 || len(v.Decision.Options) != 4 {
+		t.Errorf("get_task's decision = %+v", v.Decision)
+	}
+	raw, _ := call(t, s, "get_task", `{"id":"`+stuck+`","short":true}`)
+	if !strings.Contains(raw, `"decision":`) || strings.Contains(raw, "Do another round") {
+		t.Errorf("get_task short:\n%s", raw)
+	}
+}
+
+func TestAnsweringAnOptionReachesTheAgent(t *testing.T) {
+	s, _ := world(t)
+	id := waitingOn(t, s, store.Waiting, farewell, "")
+	var out map[string]any
+	callOK(t, s, "answer_task", `{"id":"`+id+`","option":2,"note":"Keep it lower case."}`, &out)
+	if out["state"] != string(store.Queued) || out["chose"] != "hasta luego" {
+		t.Errorf("answer_task = %+v", out)
+	}
+	got, _ := s.Store.Get(id)
+	if got.State != store.Queued || got.Reply != "The user chose: hasta luego\n\nThe user adds: Keep it lower case." {
+		t.Errorf("the task is %s with %q", got.State, got.Reply)
+	}
+
+	id = waitingOn(t, s, store.Waiting, farewell, "")
+	callOK(t, s, "answer_task", `{"id":"`+id+`","option":1}`, &out)
+	if got, _ := s.Store.Get(id); got.Reply != "The user chose: adiós" {
+		t.Errorf("without a note the agent hears %q", got.Reply)
+	}
+
+	id = waitingOn(t, s, store.Waiting, farewell, "")
+	callOK(t, s, "answer_task", `{"id":"`+id+`","answer":"Neither: say chao."}`, &out)
+	if got, _ := s.Store.Get(id); got.State != store.Queued || got.Reply != "Neither: say chao." {
+		t.Errorf("in words the agent hears %q", got.Reply)
+	}
+}
+
+func TestAnsweringAnOptionThatDoesNotFit(t *testing.T) {
+	s, ids := world(t)
+	id := waitingOn(t, s, store.Waiting, farewell, "")
+	for _, tc := range []struct{ args, says string }{
+		{`{"id":"` + id + `","option":3}`, "has 2 options"},
+		{`{"id":"` + id + `","option":5}`, "from 1 to 4"},
+		{`{"id":"` + id + `","option":1,"answer":"adiós"}`, "not both"},
+		{`{"id":"` + id + `","note":"lower case"}`, "a note goes with an option"},
+		{`{"id":"` + id + `"}`, "say in answer"},
+		{`{"id":"` + ids["done"] + `","option":1}`, "waits on no decision"},
+	} {
+		text, failed := call(t, s, "answer_task", tc.args)
+		if !failed || !strings.Contains(text, tc.says) {
+			t.Errorf("%s: %s", tc.args, text)
+		}
+	}
+	if got, _ := s.Store.Get(id); got.State != store.Waiting {
+		t.Errorf("a refused answer moved the task to %s", got.State)
+	}
+}
+
+func TestTheOptionsOfAStopDoWhatTheySay(t *testing.T) {
+	s, _ := world(t)
+	var published []string
+	s.Publish = func(_ context.Context, t store.Task) (github.Opened, error) {
+		published = append(published, t.ID)
+		return github.Opened{Number: 9, URL: "https://github.com/acme/api/pull/9"}, nil
+	}
+	why := "the reviewer still finds problems after 2 rounds"
+
+	again := waitingOn(t, s, store.NeedsHuman, reviewerStop, why)
+	var out map[string]any
+	callOK(t, s, "answer_task", `{"id":"`+again+`","option":1,"note":"Mind the tests."}`, &out)
+	got, _ := s.Store.Get(again)
+	if got.State != store.Queued || got.Reply != "The user chose: Another round with what the reviewer asks\n\nDo another round.\n\n- [major] a.go:1: the problem\n\nThe user adds: Mind the tests." {
+		t.Errorf("another round: %s with %q", got.State, got.Reply)
+	}
+
+	pr := waitingOn(t, s, store.NeedsHuman, reviewerStop, why)
+	callOK(t, s, "answer_task", `{"id":"`+pr+`","option":2}`, &out)
+	if len(published) != 1 || published[0] != pr || out["url"] != "https://github.com/acme/api/pull/9" {
+		t.Errorf("opening the PR: %v, %+v", published, out)
+	}
+	if text, failed := call(t, s, "answer_task", `{"id":"`+pr+`","option":2,"note":"now"}`); !failed || !strings.Contains(text, "a note would reach nobody") {
+		t.Errorf("a note with no agent to hear it: %s", text)
+	}
+
+	look := waitingOn(t, s, store.NeedsHuman, reviewerStop, why)
+	callOK(t, s, "answer_task", `{"id":"`+look+`","option":3}`, &out)
+	if got, _ := s.Store.Get(look); got.State != store.NeedsHuman || !strings.Contains(out["resume"].(string), "claude --resume s-"+look) {
+		t.Errorf("looking at it: %s, %+v", got.State, out)
+	}
+
+	cancel := waitingOn(t, s, store.NeedsHuman, reviewerStop, why)
+	callOK(t, s, "answer_task", `{"id":"`+cancel+`","option":4}`, &out)
+	if got, _ := s.Store.Get(cancel); got.State != store.Cancelled || out["state"] != string(store.Cancelled) {
+		t.Errorf("cancelling: %s, %+v", got.State, out)
+	}
+	if text, failed := call(t, s, "answer_task", `{"id":"`+cancel+`","option":1}`); !failed || !strings.Contains(text, "no longer waits") {
+		t.Errorf("choosing again once cancelled: %s", text)
+	}
+}

@@ -79,10 +79,10 @@ This session hears only of the tasks it queued or follows, never of everything k
   - **done**: tell the user in two or three lines what it did, its pull request, the gates and the reviewer's verdict,
     and offer to review it with them;
   - **asks the user**: send them a push notification, then give them the question as its agent put it, word for word,
-    with its options; never answer it yourself;
+    with its options, as a decision when it has one (see below); never answer it yourself;
   - **waits for a secret**: tell them which one and that they store it in kamar's app, on the task;
-  - **not done, needs a person or failed**: say why it stopped, in plain words, and propose what to do next, such as an
-    answer that unblocks it, a clearer task, or dropping it;
+  - **not done, needs a person or failed**: say why it stopped, in plain words; when it has a decision, ask it as
+    below, and otherwise propose what to do next, such as an answer that unblocks it, a clearer task, or dropping it;
   - **cancelled**: say so in one line.
 
 ## While it works and after
@@ -90,6 +90,12 @@ This session hears only of the tasks it queued or follows, never of everything k
 - A task may stop with a question for the user: tell them the question as its agent put it, with its options, and
   never answer it yourself, even when you think you know. Pass their words with `answer_task`; the same agent goes on
   where it was. The same goes for how a done task should change before its pull request merges.
+- A task that waits for the user, or needs a person, may have a `decision`: a short question, its context and 2 to 4
+  options numbered from 1, with one `recommended`. Ask it with AskUserQuestion as it is: its question and context word
+  for word, each option's label and effect as they are, the recommended one first with " (Recommended)" after its
+  label, and the others in their order. Then pass the option they picked with `answer_task` and `option`, its number
+  in the decision and not its place in your list, with what they add in `note`; when they pick none and say something
+  else, pass their words in `answer`. Never pick for the user, not even the recommended option.
 - A task may wait for a secret, such as an API key: the user pastes it in kamar's app, on the task, where it is kept
   sealed and reaches the agent without entering any conversation. Never ask for a secret here.
 - `publish_task` opens the pull request of a task that has none; it pushes to GitHub, so only when the user asks.

@@ -639,6 +639,14 @@ func rows(res sql.Result, err error) (int64, error) {
 	return res.RowsAffected()
 }
 
+// Drop cancels a task that waits for a person, as when the user picks to cancel it in the decision it waits on. Its
+// worktree and branch are left as they are.
+func (s *Store) Drop(id string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state IN (?, ?)`,
+		Cancelled, stamp(time.Now()), id, Waiting, NeedsHuman)
+	return affected(res, err, fmt.Errorf("task %s does not wait for a person", id))
+}
+
 // StopAsked reports whether someone asked to stop a task.
 func (s *Store) StopAsked(id string) (bool, error) {
 	var asked string

@@ -63,6 +63,8 @@ var (
 	writes   = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
 	stops    = map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
 	pushes   = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
+	// answers may have an agent go on, open a pull request or cancel the task, as the option the user picks says.
+	answers = map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}
 
 	idempotent = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
 )
@@ -139,7 +141,9 @@ var tools = []tool{
 			"(screenshots, videos and a log, each with the URL a paired device reads it at), its commits, its pull request " +
 			"and, when it stopped short, why; what its runs cost, an estimate at API prices, in all and by part (cost); and the notes its agent learned for the user's brain (notes), each kept by kamar on its own once the reviewer of the notes approved it, dropped by that reviewer with its reason, or waiting for the user. A task in the state waiting has a question for the user. With short, only where " +
 			"it stands: its state, why it stopped, each gate's result, the reviewer's verdict and findings, its pull request, " +
-			"the question it waits on and what it cost in all (cost_usd), without the rounds.",
+			"the question it waits on and what it cost in all (cost_usd), without the rounds. A task waiting for the user, or " +
+			"that needs a person, may have a decision: the question as a short choice of 2 to 4 options numbered from 1, " +
+			"with the one recommended; pass the option the user picks to answer_task.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg), "short": boolean("Only where the task stands, without its rounds.")}),
 		Annotations: readOnly,
 		run:         getTask,
@@ -220,13 +224,19 @@ var tools = []tool{
 		Description: "Pass the user's words to the agent of a task: the answer to the question it asked, for a task " +
 			"waiting for the user, whose question status and get_task give; or how to go on, for one that needed a " +
 			"person, was not done, failed or was stopped. The same agent goes on where it was, in its worktree and its " +
-			"session, where the task ran before. Only the user's own words, when they ask you to pass them on: never " +
-			"answer for the user, even when you think you know what they would say.",
-		InputSchema: object([]string{"id", "answer"}, map[string]any{
+			"session, where the task ran before. When the task waits on a decision, pass the option the user picked, " +
+			"with a note when they add something, or their answer in words when they pick none: an option of the agent's " +
+			"own question reaches it as \"The user chose: <label>\"; one of kamar's stops does what its effect says, " +
+			"which may be another round, opening the pull request as it is, leaving the task to the user or cancelling " +
+			"it. Only the user's own choice and words, when they ask you to pass them on: never answer or pick for the " +
+			"user, not even the recommended option, even when you think you know what they would say.",
+		InputSchema: object([]string{"id"}, map[string]any{
 			"id":     str(taskArg),
-			"answer": str("What the user says to the task's agent, in their words."),
+			"answer": str("What the user says to the task's agent, in their words. Give answer or option, not both."),
+			"option": integer("The option of the task's decision the user picked, from 1 to 4."),
+			"note":   str("With option, what the user adds for the task's agent, in their words."),
 		}),
-		Annotations: writes,
+		Annotations: answers,
 		run:         answerTask,
 	},
 	{
@@ -379,6 +389,8 @@ type taskLine struct {
 	Publishing bool `json:"publishing,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
 	Question string `json:"question,omitempty"`
+	// Decision is what the task waits on as a choice, when it waits for the user or needs a person.
+	Decision *decisionView `json:"decision,omitempty"`
 	// Secret is the name of a secret its agent asked for, which the user stores in kamar for it to go on.
 	Secret string `json:"secret,omitempty"`
 	// GatesPassed and Review say how the gates and the reviewer judged its last round, once it ended.
@@ -388,6 +400,28 @@ type taskLine struct {
 	// work, gates, try or review.
 	Round int    `json:"round,omitempty"`
 	Phase string `json:"phase,omitempty"`
+}
+
+// decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
+type decisionView struct {
+	Question    string       `json:"question"`
+	Context     string       `json:"context,omitempty"`
+	Options     []optionView `json:"options"`
+	Recommended int          `json:"recommended"`
+}
+
+type optionView struct {
+	Option int    `json:"option"`
+	Label  string `json:"label"`
+	Effect string `json:"effect,omitempty"`
+}
+
+func viewDecision(d factory.Decision) *decisionView {
+	v := &decisionView{Question: d.Question, Context: d.Context, Recommended: d.Recommended, Options: []optionView{}}
+	for i, o := range d.Options {
+		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect})
+	}
+	return v
 }
 
 type verdictLine struct {
@@ -415,6 +449,9 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		if r, ok := report(t); ok {
 			l.Question, l.Secret = r.Question, r.Secret
 		}
+	}
+	if r, ok := report(t); ok && r.Decision != nil && (t.State == store.Waiting || t.State == store.NeedsHuman) {
+		l.Decision = viewDecision(*r.Decision)
 	}
 	if r, ok := report(t); ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
 		last := r.Rounds[len(r.Rounds)-1]
@@ -1157,15 +1194,23 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	var a struct {
 		ID     string `json:"id"`
 		Answer string `json:"answer"`
+		Option int    `json:"option"`
+		Note   string `json:"note"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	a.Answer = strings.TrimSpace(a.Answer)
+	a.Answer, a.Note = strings.TrimSpace(a.Answer), strings.TrimSpace(a.Note)
 	switch {
-	case a.Answer == "":
-		return nil, errors.New("say in answer what to tell the task's agent")
-	case len(a.Answer) > 20000:
+	case a.Option != 0 && a.Answer != "":
+		return nil, errors.New("give the option the user picked or their answer in words, not both: what they add to an option goes in note")
+	case a.Option != 0 && (a.Option < 1 || a.Option > 4):
+		return nil, fmt.Errorf("option %d is not one of a decision's: they go from 1 to 4", a.Option)
+	case a.Option == 0 && a.Note != "":
+		return nil, errors.New("a note goes with an option: without one, say it all in answer")
+	case a.Option == 0 && a.Answer == "":
+		return nil, errors.New("say in answer what to tell the task's agent, or in option which of its decision's options the user picked")
+	case len(a.Answer) > 20000 || len(a.Note) > 20000:
 		return nil, errors.New("the answer is too long: keep it under 20000 characters")
 	}
 	t, err := s.Store.Get(a.ID)
@@ -1176,10 +1221,59 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
 	}
 	r, _ := report(t)
+	if a.Option != 0 {
+		return s.choose(ctx, t, r, a.Option, a.Note)
+	}
+	return s.goOn(ctx, t, r, a.Answer)
+}
+
+// choose does what the option n of the decision a task waits on says, with what the user adds in note.
+func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n int, note string) (any, error) {
+	d := r.Decision
+	switch {
+	case d == nil:
+		return nil, fmt.Errorf("task %s waits on no decision: pass the user's answer in words", t.ID)
+	case t.State != store.Waiting && t.State != store.NeedsHuman:
+		return nil, fmt.Errorf("task %s is %s: its decision no longer waits for the user", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
+	case n > len(d.Options):
+		return nil, fmt.Errorf("task %s's decision has %d options: pick one from 1 to %d", t.ID, len(d.Options), len(d.Options))
+	}
+	o := d.Options[n-1]
+	if note != "" && o.Do != "" && o.Do != factory.DoGoOn {
+		return nil, fmt.Errorf("option %d, %q, has no agent go on, so a note would reach nobody: pick it without one", n, o.Label)
+	}
+	switch o.Do {
+	case "", factory.DoGoOn:
+		out, err := s.goOn(ctx, t, r, d.Chosen(n, note))
+		if m, ok := out.(map[string]any); ok {
+			m["chose"] = o.Label
+		}
+		return out, err
+	case factory.DoPublish:
+		return publishTask(ctx, s, json.RawMessage(fmt.Sprintf(`{"id":%q}`, t.ID)))
+	case factory.DoLook:
+		resume, on := resumeOf(t, r)
+		out := map[string]any{"id": t.ID, "state": t.State, "chose": o.Label,
+			"note": "the task waits as it is; its agent goes on only with what the user tells it with answer_task"}
+		if resume != "" {
+			out["resume"], out["resume_on"] = resume, on
+		}
+		return out, nil
+	case factory.DoCancel:
+		if err := s.Store.Drop(t.ID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": t.ID, "state": store.Cancelled, "chose": o.Label}, nil
+	}
+	return nil, fmt.Errorf("option %d of task %s does what kamar does not know: %s", n, t.ID, o.Do)
+}
+
+// goOn has the agent of a task go on with what the user says.
+func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string) (any, error) {
 	if err := canGoOn(t, r, s.prState(t)); err != nil {
 		return nil, err
 	}
-	if err := s.Store.Answer(t.ID, a.Answer); err != nil {
+	if err := s.Store.Answer(t.ID, say); err != nil {
 		return nil, err
 	}
 	where := "kamar's server"
