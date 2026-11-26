@@ -65,6 +65,68 @@ func TestTheLinesOfClaudeCodeBecomeEvents(t *testing.T) {
 	}
 }
 
+// testdata/skill-hook-interrupt.jsonl is what Claude Code 2.1.327 wrote in a conversation with hooks that add context
+// on SessionStart, UserPromptSubmit and PostToolUse: a turn that loads a skill, and one the user stopped.
+func TestWhatClaudeCodeAddsAsTheUsersIsNoNotice(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "skill-hook-interrupt.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rd Reader
+	var evs []Event
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		for _, e := range rd.Line([]byte(line)).Events {
+			if e.Kept() {
+				evs = append(evs, e)
+			}
+		}
+	}
+	var notices []Event
+	var skill string
+	for _, e := range evs {
+		switch {
+		case e.Kind == Notice:
+			notices = append(notices, e)
+		case e.Kind == ToolUse && e.Tool == SkillTool:
+			skill = e.ToolID
+		}
+		if strings.Contains(e.Text, "hook context") {
+			t.Errorf("a hook's context is shown: %+v", e)
+		}
+	}
+	if len(notices) != 1 || notices[0].Code != NoticeInterrupted {
+		t.Errorf("notices %+v, want only the interruption", notices)
+	}
+	i := slices.IndexFunc(evs, func(e Event) bool { return e.Kind == ToolDetail })
+	if skill == "" || i < 0 || evs[i].ToolID != skill || !strings.Contains(evs[i].Text, "Base directory for this skill") ||
+		!strings.Contains(evs[i].Text, "# Greet") {
+		t.Errorf("the skill's instructions do not go with its call %q: %+v", skill, evs)
+	}
+}
+
+func TestAddedTextWithoutASkillIsNotShown(t *testing.T) {
+	var rd Reader
+	for _, line := range []string{
+		`{"type":"user","isMeta":true,"message":{"content":[{"type":"text","text":"<system-reminder>x</system-reminder>"}]}}`,
+		`{"type":"user","isSynthetic":true,"message":{"content":"some context"}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s-1","name":"Skill","input":{"skill":"a"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s-1","content":"Unknown skill: a","is_error":true}]}}`,
+		`{"type":"user","isSynthetic":true,"message":{"content":[{"type":"text","text":"later context"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s-2","name":"Skill","input":{"skill":"b"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s-2","content":"Launching skill: b"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`,
+		`{"type":"user","isMeta":true,"message":{"content":"<system-reminder>y</system-reminder>"}}`,
+		`{"type":"result","subtype":"success"}`,
+		`{"type":"user","isSynthetic":true,"message":{"content":"next turn's context"}}`,
+	} {
+		for _, e := range rd.Line([]byte(line)).Events {
+			if e.Kind == Notice || e.Kind == ToolDetail {
+				t.Errorf("%s gave %+v", line, e)
+			}
+		}
+	}
+}
+
 func TestAToolsOutputIsKeptUpToALimit(t *testing.T) {
 	big := strings.Repeat("é", maxOutput)
 	r := ReadLine([]byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"` + big + `"}]}}`))

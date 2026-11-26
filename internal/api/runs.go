@@ -180,6 +180,28 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"task": t.ID, "steps": steps})
 }
 
+// primeReader has rd read what it needs of the lines of a log before the part read now: the calls to Skill, and the
+// latest line, which may be the result of the call whose instructions come first in the part.
+func primeReader(rd *chat.Reader, before io.Reader) {
+	br := bufio.NewReaderSize(before, 64<<10)
+	var prev []byte
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(line) > 0 {
+			if prev != nil && bytes.Contains(prev, []byte(`"Skill"`)) {
+				rd.Line(prev)
+			}
+			prev = bytes.TrimSpace(line)
+		}
+		if err != nil {
+			break
+		}
+	}
+	if prev != nil {
+		rd.Line(prev)
+	}
+}
+
 // chatEvents reads the log of a run from offset on as the events of a conversation, up to its last whole line. An
 // offset past its end reads it again from the start.
 func chatEvents(path string, offset int64) (chatStep, error) {
@@ -198,6 +220,8 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 		return st, err
 	}
 	st.From, st.Size = offset, offset
+	var rd chat.Reader
+	primeReader(&rd, io.NewSectionReader(f, 0, offset))
 	br := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := br.ReadBytes('\n')
@@ -218,7 +242,7 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 			st.Events = append(st.Events, chat.Event{Kind: chat.User, Text: head.Text, At: head.At})
 			continue
 		}
-		for _, e := range chat.ReadLine(line).Events {
+		for _, e := range rd.Line(line).Events {
 			if e.Kept() {
 				// A run's log does not say when each line came.
 				e.At = time.Time{}

@@ -27,7 +27,7 @@ n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
 pwd > "$S/dir-$n"
 # A conversation of the user's (--permission-prompts host) stays alive, reading stream-json a line at a time, and
-# answers each message by a word in it: LIST runs ls with Bash, ASK asks the permission to touch chat-made.txt and does
+# answers each message by a word in it: LIST runs ls with Bash, SKILL loads a skill as Claude Code does, ASK asks the permission to touch chat-made.txt and does
 # what the answer says, QUESTION asks with AskUserQuestion which file to start with and says what was chosen, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
 # Edit and one of kamar's tools and answers in markdown, STREAM writes an answer over about twenty seconds; anything
 # else gets "Hello".
@@ -49,6 +49,14 @@ case " $* " in
 		[ -n "$started" ] || { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"verify-kamar-double"}'; started=1; }
 		case "$line" in
 		*LIST*) tool t-ls ls; output t-ls "$(ls | tr '\n' ' ')"; say "Those are the files in $(pwd)."; ended ;;
+		*SKILL*)
+			# As Claude Code 2.1.327 loads a skill: its result, then its instructions and a reminder as messages of the
+			# user's that it marks isSynthetic and isMeta.
+			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-skill","name":"Skill","input":{"skill":"greet"}}]}}'
+			emit '{"type":"user","session_id":"'$session'","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-skill","content":"Launching skill: greet"}]}}'
+			emit '{"type":"user","session_id":"'$session'","parent_tool_use_id":null,"isSynthetic":true,"message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: '"$PWD"'/.claude/skills/greet\n\n# Greet\n\nSay hello to the user in one short sentence."}]}}'
+			emit '{"type":"user","session_id":"'$session'","parent_tool_use_id":null,"isMeta":true,"message":{"role":"user","content":"<system-reminder>A reminder Claude Code adds.</system-reminder>"}}'
+			say "Hello! The greet skill says hi."; ended ;;
 		*QUESTION*)
 			q='{"questions":[{"question":"Which file should I start with?","header":"Start","options":[{"label":"README.md (Recommended)","description":"Short, and the first thing people read"},{"label":"greet.sh","description":"The script: changing it needs a test"},{"label":"Neither","description":"Leave the repository as it is"}],"multiSelect":false}]}'
 			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-ask","name":"AskUserQuestion","input":'"$q"'}]}}'

@@ -177,6 +177,13 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
         if (at) b.turn.took[e.tool_id || ""] = secs(at, e.at);
         break;
       }
+      case "tool_detail": {
+        const i = b.calls.get(e.tool_id || "");
+        if (i === undefined || !e.text) break;
+        const p = b.parts[i] as Extract<Part, { type: "tool-call" }>;
+        b.parts[i] = { ...p, result: (typeof p.result === "string" && p.result ? p.result + "\n\n" : "") + e.text };
+        break;
+      }
       case "permission":
         b.asks.push({ ...askOf(e), call: e.tool_id || e.permission?.tool_use_id || "" });
         b.turn.waiting = b.asks[0];
