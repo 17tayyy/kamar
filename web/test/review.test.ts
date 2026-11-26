@@ -171,3 +171,17 @@ test("a batch that fails half way says which failed and which merged, and a seco
     [batch[1].key, batch[2].key],
   );
 });
+
+test("the decisions of a pull request are read by what each says", () => {
+  const w = {
+    key: "decisions:acme/web#8:q1,q2",
+    type: "others",
+    repo: "acme/web",
+    kind: "decisions",
+    at: "2026-11-26T10:00:00Z",
+    decisions: { pull: "acme/web#8", repo: "acme/web", number: 8, title: "Greet in uppercase", author: "bo", public: false, updated: "", questions: [{ id: "q1", decision: { what: "Uppercase" } }, { id: "q2", decision: { what: "Three marks" } }] },
+  } as unknown as Wait;
+  const it = itemOf(w, now);
+  assert.equal(it.summary, "Uppercase · Three marks");
+  assert.equal(it.title, "Greet in uppercase");
+});

@@ -149,7 +149,8 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
         ...base,
         title: w.decisions.title,
         author: w.decisions.author,
-        summary: "decisions its brief found, which wait for an answer: " + w.decisions.questions.map((q) => q.decision.what).join("; "),
+        why: "its brief found decisions of this pull request that wait for the user's answer, on its page",
+        summary: w.decisions.questions.map((q) => q.decision.what).join(" · "),
       };
     case "release":
       return {
