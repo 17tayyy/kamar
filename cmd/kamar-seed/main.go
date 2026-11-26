@@ -154,6 +154,9 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 	doneID := got.Tasks["done"]
+	if err := seedRuns(data, doneID, now); err != nil {
+		return got, err
+	}
 	if err := s.SetPR(doneID, 7, pr(7)); err != nil {
 		return got, err
 	}

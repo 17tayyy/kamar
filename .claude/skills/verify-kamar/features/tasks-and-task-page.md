@@ -29,6 +29,10 @@ no bar: one page with what it asks and how to start it. Changes and Session are 
   or merge the pull request, ask for changes, go on or try again, with why it stopped.
 - `task-props` shows, in Summary, repository, where it runs, branch, pull request, CI and gates; More has the runs:
   cost, tokens, agents' time and a bar by part.
+- `task-session` shows, in the Session tab (`?tab=session`), what the agents did with the chat's thread: a line per
+  round with how it ended, the reviewer's runs, reasoning folded, tools as cards (Bash with its output, edits with
+  their diff, MCP), the checks and the verdict, and the chat's box: to the running agent (`say`) or to go on (`answer`).
+  The seeded done task has its runs' logs: two rounds with the reviewer, and something the user said on the way.
 - `tasks-cli` lists and shows tasks with `kamar tasks` and `kamar task <id>`.
 - `tasks-mcp` gives the same with the MCP tools `list_tasks` and `get_task`.
 
@@ -92,7 +96,9 @@ Preconditions:
   `<details>`: `expect` reads only what shows, so click the line before expecting its text.
 - The seed has no GitHub: the CI and the merge buttons of an open pull request need its activity, so the sidebar says
   kamar could not read the CI and Next offers to open the pull request instead of merging it.
-- The seeded tasks have reports but no worktrees: the Session and Changes tabs show what the report keeps, not a diff
-  read from git.
+- The seeded tasks have reports but no worktrees: the Changes tab shows what the report keeps, not a diff read from
+  git. Only the done task has runs' logs; the others' Session tabs show what they ask and that no agent ran.
+- A running task's Session reads its log every 2.5 s and when kamar says its agent did something: a run's log has no
+  times, so «Thought» and the tools say no seconds there.
 - Times are relative to the launch.
 - `kamar task` prints the source as the demo checkout's path; the web shows `verify-kamar-seed/demo`, from its origin.

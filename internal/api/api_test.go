@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -200,6 +202,42 @@ func TestTasksThroughTheAPI(t *testing.T) {
 	if code != http.StatusOK || len(log.Steps) != 1 || log.Steps[0].Name != "implement-1" || len(log.Steps[0].Parts) != 2 ||
 		log.Steps[0].Parts[1].Detail != "go test ./..." {
 		t.Errorf("log = %d %s", code, body)
+	}
+	f, _ := os.OpenFile(filepath.Join(runs, "implement-1.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"ok"}]}}
+{"type":"kamar_user","text":"Use the new pager","at":"2026-01-01T10:00:00Z"}
+{"type":"result","subtype":"success"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"half a li`)
+	f.Close()
+	var events struct {
+		Steps []chatStep
+	}
+	code, body = k.do("GET", "/api/tasks/"+added.ID+"/log?events=1", "")
+	json.Unmarshal([]byte(body), &events)
+	if code != http.StatusOK || len(events.Steps) != 1 {
+		t.Fatalf("events = %d %s", code, body)
+	}
+	kinds := func(es []chat.Event) string {
+		var out []string
+		for _, e := range es {
+			out = append(out, e.Kind)
+		}
+		return strings.Join(out, " ")
+	}
+	st := events.Steps[0]
+	if got := kinds(st.Events); got != "text tool_use tool_result user cost turn_end" || st.Events[3].Text != "Use the new pager" ||
+		st.Events[2].Text != "ok" || st.From != 0 {
+		t.Errorf("events = %s %s", got, body)
+	}
+	read := st.Size
+	f, _ = os.OpenFile(filepath.Join(runs, "implement-1.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString("ne\"}]}}\n")
+	f.Close()
+	code, body = k.do("GET", fmt.Sprintf("/api/tasks/%s/log?events=1&after=implement-1:%d", added.ID, read), "")
+	json.Unmarshal([]byte(body), &events)
+	if code != http.StatusOK || len(events.Steps) != 1 || events.Steps[0].From != read || kinds(events.Steps[0].Events) != "text" ||
+		events.Steps[0].Events[0].Text != "half a line" {
+		t.Errorf("events after %d = %d %s", read, code, body)
 	}
 	if code, body := k.do("POST", "/api/tasks/"+added.ID+"/cancel", `{}`); code != http.StatusOK || !strings.Contains(body, `"cancelled"`) {
 		t.Errorf("cancel = %d %s", code, body)

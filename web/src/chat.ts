@@ -1,4 +1,5 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
+import type { Round } from "./api";
 import type { OrbitState } from "./components/Orbit";
 
 // A conversation of the user's with Claude Code, as /api/chats gives it.
@@ -84,7 +85,7 @@ interface Building {
   prevAt: string;
 }
 
-const secs = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000);
+const secs = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000) || 0;
 
 // toMessages turns a conversation's events into the messages of its thread: one per thing the user said, and one per
 // turn of Claude's with its text, reasoning and tools, each tool with its result. draft is what Claude is writing
@@ -330,4 +331,97 @@ export function orbitOf(c: ClaudeChat, tool?: string): OrbitState | null {
   if (c.state === "answering") return tool ? "tool" : "thinking";
   if (c.failed) return "error";
   return null;
+}
+
+// LogStep is a run of an agent of a task, as the events of a conversation, read up to size of its log.
+export interface LogStep {
+  name: string;
+  size: number;
+  events: ChatEvent[];
+}
+
+// mergeLog adds what /tasks/{id}/log?events gave to the runs read before: a run read from where it was read up to
+// grows, one read from the start again is replaced. Each event gets a seq of its own across the task, which stays.
+export function mergeLog(prev: LogStep[], got: { name: string; from: number; size: number; events: ChatEvent[] }[]): LogStep[] {
+  let seq = 0;
+  for (const s of prev) for (const e of s.events) seq = Math.max(seq, e.seq || 0);
+  const before = new Map(prev.map((s) => [s.name, s]));
+  const out = got.map((g) => {
+    const was = before.get(g.name);
+    const grows = !!was && g.from === was.size;
+    if (grows && g.events.length === 0 && g.size === was.size) return was;
+    const added = g.events.map((e) => ({ ...e, seq: ++seq }));
+    return { name: g.name, size: g.size, events: grows ? [...was.events, ...added] : added };
+  });
+  return out.length === prev.length && out.every((s, i) => s === prev[i]) ? prev : out;
+}
+
+// RoundEnd is how a round of a task ended, or that it runs.
+export type RoundEnd = "running" | "cut" | "stopped" | "asked" | "approved" | "changes" | "failed" | "ended";
+
+// TaskNote is what kamar puts between the agents' messages in a task's thread: the line that starts a round, with how
+// it ended; the one that starts the reviewer's or another run of it; what the agent asked, the checks and the verdict.
+export type TaskNote =
+  | { kind: "round"; round: number; end: RoundEnd }
+  | { kind: "step"; round: number; step: string }
+  | { kind: "asked" | "checks" | "verdict"; round: number };
+
+export function roundEnd(r: Round | undefined, running: boolean): RoundEnd {
+  if (running) return "running";
+  if (!r) return "ended";
+  if (r.cut) return "cut";
+  if (r.agent_stopped) return "stopped";
+  if (r.agent_asked) return "asked";
+  if (r.review) return r.review.approved ? "approved" : "changes";
+  if (r.gates?.some((g) => !g.passed && !g.flaky)) return "failed";
+  return "ended";
+}
+
+// noteOf is the note a system message of a task's thread is.
+export function noteOf(m: { metadata?: { custom?: Record<string, unknown> } }): TaskNote | undefined {
+  return m.metadata?.custom?.note as TaskNote | undefined;
+}
+
+// Tools an agent hands its answer in with, which the thread shows as the verdict or not at all.
+const handIn = new Set(["StructuredOutput"]);
+
+// taskMessages turns what the agents of a task did into the messages of a thread, as the chat shows them: what the
+// task asks, then, round by round, the line that starts it with how it ended, what the user said to go on, the agent's
+// turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
+// running; pending are what the user said that has not reached the agent yet, on its way or too late for it.
+export function taskMessages(
+  task: { asked: string; rounds?: Round[] },
+  steps: LogStep[],
+  opts: { running?: boolean; pending?: { text: string; queued?: "way" | "late" }[] } = {},
+): ThreadMessageLike[] {
+  const out: ThreadMessageLike[] = [{ id: "asked", role: "user", content: [{ type: "text", text: task.asked }], metadata: { custom: { asked: true } } }];
+  // The text of a note says all of it, so that one that changes renders again.
+  const note = (n: TaskNote) =>
+    out.push({
+      id: ["n", n.kind, n.round, n.kind === "step" ? n.step : ""].join(":"),
+      role: "system",
+      content: [{ type: "text", text: Object.values(n).join(":") }],
+      metadata: { custom: { note: n } },
+    });
+  const rounds = new Map((task.rounds || []).map((r) => [r.number, r]));
+  const latest = Math.max(0, ...steps.map((s) => (s.name.startsWith("implement-") ? Number(s.name.split("-")[1]) || 1 : 0)));
+  steps.forEach((s, i) => {
+    const [what, num] = s.name.split("-");
+    const n = Number(num) || 1;
+    const round = rounds.get(n);
+    const live = !!opts.running && i === steps.length - 1;
+    if (what === "implement") {
+      note({ kind: "round", round: n, end: roundEnd(round, !!opts.running && n === latest) });
+      if (round?.user_said && n > 1) out.push({ id: "said" + n, role: "user", content: [{ type: "text", text: round.user_said }] });
+    } else note({ kind: "step", round: n, step: what });
+    const handed = new Set(s.events.filter((e) => e.kind === "tool_use" && handIn.has(e.tool || "")).map((e) => e.tool_id));
+    const events = s.events.filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
+    out.push(...toMessages(events, { running: live }));
+    if (what === "implement" && round?.agent_asked) note({ kind: "asked", round: n });
+    if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
+    if (what === "review" && round?.review) note({ kind: "verdict", round: n });
+  });
+  for (const [i, p] of (opts.pending || []).entries())
+    out.push({ id: "p" + i, role: "user", content: [{ type: "text", text: p.text }], metadata: { isOptimistic: true, custom: p.queued ? { queued: p.queued } : {} } });
+  return out;
 }
