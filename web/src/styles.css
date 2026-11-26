@@ -888,6 +888,13 @@ kbd {
   animation: halo 2.2s ease-out infinite;
 }
 
+/* The global .error is a box of an error message: the mark in that state is not one. */
+.orbit.error {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
 .orbit.error .ring {
   stroke: var(--red);
   stroke-dasharray: 2 3;
@@ -14594,7 +14601,7 @@ a.ag-row.on:hover {
   font-size: 12.5px;
 }
 
-.ch-live.error {
+.ch-live.failed {
   color: var(--red);
 }
 

@@ -475,7 +475,7 @@ function Tail() {
     );
   } else if (status?.type === "incomplete" && status.reason === "error" && turn?.error) {
     out.push(
-      <div key="s" className="ch-live error">
+      <div key="s" className="ch-live failed">
         <Orbit size={16} state="error" />
         {turn.error}
       </div>,
