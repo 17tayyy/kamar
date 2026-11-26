@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,5 +302,20 @@ func TestAttachmentsAndDictationHaveDefaultsForAnyone(t *testing.T) {
 	}
 	if c = (Chat{AttachMB: 500}); c.AttachLimit() != MaxChatAttachMB<<20 {
 		t.Errorf("too much: %d", c.AttachLimit())
+	}
+}
+
+func TestADiffFoldsPastSixHundredLinesUnlessSaidOtherwise(t *testing.T) {
+	for in, want := range map[int]int{0: 600, 200: 200, -1: 0} {
+		if got := (Diff{FoldLines: in}).Folds(); got != want {
+			t.Errorf("fold_lines %d folds at %d, want %d", in, got, want)
+		}
+	}
+	c, err := LoadFile(write(t, "diff:\n  fold_lines: 250\n  generated: [\"gen/**\"]\n"))
+	if err != nil || c.Diff.Folds() != 250 || !slices.Equal(c.Diff.Closed(), []string{"gen/**"}) {
+		t.Errorf("kamar.yaml's diff = %+v, %v", c.Diff, err)
+	}
+	if !slices.Contains((Diff{}).Closed(), "**/pnpm-lock.yaml") {
+		t.Errorf("by default the lockfiles are not closed: %v", (Diff{}).Closed())
 	}
 }

@@ -2,7 +2,7 @@
 // task with two rounds, its gates, reviews, evidence and pull request, one that asks the user something, one that needs
 // a person, one that failed and one in the backlog, two pull requests merged since the release with what they leave to
 // do on deploying, a note of the brain left for the next release, the tasks the page of trust measures, a pull request
-// kamar merges by itself, and a device the browser signs in with.
+// kamar merges by itself, a task with a change of 5000 lines, and a device the browser signs in with.
 package main
 
 import (
@@ -255,6 +255,9 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 	if err := seedGone(s, now); err != nil {
+		return got, err
+	}
+	if err := seedBig(s, &got, data, source, now); err != nil {
 		return got, err
 	}
 	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.12, ResetsAt: now.Add(3 * time.Hour)},

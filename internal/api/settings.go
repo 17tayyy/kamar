@@ -101,6 +101,10 @@ type settingsView struct {
 	Chat chatView `json:"chat"`
 	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
 	OOMScore int `json:"oom_score_adj"`
+	// FoldLines is how many lines a file's diff may have before the web folds it, 0 for no limit.
+	FoldLines int `json:"fold_lines"`
+	// Generated are the globs of the files the web closes by default.
+	Generated []string `json:"generated"`
 	// Live is how the Changes of a running task follow its worktree, as it runs now, defaults filled in.
 	Live liveView `json:"live_changes"`
 }
@@ -155,8 +159,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
 		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(),
-		Live:     liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20}}
+		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
+		Live: liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}
@@ -366,6 +370,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Brain   *brainUpkeepView `json:"brain"`
 		Chat    *chatView        `json:"chat"`
 		OOM     *int             `json:"oom_score_adj"`
+		Fold    *int             `json:"fold_lines"`
+		Gen     *[]string        `json:"generated"`
 		Live    *liveView        `json:"live_changes"`
 	}
 	if err := read(r, &in); err != nil {
@@ -411,7 +417,38 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
 		return
 	}
+	if in.Fold != nil && (*in.Fold < 0 || *in.Fold > 100000) {
+		fail(w, http.StatusBadRequest, errors.New("fold_lines goes from 0, for no limit, to 100000"))
+		return
+	}
+	var gen []string
+	if in.Gen != nil {
+		for _, g := range *in.Gen {
+			if g = strings.TrimSpace(g); g != "" {
+				gen = append(gen, clip(g, 200))
+			}
+		}
+		if len(gen) > 200 {
+			fail(w, http.StatusBadRequest, errors.New("generated takes up to 200 globs"))
+			return
+		}
+		if slices.Equal(gen, config.DefaultGenerated) {
+			gen = nil
+		}
+	}
 	s.changeSettings(w, r, func(c *config.Config) error {
+		if in.Gen != nil {
+			c.Diff.Generated = gen
+		}
+		if in.Fold != nil {
+			c.Diff.FoldLines = *in.Fold
+			switch *in.Fold {
+			case 0:
+				c.Diff.FoldLines = -1
+			case config.DefaultFoldLines:
+				c.Diff.FoldLines = 0
+			}
+		}
 		if in.Chat != nil {
 			was := c.Chat
 			slots := in.Chat.ServerSlots

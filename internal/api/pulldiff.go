@@ -8,8 +8,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 )
+
+// diffView is how the web shows a change, sent with it: the lines a file's diff folds at, and the globs of the files
+// it closes.
+func (s *Server) diffView() (int, []string) {
+	var d config.Diff
+	if s.Config != nil {
+		d = s.Config.Get().Diff
+	}
+	return d.Folds(), d.Closed()
+}
 
 // pullChanges is what a pull request changes, file by file with its diff, and its commits, read from GitHub when the
 // user opens it.
@@ -41,5 +52,6 @@ func (s *Server) pullChanges(w http.ResponseWriter, r *http.Request) {
 	if commits == nil {
 		commits = []github.Commit{}
 	}
-	reply(w, http.StatusOK, map[string]any{"files": files, "commits": commits})
+	fold, closed := s.diffView()
+	reply(w, http.StatusOK, map[string]any{"files": files, "commits": commits, "fold_lines": fold, "generated": closed})
 }
