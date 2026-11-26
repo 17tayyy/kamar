@@ -11,8 +11,8 @@ import {
 import { ArrowDown, ArrowUp, Ellipsis, Folder, Plus, Search, Server, Square, SquareTerminal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
-import { api, ApiError, useData, type Machine, type Status } from "../api";
-import { addDelta, day, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
+import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
+import { addDelta, day, orbitOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
 import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices, Waiting } from "../components/ChatParts";
 import { Keys } from "../components/Keys";
 import { Orbit, type OrbitState } from "../components/Orbit";
@@ -59,12 +59,6 @@ function useRoom(chats: ClaudeChat[] | undefined): Room | undefined {
   };
 }
 
-function orbitOf(c: ClaudeChat): OrbitState | null {
-  if (c.state === "waiting") return "waiting";
-  if (c.state === "answering") return "thinking";
-  return null;
-}
-
 const days = ["today", "yesterday", "week", "earlier"] as const;
 const dayKeys: Record<(typeof days)[number], Key> = { today: "chat.today", yesterday: "chat.yesterday", week: "chat.week", earlier: "chat.earlier" };
 
@@ -74,6 +68,14 @@ export function ChatNav({ current }: { current?: string }) {
   const { data: chats } = useData<ClaudeChat[]>("/chats");
   const room = useRoom(chats);
   const [q, setQ] = useState("");
+  // The tool each one uses now comes with the list, and then as kamar tells it.
+  const [tools, setTools] = useState<Record<string, string>>({});
+  useEffect(() => setTools(Object.fromEntries((chats || []).filter((c) => c.tool).map((c) => [c.id, c.tool!]))), [chats]);
+  useLive((e) => {
+    if (e.type !== "chat") return;
+    const { id, tool } = e.data as { id: string; tool: string };
+    setTools((t) => ({ ...t, [id]: tool }));
+  });
   const shown = (chats || []).filter((c) => !q || (c.title || "").toLowerCase().includes(q.toLowerCase()));
   return (
     <>
@@ -94,7 +96,7 @@ export function ChatNav({ current }: { current?: string }) {
             <div key={d}>
               <div className="side-label">{t(dayKeys[d])}</div>
               {these.map((c) => {
-                const o = orbitOf(c);
+                const o = orbitOf(c, tools[c.id]);
                 return (
                   <a key={c.id} className={"nav ch-conv" + (c.id === current ? " on" : "") + (c.state === "closed" ? " closed" : "")} {...link("/chat/" + c.id)} title={c.title}>
                     {o ? <Orbit size={13} state={o} /> : <span className={"ch-dot" + (c.lost ? " lost" : "")} />}

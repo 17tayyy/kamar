@@ -550,7 +550,8 @@ export interface Step {
 }
 
 export interface LiveEvent {
-  type: "hello" | "changed" | "agent" | "notify";
+  // chat says the tool a conversation's Claude Code uses now, in data, without anything else changing.
+  type: "hello" | "changed" | "agent" | "notify" | "chat";
   data?: any;
 }
 

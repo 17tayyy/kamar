@@ -348,6 +348,64 @@ func TestAStreamThatStartsInTheMiddleOfAnAnswerShowsWhatWasWritten(t *testing.T)
 	}
 }
 
+func TestATurnThatFailsKeepsWhatWasWrittenAndTheListSaysItFailed(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	c, err := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.s.addChatEvent(c.ID, chat.Event{Kind: chat.User, Text: "hi"})
+	k.s.setChatState(c.ID, store.ChatAnswering)
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+	list := func() map[string]any {
+		_, out := k.do("GET", "/api/chats", "")
+		var got []map[string]any
+		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 1 {
+			t.Fatalf("list = %s", out)
+		}
+		return got[0]
+	}
+
+	k.s.chatLine(c.ID, []byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`))
+	if got := list(); got["tool"] != "Bash" || got["failed"] != nil {
+		t.Errorf("while it runs a tool, the list says %+v", got)
+	}
+	k.s.chatLine(c.ID, []byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"a.txt"}]}}`))
+	if got := list(); got["tool"] != nil {
+		t.Errorf("after the tool, the list says %+v", got)
+	}
+	var told []string
+	for len(events) > 0 {
+		if e := <-events; e.Type == "chat" {
+			told = append(told, e.Data.(map[string]string)["tool"])
+		}
+	}
+	if !slices.Equal(told, []string{"Bash", ""}) {
+		t.Errorf("the apps were told the tools %q", told)
+	}
+
+	k.s.chatLine(c.ID, []byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Half an ans"}}}`))
+	k.s.chatLine(c.ID, []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"API error","total_cost_usd":0.1}`))
+	evs := k.chatEventsOf(c.ID)
+	if want := []string{"user", "tool_use", "tool_result", "text", "cost", "turn_end"}; !slices.Equal(eventKinds(evs), want) {
+		t.Fatalf("events = %v, want %v", eventKinds(evs), want)
+	}
+	if evs[3].Text != "Half an ans" {
+		t.Errorf("what it had written = %q", evs[3].Text)
+	}
+	if got := list(); got["failed"] != true || got["state"] != "idle" {
+		t.Errorf("after the error, the list says %+v", got)
+	}
+
+	k.s.addChatEvent(c.ID, chat.Event{Kind: chat.User, Text: "again"})
+	k.s.chatLine(c.ID, []byte(`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.2}`))
+	if got := list(); got["failed"] != nil {
+		t.Errorf("after a turn that went well, the list says %+v", got)
+	}
+}
+
 func TestAServerRestartedInTheMiddleOfATurnSaysSo(t *testing.T) {
 	k := setup(t)
 	k.pair()

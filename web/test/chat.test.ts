@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDelta, diffOf, kamarRef, mcpName, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
+import { addDelta, diffOf, orbitOf, kamarRef, mcpName, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 
@@ -165,4 +165,13 @@ test("fragments join the part of their block, and a draft of before the latest k
     ],
   );
   assert.deepEqual(addDelta(d, 5, { kind: "delta", block: "text", at: at(4), text: "Next" }).parts.length, 1);
+});
+
+test("the list's mark says whether a conversation waits, uses a tool, thinks or failed", () => {
+  const c = { state: "idle" } as any;
+  assert.equal(orbitOf({ ...c, state: "waiting" }), "waiting");
+  assert.equal(orbitOf({ ...c, state: "answering" }, "Bash"), "tool");
+  assert.equal(orbitOf({ ...c, state: "answering" }), "thinking");
+  assert.equal(orbitOf({ ...c, failed: true }), "error");
+  assert.equal(orbitOf(c), null);
 });

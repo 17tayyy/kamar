@@ -1,4 +1,5 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
+import type { OrbitState } from "./components/Orbit";
 
 // A conversation of the user's with Claude Code, as /api/chats gives it.
 export type ChatState = "answering" | "waiting" | "idle" | "closed";
@@ -16,6 +17,9 @@ export interface ClaudeChat {
   lost?: boolean;
   follows?: string;
   cost_usd: number;
+  // tool is the tool it uses now, and failed says its last turn went wrong, as the list gives them.
+  tool?: string;
+  failed?: boolean;
   created: string;
   updated: string;
 }
@@ -317,4 +321,13 @@ export function day(at: string, now = new Date()): "today" | "yesterday" | "week
   if (t >= start - 86400000) return "yesterday";
   if (t >= start - 6 * 86400000) return "week";
   return "earlier";
+}
+
+// orbitOf is how a conversation of the list stands, as the Orbit shows it: waiting for the user, using a tool,
+// thinking, or with its last turn failed; none once it ended well.
+export function orbitOf(c: ClaudeChat, tool?: string): OrbitState | null {
+  if (c.state === "waiting") return "waiting";
+  if (c.state === "answering") return tool ? "tool" : "thinking";
+  if (c.failed) return "error";
+  return null;
 }

@@ -106,6 +106,8 @@ func (s *Server) workerWoken(device string) <-chan struct{} {
 type drafts struct {
 	mu sync.Mutex
 	of map[string]*draft
+	// tools is the tool each conversation's Claude Code is using now, which the list of conversations shows.
+	tools map[string]string
 }
 
 // draft is the fragments written after the kept event after, joined by block.
@@ -115,14 +117,14 @@ type draft struct {
 }
 
 // addChatEvent keeps an event of a conversation and shows it. A turn that ends or is cut with a draft keeps the draft
-// first, as Claude Code sends no whole block of what it was writing when it stops.
+// first, as Claude Code sends no whole block of what it was writing when it stops: its cost comes before its end.
 func (s *Server) addChatEvent(id string, e chat.Event) {
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
 	}
 	s.drafts.mu.Lock()
 	defer s.drafts.mu.Unlock()
-	if d := s.drafts.of[id]; d != nil && (e.Kind == chat.Notice || e.Kind == chat.TurnEnd) {
+	if d := s.drafts.of[id]; d != nil && (e.Kind == chat.Notice || e.Kind == chat.Cost || e.Kind == chat.TurnEnd) {
 		for _, p := range d.Parts {
 			if strings.TrimSpace(p.Text) != "" {
 				s.keepChatEvent(id, chat.Event{Kind: p.Block, Text: p.Text, At: e.At})
@@ -144,6 +146,7 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 		return
 	}
 	e.Seq = seq
+	s.usingTool(id, e)
 	if e.Kind == chat.TurnEnd {
 		delete(s.drafts.of, id)
 	} else {
@@ -153,6 +156,52 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 		s.drafts.of[id] = &draft{After: seq}
 	}
 	s.feed(id).Publish(Event{Type: "event", Data: e})
+}
+
+// usingTool follows the tool a conversation's Claude Code uses now, and tells the apps when it changes, as chat: not as
+// changed, which would have every app load its lists again on each call; the caller holds s.drafts.mu.
+func (s *Server) usingTool(id string, e chat.Event) {
+	now, was := s.drafts.tools[id], s.drafts.tools[id]
+	switch e.Kind {
+	case chat.ToolUse:
+		now = e.Tool
+	case chat.ToolResult, chat.Notice, chat.TurnEnd:
+		now = ""
+	default:
+		return
+	}
+	if now == was {
+		return
+	}
+	if s.drafts.tools == nil {
+		s.drafts.tools = map[string]string{}
+	}
+	if now == "" {
+		delete(s.drafts.tools, id)
+	} else {
+		s.drafts.tools[id] = now
+	}
+	s.Hub.Publish(Event{Type: "chat", Data: map[string]string{"id": id, "tool": now}})
+}
+
+// chatItem is a conversation as the list shows it: with the tool it uses now, and whether its last turn failed.
+type chatItem struct {
+	store.ClaudeChat
+	Tool   string `json:"tool,omitempty"`
+	Failed bool   `json:"failed,omitempty"`
+}
+
+// failed says whether the latest end of a conversation's turn, its turn_end or a notice, says it went wrong: an error
+// of Claude Code's, or kamar cutting it; one the user stopped did not.
+func failed(k store.ChatEvent) bool {
+	var e chat.Event
+	if json.Unmarshal(k.Data, &e) != nil {
+		return false
+	}
+	if e.Kind == chat.TurnEnd {
+		return e.IsError
+	}
+	return e.Code != "" && e.Code != chat.NoticeInterrupted
 }
 
 // addDelta shows a fragment of what a conversation's Claude Code writes, and keeps it in its draft.
@@ -457,7 +506,25 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, cs)
+	ids := make([]string, len(cs))
+	for i, c := range cs {
+		ids[i] = c.ID
+	}
+	ends, err := s.Store.LastChatEnds(ids, chat.TurnEnd, chat.Notice)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.drafts.mu.Lock()
+	out := make([]chatItem, len(cs))
+	for i, c := range cs {
+		out[i] = chatItem{ClaudeChat: c, Tool: s.drafts.tools[c.ID]}
+		if end, ok := ends[c.ID]; ok && c.State != store.ChatAnswering && c.State != store.ChatWaiting {
+			out[i].Failed = failed(end)
+		}
+	}
+	s.drafts.mu.Unlock()
+	reply(w, http.StatusOK, out)
 }
 
 // chatRepo is the source of the repository a conversation is to run in, by its source or its name, or empty for the
