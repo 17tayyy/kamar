@@ -1,5 +1,5 @@
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, ExternalLink, FileCode2, GitCommitHorizontal, MessageSquarePlus, Rows2, Search, Send, Trash2 } from "lucide-react";
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, memo, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useData } from "../api";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
@@ -225,7 +225,7 @@ function AddButton({ path, l }: { path: string; l: Line }) {
 
 // A diff is drawn in blocks of lines, each only while it is near the screen; away from it, a block is an empty row of
 // the height it had, so that scrolling, the scrollbar and jumping to a file stay as they were.
-const BLOCK = 80;
+const BLOCK = 40;
 const ROW = 18.6;
 
 interface Near {
@@ -240,30 +240,40 @@ function chunks<T>(xs: T[]): T[][] {
   return out;
 }
 
-// Lazy is a block of a diff's table, its rows drawn while near the screen or while keep says so.
-function Lazy({ count, cols, keep, children }: { count: number; cols: number; keep: boolean; children: () => ReactNode }) {
+// Lazy is a block of a diff, a table of its own with the same columns as the others, its rows drawn while near the
+// screen or while keep says so. Tables apart keep drawing one block from laying out the rest of the file again.
+function Lazy({ count, table, cols, keep, children }: { count: number; table: string; cols: ReactNode; keep: boolean; children: () => ReactNode }) {
   const near = useContext(NearContext);
-  const ref = useRef<HTMLTableSectionElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(!near);
   const height = useRef(count * ROW);
+  const drawn = shown || keep;
   useEffect(() => {
     const el = ref.current;
     if (!near || !el) return;
-    return near.watch(el, (n) => {
-      if (!n) height.current = el.getBoundingClientRect().height || height.current;
-      setShown(n);
-    });
+    // A transition, so that drawing blocks while the user scrolls gives way to the next frame.
+    return near.watch(el, (n) => startTransition(() => setShown(n)));
   }, [near]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!drawn || !el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => {
+      if (e.contentRect.height) height.current = e.contentRect.height;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [drawn]);
   return (
-    <tbody ref={ref}>
-      {shown || keep ? (
-        children()
+    <div className={"cd-block" + (drawn ? " drawn" : "")} ref={ref} style={drawn ? { containIntrinsicSize: `auto ${Math.round(height.current)}px` } : undefined}>
+      {drawn ? (
+        <table className={table}>
+          {cols}
+          <tbody>{children()}</tbody>
+        </table>
       ) : (
-        <tr className="cd-gap" aria-hidden="true">
-          <td colSpan={cols} style={{ height: height.current }} />
-        </tr>
+        <div style={{ height: height.current }} />
       )}
-    </tbody>
+    </div>
   );
 }
 
@@ -305,10 +315,10 @@ const UnifiedRows = memo(function UnifiedRows({ ls, path, lang }: { ls: Line[]; 
   });
 });
 
-function UnifiedBlock({ ls, path, lang }: { ls: Line[]; path: string; lang: ReturnType<typeof langOf> }) {
+function UnifiedBlock({ ls, path, lang, cols }: { ls: Line[]; path: string; lang: ReturnType<typeof langOf>; cols: ReactNode }) {
   const keep = useEditingIn(path, ls);
   return (
-    <Lazy count={ls.length} cols={3} keep={keep}>
+    <Lazy count={ls.length} table="cd-table unified" cols={cols} keep={keep}>
       {() => <UnifiedRows ls={ls} path={path} lang={lang} />}
     </Lazy>
   );
@@ -324,19 +334,17 @@ function numWidth(ls: Line[]): string {
 function Unified({ ls, path }: { ls: Line[]; path: string }) {
   const lang = langOf(path);
   const blocks = useMemo(() => chunks(ls), [ls]);
-  const w = useMemo(() => numWidth(ls), [ls]);
-  return (
-    <table className="cd-table unified">
+  const cols = useMemo(() => {
+    const w = numWidth(ls);
+    return (
       <colgroup>
         <col style={{ width: w }} />
         <col style={{ width: w }} />
         <col />
       </colgroup>
-      {blocks.map((b, i) => (
-        <UnifiedBlock key={i} ls={b} path={path} lang={lang} />
-      ))}
-    </table>
-  );
+    );
+  }, [ls]);
+  return blocks.map((b, i) => <UnifiedBlock key={i} ls={b} path={path} lang={lang} cols={cols} />);
 }
 
 const SplitRows = memo(function SplitRows({ rows, path, lang }: { rows: Row[]; path: string; lang: ReturnType<typeof langOf> }) {
@@ -370,11 +378,20 @@ const SplitRows = memo(function SplitRows({ rows, path, lang }: { rows: Row[]; p
   });
 });
 
+const splitCols = (
+  <colgroup>
+    <col className="numc" />
+    <col className="codec" />
+    <col className="numc" />
+    <col className="codec" />
+  </colgroup>
+);
+
 function SplitBlock({ rows, path, lang }: { rows: Row[]; path: string; lang: ReturnType<typeof langOf> }) {
   const sides = useMemo(() => rows.flatMap((r) => [r.left?.op === "removed" ? r.left : undefined, r.right]), [rows]);
   const keep = useEditingIn(path, sides);
   return (
-    <Lazy count={rows.length} cols={4} keep={keep}>
+    <Lazy count={rows.length} table="cd-table split" cols={splitCols} keep={keep}>
       {() => <SplitRows rows={rows} path={path} lang={lang} />}
     </Lazy>
   );
@@ -383,19 +400,7 @@ function SplitBlock({ rows, path, lang }: { rows: Row[]; path: string; lang: Ret
 function Split({ ls, path }: { ls: Line[]; path: string }) {
   const blocks = useMemo(() => chunks(split(ls)), [ls]);
   const lang = langOf(path);
-  return (
-    <table className="cd-table split">
-      <colgroup>
-        <col className="numc" />
-        <col className="codec" />
-        <col className="numc" />
-        <col className="codec" />
-      </colgroup>
-      {blocks.map((b, i) => (
-        <SplitBlock key={i} rows={b} path={path} lang={lang} />
-      ))}
-    </table>
-  );
+  return blocks.map((b, i) => <SplitBlock key={i} rows={b} path={path} lang={lang} />);
 }
 
 // ReviewBar is the comments waiting to go, with a word for the agent besides them, and the button that sends them.

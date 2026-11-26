@@ -7561,6 +7561,11 @@ select.input,
   table-layout: fixed;
 }
 
+/* A block drawn but not yet in view is neither laid out nor painted. */
+.cd-block.drawn {
+  content-visibility: auto;
+}
+
 .cd-table {
   width: 100%;
   border-collapse: collapse;
