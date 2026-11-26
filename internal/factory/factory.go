@@ -236,6 +236,9 @@ type Report struct {
 	Why        string
 	// Question is what the agent asks the user before it goes on; the task waits for the answer.
 	Question string `json:",omitempty"`
+	// Decision is the question as a choice, when the agent asked it as a good one, or the choice a stop of kamar's
+	// that waits for a person gives; Question has it in words, when the agent asked it.
+	Decision *Decision `json:",omitempty"`
 	// Secret is the name of a secret the agent asked for, with Question saying what it is for; the task waits for the
 	// user to store it.
 	Secret string `json:",omitempty"`
@@ -409,7 +412,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	if t.Prior != nil && replans(t) {
 		// The planner had not made the task: it makes it again, with what the user answered, before the first round.
 		r = *t.Prior
-		r.NeedsHuman, r.Why, r.Question = false, "", ""
+		r.NeedsHuman, r.Why, r.Question, r.Decision = false, "", "", nil
 		if r.Worktree.Dir == "" {
 			if r.Worktree, r.Public, err = f.worktree(ctx, t, r.ID); err != nil {
 				return r, err
@@ -562,6 +565,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			break
 		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
+			if d, derr := decisionOf(q); derr == nil {
+				q, r.Decision = d.Text(), d
+			}
 			round.Agent.Text, round.Asked, r.Question = says, q, q
 			end(round)
 			break
@@ -666,6 +672,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 			if n == f.rounds() {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds", n)
+				r.Decision = GatesStop(n, failedGates(round.Gates), feedback)
 			}
 			continue
 		}
@@ -737,6 +744,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			continue
 		case !review.Approved() && n == f.rounds():
 			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
+			r.Decision = ReviewerStop(n, reviewFeedback(review))
 		case !review.Approved():
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			continue
@@ -867,7 +875,7 @@ func goOn(prior Report, reply string) (Report, string, error) {
 	}
 	r := prior
 	r.Rounds = slices.Clone(prior.Rounds)
-	r.NeedsHuman, r.Why, r.Question = false, "", ""
+	r.NeedsHuman, r.Why, r.Question, r.Decision = false, "", "", nil
 	return r, session, nil
 }
 

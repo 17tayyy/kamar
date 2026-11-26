@@ -1,0 +1,183 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/gates"
+)
+
+const goodDecision = `{"question": "Should the farewell say adiós or hasta luego?", "context": "Both fit the greeting; the README shows one.",
+ "options": [{"label": "adiós", "effect": "Short and formal, like the greeting."},
+  {"label": "hasta luego", "effect": "Friendlier; the README example changes too."}], "recommended": 1}`
+
+func TestADecisionReadsFromTheAgentsQuestion(t *testing.T) {
+	d, err := decisionOf("```json\n" + goodDecision + "\n```")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Question != "Should the farewell say adiós or hasta luego?" || d.Context == "" || len(d.Options) != 2 || d.Recommended != 1 ||
+		d.Options[1].Label != "hasta luego" || d.Options[1].Effect == "" {
+		t.Errorf("decision = %+v", d)
+	}
+	if bare, err := decisionOf(goodDecision); err != nil || bare.Question != d.Question {
+		t.Errorf("without a fence: %+v, %v", bare, err)
+	}
+	flagged := `{"question": "A or B?", "options": [{"label": "A", "effect": "a"}, {"label": "B", "effect": "b", "recommended": true}]}`
+	if d, err := decisionOf(flagged); err != nil || d.Recommended != 2 {
+		t.Errorf("recommended on its option: %+v, %v", d, err)
+	}
+	text := d.Text()
+	if !strings.Contains(text, "1. adiós (recommended): Short and formal") || !strings.Contains(text, "2. hasta luego: Friendlier") {
+		t.Errorf("as text:\n%s", text)
+	}
+}
+
+func TestABadDecisionIsRefusedAndSaysWhy(t *testing.T) {
+	opt := func(n int) string {
+		var o []string
+		for i := range n {
+			o = append(o, `{"label": "option `+string(rune('A'+i))+`", "effect": "it happens"}`)
+		}
+		return "[" + strings.Join(o, ",") + "]"
+	}
+	long := strings.Repeat("why ", 60)
+	for _, tc := range []struct{ name, in, why string }{
+		{"five options", `{"question": "Which?", "options": ` + opt(5) + `, "recommended": 1}`, "5 options"},
+		{"one option", `{"question": "Which?", "options": ` + opt(1) + `, "recommended": 1}`, "1 options"},
+		{"two recommended", `{"question": "Which?", "options": ` + opt(3) + `, "recommended": [1, 2]}`, "recommends 2 options"},
+		{"two recommended, on the options", `{"question": "Which?", "options": [{"label": "A", "recommended": true}, {"label": "B", "recommended": true}]}`, "recommends 2 options"},
+		{"none recommended", `{"question": "Which?", "options": ` + opt(2) + `}`, "recommends 0 options"},
+		{"recommends none of them", `{"question": "Which?", "options": ` + opt(2) + `, "recommended": 3}`, "recommends option 3"},
+		{"no question", `{"question": " ", "options": ` + opt(2) + `, "recommended": 1}`, "no question"},
+		{"a long question", `{"question": "` + long + `", "options": ` + opt(2) + `, "recommended": 1}`, "longer than 200"},
+		{"an empty label", `{"question": "Which?", "options": [{"label": "A"}, {"label": ""}], "recommended": 1}`, "option 2 has no label"},
+		{"no JSON", "A or B? I would pick B.", "no JSON"},
+		{"broken JSON", `{"question": "A or B?", "options": [{"label": "A"},`, "does not read"},
+		{"cut before any brace closes", `{"question": "A or B?", "options": [`, "no JSON"},
+		{"JSON that does not read", `{"question": "A or B?", "options": [{"label": "A"},]}`, "does not read"},
+	} {
+		d, err := decisionOf(tc.in)
+		if err == nil || !strings.Contains(err.Error(), tc.why) {
+			t.Errorf("%s: %+v, %v", tc.name, d, err)
+		}
+	}
+}
+
+// says is text as the claude double writes it inside its JSON.
+func says(text string) string {
+	b, _ := json.Marshal(text)
+	return string(b[1 : len(b)-1])
+}
+
+func TestAnAgentAsksWithADecision(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "says-1", says("Two ways to say goodbye fit.\n\nQUESTION FOR THE USER\n```json\n"+goodDecision+"\n```"))
+	f := fk.factory(t, false)
+	task := Task{Source: src, Text: "Say goodbye in Spanish too"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Decision == nil || r.Decision.Recommended != 1 || len(r.Decision.Options) != 2 || r.NeedsHuman {
+		t.Fatalf("report = %+v", r)
+	}
+	if r.Question != r.Decision.Text() || r.Rounds[0].Asked != r.Question || r.Rounds[0].Agent.Text != "Two ways to say goodbye fit." {
+		t.Errorf("the question in words = %q, the round = %+v", r.Question, r.Rounds[0])
+	}
+	if p := fk.get(t, "prompt-1"); !strings.Contains(p, `"recommended": 1}`) || !strings.Contains(p, "One decision only") {
+		t.Errorf("the agent was not told how to ask a decision:\n%s", p)
+	}
+
+	task.Prior, task.Reply = &r, r.Decision.Chosen(2, "Keep it lower case.")
+	r2, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r2.Decision != nil || r2.Question != "" || !r2.Done() {
+		t.Errorf("after the choice: %+v", r2)
+	}
+	if p := fk.get(t, "prompt-2"); !strings.Contains(p, "The user answered your question:\n\nThe user chose: hasta luego\n\nThe user adds: Keep it lower case.") {
+		t.Errorf("the agent heard:\n%s", p)
+	}
+}
+
+func TestAQuestionWithoutAGoodDecisionStaysInWords(t *testing.T) {
+	broken := "Which farewell?\n{\"question\": \"adiós or hasta luego?\", \"options\": [{\"label\": \"adiós\"}"
+	for _, q := range []string{"Should the farewell say adiós or hasta luego? I would pick adiós.", broken,
+		`{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}, {"label": "C"}, {"label": "D"}, {"label": "E"}], "recommended": 1}`} {
+		src := source(t)
+		fk := newFake(t)
+		fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+q))
+		r, err := fk.factory(t, false).Run(context.Background(), Task{Source: src, Text: "Say goodbye"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Decision != nil || r.Question != q || r.Rounds[0].Asked != q {
+			t.Errorf("for %q: decision %+v, question %q", q, r.Decision, r.Question)
+		}
+	}
+}
+
+func TestAReviewerThatStillFindsProblemsStopsWithADecision(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "major")
+	fk.set(t, "verdict-2", "major")
+	f := fk.factory(t, true)
+	task := Task{Source: src, Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.NeedsHuman || r.Decision == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	d := *r.Decision
+	var labels, does []string
+	for _, o := range d.Options {
+		labels, does = append(labels, o.Label), append(does, o.Do)
+	}
+	if strings.Join(labels, "|") != "Another round with what the reviewer asks|Open the PR as it is|I'll look at it myself|Cancel the task" ||
+		strings.Join(does, "|") != "go_on|publish|look|cancel" || d.Recommended != 1 || d.Valid() != nil {
+		t.Fatalf("decision = %+v", d)
+	}
+	if r.Question != "" {
+		t.Errorf("a stop of kamar's has a question in words: %q", r.Question)
+	}
+
+	task.Prior, task.Reply = &r, d.Chosen(1, "")
+	r2, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r2.Done() || r2.Decision != nil || len(r2.Rounds) != 3 {
+		t.Fatalf("after another round: %+v", r2)
+	}
+	p := fk.get(t, "prompt-5")
+	if !strings.Contains(p, "The user chose: Another round with what the reviewer asks") || !strings.Contains(p, "the major problem") {
+		t.Errorf("the next round's agent heard:\n%s", p)
+	}
+}
+
+func TestGatesThatStillFailStopWithADecision(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	task := Task{Source: src, Text: "Add work.txt", Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}, {Name: "lint", Command: "echo bad style; false"}}}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.NeedsHuman || r.Decision == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	d := *r.Decision
+	var labels []string
+	for _, o := range d.Options {
+		labels = append(labels, o.Label)
+	}
+	if strings.Join(labels, "|") != "Another round to fix lint|I'll look at it myself|Cancel the task" || d.Recommended != 1 || d.Valid() != nil {
+		t.Fatalf("decision = %+v", d)
+	}
+	if say := d.Chosen(1, ""); !strings.Contains(say, "- lint (`echo bad style; false`), exit 1") || !strings.Contains(say, "bad style") || strings.Contains(say, "- file") {
+		t.Errorf("another round tells the agent:\n%s", say)
+	}
+}

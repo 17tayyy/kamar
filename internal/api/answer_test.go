@@ -186,3 +186,26 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 		t.Errorf("a report so far of a task that does not run = %d", code)
 	}
 }
+
+func TestTheUserPicksAnOptionOfTheDecisionATaskWaitsOn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Looked."},` +
+		`"Asked":"A or B?"}],"Question":"A or B?","Decision":{"question":"A or B?","options":[{"label":"A","effect":"a"},` +
+		`{"label":"B","effect":"b"}],"recommended":2}}`
+	if err := k.s.Store.Finish(task.ID, store.Waiting, json.RawMessage(report), ""); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("GET", "/api/tasks/"+task.ID, ""); code != http.StatusOK ||
+		!strings.Contains(body, `"decision":{"question":"A or B?","options":[{"option":1,"label":"A","effect":"a"},{"option":2,"label":"B","effect":"b"}],"recommended":2}`) {
+		t.Errorf("the task = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/answer", `{"option":2,"note":"And a test."}`); code != http.StatusOK || !strings.Contains(body, `"state":"queued"`) {
+		t.Fatalf("picking = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.Reply != "The user chose: B\n\nThe user adds: And a test." {
+		t.Errorf("the agent hears %q", got.Reply)
+	}
+}

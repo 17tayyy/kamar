@@ -48,7 +48,8 @@ Look before you answer: status for what is going on and what waits for the user,
 	`get_task and get_pull for the detail, list_issues for the open issues to choose from, get_metrics for how far kamar's work goes without the user, week by week. Queue work with add_task only when the user asks or agrees, and only work ` +
 	`ready for an agent: what to change, why, when it is done and what to leave alone; show the user the task before ` +
 	`you add it. When a task waits with a question, tell the user the question as its agent put it and never answer ` +
-	`it yourself; pass their answer with answer_task. Each session hears of the tasks it queued or follows: follow and ` +
+	`it yourself; pass their answer with answer_task. When it waits on a decision, show its question and options as ` +
+	`they are, the recommended one first and marked so, and pass the option the user picks with answer_task; never pick for them. Each session hears of the tasks it queued or follows: follow and ` +
 	`unfollow choose which, and kamar watch prints a line each time one of them ends, waits or stops. When it waits for a secret, the user gives it in kamar's app, ` +
 	`never in this conversation. Before preparing a release, take it with take_release, and prepare it only once ` +
 	`taken: when another session holds it, say so to the user and leave it; get_next_release says what it carries and ` +
