@@ -27,7 +27,9 @@ printf '%s\n' "$@" > "$S/args-$n"
 pwd > "$S/dir-$n"
 # A conversation of the user's (--permission-prompts host) stays alive, reading stream-json a line at a time, and
 # answers each message by a word in it: LIST runs ls with Bash, ASK asks the permission to touch chat-made.txt and does
-# what the answer says, SLOW writes a little and waits, which an interrupt stops; anything else gets "Hello".
+# what the answer says, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
+# Edit and one of kamar's tools and answers in markdown, STREAM writes an answer over about twenty seconds; anything
+# else gets "Hello".
 case " $* " in
 *" --permission-prompts host "*)
 	session=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "double-chat-$n")
@@ -35,6 +37,7 @@ case " $* " in
 	emit() { printf '%s\n' "$1"; }
 	say() { emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$1"'"}}}'
 		emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
+	kept() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
 	ended() { emit '{"type":"result","subtype":"'"${1:-success}"'","is_error":false,"result":"","session_id":"'$session'","num_turns":1,"total_cost_usd":0.01}'; }
 	tool() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"'$1'","name":"Bash","input":{"command":"'"$2"'"}}]}}'; }
 	output() { emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"'$1'","content":"'"$2"'","is_error":'${3:-false}'}]}}'; }
@@ -54,6 +57,36 @@ case " $* " in
 			*) output t-touch "The user denied this." true; say "I left it, as you said." ;;
 			esac
 			ended ;;
+		*TOUR*)
+			# A turn with a bit of everything: it thinks, runs a command, reads, searches, edits, calls kamar and answers
+			# in markdown, written a little at a time.
+			js() { python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'; }
+			call() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"'$1'","name":"'$2'","input":'"$3"'}]}}'; }
+			back() { emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"'$1'","content":'"$2"',"is_error":false}]}}'; }
+			emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The user wants a look at the repository. "}}}'
+			sleep 2
+			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"thinking","thinking":"The user wants a look at the repository. I will list it, read greet.sh, look for where it says hello and make the greeting friendlier."}]}}'
+			call t-ls Bash '{"command":"ls -la","description":"List the files"}'; sleep 1; back t-ls "$(ls -la | js)"
+			call t-read Read '{"file_path":"'"$PWD"'/greet.sh"}'; back t-read "$(cat greet.sh 2>/dev/null | js)"
+			call t-grep Grep '{"pattern":"hello","path":"."}'; back t-grep "$(grep -rn hello . 2>/dev/null | head -5 | js)"
+			call t-edit Edit '{"file_path":"'"$PWD"'/greet.sh","old_string":"echo \"hello $1\"","new_string":"name=${1:-world}\necho \"hello, $name\""}'; back t-edit '"The file was updated."'
+			task=$(python3 -c 'import json,sys; print(list(json.load(open(sys.argv[1]))["tasks"].values())[0])' "$RUN/seed.json" 2>/dev/null)
+			call t-kamar mcp__plugin_kamar_kamar__get_task '{"id":"'"$task"'"}'; back t-kamar "$(printf '{"id":"%s"}' "$task" | js)"
+			for part in "**greet.sh** greets whoever comes first, and now says " "\`hello, world\` when nobody is named.\\n\\n" "1. It takes the name from \`\$1\`.\\n" "2. Without one, it falls back to \`world\`.\\n\\n" "| file | change |\\n|---|---|\\n| greet.sh | +2 −1 |"; do
+				emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$part"'"}}}'
+				sleep 0.4
+			done
+			kept "**greet.sh** greets whoever comes first, and now says \`hello, world\` when nobody is named.\\n\\n1. It takes the name from \`\$1\`.\\n2. Without one, it falls back to \`world\`.\\n\\n| file | change |\\n|---|---|\\n| greet.sh | +2 −1 |"
+			emit '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"'$session'","num_turns":1,"total_cost_usd":0.42}' ;;
+		*STREAM*)
+			# A long answer, written over about twenty seconds, to reload the page or open another in the middle of.
+			all=
+			for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+				emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Part '$i' of a long answer. "}}}'
+				all="${all}Part $i of a long answer. "
+				sleep 1
+			done
+			kept "$all"; ended ;;
 		*SLOW*)
 			emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Working on it"}}}'
 			IFS= read -r next; printf '%s\n' "$next" >> "$S/chat-$n"

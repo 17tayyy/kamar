@@ -46,8 +46,9 @@ type Event struct {
 	Kind string    `json:"kind"`
 	At   time.Time `json:"at"`
 	Text string    `json:"text,omitempty"`
-	// Block is what a delta adds to: text or thinking.
+	// Block is what a delta adds to: text or thinking; After is the seq of the latest kept event when it came.
 	Block string `json:"block,omitempty"`
+	After int64  `json:"after,omitempty"`
 	// Tool, ToolID and Input are a call to a tool; a result names the call by ToolID.
 	Tool    string          `json:"tool,omitempty"`
 	ToolID  string          `json:"tool_id,omitempty"`

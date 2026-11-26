@@ -1,10 +1,11 @@
-import { BookOpen, Bot, GitPullRequest, Inbox, Rocket, ShieldCheck, SquareKanban, type LucideIcon } from "lucide-react";
+import { BookOpen, Bot, GitPullRequest, Inbox, MessageCircle, Rocket, ShieldCheck, SquareKanban, type LucideIcon } from "lucide-react";
 import type { Key } from "./i18n";
 
 // The app's sections, in the rail's order. jump is the key after G that opens one; phone says whether the phone's tab
 // bar has it, or its More.
 export const sections: { to: string; key: Key; icon: LucideIcon; section: string; jump: string; phone: boolean }[] = [
   { to: "/", key: "nav.now", icon: Inbox, section: "", jump: "n", phone: true },
+  { to: "/chat", key: "nav.chat", icon: MessageCircle, section: "chat", jump: "c", phone: false },
   { to: "/tasks", key: "nav.tasks", icon: SquareKanban, section: "tasks", jump: "t", phone: true },
   { to: "/pulls", key: "nav.pulls", icon: GitPullRequest, section: "pulls", jump: "p", phone: false },
   { to: "/releases", key: "nav.releases", icon: Rocket, section: "releases", jump: "r", phone: true },
