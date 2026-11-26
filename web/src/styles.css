@@ -3245,6 +3245,7 @@ a.tl-repo:hover {
 .toast .text .sub {
   color: var(--text-3);
   font-size: 12px;
+  white-space: pre-line;
 }
 
 @keyframes toast-in {
@@ -4087,6 +4088,10 @@ a.tl-repo:hover {
 .set-control > .gates,
 .set-control > .grid2 {
   width: 100%;
+}
+
+.set-control > .input.summary-time {
+  width: auto;
 }
 
 .set-control .textarea {

@@ -383,8 +383,13 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const [sub, setSub] = useState<PushSubscription | null>();
   const [busy, setBusy] = useState(false);
   const [contact, setContact] = useState(n.contact);
+  const summaryOn = n.summary !== "off";
+  const [summaryAt, setSummaryAt] = useState(summaryOn && n.summary ? n.summary : "09:00");
   const [, redraw] = useState(0);
   useEffect(() => setContact(n.contact), [n.contact]);
+  useEffect(() => {
+    if (n.summary !== "off") setSummaryAt(n.summary || "09:00");
+  }, [n.summary]);
   useEffect(() => {
     subscription().then(setSub, () => setSub(null));
   }, []);
@@ -392,7 +397,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const registered = sub ? push?.subscriptions.find((x) => x.endpoint === sub.endpoint) : undefined;
   const mode = registered ? "push" : whileOpen() ? "open" : "off";
   const blocked = "Notification" in window && Notification.permission === "denied";
-  const put = (next: Partial<SettingsData["notify"]>) => save("/settings", { notify: { off: n.off, contact: n.contact, ...next } });
+  const put = (next: Partial<SettingsData["notify"]>) => save("/settings", { notify: { off: n.off, contact: n.contact, summary: n.summary, ...next } });
 
   async function act(f: () => Promise<void>) {
     setBusy(true);
@@ -488,6 +493,22 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
             />
           </Field>
         ))}
+        <Field label={t("notify.summary")} desc={t("notify.summaryDesc")}>
+          <input type="checkbox" className="check" checked={summaryOn} onChange={(e) => put({ summary: e.target.checked ? summaryAt : "off" })} />
+        </Field>
+        {summaryOn && (
+          <Field label={t("notify.summaryAt")} desc={t("notify.summaryAtDesc", { zone: s.strange.zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}>
+            <input
+              type="time"
+              className="input summary-time"
+              value={summaryAt}
+              aria-label={t("notify.summaryAt")}
+              onChange={(e) => setSummaryAt(e.target.value)}
+              onBlur={() => summaryAt && summaryAt !== (n.summary || "09:00") && put({ summary: summaryAt })}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          </Field>
+        )}
         <Field label={t("notify.contact")} desc={t("notify.contactDesc", { fallback: n.default_contact })} wide>
           <input
             className="input mono"
