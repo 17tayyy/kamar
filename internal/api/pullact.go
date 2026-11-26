@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
@@ -160,4 +161,52 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"done": in.Action})
+}
+
+// revertPull opens the pull request that undoes one kamar merged by itself, with the reason the user wrote, if any.
+// When undoing it conflicts with what merged after it, it opens nothing and says which files conflict.
+func (s *Server) revertPull(w http.ResponseWriter, r *http.Request) {
+	repo, number, err := pullOf(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if s.Revert == nil {
+		fail(w, http.StatusServiceUnavailable, errors.New("this kamar does not follow pull requests: it cannot undo one"))
+		return
+	}
+	if len(in.Reason) > 4000 {
+		fail(w, http.StatusBadRequest, errors.New("write the reason in at most 4000 characters"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	opened, err := s.Revert(ctx, repo.String(), number, in.Reason)
+	var conflict *watch.RevertConflict
+	switch {
+	case errors.As(err, &conflict):
+		reply(w, http.StatusConflict, map[string]any{"error": err.Error(), "conflicts": conflict.Files})
+		return
+	case errors.Is(err, watch.ErrNotAlone):
+		fail(w, http.StatusBadRequest, err)
+		return
+	case errors.Is(err, store.ErrNotFound):
+		fail(w, http.StatusNotFound, err)
+		return
+	case err != nil:
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	if s.WakeWatcher != nil {
+		s.WakeWatcher()
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, opened)
 }

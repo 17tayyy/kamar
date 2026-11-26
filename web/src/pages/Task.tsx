@@ -52,6 +52,7 @@ import { useTick } from "../components/TaskRow";
 import { Tile } from "../components/Tile";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
+import { Undo } from "../components/Undo";
 import { WorkDone } from "../components/WorkDone";
 import { at, clock, lasted, shortRepo, usd, whyText } from "../format";
 import { t, tn } from "../i18n";
@@ -714,7 +715,14 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
       if (state === "merged")
         return (
           <Card icon={GitMerge} tone="purple" title={t("task.next.merged", { n: pull.number })}>
-            <div className="tk-next-what">{t("task.next.nothingLeft")}</div>
+            {pr?.merged_alone ? (
+              <>
+                <div className="tk-next-what">{t("undo.alone")}</div>
+                <Undo path={pull.path} revertedBy={pr.reverted_by} />
+              </>
+            ) : (
+              <div className="tk-next-what">{t("task.next.nothingLeft")}</div>
+            )}
           </Card>
         );
       if (state === "closed")

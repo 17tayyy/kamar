@@ -13832,3 +13832,51 @@ a.ag-row.on:hover {
 .cb-origin .cb-back {
   margin-top: 8px;
 }
+
+.undo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.undo.wide {
+  width: 100%;
+}
+
+.undo-what {
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.undo-conflict {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--red) 9%, var(--panel));
+  line-height: 1.5;
+}
+
+.undo-conflict svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--red);
+}
+
+.undo-conflict b {
+  font-weight: var(--w-semi);
+}
+
+.undo-conflict ul {
+  margin: 4px 0 6px;
+  padding-left: 16px;
+}
+
+.undo-why {
+  margin-top: 14px;
+}
+
+.undo .ib-ask-buttons {
+  flex-wrap: wrap;
+}

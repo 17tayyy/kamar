@@ -58,8 +58,9 @@ type world struct {
 	// branch7 is the head of #7: kamar/<task> unless a test names it otherwise.
 	branch7 string
 	public  bool
-	// closed7 says #7, the task's, is merged.
+	// closed7 says #7, the task's, is merged, by merge7 when a test merged it in the repository, else at its head.
 	closed7 bool
+	merge7  string
 	// extra answers what the world does not, when it says it did.
 	extra func(http.ResponseWriter, *http.Request) bool
 }
@@ -116,7 +117,7 @@ func newWorld(t *testing.T) *world {
 				pull(8, "open", "b8", w.head8, "null", "null"),
 				func() string {
 					if w.closed7 {
-						return pull(7, "closed", w.branch7, w.head7, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.head7))
+						return pull(7, "closed", w.branch7, w.head7, fmt.Sprintf("%q", now), fmt.Sprintf("%q", cmp.Or(w.merge7, w.head7)))
 					}
 					return pull(7, "open", w.branch7, w.head7, "null", "null")
 				}(),

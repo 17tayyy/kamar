@@ -221,6 +221,33 @@ func (c Clone) AddDetached(ctx context.Context, dir, commit string) (Worktree, e
 	return Worktree{Dir: dir, Base: commit}, nil
 }
 
+// Revert makes a worktree at dir on a new branch from origin's base and commits on it, as id, the revert of commit:
+// of its changes over its first parent, when it is a merge. When the revert conflicts with what came into the base
+// since, it commits nothing, leaves the worktree as the base is and lists the files that conflict.
+func (c Clone) Revert(ctx context.Context, dir, branch, base, commit string, id Identity) (Worktree, []string, error) {
+	w, err := c.AddWorktree(ctx, dir, branch, base)
+	if err != nil {
+		return w, nil, err
+	}
+	parents, err := git(ctx, w.Dir, "rev-list", "--parents", "--max-count=1", commit)
+	if err != nil {
+		return w, nil, err
+	}
+	args := []string{"revert", "--no-edit"}
+	if len(strings.Fields(parents)) > 2 {
+		args = append(args, "--mainline", "1")
+	}
+	if _, err := gitEnv(ctx, w.Dir, id.Env(), append(args, commit)...); err != nil {
+		conflicts, _ := git(ctx, w.Dir, "diff", "--name-only", "--diff-filter=U")
+		_, _ = git(ctx, w.Dir, "revert", "--abort")
+		if conflicts == "" {
+			return w, nil, err
+		}
+		return w, strings.Split(conflicts, "\n"), nil
+	}
+	return w, nil, nil
+}
+
 // Fetch brings refs from url into the clone, with token as the password when url asks for one.
 func (c Clone) Fetch(ctx context.Context, url, token string, refspecs ...string) error {
 	args := append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper, "fetch", "--quiet", "--no-tags", url}, refspecs...)

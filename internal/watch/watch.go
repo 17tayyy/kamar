@@ -39,6 +39,8 @@ type Watcher struct {
 	mu     sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.
 	forbidden map[string]bool
+	// undoing keeps the user from undoing a pull request twice at once.
+	undoing sync.Mutex
 }
 
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.

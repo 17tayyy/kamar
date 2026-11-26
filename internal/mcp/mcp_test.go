@@ -356,6 +356,39 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	if len(pulls) != 1 || !pulls[0].MergedAlone {
 		t.Errorf("#6, merged by kamar by itself = %+v", pulls)
 	}
+	s.Store.SetFlag(watch.RevertedBy("acme/api", 6), "8")
+	s.Store.SetFlag(watch.RevertOf("acme/api", 8), "6")
+	var undone, undoing []pullLine
+	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &undone)
+	if len(undone) != 1 || undone[0].RevertedBy != 8 || undone[0].Reverts != 0 {
+		t.Errorf("#6, undone by #8 = %+v", undone)
+	}
+	callOK(t, s, "list_pulls", `{"state":"open","q":"pager"}`, &undoing)
+	if len(undoing) != 1 || undoing[0].Reverts != 6 || undoing[0].RevertedBy != 0 {
+		t.Errorf("#8, undoing #6 = %+v", undoing)
+	}
+	var six pullView
+	callOK(t, s, "get_pull", `{"repo":"acme/api","number":6}`, &six)
+	if six.RevertedBy != 8 {
+		t.Errorf("get_pull #6 = %+v", six.pullLine)
+	}
+	eight8, err := s.Store.GetPull("acme/api", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := eight8
+	closed.Pull.State, closed.Pull.Merged = "closed", nil
+	s.Store.SavePull(closed)
+	var reopened []pullLine
+	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &reopened)
+	var six2 pullView
+	callOK(t, s, "get_pull", `{"repo":"acme/api","number":6}`, &six2)
+	if len(reopened) != 1 || reopened[0].RevertedBy != 0 || six2.RevertedBy != 0 {
+		t.Errorf("#6, once #8 closed without merging, still undone: %+v, %+v", reopened, six2.pullLine)
+	}
+	s.Store.SavePull(eight8)
+	s.Store.SetFlag(watch.RevertedBy("acme/api", 6), "")
+	s.Store.SetFlag(watch.RevertOf("acme/api", 8), "")
 	var st statusView
 	callOK(t, s, "status", `{}`, &st)
 	seen := 0
