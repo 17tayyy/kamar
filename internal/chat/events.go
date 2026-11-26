@@ -58,6 +58,8 @@ type Event struct {
 	Permission *agent.PermissionAsked `json:"permission,omitempty"`
 	Request    string                 `json:"request,omitempty"`
 	Decision   string                 `json:"decision,omitempty"`
+	// Answers are the user's answers to the questions of a call to AskTool, by question.
+	Answers map[string]string `json:"answers,omitempty"`
 	// CostUSD is what the conversation cost up to the end of the turn, and Tokens what the turn used.
 	CostUSD float64       `json:"cost_usd,omitempty"`
 	Tokens  *agent.Tokens `json:"tokens,omitempty"`
