@@ -127,6 +127,28 @@ func (s *Store) Pulls(repo string, openOnly bool, limit int) ([]Pull, error) {
 	return out, rows.Err()
 }
 
+// PullsSince returns the pull requests that are open, or were opened, merged or updated from since on, the most
+// recently updated first. It may also return a few of a moment before since: who reads them compares the times.
+func (s *Store) PullsSince(since time.Time, limit int) ([]Pull, error) {
+	at := fromStamp(since)
+	rows, err := s.db.Query(`SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') = 'open' OR updated_at >= ?
+		OR julianday(json_extract(pull, '$.created')) >= julianday(?) OR julianday(json_extract(pull, '$.merged')) >= julianday(?)
+		ORDER BY updated_at DESC LIMIT ?`, at, at, at, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Pull
+	for rows.Next() {
+		p, err := scanPull(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // Release is a deployment of a repository: its name, such as a tag, the commit it deployed, when, and the merged pull
 // requests it was the first to carry.
 type Release struct {
@@ -153,7 +175,18 @@ func (s *Store) SaveRelease(r Release) error {
 
 // Releases returns the releases of a repository, or of all when repo is empty, newest first.
 func (s *Store) Releases(repo string, limit int) ([]Release, error) {
-	rows, err := s.db.Query(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE (? = '' OR repo = ?) ORDER BY at DESC, name DESC LIMIT ?`, repo, repo, limit)
+	return s.releases(repo, "", limit)
+}
+
+// ReleasesSince returns the releases of all repositories from since on, newest first. It may also return a few of a
+// moment before since: who reads them compares the times.
+func (s *Store) ReleasesSince(since time.Time, limit int) ([]Release, error) {
+	return s.releases("", fromStamp(since), limit)
+}
+
+func (s *Store) releases(repo, since string, limit int) ([]Release, error) {
+	rows, err := s.db.Query(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE (? = '' OR repo = ?) AND at >= ?
+		ORDER BY at DESC, name DESC LIMIT ?`, repo, repo, since, limit)
 	if err != nil {
 		return nil, err
 	}

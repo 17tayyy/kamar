@@ -732,6 +732,30 @@ func (s *Store) List(limit int) ([]Task, error) {
 	return tasks, rows.Err()
 }
 
+// Happening returns the tasks that run or wait now and those that finished from since on, the newest first. It may
+// also return a few that finished a moment before since: who reads them compares the times.
+func (s *Store) Happening(since time.Time, limit int) ([]Task, error) {
+	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks WHERE state IN (?, ?) OR finished_at >= ?
+		ORDER BY created_at DESC, rowid DESC LIMIT ?`, Running, Queued, fromStamp(since), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []Task
+	for rows.Next() {
+		t, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, t)
+	}
+	return tasks, rows.Err()
+}
+
+// fromStamp is the stamp a column compares with to keep what happened from since on, a second early so that a stamp
+// written with fractions of a second is not left out.
+func fromStamp(since time.Time) string { return stamp(since.Truncate(time.Second).Add(-time.Second)) }
+
 // Running returns the tasks running now, on kamar's server or on any computer, oldest first.
 func (s *Store) Running() ([]Task, error) {
 	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks WHERE state = ? ORDER BY started_at, rowid`, Running)

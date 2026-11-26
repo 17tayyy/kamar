@@ -236,6 +236,13 @@ func (s *Server) instructions() string { return instructions }
 // tools are the ones this server offers.
 func (s *Server) tools() []tool { return tools }
 
+// Writes reports whether a tool of this server's may change what kamar keeps: false for those that only read, as
+// their readOnlyHint says, and for those it does not offer.
+func (s *Server) Writes(name string) bool {
+	i := slices.IndexFunc(s.tools(), func(t tool) bool { return t.Name == name })
+	return i >= 0 && s.tools()[i].Annotations["readOnlyHint"] != true
+}
+
 // ErrUnknownTool marks a tool this server does not offer.
 var ErrUnknownTool = errors.New("unknown tool")
 

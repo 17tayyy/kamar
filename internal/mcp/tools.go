@@ -1728,17 +1728,41 @@ func Since(text string, now time.Time) (time.Time, error) {
 // Happened is what kamar recorded from since until now, of one repository or of all when repo is empty, and what
 // stands now.
 func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) (any, error) {
+	var rows happenedRows
+	var err error
+	if rows.tasks, err = s.Store.Happening(since, 2000); err != nil {
+		return nil, err
+	}
+	if rows.pulls, err = s.Store.PullsSince(since, 5000); err != nil {
+		return nil, err
+	}
+	if rows.releases, err = s.Store.ReleasesSince(since, 5000); err != nil {
+		return nil, err
+	}
+	v, err := s.happened(ctx, since, repoRef, rows)
+	if err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// happenedRows are what Happened reads of the store: the tasks, pull requests and releases that may count from since
+// on, and at least all that do.
+type happenedRows struct {
+	tasks    []store.Task
+	pulls    []store.Pull
+	releases []store.Release
+}
+
+func (s *Server) happened(ctx context.Context, since time.Time, repoRef string, rows happenedRows) (happenedView, error) {
 	now := s.clock()
 	v := happenedView{From: at(since), To: at(now), Ended: []taskLine{}, Opened: []pullLine{}, Merged: []pullLine{},
 		Closed: []pullLine{}, Releases: []releaseView{}, Running: []taskLine{}}
 	ofRepo := func(source, name string) bool {
 		return (repoRef == "" || refers(repoRef, source, name)) && s.inScope(ctx, source, name)
 	}
-	tasks, err := s.Store.List(2000)
-	if err != nil {
-		return nil, err
-	}
-	for _, t := range tasks {
+	var err error
+	for _, t := range rows.tasks {
 		if !ofRepo(t.Source, s.repoOf(ctx, t.Source)) {
 			continue
 		}
@@ -1759,20 +1783,16 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 	}
 	slices.Reverse(v.Ended)
 	if v.Proposals, err = s.waiting(ctx); err != nil {
-		return nil, err
-	}
-	pulls, err := s.Store.Pulls("", false, 5000)
-	if err != nil {
-		return nil, err
+		return v, err
 	}
 	var open []store.Pull
-	for _, p := range pulls {
+	for _, p := range rows.pulls {
 		if p.Pull.Open() {
 			open = append(open, p)
 		}
 	}
 	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
-	for _, p := range pulls {
+	for _, p := range rows.pulls {
 		if !ofRepo(p.Repo, p.Repo) {
 			continue
 		}
@@ -1801,11 +1821,7 @@ func (s *Server) Happened(ctx context.Context, since time.Time, repoRef string) 
 	if v.Waiting.Longest == nil {
 		v.Waiting.Longest = []pullLine{}
 	}
-	rels, err := s.Store.Releases("", 5000)
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range rels {
+	for _, r := range rows.releases {
 		if !r.At.Before(since) && ofRepo(r.Repo, r.Repo) {
 			v.Releases = append(v.Releases, s.releaseView(r))
 		}
