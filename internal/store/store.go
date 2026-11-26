@@ -336,7 +336,14 @@ CREATE TABLE usage_reads (
 	tokens  TEXT NOT NULL DEFAULT '{}',
 	seconds INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX usage_reads_at ON usage_reads(at);`}
+CREATE INDEX usage_reads_at ON usage_reads(at);`, `
+CREATE TABLE inbox_marks (
+	key  TEXT PRIMARY KEY,
+	read INTEGER NOT NULL DEFAULT 0,
+	gone INTEGER NOT NULL DEFAULT 0,
+	at   TEXT NOT NULL
+);
+CREATE INDEX inbox_marks_at ON inbox_marks(at);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
