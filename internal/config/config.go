@@ -208,10 +208,30 @@ type Voice struct {
 
 // Notify is what kamar tells the user about with a notification, on the devices that take them: everything but
 // the kinds in Off. Contact is who the push services may write to about kamar's notifications; they ask every server
-// for one.
+// for one. Summary is the time of day, such as 09:00 where the user is, of the summary of what merged by itself and
+// what waits for the user; SummaryOff with "off", and at DefaultSummary when empty.
 type Notify struct {
 	Off     []string `yaml:"off,omitempty" json:"off"`
 	Contact string   `yaml:"contact,omitempty" json:"contact"`
+	Summary string   `yaml:"summary,omitempty" json:"summary"`
+}
+
+const (
+	DefaultSummary = "09:00"
+	SummaryOff     = "off"
+)
+
+// SummaryAt is the hour and minute of the daily summary, and false when the user turned it off.
+func (n Notify) SummaryAt() (hour, minute int, on bool) {
+	at := n.Summary
+	if at == "" {
+		at = DefaultSummary
+	}
+	t, err := time.Parse("15:04", at)
+	if err != nil {
+		return 0, 0, false
+	}
+	return t.Hour(), t.Minute(), true
 }
 
 // What kamar can notify about: tasks that finish, work Strange proposes, digests, and Strange's answers.
@@ -494,6 +514,11 @@ func (c *Config) check() error {
 	}
 	if ct := c.Notify.Contact; ct != "" && !strings.HasPrefix(ct, "mailto:") && !strings.HasPrefix(ct, "https://") {
 		return fmt.Errorf("notify.contact %q: give a mailto: or https:// address", ct)
+	}
+	if at := c.Notify.Summary; at != "" && at != SummaryOff {
+		if _, err := time.Parse("15:04", at); err != nil {
+			return fmt.Errorf("notify.summary %q: give a time of day such as %s, or %s", at, DefaultSummary, SummaryOff)
+		}
 	}
 	names := map[string]bool{}
 	for i, d := range c.Digests {
