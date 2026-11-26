@@ -13,7 +13,7 @@ web:
 test:
 	go vet ./...
 	go test ./...
-	cd web && pnpm install --frozen-lockfile && pnpm run check
+	cd web && pnpm install --frozen-lockfile && pnpm run check && pnpm test
 
 
 # app makes the desktop app for Windows; it shows kamar serve's interface, so it needs no build of web/. Wails drops
