@@ -205,7 +205,12 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         body = <NotifySection s={s} save={save} />;
         break;
       case "appearance":
-        body = <Appearance />;
+        body = (
+          <>
+            <Appearance />
+            <DiffSection s={s} save={save} />
+          </>
+        );
         break;
       case "devices":
         body = <Devices />;
@@ -1258,6 +1263,51 @@ function Appearance() {
               );
             })}
           </div>
+        </Field>
+      </div>
+    </Section>
+  );
+}
+
+function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
+  const [lines, setLines] = useState<string>();
+  const [gen, setGen] = useState<string>();
+  const commitGen = () => {
+    setGen(undefined);
+    if (gen === undefined) return;
+    const next = gen.split("\n").map((g) => g.trim()).filter(Boolean);
+    if (next.join("\n") !== s.generated.join("\n")) save("/settings", { generated: next }, t("settings.saved"));
+  };
+  const commit = () => {
+    const n = Math.round(Number(lines));
+    setLines(undefined);
+    if (lines !== undefined && lines.trim() !== "" && n >= 0 && n !== s.fold_lines) save("/settings", { fold_lines: n }, t("settings.saved"));
+  };
+  return (
+    <Section title={t("diff.title")} desc={t("diff.desc")}>
+      <div className="boxed set-fields">
+        <Field label={t("diff.fold")} desc={t("diff.foldDesc")}>
+          <input
+            className="input set-fold-lines"
+            type="number"
+            min={0}
+            value={lines ?? String(s.fold_lines)}
+            aria-label={t("diff.fold")}
+            onChange={(e) => setLines(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === "Enter" && commit()}
+          />
+        </Field>
+        <Field label={t("diff.generated")} desc={t("diff.generatedDesc")}>
+          <textarea
+            className="input mono set-generated"
+            rows={6}
+            spellCheck={false}
+            value={gen ?? s.generated.join("\n")}
+            aria-label={t("diff.generated")}
+            onChange={(e) => setGen(e.target.value)}
+            onBlur={commitGen}
+          />
         </Field>
       </div>
     </Section>
