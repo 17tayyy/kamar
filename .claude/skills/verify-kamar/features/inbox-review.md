@@ -39,13 +39,13 @@ Preconditions:
   from the ids in the prompt; read what it got in `$RUN/agent/prompt-*`.
 - For the mockups, `VK_SIZE=1440x900` or `VK_SIZE=390x844`, `VK_LOCALE=es-ES`.
 
-- **Open and wait for the agent.** `$V browse review goto=/ "click=a:has-text('Review')" "url=/review" "expect=.rv-q-title::Arreglos pequeños de contributor" sleep=400 shot=queue`.
+- **Open and wait for the agent.** `$V browse review goto=/ "click=a:has-text('Review')" "url=/review" "expect=.rv-q-title:has-text('Arreglos pequeños de contributor')::Arreglos pequeños de contributor::30" sleep=400 shot=queue`.
   `$V api POST /inbox/review '{"items":[],"notices":[]}'` answers at once; the page's own request is in
   `$RUN/server.log`.
 - **Answer, batch, later, end.** On the same journey: `press=1` on the question (the task's own option, after the
   undo toast: `$V cli after -- kamar task $A` says `queued`), `press=j`, `press=4` on a decision leaves it for later
   (nothing reaches the API), and the merge of the batch with `press=1`. With every decision taken, `.rv-finished`
-  says what came of it.
+  says what came of it, with each draft left and its Publish; a click on the queue opens a decision again.
 - **A draft, not published.** Pick «Ask for changes» on #8, fill `.rv-write textarea`, Keep the draft; `$V api GET
   /pulls/verify-kamar-seed/demo/8/activity` and the server log show no `act` call. Publish is the only way out.
 - **On a phone.** `VK_SIZE=390x844 VK_LOCALE=es-ES $V browse review-phone goto=/review "expect=.rv-steps" "click=.rv-phone-aside-head" sleep=400 shot=card`.
@@ -57,4 +57,5 @@ Preconditions:
   a script of your own on the run's Chromium (see the note on a Playwright of one's own), and say so in log.md.
 - What the user decided is kept on the device by the review's key (`kamar:review:<key>` in localStorage), and drafts
   in `kamar:drafts`: a new browse starts from none.
+- The double puts the questions first: wait for a title of the queue with `:has-text`, never for the first one.
 - The review is of what the inbox held when the page opened: «N new since» says what came after, Redo takes it in.

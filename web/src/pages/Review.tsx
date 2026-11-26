@@ -119,13 +119,15 @@ export function Review({ inbox }: { inbox: InboxData }) {
   const [writing, setWriting] = useState<{ option: ReviewOption; text: string }>();
   const [sending, setSending] = useState(false);
   const [asideOpen, setAsideOpen] = useState(false);
+  // looking says the user went back to a decision once all were taken, in place of the summary.
+  const [looking, setLooking] = useState(false);
   const loaded = inbox.ready;
 
   const snapshot = () => {
     const now = Date.now();
     return {
       items: inbox.waits.map((w) => itemOf(w, now)),
-      notices: inbox.notices.filter((n) => !inbox.read.has(n.key) || Date.now() - new Date(n.at).getTime() < 86400000).map((n) => noticeOf(n, now)),
+      notices: inbox.notices.map((n) => noticeOf(n, now)),
       waits: new Map(inbox.waits.map((w) => [w.key, w])),
     };
   };
@@ -322,6 +324,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
       if ((k === "j" || k === "k") && queue.length) {
         e.preventDefault();
         setWriting(undefined);
+        setLooking(true);
         setAt(Math.min(queue.length - 1, Math.max(0, at + (k === "j" ? 1 : -1))));
       } else if (/^[1-4]$/.test(k) && current && !writing) {
         const o = current.options[Number(k) - 1];
@@ -386,7 +389,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
                 const o = kept.outcomes[idOf(d)];
                 const isDone = decided(d);
                 return (
-                  <button key={idOf(d)} className={"rv-q" + (i === at ? " on" : "") + (isDone ? " done" : "")} onClick={() => (setWriting(undefined), setAt(i))}>
+                  <button key={idOf(d)} className={"rv-q" + (i === at ? " on" : "") + (isDone ? " done" : "")} onClick={() => (setWriting(undefined), setLooking(true), setAt(i))}>
                     {isDone ? <CircleCheck size={15} className="rv-q-done" /> : i === at ? <CircleDot size={15} className="rv-q-on" /> : <Circle size={15} className="rv-q-off" />}
                     <span className="rv-q-text">
                       <span className="rv-q-title">{d.title}</span>
@@ -420,6 +423,11 @@ export function Review({ inbox }: { inbox: InboxData }) {
           )}
         </aside>
         <main className="rv-main">
+          {inbox.missing.length > 0 && (
+            <div className="rv-card">
+              <p className="error">{t("inboxReview.missing", { what: inbox.missing.join(", ") })}</p>
+            </div>
+          )}
           {error && (
             <div className="rv-card">
               <div className="error">{t("inboxReview.failed", { why: error })}</div>
@@ -450,8 +458,15 @@ export function Review({ inbox }: { inbox: InboxData }) {
               </a>
             </div>
           )}
-          {finished && <Finished queue={queue} kept={kept} waits={waits} />}
-          {current && !finished && (
+          {finished && !looking && <Finished queue={queue} kept={kept} waits={waits} sending={sending} onPublish={publish} />}
+          {finished && looking && (
+            <div className="rv-card rv-back">
+              <button className="rv-link" onClick={() => setLooking(false)}>
+                {t("inboxReview.toSummary")}
+              </button>
+            </div>
+          )}
+          {current && (!finished || looking) && (
             <DecisionCard
               key={idOf(current)}
               d={current}
@@ -691,7 +706,23 @@ function DecisionCard({
 }
 
 // Finished is the end of a review: what it came to, and the drafts that wait to be published.
-function Finished({ queue, kept, waits }: { queue: ReviewDecision[]; kept: Kept; waits: Map<string, Wait> }) {
+function Finished({
+  queue,
+  kept,
+  waits,
+  sending,
+  onPublish,
+}: {
+  queue: ReviewDecision[];
+  kept: Kept;
+  waits: Map<string, Wait>;
+  sending: boolean;
+  onPublish: (pull: string, d: ReviewDecision) => void;
+}) {
+  const saved = drafts();
+  const pending = queue.flatMap((d) =>
+    kept.outcomes[idOf(d)]?.draft ? waitsOf(d, waits).flatMap((w) => (w.kind === "pull" && saved[w.pull.pull] ? [{ d, pull: w.pull }] : [])) : [],
+  );
   const taken = queue.filter((d) => kept.outcomes[idOf(d)]);
   const sum = tally(
     taken.map((d) => kept.outcomes[idOf(d)]),
@@ -709,6 +740,18 @@ function Finished({ queue, kept, waits }: { queue: ReviewDecision[]; kept: Kept;
         ))}
         {gone > 0 && <li>{tn("inboxReview.sum.gone", gone)}</li>}
       </ul>
+      {pending.map(({ d, pull }) => (
+        <div className="rv-draft" key={pull.pull}>
+          <div className="rv-draft-head">
+            <b>{t("inboxReview.draft")}</b> <span className="faint mono">#{pull.pull.split("#")[1]}</span> <span className="faint">{pull.title}</span>
+          </div>
+          <p className="rv-draft-text">{saved[pull.pull]}</p>
+          <p className="faint">{t("inboxReview.draftNote")}</p>
+          <button className="btn" disabled={sending} onClick={() => onPublish(pull.pull, d)}>
+            <ArrowUpRight size={14} /> {t("inboxReview.publish")}
+          </button>
+        </div>
+      ))}
       <a className="btn primary" {...link("/")}>
         {t("inboxReview.back")}
       </a>

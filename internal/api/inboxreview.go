@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -113,9 +114,22 @@ func (s *Server) keptReview() (keptReview, time.Time) {
 	return k, at
 }
 
-// reviewKey says what the inbox held, and how the review was to put it together: the same key, the same review.
+// reviewKey says what the inbox held, by the keys of its waits and notices, and how the review was to put it
+// together: the same key, the same review. How long ago each thing came does not count, nor what else the page says
+// of it.
 func reviewKey(in factory.ReviewInput) string {
-	data, _ := json.Marshal(in)
+	what := []string{fmt.Sprintf("batch:%d:%d", in.Batch, in.Small)}
+	for _, it := range in.Items {
+		what = append(what, "wait:"+it.ID)
+	}
+	for _, n := range in.Notices {
+		key := n.Key
+		if key == "" {
+			key = n.Kind + ":" + n.Text
+		}
+		what = append(what, "notice:"+key)
+	}
+	data, _ := json.Marshal(what)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:12])
 }

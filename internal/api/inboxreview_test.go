@@ -77,7 +77,7 @@ func TestTheInboxReviewIsKeptForWhatTheInboxHolds(t *testing.T) {
 		t.Errorf("«Redo» did not review it anew: %d runs", len(runs))
 	}
 	<-runs
-	changed := k.ready(strings.Replace(body, "¿Renombro?", "¿Borro?", 1))
+	changed := k.ready(strings.Replace(body, `"ask:t1:q","kind":"ask","title":"¿Renombro?"`, `"ask:t1:¿Borro?","kind":"ask","title":"¿Borro?"`, 1))
 	if changed.Key == first.Key || len(runs) != 1 {
 		t.Errorf("an inbox that changed kept its review: %d runs", len(runs))
 	}
@@ -112,5 +112,26 @@ func TestTheInboxReviewIsSetInTheSettings(t *testing.T) {
 	}
 	if got := k.s.Config.Get().Review; got != (config.InboxReview{Batch: 5}) {
 		t.Errorf("kamar.yaml keeps %+v", got)
+	}
+}
+
+func TestTheInboxReviewKeyIsWhatTheInboxHoldsNotHowOld(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	runs := 0
+	k.s.Review = func(_ context.Context, in factory.ReviewInput) (factory.InboxReview, error) {
+		runs++
+		r := factory.InboxReview{}
+		r.Tidy(in)
+		return r, nil
+	}
+	first := k.ready(`{"items":[{"id":"proposal:p","kind":"proposal","title":"x","age":"5m"}],"notices":[{"key":"notice:run:t1","kind":"run","text":"t1 runs","age":"5m"}]}`)
+	later := k.ready(`{"items":[{"id":"proposal:p","kind":"proposal","title":"x","age":"7h"}],"notices":[{"key":"notice:run:t1","kind":"run","text":"t1 runs","age":"7h"}]}`)
+	if later.Key != first.Key || runs != 1 {
+		t.Errorf("the same inbox, later, was reviewed anew: %s, %s, %d runs", first.Key, later.Key, runs)
+	}
+	other := k.ready(`{"items":[{"id":"proposal:p","kind":"proposal","title":"x"}],"notices":[{"key":"notice:run:t2","kind":"run","text":"t1 runs"}]}`)
+	if other.Key == first.Key || runs != 2 {
+		t.Errorf("another notice kept the review: %d runs", runs)
 	}
 }

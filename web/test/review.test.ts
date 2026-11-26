@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PullLine, TaskLine } from "../src/api.ts";
 import type { Wait } from "../src/pages/Inbox.tsx";
-import { itemOf, run, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "../src/review.ts";
+import { itemOf, noticeOf, run, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "../src/review.ts";
 
 const now = Date.parse("2026-11-26T12:00:00Z");
 
@@ -142,4 +142,10 @@ test("the summary counts what each decision did, a batch by its size", () => {
   assert.equal(got.answered, 1);
   assert.equal(got.later, 1);
   assert.equal(got.drafts, 1);
+});
+
+test("a notice goes with its key, which is what the review is kept by", () => {
+  const n = noticeOf({ key: "notice:run:t1", group: "run", title: "«x» runs", at: "2026-11-26T11:00:00Z" }, now);
+  assert.equal(n.key, "notice:run:t1");
+  assert.equal(n.age, "1h");
 });

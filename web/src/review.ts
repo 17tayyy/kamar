@@ -65,6 +65,7 @@ export interface ReviewItem {
 }
 
 export interface ReviewNotice {
+  key: string;
   kind: string;
   text: string;
   age?: string;
@@ -155,7 +156,7 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
 
 // noticeOf is a notice of the inbox as the review reads it.
 export function noticeOf(n: NoticeLine, now = Date.now()): ReviewNotice {
-  return { kind: n.group, text: n.detail ? `${n.title} (${n.detail})` : n.title, age: age(n.at, now) };
+  return { key: n.key, kind: n.group, text: n.detail ? `${n.title} (${n.detail})` : n.title, age: age(n.at, now) };
 }
 
 // Step is one thing an option does: a call to kamar, a draft kept on this device, or a page to open.

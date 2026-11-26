@@ -15572,6 +15572,14 @@ a.ag-row.on:hover {
   padding-top: 24px;
 }
 
+.rv-finished .rv-draft {
+  align-self: stretch;
+}
+
+.rv-back {
+  margin-bottom: 10px;
+}
+
 .rv-sum {
   display: flex;
   flex-direction: column;

@@ -111,8 +111,9 @@ export interface InboxData {
   gone: number;
   mark: (change: { read?: string[]; unread?: string[]; gone?: string[]; back?: string[] }) => void;
   hiddenWaits: string[];
-  // ready says everything the inbox reads has loaded once.
+  // ready says everything the inbox reads has loaded once, or failed to; missing says what failed, by its address.
   ready: boolean;
+  missing: string[];
 }
 
 const day = 86400000;
@@ -128,13 +129,13 @@ function aloneKey(p: PullLine): string {
 export function useInbox(on: boolean): InboxData {
   const project = useProject();
   const { data: status, error } = useData<Status>(on ? scoped("/status", project) : null);
-  const { data: whole } = useData<Proposal[]>(on ? "/proposals" : null);
-  const { data: suggestions } = useData<SuggestionLine[]>(on ? "/suggestions" : null);
-  const { data: releases } = useData<Release[]>(on ? scoped("/releases?limit=200", project) : null);
-  const { data: merged } = useData<PullLine[]>(on ? scoped("/pulls?state=merged&limit=200", project) : null);
-  const { data: open } = useData<PullLine[]>(on ? scoped("/pulls?state=open&limit=500", project) : null);
-  const { data: happened } = useData<Happened>(on ? scoped("/happened?since=7d", project) : null);
-  const { data: saved, reload } = useData<Marks>(on ? "/inbox/marks" : null);
+  const { data: whole, error: wholeError } = useData<Proposal[]>(on ? "/proposals" : null);
+  const { data: suggestions, error: suggestionsError } = useData<SuggestionLine[]>(on ? "/suggestions" : null);
+  const { data: releases, error: releasesError } = useData<Release[]>(on ? scoped("/releases?limit=200", project) : null);
+  const { data: merged, error: mergedError } = useData<PullLine[]>(on ? scoped("/pulls?state=merged&limit=200", project) : null);
+  const { data: open, error: openError } = useData<PullLine[]>(on ? scoped("/pulls?state=open&limit=500", project) : null);
+  const { data: happened, error: happenedError } = useData<Happened>(on ? scoped("/happened?since=7d", project) : null);
+  const { data: saved, error: savedError, reload } = useData<Marks>(on ? "/inbox/marks" : null);
   // Marks the user made on this device show at once, before the server answers.
   const [pending, setPending] = useState<{ read: Map<string, boolean>; gone: Map<string, boolean> }>({ read: new Map(), gone: new Map() });
 
@@ -154,6 +155,16 @@ export function useInbox(on: boolean): InboxData {
   };
 
   return useMemo(() => {
+    const loads: [unknown, string | undefined, string][] = [
+      [status, error, "/status"],
+      [whole, wholeError, "/proposals"],
+      [suggestions, suggestionsError, "/suggestions"],
+      [releases, releasesError, "/releases"],
+      [merged, mergedError, "/pulls?state=merged"],
+      [open, openError, "/pulls?state=open"],
+      [happened, happenedError, "/happened"],
+      [saved, savedError, "/inbox/marks"],
+    ];
     const read = new Set(saved?.read || []);
     const gone = new Set(saved?.gone || []);
     for (const [k, v] of pending.read) v ? read.add(k) : read.delete(k);
@@ -220,9 +231,10 @@ export function useInbox(on: boolean): InboxData {
       gone: notices.length - shown.length,
       mark,
       hiddenWaits,
-      ready: !!(status && whole && suggestions && releases && merged && open && happened && saved),
+      ready: loads.every(([data, why]) => data !== undefined || !!why),
+      missing: loads.flatMap(([data, why, name]) => (data === undefined && why ? [name] : [])),
     };
-  }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending]);
+  }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending, wholeError, suggestionsError, releasesError, mergedError, openError, happenedError, savedError]);
 }
 
 // noticesOf is what kamar has to tell from the last week, newest first.

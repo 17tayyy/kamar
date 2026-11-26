@@ -217,3 +217,12 @@ func TestAReviewThatCannotBeReadSaysSo(t *testing.T) {
 		t.Errorf("an empty review still decides each item: %+v, %v", r, err)
 	}
 }
+
+func TestATaskWithNoRecommendedOptionRecommendsItsFirst(t *testing.T) {
+	r := InboxReview{}
+	r.Tidy(ReviewInput{Items: []ReviewItem{{ID: "ask:t1:q", Kind: "ask", Title: "asks", Options: []string{"A: a", "B: b"}}}})
+	d := r.Decisions[0]
+	if d.Options[d.Recommend-1].Does != DoAnswer || d.Recommend != 1 {
+		t.Errorf("with no option picked, later was recommended: %+v", d)
+	}
+}

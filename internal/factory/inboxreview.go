@@ -50,8 +50,9 @@ type ReviewItem struct {
 }
 
 // ReviewNotice is something the inbox tells the user, which does not wait for them: Kind is what sort it is, such as
-// alone, running, done, failed or release.
+// alone, running, done, failed or release, and Key its key in the inbox.
 type ReviewNotice struct {
+	Key  string `json:"key,omitempty"`
 	Kind string `json:"kind"`
 	Text string `json:"text"`
 	Age  string `json:"age,omitempty"`
@@ -489,7 +490,7 @@ func fallbackOptions(it ReviewItem, batch bool) ReviewDecision {
 		}
 		d.Options = append(d.Options, opt(DoLater))
 		for i, o := range d.Options {
-			if o.Answer == it.Picked {
+			if it.Picked > 0 && o.Does == DoAnswer && o.Answer == it.Picked {
 				d.Recommend = i + 1
 			}
 		}
