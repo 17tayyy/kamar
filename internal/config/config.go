@@ -53,6 +53,8 @@ type Config struct {
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
+	// Diff is how the web shows the changes of a task or a pull request.
+	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
 	Live LiveChanges `yaml:"live_changes,omitempty" json:"live_changes"`
 	// PullDecisions is which decisions of pull requests kamar asks the user about.
@@ -88,6 +90,45 @@ func (p PullDecisions) Asked() []string {
 		return DefaultDecisionKinds
 	}
 	return out
+}
+
+// Diff is how the web shows a change: a file whose diff has more than FoldLines lines comes folded, behind a button
+// that shows it; DefaultFoldLines unless set, and a negative number folds none. A file whose path matches one of
+// Generated, globs where * stays within a folder and ** crosses folders, comes closed; DefaultGenerated unless set.
+type Diff struct {
+	FoldLines int      `yaml:"fold_lines,omitempty" json:"fold_lines"`
+	Generated []string `yaml:"generated,omitempty" json:"generated"`
+}
+
+// DefaultGenerated are the files the web closes by default: lockfiles, snapshots, minified and built files.
+var DefaultGenerated = []string{
+	"**/go.sum", "**/go.work.sum", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/pnpm-lock.yaml", "**/yarn.lock",
+	"**/bun.lock", "**/bun.lockb", "**/Cargo.lock", "**/poetry.lock", "**/uv.lock", "**/Pipfile.lock", "**/Gemfile.lock",
+	"**/composer.lock", "**/flake.lock", "**/mix.lock", "**/Package.resolved",
+	"**/dist/**", "**/vendor/**", "**/node_modules/**", "**/build/**", "**/__snapshots__/**",
+	"**/*.min.js", "**/*.min.css", "**/*.js.map", "**/*.css.map", "**/*.snap",
+}
+
+// Closed are the globs of the files the web closes by default.
+func (d Diff) Closed() []string {
+	if len(d.Generated) == 0 {
+		return DefaultGenerated
+	}
+	return d.Generated
+}
+
+// DefaultFoldLines is how many lines a file's diff may have before the web folds it.
+const DefaultFoldLines = 600
+
+// Folds is how many lines a file's diff may have before the web folds it, 0 for no limit.
+func (d Diff) Folds() int {
+	switch {
+	case d.FoldLines < 0:
+		return 0
+	case d.FoldLines == 0:
+		return DefaultFoldLines
+	}
+	return d.FoldLines
 }
 
 // LiveChanges is how the computer that runs a task sends kamar what its worktree changes over its base while it runs:
