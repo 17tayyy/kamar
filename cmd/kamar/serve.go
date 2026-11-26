@@ -194,6 +194,7 @@ func newServeCmd() *cobra.Command {
 			apps.ShelvesFor = st.ShelvesFor
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
+			apps.Revert = wt.Revert
 			apps.Notes = f.ReleaseNotes
 			apps.Tools.Issues = apps.Issues
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher

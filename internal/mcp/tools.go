@@ -9,6 +9,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1506,6 +1507,36 @@ type pullLine struct {
 	// what it misses; MergedAlone, on a merged one, that kamar merged it with nobody asking.
 	AutoMerge   *watch.Verdict `json:"automerge,omitempty"`
 	MergedAlone bool           `json:"merged_alone,omitempty"`
+	// RevertedBy, on one kamar merged by itself, is the pull request that undoes it; Reverts, on that one, the one it
+	// undoes.
+	RevertedBy int `json:"reverted_by,omitempty"`
+	Reverts    int `json:"reverts,omitempty"`
+}
+
+// undoing says, of a pull request, whether kamar merged it by itself and which pull request undoes it or it undoes.
+func (l *pullLine) undoing(p store.Pull, alone bool, u undoFlags) {
+	l.MergedAlone = p.Pull.Merged != nil && alone
+	l.RevertedBy, _ = strconv.Atoi(u.by[key(p)])
+	l.Reverts, _ = strconv.Atoi(u.of[key(p)])
+}
+
+// undoFlags are, by owner/name#number, the pull requests that undo others, while they do still, and the ones they undo.
+type undoFlags struct{ by, of map[string]string }
+
+func (s *Server) undoFlags() (undoFlags, error) {
+	by, err := s.Store.FlagsWith(watch.Undone)
+	if err != nil {
+		return undoFlags{}, err
+	}
+	for pull := range by {
+		name, number, _ := strings.Cut(pull, "#")
+		n, _ := strconv.Atoi(number)
+		if _, ok := watch.UndoneBy(s.Store, name, n); !ok {
+			delete(by, pull)
+		}
+	}
+	of, err := s.Store.FlagsWith(watch.Undoing)
+	return undoFlags{by: by, of: of}, err
 }
 
 type briefLine struct {
@@ -1583,6 +1614,10 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	for _, pull := range alone {
 		byKamar[pull] = true
 	}
+	undo, err := s.undoFlags()
+	if err != nil {
+		return nil, err
+	}
 	words := strings.Fields(strings.ToLower(a.Query))
 	out := []pullLine{}
 	skipping := a.After != ""
@@ -1611,7 +1646,7 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			continue
 		}
 		l := pullLineOf(p, overlaps, b)
-		l.MergedAlone = p.Pull.Merged != nil && byKamar[key(p)]
+		l.undoing(p, byKamar[key(p)], undo)
 		out = append(out, l)
 	}
 	return out, nil
@@ -1680,6 +1715,11 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}
 	}
 	v.AutoMerge = s.verdict(ctx, p)
+	undo, err := s.undoFlags()
+	if err != nil {
+		return nil, err
+	}
+	v.undoing(p, watch.MergedAloneBy(s.Store, p), undo)
 	if p.Pull.Merged != nil {
 		rels, err := s.Store.Releases(p.Repo, 1000)
 		if err != nil {

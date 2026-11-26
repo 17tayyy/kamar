@@ -216,6 +216,10 @@ export interface PullLine {
   automerge?: AutoMerge;
   // merged_alone, on a merged one, says kamar merged it by itself, with nobody asking.
   merged_alone?: boolean;
+  // reverted_by, on one kamar merged by itself, is the number of the pull request that undoes it; reverts, on that
+  // one, the number of the one it undoes.
+  reverted_by?: number;
+  reverts?: number;
 }
 
 export interface Risk {
@@ -538,7 +542,7 @@ export interface LiveEvent {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public data?: Record<string, unknown>) {
     super(message);
   }
 }
@@ -573,7 +577,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   if (signedOut(res)) throw new ApiError(401, res.statusText);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(res.status, data.error || res.statusText);
+    throw new ApiError(res.status, data.error || res.statusText, data);
   }
   return data as T;
 }
