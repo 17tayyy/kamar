@@ -49,6 +49,7 @@ import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
 import { nextPath } from "./NextRelease";
+import { taskPath, type Part } from "./Task";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
 // and the pull requests kamar merged by itself (alone), each unseen until the user marks it seen. The view and its
@@ -283,7 +284,7 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
   for (const task of [...(happened?.tasks_ended || []), ...status.ended_last_day]) if (!ended.has(task.id)) ended.set(task.id, task);
   for (const task of ended.values()) {
     if (!recent(task.ended) || !kept(task.repo) || waiting.has(task.id)) continue;
-    const base = { kind: "tasks" as const, place: shortRepo(task.repo) + (task.issue ? " · " + task.issue : ""), at: task.ended!, to: "/tasks/" + task.id, task };
+    const base = { kind: "tasks" as const, place: shortRepo(task.repo) + (task.issue ? " · " + task.issue : ""), at: task.ended!, to: taskPath(task.id, partFor(task.why)), task };
     const name = quoted(task.task);
     const unpublished = task.why?.includes("publishing:") ? task.why.slice(task.why.indexOf("publishing:") + "publishing:".length).trim() : undefined;
     if (task.state === "done" && !task.pr && task.wants_pr && !task.publishing && unpublished !== undefined) {
@@ -328,7 +329,7 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
         icon: task.state === "failed" ? CircleX : TriangleAlert,
         title: t(task.state === "failed" ? "inbox.notice.failed" : "inbox.notice.needsHuman", { task: name }),
         detail: whyText(task.why),
-        asks: { what: t(task.state === "failed" ? "inbox.ask.failed" : "inbox.ask.needsHuman"), act: { label: t("inbox.act.openTask"), to: "/tasks/" + task.id } },
+        asks: { what: t(task.state === "failed" ? "inbox.ask.failed" : "inbox.ask.needsHuman"), act: { label: t("inbox.act.openTask"), to: taskPath(task.id, partFor(task.why)) } },
       });
     } else {
       out.push({ ...base, key: "notice:end:" + task.id, group: "ended", tone: "gray", icon: CircleCheck, title: t("inbox.notice.ended", { task: name }), detail: whyText(task.why) });
@@ -1023,8 +1024,9 @@ function openPath(i: Item): string | undefined {
     case "pull":
       return pullPath(w.pull.pull);
     case "ask":
-    case "task":
       return "/tasks/" + w.task.id;
+    case "task":
+      return taskPath(w.task.id, partFor(w.task.why));
     case "release":
       return nextPath(w.repo!);
     case "setup":
@@ -1569,7 +1571,7 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
         )}
         {line.task && (
           <>
-            <h3>{t("inbox.proofs")}</h3>
+            <PartHead title={t("inbox.proofs")} task={line.task} part="pruebas" />
             {last?.proofs?.length ? (
               <div className="ib-proofs">
                 {last.proofs.map((pr, i) => (
@@ -1747,7 +1749,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
         )}
         {line.task && (
           <>
-            <h3>{t("inbox.reviewer")}</h3>
+            <PartHead title={t("inbox.reviewer")} task={line.task} part="revisor" />
             {review ? (
               <div className="tk-verdict">
                 <Tile icon={ShieldCheck} tone={review.approved ? "green" : "orange"} size={24} />
@@ -1785,6 +1787,23 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
   );
 }
 
+// PartHead is the heading of what the panel shows of a task's review, with the way to its part on the task's page.
+function PartHead({ title, task, part }: { title: string; task: string; part: Part }) {
+  return (
+    <h3 className="ib-part-head">
+      {title}
+      <a className="ib-link" {...link(taskPath(task, part))}>
+        {t("inbox.seeInTask")}
+      </a>
+    </h3>
+  );
+}
+
+// partFor is the part of a task's page that says why it stopped: its reviewer and its gates, or its summary.
+function partFor(why?: string): Part {
+  return why && /^the (reviewer|gates) /.test(why) ? "revisor" : "resumen";
+}
+
 function rank(level: string): number {
   return level === "high" ? 3 : level === "medium" ? 2 : level === "low" ? 1 : 0;
 }
@@ -1793,7 +1812,7 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
   const asks = task.state === "waiting";
   return (
     <>
-      <QuickHead icon={asks ? MessageCircleQuestionMark : TriangleAlert} crumb={shortRepo(task.repo)} strong={t("inbox.ref.task", { id: task.id })} to={"/tasks/" + task.id} onClose={onClose} />
+      <QuickHead icon={asks ? MessageCircleQuestionMark : TriangleAlert} crumb={shortRepo(task.repo)} strong={t("inbox.ref.task", { id: task.id })} to={asks ? "/tasks/" + task.id : taskPath(task.id, partFor(task.why))} onClose={onClose} />
       <div className="ib-quick-body">
         <h2>{firstLine(task.task)}</h2>
         <div className="ib-quick-meta">
