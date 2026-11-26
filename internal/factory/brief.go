@@ -2,13 +2,17 @@ package factory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -20,7 +24,7 @@ type Brief struct {
 	Summary   string          `json:"summary"`
 	Why       string          `json:"why"`
 	Changes   []BriefChange   `json:"changes"`
-	Decisions []string        `json:"decisions"`
+	Decisions []BriefDecision `json:"decisions"`
 	Risks     []BriefRisk     `json:"risks"`
 	Check     []string        `json:"check"`
 	Beyond    string          `json:"beyond"`
@@ -39,6 +43,54 @@ type BriefChange struct {
 	Area  string   `json:"area"`
 	What  string   `json:"what"`
 	Files []string `json:"files,omitempty"`
+}
+
+// BriefDecision is a choice a change makes that nobody asked for: what it decided, the reasonable alternative, whether
+// it is about the product, the design or only technical, and the files it lives in. Against and Follows name the
+// decision of the user's brain it goes against or keeps to, when one does. A brief written before decisions had this
+// shape has them as text: What alone.
+type BriefDecision struct {
+	What    string   `json:"what"`
+	Instead string   `json:"instead,omitempty"`
+	Kind    string   `json:"kind,omitempty"`
+	Files   []string `json:"files,omitempty"`
+	Against string   `json:"against,omitempty"`
+	Follows string   `json:"follows,omitempty"`
+}
+
+// The kinds of a decision of a change.
+const (
+	DecisionProduct   = "product"
+	DecisionDesign    = "design"
+	DecisionTechnical = "technical"
+)
+
+// UnmarshalJSON reads a decision as an object, or as the text earlier briefs wrote.
+func (d *BriefDecision) UnmarshalJSON(raw []byte) error {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		*d = BriefDecision{What: text}
+		return nil
+	}
+	type plain BriefDecision
+	var p plain
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	*d = BriefDecision(p)
+	return nil
+}
+
+// ID names a decision among those of its pull request, by what it decided, whichever brief of it says so.
+func (d BriefDecision) ID() string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.Join(strings.Fields(d.What), " "))))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// Askable says whether the user settles the decision with a question: one of the kinds asked about, with an alternative
+// to change it to. A decision of a brief from before decisions had kinds stays as text.
+func (d BriefDecision) Askable(kinds []string) bool {
+	return d.Kind != "" && slices.Contains(kinds, d.Kind) && strings.TrimSpace(d.What) != "" && strings.TrimSpace(d.Instead) != ""
 }
 
 // BriefRisk is something that could go wrong once a change is merged, high, medium or low, in one of the areas of
@@ -75,12 +127,15 @@ type PullRequest struct {
 	BaseSHA  string
 	Context  string
 	Before   *Brief
+	// Decisions are the decisions the user's brain keeps for the pull request's project, which the briefer compares
+	// the change's own with.
+	Decisions []memory.DecisionNote
 }
 
 const briefSchema = `{"type":"object","additionalProperties":false,"required":["summary","why","changes","decisions","risks","check","beyond","mixed","since","gone"],"properties":{` +
 	`"summary":{"type":"string"},"why":{"type":"string"},` +
 	`"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["area","what","files"],"properties":{"area":{"type":"string"},"what":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}}}},` +
-	`"decisions":{"type":"array","items":{"type":"string"}},` +
+	`"decisions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["what","instead","kind","files","against","follows"],"properties":{"what":{"type":"string"},"instead":{"type":"string"},"kind":{"type":"string","enum":["product","design","technical"]},"files":{"type":"array","items":{"type":"string"}},"against":{"type":"string"},"follows":{"type":"string"}}}},` +
 	`"risks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["level","area","what","before"],"properties":{"level":{"type":"string","enum":["high","medium","low"]},"area":{"type":"string"},"what":{"type":"string"},"before":{"type":"integer"}}}},` +
 	`"check":{"type":"array","items":{"type":"string"}},"beyond":{"type":"string"},"mixed":{"type":"string"},` +
 	`"since":{"type":"string"},` +
@@ -145,6 +200,7 @@ func (f Factory) Brief(ctx context.Context, pr PullRequest) (Brief, error) {
 	}
 	b.SHA = pr.HeadSHA
 	b.tidy(pr.Before, a)
+	b.tidyDecisions(pr.Decisions)
 	return b, nil
 }
 
@@ -189,6 +245,28 @@ func (b *Brief) tidy(before *Brief, a answer) {
 	}
 }
 
+// tidyDecisions keeps to the kinds a decision may have, and names in Against and Follows only decisions the brain has.
+func (b *Brief) tidyDecisions(notes []memory.DecisionNote) {
+	known := map[string]string{}
+	for _, n := range notes {
+		known[strings.ToLower(n.Name)] = n.Name
+	}
+	for i := range b.Decisions {
+		d := &b.Decisions[i]
+		d.What, d.Instead = strings.TrimSpace(d.What), strings.TrimSpace(d.Instead)
+		switch d.Kind {
+		case DecisionProduct, DecisionDesign, DecisionTechnical:
+		default:
+			d.Kind = ""
+		}
+		d.Against = known[strings.ToLower(strings.TrimSpace(d.Against))]
+		d.Follows = known[strings.ToLower(strings.TrimSpace(d.Follows))]
+		if d.Against != "" {
+			d.Follows = ""
+		}
+	}
+}
+
 // readAt brings the pull request's head and base into the clone and makes a worktree at its head, under the clone's
 // lock, and says which commit to diff against.
 func (f Factory) readAt(ctx context.Context, dir string, pr PullRequest, name string) (repo.Clone, repo.Worktree, string, error) {
@@ -221,7 +299,7 @@ func (f Factory) readAt(ctx context.Context, dir string, pr PullRequest, name st
 	return clone, w, base, err
 }
 
-var briefTemplate = template.Must(template.New("brief").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }}).Parse(`You are briefing a person on a pull request, so they know what they would merge, or understand it once merged. You only read: you change nothing.
+var briefTemplate = template.Must(template.New("brief").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }, "join": func(s []string) string { return strings.Join(s, ", ") }}).Parse(`You are briefing a person on a pull request, so they know what they would merge, or understand it once merged. You only read: you change nothing.
 
 Pull request #{{.Number}}, "{{.Title}}", by {{.Author}}, from {{.Head}} into {{.Base}}.
 
@@ -237,13 +315,16 @@ Write for someone busy who has to decide whether to merge this, and reads it on 
 - summary: what changes, for whoever uses the product or the code, in one or two sentences and at most 40 words.
 - why: the reason for it, in one sentence, from the description, the issue or what kamar knows. If nothing says why, say just that: do not guess a reason.
 - changes: one item per area of the code, at most five, folding small ones together; each with what it does there in one sentence of at most 20 words, and the files it touches there, as git names them.
-- decisions: choices the change makes that nobody asked for and someone might disagree with, at most three, one sentence each; empty when none.
+- decisions: choices the change makes that nobody asked for and someone might disagree with, at most three; empty when none. Each with what: the choice, in one sentence; instead: the reasonable alternative it did not take, in a few words that read after "change it to"; kind: product when it changes what users get or how the product behaves, design when it changes how it looks or feels to use, technical when users would not notice it; files: the files it lives in, as git names them.{{if .Decisions}} Compare each with the decisions the user already made for this project, below: against, the name of the one it goes against, or empty; follows, the name of the one it keeps to, or empty. Name one only when it really is about the same thing.{{else}} Give against and follows empty.{{end}}
 - risks: what could really go wrong once this is merged, at most four, each one sentence that names what fails and when, with the area of changes it falls in, or empty when it is not one. High: it could break production, lose data or open a security hole; medium: a bug some users would hit; low: worth knowing. None is a fine answer.
 - check: what a person should look at closely before merging, at most three, each concrete: a file, a function or a case to try.
 - beyond: what it does beyond what it was asked to do, in one sentence; empty when nothing.
 - mixed: unrelated changes it mixes into one pull request, in one sentence; empty when none.
 How to write it: plain words and short sentences, the shortest text that says it. Say what changes and why it matters, not how the code does it, unless that is the point. Do not repeat the title, nor the same thing in two fields; no introductions such as "This pull request…" and no closing remarks. Name code, files and functions in backticks, only where it helps to find them. An empty field is better than a filled one with nothing to say. Give it as the structured answer.
-{{if .Before}}
+{{if .Decisions}}
+The decisions the user already made for this project, kept in their notes, by name:
+{{range .Decisions}}- {{.Name}}: {{.Description}}{{if .AppliesTo}} (for {{join .AppliesTo}}){{end}}
+{{end}}{{end}}{{if .Before}}
 You briefed this pull request before, at {{.Before.SHA}}. That brief said:
 {{.Before.Summary}}
 {{if .Before.Risks}}Its risks, by number:

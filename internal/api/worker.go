@@ -76,6 +76,8 @@ type ClaimedTask struct {
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves,omitempty"`
+	// Decisions are the decision notes of the task's project, by path, which reach its agent and its reviewer.
+	Decisions map[string]string `json:"decisions,omitempty"`
 	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
 	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
@@ -184,7 +186,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if s.BrainFor != nil && (ct.ReviewNotes || t.Plan) {
 				ct.Brain = s.BrainFor(r.Context(), t)
 			}
-			if s.ShelvesFor != nil && ct.Brain != nil {
+			if s.DecisionsFor != nil {
+				ct.Decisions = s.DecisionsFor(r.Context(), t)
+			}
+			if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil) {
 				ct.Shelves = s.ShelvesFor(r.Context(), t)
 			}
 			out.Tasks = append(out.Tasks, ct)

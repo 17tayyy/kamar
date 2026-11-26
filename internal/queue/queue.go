@@ -45,6 +45,9 @@ type Exec struct {
 	// ShelvesFor, when set, are the shelves of the brain of a task's repository, whose notes in its brain reach its agent
 	// on each file it reads or changes.
 	ShelvesFor func(ctx context.Context, t store.Task) []string
+	// DecisionsFor, when set, are the decision notes of a task's project, by path, which reach its agent and its
+	// reviewer.
+	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
 	Steer bool
 	// SetupFor, when set, is the setup command of a task's repository, which readies its new worktree.
@@ -155,6 +158,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if e.ShelvesFor != nil {
 		ft.Shelves = e.ShelvesFor(ctx, t)
+	}
+	if e.DecisionsFor != nil {
+		ft.Decisions = e.DecisionsFor(ctx, t)
 	}
 	if t.Reply != "" {
 		var prior factory.Report

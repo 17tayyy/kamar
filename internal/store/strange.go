@@ -110,6 +110,8 @@ type Item struct {
 	Path  string `json:"path,omitempty"`
 	Note  string `json:"note,omitempty"`
 	Sha   string `json:"sha,omitempty"`
+	// Rename, on a note it rewrites, is the name the note takes after, with the links to it in other notes.
+	Rename string `json:"rename,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task
@@ -526,7 +528,8 @@ func (s *Store) Version() (string, error) {
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') || ':' || COALESCE(SUM(LENGTH(brief_sha)), 0) FROM pulls) || '|' ||
 		(SELECT COUNT(*) FROM releases) || '|' ||
 		(SELECT COALESCE(MAX(updated_at), '') FROM usage) || '|' ||
-		(SELECT COALESCE(MAX(updated_at), '') FROM flags)`).Scan(&v)
+		(SELECT COALESCE(MAX(updated_at), '') FROM flags) || '|' ||
+		(SELECT COUNT(*) || ':' || COALESCE(MAX(at), '') || ':' || COALESCE(MAX(posted), '') FROM pull_answers)`).Scan(&v)
 	return v, err
 }
 

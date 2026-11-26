@@ -15,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -34,9 +35,12 @@ type Watcher struct {
 	Say     func(string)
 	// Closed, when set, hears of each pull request of a task's that got merged or closed, by the task's id, once.
 	Closed func(ctx context.Context, task string)
-	now    func() time.Time
-	fetch  func(github.Repo) string
-	mu     sync.Mutex
+	// Decisions, when set, are the decision notes of the user's brain for a repository, by "owner/name", which the
+	// briefer compares a change's decisions with.
+	Decisions func(ctx context.Context, repo string) []memory.DecisionNote
+	now       func() time.Time
+	fetch     func(github.Repo) string
+	mu        sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.
 	forbidden map[string]bool
 	// undoing keeps the user from undoing a pull request twice at once.
@@ -306,7 +310,7 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		b, err := w.Factory.Brief(ctx, factory.PullRequest{
 			Source: r.Source, FetchURL: w.fetchURL(gr), Token: token, Number: p.Pull.Number,
 			Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author, Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA,
-			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before,
+			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before, Decisions: w.decisions(ctx, p.Repo),
 		})
 		if ctx.Err() != nil {
 			return done, nil
@@ -330,6 +334,13 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		done++
 	}
 	return done, nil
+}
+
+func (w *Watcher) decisions(ctx context.Context, name string) []memory.DecisionNote {
+	if w.Decisions == nil || len(w.Config.Get().PullDecisions.Asked()) == 0 {
+		return nil
+	}
+	return w.Decisions(ctx, name)
 }
 
 func readBrief(p store.Pull) (factory.Brief, bool) {
