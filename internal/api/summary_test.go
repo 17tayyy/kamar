@@ -144,3 +144,18 @@ func TestSummaryNotice(t *testing.T) {
 		t.Errorf("with only things waiting: %+v", es)
 	}
 }
+
+func TestReleaseWaits(t *testing.T) {
+	k := setup(t)
+	st := k.s.Store
+	shipped, merged := inMadrid(20, 10, 0), inMadrid(21, 10, 0)
+	st.SaveRelease(store.Release{Repo: "o/api", Name: "v1.0.0", At: inMadrid(20, 12, 0), Pulls: []int{5}})
+	st.SavePull(store.Pull{Repo: "o/api", Pull: github.Pull{Number: 5, State: "closed", Merged: &shipped}})
+	if k.s.releaseWaits("o/api") {
+		t.Fatal("a release waits with nothing merged after the latest one")
+	}
+	st.SavePull(store.Pull{Repo: "o/api", Pull: github.Pull{Number: 6, State: "closed", Merged: &merged}})
+	if !k.s.releaseWaits("o/api") || k.s.releaseWaits("o/web") {
+		t.Fatal("the next release of o/api does not wait, or one of a repository without releases does")
+	}
+}

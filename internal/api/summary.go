@@ -92,7 +92,7 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 }
 
 // waitingCount is how many things wait for the user in the inbox: tasks that ask them something or need them,
-// Strange's proposals and the open pull requests.
+// Strange's proposals, the open pull requests and the releases to ship.
 func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
@@ -112,6 +112,9 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		Pending   struct {
 			Open int `json:"open"`
 		} `json:"pending_merge"`
+		Repos []struct {
+			Repo string `json:"repo"`
+		} `json:"repos"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
 		log.Printf("summary: %v", err)
@@ -123,7 +126,37 @@ func (s *Server) waitingCount(ctx context.Context) int {
 			n++
 		}
 	}
+	for _, r := range v.Repos {
+		if s.releaseWaits(r.Repo) {
+			n++
+		}
+	}
 	return n
+}
+
+// releaseWaits says whether a repository's next release waits: a pull request merged after its latest release and
+// went in none.
+func (s *Server) releaseWaits(name string) bool {
+	rels, err := s.Store.Releases(name, 1000)
+	if err != nil || len(rels) == 0 {
+		return false
+	}
+	shipped := map[int]bool{}
+	for _, r := range rels {
+		for _, n := range r.Pulls {
+			shipped[n] = true
+		}
+	}
+	pulls, err := s.Store.Pulls(name, false, 200)
+	if err != nil {
+		return false
+	}
+	for _, p := range pulls {
+		if p.Pull.Merged != nil && p.Pull.Merged.After(rels[0].At) && !shipped[p.Pull.Number] {
+			return true
+		}
+	}
+	return false
 }
 
 // summaryNotice is the summary as a device shows it, in its language.
