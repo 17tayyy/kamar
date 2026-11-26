@@ -488,7 +488,9 @@ const FileDiff = memo(function FileDiff({
 }) {
   const ls = useMemo(() => lines(f.patch || ""), [f.patch]);
   const print = useMemo(() => fingerprint(f.patch), [f.patch]);
-  const [big, setBig] = useState(fold > 0 && ls.length > fold);
+  // A long diff comes folded until the user opens it, also when it grows past fold while a running task is read.
+  const [unfolded, setUnfolded] = useState(false);
+  const big = fold > 0 && ls.length > fold && !unfolded;
   const onToggle = () => setOpen(f.path, !open);
   return (
     <section className={"cd-file" + (viewed ? " viewed" : "")} id={anchor(f.path)}>
@@ -520,7 +522,7 @@ const FileDiff = memo(function FileDiff({
         (!f.patch ? (
           <p className="cd-empty faint">{f.status === "renamed" && !f.additions && !f.deletions ? t("changes.onlyRenamed") : t("changes.noPatch")}</p>
         ) : big ? (
-          <button className="cd-big" onClick={() => setBig(false)}>
+          <button className="cd-big" onClick={() => setUnfolded(true)}>
             {t("changes.showBig", { n: ls.length })}
           </button>
         ) : (

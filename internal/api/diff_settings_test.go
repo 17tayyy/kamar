@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -41,5 +42,28 @@ func TestTheLinesADiffFoldsAtComeFromTheSettings(t *testing.T) {
 	}
 	if code, _ := k.do("POST", "/api/settings", `{"generated":[]}`); code != http.StatusOK || k.s.Config.Get().Diff.Generated != nil {
 		t.Errorf("an empty list goes back to the default: %+v", k.s.Config.Get().Diff)
+	}
+}
+
+func TestThePullRequestChangesSayWhatToFold(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/acme/web/pulls/4/files":
+			w.Write([]byte(`[{"filename":"pnpm-lock.yaml","status":"modified","additions":1,"deletions":1,"patch":"@@ -1 +1 @@\n-a\n+b"}]`))
+		case "/repos/acme/web/pulls/4/commits":
+			w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	k.s.GitHubAPI = gh.URL
+	k.do("POST", "/api/settings", `{"fold_lines":250,"generated":["**/*.lock.yaml","**/pnpm-lock.yaml"]}`)
+	code, body := k.do("GET", "/api/pulls/acme/web/4/changes", "")
+	if code != http.StatusOK || !strings.Contains(body, `"pnpm-lock.yaml"`) || !strings.Contains(body, `"fold_lines":250`) ||
+		!strings.Contains(body, `"generated":["**/*.lock.yaml","**/pnpm-lock.yaml"]`) {
+		t.Errorf("a pull request's changes = %d %s", code, body)
 	}
 }
