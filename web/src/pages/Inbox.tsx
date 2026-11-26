@@ -17,6 +17,7 @@ import {
   Rocket,
   Search,
   Settings2,
+  ShieldCheck,
   Sparkle,
   TriangleAlert,
   X,
@@ -25,6 +26,7 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, changed, useData, type AutoMerge, type NextRelease, type Proposal, type PullLine, type PullView, type Release, type Status, type TaskLine, type TaskView } from "../api";
 import { Chip, type Tone } from "../components/Chip";
+import { DoneWhen } from "../components/DoneWhen";
 import { Reply } from "../components/GoOn";
 import { Kbd } from "../components/Kbd";
 import { Keys } from "../components/Keys";
@@ -46,8 +48,8 @@ import { link, navigate, usePath } from "../router";
 import { nextPath } from "./NextRelease";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
-// and the pull requests kamar merged by itself (alone). The view and its filter go in the address, and whatever is
-// picked opens beside the list with what it takes to decide it.
+// and the pull requests kamar merged by itself (alone), each unseen until the user marks it seen. The view and its
+// filter go in the address, and whatever is picked opens beside the list with what it takes to decide it.
 
 type View = "waits" | "notices" | "alone";
 
@@ -97,6 +99,8 @@ export interface InboxData {
   waits: Wait[];
   notices: Notice[];
   alone: PullLine[];
+  // unseen are the keys of the pull requests of alone the user has not marked seen; empty until their marks load.
+  unseen: Set<string>;
   read: Set<string>;
   gone: number;
   mark: (change: { read?: string[]; unread?: string[]; gone?: string[]; back?: string[] }) => void;
@@ -105,6 +109,11 @@ export interface InboxData {
 
 const day = 86400000;
 const week = 7 * day;
+
+// aloneKey is the key a pull request merged alone is marked seen with, as read.
+function aloneKey(p: PullLine): string {
+  return "alone:" + p.pull;
+}
 
 // useInbox gathers what the inbox shows, only while on is set; the inbox's sidebar and its page share it. What comes
 // from a repository no longer in kamar's configuration is left out.
@@ -185,8 +194,11 @@ export function useInbox(on: boolean): InboxData {
     const hiddenWaits = all.filter((w) => gone.has(w.key)).map((w) => w.key);
     const waits = all.filter((w) => !gone.has(w.key));
 
-    const alone = (merged || []).filter((p) => p.merged_alone && Date.now() - new Date(p.merged || 0).getTime() < week && kept(repoOf(p.pull)));
-    const notices = status ? noticesOf(status, happened, alone, suggestions, all, kept) : [];
+    // What merged alone shows for a week, and longer while the user has not seen it.
+    const thisWeek = (p: PullLine) => Date.now() - new Date(p.merged || 0).getTime() < week;
+    const alone = (merged || []).filter((p) => p.merged_alone && kept(repoOf(p.pull)) && (thisWeek(p) || (saved && !read.has(aloneKey(p)))));
+    const unseen = new Set(saved ? alone.filter((p) => !read.has(aloneKey(p))).map(aloneKey) : []);
+    const notices = status ? noticesOf(status, happened, alone.filter(thisWeek), suggestions, all, kept) : [];
     const shown = notices.filter((n) => !gone.has(n.key));
     return {
       status,
@@ -194,6 +206,7 @@ export function useInbox(on: boolean): InboxData {
       waits,
       notices: shown,
       alone,
+      unseen,
       read,
       gone: notices.length - shown.length,
       mark,
@@ -457,7 +470,15 @@ export function InboxNav({ inbox, onSearch, onNewTask }: { inbox: InboxData; onS
         hot
         onClick={() => go({ view: "notices" })}
       />
-      <NavItem on={place.view === "alone"} dot="green" label={t("inbox.alone")} count={inbox.alone.length} onClick={() => go({ view: "alone" })} />
+      <NavItem
+        on={place.view === "alone"}
+        dot="green"
+        label={t("inbox.alone")}
+        count={inbox.unseen.size}
+        countText={inbox.unseen.size ? tn("inbox.unseenN", inbox.unseen.size) : "0"}
+        hot
+        onClick={() => go({ view: "alone" })}
+      />
       {place.view === "waits" && (
         <>
           <div className="side-label">{t("inbox.byType")}</div>
@@ -561,10 +582,10 @@ type Item =
   | { key: string; pull: PullLine };
 
 // Inbox is the home page: the list of the view picked, with the one picked open beside it. J and K move, Enter opens
-// its page, E takes a notice off, M merges the pull request picked.
+// its page, E takes a notice off, M merges the pull request picked, V marks one that merged alone seen, or not.
 export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () => void }) {
   const place = usePlace();
-  const { status: s, error, waits, notices, alone, read } = inbox;
+  const { status: s, error, waits, notices, alone, unseen, read } = inbox;
   const [picked, setPicked] = useState<string>();
   const [sheet, setSheet] = useState<"" | "open" | "focus">("");
   const [merging, setMerging] = useState<string[]>([]);
@@ -590,10 +611,12 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
           if (open.includes(key)) for (const n of row) items.push({ key: n.key, notice: n });
         }
       }
-  if (place.view === "alone") for (const p of alone) items.push({ key: "alone:" + p.pull, pull: p });
+  if (place.view === "alone") for (const p of alone) items.push({ key: aloneKey(p), pull: p });
 
   const current = items.find((i) => i.key === picked) || items[0];
   const unreadKeys = (i?: Item) => (!i ? [] : "notice" in i ? [i.notice.key] : "bundle" in i ? i.bundle.map((n) => n.key) : []).filter((k) => !read.has(k));
+
+  const phone = () => window.matchMedia("(max-width: 820px)").matches;
 
   // What shows after the user takes one off is not read until they move to it.
   const shownAfter = useRef<string>(undefined);
@@ -622,8 +645,20 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
     toast("wait" in i ? t("inbox.hidden") : t("inbox.noticeGone"), { sub: "wait" in i ? titleOf(i.wait) : "notice" in i ? i.notice.title : bundleTitle(i.bundle) });
   };
 
-  const keys = useRef({ items, current, takeOff });
-  keys.current = { items, current, takeOff };
+  // see marks a pull request that merged alone seen and moves to the next, or marks it not seen again.
+  const see = (i: Item) => {
+    if (!("pull" in i)) return;
+    const key = aloneKey(i.pull);
+    if (!unseen.has(key)) return inbox.mark({ unread: [key] });
+    inbox.mark({ read: [key] });
+    const at = items.indexOf(i);
+    const next = items.slice(at + 1).find((x) => "pull" in x && unseen.has(aloneKey(x.pull)));
+    if (next) setPicked(next.key);
+    if (phone()) setSheet("");
+  };
+
+  const keys = useRef({ items, current, takeOff, see });
+  keys.current = { items, current, takeOff, see };
   const lastG = useRef(0);
   const merge = useRef<() => void>(() => {});
 
@@ -639,7 +674,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
         return;
       }
       if (Date.now() - lastG.current < 900) return;
-      const { items, current, takeOff } = keys.current;
+      const { items, current, takeOff, see } = keys.current;
       const at = current ? items.indexOf(current) : -1;
       if (k === "j" || k === "k") {
         const next = items[Math.min(items.length - 1, Math.max(0, at + (k === "j" ? 1 : -1)))];
@@ -651,6 +686,9 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
       } else if (k === "e" && current && !("pull" in current)) {
         e.preventDefault();
         takeOff(current);
+      } else if (k === "v" && current && "pull" in current) {
+        e.preventDefault();
+        see(current);
       } else if (k === "m" && current && "wait" in current && current.wait.kind === "pull") {
         e.preventDefault();
         merge.current();
@@ -669,7 +707,6 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
     return () => window.removeEventListener("keydown", onKey);
   }, [sheet]);
 
-  const phone = () => window.matchMedia("(max-width: 820px)").matches;
   const pick = (key: string, open: "" | "open" | "focus" = phone() ? "open" : "") => {
     shownAfter.current = undefined;
     setPicked(key);
@@ -700,6 +737,10 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
               <button className="btn" disabled={!unread.length} onClick={() => inbox.mark({ read: unread.map((n) => n.key) })}>
                 {t("inbox.readAll")}
               </button>
+            ) : place.view === "alone" ? (
+              <button className="btn" disabled={!unseen.size} onClick={() => inbox.mark({ read: [...unseen] })}>
+                {t("inbox.seenAll")}
+              </button>
             ) : (
               <>
                 <Kbd k={["J", "K"]} label={t("inbox.keys.move")} />
@@ -719,10 +760,10 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
         </div>
         <div className="ib-tabs" role="tablist">
           {views.map((v) => {
-            const n = v === "waits" ? waits.length : v === "notices" ? unread.length : alone.length;
+            const n = v === "waits" ? waits.length : v === "notices" ? unread.length : unseen.size;
             return (
               <button key={v} role="tab" aria-selected={place.view === v} className={place.view === v ? "on" : ""} onClick={() => go({ view: v })}>
-                {t(("inbox." + v) as Key)} <span className={v !== "alone" && n ? "hot" : ""}>{n}</span>
+                {t(("inbox." + v) as Key)} <span className={n ? "hot" : ""}>{n}</span>
               </button>
             );
           })}
@@ -807,7 +848,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
                 <div className="ib-calm faint">{t("inbox.noneAlone")}</div>
               ) : (
                 alone.map((p) => {
-                  const key = "alone:" + p.pull;
+                  const key = aloneKey(p);
                   return (
                     <Row
                       key={key}
@@ -818,6 +859,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
                       title={p.title}
                       sub={<PullFacts p={p} repo />}
                       at={p.merged || p.created}
+                      unseen={unseen.has(key)}
                       onPick={() => pick(key)}
                     />
                   );
@@ -831,7 +873,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
         {current && "wait" in current ? (
           <Quick key={current.key} w={current.wait} focus={sheet === "focus"} onClose={() => setSheet("")} onMerged={() => merged(current.key)} mergeRef={merge} onHide={() => takeOff(current)} />
         ) : current && "pull" in current ? (
-          <PullQuick key={current.key} line={current.pull} onClose={() => setSheet("")} onMerged={() => {}} mergeRef={merge} />
+          <AloneQuick key={current.key} line={current.pull} seen={!unseen.has(current.key)} onSee={() => see(current)} onClose={() => setSheet("")} />
         ) : current && "notice" in current ? (
           <NoticeQuick key={current.key} x={current.notice} onClose={() => setSheet("")} onGone={() => takeOff(current)} />
         ) : current && "bundle" in current ? (
@@ -988,6 +1030,7 @@ function Row({
   sub,
   tags,
   at,
+  unseen,
   onPick,
 }: {
   id: string;
@@ -998,6 +1041,7 @@ function Row({
   sub: ReactNode;
   tags?: ReactNode;
   at: string;
+  unseen?: boolean;
   onPick: () => void;
 }) {
   return (
@@ -1018,7 +1062,10 @@ function Row({
         <div className="ib-sub">{sub}</div>
       </div>
       <div className="ib-end">
-        <span>{short(at)}</span>
+        <span className="ib-end-at">
+          {unseen && <span className="ib-unread on" role="img" aria-label={t("inbox.unseen")} />}
+          {short(at)}
+        </span>
         {tags && <span className="ib-tags">{tags}</span>}
       </div>
     </div>
@@ -1580,6 +1627,102 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
           </a>
         </div>
       )}
+    </>
+  );
+}
+
+// AloneQuick is what it takes to look back at a pull request kamar merged by itself: what it does, what the reviewer
+// said, the evidence of when its task is done and whether it reached production.
+function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: boolean; onSee: () => void; onClose: () => void }) {
+  const [owner, name, number] = [...line.pull.split("#")[0].split("/"), line.pull.split("#")[1]];
+  const here = `/pulls/${owner}/${name}/${number}`;
+  const { data: p } = useData<PullView>(here);
+  const { data: task } = useData<TaskView>(line.task ? "/tasks/" + line.task : null);
+  const b = p?.brief?.summary ? p.brief : undefined;
+  const rounds = task?.rounds || [];
+  const reviewed = [...rounds].reverse().find((r) => r.review);
+  const proved = [...rounds].reverse().find((r) => r.proofs?.length);
+  const review = reviewed?.review;
+  const minors = review?.findings?.length || 0;
+  return (
+    <>
+      <QuickHead icon={GitMerge} tone="purple" crumb={shortRepo(line.pull.split("#")[0])} strong={"#" + number} to={here + "?tab=changes"} toLabel={t("inbox.seeChanges")} onClose={onClose} />
+      <div className="ib-quick-body">
+        <h2>{line.title}</h2>
+        <div className="ib-quick-meta">
+          {line.task && (
+            <>
+              <Tile icon={Bot} tone="purple" size={20} />
+              <span>
+                {t("inbox.byTask")}{" "}
+                <a className="mono strong" {...link("/tasks/" + line.task)}>
+                  {line.task}
+                </a>
+                {task?.rounds && <> · {tn("metrics.roundsN", task.rounds.length)}</>}
+              </span>
+            </>
+          )}
+          <span>
+            · {tn("inbox.files", line.files)} · <span className="ib-add">+{line.additions}</span> <span className="ib-del">−{line.deletions}</span>
+          </span>
+        </div>
+        <dl className="ib-props">
+          <dt>{t("prop.merged")}</dt>
+          <dd>{line.merged ? clockAt(line.merged) : "—"}</dd>
+          <dt>{t("prop.production")}</dt>
+          <dd className="ib-alone-prod">
+            {!p ? (
+              <span className="faint">{t("common.loading")}</span>
+            ) : p.released_in ? (
+              <>
+                <Rocket size={13} className="ib-tone-purple" /> {t("pull.releasedIn", { name: p.released_in, when: short(p.released_at || "") })}
+              </>
+            ) : (
+              <span className="faint">{t("inbox.onlyMain", { branch: p.base || "main" })}</span>
+            )}
+          </dd>
+        </dl>
+        <h3>{t("inbox.what")}</h3>
+        {b ? <Markdown text={b.summary} /> : <p className="faint">{p ? p.brief?.error || t("pull.noBrief") : t("common.loading")}</p>}
+        {b?.why && (
+          <>
+            <h3>{t("inbox.whyTitle")}</h3>
+            <Markdown text={b.why} />
+          </>
+        )}
+        {line.task && (
+          <>
+            <h3>{t("inbox.reviewer")}</h3>
+            {review ? (
+              <div className="tk-verdict">
+                <Tile icon={ShieldCheck} tone={review.approved ? "green" : "orange"} size={24} />
+                <div className="tk-verdict-body">
+                  <div className="tk-verdict-who">
+                    <b>{t("review.reviewer")}</b> {review.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+                  </div>
+                  {review.summary && (
+                    <div className="tk-verdict-text">
+                      <Markdown text={review.summary} />
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="faint">{task ? t("inbox.noReview") : t("common.loading")}</p>
+            )}
+            {proved ? <DoneWhen task={line.task} round={proved} /> : task && <p className="faint">{t("inbox.noProofs")}</p>}
+          </>
+        )}
+      </div>
+      <div className="ib-quick-foot">
+        <button className={"btn ib-foot-btn" + (seen ? "" : " primary")} onClick={onSee}>
+          {seen ? t("inbox.unsee") : t("inbox.seen")}
+        </button>
+        <span className="grow" />
+        <span className="desktop-only">
+          <Kbd k="V" label={t("inbox.keys.seen")} />
+        </span>
+      </div>
     </>
   );
 }

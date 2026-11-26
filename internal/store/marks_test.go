@@ -48,3 +48,17 @@ func TestInboxMarksKeepTheNewestOfWhatWaits(t *testing.T) {
 		t.Fatalf("Marks kept %d, first %q, %v", len(m.Gone), m.Gone[0], err)
 	}
 }
+
+func TestInboxMarksOfWhatMergedAloneOutlastTheWeek(t *testing.T) {
+	s, _ := open(t)
+	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	if err := s.Mark(MarkChange{Read: []string{"alone:o/r#11", "notice:alone:o/r#11"}}, now.Add(-30*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mark(MarkChange{Read: []string{"notice:end:a"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.Marks(); err != nil || !slices.Equal(m.Read, []string{"alone:o/r#11", "notice:end:a"}) {
+		t.Fatalf("Marks = %+v, %v; want a pull request seen a month ago still seen", m, err)
+	}
+}

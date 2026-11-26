@@ -10,12 +10,15 @@ The home page, `/`, is the inbox, in three views that filter the list, the view 
 - Notices, the last 7 days by day, what repeats on a day in one row that unfolds, a dot on the unread; filters Unread,
   Asking for something, All and by type. Read and taken off are kept on the server (`/api/inbox/marks`), the same on
   every device.
-- Merged by itself, this week.
+- Merged by itself: each pull request kamar merged with nobody, not seen until the user marks it seen (button, `V`,
+  or Mark all as seen), kept on the server as `alone:<pull>` read; this week's, and older ones while not seen. The
+  sidebar and the tab say how many are not seen, and the rail's number adds them to what waits.
 
 Nothing of a repository no longer in kamar's configuration shows. The one picked opens beside the list: someone
 else's pull request with its CI, what it clashes with, what it touches, what it does and why, and Review on GitHub and
 Merge; one of kamar's with how far it is from merging by itself (`automerge.missing`, in words), its evidence and Merge
-and Ask for changes; a notice that asks for something with what the user can do and its button. On a phone the views
+and Ask for changes; a notice that asks for something with what the user can do and its button; one merged by itself with its brief, what
+the reviewer said, its «Done when» with the screenshots and whether it reached production or is only in main. On a phone the views
 are the tabs, the filters a row of chips under them, and the quick view opens over the page.
 
 ## Sub-features
@@ -25,6 +28,7 @@ are the tabs, the filters a row of chips under them, and the quick view opens ov
   server), Enter opens its page.
 - `inbox-merge` merges the pull request picked, from its quick view or with M, at a second press.
 - `inbox-answer` answers a task's question from its quick view.
+- `inbox-alone` looks back at what merged by itself and marks it seen, the same on every device.
 - `inbox-phone` the tabs and chips, and the quick view as a sheet.
 
 ## How to get to it (user POV)
@@ -58,6 +62,10 @@ Preconditions:
   is gone`, see answer-and-go-on.md).
 - **Notices.** `$V browse inbox-notices goto=/ "click=.side .ib-nav:has-text('Notices')" "click=.ib-notice.asks" "expect=.ib-quick::What you can do" press=e "expect=.toast::Notice taken off" "click=text=Mark all as read" shot=read`;
   read the marks back with `$V api GET /inbox/marks`. The seed's failed task is the notice that asks for something.
+- **Merged by itself.** `$V browse inbox-alone goto=/?view=alone "expect=.side .ib-nav:has-text('Merged by itself')::1 not seen" "expect=.rail::<waits + 1>" "click=[data-ib=\"alone:verify-kamar-seed/demo#11\"]" "expect=.ib-quick::What the reviewer said" "expect=.ib-quick::Only in main" sleep=400 shot=unseen press=v "expect=.side .ib-nav:has-text('Merged by itself')::0" sleep=400 shot=seen`;
+  read it back with `$V api GET /inbox/marks` (`alone:verify-kamar-seed/demo#11` in `read`), then a new browse
+  (another device reads the same marks) still shows it seen. #11 is `first_pass`, with a brief, a review and a «Done
+  when» with `greeting.png`.
 - **On a phone.** `VK_SIZE=390x844 $V browse inbox-phone goto=/ "expect=.ib-tabs::Waiting for you" "click=.ib-chipbar button:has-text('Kamar')" "url=/?type=kamar" sleep=400 shot=cards`.
 
 ## Gotchas

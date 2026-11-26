@@ -11267,6 +11267,20 @@ button.ib-more:hover {
   overflow-wrap: anywhere;
 }
 
+.ib-alone-prod svg {
+  margin-bottom: -2px;
+}
+
+.ib-quick-body .tk-section {
+  margin-top: 20px;
+}
+
+.ib-end-at {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .ib-ci-dot {
   display: inline-block;
   width: 7px;
