@@ -311,9 +311,6 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 			return err
 		}
 	}
-	if c.Repo != "" {
-		spec.GitHub = s.tokenFor(ctx, c.Repo)
-	}
 	data, _ := json.Marshal(spec)
 	if err := s.Store.SetChatRunning(c.ID, true); err != nil {
 		return err
@@ -850,6 +847,7 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cmds = append(strays, cmds...)
+		s.lendGitHub(r.Context(), cmds)
 		if len(cmds) > 0 || !time.Now().Before(deadline) {
 			reply(w, http.StatusOK, map[string]any{"commands": cmds})
 			return
@@ -859,6 +857,24 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-woken:
 		case <-time.After(time.Until(deadline)):
+		}
+	}
+}
+
+// lendGitHub gives each command that starts a conversation in a repository the GitHub token to clone it with, as it
+// is handed, so that the token is never kept in the store.
+func (s *Server) lendGitHub(ctx context.Context, cmds []store.ChatCommand) {
+	for i, cmd := range cmds {
+		if cmd.Kind != "start" {
+			continue
+		}
+		var spec chat.Spec
+		if json.Unmarshal(cmd.Data, &spec) != nil || spec.Repo == "" {
+			continue
+		}
+		spec.GitHub = s.tokenFor(ctx, spec.Repo)
+		if data, err := json.Marshal(spec); err == nil {
+			cmds[i].Data = data
 		}
 	}
 }

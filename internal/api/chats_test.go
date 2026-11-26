@@ -517,3 +517,32 @@ func TestAComputerClosesWhatItRunsThatKamarNoLongerHasItRun(t *testing.T) {
 		t.Errorf("back on, with the lost conversation still running there, the computer got %+v", cmds)
 	}
 }
+
+func TestTheGitHubTokenOfAConversationIsLentAsItIsHandedAndNeverKept(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	t.Setenv("HOME", t.TempDir())
+	tokenFile := filepath.Join(t.TempDir(), "github-token")
+	os.WriteFile(tokenFile, []byte("ghp_secret_test\n"), 0o600)
+	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return tokenFile, nil }}}
+	w := k.worker("desk", 1)
+	k.newChat(`{"repo":"api"}`)
+	var kept int
+	k.s.Store.DB().QueryRow(`SELECT COUNT(*) FROM chat_commands WHERE data LIKE '%ghp_secret_test%'`).Scan(&kept)
+	if kept != 0 {
+		t.Errorf("the store keeps the token in %d commands", kept)
+	}
+	cmds := w.poll()
+	if len(cmds) != 1 || cmds[0].Kind != "start" {
+		t.Fatalf("the computer got %+v", cmds)
+	}
+	var spec chat.Spec
+	json.Unmarshal(cmds[0].Data, &spec)
+	if spec.Repo != "/code/api" || spec.GitHub != "ghp_secret_test" {
+		t.Errorf("the start handed = %+v", spec)
+	}
+	k.s.Store.DB().QueryRow(`SELECT COUNT(*) FROM chat_commands WHERE data LIKE '%ghp_secret_test%'`).Scan(&kept)
+	if kept != 0 {
+		t.Errorf("once handed, the store keeps the token in %d commands", kept)
+	}
+}
