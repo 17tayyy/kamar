@@ -44,6 +44,10 @@ type Task struct {
 	// Shelves are the shelves of the brain of the task's repository: the notes of t.Brain on them that cite or apply
 	// to a file reach its agent as it reads or changes it.
 	Shelves []string
+	// Decisions are the decision notes of the task's project, by path, whatever kamar.yaml says of learning: those
+	// that apply to a file reach its agent as it reads or changes it, and its reviewer judges the change against those
+	// it touches.
+	Decisions map[string]string
 	// Reply, with Prior, goes on with a task that ran before as Prior reports: the user's answer to its agent's
 	// question, or what the user says about how it went. The same agent goes on, in its session and its worktree.
 	Reply string

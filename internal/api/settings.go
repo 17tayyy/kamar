@@ -107,6 +107,15 @@ type settingsView struct {
 	Generated []string `json:"generated"`
 	// Live is how the Changes of a running task follow its worktree, as it runs now, defaults filled in.
 	Live liveView `json:"live_changes"`
+	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
+	PullDecisions pullDecisionsView `json:"pull_decisions"`
+}
+
+// pullDecisionsView is whether kamar asks about the decisions of pull requests, and of which kinds, of All.
+type pullDecisionsView struct {
+	On    bool     `json:"on"`
+	Kinds []string `json:"kinds"`
+	All   []string `json:"all,omitempty"`
 }
 
 // liveView is how often, in seconds, the worktree of a running task is read for its Changes, and the most megabytes
@@ -157,7 +166,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Notify:   notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
 		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
-		Live: liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20}}
+		Live:          liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
+		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}
@@ -357,19 +367,20 @@ func (s *Server) changeSettings(w http.ResponseWriter, r *http.Request, change f
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Strange *config.Strange  `json:"strange"`
-		Linear  *config.Linear   `json:"linear"`
-		Notify  *config.Notify   `json:"notify"`
-		Machine *string          `json:"machine"`
-		Learn   *bool            `json:"learn"`
-		Review  *bool            `json:"review_notes"`
-		CIFix   *bool            `json:"ci_fix"`
-		Brain   *brainUpkeepView `json:"brain"`
-		Chat    *chatView        `json:"chat"`
-		OOM     *int             `json:"oom_score_adj"`
-		Fold    *int             `json:"fold_lines"`
-		Gen     *[]string        `json:"generated"`
-		Live    *liveView        `json:"live_changes"`
+		Strange *config.Strange    `json:"strange"`
+		Linear  *config.Linear     `json:"linear"`
+		Notify  *config.Notify     `json:"notify"`
+		Machine *string            `json:"machine"`
+		Learn   *bool              `json:"learn"`
+		Review  *bool              `json:"review_notes"`
+		CIFix   *bool              `json:"ci_fix"`
+		Brain   *brainUpkeepView   `json:"brain"`
+		Chat    *chatView          `json:"chat"`
+		OOM     *int               `json:"oom_score_adj"`
+		Fold    *int               `json:"fold_lines"`
+		Gen     *[]string          `json:"generated"`
+		Live    *liveView          `json:"live_changes"`
+		Decide  *pullDecisionsView `json:"pull_decisions"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -405,6 +416,18 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
 		return
+	}
+	if d := in.Decide; d != nil {
+		for _, k := range d.Kinds {
+			if !slices.Contains(config.DecisionKinds, k) {
+				fail(w, http.StatusBadRequest, fmt.Errorf("%q is no kind of decision: say %s", k, strings.Join(config.DecisionKinds, ", ")))
+				return
+			}
+		}
+		if d.On && len(d.Kinds) == 0 {
+			fail(w, http.StatusBadRequest, errors.New("say at least one kind of decision to ask about, or turn it off"))
+			return
+		}
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
@@ -465,6 +488,12 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if l.MaxMB != config.DefaultLiveMB {
 				c.Live.MaxMB = l.MaxMB
+			}
+		}
+		if d := in.Decide; d != nil {
+			c.PullDecisions = config.PullDecisions{Off: !d.On}
+			if kinds := slices.Compact(slices.Sorted(slices.Values(d.Kinds))); len(kinds) > 0 && !slices.Equal(kinds, slices.Sorted(slices.Values(config.DefaultDecisionKinds))) {
+				c.PullDecisions.Kinds = kinds
 			}
 		}
 		if in.Strange != nil {

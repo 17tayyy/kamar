@@ -446,6 +446,9 @@ func (s *Strange) JoinPending() (int, error) {
 	return n, nil
 }
 
+// SpeaksSpanish says whether kamar writes in Spanish for the user.
+func (s *Strange) SpeaksSpanish() bool { return s.speaksSpanish() }
+
 // speaksSpanish says whether kamar writes in Spanish for the user.
 func (s *Strange) speaksSpanish() bool {
 	l := strings.ToLower(strings.TrimSpace(s.Config.Get().Strange.Language))

@@ -973,6 +973,8 @@ type reviewView struct {
 	Findings []factory.Finding `json:"findings,omitempty"`
 	Problem  string            `json:"problem,omitempty"`
 	At       *time.Time        `json:"at,omitempty"`
+	// Decisions are the decisions of the user's brain the reviewer judged the change against.
+	Decisions []string `json:"decisions,omitempty"`
 }
 
 // resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
@@ -1051,7 +1053,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.Gates = append(rv.Gates, gv)
 		}
 		if rev := rd.Review; rev != nil {
-			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At)}
+			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At), Decisions: rev.Decisions}
 			if rev.Tampered {
 				rv.Review.Problem = "the reviewer changed files, which kamar undid"
 			}
@@ -1673,7 +1675,7 @@ type briefView struct {
 	Summary   string                  `json:"summary"`
 	Why       string                  `json:"why"`
 	Changes   []factory.BriefChange   `json:"changes,omitempty"`
-	Decisions []string                `json:"decisions,omitempty"`
+	Decisions []factory.BriefDecision `json:"decisions,omitempty"`
 	Risks     []factory.BriefRisk     `json:"risks,omitempty"`
 	Check     []string                `json:"check,omitempty"`
 	Beyond    string                  `json:"beyond,omitempty"`
