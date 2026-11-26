@@ -394,16 +394,27 @@ func TestNoTaskStartsWhileTheQueueIsPaused(t *testing.T) {
 	}
 }
 
+// countingIntake queues a task through add on its first poll, keeps when each poll came by clock, and calls polled
+// after each with how many there were.
 type countingIntake struct {
-	mu    sync.Mutex
-	polls int
-	add   func()
+	mu     sync.Mutex
+	polls  int
+	at     []time.Time
+	add    func()
+	clock  func() time.Time
+	polled func(n int)
 }
 
 func (c *countingIntake) Poll(context.Context) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.polls++
+	if c.clock != nil {
+		c.at = append(c.at, c.clock())
+	}
+	if c.polled != nil {
+		c.polled(c.polls)
+	}
 	if c.polls == 1 && c.add != nil {
 		c.add()
 		return 1, nil
@@ -414,13 +425,23 @@ func (c *countingIntake) Poll(context.Context) (int, error) {
 func TestTheWorkerTakesWhatTheIntakeQueuesAndTellsWhenItEnds(t *testing.T) {
 	s, f := setup(t, "echo hi > done.txt")
 	src := source(t)
-	in := &countingIntake{add: func() { s.Add(store.Task{Source: src, Text: "from the intake"}) }}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	start := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
+	clock := &fakeClock{at: start, end: start.Add(time.Hour), stop: cancel, pace: time.Millisecond}
 	var mu sync.Mutex
 	var finished []string
+	in := &countingIntake{add: func() { s.Add(store.Task{Source: src, Text: "from the intake"}) }, clock: clock.now,
+		polled: func(n int) {
+			mu.Lock()
+			defer mu.Unlock()
+			if n >= 5 && len(finished) > 0 {
+				cancel()
+			}
+		}}
 	w := &Worker{Exec: Exec{Store: s, Factory: f, OnFinish: func(_ context.Context, id string) { mu.Lock(); finished = append(finished, id); mu.Unlock() }},
 		Agents: 1, Every: 20 * time.Millisecond, Intake: in, PollEvery: 100 * time.Millisecond}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	clock.drive(w)
 	if err := w.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -435,8 +456,13 @@ func TestTheWorkerTakesWhatTheIntakeQueuesAndTellsWhenItEnds(t *testing.T) {
 	}
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	if in.polls < 5 {
-		t.Errorf("the intake was polled %d times in 2 s, every 100 ms", in.polls)
+	if len(in.at) < 5 {
+		t.Fatalf("the intake was polled %d times, in %s", len(in.at), clock.now().Sub(start))
+	}
+	for i, at := range in.at {
+		if want := start.Add(time.Duration(i) * 100 * time.Millisecond); !at.Equal(want) {
+			t.Errorf("poll %d came %s after the start, not every 100 ms", i+1, at.Sub(start))
+		}
 	}
 }
 
@@ -634,6 +660,8 @@ type fakeClock struct {
 	at   time.Time
 	end  time.Time
 	stop context.CancelFunc
+	// pace, when set, is how long each wait takes for real, for what runs meanwhile, such as a task, to get on.
+	pace time.Duration
 }
 
 func (c *fakeClock) now() time.Time {
@@ -643,6 +671,9 @@ func (c *fakeClock) now() time.Time {
 }
 
 func (c *fakeClock) wait(ctx context.Context, d time.Duration) {
+	if c.pace > 0 {
+		time.Sleep(c.pace)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if ctx.Err() != nil {
@@ -757,26 +788,41 @@ func TestWithoutAPauseForThePlanNothingIsRead(t *testing.T) {
 func TestThePlanIsReadAgainAQuarterOfAnHourAfterTheUsageKamarHas(t *testing.T) {
 	s, w, reads := setupReading(t, usageAnswer(12))
 	w.ReadEvery = 0
-	if err := s.SetUsage(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: time.Now().Add(72 * time.Hour)}}); err != nil {
+	had := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
+	if err := s.SetUsageAt(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: had.Add(72 * time.Hour)}}, had); err != nil {
 		t.Fatal(err)
 	}
-	_, had, _ := s.Usage()
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Run(ctx) }()
-	var next string
-	for start := time.Now(); next == "" && time.Since(start) < 10*time.Second; time.Sleep(10 * time.Millisecond) {
-		next, _, _ = s.Flag(plan.NextRead)
+	defer cancel()
+	clock := &fakeClock{at: had, end: had.Add(16 * time.Minute), stop: cancel}
+	clock.drive(w)
+	var said []string
+	wait := w.wait
+	w.wait = func(ctx context.Context, d time.Duration) {
+		if len(said) == 0 {
+			next, _, _ := s.Flag(plan.NextRead)
+			said = append(said, next)
+		}
+		wait(ctx, d)
 	}
-	cancel()
-	if err := <-done; err != nil {
+	var readAt []time.Time
+	read := w.ReadUsage
+	w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {
+		readAt = append(readAt, w.now())
+		return read(ctx)
+	}
+	if err := w.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if want := had.Add(15 * time.Minute).UTC().Format(time.RFC3339); next != want {
-		t.Errorf("the next reading is at %q, not %q", next, want)
+	want := had.Add(15 * time.Minute)
+	if len(said) != 1 || said[0] != want.Format(time.RFC3339) {
+		t.Errorf("the next reading was said to be at %q, not %q", said, want.Format(time.RFC3339))
 	}
-	if n := readsIn(reads); n != 0 {
-		t.Errorf("the plan's usage was read %d times before a quarter of an hour", n)
+	if len(readAt) != 1 || !readAt[0].Equal(want) {
+		t.Errorf("the plan's usage was read at %v, not once a quarter of an hour after the usage kamar had", readAt)
+	}
+	if n := readsIn(reads); n != 1 {
+		t.Errorf("claude was asked for the plan's usage %d times, not once", n)
 	}
 }
 
