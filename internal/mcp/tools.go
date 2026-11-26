@@ -1423,13 +1423,20 @@ func (l *pullLine) undoing(p store.Pull, alone bool, u undoFlags) {
 	l.Reverts, _ = strconv.Atoi(u.of[key(p)])
 }
 
-// undoFlags are, by owner/name#number, the pull requests that undo others and the ones they undo.
+// undoFlags are, by owner/name#number, the pull requests that undo others, while they do still, and the ones they undo.
 type undoFlags struct{ by, of map[string]string }
 
 func (s *Server) undoFlags() (undoFlags, error) {
 	by, err := s.Store.FlagsWith(watch.Undone)
 	if err != nil {
 		return undoFlags{}, err
+	}
+	for pull := range by {
+		name, number, _ := strings.Cut(pull, "#")
+		n, _ := strconv.Atoi(number)
+		if _, ok := watch.UndoneBy(s.Store, name, n); !ok {
+			delete(by, pull)
+		}
 	}
 	of, err := s.Store.FlagsWith(watch.Undoing)
 	return undoFlags{by: by, of: of}, err

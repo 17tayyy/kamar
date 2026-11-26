@@ -305,3 +305,29 @@ func TestAnUndoKamarCannotTakeToGitHubSaysWhy(t *testing.T) {
 		t.Error("undoing in a repository kamar does not follow")
 	}
 }
+
+func TestOnceTheUndoIsClosedWithoutMergingItCanBeUndoneAgain(t *testing.T) {
+	w := newUndoWorld(t)
+	if _, err := w.watcher.Revert(context.Background(), "acme/api", 7, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := UndoneBy(w.store, "acme/api", 7); !ok {
+		t.Fatal("#9 does not count as undoing #7")
+	}
+	p, _ := w.store.GetPull("acme/api", 9)
+	p.Pull.State = "closed"
+	if err := w.store.SavePull(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := UndoneBy(w.store, "acme/api", 7); ok {
+		t.Error("#9, closed without merging, still undoes #7")
+	}
+	git(t, w.src, "branch", "-D", "revert-7")
+	again, err := w.watcher.Revert(context.Background(), "acme/api", 7, "")
+	if err != nil || again.Number != 10 || len(w.opened) != 2 {
+		t.Errorf("undoing again: %+v, %v, opened %d", again, err, len(w.opened))
+	}
+	if by, ok := UndoneBy(w.store, "acme/api", 7); !ok || by.Pull.Number != 10 {
+		t.Errorf("UndoneBy = %d, %v", by.Pull.Number, ok)
+	}
+}

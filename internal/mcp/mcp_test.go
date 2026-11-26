@@ -372,6 +372,21 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	if six.RevertedBy != 8 {
 		t.Errorf("get_pull #6 = %+v", six.pullLine)
 	}
+	eight8, err := s.Store.GetPull("acme/api", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := eight8
+	closed.Pull.State, closed.Pull.Merged = "closed", nil
+	s.Store.SavePull(closed)
+	var reopened []pullLine
+	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &reopened)
+	var six2 pullView
+	callOK(t, s, "get_pull", `{"repo":"acme/api","number":6}`, &six2)
+	if len(reopened) != 1 || reopened[0].RevertedBy != 0 || six2.RevertedBy != 0 {
+		t.Errorf("#6, once #8 closed without merging, still undone: %+v, %+v", reopened, six2.pullLine)
+	}
+	s.Store.SavePull(eight8)
 	s.Store.SetFlag(watch.RevertedBy("acme/api", 6), "")
 	s.Store.SetFlag(watch.RevertOf("acme/api", 8), "")
 	var st statusView

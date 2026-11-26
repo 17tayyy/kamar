@@ -44,6 +44,18 @@ func (c *RevertConflict) Error() string {
 	return "undoing it conflicts with what merged after it, in " + strings.Join(c.Files, ", ") + ": kamar opened nothing"
 }
 
+// UndoneBy is the pull request that undoes pull request number of repository name, when one does still: it is open,
+// or merged. One the user closed without merging no longer counts, and the user may undo it again.
+func UndoneBy(s *store.Store, name string, number int) (store.Pull, bool) {
+	raw, _, _ := s.Flag(RevertedBy(name, number))
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return store.Pull{}, false
+	}
+	p, err := s.GetPull(name, n)
+	return p, err == nil && (p.Pull.Open() || p.Pull.Merged != nil)
+}
+
 // MergedAloneBy says whether kamar merged a pull request by itself.
 func MergedAloneBy(s *store.Store, p store.Pull) bool {
 	if p.TaskID == "" || p.Pull.Merged == nil {
@@ -66,12 +78,8 @@ func (w *Watcher) Revert(ctx context.Context, name string, number int, reason st
 	if !MergedAloneBy(w.Store, p) {
 		return github.Opened{}, ErrNotAlone
 	}
-	if raw, _, _ := w.Store.Flag(RevertedBy(name, number)); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil {
-			if before, err := w.Store.GetPull(name, n); err == nil && (before.Pull.Open() || before.Pull.Merged != nil) {
-				return github.Opened{Number: n, URL: before.Pull.URL}, nil
-			}
-		}
+	if before, ok := UndoneBy(w.Store, name, number); ok {
+		return github.Opened{Number: before.Pull.Number, URL: before.Pull.URL}, nil
 	}
 	if p.Pull.MergeCommit == "" {
 		return github.Opened{}, fmt.Errorf("GitHub does not say which commit merged %s#%d", name, number)
