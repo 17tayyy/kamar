@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --always --dirty --exclude='*')
 
-.PHONY: build web test app server dist deploy
+.PHONY: build web test app server dist deploy icons
 
 # build makes kamar with its interface inside: the pages of web/, built first.
 build: web
@@ -15,6 +15,10 @@ test:
 	go test ./...
 	cd web && pnpm install --frozen-lockfile && pnpm run check && pnpm test
 
+
+# icons makes every icon of the web and the desktop app from scripts/icons/icon.svg and icon-small.svg.
+icons:
+	go run ./scripts/icons
 
 # app makes the desktop app for Windows; it shows kamar serve's interface, so it needs no build of web/. Wails drops
 # the messages a page posts that are not file drops when WebView2 can attach objects to them, as recent runtimes can;
