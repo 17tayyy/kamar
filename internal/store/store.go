@@ -823,12 +823,17 @@ func (s *Store) Running() ([]Task, error) {
 
 // SetUsage keeps the plan's usage as the latest run reported it.
 func (s *Store) SetUsage(u agent.Usage) error {
+	return s.SetUsageAt(u, time.Now())
+}
+
+// SetUsageAt is SetUsage with the usage read at at.
+func (s *Store) SetUsageAt(u agent.Usage, at time.Time) error {
 	data, err := json.Marshal(u)
 	if err != nil {
 		return err
 	}
 	_, err = s.db.Exec(`INSERT INTO usage (id, usage, updated_at) VALUES (1, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET usage = excluded.usage, updated_at = excluded.updated_at`, string(data), stamp(time.Now()))
+		ON CONFLICT(id) DO UPDATE SET usage = excluded.usage, updated_at = excluded.updated_at`, string(data), stamp(at))
 	return err
 }
 

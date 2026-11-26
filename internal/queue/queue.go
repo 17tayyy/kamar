@@ -385,6 +385,7 @@ type Worker struct {
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	now   func() time.Time
+	wait  func(ctx context.Context, d time.Duration)
 }
 
 // DefaultReadEvery is how often the worker reads the plan's usage while the queue waits for the plan.
@@ -415,8 +416,8 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	defer forget()
 	for ctx.Err() == nil {
-		if w.Intake != nil && time.Since(polled) >= w.pollEvery() {
-			polled = time.Now()
+		if w.Intake != nil && w.clock().Sub(polled) >= w.pollEvery() {
+			polled = w.clock()
 			if _, err := w.Intake.Poll(ctx); err != nil && ctx.Err() == nil {
 				w.say("taking issues: %v", err)
 			}
@@ -537,7 +538,7 @@ func (w *Worker) hold() (time.Time, string, time.Time) {
 func (w *Worker) readUsage(ctx context.Context) {
 	u, res, err := w.ReadUsage(ctx)
 	if res.Subtype != "" || res.CostUSD > 0 {
-		if rerr := w.Exec.Store.AddUsageRead(store.UsageRead{At: time.Now(), USD: res.CostUSD, Tokens: res.Tokens,
+		if rerr := w.Exec.Store.AddUsageRead(store.UsageRead{At: w.clock(), USD: res.CostUSD, Tokens: res.Tokens,
 			Seconds: int64(res.Duration.Seconds())}); rerr != nil {
 			w.say("keeping what reading the plan's usage cost: %v", rerr)
 		}
@@ -548,7 +549,7 @@ func (w *Worker) readUsage(ctx context.Context) {
 		}
 		return
 	}
-	if err := w.Exec.Store.SetUsage(u); err != nil {
+	if err := w.Exec.Store.SetUsageAt(u, w.clock()); err != nil {
 		w.say("keeping the plan's usage: %v", err)
 		return
 	}
@@ -571,6 +572,10 @@ func later(a, b time.Time) time.Time {
 
 func (w *Worker) sleep(ctx context.Context, d time.Duration) {
 	if d <= 0 {
+		return
+	}
+	if w.wait != nil {
+		w.wait(ctx, d)
 		return
 	}
 	select {
