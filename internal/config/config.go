@@ -57,6 +57,39 @@ type Config struct {
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
 	Live LiveChanges `yaml:"live_changes,omitempty" json:"live_changes"`
+	// PullDecisions is which decisions of pull requests kamar asks the user about.
+	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
+}
+
+// PullDecisions is which decisions a pull request's brief finds kamar asks the user about, to leave or to change: those
+// of the kinds in Kinds, product and design unless set; none when Off.
+type PullDecisions struct {
+	Off   bool     `yaml:"off,omitempty" json:"off,omitempty"`
+	Kinds []string `yaml:"kinds,omitempty" json:"kinds,omitempty"`
+}
+
+// DecisionKinds are the kinds a decision of a pull request may have, and DefaultDecisionKinds those kamar asks about
+// unless kamar.yaml says otherwise.
+var (
+	DecisionKinds        = []string{"product", "design", "technical"}
+	DefaultDecisionKinds = []string{"product", "design"}
+)
+
+// Asked are the kinds of decisions kamar asks about, none when off.
+func (p PullDecisions) Asked() []string {
+	if p.Off {
+		return nil
+	}
+	var out []string
+	for _, k := range p.Kinds {
+		if slices.Contains(DecisionKinds, k) && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return DefaultDecisionKinds
+	}
+	return out
 }
 
 // Diff is how the web shows a change: a file whose diff has more than FoldLines lines comes folded, behind a button

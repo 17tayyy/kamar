@@ -64,7 +64,7 @@ Preconditions:
 - **Phone.** `VK_SIZE=390x844 $V browse …`: `/chat` is the list, `/chat/<id>` the thread
   without the tab bar, with `.ch-back`, `.ch-chips` for the tools and `.ch-plus`, the input and the send or the
   microphone in a row at the bottom. A headless browser shows no keyboard: the box above it is `html.kb-open` and
-  `--kb`, set from `visualViewport`.
+  `--vv-height`, set from `visualViewport` by the thread (`ThreadView`).
 
 ## Gotchas
 

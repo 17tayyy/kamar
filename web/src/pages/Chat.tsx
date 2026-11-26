@@ -1,23 +1,21 @@
 import {
   AssistantRuntimeProvider,
-  MessagePrimitive,
   ThreadPrimitive,
-  useAuiState,
   useExternalStoreRuntime,
   type AppendMessage,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ArrowDown, ChevronLeft, Ellipsis, Folder, Paperclip, Plus, Search, Server, SquarePen, SquareTerminal } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, Ellipsis, Folder, Paperclip, Plus, Search, Server, SquarePen, SquareTerminal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
-import { addDelta, day, orbitOf, saidOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
-import { asSent, BoxProvider, Composer, FileChip, MentionChip, useBox, useDrop, type Box } from "../components/ChatBox";
-import { splitMentions, withMentions } from "../mention";
+import { addDelta, day, orbitOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
+import { asSent, BoxProvider, Composer, useBox, useDrop, type Box } from "../components/ChatBox";
+import { ChatFiles, page, ThreadView, useSteady } from "../components/ChatThread";
+import { withMentions } from "../mention";
 import { usePhone } from "./Settings";
-import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices, Waiting } from "../components/ChatParts";
 import { Keys } from "../components/Keys";
-import { Orbit, type OrbitState } from "../components/Orbit";
+import { Orbit } from "../components/Orbit";
 import { Select, type Option } from "../components/Select";
 import { toast } from "../components/Toast";
 import { at, shortRepo, took, usd } from "../format";
@@ -43,8 +41,6 @@ function useChatSettings(): ChatSettings | undefined {
   }, []);
   return s;
 }
-
-const page = 60;
 
 // Room is how many conversations and tasks take the slots of each place a conversation may run.
 interface Room {
@@ -139,7 +135,6 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
 // and a new one with ?new.
 export function Chat({ id, waiting }: { id?: string; waiting: number }) {
   const phone = usePhone();
-  useKeyboard(phone);
   if (id) return <Thread id={id} key={id} />;
   if (phone && !query("new")) return <ChatList />;
   return <NewChat waiting={waiting} />;
@@ -162,42 +157,19 @@ function ChatList() {
   );
 }
 
-// useKeyboard follows the phone's keyboard, which covers the bottom of the page without making it shorter on iOS:
-// --kb is how much of it the keyboard covers, and kb-open on the page says it is out, for the box to stay above it.
-function useKeyboard(on: boolean) {
-  useEffect(() => {
-    const vv = window.visualViewport;
-    const root = document.documentElement;
-    if (!on || !vv) return;
-    const fit = () => {
-      const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      root.style.setProperty("--kb", covered + "px");
-      root.classList.toggle("kb-open", covered > 80 || (document.activeElement?.tagName === "TEXTAREA" && vv.height < window.screen.height * 0.6));
-      if (covered > 0) window.scrollTo(0, 0);
-    };
-    fit();
-    vv.addEventListener("resize", fit);
-    vv.addEventListener("scroll", fit);
-    window.addEventListener("focusin", fit);
-    window.addEventListener("focusout", fit);
-    return () => {
-      vv.removeEventListener("resize", fit);
-      vv.removeEventListener("scroll", fit);
-      window.removeEventListener("focusin", fit);
-      window.removeEventListener("focusout", fit);
-      root.style.removeProperty("--kb");
-      root.classList.remove("kb-open");
-    };
-  }, [on]);
-}
-
-// ChatId is the conversation a thread shows, for its messages to fetch their files, which went once it was closed.
-const ChatId = createContext("");
-
 // toSend is what the box holds as a message carries it: the text with what it mentions, and the files.
 function toSend(text: string, box: Box) {
   const files = asSent(box.files);
   return { text: withMentions(text, box.mentions), files: files.send, shown: files.shown };
+}
+
+function DropHint() {
+  return (
+    <div className="ch-drop">
+      <Paperclip size={18} />
+      {t("chat.attach.drop.here")}
+    </div>
+  );
 }
 
 interface Feed {
@@ -276,23 +248,6 @@ function useFeed(id: string): Feed {
   return feed;
 }
 
-// useSteady keeps the messages that did not change as they were, so that only the ones that did render again.
-function useSteady(messages: ThreadMessageLike[]): ThreadMessageLike[] {
-  const kept = useRef(new Map<string, { sig: string; m: ThreadMessageLike }>());
-  return useMemo(() => {
-    const next = new Map<string, { sig: string; m: ThreadMessageLike }>();
-    const out = messages.map((m) => {
-      const sig = turnOf(m as never)?.sig ?? (m.role + ":" + JSON.stringify(m.content));
-      const was = kept.current.get(m.id || "");
-      const use = was && was.sig === sig ? was.m : m;
-      next.set(m.id || "", { sig, m: use });
-      return use;
-    });
-    kept.current = next;
-    return out;
-  }, [messages]);
-}
-
 function Thread({ id }: { id: string }) {
   const feed = useFeed(id);
   const c = feed.chat;
@@ -358,46 +313,30 @@ function Thread({ id }: { id: string }) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <BoxProvider box={box} sendFiles={() => say("")} dictation={!!settings?.dictation}>
-        <ChatId.Provider value={c?.state === "closed" ? "" : id}>
-          <ThreadPrimitive.Root className={"ch-page" + (drop.over ? " dropping" : "")} {...drop.props}>
-            <Head chat={c} seconds={seconds} />
-            <div className="ch-scroll" ref={stick.scrollRef}>
-              <div className="ch-thread" ref={stick.contentRef}>
-                {all.length > count && (
-                  <ThreadPrimitive.LoadEarlier className="btn quiet ch-earlier">{t("chat.earlier.load")}</ThreadPrimitive.LoadEarlier>
+        <ChatFiles.Provider value={c?.state === "closed" ? "" : id}>
+          <ThreadView
+            stick={stick}
+            className={drop.over ? "dropping" : undefined}
+            rootProps={drop.props}
+            head={<Head chat={c} seconds={seconds} />}
+            earlier={all.length > count}
+            foot={
+              <>
+                {c?.lost ? (
+                  <Lost chat={c} />
+                ) : c?.state === "closed" ? (
+                  <div className="ch-closed">{t("chat.closed")}</div>
+                ) : (
+                  <Composer placeholder={t("chat.reply")} state={c?.state} />
                 )}
-                <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
-              </div>
-            </div>
-            {!stick.isAtBottom && (
-              <button className="ch-down" onClick={() => stick.scrollToBottom()} aria-label={t("chat.toBottom")}>
-                <ArrowDown size={15} />
-              </button>
-            )}
-            <div className="ch-foot">
-              {c?.lost ? (
-                <Lost chat={c} />
-              ) : c?.state === "closed" ? (
-                <div className="ch-closed">{t("chat.closed")}</div>
-              ) : (
-                <Composer placeholder={t("chat.reply")} state={c?.state} />
-              )}
-              {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
-            </div>
-            {drop.over && <DropHint />}
-          </ThreadPrimitive.Root>
-        </ChatId.Provider>
+                {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
+              </>
+            }
+            overlay={drop.over && <DropHint />}
+          />
+        </ChatFiles.Provider>
       </BoxProvider>
     </AssistantRuntimeProvider>
-  );
-}
-
-function DropHint() {
-  return (
-    <div className="ch-drop">
-      <Paperclip size={18} />
-      {t("chat.attach.drop.here")}
-    </div>
   );
 }
 
@@ -522,87 +461,6 @@ function modeName(mode: string): string {
   const key = ("chat.mode." + mode) as Key;
   const s = t(key);
   return s === key ? mode : s;
-}
-
-// UserMessage is what the user said: the files attached and what it mentions, above its text.
-function UserMessage() {
-  const pending = useAuiState((s) => !!s.message.metadata?.isOptimistic);
-  const files = useAuiState((s) => saidOf(s.message)?.files);
-  const text = useAuiState((s) => s.message.parts.map((p) => (p.type === "text" ? p.text : "")).join(""));
-  const id = useContext(ChatId);
-  const split = useMemo(() => splitMentions(text), [text]);
-  const file = (fid?: string) => (fid && id ? `/api/chats/${encodeURIComponent(id)}/files/${encodeURIComponent(fid)}` : undefined);
-  return (
-    <MessagePrimitive.Root className={"ch-msg ch-user" + (pending ? " pending" : "")}>
-      {(files?.length || split.mentions.length) > 0 && (
-        <div className="ch-said">
-          {split.mentions.map((m) => (
-            <MentionChip key={m.kind + m.id} m={m} />
-          ))}
-          {files?.map((f, i) => <FileChip key={f.id || i} file={f} href={file(f.id)} />)}
-        </div>
-      )}
-      {split.text.trim() && <div className="ch-bubble">{split.text}</div>}
-    </MessagePrimitive.Root>
-  );
-}
-
-const parts = {
-  Text: TextPart,
-  Reasoning: ReasoningPart,
-  ReasoningGroup,
-  ToolGroup,
-  tools: { Fallback: ToolCard },
-};
-
-function AssistantMessage() {
-  return (
-    <MessagePrimitive.Root className="ch-msg ch-ai">
-      <MessagePrimitive.Parts components={parts} />
-      <Tail />
-    </MessagePrimitive.Root>
-  );
-}
-
-// Tail is what goes after Claude's turn: the permission it waits for, kamar's notices, and, while it answers, the mark
-// that says what it does now.
-function Tail() {
-  const status = useAuiState((s) => s.message.status);
-  const turn = useAuiState((s) => turnOf(s.message));
-  // The tool it uses now is the latest called of those whose result has not come, as several may run at once.
-  const last = useAuiState((s) => {
-    const open = s.message.parts.findLast((p) => p.type === "tool-call" && p.result === undefined);
-    return open?.type === "tool-call" ? open.toolName : "";
-  });
-  const out: ReactNode[] = [];
-  if (turn) {
-    out.push(<Waiting key="w" turn={turn} />);
-    out.push(<Notices key="n" turn={turn} />);
-  }
-  if (status?.type === "running") {
-    const state: OrbitState = turn?.waiting ? "waiting" : last ? "tool" : "thinking";
-    const say = turn?.waiting ? t("chat.waitingYou") : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
-    out.push(
-      <div key="s" className={"ch-live " + state}>
-        <Orbit size={16} state={state} />
-        {say}
-      </div>,
-    );
-  } else if (status?.type === "incomplete" && status.reason === "cancelled") {
-    out.push(
-      <div key="s" className="ch-live stopped">
-        {t("chat.stopped")}
-      </div>,
-    );
-  } else if (status?.type === "incomplete" && status.reason === "error" && turn?.error) {
-    out.push(
-      <div key="s" className="ch-live failed">
-        <Orbit size={16} state="error" />
-        {turn.error}
-      </div>,
-    );
-  }
-  return <>{out}</>;
 }
 
 const models = (): Option[] => [

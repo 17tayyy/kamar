@@ -82,6 +82,8 @@ type Server struct {
 	BrainFor func(ctx context.Context, t store.Task) map[string]string
 	// ShelvesFor, when set, are the shelves of the brain of a computer's task's repository, as the queue's are.
 	ShelvesFor func(ctx context.Context, t store.Task) []string
+	// DecisionsFor, when set, are the decision notes of a computer's task's project, as the queue's are.
+	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
 	// Stale, when set, says whether the next queued task of a computer no longer has to run, after giving it back.
@@ -220,6 +222,10 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/pulls/{owner}/{name}/{number}/act", s.actOnPull)
 	paired("POST /api/pulls/{owner}/{name}/{number}/revert", s.revertPull)
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
+	paired("GET /api/pulls/{owner}/{name}/{number}/decisions", s.pullDecisions)
+	paired("POST /api/pulls/{owner}/{name}/{number}/decisions/{id}", s.answerPullDecision)
+	paired("POST /api/pulls/{owner}/{name}/{number}/decisions/{id}/draft", s.pullDraft)
+	paired("GET /api/decisions", s.openDecisions)
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)
 	paired("POST /api/machines/join", s.startJoin)

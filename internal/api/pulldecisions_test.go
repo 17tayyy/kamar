@@ -1,0 +1,391 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
+)
+
+const lowercaseNote = `---
+name: greetings-in-lowercase
+description: Greetings are written in lowercase, as the rest of the product's texts
+kind: decision
+scope: project:web
+applies_to: [greet.sh]
+---
+
+Decided on reviewing an earlier change.
+`
+
+// decisionsKit is the app with a GitHub that keeps the reviews it gets, a decision in the brain, and someone else's
+// pull request whose brief found two decisions to ask about.
+func decisionsKit(t *testing.T) (*kit, func() []map[string]string) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	k := setup(t)
+	k.pair()
+	var mu sync.Mutex
+	var reviews []map[string]string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/repos/acme/web/pulls/4/reviews" {
+			var in map[string]string
+			body, _ := io.ReadAll(r.Body)
+			json.Unmarshal(body, &in)
+			mu.Lock()
+			reviews = append(reviews, in)
+			mu.Unlock()
+			w.Write([]byte(`{"id":1}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(gh.Close)
+	tokenFile := filepath.Join(home, "github-token")
+	os.WriteFile(tokenFile, []byte("ghp_test\n"), 0o600)
+	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return tokenFile, nil },
+		Who: func(context.Context, string) (string, error) { return "me", nil }}}
+	k.s.GitHubAPI = gh.URL
+	if _, err := (memory.Brain{Store: k.s.Store}).Create("web", []byte(lowercaseNote), "test"); err != nil {
+		t.Fatal(err)
+	}
+	k.s.Store.SetVisibility("acme/web", false)
+	k.s.Store.SavePull(store.Pull{Repo: "acme/web", Pull: github.Pull{Number: 4, Title: "Shout the greeting", Author: "someone", State: "open",
+		HeadSHA: "abc123", URL: "https://github.com/acme/web/pull/4"}, Files: []github.File{{Path: "greet.sh"}, {Path: "test.sh"}}})
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "Greets in uppercase.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+		{What: "The greeting goes on its own line.", Instead: "the same line as the name", Kind: "design"},
+		{What: "The script uses tr to change the case.", Instead: "awk", Kind: "technical"},
+	}})
+	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+	return k, func() []map[string]string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]map[string]string(nil), reviews...)
+	}
+}
+
+func questionsAt(t *testing.T, k *kit, path string) pullQuestions {
+	t.Helper()
+	code, body := k.do("GET", path, "")
+	var pq pullQuestions
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &pq) != nil {
+		t.Fatalf("GET %s = %d %s", path, code, body)
+	}
+	return pq
+}
+
+func TestTheRecommendedAnswerFollowsTheDecisionsOfTheBrain(t *testing.T) {
+	k, _ := decisionsKit(t)
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	if len(pq.Questions) != 2 {
+		t.Fatalf("questions = %+v, want the product and the design decisions, not the technical one", pq.Questions)
+	}
+	upper, line := pq.Questions[0], pq.Questions[1]
+	if upper.Ask.Recommended != watch.OptionChange || !upper.Against || upper.Cites == nil || upper.Cites.Name != "greetings-in-lowercase" ||
+		!strings.Contains(upper.Ask.Context, "greetings-in-lowercase") || upper.Ask.Options[1].Label != "Change it to lowercase" {
+		t.Errorf("a decision against a note of the brain: %+v", upper)
+	}
+	if line.Ask.Recommended != watch.OptionKeep || line.Cites != nil || len(line.Ask.Options) != 3 {
+		t.Errorf("a decision no note says otherwise of: %+v", line)
+	}
+
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "Greets in uppercase.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Against: "a-note-that-is-gone"}}})
+	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); len(pq.Questions) != 1 || pq.Questions[0].Ask.Recommended != watch.OptionKeep || pq.Questions[0].Cites != nil {
+		t.Errorf("against a note the brain no longer has: %+v", pq.Questions)
+	}
+
+	k.s.Config.Update(func(c *config.Config) error {
+		c.PullDecisions = config.PullDecisions{Kinds: []string{"technical"}}
+		return nil
+	})
+	brief, _ = json.Marshal(factory.Brief{SHA: "abc123", Summary: "x", Decisions: []factory.BriefDecision{
+		{What: "A product one.", Instead: "y", Kind: "product"}, {What: "A technical one.", Instead: "z", Kind: "technical"}}})
+	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); len(pq.Questions) != 1 || pq.Questions[0].Decision.Kind != "technical" {
+		t.Errorf("asking only about the kinds kamar.yaml says: %+v", pq.Questions)
+	}
+	k.s.Config.Update(func(c *config.Config) error { c.PullDecisions = config.PullDecisions{Off: true}; return nil })
+	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); len(pq.Questions) != 0 {
+		t.Errorf("asking with it off: %+v", pq.Questions)
+	}
+}
+
+func TestChangingADecisionOfSomeoneElsesPullRequest(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	var inbox []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &inbox) != nil || len(inbox) != 1 || len(inbox[0].Questions) != 2 || inbox[0].Pull != "acme/web#4" {
+		t.Fatalf("the inbox = %s", body)
+	}
+	upper := inbox[0].Questions[0]
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+upper.ID, `{"option":2,"note":"It reads as shouting."}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerChange || a.Proposal == "" || a.Task != "" {
+		t.Fatalf("changing it = %d %s", code, body)
+	}
+	if !strings.Contains(a.Draft, "The greeting is written in uppercase.") || !strings.Contains(a.Draft, "lowercase") || !strings.Contains(a.Draft, "It reads as shouting.") {
+		t.Errorf("the draft = %q", a.Draft)
+	}
+	if got := reviews(); len(got) != 0 {
+		t.Fatalf("the draft went to GitHub without the user's OK: %+v", got)
+	}
+
+	p, err := k.s.Store.GetProposal(a.Proposal)
+	// Changing it to lowercase keeps to the note the question cited: kamar proposes that note with the pull request
+	// among its sources, rather than a second note that says the same.
+	if err != nil || p.State != store.Pending || len(p.Items) != 1 || p.Items[0].Kind != store.ItemNote || p.Items[0].Shelf != "web" ||
+		p.Items[0].Path != "projects/web/greetings-in-lowercase.md" || p.Items[0].Sha == "" {
+		t.Fatalf("the proposal = %+v %v", p, err)
+	}
+	n, err := note.Parse([]byte(p.Items[0].Note))
+	if err != nil || n.Name != "greetings-in-lowercase" || n.Kind != note.Decision || n.Scope != "project:web" || len(n.Sources) != 1 ||
+		n.Sources[0] != "https://github.com/acme/web/pull/4" || strings.Join(n.AppliesTo, ",") != "greet.sh" ||
+		!strings.Contains(n.Body, "Decided on reviewing an earlier change.") || !strings.Contains(n.Body, "It reads as shouting.") {
+		t.Errorf("the proposed note = %+v %v\n%s", n, err, p.Items[0].Note)
+	}
+
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &inbox) != nil || len(inbox) != 1 || len(inbox[0].Questions) != 2 ||
+		inbox[0].Questions[0].Answer == nil || !inbox[0].Questions[0].Answer.Drafted() {
+		t.Errorf("the draft does not wait in the inbox: %s", body)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+upper.ID, `{"option":1}`); code != http.StatusConflict {
+		t.Errorf("answering it twice = %d %s", code, body)
+	}
+
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+upper.ID+"/draft", `{"action":"publish","body":"Lowercase, please: it reads as shouting."}`); code != http.StatusOK {
+		t.Fatalf("the user's OK = %d %s", code, body)
+	}
+	if got := reviews(); len(got) != 1 || got[0]["event"] != "COMMENT" || got[0]["body"] != "Lowercase, please: it reads as shouting." {
+		t.Errorf("GitHub got %+v", got)
+	}
+	if code, _ := k.do("POST", "/api/pulls/acme/web/4/decisions/"+upper.ID+"/draft", `{"action":"publish"}`); code != http.StatusNotFound || len(reviews()) != 1 {
+		t.Errorf("publishing it twice = %d, GitHub got %d", code, len(reviews()))
+	}
+
+	line := inbox[0].Questions[1]
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+line.ID, `{"option":3}`); code != http.StatusOK || !strings.Contains(body, `"choice":"talk"`) {
+		t.Fatalf("talking it over = %d %s", code, body)
+	}
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &inbox) != nil || len(inbox) != 1 || len(inbox[0].Questions) != 1 || inbox[0].Questions[0].ID != line.ID {
+		t.Errorf("a decision to talk over leaves the inbox: %s", body)
+	}
+	code, body = k.do("POST", "/api/pulls/acme/web/4/decisions/"+line.ID, `{"option":1}`)
+	a = store.PullAnswer{}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerKeep || a.Draft != "" || a.Proposal == "" {
+		t.Fatalf("leaving it after talking it over = %d %s", code, body)
+	}
+	if p, _ := k.s.Store.GetProposal(a.Proposal); len(p.Items) != 1 || !strings.Contains(p.Items[0].Note, "description: The greeting goes on its own line.") {
+		t.Errorf("the note of a decision left as it is = %+v", p.Items)
+	}
+	if _, body := k.do("GET", "/api/decisions", ""); body != "[]\n" && body != "[]" {
+		t.Errorf("the inbox once all is answered = %s", body)
+	}
+	if len(reviews()) != 1 {
+		t.Errorf("GitHub got more than the one comment the user sent: %+v", reviews())
+	}
+}
+
+func TestADraftTheUserDropsNeverGoesToGitHub(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	id := pq.Questions[0].ID
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":2}`); code != http.StatusOK || !strings.Contains(body, "Greetings are written in lowercase") {
+		t.Fatalf("changing it on a private repository, without saying why = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id+"/draft", `{"action":"drop"}`); code != http.StatusOK {
+		t.Fatalf("dropping the draft = %d %s", code, body)
+	}
+	if code, _ := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id+"/draft", `{"action":"publish"}`); code != http.StatusNotFound || len(reviews()) != 0 {
+		t.Errorf("publishing a dropped draft = %d, GitHub got %+v", code, reviews())
+	}
+}
+
+func TestADraftOnAPublicRepositoryCarriesNothingOfTheBrain(t *testing.T) {
+	k, _ := decisionsKit(t)
+	k.s.Store.SetVisibility("acme/web", true)
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID, `{"option":2}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Draft == "" ||
+		strings.Contains(a.Draft, "greetings-in-lowercase") || strings.Contains(a.Draft, "rest of the product") {
+		t.Errorf("the draft on a public repository = %d %q", code, a.Draft)
+	}
+}
+
+func TestChangingADecisionOfAKamarTaskHasItsAgentChangeIt(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	if pq.Task != task.ID || !strings.Contains(pq.Questions[0].Ask.Options[1].Effect, "agent") {
+		t.Fatalf("the questions of a task's pull request = %+v", pq)
+	}
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID, `{"option":2,"note":"It reads as shouting."}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Task != task.ID || a.Draft != "" || a.Proposal == "" {
+		t.Fatalf("changing it = %d %s", code, body)
+	}
+	got, _ := k.s.Store.Get(task.ID)
+	if got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") || !strings.Contains(got.Reply, "It reads as shouting.") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+	if len(reviews()) != 0 {
+		t.Errorf("a task's pull request got a review on GitHub: %+v", reviews())
+	}
+}
+
+func TestADraftNeverLeavesWithoutGitHubConnected(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	k.s.Keys = nil
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID, `{"option":2}`)
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID+"/draft", `{"action":"publish"}`); code != http.StatusBadGateway || !strings.Contains(body, "connect GitHub") || len(reviews()) != 0 {
+		t.Errorf("publishing with no token = %d %s, GitHub got %+v", code, body, reviews())
+	}
+	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); !drafted(pq.Questions[0].Answer) {
+		t.Errorf("the draft no longer waits: %+v", pq.Questions[0].Answer)
+	}
+}
+
+func drafted(a *store.PullAnswer) bool { return a != nil && a.Drafted() }
+
+func TestWhichDecisionsToAskAboutFromSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	k := setup(t)
+	k.pair()
+	if _, body := k.do("GET", "/api/settings", ""); !strings.Contains(body, `"pull_decisions":{"on":true,"kinds":["product","design"]`) {
+		t.Errorf("the defaults = %s", body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"pull_decisions":{"on":true,"kinds":["moods"]}}`); code != http.StatusBadRequest {
+		t.Errorf("a kind there is not = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"pull_decisions":{"on":true,"kinds":["technical","product"]}}`); code != http.StatusOK {
+		t.Fatalf("saving = %d %s", code, body)
+	}
+	if got := k.s.Config.Get().PullDecisions; got.Off || strings.Join(got.Asked(), ",") != "product,technical" {
+		t.Errorf("kamar.yaml = %+v", got)
+	}
+	k.do("POST", "/api/settings", `{"pull_decisions":{"on":false,"kinds":["product","design"]}}`)
+	if got := k.s.Config.Get().PullDecisions; !got.Off || got.Kinds != nil || got.Asked() != nil {
+		t.Errorf("turned off = %+v", got)
+	}
+}
+
+func TestLeavingADecisionAgainstTheBrainRewritesTheNoteItCites(t *testing.T) {
+	k, _ := decisionsKit(t)
+	wide := strings.Replace(lowercaseNote, "applies_to: [greet.sh]", "tags: [texts]\napplies_to: [greet.sh, web/**]\nsources:\n  - https://example.com/style", 1)
+	f, _ := k.s.Store.BrainFile("projects/web/greetings-in-lowercase.md")
+	if _, err := (memory.Brain{Store: k.s.Store}).Save(f.Path, []byte(wide), f.Sha, "test"); err != nil {
+		t.Fatal(err)
+	}
+	k.s.Store.PutBrain("projects/web/style.md", []byte("---\nname: style\ndescription: How texts read\nkind: reference\nscope: project:web\n---\n\nSee [[greetings-in-lowercase]].\n"), "", "pc", "push")
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID, `{"option":1,"note":"Shouting fits this one."}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Proposal == "" {
+		t.Fatalf("leaving it = %d %s", code, body)
+	}
+	p, _ := k.s.Store.GetProposal(a.Proposal)
+	if len(p.Items) != 1 || p.Items[0].Path != "projects/web/greetings-in-lowercase.md" || p.Items[0].Sha == "" ||
+		p.Items[0].Rename != "the-greeting-is-written-in-uppercase" {
+		t.Fatalf("leaving what goes against a note proposes a second note, not that one rewritten and renamed: %+v", p.Items)
+	}
+	n, err := note.Parse([]byte(p.Items[0].Note))
+	if err != nil || n.Description != "The greeting is written in uppercase." || !strings.Contains(n.Body, "Shouting fits this one.") ||
+		!strings.Contains(n.Body, "It said before: Greetings are written in lowercase") || !strings.Contains(n.Body, "Decided on reviewing an earlier change.") ||
+		strings.Join(n.AppliesTo, ",") != "greet.sh,web/**" || !slices.Contains(n.Tags, "texts") ||
+		strings.Join(n.Sources, ",") != "https://example.com/style,https://github.com/acme/web/pull/4" {
+		t.Errorf("the rewritten note lost what it had = %+v %v\n%s", n, err, p.Items[0].Note)
+	}
+	got, err := k.s.Strange.Decide(context.Background(), p.ID, []int{1}, false)
+	if err != nil || !strings.Contains(got.Items[0].Outcome, "as projects/web/the-greeting-is-written-in-uppercase.md") {
+		t.Fatalf("approving it = %+v %v", got.Items, err)
+	}
+	notes := memory.Brain{Store: k.s.Store}.Decisions([]string{"web"})
+	if len(notes) != 1 || notes[0].Name != "the-greeting-is-written-in-uppercase" || notes[0].Description != "The greeting is written in uppercase." {
+		t.Errorf("the brain's decisions = %+v", notes)
+	}
+	if style, _ := k.s.Store.BrainFile("projects/web/style.md"); !strings.Contains(string(style.Content), "[[the-greeting-is-written-in-uppercase]]") {
+		t.Errorf("a link to the renamed note was left behind:\n%s", style.Content)
+	}
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "x", Decisions: []factory.BriefDecision{
+		{What: "Another greeting is written in lowercase.", Instead: "uppercase", Kind: "product", Against: "the-greeting-is-written-in-uppercase"}}})
+	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); len(pq.Questions) != 1 || pq.Questions[0].Cites == nil ||
+		pq.Questions[0].Ask.Recommended != watch.OptionChange || pq.Questions[0].Cites.Description != "The greeting is written in uppercase." {
+		t.Errorf("the next question does not cite the user's criterion as it is now: %+v", pq.Questions)
+	}
+}
+
+func TestChangingADecisionNamesTheNoteAfterWhatItIsAbout(t *testing.T) {
+	k, _ := decisionsKit(t)
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[1].ID, `{"option":2}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil {
+		t.Fatalf("changing it = %d %s", code, body)
+	}
+	p, _ := k.s.Store.GetProposal(a.Proposal)
+	n, err := note.Parse([]byte(p.Items[0].Note))
+	if err != nil || p.Items[0].Path != "" || n.Name != "the-greeting-goes-on-its-own-line" ||
+		n.Description != "the same line as the name, instead of: The greeting goes on its own line." {
+		t.Errorf("the note = %q %q %v", n.Name, n.Description, err)
+	}
+}
+
+func TestADraftOutlivesABriefThatWordsItsDecisionOtherwise(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	id := pq.Questions[0].ID
+	k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":2}`)
+	brief, _ := json.Marshal(factory.Brief{SHA: "def456", Summary: "Greets in uppercase.", Decisions: []factory.BriefDecision{
+		{What: "Greetings are shouted in capitals.", Instead: "lowercase", Kind: "product"}}})
+	k.s.Store.SetBrief("acme/web", 4, "def456", brief)
+	pq = questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	var kept *watch.Question
+	for i, q := range pq.Questions {
+		if q.ID == id {
+			kept = &pq.Questions[i]
+		}
+	}
+	if kept == nil || !drafted(kept.Answer) || kept.Decision.Instead != "lowercase" || kept.Decision.Kind != "product" {
+		t.Fatalf("the draft left the pull request's page: %+v", pq.Questions)
+	}
+	var inbox []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &inbox) != nil || len(inbox) != 1 ||
+		!slices.ContainsFunc(inbox[0].Questions, func(q watch.Question) bool { return q.ID == id }) {
+		t.Errorf("the draft left the inbox: %s", body)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id+"/draft", `{"action":"publish"}`); code != http.StatusOK || len(reviews()) != 1 {
+		t.Errorf("publishing it = %d %s", code, body)
+	}
+	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); slices.ContainsFunc(pq.Questions, func(q watch.Question) bool { return q.ID == id }) {
+		t.Errorf("a published draft of a decision the brief no longer has still shows: %+v", pq.Questions)
+	}
+}

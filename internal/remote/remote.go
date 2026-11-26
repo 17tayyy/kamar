@@ -77,6 +77,8 @@ type ClaimedTask struct {
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves"`
+	// Decisions are the decision notes of the task's project, by path, which reach its agent and its reviewer.
+	Decisions map[string]string `json:"decisions"`
 	// LiveEvery is how often this computer sends what the task's worktree changes while it runs, when that changed,
 	// and LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
 	LiveEvery time.Duration `json:"live_every"`

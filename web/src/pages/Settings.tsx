@@ -1051,6 +1051,37 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         <Field label={t("settings.ciFix")} desc={t("settings.ciFixDesc")}>
           <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
         </Field>
+        <Field label={t("settings.pullDecisions")} desc={t("settings.pullDecisionsDesc")}>
+          <input
+            type="checkbox"
+            className="check"
+            checked={s.pull_decisions.on}
+            onChange={(e) => save("/settings", { pull_decisions: { ...s.pull_decisions, on: e.target.checked } }, t("settings.saved"))}
+          />
+        </Field>
+        {s.pull_decisions.on && (
+          <Field label={t("settings.pullDecisionsKinds")} desc={t("settings.pullDecisionsKindsDesc")}>
+            <span className="set-kinds">
+              {(s.pull_decisions.all || ["product", "design", "technical"]).map((k) => {
+                const on = s.pull_decisions.kinds.includes(k);
+                return (
+                  <label key={k} className="set-kind">
+                    <input
+                      type="checkbox"
+                      className="check"
+                      checked={on}
+                      disabled={on && s.pull_decisions.kinds.length === 1}
+                      onChange={() =>
+                        save("/settings", { pull_decisions: { on: true, kinds: on ? s.pull_decisions.kinds.filter((x) => x !== k) : [...s.pull_decisions.kinds, k] } }, t("settings.saved"))
+                      }
+                    />
+                    {t(("pd.kind." + k) as Key)}
+                  </label>
+                );
+              })}
+            </span>
+          </Field>
+        )}
         <LiveFields live={s.live_changes} save={save} />
         {data && data.length > 0 && (
           <Field label={t("where.default")} desc={t("where.defaultDesc")}>

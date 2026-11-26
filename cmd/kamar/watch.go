@@ -293,7 +293,17 @@ func showPull(out io.Writer, p store.Pull, overlap []int) {
 		}
 		return line
 	})
-	section(out, "decided without being asked", len(b.Decisions), func(i int) string { return b.Decisions[i] })
+	section(out, "decided without being asked", len(b.Decisions), func(i int) string {
+		d := b.Decisions[i]
+		line := d.What
+		if d.Kind != "" {
+			line = "[" + d.Kind + "] " + line
+		}
+		if d.Instead != "" {
+			line += " (or: " + d.Instead + ")"
+		}
+		return line
+	})
 	section(out, "risks", len(b.Risks), func(i int) string { return riskLine(b.Risks[i]) })
 	if b.Before != "" {
 		section(out, "resolved since the brief of "+short(b.Before), len(b.Resolved), func(i int) string {
