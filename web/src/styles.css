@@ -12329,6 +12329,14 @@ details[open] > summary .tk-line-fold svg {
   margin: 16px 0 0;
 }
 
+.tk-next-here {
+  margin-bottom: 8px;
+}
+
+.tk-next-here .block + .block {
+  margin-top: 12px;
+}
+
 .block-title + .tk-none {
   margin-top: 0;
 }

@@ -255,6 +255,9 @@ export function Task({ id }: { id: string }) {
             <div className="detail-main">
               <div className="inner">
                 {title}
+                <div className="tk-state">
+                  <StatusIcon state={task.state} /> <span className="strong">{stateName(task.state)}</span>
+                </div>
                 {asks}
               </div>
             </div>
@@ -267,7 +270,7 @@ export function Task({ id }: { id: string }) {
       </>
     );
   const shown = proved ? proofCount(proved) : undefined;
-  const findings = reviewed?.review?.findings?.length || 0;
+  const findings = rounds.reduce((n, r) => n + (r.review?.findings?.length || 0), 0);
   const count: Record<Part, string> = {
     resumen: "",
     pruebas: shown ? `${shown[0]}/${shown[1]}` : tried?.evidence?.length ? String(tried.evidence.length) : "",
@@ -313,7 +316,7 @@ export function Task({ id }: { id: string }) {
             <div className="detail-main">
               <div className="inner">
                 {title}
-                <Glance task={task} reviewed={reviewed} proved={proved} tried={tried} />
+                <Glance task={task} reviewed={reviewed} proved={proved} tried={tried} findings={findings} />
               </div>
             </div>
             <aside className="props">
@@ -340,6 +343,8 @@ export function Task({ id }: { id: string }) {
         {part === "revisor" &&
           solo(
             <>
+              {/* A task stopped for a person opens here from the Inbox: what to do with it goes with why. */}
+              {waits(task) && <div className="tk-next-here">{next}</div>}
               {reviewed ? (
                 [...rounds]
                   .reverse()
@@ -395,13 +400,16 @@ export function taskPath(id: string, part: Part = "resumen"): string {
   return "/tasks/" + id + (part === "resumen" ? "" : "?tab=review&part=" + part);
 }
 
+// waits says the task stopped for a person: an answer, a choice or another try.
+const waits = (task: TaskView) => task.state === "waiting" || task.state === "needs_human" || task.state === "failed";
+
 function partOf(name: string): Part {
   return (parts as string[]).includes(name) ? (name as Part) : "resumen";
 }
 
 // Glance is the summary of a task: its state and what its reviewer said in one line, and what each other part holds,
 // with the way to it.
-function Glance({ task, reviewed, proved, tried }: { task: TaskView; reviewed?: Round; proved?: Round; tried?: Round }) {
+function Glance({ task, reviewed, proved, tried, findings }: { task: TaskView; reviewed?: Round; proved?: Round; tried?: Round; findings: number }) {
   const r = reviewed?.review;
   const minors = r?.findings?.length || 0;
   const shown = proved ? proofCount(proved) : undefined;
@@ -417,7 +425,7 @@ function Glance({ task, reviewed, proved, tried }: { task: TaskView; reviewed?: 
     {
       part: "revisor",
       icon: ShieldCheck,
-      what: r ? (minors ? tn("task.part.findingsN", minors) : r.approved ? t("review.clean") : t("activity.changesAsked")) : t("task.part.noReview"),
+      what: r ? (findings ? tn("task.part.findingsN", findings) : r.approved ? t("review.clean") : t("activity.changesAsked")) : t("task.part.noReview"),
     },
     { part: "actividad", icon: MessagesSquare, what: rounds.length ? tn("task.roundsN", rounds.length) : t("task.part.noActivity") },
     { part: "mas", icon: MoreHorizontal, what: more.length ? more.join(" · ") : t("task.part.noMore") },
