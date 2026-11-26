@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -134,7 +135,14 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 					Agent: paid(agent.Result{Subtype: "success", Turns: 5}, 0.38)},
 				Verified: "ran sh greet.sh and saw hola twice.", Tried: true, Trial: ptr(after(paid(agent.Result{Subtype: "success", Turns: 4, SessionID: "seed-done"}, 0.53), 2.46))},
 		},
-		Learn:    ptr(after(paid(agent.Result{Subtype: "success", Turns: 1, SessionID: "seed-done"}, 0.06), 2.99)),
+		Learn: ptr(after(paid(agent.Result{Subtype: "success", Turns: 1, SessionID: "seed-done"}, 0.06), 2.99)),
+		Learned: []memory.Lesson{
+			{Name: "greeting-in-two-places", Description: "greet.sh prints the greeting twice: a change to it goes in both lines", Kind: "pitfall",
+				Body: "greet.sh echoes the greeting on its first and third lines; test.sh checks both."},
+			{Name: "test-checks-three-things", Description: "sh test.sh runs three checks", Kind: "pitfall", Body: "sh test.sh prints ok: 3 checks when it passes."},
+		},
+		NoteVerdicts: []memory.NoteVerdict{{Name: "greeting-in-two-places", Keep: true},
+			{Name: "test-checks-three-things", Reason: "trivial", Why: "test.sh says it when it runs."}},
 		Commits:  []string{"feat: greet in Spanish", "fix: the second greeting too"},
 		DiffStat: " greet.sh | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)",
 		Log: []repo.Made{{SHA: "a1b2c3d", Subject: "feat: greet in Spanish", Author: "Kamar Verify", Date: now.Add(-50 * time.Minute)},

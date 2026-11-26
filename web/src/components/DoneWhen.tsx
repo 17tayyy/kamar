@@ -9,6 +9,13 @@ function proven(p: NonNullable<Round["proofs"]>[number], kept: Map<string, Evide
   return !p.not_done && !!p.files?.length && p.files.every((f) => kept.has(f));
 }
 
+// proofCount is how many points of when the task is done a round proved, of how many.
+export function proofCount(round: Round): [number, number] {
+  const kept = new Map((round.evidence || []).map((f) => [f.name, f]));
+  const proofs = round.proofs || [];
+  return [proofs.filter((p) => proven(p, kept)).length, proofs.length];
+}
+
 // DoneWhen is each point of when the task is done with the proof its agent gave for it beside it, and the screenshots
 // and videos of a point under it.
 export function DoneWhen({ task, round }: { task: string; round: Round }) {
