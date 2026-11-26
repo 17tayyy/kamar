@@ -90,8 +90,17 @@ export function Task({ id }: { id: string }) {
   const part = partOf(query("part"));
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-  }, [part]);
+    if (!scroller.current) return;
+    scroller.current.scrollTop = 0;
+    // On a phone the bar scrolls sideways: the part open shows whole in it.
+    const bar = scroller.current.querySelector<HTMLElement>(".tk-parts");
+    const on = bar?.querySelector<HTMLElement>("a.on");
+    if (!bar || !on) return;
+    const left = on.offsetLeft - 16;
+    const right = on.offsetLeft + on.offsetWidth + 16 - bar.clientWidth;
+    if (bar.scrollLeft > left) bar.scrollLeft = left;
+    else if (bar.scrollLeft < right) bar.scrollLeft = right;
+  }, [part, !!task]);
   const running = task?.state === "running" || task?.state === "stopping";
   useTick(!!running);
 

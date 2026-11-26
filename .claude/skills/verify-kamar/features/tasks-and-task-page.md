@@ -52,19 +52,22 @@ Preconditions:
   `$V browse tasks-page goto=/tasks "expect=.scroll::Greet in Spanish" "expect=.scroll::Needs you" shot=list "click=a.row[href=\"/tasks/$D\"]" url=/tasks/$D "expect=h1::Greet in Spanish" shot=done`.
   The list shows the five seeded tasks in their groups, and the page opens on the task.
 - **Summary and properties.** In the same journey, add
-  `"expect=.tk-state::Done" "expect=.tk-state::approved the change with 1 minor finding" "expect=.tk-parts::Reviewer1" "expect=.props::verify-kamar-seed/demo" "expect=.props::#7"`.
+  `"expect=.tk-state::Done" "expect=.tk-state::approved the change with 1 minor finding" "expect=.tk-parts::Reviewer 1" "expect=.props::verify-kamar-seed/demo" "expect=.props::#7"`.
   The page opens on Summary: the state and the verdict in a line, the bar with its counts, the repository and pull
   request #7 beside it.
 - **The parts, by address and by the bar.** `$V browse task-parts "goto=/tasks/$D?tab=review&part=revisor" "expect=.tk-parts a.on::Reviewer" "expect=.scroll::the comment still says hello" "expect=.scroll::the second greeting still says hello" "expect=.scroll::Gates" "click=.tk-parts a[href*=part=mas]" "expect=.tk-parts a.on::More" "expect=.scroll::greeting-in-two-places" "expect=.scroll::Runs"`.
   A link with `part=` opens that part; Reviewer has both rounds' findings and the gates; More has the learned notes
   and the runs. On a phone (`VK_SIZE=390x844`) the bar scrolls sideways and, after `scroll=` to something low, still
   shows at the top of the shot.
+- **From the Inbox.** `$V browse inbox-parts goto=/ "wait=[data-ib]" "click=[data-ib]:has-text(\"Greet in Spanish\")" "click=a.ib-link[href*=\"part=\"]" "expect=.tk-parts a.on::Proofs"`,
+  and `"click=[data-ib]:has-text(\"Greet with today\")" press=Enter "expect=.tk-parts a.on::Reviewer"`: «See in the task» of a
+  pull request opens Proofs, and a task the reviewer stopped opens on Reviewer.
 - **Rounds, gates and review.** `"goto=/tasks/$D?tab=review&part=actividad" "expect=.feed::finished round 1" "expect=.feed::test fails" "expect=.feed::asked for changes" "click=text=asked for changes" "expect=.feed::the second greeting still says hello" "expect=.feed::finished round 2" "expect=.feed::approved the change"`.
   Round 1 failed its gate `test` and the review asked for changes with a Major finding on `greet.sh:3`, folded under its
   line until the click opens it; round 2 passed and was approved. Each line of the activity has its time.
 - **Evidence.** `"goto=/tasks/$D?tab=review&part=pruebas" "wait=.evidence-shot img[alt=\"greeting.png\"]" "expect=.evidence::hola otra vez" "click=.evidence-shot" "wait=.evidence-view img" shot=evidence-open press=Escape`.
   Proofs shows the task's text and its evidence: the screenshot opens large, and the log reads `hola otra vez`.
-- **Done when, with its proofs.** `$V browse task-done-when "goto=/tasks/$G?tab=review&part=pruebas" "expect=.tk-parts::Proofs2/2" "expect=.scroll::Done when" "expect=.scroll::2 of 2 with their proof" "wait=.tk-shot img[alt=\"greeting.png\"]" "expect=.scroll::log.md" "expect=.scroll::Approved at the first try" shot=done-when`.
+- **Done when, with its proofs.** `$V browse task-done-when "goto=/tasks/$G?tab=review&part=pruebas" "expect=.tk-parts::Proofs 2/2" "expect=.scroll::Done when" "expect=.scroll::2 of 2 with their proof" "wait=.tk-shot img[alt=\"greeting.png\"]" "expect=.scroll::log.md" "expect=.scroll::Approved at the first try" shot=done-when`.
   Each point has its file beside it, the screenshot inline.
 - **Why it stopped, and what next.** Add `"goto=/tasks/$H" "expect=.props::The reviewer still blocks it after 2 rounds" shot=needs-human`,
   and for the failed task `"goto=/tasks/$F" "expect=.props::The computer running it stopped answering" "expect=.props::Try again" shot=failed`.

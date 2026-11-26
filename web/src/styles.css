@@ -12340,12 +12340,15 @@ details[open] > summary .tk-line-fold svg {
 }
 
 .tk-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
   margin: 0 0 18px;
   color: var(--text-2);
+  line-height: 1.5;
+}
+
+.tk-state > .status-icon {
+  display: inline-block;
+  margin-right: 2px;
+  vertical-align: -2px;
 }
 
 .tk-state .strong,

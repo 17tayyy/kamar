@@ -1024,8 +1024,9 @@ function openPath(i: Item): string | undefined {
     case "pull":
       return pullPath(w.pull.pull);
     case "ask":
-    case "task":
       return "/tasks/" + w.task.id;
+    case "task":
+      return taskPath(w.task.id, partFor(w.task.why));
     case "release":
       return nextPath(w.repo!);
     case "setup":
@@ -1811,7 +1812,7 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
   const asks = task.state === "waiting";
   return (
     <>
-      <QuickHead icon={asks ? MessageCircleQuestionMark : TriangleAlert} crumb={shortRepo(task.repo)} strong={t("inbox.ref.task", { id: task.id })} to={"/tasks/" + task.id} onClose={onClose} />
+      <QuickHead icon={asks ? MessageCircleQuestionMark : TriangleAlert} crumb={shortRepo(task.repo)} strong={t("inbox.ref.task", { id: task.id })} to={asks ? "/tasks/" + task.id : taskPath(task.id, partFor(task.why))} onClose={onClose} />
       <div className="ib-quick-body">
         <h2>{firstLine(task.task)}</h2>
         <div className="ib-quick-meta">
