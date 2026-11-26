@@ -43,7 +43,9 @@ func (s *Server) reviewInbox(w http.ResponseWriter, r *http.Request) {
 	if s.Config != nil {
 		set = s.Config.Get().Review.Filled()
 	}
+	left := 0
 	if len(in.Items) > set.Max {
+		left = len(in.Items) - set.Max
 		in.Items = in.Items[:set.Max]
 	}
 	if len(in.Notices) > set.Notices {
@@ -58,16 +60,16 @@ func (s *Server) reviewInbox(w http.ResponseWriter, r *http.Request) {
 	}
 	key := reviewKey(input)
 	if s.reviewing.is(key) {
-		reply(w, http.StatusOK, map[string]any{"state": "preparing", "key": key})
+		reply(w, http.StatusOK, map[string]any{"state": "preparing", "key": key, "left": left})
 		return
 	}
 	kept, at := s.keptReview()
 	if kept.Key == key && !in.Again {
-		reply(w, http.StatusOK, map[string]any{"state": "ready", "key": key, "review": kept.Review, "at": at})
+		reply(w, http.StatusOK, map[string]any{"state": "ready", "key": key, "left": left, "review": kept.Review, "at": at})
 		return
 	}
 	if len(input.Items) == 0 && len(input.Notices) == 0 {
-		reply(w, http.StatusOK, map[string]any{"state": "ready", "key": key, "review": factory.InboxReview{Decisions: []factory.ReviewDecision{}, Aside: []factory.ReviewAside{}}})
+		reply(w, http.StatusOK, map[string]any{"state": "ready", "key": key, "left": left, "review": factory.InboxReview{Decisions: []factory.ReviewDecision{}, Aside: []factory.ReviewAside{}}})
 		return
 	}
 	if s.Review == nil {
@@ -75,7 +77,7 @@ func (s *Server) reviewInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.reviewing.start(key) {
-		reply(w, http.StatusOK, map[string]any{"state": "preparing", "key": key})
+		reply(w, http.StatusOK, map[string]any{"state": "preparing", "key": key, "left": left})
 		return
 	}
 	s.withBriefs(input.Items)
@@ -98,7 +100,7 @@ func (s *Server) reviewInbox(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Hub.Publish(Event{Type: "inbox-review", Data: key})
 	}()
-	reply(w, http.StatusOK, map[string]any{"state": "preparing", "key": key})
+	reply(w, http.StatusOK, map[string]any{"state": "preparing", "key": key, "left": left})
 }
 
 func (s *Server) keptReview() (keptReview, time.Time) {

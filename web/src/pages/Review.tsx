@@ -1,7 +1,8 @@
-import { ArrowUpRight, ChevronRight, Circle, CircleCheck, CircleDot, ListChecks, RotateCcw, X } from "lucide-react";
+import { ChevronRight, Circle, CircleCheck, CircleDot, ListChecks, RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, changed, useLive } from "../api";
 import { Chip, type Tone } from "../components/Chip";
+import { CommentDraft, keepDraft, useDrafts, type Drafts } from "../components/CommentDraft";
 import { Kbd } from "../components/Kbd";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
@@ -13,9 +14,11 @@ import {
   needsText,
   noticeOf,
   pathOf,
-  pullPath,
   run,
   splitOf,
+  StepFailed,
+  stillWaiting,
+  titleOf,
   stepsOf,
   tally,
   waitsOf,
@@ -38,6 +41,8 @@ interface Answer {
   key: string;
   review?: InboxReview;
   at?: string;
+  // left is how many things of the inbox the review left out, past inbox_review.max.
+  left?: number;
 }
 
 // Kept is what the user did in a review, kept on this device by the review's key, so that leaving and coming back
@@ -63,26 +68,6 @@ function keep(key: string, k: Kept) {
     localStorage.setItem("kamar:review:" + key, JSON.stringify(k));
   } catch {
     // A device that keeps nothing forgets the review when the page closes.
-  }
-}
-
-// Drafts of comments on someone else's pull requests stay on this device until the user publishes them.
-function drafts(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem("kamar:drafts") || "{}");
-  } catch {
-    return {};
-  }
-}
-
-function keepDraft(pull: string, text: string) {
-  const all = drafts();
-  if (text) all[pull] = text;
-  else delete all[pull];
-  try {
-    localStorage.setItem("kamar:drafts", JSON.stringify(all));
-  } catch {
-    toast(t("inboxReview.noDrafts"), { kind: "error" });
   }
 }
 
@@ -121,6 +106,8 @@ export function Review({ inbox }: { inbox: InboxData }) {
   const [asideOpen, setAsideOpen] = useState(false);
   // looking says the user went back to a decision once all were taken, in place of the summary.
   const [looking, setLooking] = useState(false);
+  const { data: saved } = useDrafts();
+  const drafts: Drafts = saved || {};
   const loaded = inbox.ready;
 
   const snapshot = () => {
@@ -222,14 +209,23 @@ export function Review({ inbox }: { inbox: InboxData }) {
   const choose = (o: ReviewOption) => {
     if (!current || decided(current)) return;
     if (needsText(o)) {
-      setWriting({ option: o, text: o.draft || "" });
+      const own = waitsOf(current, waits).flatMap((w) => (w.kind === "pull" && drafts[w.pull.pull] ? [drafts[w.pull.pull].body] : []))[0];
+      setWriting({ option: o, text: own || o.draft || "" });
       return;
     }
     act(current, o, "");
   };
 
   const act = (d: ReviewDecision, o: ReviewOption, text: string) => {
-    const targets = waitsOf(d, waits);
+    // What was done since the page opened, as a pull request of a batch that merged before another failed, is not
+    // done again.
+    const all = waitsOf(d, waits);
+    const targets = loaded && o.does !== "look" ? stillWaiting(all, now) : all;
+    if (!targets.length) {
+      decide(d, { does: o.does, label: label(o) });
+      setAt(nextPending(at));
+      return;
+    }
     let steps;
     try {
       steps = stepsOf(o, targets, text, mergeMethod());
@@ -252,8 +248,13 @@ export function Review({ inbox }: { inbox: InboxData }) {
     setAt(nextPending(here));
     if (o.does === "later") return;
     if (steps.every((s) => "draft" in s)) {
-      run(steps, api, keepDraft);
-      toast(t("inboxReview.done.draft"), { sub: d.title });
+      run(steps, api, keepDraft).then(
+        () => toast(t("inboxReview.done.draft"), { sub: d.title }),
+        (e) => {
+          decide(d, undefined);
+          toast((e as Error).message, { kind: "error", sub: d.title });
+        },
+      );
       return;
     }
     later(
@@ -264,6 +265,12 @@ export function Review({ inbox }: { inbox: InboxData }) {
           changed();
         } catch (e) {
           decide(d, undefined);
+          if (e instanceof StepFailed) {
+            const failed = targets.find((w) => w.key === e.item);
+            const name = failed ? titleOf(failed) : e.item;
+            changed();
+            throw new Error(e.done.length ? t("inboxReview.partly", { n: e.done.length, of: targets.length, what: name, why: e.message }) : t("inboxReview.failedOn", { what: name, why: e.message }));
+          }
           throw e;
         }
       },
@@ -282,23 +289,6 @@ export function Review({ inbox }: { inbox: InboxData }) {
     setSending(true);
     try {
       act(current, writing.option, writing.text);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const publish = async (pull: string, d: ReviewDecision) => {
-    const body = drafts()[pull];
-    if (!body) return;
-    setSending(true);
-    try {
-      await api(pullPath(pull) + "/act", { action: "request_changes", body });
-      keepDraft(pull, "");
-      decide(d, { does: "changes", label: t("inboxReview.does.changes") });
-      changed();
-      toast(t("inboxReview.published"), { sub: pull });
-    } catch (e) {
-      toast((e as Error).message, { kind: "error" });
     } finally {
       setSending(false);
     }
@@ -362,6 +352,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
             </span>
             <span className="rv-count">
               <b>{t("inboxReview.progress", { n: done, of: queue.length })}</b> <span className="rv-count-word">{t("inboxReview.decided")}</span>
+              {!!answer?.left && <span className="rv-count-word"> · {t("inboxReview.leftN", { n: answer.left })}</span>}
             </span>
           </>
         )}
@@ -411,6 +402,11 @@ export function Review({ inbox }: { inbox: InboxData }) {
                   </span>
                 </div>
               ))}
+          {!!answer?.left && (
+            <a className="rv-left faint" {...link("/")}>
+              {t("inboxReview.leftN", { n: answer.left })}
+            </a>
+          )}
           {asides.length > 0 && (
             <>
               <div className="rv-side-head rv-side-aside">
@@ -463,7 +459,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
               </a>
             </div>
           )}
-          {finished && !looking && <Finished queue={queue} kept={kept} waits={waits} sending={sending} onPublish={publish} />}
+          {finished && !looking && <Finished queue={queue} kept={kept} waits={waits} drafts={drafts} />}
           {finished && looking && (
             <div className="rv-card rv-back">
               <button className="rv-link" onClick={() => setLooking(false)}>
@@ -486,7 +482,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
               onWrite={(text) => setWriting((w) => w && { ...w, text })}
               onCancel={() => setWriting(undefined)}
               onSend={send}
-              onPublish={(pull) => publish(pull, current)}
+              drafts={drafts}
             />
           )}
           {asides.length > 0 && (
@@ -571,7 +567,7 @@ function DecisionCard({
   onWrite,
   onCancel,
   onSend,
-  onPublish,
+  drafts,
 }: {
   d: ReviewDecision;
   waits: Map<string, Wait>;
@@ -585,11 +581,11 @@ function DecisionCard({
   onWrite: (text: string) => void;
   onCancel: () => void;
   onSend: () => void;
-  onPublish: (pull: string) => void;
+  drafts: Drafts;
 }) {
   const ws = waitsOf(d, waits);
   const pulls = ws.flatMap((w) => (w.kind === "pull" ? [w.pull] : []));
-  const draftPulls = outcome?.draft ? pulls.filter((p) => !p.task && drafts()[p.pull]) : [];
+  const draftPulls = writing ? [] : pulls.filter((p) => !p.task && drafts[p.pull]);
   const off = !!outcome || gone;
   const draft = writing?.option.does === "changes" && ws.some(draftOnly);
   const toAgent = writing?.option.does === "changes" && !draft;
@@ -640,16 +636,7 @@ function DecisionCard({
         </div>
       )}
       {draftPulls.map((p) => (
-        <div className="rv-draft" key={p.pull}>
-          <div className="rv-draft-head">
-            <b>{t("inboxReview.draft")}</b> <span className="faint mono">#{p.pull.split("#")[1]}</span>
-          </div>
-          <p className="rv-draft-text">{drafts()[p.pull]}</p>
-          <p className="faint">{t("inboxReview.draftNote")}</p>
-          <button className="btn" disabled={sending} onClick={() => onPublish(p.pull)}>
-            <ArrowUpRight size={14} /> {t("inboxReview.publish")}
-          </button>
-        </div>
+        <CommentDraft key={p.pull} pull={p.pull} draft={drafts[p.pull]} />
       ))}
       {writing ? (
         <div className="rv-write">
@@ -720,19 +707,14 @@ function Finished({
   queue,
   kept,
   waits,
-  sending,
-  onPublish,
+  drafts,
 }: {
   queue: ReviewDecision[];
   kept: Kept;
   waits: Map<string, Wait>;
-  sending: boolean;
-  onPublish: (pull: string, d: ReviewDecision) => void;
+  drafts: Drafts;
 }) {
-  const saved = drafts();
-  const pending = queue.flatMap((d) =>
-    kept.outcomes[idOf(d)]?.draft ? waitsOf(d, waits).flatMap((w) => (w.kind === "pull" && saved[w.pull.pull] ? [{ d, pull: w.pull }] : [])) : [],
-  );
+  const pending = queue.flatMap((d) => waitsOf(d, waits).flatMap((w) => (w.kind === "pull" && drafts[w.pull.pull] ? [w.pull] : [])));
   const taken = queue.filter((d) => kept.outcomes[idOf(d)]);
   const sum = tally(
     taken.map((d) => kept.outcomes[idOf(d)]),
@@ -750,17 +732,8 @@ function Finished({
         ))}
         {gone > 0 && <li>{tn("inboxReview.sum.gone", gone)}</li>}
       </ul>
-      {pending.map(({ d, pull }) => (
-        <div className="rv-draft" key={pull.pull}>
-          <div className="rv-draft-head">
-            <b>{t("inboxReview.draft")}</b> <span className="faint mono">#{pull.pull.split("#")[1]}</span> <span className="faint">{pull.title}</span>
-          </div>
-          <p className="rv-draft-text">{saved[pull.pull]}</p>
-          <p className="faint">{t("inboxReview.draftNote")}</p>
-          <button className="btn" disabled={sending} onClick={() => onPublish(pull.pull, d)}>
-            <ArrowUpRight size={14} /> {t("inboxReview.publish")}
-          </button>
-        </div>
+      {pending.map((p) => (
+        <CommentDraft key={p.pull} pull={p.pull} draft={drafts[p.pull]} title={p.title} />
       ))}
       <a className="btn primary" {...link("/")}>
         {t("inboxReview.back")}

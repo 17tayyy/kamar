@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PullLine, TaskLine } from "../src/api.ts";
 import type { Wait } from "../src/pages/Inbox.tsx";
-import { itemOf, noticeOf, run, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "../src/review.ts";
+import { itemOf, noticeOf, run, StepFailed, stillWaiting, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "../src/review.ts";
 
 const now = Date.parse("2026-11-26T12:00:00Z");
 
@@ -148,4 +148,26 @@ test("a notice goes with its key, which is what the review is kept by", () => {
   const n = noticeOf({ key: "notice:run:t1", group: "run", title: "«x» runs", at: "2026-11-26T11:00:00Z" }, now);
   assert.equal(n.key, "notice:run:t1");
   assert.equal(n.age, "1h");
+});
+
+test("a batch that fails half way says which failed and which merged, and a second go skips those", async () => {
+  const batch = [pull(1), pull(2), pull(3)];
+  const steps = stepsOf(option("merge"), batch);
+  let failed: StepFailed | undefined;
+  await run(
+    steps,
+    async (path) => {
+      if (path.includes("/2/")) throw new Error("not mergeable");
+    },
+    () => {},
+  ).catch((e) => (failed = e));
+  assert.ok(failed instanceof StepFailed);
+  assert.equal(failed!.item, batch[1].key);
+  assert.deepEqual(failed!.done, [batch[0].key]);
+  assert.equal(failed!.message, "not mergeable");
+  const now = new Set([batch[1].key, batch[2].key]);
+  assert.deepEqual(
+    stillWaiting(batch, now).map((w) => w.key),
+    [batch[1].key, batch[2].key],
+  );
 });

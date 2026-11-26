@@ -15606,6 +15606,17 @@ a.ag-row.on:hover {
   align-self: stretch;
 }
 
+.rv-left {
+  padding: 6px 10px;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.rv-draft-buttons {
+  display: flex;
+  gap: 6px;
+}
+
 .rv-back {
   margin-bottom: 10px;
 }

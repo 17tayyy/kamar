@@ -256,15 +256,43 @@ export function pathOf(w: Target): string {
   }
 }
 
-// run does an option's steps, the calls through call and the drafts through keep, and says the pages to open.
-export async function run(steps: Step[], call: (path: string, body: unknown) => Promise<unknown>, keep: (pull: string, text: string) => void): Promise<string[]> {
+// StepFailed is how run says a step failed: the wait it was on, and the waits whose steps it had done before.
+export class StepFailed extends Error {
+  item: string;
+  done: string[];
+  constructor(cause: Error, item: string, done: string[]) {
+    super(cause.message);
+    this.item = item;
+    this.done = done;
+  }
+}
+
+// run does an option's steps in order, the calls through call and the drafts through keep, and says the pages to
+// open. A step that fails stops it with a StepFailed.
+export async function run(
+  steps: Step[],
+  call: (path: string, body: unknown) => Promise<unknown>,
+  keep: (pull: string, text: string) => unknown,
+): Promise<string[]> {
   const open: string[] = [];
+  const done: string[] = [];
   for (const s of steps) {
-    if ("call" in s) await call(s.call, s.body);
-    else if ("draft" in s) keep(s.draft, s.text);
-    else open.push(s.open);
+    try {
+      if ("call" in s) await call(s.call, s.body);
+      else if ("draft" in s) await keep(s.draft, s.text);
+      else open.push(s.open);
+    } catch (e) {
+      throw new StepFailed(e as Error, s.item, done);
+    }
+    if (!done.includes(s.item)) done.push(s.item);
   }
   return open;
+}
+
+// stillWaiting are the waits of a decision the inbox still has, by its keys now: those done since, as a pull request
+// of a batch that merged before another failed, are not done twice.
+export function stillWaiting(targets: Target[], now: Set<string>): Target[] {
+  return targets.filter((w) => now.has(w.key));
 }
 
 // splitOf takes a batch apart: a decision for each of its waits, with the options each has on its own, and the

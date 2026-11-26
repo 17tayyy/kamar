@@ -1,3 +1,4 @@
+import { CommentDraft, useDrafts } from "../components/CommentDraft";
 import { MessageSquare, ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitMerge, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, useData, type AutoMerge, type PullLine, type PullView, type Risk } from "../api";
@@ -198,7 +199,9 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const { data: p, error } = useData<PullView>(`/pulls/${owner}/${name}/${number}`);
   const { data: open } = useData<PullLine[]>(p?.overlaps_with?.length ? "/pulls?state=open&limit=200" : null);
   const { data: activity, error: activityError } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
+  const { data: drafts } = useDrafts();
   const repo = `${owner}/${name}`;
+  const draft = drafts?.[`${repo}#${number}`];
   const crumbs = [{ to: "/pulls", label: t("pulls.title") }, `${repo}#${number}`];
   if (error)
     return (
@@ -282,6 +285,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
           <div className="detail-main">
             <div className="inner brief">
               <h1>{p.title}</h1>
+              {draft && <CommentDraft pull={`${repo}#${number}`} draft={draft} />}
               {p.brief_status === "stale" && b && (
                 <div className="banner">
                   <History size={14} /> {t("pull.staleBanner", { sha: b.read_commit.slice(0, 7) })}

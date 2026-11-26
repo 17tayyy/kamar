@@ -155,3 +155,33 @@ func TestTheInboxReviewSumsUpAsManyNoticesAsKamarYamlSays(t *testing.T) {
 		t.Errorf("with notices: 2 the review got %+v", in.Notices)
 	}
 }
+
+func TestTheInboxReviewSaysHowManyItLeftOut(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Config.Update(func(c *config.Config) error { c.Review.Max = 1; return nil })
+	k.s.Review = func(_ context.Context, in factory.ReviewInput) (factory.InboxReview, error) { return factory.InboxReview{}, nil }
+	body := `{"items":[{"id":"proposal:a","kind":"proposal","title":"a"},{"id":"proposal:b","kind":"proposal","title":"b"},{"id":"proposal:c","kind":"proposal","title":"c"}]}`
+	k.ready(body)
+	if _, got := k.do("POST", "/api/inbox/review", body); !strings.Contains(got, `"left":2`) {
+		t.Errorf("a review of 1 of 3 things: %s", got)
+	}
+}
+
+func TestADraftCommentIsKeptByPullRequestAndPublishesNothing(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if code, got := k.do("POST", "/api/pulls/acme/web/8/draft", `{"body":"  Add a test, please  "}`); code != 200 || !strings.Contains(got, `"kept":true`) {
+		t.Fatalf("keeping a draft: %d %s", code, got)
+	}
+	var drafts map[string]struct{ Body string }
+	_, got := k.do("GET", "/api/drafts", "")
+	json.Unmarshal([]byte(got), &drafts)
+	if drafts["acme/web#8"].Body != "Add a test, please" || len(drafts) != 1 {
+		t.Errorf("drafts = %s", got)
+	}
+	k.do("POST", "/api/pulls/acme/web/8/draft", `{"body":""}`)
+	if _, got := k.do("GET", "/api/drafts", ""); strings.TrimSpace(got) != "{}" {
+		t.Errorf("an empty draft is dropped: %s", got)
+	}
+}

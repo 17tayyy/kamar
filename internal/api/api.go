@@ -223,6 +223,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/pulls/{owner}/{name}/{number}/act", s.actOnPull)
 	paired("POST /api/pulls/{owner}/{name}/{number}/revert", s.revertPull)
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
+	paired("POST /api/pulls/{owner}/{name}/{number}/draft", s.keepCommentDraft)
+	paired("GET /api/drafts", s.commentDrafts)
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)
 	paired("POST /api/machines/join", s.startJoin)
