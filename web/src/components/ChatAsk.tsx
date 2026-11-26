@@ -243,8 +243,7 @@ function QuestionCard({ chat, ask, keys, lead: focus, onAnswered }: { chat: stri
   useEffect(() => {
     if (!keys || free) return;
     function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement;
-      if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing(e.target as HTMLElement) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (document.querySelector(".dialog, .overlay, .ctx-menu, .more-sheet")) return;
       const k = Number(e.key);
       if (Number.isInteger(k) && k >= 1 && k <= n) {

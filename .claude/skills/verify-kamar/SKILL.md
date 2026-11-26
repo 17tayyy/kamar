@@ -195,7 +195,8 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   those notes it keeps the first and drops the second as `ya-en-docs`.
 
 - run as a conversation of the user's (`--permission-prompts host`), it stays alive and answers each message by a word
-  in it: `LIST` runs `ls` with Bash, `ASK` asks the permission to `touch chat-made.txt`, `SLOW` waits for an interrupt
+  in it: `LIST` runs `ls` with Bash, `ASK` asks the permission to `touch chat-made.txt`, `QUESTION` asks with AskUserQuestion which
+  file to start with, `SLOW` waits for an interrupt
   (features/chat-conversations.md).
 
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
