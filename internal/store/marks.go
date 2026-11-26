@@ -18,11 +18,14 @@ type MarkChange struct {
 }
 
 // MarksKept is how long the marks of notices, the keys that start with NoticeMark, last: a bit longer than the week
-// of notices the inbox shows. Of the rest, what waits for the user, the newest KeptMarks stay.
+// of notices the inbox shows. Of the pull requests merged alone, the keys that start with AloneMark, the newest
+// KeptAlone stay, more than the merged ones the inbox reads; of the rest, what waits for the user, the newest KeptMarks.
 const (
 	MarksKept  = 8 * 24 * time.Hour
 	NoticeMark = "notice:"
+	AloneMark  = "alone:"
 	KeptMarks  = 500
+	KeptAlone  = 1000
 )
 
 // Marks reads the inbox's marks.
@@ -82,9 +85,15 @@ func (s *Store) Mark(c MarkChange, now time.Time) error {
 	if _, err := tx.Exec(`DELETE FROM inbox_marks WHERE substr(key, 1, ?) = ? AND at < ?`, len(NoticeMark), NoticeMark, stamp(now.Add(-MarksKept))); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM inbox_marks WHERE substr(key, 1, ?) != ? AND key NOT IN
-		(SELECT key FROM inbox_marks WHERE substr(key, 1, ?) != ? ORDER BY at DESC, key LIMIT ?)`,
-		len(NoticeMark), NoticeMark, len(NoticeMark), NoticeMark, KeptMarks); err != nil {
+	if _, err := tx.Exec(`DELETE FROM inbox_marks WHERE substr(key, 1, ?) = ? AND key NOT IN
+		(SELECT key FROM inbox_marks WHERE substr(key, 1, ?) = ? ORDER BY at DESC, key LIMIT ?)`,
+		len(AloneMark), AloneMark, len(AloneMark), AloneMark, KeptAlone); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM inbox_marks WHERE substr(key, 1, ?) != ? AND substr(key, 1, ?) != ? AND key NOT IN
+		(SELECT key FROM inbox_marks WHERE substr(key, 1, ?) != ? AND substr(key, 1, ?) != ? ORDER BY at DESC, key LIMIT ?)`,
+		len(NoticeMark), NoticeMark, len(AloneMark), AloneMark,
+		len(NoticeMark), NoticeMark, len(AloneMark), AloneMark, KeptMarks); err != nil {
 		return err
 	}
 	return tx.Commit()

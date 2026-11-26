@@ -362,6 +362,8 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		rounds  []factory.Round
 		failure string
 		reply   string
+		// proofs, when set, are the last round's evidence map, with the evidence writeEvidence leaves.
+		proofs []factory.Proof
 	}
 	// run takes a task through its steps as kamar would, the user going on between them, and backdates it: created
 	// ago, at work for worked in all, ended a minute after.
@@ -378,6 +380,13 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 			}
 			if err := s.Start(t.ID); err != nil {
 				return "", err
+			}
+			if n := len(st.rounds); n > 0 && st.proofs != nil {
+				last := &st.rounds[n-1]
+				if last.Evidence, err = writeEvidence(factory.EvidenceDir(data, t.ID, last.Number), firstLine(text)); err != nil {
+					return "", err
+				}
+				last.Proofs = st.proofs
 			}
 			r := factory.Report{ID: t.ID, Rounds: st.rounds, Commits: []string{"feat: " + strings.ToLower(firstLine(text))},
 				Worktree: repo.Worktree{Dir: filepath.Join(data, "worktrees", t.ID), Branch: "kamar/" + t.ID, Base: "main"}}
@@ -418,11 +427,21 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	}
 
 	first, err := run("first_pass", "Greet in Catalan", 40*time.Hour, 20*time.Minute,
-		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said bon dia.", 0.84), Gates: passed, Review: approved}}})
+		step{state: store.Done, rounds: []factory.Round{{Number: 1, Agent: said("Said bon dia.", 0.84), Gates: passed, Review: approved}},
+			proofs: []factory.Proof{{Point: "sh greet.sh --ca prints bon dia.", Files: []string{"greeting.png"}}, {Point: "sh test.sh passes.", Files: []string{"log.md"}}}})
 	if err != nil {
 		return err
 	}
 	if err := merge(first, 11, 3*time.Hour); err != nil {
+		return err
+	}
+	// #11 merged by itself: what the inbox shows of it to look back at, its brief among it.
+	brief, err := json.Marshal(factory.Brief{SHA: "h11", Summary: "Greets in Catalan with --ca.", Why: "Some users speak Catalan.",
+		Changes: []factory.BriefChange{{Area: "greeting", What: "a --ca flag that says bon dia", Files: []string{"greet.sh"}}}})
+	if err != nil {
+		return err
+	}
+	if err := s.SetBrief(name, 11, "h11", brief); err != nil {
 		return err
 	}
 	minors, err := run("minors", "Greet in Basque", 38*time.Hour, 30*time.Minute,
