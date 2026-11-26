@@ -3,15 +3,19 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func TestMergingAPullRequestFromTheApp(t *testing.T) {
@@ -53,5 +57,35 @@ func TestMergingAPullRequestFromTheApp(t *testing.T) {
 	code, body := k.do("POST", "/api/pulls/acme/web/4/act", `{"action":"merge","method":"squash","sha":"abc123"}`)
 	if code != 200 || len(merged) != 1 || merged[0]["merge_method"] != "squash" || woken != 1 {
 		t.Errorf("merging from the inbox: %d %s, GitHub got %+v, watcher woken %d", code, body, merged, woken)
+	}
+}
+
+func TestUndoingAPullRequestFromTheApp(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/revert", `{}`); code != http.StatusServiceUnavailable {
+		t.Errorf("undoing without a watcher: %d %s", code, body)
+	}
+	var asked []string
+	k.s.Revert = func(_ context.Context, name string, number int, reason string) (github.Opened, error) {
+		asked = append(asked, fmt.Sprintf("%s#%d %s", name, number, reason))
+		switch number {
+		case 4:
+			return github.Opened{Number: 9, URL: "https://github.com/acme/web/pull/9"}, nil
+		case 5:
+			return github.Opened{}, &watch.RevertConflict{Files: []string{"a.go", "b.go"}}
+		}
+		return github.Opened{}, watch.ErrNotAlone
+	}
+	code, body := k.do("POST", "/api/pulls/acme/web/4/revert", `{"reason":"It broke the login."}`)
+	if code != 200 || !strings.Contains(body, `"number":9`) || !slices.Equal(asked, []string{"acme/web#4 It broke the login."}) {
+		t.Errorf("undoing: %d %s, asked %v", code, body, asked)
+	}
+	code, body = k.do("POST", "/api/pulls/acme/web/5/revert", `{}`)
+	if code != http.StatusConflict || !strings.Contains(body, `"conflicts":["a.go","b.go"]`) {
+		t.Errorf("undoing what conflicts: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/pulls/acme/web/6/revert", `{}`); code != http.StatusBadRequest {
+		t.Errorf("undoing what kamar did not merge by itself: %d %s", code, body)
 	}
 }

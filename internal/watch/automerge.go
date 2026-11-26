@@ -233,9 +233,12 @@ func globRE(pattern string) *regexp.Regexp {
 }
 
 // automerging says whether Follow looks at a pull request for automerge: one of a task's, on a repository with
-// automerge: safe or that kamar marked before.
+// automerge: safe or that kamar marked before. One that undoes another never is.
 func (w *Watcher) automerging(r config.Repo, name string, p store.Pull) bool {
 	if p.TaskID == "" {
+		return false
+	}
+	if undoes, _, _ := w.Store.Flag(RevertOf(name, p.Pull.Number)); undoes != "" {
 		return false
 	}
 	mark, _, _ := w.Store.Flag(ByKamar(name, p.Pull.Number))

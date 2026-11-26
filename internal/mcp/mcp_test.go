@@ -356,6 +356,24 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	if len(pulls) != 1 || !pulls[0].MergedAlone {
 		t.Errorf("#6, merged by kamar by itself = %+v", pulls)
 	}
+	s.Store.SetFlag(watch.RevertedBy("acme/api", 6), "8")
+	s.Store.SetFlag(watch.RevertOf("acme/api", 8), "6")
+	var undone, undoing []pullLine
+	callOK(t, s, "list_pulls", `{"state":"merged","repo":"acme/api"}`, &undone)
+	if len(undone) != 1 || undone[0].RevertedBy != 8 || undone[0].Reverts != 0 {
+		t.Errorf("#6, undone by #8 = %+v", undone)
+	}
+	callOK(t, s, "list_pulls", `{"state":"open","q":"pager"}`, &undoing)
+	if len(undoing) != 1 || undoing[0].Reverts != 6 || undoing[0].RevertedBy != 0 {
+		t.Errorf("#8, undoing #6 = %+v", undoing)
+	}
+	var six pullView
+	callOK(t, s, "get_pull", `{"repo":"acme/api","number":6}`, &six)
+	if six.RevertedBy != 8 {
+		t.Errorf("get_pull #6 = %+v", six.pullLine)
+	}
+	s.Store.SetFlag(watch.RevertedBy("acme/api", 6), "")
+	s.Store.SetFlag(watch.RevertOf("acme/api", 8), "")
 	var st statusView
 	callOK(t, s, "status", `{}`, &st)
 	seen := 0

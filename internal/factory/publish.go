@@ -255,6 +255,53 @@ func prBody(r Report, t Task, language, address string) string {
 	return b.String()
 }
 
+// Undone is a pull request kamar merged by itself that the user undoes: its number, its title, its task and why the
+// user undoes it, if they said.
+type Undone struct {
+	Number int
+	Title  string
+	Task   string
+	Reason string
+}
+
+type revertWords struct{ undoes, why, task string }
+
+var revertEnglish = revertWords{"Undoes #%d, \"%s\", which kamar merged by itself.", "Why", "kamar task %s"}
+
+var revertSpanish = revertWords{"Deshace #%d, «%s», que kamar mergeó solo.", "Motivo", "Tarea de kamar %s"}
+
+// RevertPR is the pull request that undoes u from branch head onto base, ready for the user to merge: never a draft,
+// and never one kamar merges by itself. It says what it undoes and why, in the user's language and with a link to the
+// task, or, on a public repository, only what it undoes and the user's reason, in English, without the task or kamar.
+func (f Factory) RevertPR(u Undone, head, base string, public bool) github.PR {
+	title := clip(`Revert "`+u.Title+`"`, 120)
+	reason := strings.TrimSpace(u.Reason)
+	var b strings.Builder
+	if public {
+		fmt.Fprintf(&b, "Reverts #%d, \"%s\".\n", u.Number, u.Title)
+		if reason != "" {
+			b.WriteString("\n## " + revertEnglish.why + "\n\n" + reason + "\n")
+		}
+		return github.PR{Title: title, Head: head, Base: base, Body: b.String()}
+	}
+	w := revertEnglish
+	if wordsFor(f.language()) == spanish {
+		w = revertSpanish
+	}
+	fmt.Fprintf(&b, w.undoes+"\n", u.Number, u.Title)
+	if reason != "" {
+		b.WriteString("\n## " + w.why + "\n\n" + reason + "\n")
+	}
+	if u.Task != "" {
+		task := fmt.Sprintf(w.task, u.Task)
+		if address := f.address(); address != "" {
+			task += ": " + address + "/tasks/" + u.Task
+		}
+		b.WriteString("\n" + task + "\n")
+	}
+	return github.PR{Title: title, Head: head, Base: base, Body: b.String()}
+}
+
 func upper(s string) string {
 	if s == "" {
 		return s

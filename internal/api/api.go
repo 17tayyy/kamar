@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/desktop"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
@@ -66,6 +67,8 @@ type Server struct {
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
 	// WakeWatcher, when set, has the watcher look at the pull requests now rather than on its next pass.
 	WakeWatcher func()
+	// Revert, when set, opens the pull request that undoes one kamar merged by itself, with the user's reason.
+	Revert func(ctx context.Context, name string, number int, reason string) (github.Opened, error)
 	// Holding, when set, says whether the Claude plan is so used that no task may start, on a computer either.
 	Holding func() bool
 	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
@@ -204,6 +207,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/pulls/{owner}/{name}/{number}/changes", s.pullChanges)
 	paired("GET /api/pulls/{owner}/{name}/{number}/activity", s.pullActivity)
 	paired("POST /api/pulls/{owner}/{name}/{number}/act", s.actOnPull)
+	paired("POST /api/pulls/{owner}/{name}/{number}/revert", s.revertPull)
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)

@@ -19,6 +19,7 @@ import {
   Settings2,
   Sparkle,
   TriangleAlert,
+  Undo2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -39,6 +40,7 @@ import { SetupSuggestion, type SuggestionLine } from "../components/SetupSuggest
 import { Skeleton } from "../components/Skeleton";
 import { Tile } from "../components/Tile";
 import { toast } from "../components/Toast";
+import { Undo } from "../components/Undo";
 import { at as clockAt, short, shortRepo, usd, whyText } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
@@ -160,7 +162,7 @@ export function useInbox(on: boolean): InboxData {
       for (const pull of (open || status.pending_merge.newest).filter((p) => kept(repoOf(p.pull))))
         all.push({
           key: `pull:${pull.pull}:${pull.additions}:${pull.deletions}:${pull.state}`,
-          type: pull.task ? "kamar" : "others",
+          type: pull.task || pull.reverts ? "kamar" : "others",
           repo: repoOf(pull.pull),
           kind: "pull",
           at: pull.created,
@@ -1031,6 +1033,8 @@ function PullFacts({ p, repo, task }: { p: PullLine; repo?: boolean; task?: bool
     <>
       {repo && <>{shortRepo(p.pull.split("#")[0])} </>}#{p.pull.split("#")[1]}
       {task && p.task && <> · {t("inbox.ref.task", { id: p.task })}</>}
+      {!!p.reverts && <> · {t("undo.reverts", { n: p.reverts })}</>}
+      {!!p.reverted_by && <> · {t("undo.by", { n: p.reverted_by })}</>}
       {p.state === "draft" && <> · {t("pull.draft").toLowerCase()}</>}
       {" · "}
       {tn("inbox.files", p.files)} · <span className="ib-add">+{p.additions}</span> <span className="ib-del">−{p.deletions}</span>
@@ -1411,6 +1415,16 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
                 {task?.cost && <> · {usd(task.cost.usd)}</>}
               </span>
             </>
+          ) : line.reverts ? (
+            <>
+              <Tile icon={Undo2} tone="purple" size={20} />
+              <span>
+                <a className="strong" {...link(`/pulls/${owner}/${name}/${line.reverts}`)}>
+                  {t("undo.reverts", { n: line.reverts })}
+                </a>{" "}
+                · {t("inbox.ago", { when: short(line.created) })}
+              </span>
+            </>
           ) : (
             <>
               <span className="ib-avatar">{line.author.slice(0, 2)}</span>
@@ -1469,6 +1483,7 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
           </div>
         )}
         {(waiting || line.state === "draft") && v && <Alone v={v} />}
+        {!!line.reverts && (waiting || line.state === "draft") && <p className="faint undo-why">{t("undo.revertsWhy", { n: line.reverts })}</p>}
         <h3>{t("inbox.what")}</h3>
         {b ? <Markdown text={b.summary} /> : <p className="faint">{p ? p.brief?.error || t("pull.noBrief") : t("common.loading")}</p>}
         {b?.why && (
@@ -1561,7 +1576,24 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
           )}
         </div>
       )}
-      {waiting && !line.task && (
+      {waiting && !line.task && !!line.reverts && (
+        <div className="ib-quick-foot">
+          <button className="btn primary ib-foot-btn" disabled={busy || !head} onClick={run}>
+            <GitMerge size={14} /> {sure ? t("inbox.sure") : t("inbox.merge")}
+          </button>
+          <a className="btn ib-foot-btn" href={line.url} target="_blank" rel="noreferrer">
+            {t("inbox.reviewOnGitHub")}
+          </a>
+          <span className="grow" />
+          <span className="faint desktop-only">{t("undo.waits")}</span>
+        </div>
+      )}
+      {line.state === "merged" && line.merged_alone && (
+        <div className="ib-quick-foot">
+          <Undo path={here} revertedBy={line.reverted_by} wide />
+        </div>
+      )}
+      {waiting && !line.task && !line.reverts && (
         <div className="ib-quick-foot">
           <a className="btn primary ib-foot-btn" href={line.url} target="_blank" rel="noreferrer">
             {t("inbox.reviewOnGitHub")}
