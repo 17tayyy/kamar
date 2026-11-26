@@ -100,15 +100,11 @@ func (s *Server) openDecisions(w http.ResponseWriter, r *http.Request) {
 }
 
 // decisionsKey is the key of the inbox's row of a pull request's decisions that wait, as the inbox makes it: a new
-// question or answer makes it a new row.
+// decision makes it a new row, and an answer that leaves it waiting does not.
 func decisionsKey(pq pullQuestions) string {
 	var ids []string
 	for _, q := range pq.Questions {
-		choice := ""
-		if q.Answer != nil {
-			choice = q.Answer.Choice
-		}
-		ids = append(ids, q.ID+"."+choice)
+		ids = append(ids, q.ID)
 	}
 	return "decisions:" + pq.Pull + ":" + strings.Join(ids, ",")
 }

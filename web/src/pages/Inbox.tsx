@@ -173,10 +173,11 @@ export function useInbox(on: boolean): InboxData {
         all.push({ key: `proposal:${p.id}`, type: "questions", kind: "proposal", at: p.created, proposal });
       }
       // The decisions of a pull request wait together, in one row, as long as one is unanswered, left to talk over, or
-      // has a comment that waits for the user's OK; the key changes with each answer, as the server's summary counts it.
+      // has a comment that waits for the user's OK; the key changes with a new decision, not with an answer, as the
+      // server's summary counts it.
       for (const pq of (decided || []).filter((x) => kept(x.repo)))
         all.push({
-          key: `decisions:${pq.pull}:${pq.questions.map((q) => q.id + "." + (q.answer?.choice || "")).join(",")}`,
+          key: `decisions:${pq.pull}:${pq.questions.map((q) => q.id).join(",")}`,
           type: "questions",
           repo: pq.repo,
           kind: "decisions",
