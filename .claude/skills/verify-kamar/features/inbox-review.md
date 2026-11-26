@@ -2,7 +2,7 @@
 
 `/review`, opened by Review at the top of the inbox (or the round button by the search on a phone), goes over what
 waits for the user one decision at a time. An agent with no tools, run the way the notes of a release are, reads the
-inbox's waits and notices (`POST /api/inbox/review`) and answers in the shape `factory.InboxReview`: a decision for
+inbox's waits and its newest unread notices, up to 20 (`POST /api/inbox/review`) and answers in the shape `factory.InboxReview`: a decision for
 each thing, in the order of what holds things up the most, each with a summary, why it needs the user, what was decided
 without asking, facts, a question and 2 to 4 options with their effect and one recommended; the alike ones in a batch,
 with «One by one»; and a few lines on what does not need the user. kamar keeps it by what the inbox held, and makes it

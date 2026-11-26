@@ -127,7 +127,8 @@ export function Review({ inbox }: { inbox: InboxData }) {
     const now = Date.now();
     return {
       items: inbox.waits.map((w) => itemOf(w, now)),
-      notices: inbox.notices.map((n) => noticeOf(n, now)),
+      // What the user already read is not news: marking it read is theirs to do, unlike time passing.
+      notices: unreadNotices(inbox).map((n) => noticeOf(n, now)),
       waits: new Map(inbox.waits.map((w) => [w.key, w])),
     };
   };
@@ -513,6 +514,13 @@ export function Review({ inbox }: { inbox: InboxData }) {
       </div>
     </div>
   );
+}
+
+// reviewNotices is the most notices a review reads, the newest of those not read.
+const reviewNotices = 20;
+
+function unreadNotices(inbox: InboxData) {
+  return inbox.notices.filter((n) => !inbox.read.has(n.key)).slice(0, reviewNotices);
 }
 
 const asideTone: Record<string, Tone> = { alone: "green", running: "yellow", shipped: "blue", error: "red", other: "gray" };
