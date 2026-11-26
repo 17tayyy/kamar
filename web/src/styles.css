@@ -15778,3 +15778,7 @@ a.ag-row.on:hover {
     gap: 8px;
   }
 }
+
+.inner.brief > .rv-draft {
+  margin: 4px 0 16px;
+}
