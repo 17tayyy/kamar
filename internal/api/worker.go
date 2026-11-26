@@ -84,6 +84,10 @@ type ClaimedTask struct {
 	Verify string `json:"verify,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
 	Address string `json:"address,omitempty"`
+	// LiveEvery is how often the computer sends what the task's worktree changes while it runs, when that changed, and
+	// LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
+	LiveEvery time.Duration `json:"live_every,omitempty"`
+	LiveLimit int           `json:"live_limit,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +217,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address()}
 	if s.Config != nil {
-		ct.Language = s.Config.Get().Strange.Language
+		c := s.Config.Get()
+		ct.Language = c.Strange.Language
+		ct.LiveEvery, ct.LiveLimit = c.Live.Interval(), c.Live.Limit()
 	}
 	return ct
 }
@@ -376,6 +382,29 @@ func (s *Server) workReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{})
+}
+
+// workLive keeps what the worktree of a task a computer runs changes now, for its Changes to show while it runs, or,
+// with none, that the computer looked and found it the same. It tells no app: the Changes of a running task ask for it
+// themselves.
+func (s *Server) workLive(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Changes json.RawMessage `json:"changes"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*config.MaxLiveMB<<20))
+	if err := dec.Decode(&in); err != nil || (len(in.Changes) > 0 && in.Changes[0] != '{' && string(in.Changes) != "null") {
+		fail(w, http.StatusBadRequest, errors.New("send what the task's worktree changes as a JSON object in changes, or none when it is the same"))
+		return
+	}
+	if err := s.Store.LiveChanges(t.ID, in.Changes); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
 	reply(w, http.StatusOK, map[string]any{})
 }
 

@@ -53,6 +53,9 @@ type Exec struct {
 	SecretsFor func(source string) map[string]string
 	// VerifyFor, when set, is how to try a change end to end in a task's repository.
 	VerifyFor func(source string) string
+	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
+	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
+	Live      func() (every time.Duration, limit int)
 	stopEvery time.Duration
 }
 
@@ -69,6 +72,9 @@ type Record interface {
 	Progress(id string, report json.RawMessage) error
 	// SetPlanned makes what a running task asks the task its planner made of its issue.
 	SetPlanned(id, text string) error
+	// LiveChanges keeps what a running task's worktree changes now, as LiveChanges in JSON; with none, that it is still
+	// what it last kept.
+	LiveChanges(id string, changes json.RawMessage) error
 }
 
 func (e Exec) record() Record {
@@ -159,8 +165,18 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		ft.Reply, ft.Prior = t.Reply, &prior
 	}
 	p := startProgress(e.record(), t.ID)
-	ft.Progress = p.send
+	var every time.Duration
+	limit := 0
+	if e.Live != nil {
+		every, limit = e.Live()
+	}
+	l := startLive(ctx, e.record(), t.ID, every, limit, ft.Secrets)
+	ft.Progress = func(r factory.Report) {
+		l.at(r.Worktree)
+		p.send(r)
+	}
 	r, err := f.Run(ctx, ft)
+	l.stop()
 	p.stop()
 	if u := r.Usage(); u.Status != "" {
 		if uerr := e.record().SetUsage(u); uerr != nil {

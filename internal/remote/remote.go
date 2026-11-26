@@ -77,6 +77,10 @@ type ClaimedTask struct {
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves"`
+	// LiveEvery is how often this computer sends what the task's worktree changes while it runs, when that changed,
+	// and LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
+	LiveEvery time.Duration `json:"live_every"`
+	LiveLimit int           `json:"live_limit"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.
@@ -409,6 +413,15 @@ func (r Recorder) Progress(id string, report json.RawMessage) error {
 	return r.retry(func(ctx context.Context) (int, error) {
 		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/report", map[string]any{"report": report}, nil)
 	})
+}
+
+// LiveChanges sends what the worktree of a task this computer runs changes now, or, with none, that it is the same,
+// once: the next reading sends it again if this one does not reach the server.
+func (r Recorder) LiveChanges(id string, changes json.RawMessage) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/live", map[string]any{"changes": changes}, nil)
+	return err
 }
 
 func (r Recorder) SetPlanned(id, text string) error {

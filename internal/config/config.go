@@ -53,6 +53,47 @@ type Config struct {
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
+	// Live is how the Changes of a running task follow what its agent changes as it works.
+	Live LiveChanges `yaml:"live_changes,omitempty" json:"live_changes"`
+}
+
+// LiveChanges is how the computer that runs a task sends kamar what its worktree changes over its base while it runs:
+// every Every, 5s unless set, when it changed, with diffs of at most MaxMB megabytes in all, 2 unless set; not at all
+// when Off.
+type LiveChanges struct {
+	Off   bool   `yaml:"off,omitempty" json:"off,omitempty"`
+	Every string `yaml:"every,omitempty" json:"every,omitempty"`
+	MaxMB int    `yaml:"max_mb,omitempty" json:"max_mb,omitempty"`
+}
+
+// What the live changes of a running task keep to unless kamar.yaml says otherwise, and their bounds.
+const (
+	DefaultLiveEvery = 5 * time.Second
+	DefaultLiveMB    = 2
+	MinLiveEvery     = 2 * time.Second
+	MaxLiveEvery     = 5 * time.Minute
+	MaxLiveMB        = 16
+)
+
+// Interval is how often a running task's worktree is read, 0 when it is not.
+func (l LiveChanges) Interval() time.Duration {
+	if l.Off {
+		return 0
+	}
+	d, err := time.ParseDuration(l.Every)
+	if err != nil || d <= 0 {
+		return DefaultLiveEvery
+	}
+	return min(max(d, MinLiveEvery), MaxLiveEvery)
+}
+
+// Limit is the most bytes of diffs a running task's live changes carry.
+func (l LiveChanges) Limit() int {
+	mb := l.MaxMB
+	if mb <= 0 {
+		mb = DefaultLiveMB
+	}
+	return min(mb, MaxLiveMB) << 20
 }
 
 // DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.

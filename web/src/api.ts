@@ -448,10 +448,18 @@ export interface Settings {
   learn: boolean;
   review_notes: boolean;
   ci_fix: boolean;
+  // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
+  live_changes: LiveChanges;
   brain: { on: boolean; fixes_per_day: number };
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
   automerge: { protected: string[]; lines: number };
+}
+
+export interface LiveChanges {
+  on: boolean;
+  every: number;
+  max_mb: number;
 }
 
 // ServerUpdate is the version kamar's server runs, and how its updates of itself went.

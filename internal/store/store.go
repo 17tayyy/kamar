@@ -382,7 +382,12 @@ CREATE TABLE chat_commands (
 	delivered  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX chat_commands_device ON chat_commands(device, delivered, seq);
-CREATE INDEX chat_commands_chat ON chat_commands(chat, kind, delivered);`}
+CREATE INDEX chat_commands_chat ON chat_commands(chat, kind, delivered);`, `
+CREATE TABLE live_changes (
+	task TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	at   TEXT NOT NULL
+);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -544,6 +549,10 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	now := stamp(time.Now())
 	_, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, reply = '', `+worked+` WHERE id = ?`,
 		state, string(report), failure, now, now, id)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`DELETE FROM live_changes WHERE task = ?`, id)
 	return err
 }
 
@@ -982,6 +991,9 @@ func (s *Store) SetPlanned(id, text string) error {
 func (s *Store) Delete(id string) error {
 	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return err
 	}
 	_, err = s.db.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id)
