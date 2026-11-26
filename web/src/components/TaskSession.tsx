@@ -135,7 +135,7 @@ export default function TaskSession({ task }: { task: TaskView }) {
             <>
               {steps && steps.length === 0 && !running && rounds === 0 && <p className="ch-note tk-session-none">{t("task.noSession")}</p>}
               {canTalk ? (
-                <Composer placeholder={running ? t("tc.sayRunning") : t("tc.sayGoOn")} state={running ? "working" : undefined} autoFocus={false} />
+                <Composer placeholder={running ? t("tc.sayRunning") : t("tc.sayGoOn")} state={running ? "working" : undefined} autoFocus={false} storeKey={"task:" + task.id} />
               ) : (
                 <div className="ch-closed">{task.state === "backlog" ? t("tc.notStarted") : task.state === "queued" ? t("tc.queued") : t("tc.ended")}</div>
               )}

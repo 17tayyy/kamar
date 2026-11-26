@@ -1,4 +1,4 @@
-import { ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAuiState, type ThreadMessageLike } from "@assistant-ui/react";
+import { ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAui, useAuiState, type ThreadMessageLike } from "@assistant-ui/react";
 import { ArrowDown, ArrowUp, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { StickToBottomInstance } from "use-stick-to-bottom";
@@ -198,19 +198,23 @@ function Tail() {
 }
 
 // Composer is the box to write to Claude: Enter sends and Shift+Enter goes to a new line; while the thread runs, a
-// button stops it, and it says what Claude does.
+// button stops it, and it says what Claude does. With storeKey, what the user was writing stays until they send it,
+// also on leaving the page.
 export function Composer({
   placeholder,
   state,
   tools,
   autoFocus = true,
+  storeKey,
 }: {
   placeholder: string;
   state?: string;
   tools?: ReactNode;
   autoFocus?: boolean;
+  storeKey?: string;
 }) {
   const running = useAuiState((s) => s.thread.isRunning);
+  useDraft(storeKey);
   return (
     <ComposerPrimitive.Root className="ch-box">
       <ComposerPrimitive.Input className="ch-input" placeholder={placeholder} submitMode="enter" autoFocus={autoFocus} rows={1} maxRows={14} />
@@ -239,4 +243,32 @@ export function Composer({
       </div>
     </ComposerPrimitive.Root>
   );
+}
+
+// useDraft keeps what the box holds under key, the same place the app's other boxes keep theirs, and puts it back.
+function useDraft(key?: string) {
+  const aui = useAui();
+  const text = useAuiState((s) => s.composer.text);
+  const was = useRef("");
+  useEffect(() => {
+    if (!key) return;
+    try {
+      const saved = localStorage.getItem("kamar:draft:" + key);
+      if (saved && !aui.composer().getState().text) aui.composer().setText(saved);
+    } catch {
+      // Without storage there is no draft to keep.
+    }
+  }, [key, aui]);
+  useEffect(() => {
+    // An empty box forgets the draft only once it held something: sent or cleared, not before it was put back.
+    const before = was.current;
+    was.current = text;
+    if (!key || (!text && !before)) return;
+    try {
+      if (text) localStorage.setItem("kamar:draft:" + key, text);
+      else localStorage.removeItem("kamar:draft:" + key);
+    } catch {
+      // As above.
+    }
+  }, [key, text]);
 }
