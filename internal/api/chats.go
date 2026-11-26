@@ -629,16 +629,21 @@ func (s *Server) closeChat(w http.ResponseWriter, r *http.Request) {
 	if c.State != store.ChatClosed {
 		s.setChatState(c.ID, store.ChatClosed)
 	}
-	if c.Running {
-		if c.Machine == "" {
-			if h := s.chatHost(); h != nil {
-				go h.Close(c.ID)
-			}
-		} else {
-			_ = s.Store.DropChatCommands(c.ID)
-			if err := s.Store.QueueChatCommand(c.ID, c.Device, "close", nil); err == nil {
-				s.wakeWorker(c.Device)
-			}
+	// Its Claude Code stops, and its worktree goes, where it runs, even when it no longer runs: on the computer once
+	// it next asks.
+	if c.Machine == "" {
+		if h := s.chatHost(); h != nil {
+			go func() {
+				if err := h.End(c.ID, c.Repo); err != nil {
+					log.Printf("conversation %s: removing its worktree: %v", c.ID, err)
+				}
+			}()
+		}
+	} else {
+		_ = s.Store.DropChatCommands(c.ID)
+		data, _ := json.Marshal(map[string]string{"repo": c.Repo})
+		if err := s.Store.QueueChatCommand(c.ID, c.Device, "close", data); err == nil {
+			s.wakeWorker(c.Device)
 		}
 	}
 	reply(w, http.StatusOK, s.chatOrZero(c.ID))
@@ -829,7 +834,11 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 	var strays []store.ChatCommand
 	for _, id := range in.Running {
 		if !slices.ContainsFunc(thought, func(c store.ClaudeChat) bool { return c.ID == id }) {
-			strays = append(strays, store.ChatCommand{Chat: id, Kind: "close"})
+			var data json.RawMessage
+			if c, err := s.Store.GetChat(id); err == nil {
+				data, _ = json.Marshal(map[string]string{"repo": c.Repo})
+			}
+			strays = append(strays, store.ChatCommand{Chat: id, Kind: "close", Data: data})
 		}
 	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)

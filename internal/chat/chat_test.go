@@ -213,7 +213,6 @@ func TestAConversationInARepositoryRunsInAWorktreeOfItsOwnFromOriginsTip(t *test
 	}
 
 	os.RemoveAll(a)
-	gitIn(clone, "worktree", "prune")
 	if again := talk("a"); again != a || head(again) != "first" {
 		t.Errorf("with its worktree gone, a ran in %s at %q, not again on its own branch", again, head(again))
 	}
@@ -255,4 +254,58 @@ func gitIn(dir string, args ...string) (string, error) {
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+func TestAClosedConversationsWorktreeGoesUnlessItHoldsTheUsersWork(t *testing.T) {
+	h, hd, _ := newHost(t)
+	upstream := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"}} {
+		if out, err := gitIn(upstream, args...); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	source := "file://" + upstream
+	clone := repo.CloneDir(h.Data, source)
+	branches := func() string {
+		out, _ := gitIn(clone, "branch", "--list", "kamar/chat-*", "--format=%(refname:short)")
+		return strings.TrimSpace(out)
+	}
+	start := func(id string) string {
+		t.Helper()
+		if err := h.Start(id, Spec{Repo: source}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine("hi"))
+		chattest.Eventually(t, id+"'s answer", func() bool { return hd.count(id, `"type":"result"`) >= 1 })
+		return filepath.Join(h.Data, "chats", id)
+	}
+	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+
+	clean := start("clean")
+	dirty := start("dirty")
+	os.WriteFile(filepath.Join(dirty, "draft.txt"), []byte("mine"), 0o644)
+	committed := start("committed")
+	if out, err := gitIn(committed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "mine"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, id := range []string{"clean", "dirty", "committed"} {
+		if err := h.End(id, source); err != nil {
+			t.Errorf("ending %s: %v", id, err)
+		}
+	}
+	if exists(clean) || strings.Contains(branches(), "kamar/chat-clean") {
+		t.Errorf("a clean conversation left its worktree (%v) or its branch: %s", exists(clean), branches())
+	}
+	if !exists(filepath.Join(dirty, "draft.txt")) || !strings.Contains(branches(), "kamar/chat-dirty") {
+		t.Errorf("a conversation with changes left uncommitted lost them, or its branch: %s", branches())
+	}
+	if exists(committed) || !strings.Contains(branches(), "kamar/chat-committed") {
+		t.Errorf("a conversation with a commit origin lacks: worktree %v, branches %s", exists(committed), branches())
+	}
+	if out, _ := gitIn(clone, "worktree", "list"); strings.Count(out, "\n") != 2 {
+		t.Errorf("the clone's worktrees:\n%s", out)
+	}
+	if err := Remove(h.Data, "home", ""); err != nil {
+		t.Error(err)
+	}
 }

@@ -120,7 +120,15 @@ func (c *Chats) do(cmd store.ChatCommand) {
 	case "write":
 		_ = c.Host.Write(cmd.Chat, cmd.Data)
 	case "close":
-		go c.Host.Close(cmd.Chat)
+		var in struct {
+			Repo string `json:"repo"`
+		}
+		_ = json.Unmarshal(cmd.Data, &in)
+		go func() {
+			if err := c.Host.End(cmd.Chat, in.Repo); err != nil {
+				c.say("removing the worktree of conversation " + cmd.Chat + ": " + err.Error())
+			}
+		}()
 	}
 }
 
