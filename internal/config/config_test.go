@@ -236,3 +236,39 @@ func TestUpdate(t *testing.T) {
 		}
 	}
 }
+
+func TestShipsOnMerge(t *testing.T) {
+	c, err := LoadFile(write(t, `
+repos:
+  - source: https://github.com/17tayyy/kamar.git
+  - source: https://github.com/acme/api.git
+  - source: https://github.com/acme/web.git
+    release: {on_merge: true}
+  - source: https://github.com/acme/own.git
+    release: {on_merge: false}
+update: {repo: acme/own}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kamar, api, web, own := c.Repos[0], c.Repos[1], c.Repos[2], c.Repos[3]
+	if !c.ShipsOnMerge(web, "acme/web") {
+		t.Error("a repository with on_merge: true does not ship on merge")
+	}
+	if c.ShipsOnMerge(api, "acme/api") {
+		t.Error("a repository that says nothing ships on merge")
+	}
+	if c.ShipsOnMerge(own, "acme/own") {
+		t.Error("on_merge: false does not win over being the repository kamar updates from")
+	}
+	if c.ShipsOnMerge(kamar, "17tayyy/kamar") {
+		t.Error("kamar's own repository ships on merge though kamar updates from another")
+	}
+	c.Update = Update{}
+	if !c.ShipsOnMerge(kamar, "17tayyy/kamar") || !c.ShipsOnMerge(kamar, "17tayyy/Kamar") {
+		t.Error("the repository kamar updates itself from does not ship on merge by default")
+	}
+	if c.ShipsOnMerge(kamar, "") {
+		t.Error("a repository with no name ships on merge")
+	}
+}

@@ -209,12 +209,13 @@ func hash(token string) string {
 }
 
 // Machine is one of the user's computers that runs tasks for kamar: its name, the paired device that is kamar there,
-// how many tasks it runs at once, and when it last asked for work.
+// how many tasks it runs at once, when it last asked for work, and the version of kamar it said it runs, if it did.
 type Machine struct {
-	Name   string
-	Device string
-	Slots  int
-	Seen   time.Time
+	Name    string
+	Device  string
+	Slots   int
+	Seen    time.Time
+	Version string
 }
 
 // Online reports whether the machine asked for work lately, as one that is on does every few seconds.
@@ -241,6 +242,12 @@ func (s *Store) SetMachine(device, name string, slots int) error {
 	return tx.Commit()
 }
 
+// SetMachineVersion records the version of kamar the paired device runs.
+func (s *Store) SetMachineVersion(device, version string) error {
+	_, err := s.db.Exec(`UPDATE devices SET version = ? WHERE id = ?`, version, device)
+	return err
+}
+
 // TouchMachine records that kamar on one of the user's computers used kamar's server just now, as a Claude Code session
 // on it does, though it asked for no work.
 func (s *Store) TouchMachine(device string) error {
@@ -250,10 +257,10 @@ func (s *Store) TouchMachine(device string) error {
 
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
-	return many(s.db, `SELECT machine, id, slots, worked_at FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
+	return many(s.db, `SELECT machine, id, slots, worked_at, version FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
 		var m Machine
 		var seen string
-		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen)
+		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version)
 		m.Seen = parse(seen)
 		return m, err
 	})

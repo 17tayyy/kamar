@@ -51,6 +51,7 @@ repos:
       tags: "v*"                  # or branch: main: what reaching production means
       sections: ["Steps to deploy"]   # optional: sections of each PR's description to show
       files: ["scripts/**"]           # optional: files each PR touches to show
+      on_merge: true              # optional: each merge ships once its CI passes; no next release
 ```
 
 - Nothing starts on its own. Tasks made in the app or Claude Code, or taken from Linear, wait
@@ -81,7 +82,9 @@ repos:
   `pending: release`, and a checklist that records who checked each thing and when. One
   Claude Code session, or you from the app, holds the release while preparing it; another
   that tries gets told who holds it and since when. It is let go by hand, or on its own when
-  the new tag appears. Kamar never tags nor deploys.
+  the new tag appears. Kamar never tags nor deploys. A repository with `release.on_merge`,
+  on by default for the one kamar updates itself from, ships on each merge and has no next
+  release: Releases shows the commit that runs instead, and since when.
 - Kamar's plugin for Claude Code (`claude plugin marketplace add <this repository>`, then
   `claude plugin install kamar@kamar`) gives every session the same: what is going on, the
   tasks, the pull requests and their briefs, the releases, and work to queue, answer, stop

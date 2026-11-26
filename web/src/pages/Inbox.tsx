@@ -175,9 +175,10 @@ export function useInbox(on: boolean): InboxData {
           at: pull.created,
           pull,
         });
-      // The next release of a repository waits once a pull request merged after its latest release.
+      // The next release of a repository waits once a pull request merged after its latest release; one that ships on
+      // each merge has none.
       const latest = new Map<string, Release>();
-      for (const r of releases || []) if (!latest.has(r.repo) && kept(r.repo)) latest.set(r.repo, r);
+      for (const r of releases || []) if (!latest.has(r.repo) && kept(r.repo) && !onMerge(status, r.repo)) latest.set(r.repo, r);
       for (const [repo, last] of latest) {
         const shipped = new Set((releases || []).filter((r) => r.repo === repo).flatMap((r) => r.pulls.map((p) => p.number)));
         const pulls = (merged || []).filter(
@@ -344,7 +345,7 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
       to: pullPath(p.pull),
     });
   for (const r of happened?.releases || [])
-    if (recent(r.at) && kept(r.repo))
+    if (recent(r.at) && kept(r.repo) && !onMerge(status, r.repo))
       out.push({
         key: "notice:release:" + r.repo + ":" + r.name,
         kind: "releases",
@@ -360,6 +361,11 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
   for (const s of (suggestions || []).filter((x) => x.state === "detecting"))
     out.push({ key: "notice:detect:" + s.source, kind: "kamar", group: "detect", tone: "gray", icon: Settings2, title: t("suggest.reading", { repo: s.repo }), place: shortRepo(s.repo), at: s.at });
   return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+// onMerge says whether a repository ships on each merge, with no release to wait for nor to tell.
+function onMerge(status: Status, repo: string): boolean {
+  return status.repos.some((r) => r.on_merge && r.repo.toLowerCase() === repo.toLowerCase());
 }
 
 function quoted(text: string): string {

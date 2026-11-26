@@ -95,6 +95,9 @@ type BranchCI struct {
 	URL      string    `json:"url,omitempty"`
 	Since    time.Time `json:"since"`
 	Read     time.Time `json:"read"`
+	// Green is the newest commit of the branch whose runs all passed, and GreenAt when its last run ended.
+	Green   string    `json:"green,omitempty"`
+	GreenAt time.Time `json:"green_at,omitzero"`
 }
 
 // SetBranchCI keeps how the CI of a repository's main branch went, or forgets it with nil.

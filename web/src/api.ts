@@ -294,6 +294,19 @@ export interface BranchCI {
   url?: string;
   since: string;
   read: string;
+  // green is the newest commit of the branch whose runs all passed, and green_at when its last run ended.
+  green?: string;
+  green_at?: string;
+}
+
+// Running is what runs in production of a repository that ships on each merge: what kamar's update of itself
+// installed, or the newest commit of the main branch whose CI passed; workers are computers on another version.
+export interface Running {
+  commit?: string;
+  since?: string;
+  from: "update" | "ci";
+  installed?: boolean;
+  workers?: { machine: string; version: string }[];
 }
 
 export interface NextRelease {
@@ -325,6 +338,10 @@ export interface NextRelease {
   files?: string[];
   checklist: { item: string; what: string; done?: ReleaseCheck }[];
   left_to_do: number;
+  // on_merge says each merge reaches production on its own: there is no next release, and running says what runs.
+  on_merge?: boolean;
+  running?: Running;
+  says?: string;
 }
 
 export interface Plan {
@@ -354,7 +371,7 @@ export interface Status {
   latest_releases: { repo: string; name: string; at: string; pulls: number[] }[];
   releases_held?: { repo: string; holder: ReleaseHolder }[];
   plan?: Plan;
-  repos: { repo: string; source: string; project?: string; last_read_from_github?: string; ci?: BranchCI }[];
+  repos: { repo: string; source: string; project?: string; last_read_from_github?: string; ci?: BranchCI; on_merge?: boolean }[];
   queue_paused_since?: string;
   queue_paused_why?: string;
 }
@@ -375,7 +392,9 @@ export interface RepoSetting {
   verify?: string;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
-  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null };
+  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null };
+  // ships_on_merge says each merge reaches production on its own, as release.on_merge says or by default.
+  ships_on_merge: boolean;
   briefs: "" | "auto" | "ask";
   visibility?: "public" | "private";
   // automerge is "safe" when kamar merges on its own the pull requests of its tasks that meet every safe condition.

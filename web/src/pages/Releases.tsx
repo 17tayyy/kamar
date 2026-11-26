@@ -1,6 +1,6 @@
 import { ExternalLink, Link2, Rocket } from "lucide-react";
 import { useState } from "react";
-import { useData, type PullLine, type Release, type Status } from "../api";
+import { useData, type NextRelease, type PullLine, type Release, type Status } from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { Empty } from "../components/Empty";
@@ -14,7 +14,7 @@ import { contextMenu } from "../components/ContextMenu";
 import { copyLink } from "../components/Menu";
 import { toast } from "../components/Toast";
 import { releasePath } from "./Release";
-import { actorName, nextPath } from "./NextRelease";
+import { actorName, nextPath, onMergeLine } from "./NextRelease";
 import { ReleaseRepos, releaseRepos } from "./ReleasesNav";
 
 // ReleaseItems are what a release can do, on a right click on it.
@@ -54,11 +54,13 @@ export function Releases() {
   const released = new Set((data || []).flatMap((r) => r.pulls.map((p) => `${r.repo}#${p.number}`)));
   const latest = new Map<string, Release>();
   for (const r of data || []) if (!latest.has(r.repo)) latest.set(r.repo, r);
-  const waiting = (merged || []).filter((p) => {
-    const last = latest.get(p.pull.split("#")[0]);
-    return last && !released.has(p.pull) && new Date(p.merged || 0).getTime() > new Date(last.at).getTime();
-  });
   const { data: status } = useData<Status>(scoped("/status", project));
+  const onMerge = new Set((status?.repos || []).filter((r) => r.on_merge).map((r) => r.repo));
+  const waiting = (merged || []).filter((p) => {
+    const repo = p.pull.split("#")[0];
+    const last = latest.get(repo);
+    return last && !onMerge.has(repo) && !released.has(p.pull) && new Date(p.merged || 0).getTime() > new Date(last.at).getTime();
+  });
   const followed = (status?.repos || []).map((r) => r.repo).filter((r) => r.includes("/") && (!repo || r === repo));
   const nextRepos = [...new Set([...latest.keys(), ...followed])];
   const pending = nextRepos.map((repo) => ({
@@ -115,8 +117,14 @@ export function Releases() {
                     <div key={g.repo}>
                       <a className="tl-repo faint" {...link(nextPath(g.repo))}>
                         {many && g.repo + " · "}
-                        {g.holder && t("next.heldBy", { who: actorName(g.holder.by, g.holder.you) }) + " · "}
-                        {t("next.open")} ›
+                        {onMerge.has(g.repo) ? (
+                          <OnMergeState repo={g.repo} />
+                        ) : (
+                          <>
+                            {g.holder && t("next.heldBy", { who: actorName(g.holder.by, g.holder.you) }) + " · "}
+                            {t("next.open")} ›
+                          </>
+                        )}
                       </a>
                       {g.pulls.map((p) => (
                         <a className="tl-pull" key={p.pull} {...link("/pulls/" + p.pull.replace("#", "/"))}>
@@ -161,4 +169,10 @@ export function Releases() {
       </div>
     </>
   );
+}
+
+// OnMergeState says what runs of a repository that ships on each merge, which has no next release.
+function OnMergeState({ repo }: { repo: string }) {
+  const { data } = useData<NextRelease>("/next/" + repo);
+  return <>{data ? onMergeLine(data) : "…"}</>;
 }

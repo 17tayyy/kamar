@@ -23,6 +23,15 @@ the release while preparing it; another that tries gets told who holds it and si
 - `next-release-mcp`: `get_next_release`, `take_release`, `drop_release` and `check_release_item`, refused with the
   holder for a session that does not hold it; `status` (`releases_held`) and `list_releases`
   (`next_release_held_by`) name the holder.
+- `next-release-on-merge`: a repository with `release.on_merge` (Settings › the repository › General, `Ships on
+  merge`), on by default for the one kamar updates itself from (`update.repo`, `17tayyy/kamar` unless set), has no
+  next release. `/api/next` and `get_next_release` list no pull requests and say `on_merge`, `running` (the commit,
+  since when, `from` `update` or `ci`, and the computers on another version of kamar) and `says`; the sidebar, the
+  card Next of Releases and the page say `Ships on merge · <short sha> since <hour>`; `take_release` answers that
+  there is no release to prepare; the Inbox makes no release wait nor notice for it. kamar's repository takes the
+  version kamar runs (`main.release`, so the launch's `VERSION`), since its update installed it or since kamar serve
+  started; another repository takes the newest commit of its main branch whose CI passed (`ci.green`, which only
+  `kamar sync` reads from GitHub: unit tests cover it, `TestLastGreenCommitOfTheMainBranch`).
 
 ## How to get to it (user POV)
 

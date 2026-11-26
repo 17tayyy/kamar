@@ -50,6 +50,8 @@ type repoSetting struct {
 	Suggestion *suggestion `json:"suggestion,omitempty"`
 	// Last is how each of its gates went, by name, the last time a task of the repository ran it.
 	Last map[string]gateLast `json:"last,omitempty"`
+	// ShipsOnMerge says each merge reaches production on its own, as release.on_merge says or by default.
+	ShipsOnMerge bool `json:"ships_on_merge"`
 }
 
 type gateLast struct {
@@ -156,6 +158,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 			v.Repos[i] = describe(ctx, r, s.Data)
 			v.Repos[i].Visibility = seen[v.Repos[i].GitHub]
 			v.Repos[i].Last = last[r.Source]
+			v.Repos[i].ShipsOnMerge = c.ShipsOnMerge(r, v.Repos[i].GitHub)
 			if sg, ok := s.suggestionOf(r.Source); ok && (sg.State == "ready" || sg.State == "detecting" || sg.State == "failed") {
 				v.Repos[i].Suggestion = &sg
 			}
@@ -684,7 +687,8 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		c.Repos[i].Verify = strings.TrimSpace(in.Verify)
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}
-		rel := config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch), Sections: c.Repos[i].Release.Sections, Files: c.Repos[i].Release.Files}
+		rel := config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch), Sections: c.Repos[i].Release.Sections, Files: c.Repos[i].Release.Files,
+			OnMerge: in.Release.OnMerge}
 		if in.Release.Sections != nil {
 			rel.Sections = nonEmpty(in.Release.Sections)
 		}
