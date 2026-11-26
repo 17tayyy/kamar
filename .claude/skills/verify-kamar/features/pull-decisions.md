@@ -55,7 +55,8 @@ technical one.
 - The double never writes a brief: the decisions to answer are the seed's; a new brief only comes from Claude.
 - Answering waits 5 s behind a toast with Undo before it is sent: give the next step the time.
 - When the question cites a note, the proposal rewrites that note: changing #8's first decision, to lowercase, adds #8
-  to the sources of `greetings-stay-lowercase`, and leaving it rewrites that note with the new criterion. A question
+  to the sources of `greetings-stay-lowercase`, and leaving it rewrites that note with the new criterion, keeping its sources, tags and files, and renames it
+  after the decision's topic (`the-greeting-is-written-in-uppercase`) once approved. A question
   with no note cited proposes a new note named after what the decision is about, such as
   `the-greeting-ends-with-three-exclamation-marks`.
 - A seeded task has no worktree: "Change it" on #7, a task's pull request, queues the task, which then fails with

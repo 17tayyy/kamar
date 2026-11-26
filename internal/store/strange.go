@@ -110,6 +110,8 @@ type Item struct {
 	Path  string `json:"path,omitempty"`
 	Note  string `json:"note,omitempty"`
 	Sha   string `json:"sha,omitempty"`
+	// Rename, on a note it rewrites, is the name the note takes after, with the links to it in other notes.
+	Rename string `json:"rename,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task

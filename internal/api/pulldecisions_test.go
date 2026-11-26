@@ -299,6 +299,12 @@ func TestWhichDecisionsToAskAboutFromSettings(t *testing.T) {
 
 func TestLeavingADecisionAgainstTheBrainRewritesTheNoteItCites(t *testing.T) {
 	k, _ := decisionsKit(t)
+	wide := strings.Replace(lowercaseNote, "applies_to: [greet.sh]", "tags: [texts]\napplies_to: [greet.sh, web/**]\nsources:\n  - https://example.com/style", 1)
+	f, _ := k.s.Store.BrainFile("projects/web/greetings-in-lowercase.md")
+	if _, err := (memory.Brain{Store: k.s.Store}).Save(f.Path, []byte(wide), f.Sha, "test"); err != nil {
+		t.Fatal(err)
+	}
+	k.s.Store.PutBrain("projects/web/style.md", []byte("---\nname: style\ndescription: How texts read\nkind: reference\nscope: project:web\n---\n\nSee [[greetings-in-lowercase]].\n"), "", "pc", "push")
 	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
 	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID, `{"option":1,"note":"Shouting fits this one."}`)
 	var a store.PullAnswer
@@ -306,27 +312,34 @@ func TestLeavingADecisionAgainstTheBrainRewritesTheNoteItCites(t *testing.T) {
 		t.Fatalf("leaving it = %d %s", code, body)
 	}
 	p, _ := k.s.Store.GetProposal(a.Proposal)
-	if len(p.Items) != 1 || p.Items[0].Path != "projects/web/greetings-in-lowercase.md" || p.Items[0].Sha == "" {
-		t.Fatalf("leaving what goes against a note proposes a second note, not that one rewritten: %+v", p.Items)
+	if len(p.Items) != 1 || p.Items[0].Path != "projects/web/greetings-in-lowercase.md" || p.Items[0].Sha == "" ||
+		p.Items[0].Rename != "the-greeting-is-written-in-uppercase" {
+		t.Fatalf("leaving what goes against a note proposes a second note, not that one rewritten and renamed: %+v", p.Items)
 	}
 	n, err := note.Parse([]byte(p.Items[0].Note))
-	if err != nil || n.Name != "greetings-in-lowercase" || n.Description != "The greeting is written in uppercase." ||
-		!strings.Contains(n.Body, "Shouting fits this one.") || !strings.Contains(n.Body, "It said before: Greetings are written in lowercase") {
-		t.Errorf("the rewritten note = %+v %v\n%s", n, err, p.Items[0].Note)
+	if err != nil || n.Description != "The greeting is written in uppercase." || !strings.Contains(n.Body, "Shouting fits this one.") ||
+		!strings.Contains(n.Body, "It said before: Greetings are written in lowercase") || !strings.Contains(n.Body, "Decided on reviewing an earlier change.") ||
+		strings.Join(n.AppliesTo, ",") != "greet.sh,web/**" || !slices.Contains(n.Tags, "texts") ||
+		strings.Join(n.Sources, ",") != "https://example.com/style,https://github.com/acme/web/pull/4" {
+		t.Errorf("the rewritten note lost what it had = %+v %v\n%s", n, err, p.Items[0].Note)
 	}
-	if _, err := k.s.Strange.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
-		t.Fatal(err)
-	}
-	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "x", Decisions: []factory.BriefDecision{
-		{What: "Another greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Against: "greetings-in-lowercase"}}})
-	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
-	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); len(pq.Questions) != 1 || pq.Questions[0].Cites == nil ||
-		pq.Questions[0].Cites.Description != "The greeting is written in uppercase." {
-		t.Errorf("the next question does not cite the user's criterion as it is now: %+v", pq.Questions)
+	got, err := k.s.Strange.Decide(context.Background(), p.ID, []int{1}, false)
+	if err != nil || !strings.Contains(got.Items[0].Outcome, "as projects/web/the-greeting-is-written-in-uppercase.md") {
+		t.Fatalf("approving it = %+v %v", got.Items, err)
 	}
 	notes := memory.Brain{Store: k.s.Store}.Decisions([]string{"web"})
-	if len(notes) != 1 {
-		t.Errorf("the brain keeps %d decisions on it, not the one: %+v", len(notes), notes)
+	if len(notes) != 1 || notes[0].Name != "the-greeting-is-written-in-uppercase" || notes[0].Description != "The greeting is written in uppercase." {
+		t.Errorf("the brain's decisions = %+v", notes)
+	}
+	if style, _ := k.s.Store.BrainFile("projects/web/style.md"); !strings.Contains(string(style.Content), "[[the-greeting-is-written-in-uppercase]]") {
+		t.Errorf("a link to the renamed note was left behind:\n%s", style.Content)
+	}
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "x", Decisions: []factory.BriefDecision{
+		{What: "Another greeting is written in lowercase.", Instead: "uppercase", Kind: "product", Against: "the-greeting-is-written-in-uppercase"}}})
+	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); len(pq.Questions) != 1 || pq.Questions[0].Cites == nil ||
+		pq.Questions[0].Ask.Recommended != watch.OptionChange || pq.Questions[0].Cites.Description != "The greeting is written in uppercase." {
+		t.Errorf("the next question does not cite the user's criterion as it is now: %+v", pq.Questions)
 	}
 }
 

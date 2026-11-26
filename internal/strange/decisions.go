@@ -3,6 +3,7 @@ package strange
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -106,8 +107,11 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 }
 
 // newDecision is the item that writes what the user decided as a note: over the note the question cited when it goes
-// against it, keeping its name, or as a new note named after what the decision is about.
+// against it, or as a new note named after what the decision is about.
 func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.Item, error) {
+	if d.Contradicts() {
+		return s.overturnDecision(d, es)
+	}
 	p := d.Pull
 	body := fmt.Sprintf("Decided on reviewing %s (%q).\n\nIt stays: %s\nTurned down: %s\n", p.Pull.URL, p.Pull.Title, d.Kept, d.Rejected)
 	if es {
@@ -133,29 +137,9 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 	if len(files) > 10 {
 		files = files[:10]
 	}
-	desc := firstLine(d.Kept)
-	if d.Changed {
-		desc = fmt.Sprintf("%s, instead of: %s", strings.TrimSuffix(desc, "."), firstLine(d.Rejected))
-		if es {
-			desc = fmt.Sprintf("%s, en vez de: %s", strings.TrimSuffix(firstLine(d.Kept), "."), firstLine(d.Rejected))
-		}
-	}
-	subject := d.Subject
-	if subject == "" {
-		subject = d.Kept
-	}
-	name, shelf := noteName(subject), ""
-	if d.Contradicts() {
-		name = d.Cites.Name
-		shelf, _ = memory.ShelfOf(d.Cites.Path)
-		if es {
-			body += "\nAntes decía: " + d.Cites.Description + "\n"
-		} else {
-			body += "\nIt said before: " + d.Cites.Description + "\n"
-		}
-	} else {
-		_, shelf = s.pullShelves(ctx, p.Repo)
-	}
+	desc := d.description(es)
+	name := noteName(d.subject())
+	_, shelf := s.pullShelves(ctx, p.Repo)
 	if shelf == "" {
 		shelf = "me"
 	}
@@ -168,12 +152,83 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 	stem, _ := memory.Stem(name)
 	it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + l.Description}
 	folder, _ := memory.Folder(shelf)
-	path := folder + "/" + stem + ".md"
-	if d.Contradicts() {
-		path = d.Cites.Path
-	}
-	if f, err := s.Store.BrainFile(path); err == nil {
+	if f, err := s.Store.BrainFile(folder + "/" + stem + ".md"); err == nil {
 		it.Path, it.Sha = f.Path, f.Sha
+	}
+	return it, nil
+}
+
+func (d Decided) subject() string {
+	if d.Subject != "" {
+		return d.Subject
+	}
+	return d.Kept
+}
+
+// description is the line of the note of what the user decided: what stays, and, when they changed it, what it takes
+// the place of.
+func (d Decided) description(es bool) string {
+	desc := firstLine(d.Kept)
+	if !d.Changed {
+		return desc
+	}
+	if es {
+		return fmt.Sprintf("%s, en vez de: %s", strings.TrimSuffix(desc, "."), firstLine(d.Rejected))
+	}
+	return fmt.Sprintf("%s, instead of: %s", strings.TrimSuffix(desc, "."), firstLine(d.Rejected))
+}
+
+// overturnDecision is the item that rewrites the note the question cited with what the user decided now, which goes
+// against it: from the note as it is, keeping its tags and sources and the files it applies to beside this pull
+// request's, with what it said before under the new decision. It renames the note after what the decision is about,
+// as its old name may say the opposite.
+func (s *Strange) overturnDecision(d Decided, es bool) (store.Item, error) {
+	f, err := s.Store.BrainFile(d.Cites.Path)
+	if err != nil {
+		return store.Item{}, err
+	}
+	n, err := note.Parse(f.Content)
+	if err != nil {
+		return store.Item{}, err
+	}
+	p := d.Pull
+	body := fmt.Sprintf("Decided on reviewing %s (%q).\n\nIt stays: %s\nTurned down: %s\n", p.Pull.URL, p.Pull.Title, d.Kept, d.Rejected)
+	before := "It said before"
+	if es {
+		body = fmt.Sprintf("Decidido al repasar %s («%s»).\n\nSe queda: %s\nDescartado: %s\n", p.Pull.URL, p.Pull.Title, d.Kept, d.Rejected)
+		before = "Antes decía"
+	}
+	if why := strings.TrimSpace(d.Why); why != "" {
+		if es {
+			body += "\nPor qué: " + why + "\n"
+		} else {
+			body += "\nWhy: " + why + "\n"
+		}
+	}
+	body += "\n" + before + ": " + n.Description + "\n"
+	if old := strings.TrimSpace(n.Body); old != "" {
+		body += "\n" + old + "\n"
+	}
+	n.Description, n.Body = clip(d.description(es), 200), "\n"+body
+	if p.Pull.URL != "" && !slices.Contains(n.Sources, p.Pull.URL) {
+		n.Sources = append(n.Sources, p.Pull.URL)
+	}
+	for _, file := range d.Files {
+		if !slices.Contains(n.AppliesTo, file) {
+			n.AppliesTo = append(n.AppliesTo, file)
+		}
+	}
+	content, err := n.Marshal()
+	if err != nil {
+		return store.Item{}, err
+	}
+	if _, err := memory.Valid(content); err != nil {
+		return store.Item{}, err
+	}
+	shelf, _ := memory.ShelfOf(f.Path)
+	it := store.Item{Kind: store.ItemNote, Shelf: shelf, Path: f.Path, Sha: f.Sha, Note: string(content), Task: n.Name + ": " + n.Description}
+	if name := noteName(d.subject()); name != strings.TrimSuffix(path.Base(f.Path), ".md") {
+		it.Rename, it.Task = name, name+": "+n.Description
 	}
 	return it, nil
 }
