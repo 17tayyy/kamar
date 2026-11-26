@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 var shot = append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
@@ -224,5 +226,24 @@ func TestMessagesWithLargeFilesReachAComputerOnePollEach(t *testing.T) {
 	}
 	if want := "say:part 0,say:part 1,say:part 2,write:"; strings.Join(got, ",") != want {
 		t.Errorf("the computer got %v, want %s", got, want)
+	}
+}
+
+func TestTheFilesOfAConversationWhoseComputerWentOffGo(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	w := k.worker("desk", 1)
+	c := k.newChat(fmt.Sprintf(`{"text":"look","files":[{"name":"shot.png","type":"image/png","data":%q}]}`, b64(shot)))
+	w.poll()
+	if _, err := os.Stat(k.s.attachmentsDir(c.ID)); err != nil {
+		t.Fatalf("the server kept no copy: %v", err)
+	}
+	k.s.checkChats(time.Now().Add(2 * store.MachineGone))
+	if got := k.chatState(c.ID); !got.Lost {
+		t.Fatalf("with its computer off: %+v", got)
+	}
+	if _, err := os.Stat(k.s.attachmentsDir(c.ID)); !os.IsNotExist(err) {
+		t.Errorf("the copies stayed once it was left to read only: %v", err)
 	}
 }

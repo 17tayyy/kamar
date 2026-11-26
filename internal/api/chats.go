@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -820,9 +819,7 @@ func (s *Server) closeChat(w http.ResponseWriter, r *http.Request) {
 		s.setChatState(c.ID, store.ChatClosed)
 	}
 	// The copies of the files the user attached, kept to show them in the thread, go with it.
-	if err := os.RemoveAll(s.attachmentsDir(c.ID)); err != nil {
-		log.Printf("conversation %s: removing its files: %v", c.ID, err)
-	}
+	s.dropFiles(c.ID)
 	// Its Claude Code stops, and its worktree goes, where it runs, even when it no longer runs: on the computer once
 	// it next asks.
 	if c.Machine == "" {
@@ -1177,6 +1174,7 @@ func (s *Server) checkChats(now time.Time) {
 		m, ok := s.machineNamed(c.Machine)
 		if !ok || !m.Online(now) {
 			if s.Store.SetChatLost(c.ID) == nil {
+				s.dropFiles(c.ID)
 				_ = s.Store.DropChatCommands(c.ID)
 				s.addChatEvent(c.ID, chat.Event{Kind: chat.Notice, Code: chat.NoticeLost, Text: c.Machine})
 				s.chatChanged(c.ID)

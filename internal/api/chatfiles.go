@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -14,7 +15,7 @@ import (
 )
 
 // The files the user attaches to a message reach Claude Code with it, where it runs; kamar's server keeps a copy of
-// each, in chat-attachments/<conversation>/<id>, for the apps to show in the thread until the conversation is closed.
+// each, in chat-attachments/<conversation>/<id>, for the apps to show in the thread until the conversation is closed, or left to read only when its computer went off.
 
 // readSaid reads what the user says to a conversation: its text, and the files attached to it, as base64, up to what
 // chat.attach_mb lets a message carry.
@@ -131,4 +132,11 @@ func (s *Server) chatFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	http.ServeContent(w, r, "", info.ModTime(), f)
+}
+
+// dropFiles takes away the server's copies of the files attached to the conversation id, once it is closed.
+func (s *Server) dropFiles(id string) {
+	if err := os.RemoveAll(s.attachmentsDir(id)); err != nil {
+		log.Printf("conversation %s: removing its files: %v", id, err)
+	}
 }
