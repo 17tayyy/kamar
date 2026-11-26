@@ -1,13 +1,22 @@
 import { ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAui, useAuiState, type ThreadMessageLike } from "@assistant-ui/react";
 import { ArrowDown, ArrowUp, Square } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { StickToBottomInstance } from "use-stick-to-bottom";
-import { turnOf } from "../chat";
+import { askTool, turnOf } from "../chat";
+import { AskCard } from "./ChatAsk";
 import { t } from "../i18n";
-import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices, Waiting } from "./ChatParts";
+import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices } from "./ChatParts";
 import { Orbit, type OrbitState } from "./Orbit";
 
 // The thread of a conversation with Claude Code, as the chat and a task's session show it.
+
+// ThreadChat is the id of the conversation a thread shows, for what Claude asks in it to be answered there; a task's
+// session has none, as kamar answers what its agents ask.
+export const ThreadChat = createContext("");
+
+function focusComposer() {
+  document.querySelector<HTMLTextAreaElement>(".ch-input")?.focus();
+}
 
 // page is how many messages a thread shows at first, and how many more each time it shows earlier ones.
 export const page = 60;
@@ -156,9 +165,10 @@ function AssistantMessage() {
   );
 }
 
-// Tail is what goes after Claude's turn: the permission it waits for, kamar's notices, and, while it answers, the mark
-// that says what it does now.
+// Tail is what goes after Claude's turn: the permission or the question it waits on, to answer here, kamar's notices,
+// and, while it answers, the mark that says what it does now.
 function Tail() {
+  const chat = useContext(ThreadChat);
   const status = useAuiState((s) => s.message.status);
   const turn = useAuiState((s) => turnOf(s.message));
   // The tool it uses now is the latest called of those whose result has not come, as several may run at once.
@@ -168,12 +178,13 @@ function Tail() {
   });
   const out: ReactNode[] = [];
   if (turn) {
-    out.push(<Waiting key="w" turn={turn} />);
+    if (chat && turn.waiting && status?.type === "running")
+      out.push(<AskCard key={turn.waiting.request} chat={chat} ask={turn.waiting} onWrite={focusComposer} />);
     out.push(<Notices key="n" turn={turn} />);
   }
   if (status?.type === "running") {
     const state: OrbitState = turn?.waiting ? "waiting" : last ? "tool" : "thinking";
-    const say = turn?.waiting ? t("chat.waitingYou") : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
+    const say = turn?.waiting ? (turn.waiting.tool === askTool ? t("chat.waitingAnswer") : t("chat.waitingYou")) : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
     out.push(
       <div key="s" className={"ch-live " + state}>
         <Orbit size={16} state={state} />
@@ -199,16 +210,21 @@ function Tail() {
 
 // Composer is the box to write to Claude: Enter sends and Shift+Enter goes to a new line; while the thread runs, a
 // button stops it, and it says what Claude does. With storeKey, what the user was writing stays until they send it,
-// also on leaving the page.
+// also on leaving the page. While Claude waits on the user, question says it asks rather than wants a permission, and
+// onStop stops the turn beside Send.
 export function Composer({
   placeholder,
   state,
+  question,
+  onStop,
   tools,
   autoFocus = true,
   storeKey,
 }: {
   placeholder: string;
   state?: string;
+  question?: boolean;
+  onStop?: () => void;
   tools?: ReactNode;
   autoFocus?: boolean;
   storeKey?: string;
@@ -223,13 +239,18 @@ export function Composer({
         <span className="ch-box-end">
           {state === "waiting" ? (
             <span className="ch-state waiting">
-              <span className="ch-dot" /> {t("chat.waitingYou")}
+              <span className="ch-dot" /> {question ? t("chat.waitingAnswer") : t("chat.waitingYou")}
             </span>
           ) : state === "answering" || state === "working" ? (
             <span className="ch-state">
               <span className="ch-dot" /> {state === "working" ? t("tc.working") : t("chat.answering")}
             </span>
           ) : null}
+          {onStop && (
+            <button type="button" className="ch-send stop" onClick={onStop} aria-label={t("chat.stop")} title={t("chat.stop")}>
+              <Square size={11} fill="currentColor" />
+            </button>
+          )}
           {running ? (
             <ComposerPrimitive.Cancel className="ch-send stop" aria-label={t("chat.stop")} title={t("chat.stop") + " (Esc)"}>
               <Square size={11} fill="currentColor" />

@@ -241,6 +241,23 @@ func PermissionLine(p PermissionAsked, decision, message string) []byte {
 	return line
 }
 
+// Answer is how the user answers the questions Claude Code asks with its AskUserQuestion tool.
+const Answer = "answer"
+
+// AnswerLine lets p, a call to AskUserQuestion, through with the user's answers, by question: Claude Code takes them
+// as the tool's result.
+func AnswerLine(p PermissionAsked, answers map[string]string) []byte {
+	input := map[string]any{}
+	_ = json.Unmarshal(p.Input, &input)
+	if input == nil {
+		input = map[string]any{}
+	}
+	input["answers"] = answers
+	line, _ := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success",
+		"request_id": p.ID, "response": map[string]any{"behavior": "allow", "updatedInput": input}}})
+	return line
+}
+
 // forSession are the rules Claude Code suggested to let the like of p through, kept to this conversation; a rule for
 // the whole tool when it suggested none.
 func forSession(p PermissionAsked) []any {

@@ -199,11 +199,13 @@ func (s *Server) usingTool(id string, e chat.Event) {
 	}
 }
 
-// chatItem is a conversation as the list shows it: with the tool it uses now, and whether its last turn failed.
+// chatItem is a conversation as the list shows it: with the tool it uses now, whether its last turn failed, and,
+// while it waits for the user, the first permission or question it waits on.
 type chatItem struct {
 	store.ClaudeChat
-	Tool   string `json:"tool,omitempty"`
-	Failed bool   `json:"failed,omitempty"`
+	Tool   string      `json:"tool,omitempty"`
+	Failed bool        `json:"failed,omitempty"`
+	Asks   *chat.Event `json:"asks,omitempty"`
 }
 
 // failed says whether the latest end of a conversation's turn, its turn_end or a notice, says it went wrong: an error
@@ -285,6 +287,7 @@ func (s *Server) chatLine(id string, line []byte) {
 		switch e.Kind {
 		case chat.Permission:
 			s.setChatState(id, store.ChatWaiting)
+			s.tellAsked(id, e)
 		case chat.Cost:
 			_ = s.Store.SetChatCost(id, e.CostUSD)
 		case chat.TurnEnd:
@@ -293,6 +296,45 @@ func (s *Server) chatLine(id string, line []byte) {
 			}
 		}
 	}
+}
+
+// tellAsked lets the user know a conversation waits for them: with its question and the option Claude recommends, or
+// with the permission it asks for.
+func (s *Server) tellAsked(id string, e chat.Event) {
+	c, err := s.Store.GetChat(id)
+	if err != nil || e.Permission == nil {
+		return
+	}
+	go s.tell(context.Background(), askedNews(c, *e.Permission))
+}
+
+func askedNews(c store.ClaudeChat, p agent.PermissionAsked) happening {
+	h := happening{Kind: hChatPermission, Key: "chat:" + c.ID + ":" + p.ID, URL: "/chat/" + c.ID, Repo: firstLine(c.Title, 80),
+		Subject: clip(p.Tool+": "+permissionSubject(p), 160)}
+	if p.Tool == chat.AskTool {
+		if qs := chat.Questions(p.Input); len(qs) > 0 {
+			h.Kind, h.Subject = hChatAsk, firstLine(qs[0].Question, 160)
+			if o, ok := qs[0].Recommended(); ok {
+				h.Recommended = o.Name
+			}
+		}
+	}
+	return h
+}
+
+// permissionSubject is what a permission is about, in a line: the command, the file, the address or the search.
+func permissionSubject(p agent.PermissionAsked) string {
+	var in map[string]any
+	_ = json.Unmarshal(p.Input, &in)
+	for _, k := range []string{"command", "file_path", "notebook_path", "url", "query", "pattern", "path", "description"} {
+		if v, ok := in[k].(string); ok && strings.TrimSpace(v) != "" {
+			return firstLine(v, 160)
+		}
+	}
+	if p.BlockedPath != "" {
+		return p.BlockedPath
+	}
+	return firstLine(p.Description, 160)
 }
 
 // chatEnded takes that a conversation's Claude Code ended, why, and the error it failed with: in the middle of a turn,
@@ -511,15 +553,24 @@ func chatFail(w http.ResponseWriter, err error) {
 	}
 }
 
+// listChats lists the conversations, the latest changed first; with state, only those in it, as the inbox asks for
+// the ones that wait.
 func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
+	state := store.ChatState(r.URL.Query().Get("state"))
+	if state != "" {
+		limit = 500
+	}
 	cs, err := s.Store.Chats(limit)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	if state != "" {
+		cs = slices.DeleteFunc(cs, func(c store.ClaudeChat) bool { return c.State != state })
 	}
 	ids := make([]string, len(cs))
 	for i, c := range cs {
@@ -539,6 +590,14 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.drafts.mu.Unlock()
+	for i, c := range out {
+		if c.State != store.ChatWaiting {
+			continue
+		}
+		if pending, err := s.pendingAsks(c.ID); err == nil && len(pending) > 0 {
+			out[i].Asks = &pending[0]
+		}
+	}
 	reply(w, http.StatusOK, out)
 }
 
@@ -691,46 +750,49 @@ func randomID() string {
 	return hex.EncodeToString(b)
 }
 
-// pendingPermissions are the permissions a conversation's Claude Code asked for in the turn it is in, which the user
-// has yet to answer, by request.
-func (s *Server) pendingPermissions(id string) (map[string]agent.PermissionAsked, error) {
+// pendingAsks are the permissions and questions a conversation's Claude Code asked for in the turn it is in, which the
+// user has yet to answer, in the order it asked.
+func (s *Server) pendingAsks(id string) ([]chat.Event, error) {
 	evs, err := s.Store.ChatEventsOf(id, chat.Permission, chat.PermissionAnswer, chat.TurnEnd)
 	if err != nil {
 		return nil, err
 	}
-	pending := map[string]agent.PermissionAsked{}
+	var pending []chat.Event
 	for _, k := range evs {
 		var e chat.Event
 		if json.Unmarshal(k.Data, &e) != nil {
 			continue
 		}
+		e.Seq = k.Seq
 		switch e.Kind {
 		case chat.Permission:
 			if e.Permission != nil {
-				pending[e.Request] = *e.Permission
+				pending = append(pending, e)
 			}
 		case chat.PermissionAnswer:
-			delete(pending, e.Request)
+			pending = slices.DeleteFunc(pending, func(p chat.Event) bool { return p.Request == e.Request })
 		case chat.TurnEnd:
-			clear(pending)
+			pending = nil
 		}
 	}
 	return pending, nil
 }
 
 // answerChat answers a permission a conversation's Claude Code asks for: allow, allow for the rest of the
-// conversation, or deny, with what to tell Claude when the user says something.
+// conversation, or deny, with what to tell Claude when the user says something; or the questions it asks with
+// AskUserQuestion, with the answer to each.
 func (s *Server) answerChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Decision string `json:"decision"`
-		Message  string `json:"message"`
+		Decision string            `json:"decision"`
+		Message  string            `json:"message"`
+		Answers  map[string]string `json:"answers"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if in.Decision != agent.Allow && in.Decision != agent.AllowAlways && in.Decision != agent.Deny {
-		fail(w, http.StatusBadRequest, fmt.Errorf("decide %s, %s or %s", agent.Allow, agent.AllowAlways, agent.Deny))
+	if in.Decision != agent.Allow && in.Decision != agent.AllowAlways && in.Decision != agent.Deny && in.Decision != agent.Answer {
+		fail(w, http.StatusBadRequest, fmt.Errorf("decide %s, %s, %s or %s", agent.Allow, agent.AllowAlways, agent.Deny, agent.Answer))
 		return
 	}
 	c, err := s.Store.GetChat(r.PathValue("id"))
@@ -738,30 +800,69 @@ func (s *Server) answerChat(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, err)
 		return
 	}
-	pending, err := s.pendingPermissions(c.ID)
+	pending, err := s.pendingAsks(c.ID)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	p, ok := pending[r.PathValue("request")]
-	if !ok {
+	i := slices.IndexFunc(pending, func(e chat.Event) bool { return e.Request == r.PathValue("request") })
+	if i < 0 {
 		reply(w, http.StatusConflict, map[string]string{"error": "that permission is answered already, or no longer asked", "code": "answered"})
 		return
+	}
+	p := *pending[i].Permission
+	var line []byte
+	var answers map[string]string
+	message := clip(strings.TrimSpace(in.Message), 2000)
+	switch {
+	case in.Decision == agent.Answer:
+		if answers, err = answersTo(p, in.Answers); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		line = agent.AnswerLine(p, answers)
+	case p.Tool == chat.AskTool && in.Decision != agent.Deny:
+		fail(w, http.StatusBadRequest, fmt.Errorf("these are questions: answer them with %s, or %s", agent.Answer, agent.Deny))
+		return
+	default:
+		line = agent.PermissionLine(p, in.Decision, message)
 	}
 	if !c.Running {
 		chatFail(w, chat.ErrNotRunning)
 		return
 	}
-	message := clip(strings.TrimSpace(in.Message), 2000)
-	if err := s.writeChat(c, agent.PermissionLine(p, in.Decision, message)); err != nil {
+	if err := s.writeChat(c, line); err != nil {
 		chatFail(w, err)
 		return
 	}
-	s.addChatEvent(c.ID, chat.Event{Kind: chat.PermissionAnswer, Request: p.ID, Tool: p.Tool, Decision: in.Decision, Text: message})
+	s.addChatEvent(c.ID, chat.Event{Kind: chat.PermissionAnswer, Request: p.ID, Tool: p.Tool, Decision: in.Decision, Text: message, Answers: answers})
 	if len(pending) == 1 {
 		s.setChatState(c.ID, store.ChatAnswering)
+	} else {
+		s.chatChanged(c.ID)
 	}
 	reply(w, http.StatusOK, s.chatOrZero(c.ID))
+}
+
+// answersTo are the user's answers to each question p asks, as Claude Code takes them: the label of the option picked,
+// the labels of those picked joined by commas, or the user's own words.
+func answersTo(p agent.PermissionAsked, given map[string]string) (map[string]string, error) {
+	if p.Tool != chat.AskTool {
+		return nil, fmt.Errorf("this asks to use %s, not questions: decide %s, %s or %s", p.Tool, agent.Allow, agent.AllowAlways, agent.Deny)
+	}
+	qs := chat.Questions(p.Input)
+	out := make(map[string]string, len(qs))
+	for _, q := range qs {
+		a := clip(strings.TrimSpace(given[q.Question]), 2000)
+		if a == "" {
+			return nil, fmt.Errorf("say an answer to %q in answers", q.Question)
+		}
+		out[q.Question] = a
+	}
+	if len(out) == 0 {
+		return nil, errors.New("kamar reads no question in what Claude asks")
+	}
+	return out, nil
 }
 
 // closeChat ends a conversation: its Claude Code stops, and it takes no more messages.

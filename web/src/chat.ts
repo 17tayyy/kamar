@@ -21,6 +21,8 @@ export interface ClaudeChat {
   // tool is the tool it uses now, and failed says its last turn went wrong, as the list gives them.
   tool?: string;
   failed?: boolean;
+  // asks is, while it waits for the user, the first permission or question it waits on.
+  asks?: ChatEvent;
   created: string;
   updated: string;
 }
@@ -38,9 +40,10 @@ export interface ChatEvent {
   tool_id?: string;
   input?: unknown;
   is_error?: boolean;
-  permission?: { id: string; tool: string; input?: unknown; tool_use_id?: string };
+  permission?: { id: string; tool: string; input?: unknown; description?: string; tool_use_id?: string; blocked_path?: string };
   request?: string;
   decision?: string;
+  answers?: Record<string, string>;
   cost_usd?: number;
   subtype?: string;
   code?: string;
@@ -57,15 +60,34 @@ export interface Notice {
   text?: string;
 }
 
+// Ask is a permission or a question Claude waits on the user for, by its request.
+export interface Ask {
+  request: string;
+  tool: string;
+  input?: unknown;
+  description?: string;
+  blocked?: string;
+  at: string;
+}
+
+// Decided is how the user answered a permission or a question.
+export interface Decided {
+  decision: string;
+  text?: string;
+  answers?: Record<string, string>;
+}
+
 // Turn is what kamar adds to an assistant message: how long it thought before each reasoning part and each tool took,
-// by part index and tool call, the permission it waits for, the notices said in it, and how it ended.
+// by part index and tool call, the permission or question it waits for, how each was answered, by tool call, the
+// notices said in it, and how it ended.
 export interface Turn {
   sig: string;
   started?: string;
   seconds?: number;
   thought: Record<number, number>;
   took: Record<string, number>;
-  waiting?: { tool: string; input?: unknown };
+  waiting?: Ask;
+  decided: Record<string, Decided>;
   notices: Notice[];
   error?: string;
   cost?: number;
@@ -82,6 +104,7 @@ interface Building {
   cancelled: boolean;
   calls: Map<string, number>;
   asked: Map<string, string>;
+  asks: (Ask & { call: string })[];
   prevAt: string;
 }
 
@@ -106,11 +129,12 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
     cur = {
       id: lastUser ? "t" + lastUser : "a" + (e.seq ?? 0),
       parts: [],
-      turn: { sig: "", thought: {}, took: {}, notices: [] },
+      turn: { sig: "", thought: {}, took: {}, decided: {}, notices: [] },
       last: e.seq ?? 0,
       cancelled: false,
       calls: new Map(),
       asked: new Map(),
+      asks: [],
       prevAt: lastUser && userAt ? userAt : e.at,
     };
     lastUser = "";
@@ -154,11 +178,19 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
         break;
       }
       case "permission":
-        b.turn.waiting = { tool: e.tool || e.permission?.tool || "", input: e.permission?.input };
+        b.asks.push({ ...askOf(e), call: e.tool_id || e.permission?.tool_use_id || "" });
+        b.turn.waiting = b.asks[0];
         break;
-      case "permission_answer":
-        b.turn.waiting = undefined;
+      case "permission_answer": {
+        const i = b.asks.findIndex((a) => a.request === e.request);
+        if (i >= 0) {
+          const call = b.asks[i].call;
+          if (call) b.turn.decided[call] = { decision: e.decision || "", text: e.text, answers: e.answers };
+          b.asks.splice(i, 1);
+        }
+        b.turn.waiting = b.asks[0];
         break;
+      }
       case "cost":
         b.turn.cost = e.cost_usd;
         break;
@@ -167,6 +199,7 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
         else b.turn.notices.push({ code: e.code, text: e.text });
         break;
       case "turn_end":
+        b.asks = [];
         b.turn.waiting = undefined;
         if (b.turn.started) b.turn.seconds = Math.round(secs(b.turn.started, e.at));
         b.ended = { complete: !e.is_error && (e.subtype === "success" || !e.subtype), error: e.is_error ? e.text || e.subtype : undefined };
@@ -197,7 +230,7 @@ function finish(b: Building, running: boolean, live = 0): ThreadMessageLike {
   else if (b.ended?.complete) status = { type: "complete", reason: "stop" };
   else if (b.ended) status = { type: "incomplete", reason: "error", error: b.ended.error };
   else status = { type: "incomplete", reason: b.turn.notices.length ? "error" : "other" };
-  b.turn.sig = [b.last, b.parts.length, live, status.type, b.turn.waiting ? "w" : "", b.turn.notices.length].join(":");
+  b.turn.sig = [b.last, b.parts.length, live, status.type, b.turn.waiting?.request || "", Object.keys(b.turn.decided).length, b.turn.notices.length].join(":");
   return { id: b.id, role: "assistant", content: b.parts, status, metadata: { custom: { kamar: b.turn } } };
 }
 
@@ -331,6 +364,75 @@ export function orbitOf(c: ClaudeChat, tool?: string): OrbitState | null {
   if (c.state === "answering") return tool ? "tool" : "thinking";
   if (c.failed) return "error";
   return null;
+}
+
+// askOf is what a permission event asks the user.
+export function askOf(e: ChatEvent): Ask {
+  const p = e.permission;
+  return { request: e.request || p?.id || "", tool: e.tool || p?.tool || "", input: p?.input, description: p?.description, blocked: p?.blocked_path, at: e.at };
+}
+
+// pendingAsk is the first permission or question a conversation's events leave unanswered in the turn it is in.
+export function pendingAsk(events: ChatEvent[]): Ask | undefined {
+  let asks: Ask[] = [];
+  for (const e of events) {
+    if (e.kind === "permission") asks.push(askOf(e));
+    else if (e.kind === "permission_answer") asks = asks.filter((a) => a.request !== e.request);
+    else if (e.kind === "turn_end") asks = [];
+  }
+  return asks[0];
+}
+
+// askTool is the tool Claude Code asks the user questions with.
+export const askTool = "AskUserQuestion";
+
+export interface QuestionOption {
+  // label is what goes back to Claude, and name the label without the mark that says Claude recommends it.
+  label: string;
+  name: string;
+  description?: string;
+  recommended: boolean;
+}
+
+export interface Question {
+  question: string;
+  header?: string;
+  multi: boolean;
+  options: QuestionOption[];
+}
+
+const recommendedMark = /\s*[([]\s*(recommended|recomendad[ao])\s*[)\]]\s*$/i;
+
+// questionsOf reads the questions of a call to AskUserQuestion, with the option Claude recommends in each.
+export function questionsOf(input: unknown): Question[] {
+  const qs = (input as { questions?: unknown } | undefined)?.questions;
+  if (!Array.isArray(qs)) return [];
+  return qs
+    .filter((q) => q && typeof q.question === "string" && q.question.trim())
+    .map((q) => ({
+      question: q.question,
+      header: typeof q.header === "string" ? q.header : undefined,
+      multi: !!q.multiSelect,
+      options: (Array.isArray(q.options) ? q.options : [])
+        .filter((o: { label?: unknown }) => typeof o?.label === "string")
+        .map((o: { label: string; description?: string }) => ({
+          label: o.label,
+          name: o.label.replace(recommendedMark, "").trim(),
+          description: typeof o.description === "string" ? o.description : undefined,
+          recommended: recommendedMark.test(o.label),
+        })),
+    }));
+}
+
+// askSubject is what a permission is about, in a line: the command, the file, the address or the search.
+export function askSubject(a: Pick<Ask, "tool" | "input" | "blocked">): string {
+  return toolSubject(a.tool, (a.input || {}) as Record<string, unknown>) || a.blocked || "";
+}
+
+// askWhy is why Claude says it asks for a permission, when it said: the description it gave the tool.
+export function askWhy(a: Pick<Ask, "input" | "description">): string {
+  const d = (a.input as { description?: unknown } | undefined)?.description;
+  return typeof d === "string" && d.trim() ? d.trim() : a.description?.trim() || "";
 }
 
 // LogStep is a run of an agent of a task, as the events of a conversation, read up to size of its log.
