@@ -26,6 +26,11 @@ import (
 //go:embed icon.png
 var icon []byte
 
+// trayIcon is the thicker k drawn for 32 px and less.
+//
+//go:embed icon-tray.png
+var trayIcon []byte
+
 //go:embed connect.html
 var connectPage string
 
@@ -322,7 +327,7 @@ func main() {
 	}
 
 	tray := app.SystemTray.New()
-	tray.SetIcon(icon)
+	tray.SetIcon(trayIcon)
 	tray.SetTooltip("Kamar")
 	// page runs one of the hooks kamar's page leaves for the tray, on the page the window shows, if it is kamar's.
 	page := func(hook string, showing bool) func(*application.Context) {
