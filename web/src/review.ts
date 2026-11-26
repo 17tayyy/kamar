@@ -247,7 +247,7 @@ export function stepsOf(o: ReviewOption, targets: Target[], text = "", method = 
         if (w.kind !== "proposal") throw new Error(o.does + ":" + w.key);
         out.push({
           call: `/proposals/${w.proposal.id}/decide`,
-          body: o.does === "approve" ? { keep: w.proposal.items.map((_, i) => i + 1), start: true } : { keep: [] },
+          body: o.does === "approve" ? { keep: w.proposal.items.map((_, i) => i + 1), start: false } : { keep: [] },
           item: w.key,
         });
         break;

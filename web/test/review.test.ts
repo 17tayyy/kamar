@@ -99,9 +99,9 @@ test("asking for changes on a task's pull request tells its agent", () => {
   assert.deepEqual(stepsOf(option("changes"), [pull(7, { task: "t9" })], "Rename the flag"), [{ call: "/tasks/t9/answer", body: { answer: "Rename the flag" }, item: "pull:acme/web#7:10:3:open" }]);
 });
 
-test("a proposal is approved whole, or rejected", () => {
+test("a proposal is approved whole, its tasks left waiting as the inbox's own button leaves them, or rejected", () => {
   const p: Wait = { key: "proposal:p1", type: "questions", kind: "proposal", at: "", proposal: { id: "p1", why: "Two tasks", items: [{ kind: "task" }, { kind: "note" }], created: "" } };
-  assert.deepEqual(stepsOf(option("approve"), [p]), [{ call: "/proposals/p1/decide", body: { keep: [1, 2], start: true }, item: "proposal:p1" }]);
+  assert.deepEqual(stepsOf(option("approve"), [p]), [{ call: "/proposals/p1/decide", body: { keep: [1, 2], start: false }, item: "proposal:p1" }]);
   assert.deepEqual(stepsOf(option("reject"), [p]), [{ call: "/proposals/p1/decide", body: { keep: [] }, item: "proposal:p1" }]);
 });
 
