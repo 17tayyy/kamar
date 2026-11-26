@@ -122,13 +122,22 @@ func (w *Watcher) Revert(ctx context.Context, name string, number int, reason st
 
 // repoNamed is the configured repository whose GitHub repository is name, with how to reach it.
 func (w *Watcher) repoNamed(ctx context.Context, name string) (config.Repo, github.Repo, github.Client, error) {
+	var errs []error
 	for _, r := range w.Config.Get().Repos {
 		gr, client, err := w.GitHub(ctx, r.Source)
-		if err == nil && strings.EqualFold(gr.String(), name) {
+		switch {
+		case strings.EqualFold(gr.String(), name) && err != nil:
+			return config.Repo{}, gr, client, fmt.Errorf("kamar cannot reach %s on GitHub: %w", name, err)
+		case err == nil && strings.EqualFold(gr.String(), name):
 			return r, gr, client, nil
+		case err != nil && gr.Name == "":
+			errs = append(errs, err)
 		}
 	}
-	return config.Repo{}, github.Repo{}, github.Client{}, fmt.Errorf("%s is not one of kamar's repositories, or kamar cannot reach it on GitHub", name)
+	if err := errors.Join(errs...); err != nil {
+		return config.Repo{}, github.Repo{}, github.Client{}, fmt.Errorf("%s is not one of kamar's repositories, or kamar cannot reach it on GitHub: %w", name, err)
+	}
+	return config.Repo{}, github.Repo{}, github.Client{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
 
 // revertBranch is a branch GitHub does not have yet for undoing pull request number: revert-<number>, or with a

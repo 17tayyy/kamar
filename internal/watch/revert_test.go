@@ -291,3 +291,17 @@ func TestOnAPrivateRepositoryTheUndoSpeaksTheUsersLanguageAndLinksTheTask(t *tes
 		t.Errorf("with no reason, it has one:\n%s", body)
 	}
 }
+
+func TestAnUndoKamarCannotTakeToGitHubSaysWhy(t *testing.T) {
+	w := newUndoWorld(t)
+	w.watcher.GitHub = func(context.Context, string) (github.Repo, github.Client, error) {
+		return github.Repo{Owner: "acme", Name: "api"}, github.Client{}, errors.New("connect GitHub in kamar's settings")
+	}
+	_, err := w.watcher.Revert(context.Background(), "acme/api", 7, "")
+	if err == nil || !strings.Contains(err.Error(), "connect GitHub in kamar's settings") {
+		t.Errorf("Revert = %v", err)
+	}
+	if _, err := w.watcher.Revert(context.Background(), "other/repo", 7, ""); err == nil {
+		t.Error("undoing in a repository kamar does not follow")
+	}
+}
