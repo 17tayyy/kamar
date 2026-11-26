@@ -1,0 +1,241 @@
+// Package chat runs the user's conversations with Claude Code on the computer it is on, and reads what they say into
+// the events kamar keeps and shows.
+package chat
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+)
+
+// The kinds of events of a conversation. Delta and State are shown live and never kept.
+const (
+	User             = "user"
+	Text             = "text"
+	Thinking         = "thinking"
+	ToolUse          = "tool_use"
+	ToolResult       = "tool_result"
+	Permission       = "permission"
+	PermissionAnswer = "permission_answer"
+	Cost             = "cost"
+	TurnEnd          = "turn_end"
+	Notice           = "notice"
+	Delta            = "delta"
+	State            = "state"
+)
+
+// The notices kamar adds to a conversation, by code, for the apps to say in the user's language.
+const (
+	// NoticeEnded says Claude Code ended in the middle of a turn, with why in Text.
+	NoticeEnded = "ended"
+	// NoticeRestarted says kamar serve restarted in the middle of a turn.
+	NoticeRestarted = "restarted"
+	// NoticeNotStarted says the computer did not start the conversation's Claude Code, with why in Text when it said.
+	NoticeNotStarted = "not_started"
+	// NoticeLost says the computer it ran on went off, so it can only go on on kamar's server.
+	NoticeLost = "lost"
+	// NoticeInterrupted says Claude Code stopped the turn, as the user asked.
+	NoticeInterrupted = "interrupted"
+)
+
+// Event is something that happened in a conversation, as kamar keeps and shows it.
+type Event struct {
+	Seq  int64     `json:"seq,omitempty"`
+	Kind string    `json:"kind"`
+	At   time.Time `json:"at"`
+	Text string    `json:"text,omitempty"`
+	// Block is what a delta adds to: text or thinking.
+	Block string `json:"block,omitempty"`
+	// Tool, ToolID and Input are a call to a tool; a result names the call by ToolID.
+	Tool    string          `json:"tool,omitempty"`
+	ToolID  string          `json:"tool_id,omitempty"`
+	Input   json.RawMessage `json:"input,omitempty"`
+	IsError bool            `json:"is_error,omitempty"`
+	// Permission is what Claude Code asks to do, and Decision how the user answered it, by its id in Request.
+	Permission *agent.PermissionAsked `json:"permission,omitempty"`
+	Request    string                 `json:"request,omitempty"`
+	Decision   string                 `json:"decision,omitempty"`
+	// CostUSD is what the conversation cost up to the end of the turn, and Tokens what the turn used.
+	CostUSD float64       `json:"cost_usd,omitempty"`
+	Tokens  *agent.Tokens `json:"tokens,omitempty"`
+	// Subtype is how a turn ended, such as success or error_during_execution.
+	Subtype string `json:"subtype,omitempty"`
+	// Code names a notice; State is a conversation's new state.
+	Code  string `json:"code,omitempty"`
+	State string `json:"state,omitempty"`
+}
+
+// Kept says the event is one kamar keeps, not only shows.
+func (e Event) Kept() bool { return e.Kind != Delta && e.Kind != State }
+
+// Read is what a line of Claude Code's output says.
+type Read struct {
+	Events    []Event
+	SessionID string
+	Model     string
+	// Title is the one Claude Code gave the conversation, when the line gives it.
+	Title string
+}
+
+// maxOutput is the most of a tool's output kamar keeps.
+const maxOutput = 64 << 10
+
+// ReadLine reads a line of Claude Code's output.
+func ReadLine(line []byte) Read {
+	var r Read
+	var head struct {
+		Type      string `json:"type"`
+		Subtype   string `json:"subtype"`
+		SessionID string `json:"session_id"`
+		Model     string `json:"model"`
+		Title     string `json:"title"`
+	}
+	if json.Unmarshal(line, &head) != nil {
+		return r
+	}
+	now := time.Now().UTC()
+	add := func(e Event) {
+		e.At = now
+		r.Events = append(r.Events, e)
+	}
+	switch head.Type {
+	case "system":
+		if head.Subtype == "init" {
+			r.SessionID, r.Model = head.SessionID, head.Model
+		}
+		if strings.Contains(head.Subtype, "title") && strings.TrimSpace(head.Title) != "" {
+			r.Title = strings.TrimSpace(head.Title)
+		}
+	case "stream_event":
+		var e struct {
+			Event struct {
+				Type  string `json:"type"`
+				Delta struct {
+					Type     string `json:"type"`
+					Text     string `json:"text"`
+					Thinking string `json:"thinking"`
+				} `json:"delta"`
+			} `json:"event"`
+		}
+		if json.Unmarshal(line, &e) != nil || e.Event.Type != "content_block_delta" {
+			break
+		}
+		switch d := e.Event.Delta; d.Type {
+		case "text_delta":
+			add(Event{Kind: Delta, Block: Text, Text: d.Text})
+		case "thinking_delta":
+			add(Event{Kind: Delta, Block: Thinking, Text: d.Thinking})
+		}
+	case "assistant", "user":
+		var e struct {
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		var blocks []struct {
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Thinking  string          `json:"thinking"`
+			ID        string          `json:"id"`
+			Name      string          `json:"name"`
+			Input     json.RawMessage `json:"input"`
+			ToolUseID string          `json:"tool_use_id"`
+			Content   json.RawMessage `json:"content"`
+			IsError   bool            `json:"is_error"`
+		}
+		if json.Unmarshal(e.Message.Content, &blocks) != nil {
+			var text string
+			if json.Unmarshal(e.Message.Content, &text) == nil && strings.TrimSpace(text) != "" && head.Type == "user" {
+				add(Event{Kind: Notice, Text: text})
+			}
+			break
+		}
+		for _, b := range blocks {
+			switch {
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && head.Type == "assistant":
+				add(Event{Kind: Text, Text: b.Text})
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "":
+				if strings.HasPrefix(b.Text, "[Request interrupted") {
+					add(Event{Kind: Notice, Code: NoticeInterrupted})
+				} else {
+					add(Event{Kind: Notice, Text: b.Text})
+				}
+			case b.Type == "thinking" && strings.TrimSpace(b.Thinking) != "":
+				add(Event{Kind: Thinking, Text: b.Thinking})
+			case b.Type == "tool_use":
+				add(Event{Kind: ToolUse, Tool: b.Name, ToolID: b.ID, Input: b.Input})
+			case b.Type == "tool_result":
+				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError})
+			}
+		}
+	case "control_request":
+		if p, ok := agent.AskedPermission(line); ok {
+			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolID: p.ToolUseID, Permission: &p})
+		}
+	case "result":
+		var e struct {
+			Subtype      string  `json:"subtype"`
+			IsError      bool    `json:"is_error"`
+			Result       string  `json:"result"`
+			TotalCostUSD float64 `json:"total_cost_usd"`
+			Usage        struct {
+				Input      int64 `json:"input_tokens"`
+				Output     int64 `json:"output_tokens"`
+				CacheWrite int64 `json:"cache_creation_input_tokens"`
+				CacheRead  int64 `json:"cache_read_input_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		tokens := agent.Tokens{Input: e.Usage.Input, Output: e.Usage.Output, CacheWrite: e.Usage.CacheWrite, CacheRead: e.Usage.CacheRead}
+		add(Event{Kind: Cost, CostUSD: e.TotalCostUSD, Tokens: &tokens})
+		end := Event{Kind: TurnEnd, Subtype: e.Subtype, IsError: e.IsError}
+		if e.IsError {
+			end.Text = clip(e.Result, 4000)
+		}
+		add(end)
+	}
+	return r
+}
+
+// output is a tool result's content as text: it comes as a string or as blocks of text and images.
+func output(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			parts = append(parts, b.Text)
+		case "image":
+			parts = append(parts, "[image]")
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && (s[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	return s[:cut] + "…"
+}

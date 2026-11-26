@@ -1,0 +1,548 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent/chattest"
+	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// chats gives the kit's server a host of conversations with a claude that answers as chattest's does, and returns the
+// folder that claude keeps what it was given in.
+func (k *kit) chats() string {
+	k.t.Helper()
+	bin, dir := chattest.Claude(k.t)
+	h := &chat.Host{Binary: bin, Data: k.s.Data}
+	k.s.RunChats(h)
+	k.t.Cleanup(h.CloseAll)
+	return dir
+}
+
+func (k *kit) newChat(body string) store.ClaudeChat {
+	k.t.Helper()
+	code, out := k.do("POST", "/api/chats", body)
+	var c store.ClaudeChat
+	if code != http.StatusCreated || json.Unmarshal([]byte(out), &c) != nil || c.ID == "" {
+		k.t.Fatalf("creating a conversation = %d %s", code, out)
+	}
+	return c
+}
+
+func (k *kit) chatEventsOf(id string) []chat.Event {
+	k.t.Helper()
+	_, out := k.do("GET", "/api/chats/"+id, "")
+	var got struct {
+		Chat   store.ClaudeChat
+		Events []chat.Event
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		k.t.Fatalf("%v: %s", err, out)
+	}
+	return got.Events
+}
+
+func (k *kit) chatState(id string) store.ClaudeChat {
+	k.t.Helper()
+	c, err := k.s.Store.GetChat(id)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	return c
+}
+
+func (k *kit) waitChat(id, what string, ok func(store.ClaudeChat, []chat.Event) bool) []chat.Event {
+	k.t.Helper()
+	var evs []chat.Event
+	chattest.Eventually(k.t, what, func() bool {
+		evs = k.chatEventsOf(id)
+		return ok(k.chatState(id), evs)
+	})
+	return evs
+}
+
+func eventKinds(evs []chat.Event) []string {
+	var out []string
+	for _, e := range evs {
+		out = append(out, e.Kind)
+	}
+	return out
+}
+
+func turns(n int) func(store.ClaudeChat, []chat.Event) bool {
+	return func(c store.ClaudeChat, evs []chat.Event) bool {
+		ends := 0
+		for _, e := range evs {
+			if e.Kind == chat.TurnEnd {
+				ends++
+			}
+		}
+		return ends == n && c.State == store.ChatIdle
+	}
+}
+
+func TestAConversationOnTheServerTalksUsesToolsAndStops(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "hello.txt"), []byte("hi"), 0o644)
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: repo})
+		return nil
+	})
+	c := k.newChat(fmt.Sprintf(`{"where":"server","repo":%q,"model":"claude-opus-5-5","text":"LIST the files\nplease"}`, filepath.Base(repo)))
+	if c.Machine != "" || c.Repo != repo || c.Permission != "auto" || c.Title != "LIST the files" || !c.Running {
+		t.Errorf("the conversation = %+v", c)
+	}
+	evs := k.waitChat(c.ID, "the first turn", turns(1))
+	if want := []string{"user", "thinking", "tool_use", "tool_result", "text", "cost", "turn_end"}; !slices.Equal(eventKinds(evs), want) {
+		t.Fatalf("events = %v, want %v", eventKinds(evs), want)
+	}
+	if evs[2].Tool != "Bash" || !strings.Contains(evs[3].Text, "hello.txt") || evs[4].Text != "Listed." || evs[5].CostUSD != 0.25 {
+		t.Errorf("events = %+v", evs)
+	}
+	got := k.chatState(c.ID)
+	if got.Session != "s-new" || got.Model != "claude-fake-1" || got.CostUSD != 0.25 {
+		t.Errorf("after the turn = %+v", got)
+	}
+	if pwd := strings.TrimSpace(chattest.Read(t, dir, "pwd")); pwd != repo {
+		t.Errorf("ran in %s, not the repository's checkout", pwd)
+	}
+
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"SLOW please"}`); code != http.StatusAccepted {
+		t.Fatalf("saying = %d %s", code, body)
+	}
+	chattest.Eventually(t, "the turn to start", func() bool { return strings.Contains(chattest.Read(t, dir, "stdin"), "SLOW") })
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/interrupt", `{}`); code != http.StatusAccepted {
+		t.Fatalf("interrupting = %d %s", code, body)
+	}
+	evs = k.waitChat(c.ID, "the stopped turn", turns(2))
+	last := evs[len(evs)-1]
+	if last.Subtype != "error_during_execution" || !slices.ContainsFunc(evs, func(e chat.Event) bool { return e.Code == chat.NoticeInterrupted }) {
+		t.Errorf("the stopped turn = %+v", evs[len(evs)-4:])
+	}
+	if runs := chattest.Runs(t, dir); len(runs) != 1 {
+		t.Errorf("claude started %d times for one conversation", len(runs))
+	}
+
+	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/close", `{}`); code != http.StatusOK {
+		t.Fatalf("closing = %d", code)
+	}
+	chattest.Eventually(t, "it to stop", func() bool { return !k.chatState(c.ID).Running && k.s.chatHost().Len() == 0 })
+	if got := k.chatState(c.ID); got.State != store.ChatClosed {
+		t.Errorf("closed = %+v", got)
+	}
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"more"}`); code != http.StatusConflict || !strings.Contains(body, `"closed"`) {
+		t.Errorf("saying to a closed conversation = %d %s", code, body)
+	}
+	if code, body := k.do("GET", "/api/chats", ""); code != http.StatusOK || !strings.Contains(body, c.ID) {
+		t.Errorf("list = %d %s", code, body)
+	}
+}
+
+func TestPermissionsAreAnsweredThroughTheAPI(t *testing.T) {
+	for _, decision := range []string{"allow", "deny"} {
+		t.Run(decision, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			dir := k.chats()
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			c := k.newChat(`{"where":"server","text":"ASK to make a file"}`)
+			evs := k.waitChat(c.ID, "the permission", func(c store.ClaudeChat, _ []chat.Event) bool { return c.State == store.ChatWaiting })
+			p := evs[len(evs)-1]
+			if p.Kind != chat.Permission || p.Request != "p-1" || p.Tool != "Bash" || p.Permission == nil {
+				t.Fatalf("the permission = %+v", p)
+			}
+			if code, _ := k.do("POST", "/api/chats/"+c.ID+"/permissions/p-1", `{"decision":"maybe"}`); code != http.StatusBadRequest {
+				t.Errorf("a decision that is none = %d", code)
+			}
+			code, body := k.do("POST", "/api/chats/"+c.ID+"/permissions/p-1", fmt.Sprintf(`{"decision":%q,"message":"not that"}`, decision))
+			if code != http.StatusOK {
+				t.Fatalf("answering = %d %s", code, body)
+			}
+			if code, _ := k.do("POST", "/api/chats/"+c.ID+"/permissions/p-1", `{"decision":"allow"}`); code != http.StatusConflict {
+				t.Errorf("answering twice = %d", code)
+			}
+			evs = k.waitChat(c.ID, "the turn's end", turns(1))
+			_, err := os.Stat(filepath.Join(home, "made.txt"))
+			if made := err == nil; made != (decision == "allow") {
+				t.Errorf("made.txt made = %v", made)
+			}
+			i := slices.IndexFunc(evs, func(e chat.Event) bool { return e.Kind == chat.PermissionAnswer })
+			if i < 0 || evs[i].Decision != decision || evs[i].Request != "p-1" {
+				t.Errorf("events = %+v", evs)
+			}
+			stdin := chattest.Read(t, dir, "stdin")
+			if !strings.Contains(stdin, `"behavior":"`+decision+`"`) || (decision == "deny") != strings.Contains(stdin, "not that") {
+				t.Errorf("claude read:\n%s", stdin)
+			}
+		})
+	}
+}
+
+func TestTheServerRunsAsManyConversationsAsItsSlots(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	k.newChat(`{}`)
+	k.newChat(`{"where":"server"}`)
+	code, body := k.do("POST", "/api/chats", `{}`)
+	if code != http.StatusConflict || !strings.Contains(body, `"no_room"`) || !strings.Contains(body, "chat.server_slots") {
+		t.Errorf("a third conversation = %d %s", code, body)
+	}
+	if cs, _ := k.s.Store.Chats(10); len(cs) != 2 {
+		t.Errorf("the one that found no room was kept: %d conversations", len(cs))
+	}
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Chat.ServerSlots = 3
+		return nil
+	})
+	k.newChat(`{}`)
+	if n := k.s.chatHost().Len(); n != 3 {
+		t.Errorf("%d run", n)
+	}
+}
+
+func TestAConversationWithNoComputerConnectedRunsOnTheServer(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	d, _, _ := k.s.Store.AddDevice("desk (worker)")
+	k.s.Store.SetMachine(d.ID, "desk", 2)
+	k.s.Store.DB().Exec(`UPDATE devices SET worked_at = ? WHERE id = ?`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), d.ID)
+	c := k.newChat(`{}`)
+	if c.Machine != "" || !c.Running {
+		t.Errorf("with desk off, it runs on %q", c.Machine)
+	}
+	if code, body := k.do("POST", "/api/chats", `{"where":"desk"}`); code != http.StatusConflict || !strings.Contains(body, "desk is not connected") {
+		t.Errorf("asked to run on desk = %d %s", code, body)
+	}
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Chat.ServerSlots = -1
+		return nil
+	})
+	code, body := k.do("POST", "/api/chats", `{}`)
+	if code != http.StatusConflict || !strings.Contains(body, "desk is not connected") || !strings.Contains(body, "runs no conversations") {
+		t.Errorf("with no room anywhere = %d %s", code, body)
+	}
+}
+
+func TestTheFragmentsOfAnAnswerAreNotToldToEveryApp(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{"where":"server"}`)
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+	stream := make(chan []Event, 1)
+	go func() {
+		stream <- k.listenAt("/api/chats/"+c.ID+"/events", func(e Event) bool {
+			ev, _ := e.Data.(map[string]any)
+			return e.Type == "event" && ev["kind"] == chat.TurnEnd
+		})
+	}()
+	time.Sleep(100 * time.Millisecond)
+	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"hi"}`); code != http.StatusAccepted {
+		t.Fatal(code)
+	}
+	got := <-stream
+	var deltas []string
+	for _, e := range got {
+		if ev, _ := e.Data.(map[string]any); e.Type == "event" && ev["kind"] == chat.Delta {
+			deltas = append(deltas, ev["text"].(string))
+		}
+	}
+	if !slices.Equal(deltas, []string{"Hel", "lo"}) {
+		t.Errorf("the conversation's stream gave the fragments %v: %+v", deltas, got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	var global []string
+	for {
+		select {
+		case e := <-events:
+			global = append(global, e.Type)
+			continue
+		default:
+		}
+		break
+	}
+	// Answering and idle again: the conversation's two changes of state, and nothing for its four lines and fragments.
+	if !slices.Equal(global, []string{"changed", "changed"}) {
+		t.Errorf("/api/events got %v", global)
+	}
+}
+
+func TestTheStreamOfAConversationStartsFromWhereTheAppWas(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{"where":"server","text":"hi"}`)
+	evs := k.waitChat(c.ID, "the turn", turns(1))
+	got := k.listenAt(fmt.Sprintf("/api/chats/%s/events?after=%d", c.ID, evs[1].Seq), func(e Event) bool {
+		ev, _ := e.Data.(map[string]any)
+		return e.Type == "event" && ev["kind"] == chat.TurnEnd
+	})
+	if got[0].Type != "chat" {
+		t.Errorf("the stream starts with %+v", got[0])
+	}
+	var seqs []float64
+	for _, e := range got[1:] {
+		seqs = append(seqs, e.Data.(map[string]any)["seq"].(float64))
+	}
+	if want := []float64{3, 4}; !slices.Equal(seqs, want) {
+		t.Errorf("after 2 it streamed %v", seqs)
+	}
+}
+
+func TestAServerRestartedInTheMiddleOfATurnSaysSo(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	c, _ := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto", Session: "s-old"})
+	k.s.Store.SetChatRunning(c.ID, true)
+	k.s.Store.SetChatState(c.ID, store.ChatAnswering)
+	k.s.settleChats()
+	got := k.chatState(c.ID)
+	evs := k.chatEventsOf(c.ID)
+	if got.Running || got.State != store.ChatIdle || len(evs) != 1 || evs[0].Code != chat.NoticeRestarted {
+		t.Errorf("after the restart: %+v %+v", got, evs)
+	}
+	dir := k.chats()
+	k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"hi"}`)
+	k.waitChat(c.ID, "the turn", turns(1))
+	if runs := chattest.Runs(t, dir); len(runs) != 1 || !slices.Contains(runs[0], "s-old") {
+		t.Errorf("it did not go on in its session: %v", runs)
+	}
+}
+
+// worker is a computer connected to the kit's server, which it reaches with its own token.
+type worker struct {
+	k      *kit
+	device store.Device
+	token  string
+}
+
+func (k *kit) worker(name string, slots int) *worker {
+	k.t.Helper()
+	d, token, err := k.s.Store.AddDevice(name + " (worker)")
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	w := &worker{k: k, device: d, token: token}
+	w.claim(name, slots, nil)
+	return w
+}
+
+func (w *worker) do(method, path, body string) (int, string) {
+	w.k.t.Helper()
+	return w.k.do(method, path, body, "Authorization", "Bearer "+w.token)
+}
+
+func (w *worker) claim(name string, slots int, running []string) string {
+	w.k.t.Helper()
+	r, _ := json.Marshal(running)
+	if running == nil {
+		r = []byte("[]")
+	}
+	_, body := w.do("POST", "/api/worker/claim", fmt.Sprintf(`{"machine":%q,"slots":%d,"running":%s}`, name, slots, r))
+	return body
+}
+
+func (w *worker) poll(running ...string) []store.ChatCommand {
+	w.k.t.Helper()
+	r, _ := json.Marshal(append([]string{}, running...))
+	code, body := w.do("POST", "/api/worker/chats/poll", fmt.Sprintf(`{"running":%s}`, r))
+	var out struct{ Commands []store.ChatCommand }
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil {
+		w.k.t.Fatalf("poll = %d %s", code, body)
+	}
+	return out.Commands
+}
+
+func TestAConversationRunsOnAConnectedComputerAndTakesOneOfItsSlots(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	w := k.worker("desk", 1)
+	c := k.newChat(`{"text":"hi","model":"m-2","permission":"manual"}`)
+	if c.Machine != "desk" {
+		t.Fatalf("it runs on %q, not on the computer with a free slot", c.Machine)
+	}
+	cmds := w.poll()
+	if len(cmds) != 2 || cmds[0].Kind != "start" || cmds[1].Kind != "write" || !strings.Contains(string(cmds[1].Data), "hi") {
+		t.Fatalf("the computer got %+v", cmds)
+	}
+	var spec chat.Spec
+	json.Unmarshal(cmds[0].Data, &spec)
+	if spec.Model != "m-2" || spec.Permission != "manual" || spec.Resume != "" || spec.Idle != config.DefaultChatIdle {
+		t.Errorf("spec = %+v", spec)
+	}
+	k.s.Store.Add(store.Task{Source: "/code/api", Text: "a task", Machine: "desk"})
+	if body := w.claim("desk", 1, nil); strings.Contains(body, "a task") {
+		t.Errorf("the computer took a task while a conversation takes its only slot: %s", body)
+	}
+	if code, body := k.do("POST", "/api/chats", `{"where":"desk"}`); code != http.StatusConflict || !strings.Contains(body, "desk has no free slot") {
+		t.Errorf("a second conversation on desk = %d %s", code, body)
+	}
+
+	lines := `{"lines":[{"type":"system","subtype":"init","session_id":"s-desk"},{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hel"}}},` +
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"}]}},{"type":"result","subtype":"success","total_cost_usd":0.1}]}`
+	other := k.worker("laptop", 1)
+	if code, _ := other.do("POST", "/api/worker/chats/"+c.ID+"/lines", lines); code != http.StatusForbidden {
+		t.Errorf("another computer sent its lines: %d", code)
+	}
+	if code, body := w.do("POST", "/api/worker/chats/"+c.ID+"/lines", lines); code != http.StatusOK {
+		t.Fatalf("lines = %d %s", code, body)
+	}
+	evs := k.waitChat(c.ID, "the turn", turns(1))
+	if want := []string{"user", "text", "cost", "turn_end"}; !slices.Equal(eventKinds(evs), want) || k.chatState(c.ID).Session != "s-desk" {
+		t.Errorf("events = %v", eventKinds(evs))
+	}
+
+	// kamar worker restarts: it runs nothing, and the next message starts the conversation again in its session.
+	w.poll()
+	if got := k.chatState(c.ID); got.Running || got.State != store.ChatIdle {
+		t.Errorf("after the restart, the conversation = %+v", got)
+	}
+	k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"again"}`)
+	cmds = w.poll()
+	json.Unmarshal(cmds[0].Data, &spec)
+	if len(cmds) != 2 || cmds[0].Kind != "start" || spec.Resume != "s-desk" {
+		t.Errorf("after the restart the computer got %+v", cmds)
+	}
+	if code, _ := w.do("POST", "/api/worker/chats/"+c.ID+"/ended", `{"why":"failed","error":"claude: not found"}`); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	evs = k.chatEventsOf(c.ID)
+	if last := evs[len(evs)-1]; last.Code != chat.NoticeEnded || last.Text != "claude: not found" || k.chatState(c.ID).State != store.ChatIdle {
+		t.Errorf("a conversation that failed there: %+v", last)
+	}
+}
+
+func TestAConversationWhoseComputerWentOffGoesOnOnTheServer(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	w := k.worker("desk", 2)
+	c := k.newChat(`{"text":"Fix the login"}`)
+	w.poll()
+	w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at auth.go."}]}}]}`)
+	k.s.checkChats(time.Now())
+	if k.chatState(c.ID).Lost {
+		t.Fatal("lost while its computer is on")
+	}
+	k.s.checkChats(time.Now().Add(2 * store.MachineGone))
+	got := k.chatState(c.ID)
+	if !got.Lost || got.State != store.ChatClosed || got.Running {
+		t.Fatalf("with its computer off: %+v", got)
+	}
+	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"go on"}`); code != http.StatusConflict {
+		t.Errorf("it took a message: %d", code)
+	}
+	code, body := k.do("POST", "/api/chats/"+c.ID+"/continue", `{}`)
+	var n store.ClaudeChat
+	if code != http.StatusCreated || json.Unmarshal([]byte(body), &n) != nil || n.Machine != "" || n.Follows != c.ID || n.Title != "Fix the login" {
+		t.Fatalf("continue = %d %s", code, body)
+	}
+	k.waitChat(n.ID, "its first turn", turns(1))
+	stdin := chattest.Read(t, dir, "stdin")
+	for _, want := range []string{"desk", "User: Fix the login", "Claude: Looking at auth.go."} {
+		if !strings.Contains(stdin, want) {
+			t.Errorf("the new conversation was not told %q:\n%s", want, stdin)
+		}
+	}
+}
+
+func TestAComputerThatDoesNotStartAConversationLeavesItWaiting(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.worker("desk", 1)
+	c := k.newChat(`{"text":"hi"}`)
+	k.s.checkChats(time.Now().Add(chatStartPatience + time.Second))
+	got := k.chatState(c.ID)
+	evs := k.chatEventsOf(c.ID)
+	if got.Running || got.Lost || got.State != store.ChatIdle || evs[len(evs)-1].Code != chat.NoticeNotStarted {
+		t.Errorf("a conversation its computer did not start: %+v %+v", got, evs)
+	}
+}
+
+func TestAWorkerWaitsForWhatItIsToDo(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 1)
+	var wg sync.WaitGroup
+	var cmds []store.ChatCommand
+	wg.Add(1)
+	start := time.Now()
+	go func() {
+		defer wg.Done()
+		code, body := w.do("POST", "/api/worker/chats/poll", `{"running":[],"wait":10}`)
+		var out struct{ Commands []store.ChatCommand }
+		if code == http.StatusOK {
+			json.Unmarshal([]byte(body), &out)
+		}
+		cmds = out.Commands
+	}()
+	time.Sleep(200 * time.Millisecond)
+	k.newChat(`{}`)
+	wg.Wait()
+	if len(cmds) != 1 || cmds[0].Kind != "start" || time.Since(start) > 5*time.Second {
+		t.Errorf("after %s the computer got %+v", time.Since(start), cmds)
+	}
+}
+
+func TestAComputerClosesWhatItRunsThatKamarNoLongerHasItRun(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 2)
+	c := k.newChat(`{"text":"hi"}`)
+	w.poll()
+	if cmds := w.poll(c.ID); len(cmds) != 0 {
+		t.Errorf("a conversation it runs as kamar has it run got %+v", cmds)
+	}
+	k.s.checkChats(time.Now().Add(2 * store.MachineGone))
+	cmds := w.poll(c.ID)
+	if len(cmds) != 1 || cmds[0].Kind != "close" || cmds[0].Chat != c.ID {
+		t.Errorf("back on, with the lost conversation still running there, the computer got %+v", cmds)
+	}
+}
+
+func TestTheGitHubTokenOfAConversationIsLentAsItIsHandedAndNeverKept(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	t.Setenv("HOME", t.TempDir())
+	tokenFile := filepath.Join(t.TempDir(), "github-token")
+	os.WriteFile(tokenFile, []byte("ghp_secret_test\n"), 0o600)
+	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return tokenFile, nil }}}
+	w := k.worker("desk", 1)
+	k.newChat(`{"repo":"api"}`)
+	var kept int
+	k.s.Store.DB().QueryRow(`SELECT COUNT(*) FROM chat_commands WHERE data LIKE '%ghp_secret_test%'`).Scan(&kept)
+	if kept != 0 {
+		t.Errorf("the store keeps the token in %d commands", kept)
+	}
+	cmds := w.poll()
+	if len(cmds) != 1 || cmds[0].Kind != "start" {
+		t.Fatalf("the computer got %+v", cmds)
+	}
+	var spec chat.Spec
+	json.Unmarshal(cmds[0].Data, &spec)
+	if spec.Repo != "/code/api" || spec.GitHub != "ghp_secret_test" {
+		t.Errorf("the start handed = %+v", spec)
+	}
+	k.s.Store.DB().QueryRow(`SELECT COUNT(*) FROM chat_commands WHERE data LIKE '%ghp_secret_test%'`).Scan(&kept)
+	if kept != 0 {
+		t.Errorf("once handed, the store keeps the token in %d commands", kept)
+	}
+}

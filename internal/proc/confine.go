@@ -57,7 +57,11 @@ func held(cmd *exec.Cmd) bool {
 func Start(cmd *exec.Cmd) error {
 	c := current.Load()
 	if c == nil || !held(cmd) {
-		return cmd.Start()
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		adjustOOM(cmd.Process.Pid)
+		return nil
 	}
 	aerr, err := c.start(cmd)
 	if err != nil {
@@ -86,6 +90,7 @@ func (c *confinement) start(cmd *exec.Cmd) (aerr, err error) {
 		return nil, err
 	}
 	aerr = c.attach(cmd.Process.Pid)
+	adjustOOM(cmd.Process.Pid)
 	_, _ = w.Write([]byte("\n"))
 	return aerr, nil
 }

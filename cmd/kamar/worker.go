@@ -19,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/term"
 
+	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/proc"
@@ -288,6 +289,12 @@ func newWorkerCmd() *cobra.Command {
 			}()
 			w.Update = update
 			go keepBrain(ctx, wc, say)
+			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data}, Say: say}
+			talked := make(chan struct{})
+			go func() {
+				defer close(talked)
+				_ = talks.Run(ctx)
+			}()
 			controlled := make(chan struct{})
 			go func() {
 				defer close(controlled)
@@ -296,6 +303,7 @@ func newWorkerCmd() *cobra.Command {
 			err = w.Run(ctx)
 			stop()
 			<-controlled
+			<-talked
 			return err
 		},
 	}

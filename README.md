@@ -159,6 +159,18 @@ each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
 user slice.
 
+You can also talk with Claude Code itself through kamar's API (`/api/chats`): your own Claude
+Code, with your settings, plugins and MCP servers, in your home folder or in one of kamar's
+repositories: its folder when it is one on that computer, or else a worktree of its own of
+kamar's clone, on the branch `kamar/chat-<id>` from the tip of the default branch. A conversation runs on one of your computers when one has a
+free slot, where it takes that slot, or else on the server, in up to `chat.server_slots` at once
+(2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
+you each permission Claude Code would ask, and stops its Claude Code after `chat.idle` (30m)
+waiting for you, to go on in the same session with your next message. If the computer it runs
+on goes off in the middle, the conversation goes on on the server from a summary of it. On the
+server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
+out the kernel kills them before kamar serve.
+
 ### Deploying the server
 
 `KAMAR_DEPLOY_SSH=<user@host> make deploy` updates a server that runs kamar as the systemd
