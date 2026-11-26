@@ -105,6 +105,7 @@ type Server struct {
 	chats        *chat.Host
 	feeds        map[string]*Hub
 	chatWake     map[string]chan struct{}
+	drafts       drafts
 }
 
 const cookie = "kamar_token"

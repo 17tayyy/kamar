@@ -2,8 +2,8 @@
 
 The user talks with Claude Code from kamar: a conversation runs on one of the user's computers when one has a free
 slot, or else on kamar's server, stays alive between messages, asks the user each permission Claude Code would ask,
-can be stopped in the middle of a turn, and goes on in its session after kamar worker restarts. Until the screen
-exists, the API is the user's path.
+can be stopped in the middle of a turn, and goes on in its session after kamar worker restarts. The web's Chat
+(`/chat`, `/chat/<id>`) is the user's path; the API below reads it back.
 
 ## Sub-features
 
@@ -26,7 +26,13 @@ Preconditions:
 
 - A fresh launch with `$V doctor` all `ok`, then `$V worker`, and `$V doctor` again with the worker lines `ok`. The
   agent double answers a conversation by a word in each message: `LIST` runs `ls` with Bash, `ASK` asks the permission
-  to `touch chat-made.txt`, `SLOW` writes a little and waits for an interrupt.
+  to `touch chat-made.txt`, `SLOW` writes a little and waits for an interrupt, `TOUR` thinks, runs Bash, Read, Grep,
+  Edit and kamar's `get_task` and answers in markdown, and `STREAM` writes an answer over about twenty seconds.
+
+- **The screen.** `$V browse chat goto=/chat fill=.ch-input::"TOUR the repo" press=Enter url=…`: the conversation
+  opens at `/chat/<id>` and its turn ends with the tool cards (`.ch-tool`), the task card (`.ch-kamar`) and the
+  answer. With `STREAM`, a `goto=` of the same page in the middle shows what was written so far (the stream's `draft`)
+  and goes on; a second `$V browse` journey open at once shows the same. The stop button is `.ch-send.stop`.
 
 - **Create on the worker.** `$V api POST /chats '{"repo":"demo","text":"LIST the files"}'` answers the conversation,
   `C`, with `"machine":"verify-worker"`; the worker log says `conversation C runs here`. `$V api GET /chats/C` shows

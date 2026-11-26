@@ -228,6 +228,45 @@ func (s *Store) ChatEvents(id string, after int64, limit int) ([]ChatEvent, erro
 	return s.chatEvents(`SELECT seq, kind, data, at FROM chat_events WHERE chat = ? AND seq > ? ORDER BY seq LIMIT ?`, id, after, limit)
 }
 
+// LastChatEvent is the number of the conversation's latest event, 0 when it has none.
+func (s *Store) LastChatEvent(id string) (int64, error) {
+	var seq int64
+	err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE chat = ?`, id).Scan(&seq)
+	return seq, err
+}
+
+// LastChatEnds is, for each conversation of ids that has one, its latest event of the kinds given.
+func (s *Store) LastChatEnds(ids []string, kinds ...string) (map[string]ChatEvent, error) {
+	out := map[string]ChatEvent{}
+	if len(ids) == 0 || len(kinds) == 0 {
+		return out, nil
+	}
+	var args []any
+	for _, k := range kinds {
+		args = append(args, k)
+	}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := s.db.Query(`SELECT e.chat, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN (SELECT chat, MAX(seq) AS seq FROM chat_events
+		WHERE kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) AND chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`) GROUP BY chat) m
+		ON e.chat = m.chat AND e.seq = m.seq`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var chat, data, at string
+		var e ChatEvent
+		if err := rows.Scan(&chat, &e.Seq, &e.Kind, &data, &at); err != nil {
+			return nil, err
+		}
+		e.Data, e.At = json.RawMessage(data), parseNano(at)
+		out[chat] = e
+	}
+	return out, rows.Err()
+}
+
 // ChatEventsOf are the conversation's events of the kinds given, in order.
 func (s *Store) ChatEventsOf(id string, kinds ...string) ([]ChatEvent, error) {
 	if len(kinds) == 0 {
