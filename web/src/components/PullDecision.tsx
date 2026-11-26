@@ -79,16 +79,19 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
           {kind}
           <span className="dc-q">{q.decision.what}</span>
         </div>
-        <div className="pd-done">
-          <CircleCheck size={13} />
-          <span>{a.choice === "keep" ? t("pd.kept") : t("pd.changed", { instead: q.decision.instead || "" })}</span>
-          {a.proposal && (
-            <span className="faint">
-              <Sparkle size={12} /> {t("pd.proposal")}
-            </span>
-          )}
-          {a.task && <a {...link(`/tasks/${a.task}`)}>{t("pd.task", { id: a.task })}</a>}
-        </div>
+        {/* A review comment the user drafted to ask for changes has no decision behind it: only its draft shows. */}
+        {(q.decision.instead || a.choice !== "change") && (
+          <div className="pd-done">
+            <CircleCheck size={13} />
+            <span>{a.choice === "keep" ? t("pd.kept") : t("pd.changed", { instead: q.decision.instead || "" })}</span>
+            {a.proposal && (
+              <span className="faint">
+                <Sparkle size={12} /> {t("pd.proposal")}
+              </span>
+            )}
+            {a.task && <a {...link(`/tasks/${a.task}`)}>{t("pd.task", { id: a.task })}</a>}
+          </div>
+        )}
         {a.note && <div className="dc-ctx">{a.note}</div>}
         {a.draft && <Draft pq={pq} q={q} base={base} />}
       </div>

@@ -170,20 +170,47 @@ func TestTheInboxReviewSaysHowManyItLeftOut(t *testing.T) {
 	}
 }
 
-func TestADraftCommentIsKeptByPullRequestAndPublishesNothing(t *testing.T) {
+func TestAskingForChangesOnSomeoneElsesPullRequestDraftsAReviewCommentThatWaits(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	if code, got := k.do("POST", "/api/pulls/acme/web/8/draft", `{"body":"  Add a test, please  "}`); code != 200 || !strings.Contains(got, `"kept":true`) {
-		t.Fatalf("keeping a draft: %d %s", code, got)
+	st := k.s.Store
+	st.SavePull(store.Pull{Repo: "acme/web", Pull: github.Pull{Number: 8, Title: "Greet in uppercase", Author: "bo", State: "open"}})
+	st.SavePull(store.Pull{Repo: "acme/web", TaskID: "t1", Pull: github.Pull{Number: 9, Title: "A task's", Author: "kamar-bot", State: "open"}})
+	drafted := func() []string {
+		var pq struct {
+			Questions []struct {
+				ID     string
+				Answer *store.PullAnswer
+			}
+		}
+		_, got := k.do("GET", "/api/pulls/acme/web/8/decisions", "")
+		json.Unmarshal([]byte(got), &pq)
+		var out []string
+		for _, q := range pq.Questions {
+			if q.Answer != nil && q.Answer.Drafted() {
+				out = append(out, q.Answer.Draft)
+			}
+		}
+		return out
 	}
-	var drafts map[string]struct{ Body string }
-	_, got := k.do("GET", "/api/drafts", "")
-	json.Unmarshal([]byte(got), &drafts)
-	if drafts["acme/web#8"].Body != "Add a test, please" || len(drafts) != 1 {
-		t.Errorf("drafts = %s", got)
+	if code, got := k.do("POST", "/api/pulls/acme/web/8/changes", `{"body":"  Add a test, please  "}`); code != 200 || !strings.Contains(got, `"kept":true`) {
+		t.Fatalf("asking for changes: %d %s", code, got)
 	}
-	k.do("POST", "/api/pulls/acme/web/8/draft", `{"body":""}`)
-	if _, got := k.do("GET", "/api/drafts", ""); strings.TrimSpace(got) != "{}" {
-		t.Errorf("an empty draft is dropped: %s", got)
+	if d := drafted(); len(d) != 1 || d[0] != "Add a test, please" {
+		t.Errorf("the draft that waits: %q", d)
+	}
+	if _, got := k.do("GET", "/api/decisions", ""); !strings.Contains(got, "acme/web#8") {
+		t.Errorf("the draft does not wait in the inbox: %s", got)
+	}
+	k.do("POST", "/api/pulls/acme/web/8/changes", `{"body":"Add two tests"}`)
+	if d := drafted(); len(d) != 1 || d[0] != "Add two tests" {
+		t.Errorf("a new draft takes the place of the one that waited: %q", d)
+	}
+	k.do("POST", "/api/pulls/acme/web/8/changes", `{"body":""}`)
+	if d := drafted(); len(d) != 0 {
+		t.Errorf("an empty one drops it: %q", d)
+	}
+	if code, _ := k.do("POST", "/api/pulls/acme/web/9/changes", `{"body":"x"}`); code != 400 {
+		t.Errorf("a task's pull request is changed by its agent, not by a comment: %d", code)
 	}
 }

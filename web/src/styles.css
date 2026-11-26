@@ -15638,15 +15638,21 @@ a.ag-row.on:hover {
   align-self: stretch;
 }
 
+.rv-draft-link {
+  align-self: stretch;
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.rv-draft-link:hover {
+  background: var(--active);
+}
+
 .rv-left {
   padding: 6px 10px;
   font-size: 12px;
   text-decoration: none;
-}
-
-.rv-draft-buttons {
-  display: flex;
-  gap: 6px;
 }
 
 .rv-back {
@@ -15809,8 +15815,4 @@ a.ag-row.on:hover {
     display: flex;
     gap: 8px;
   }
-}
-
-.inner.brief > .rv-draft {
-  margin: 4px 0 16px;
 }

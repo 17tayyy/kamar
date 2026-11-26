@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PullLine, TaskLine } from "../src/api.ts";
 import type { Wait } from "../src/pages/Inbox.tsx";
-import { itemOf, noticeOf, run, StepFailed, stillWaiting, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "../src/review.ts";
+import type { PullQuestions } from "../src/api.ts";
+import { itemOf, noticeOf, pending, questionsOf, run, StepFailed, stillWaiting, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "../src/review.ts";
 
 const now = Date.parse("2026-11-26T12:00:00Z");
 
@@ -81,19 +82,17 @@ test("leaving for later or taking a batch apart does nothing", async () => {
     const steps = stepsOf(option(does), [pull(1), asks()]);
     assert.deepEqual(steps, []);
     const calls: string[] = [];
-    await run(steps, async (p) => void calls.push(p), () => calls.push("draft"));
+    await run(steps, async (p) => void calls.push(p));
     assert.deepEqual(calls, []);
   }
 });
 
-test("asking for changes on someone else's pull request publishes nothing: it keeps a draft", async () => {
+test("asking for changes on someone else's pull request publishes nothing: it drafts a review comment that waits", async () => {
   const steps = stepsOf(option("changes", { draft: "Add a test" }), [pull(7)], "Add a test, please");
-  assert.deepEqual(steps, [{ draft: "acme/web#7", text: "Add a test, please", item: "pull:acme/web#7:10:3:open" }]);
+  assert.deepEqual(steps, [{ call: "/pulls/acme/web/7/changes", body: { body: "Add a test, please" }, item: "pull:acme/web#7:10:3:open" }]);
   const calls: string[] = [];
-  const drafts: string[] = [];
-  await run(steps, async (p) => void calls.push(p), (pull, text) => void drafts.push(pull + ": " + text));
-  assert.deepEqual(calls, [], "nothing reaches kamar's server, nor GitHub through it");
-  assert.deepEqual(drafts, ["acme/web#7: Add a test, please"]);
+  await run(steps, async (p) => void calls.push(p));
+  assert.deepEqual(calls, ["/pulls/acme/web/7/changes"], "only the draft, which waits for the user's OK; nothing goes to /act");
 });
 
 test("asking for changes on a task's pull request tells its agent", () => {
@@ -159,13 +158,12 @@ test("a batch that fails half way says which failed and which merged, and a seco
     async (path) => {
       if (path.includes("/2/")) throw new Error("not mergeable");
     },
-    () => {},
   ).catch((e) => (failed = e));
   assert.ok(failed instanceof StepFailed);
   assert.equal(failed!.item, batch[1].key);
   assert.deepEqual(failed!.done, [batch[0].key]);
   assert.equal(failed!.message, "not mergeable");
-  const now = new Set([batch[1].key, batch[2].key]);
+  const now = [batch[1], batch[2]];
   assert.deepEqual(
     stillWaiting(batch, now).map((w) => w.key),
     [batch[1].key, batch[2].key],
@@ -184,4 +182,54 @@ test("the decisions of a pull request are read by what each says", () => {
   const it = itemOf(w, now);
   assert.equal(it.summary, "Uppercase · Three marks");
   assert.equal(it.title, "Greet in uppercase");
+});
+
+function decisionsWait(): Wait {
+  const pq = {
+    pull: "acme/web#8",
+    repo: "acme/web",
+    number: 8,
+    title: "Greet in uppercase",
+    author: "bo",
+    public: false,
+    updated: "",
+    questions: [
+      {
+        id: "q1",
+        decision: { what: "Uppercase", instead: "lowercase" },
+        ask: { question: "Uppercase", options: [{ label: "", do: "keep" }, { label: "", do: "change" }, { label: "", do: "talk" }], recommended: 2 },
+      },
+      { id: "q2", decision: { what: "Three marks" }, ask: { question: "Three marks", options: [], recommended: 1 }, answer: { choice: "keep" } },
+      { id: "changes-1", decision: { what: "The changes you ask for" }, ask: { question: "", options: [], recommended: 1 }, answer: { choice: "change", draft: "Add a test" } },
+    ],
+  } as unknown as PullQuestions;
+  return { key: "decisions:acme/web#8:q1,changes-1", type: "others", repo: "acme/web", kind: "decisions", at: "", decisions: pq };
+}
+
+test("each decision of a pull request that waits is a decision of the review, answered where it is", () => {
+  const w = decisionsWait();
+  if (w.kind !== "decisions") throw new Error();
+  const ds = questionsOf(w.key, w.decisions);
+  assert.deepEqual(
+    ds.map((d) => d.part),
+    ["q1", "changes-1"],
+    "the one answered is left out",
+  );
+  const [q1, draft] = ds;
+  assert.deepEqual(
+    q1.options.map((o) => o.does + (o.pd ? ":" + o.pd : "")),
+    ["decide:keep", "decide:change", "decide:talk", "later"],
+  );
+  assert.equal(q1.recommended, 2, "as kamar recommends");
+  assert.deepEqual(stepsOf(q1.options[1], [w]), [{ call: "/pulls/acme/web/8/decisions/q1", body: { option: 2 }, item: w.key }]);
+  assert.deepEqual(
+    draft.options.map((o) => o.does),
+    ["publish", "drop", "later"],
+  );
+  assert.equal(draft.options[0].draft, "Add a test");
+  assert.deepEqual(stepsOf(draft.options[0], [w], "Add a test, please"), [
+    { call: "/pulls/acme/web/8/decisions/changes-1/draft", body: { action: "publish", body: "Add a test, please" }, item: w.key },
+  ]);
+  assert.deepEqual(stepsOf(draft.options[1], [w]), [{ call: "/pulls/acme/web/8/decisions/changes-1/draft", body: { action: "drop" }, item: w.key }]);
+  assert.ok(!pending(w.decisions.questions[1]));
 });

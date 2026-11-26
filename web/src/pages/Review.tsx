@@ -2,7 +2,6 @@ import { ChevronRight, Circle, CircleCheck, CircleDot, ListChecks, RotateCcw, X 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, changed, useLive } from "../api";
 import { Chip, type Tone } from "../components/Chip";
-import { CommentDraft, keepDraft, useDrafts, type Drafts } from "../components/CommentDraft";
 import { Kbd } from "../components/Kbd";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
@@ -14,6 +13,10 @@ import {
   needsText,
   noticeOf,
   pathOf,
+  pending,
+  pullPath,
+  questionOf,
+  questionsOf,
   run,
   splitOf,
   StepFailed,
@@ -52,7 +55,7 @@ interface Kept {
   split: string[];
 }
 
-const idOf = (d: ReviewDecision) => d.items.join("|");
+const idOf = (d: ReviewDecision) => d.items.join("|") + (d.part ? "|" + d.part : "");
 
 function keptOf(key: string): Kept {
   try {
@@ -80,11 +83,27 @@ function mergeMethod(): string {
 }
 
 function label(o: ReviewOption): string {
+  if (o.pd) return o.pd === "change" ? t("pd.change", { instead: o.instead || "" }) : t(o.pd === "keep" ? "pd.keep" : "pd.talk");
+  if (o.does === "publish" || o.does === "drop") return t(o.does === "publish" ? "pd.publish" : "pd.drop");
   return o.label || t(("inboxReview.does." + o.does) as Key);
 }
 
 function effect(o: ReviewOption): string {
+  if (o.pd) return o.pd === "change" ? t(o.ours ? "pd.changeTask" : "pd.changeOther") : t(o.pd === "keep" ? "pd.keepDoes" : "pd.talkDoes");
   return o.effect || t(("inboxReview.effect." + o.does) as Key);
+}
+
+// draftOf is the review comment that waits on someone else's pull request of a decision, to ask for changes, as the
+// inbox has it now: what «Ask for changes» starts from.
+function draftOf(d: ReviewDecision, waits: Map<string, Wait>, now: Wait[]): string | undefined {
+  const pull = waitsOf(d, waits).flatMap((w) => (w.kind === "pull" ? [w.pull.pull] : []))[0];
+  if (!pull) return undefined;
+  for (const w of now) {
+    if (w.kind !== "decisions" || w.decisions.pull !== pull) continue;
+    const q = w.decisions.questions.find((x) => x.id.startsWith("changes-") && pending(x));
+    if (q?.answer?.draft) return q.answer.draft;
+  }
+  return undefined;
 }
 
 function outcomeText(o: Outcome): string {
@@ -106,8 +125,6 @@ export function Review({ inbox }: { inbox: InboxData }) {
   const [asideOpen, setAsideOpen] = useState(false);
   // looking says the user went back to a decision once all were taken, in place of the summary.
   const [looking, setLooking] = useState(false);
-  const { data: saved } = useDrafts();
-  const drafts: Drafts = saved || {};
   const loaded = inbox.ready;
 
   const snapshot = () => {
@@ -171,9 +188,19 @@ export function Review({ inbox }: { inbox: InboxData }) {
 
   const review = answer?.state === "ready" ? answer.review : undefined;
   const waits = input?.waits || new Map<string, Wait>();
-  const queue = useMemo(() => (review?.decisions || []).flatMap((d) => (kept.split.includes(idOf(d)) ? splitOf(d, waits) : [d])), [review, kept.split, waits]);
+  // The row of a pull request's decisions goes as a decision for each of its questions, with their own options.
+  const queue = useMemo(
+    () =>
+      (review?.decisions || []).flatMap((d) => {
+        const w = d.items.length === 1 ? waits.get(d.items[0]) : undefined;
+        if (w?.kind === "decisions") return questionsOf(w.key, w.decisions);
+        return kept.split.includes(idOf(d)) ? splitOf(d, waits) : [d];
+      }),
+    [review, kept.split, waits],
+  );
   const now = new Set(inbox.waits.map((w) => w.key));
-  const goneElsewhere = (d: ReviewDecision) => loaded && !kept.outcomes[idOf(d)] && d.items.every((id) => !now.has(id));
+  const goneElsewhere = (d: ReviewDecision) =>
+    loaded && !kept.outcomes[idOf(d)] && (d.part ? !pending(questionOf(d, inbox.waits)) : d.items.every((id) => !now.has(id)));
   const decided = (d: ReviewDecision) => !!kept.outcomes[idOf(d)] || goneElsewhere(d);
   const done = queue.filter(decided).length;
   const current = queue[Math.min(at, Math.max(queue.length - 1, 0))];
@@ -209,8 +236,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
   const choose = (o: ReviewOption) => {
     if (!current || decided(current)) return;
     if (needsText(o)) {
-      const own = waitsOf(current, waits).flatMap((w) => (w.kind === "pull" && drafts[w.pull.pull] ? [drafts[w.pull.pull].body] : []))[0];
-      setWriting({ option: o, text: own || o.draft || "" });
+      setWriting({ option: o, text: (o.does === "changes" && draftOf(current, waits, inbox.waits)) || o.draft || "" });
       return;
     }
     act(current, o, "");
@@ -220,7 +246,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
     // What was done since the page opened, as a pull request of a batch that merged before another failed, is not
     // done again.
     const all = waitsOf(d, waits);
-    const targets = loaded && o.does !== "look" ? stillWaiting(all, now) : all;
+    const targets = loaded && o.does !== "look" ? stillWaiting(all, inbox.waits) : all;
     if (!targets.length) {
       decide(d, { does: o.does, label: label(o) });
       setAt(nextPending(at));
@@ -247,21 +273,11 @@ export function Review({ inbox }: { inbox: InboxData }) {
     setWriting(undefined);
     setAt(nextPending(here));
     if (o.does === "later") return;
-    if (steps.every((s) => "draft" in s)) {
-      run(steps, api, keepDraft).then(
-        () => toast(t("inboxReview.done.draft"), { sub: d.title }),
-        (e) => {
-          decide(d, undefined);
-          toast((e as Error).message, { kind: "error", sub: d.title });
-        },
-      );
-      return;
-    }
     later(
       label(o),
       async () => {
         try {
-          await run(steps, api, keepDraft);
+          await run(steps, api);
           changed();
         } catch (e) {
           decide(d, undefined);
@@ -459,7 +475,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
               </a>
             </div>
           )}
-          {finished && !looking && <Finished queue={queue} kept={kept} waits={waits} drafts={drafts} />}
+          {finished && !looking && <Finished queue={queue} kept={kept} waits={waits} now={inbox.waits} />}
           {finished && looking && (
             <div className="rv-card rv-back">
               <button className="rv-link" onClick={() => setLooking(false)}>
@@ -482,7 +498,6 @@ export function Review({ inbox }: { inbox: InboxData }) {
               onWrite={(text) => setWriting((w) => w && { ...w, text })}
               onCancel={() => setWriting(undefined)}
               onSend={send}
-              drafts={drafts}
             />
           )}
           {asides.length > 0 && (
@@ -567,7 +582,6 @@ function DecisionCard({
   onWrite,
   onCancel,
   onSend,
-  drafts,
 }: {
   d: ReviewDecision;
   waits: Map<string, Wait>;
@@ -581,11 +595,9 @@ function DecisionCard({
   onWrite: (text: string) => void;
   onCancel: () => void;
   onSend: () => void;
-  drafts: Drafts;
 }) {
   const ws = waitsOf(d, waits);
   const pulls = ws.flatMap((w) => (w.kind === "pull" ? [w.pull] : []));
-  const draftPulls = writing ? [] : pulls.filter((p) => !p.task && drafts[p.pull]);
   const off = !!outcome || gone;
   const draft = writing?.option.does === "changes" && ws.some(draftOnly);
   const toAgent = writing?.option.does === "changes" && !draft;
@@ -635,14 +647,11 @@ function DecisionCard({
           <CircleCheck size={15} /> {outcome ? outcomeText(outcome) : t("inboxReview.done.gone")}
         </div>
       )}
-      {draftPulls.map((p) => (
-        <CommentDraft key={p.pull} pull={p.pull} draft={drafts[p.pull]} />
-      ))}
       {writing ? (
         <div className="rv-write">
           <div className="rv-write-head">
             <b>{label(writing.option)}</b>
-            <span className="faint">{draft ? t("inboxReview.draftNote") : toAgent ? t("inboxReview.toAgent") : effect(writing.option)}</span>
+            <span className="faint">{draft || writing.option.does === "publish" ? t("pd.draftHint") : toAgent ? t("inboxReview.toAgent") : effect(writing.option)}</span>
           </div>
           <textarea
             className="textarea"
@@ -707,14 +716,18 @@ function Finished({
   queue,
   kept,
   waits,
-  drafts,
+  now,
 }: {
   queue: ReviewDecision[];
   kept: Kept;
   waits: Map<string, Wait>;
-  drafts: Drafts;
+  now: Wait[];
 }) {
-  const pending = queue.flatMap((d) => waitsOf(d, waits).flatMap((w) => (w.kind === "pull" && drafts[w.pull.pull] ? [w.pull] : [])));
+  // The review comments that wait for the user's OK on the pull requests of the review, which their page publishes.
+  const pulls = new Set(queue.flatMap((d) => waitsOf(d, waits).flatMap((w) => (w.kind === "pull" ? [w.pull.pull] : w.kind === "decisions" ? [w.decisions.pull] : []))));
+  const drafts = now.flatMap((w) =>
+    w.kind === "decisions" && pulls.has(w.decisions.pull) && w.decisions.questions.some((q) => q.answer?.draft && pending(q)) ? [w.decisions] : [],
+  );
   const taken = queue.filter((d) => kept.outcomes[idOf(d)]);
   const sum = tally(
     taken.map((d) => kept.outcomes[idOf(d)]),
@@ -732,8 +745,14 @@ function Finished({
         ))}
         {gone > 0 && <li>{tn("inboxReview.sum.gone", gone)}</li>}
       </ul>
-      {pending.map((p) => (
-        <CommentDraft key={p.pull} pull={p.pull} draft={drafts[p.pull]} title={p.title} />
+      {drafts.map((pq) => (
+        <a key={pq.pull} className="rv-draft rv-draft-link" {...link(pullPath(pq.pull))}>
+          <b>{t("pd.draft")}</b>
+          <span>
+            #{pq.number} {pq.title}
+          </span>
+          <span className="faint">{t("inboxReview.draftOnPull")}</span>
+        </a>
       ))}
       <a className="btn primary" {...link("/")}>
         {t("inboxReview.back")}

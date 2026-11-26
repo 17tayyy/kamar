@@ -10,8 +10,10 @@ anew on Redo or when that changes. On the left, the queue (done, current, pendin
 in the middle, one decision; 1 to 4 pick, J and K move, Esc leaves. Picking does what the rest of the app does, after
 the five seconds of the undo toast: merge at the head the user saw, answer the task, approve or reject the proposal,
 take the release to prepare it; «Leave it for later» does nothing. «Ask for changes» on someone else's pull request
-keeps a draft on kamar's server (`POST /api/pulls/<pull>/draft`, `GET /api/drafts`), shown in the review and on the
-pull request's page, and published on GitHub only with Publish. On a phone, one card at a time under a bar of
+drafts a review comment (`POST /api/pulls/<pull>/changes`) that waits with the drafts of the pull request's decisions:
+on its page, in the inbox and in the review, published on GitHub only with Publish. Each decision of a pull request that
+waits (the inbox's `decisions:` rows) is a decision of the review with its own options, answered with
+`POST /api/pulls/<pull>/decisions/<id>`. On a phone, one card at a time under a bar of
 steps, and what does not need the user at the bottom.
 
 ## Sub-features
@@ -47,9 +49,9 @@ Preconditions:
   undo toast: `$V cli after -- kamar task $A` says `queued`), `press=j`, `press=4` on a decision leaves it for later
   (nothing reaches the API), and the merge of the batch with `press=1`. With every decision taken, `.rv-finished`
   says what came of it, with each draft left and its Publish; a click on the queue opens a decision again.
-- **A draft, not published.** Pick «Ask for changes» on #8, fill `.rv-write textarea`, Keep the draft; `$V api GET
-  /drafts` has it and the server log shows no `act` call; `/pulls/verify-kamar-seed/demo/8` shows it with Publish and
-  Discard.
+- **A draft, not published.** Pick «Ask for changes» on #8, fill `.rv-write textarea`, Keep the draft;
+  `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` has it as a question with a draft that waits, no `act` call
+  went out, and `/pulls/verify-kamar-seed/demo/8` shows it to edit, Publish or Drop.
 - **On a phone.** `VK_SIZE=390x844 VK_LOCALE=es-ES $V browse review-phone goto=/review "expect=.rv-steps" "click=.rv-phone-aside-head" sleep=400 shot=card`.
 
 ## Gotchas
@@ -58,6 +60,6 @@ Preconditions:
   in a toast, which takes the decision back. To see the review go on past a merge, answer `/act` in the browser with
   a script of your own on the run's Chromium (see the note on a Playwright of one's own), and say so in log.md.
 - What the user decided is kept on the device by the review's key (`kamar:review:<key>` in localStorage): a new browse
-  starts from none. Drafts are on the server: `$V api GET /drafts`.
+  starts from none. Drafts wait on the server: `$V api GET /pulls/verify-kamar-seed/demo/8/decisions`.
 - The double puts the questions first: wait for a title of the queue with `:has-text`, never for the first one.
 - The review is of what the inbox held when the page opened: «N new since» says what came after, Redo takes it in.

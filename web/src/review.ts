@@ -1,11 +1,13 @@
-import type { Decision } from "./api";
+import type { Decision, PullQuestion, PullQuestions } from "./api";
 import type { Wait } from "./pages/Inbox";
 
 // The review of the inbox: what an agent prepared from what waits for the user, as kamar keeps it, and what each of
 // its options does through the routes the rest of the app uses. Nothing here touches the page, so that it can be
 // tested on its own.
 
-export type Does = "merge" | "changes" | "answer" | "reply" | "approve" | "reject" | "apply" | "prepare" | "split" | "look" | "later";
+// decide, publish and drop are the options of a question about a decision of a pull request, and of the review comment
+// that waits for the user's OK, which the page makes of the inbox's own rows.
+export type Does = "merge" | "changes" | "answer" | "reply" | "approve" | "reject" | "apply" | "prepare" | "split" | "look" | "later" | "decide" | "publish" | "drop";
 
 export interface ReviewOption {
   label: string;
@@ -13,6 +15,12 @@ export interface ReviewOption {
   does: Does;
   answer?: number;
   draft?: string;
+  // question and pd are, on a question about a decision of a pull request, its id and what the option does.
+  question?: string;
+  pd?: "keep" | "change" | "talk";
+  instead?: string;
+  // ours says the pull request is one of kamar's tasks, whose agent changes what the user wants changed.
+  ours?: boolean;
 }
 
 export interface ReviewDecision {
@@ -26,6 +34,8 @@ export interface ReviewDecision {
   options: ReviewOption[];
   recommended: number;
   fallback?: boolean;
+  // part is the question of a pull request's decisions this decision is about, when it is about one of them.
+  part?: string;
 }
 
 export interface ReviewAside {
@@ -167,11 +177,8 @@ export function noticeOf(n: NoticeLine, now = Date.now()): ReviewNotice {
   return { key: n.key, kind: n.group, text: n.detail ? `${n.title} (${n.detail})` : n.title, age: age(n.at, now) };
 }
 
-// Step is one thing an option does: a call to kamar, a draft kept on this device, or a page to open.
-export type Step =
-  | { call: string; body: Record<string, unknown>; item: string }
-  | { draft: string; text: string; item: string }
-  | { open: string; item: string };
+// Step is one thing an option does: a call to kamar, or a page to open.
+export type Step = { call: string; body: Record<string, unknown>; item: string } | { open: string; item: string };
 
 // Target is what an option acts on: the wait it decides.
 export type Target = Wait;
@@ -183,7 +190,7 @@ export function pullPath(pull: string): string {
 // needsText says whether an option takes words from the user before it can do anything: asking for changes and
 // answering a question in words.
 export function needsText(o: ReviewOption): boolean {
-  return o.does === "changes" || o.does === "reply";
+  return o.does === "changes" || o.does === "reply" || o.does === "publish";
 }
 
 // draftOnly says whether asking for changes on a pull request leaves a draft only: someone else's, which kamar does
@@ -193,7 +200,8 @@ export function draftOnly(w: Target): boolean {
 }
 
 // stepsOf are what an option does on its waits, with what the user wrote when it takes words. Leaving for later and
-// taking a batch apart do nothing; asking for changes on someone else's pull request only keeps a draft. It throws
+// taking a batch apart do nothing; asking for changes on someone else's pull request only drafts a review comment,
+// which waits with those of its decisions until the user publishes it. It throws
 // when the option cannot be done on a wait, such as merging a pull request whose head kamar does not know.
 export function stepsOf(o: ReviewOption, targets: Target[], text = "", method = "squash"): Step[] {
   const out: Step[] = [];
@@ -209,7 +217,20 @@ export function stepsOf(o: ReviewOption, targets: Target[], text = "", method = 
         if (w.kind !== "pull") throw new Error("changes:" + w.key);
         // A task's own agent makes the changes asked of its pull request; anyone else's gets a draft comment.
         if (w.pull.task) out.push({ call: `/tasks/${w.pull.task}/answer`, body: { answer: words }, item: w.key });
-        else out.push({ draft: w.pull.pull, text: words, item: w.key });
+        else out.push({ call: pullPath(w.pull.pull) + "/changes", body: { body: words }, item: w.key });
+        break;
+      case "decide":
+        if (w.kind !== "decisions" || !o.question || !o.answer) throw new Error("decide:" + w.key);
+        out.push({ call: `${pullPath(w.decisions.pull)}/decisions/${o.question}`, body: { option: o.answer }, item: w.key });
+        break;
+      case "publish":
+      case "drop":
+        if (w.kind !== "decisions" || !o.question) throw new Error(o.does + ":" + w.key);
+        out.push({
+          call: `${pullPath(w.decisions.pull)}/decisions/${o.question}/draft`,
+          body: o.does === "publish" ? { action: "publish", body: words } : { action: "drop" },
+          item: w.key,
+        });
         break;
       case "answer":
         if ((w.kind !== "ask" && w.kind !== "task") || !w.task.decision?.options.some((x) => x.option === o.answer)) throw new Error("answer:" + w.key);
@@ -277,19 +298,14 @@ export class StepFailed extends Error {
   }
 }
 
-// run does an option's steps in order, the calls through call and the drafts through keep, and says the pages to
-// open. A step that fails stops it with a StepFailed.
-export async function run(
-  steps: Step[],
-  call: (path: string, body: unknown) => Promise<unknown>,
-  keep: (pull: string, text: string) => unknown,
-): Promise<string[]> {
+// run does an option's steps in order, the calls through call, and says the pages to open. A step that fails stops
+// it with a StepFailed.
+export async function run(steps: Step[], call: (path: string, body: unknown) => Promise<unknown>): Promise<string[]> {
   const open: string[] = [];
   const done: string[] = [];
   for (const s of steps) {
     try {
       if ("call" in s) await call(s.call, s.body);
-      else if ("draft" in s) await keep(s.draft, s.text);
       else open.push(s.open);
     } catch (e) {
       throw new StepFailed(e as Error, s.item, done);
@@ -299,10 +315,64 @@ export async function run(
   return open;
 }
 
-// stillWaiting are the waits of a decision the inbox still has, by its keys now: those done since, as a pull request
-// of a batch that merged before another failed, are not done twice.
-export function stillWaiting(targets: Target[], now: Set<string>): Target[] {
-  return targets.filter((w) => now.has(w.key));
+// stillWaiting are the waits of a decision the inbox still has, as it is now: those done since, as a pull request of a
+// batch that merged before another failed, are not done twice. The row of a pull request's decisions changes its key
+// as they are answered, so it is found by its pull request.
+export function stillWaiting(targets: Target[], now: Target[]): Target[] {
+  return targets.flatMap((w) => {
+    const found = w.kind === "decisions" ? now.find((x) => x.kind === "decisions" && x.decisions.pull === w.decisions.pull) : now.find((x) => x.key === w.key);
+    return found ? [found] : [];
+  });
+}
+
+// questionOf is the question of a pull request's decisions a decision of the review is about, as the inbox has it now.
+export function questionOf(d: ReviewDecision, now: Target[]): PullQuestion | undefined {
+  if (!d.part) return undefined;
+  // The row's key is decisions:<owner/name#n>:<ids>.
+  const pull = d.items[0]?.split(":")[1];
+  const pq = now.flatMap((w) => (w.kind === "decisions" && w.decisions.pull === pull ? [w.decisions] : []))[0];
+  return pq?.questions.find((q) => q.id === d.part);
+}
+
+// pending says whether a question about a decision of a pull request still waits for the user: unanswered, left to
+// talk over, or with a review comment that waits for their OK.
+export function pending(q?: PullQuestion): boolean {
+  if (!q) return false;
+  const a = q.answer;
+  return !a || a.choice === "talk" || (!!a.draft && !a.posted && !a.dropped);
+}
+
+// questionsOf makes of the row of a pull request's decisions a decision of the review for each question that waits:
+// leave it, change it or talk it over, as kamar recommends; or, for a review comment that waits, publish it as the
+// user leaves it, or drop it.
+export function questionsOf(key: string, pq: PullQuestions): ReviewDecision[] {
+  const out: ReviewDecision[] = [];
+  for (const q of pq.questions) {
+    if (!pending(q)) continue;
+    const a = q.answer;
+    const base = { items: [key], part: q.id, title: q.decision.what, why: "", unasked: "", facts: [], fallback: true };
+    if (a && a.choice !== "talk") {
+      out.push({
+        ...base,
+        summary: a.draft || "",
+        question: "",
+        options: [{ ...opt("publish"), question: q.id, draft: a.draft }, { ...opt("drop"), question: q.id }, opt("later")],
+        recommended: 1,
+      });
+      continue;
+    }
+    const options: ReviewOption[] = q.ask.options.flatMap((o, i) =>
+      o.do === "talk" && a?.choice === "talk" ? [] : [{ ...opt("decide"), question: q.id, answer: i + 1, pd: o.do, instead: q.decision.instead, ours: !!pq.task }],
+    );
+    out.push({
+      ...base,
+      summary: q.ask.context || "",
+      question: q.ask.question,
+      options: [...options, opt("later")].slice(0, 4),
+      recommended: Math.max(1, options.findIndex((o) => o.answer === q.ask.recommended) + 1),
+    });
+  }
+  return out;
 }
 
 // splitOf takes a batch apart: a decision for each of its waits, with the options each has on its own, and the
@@ -369,7 +439,7 @@ export function tally(outcomes: Outcome[], sizes: number[]): Record<"merged" | "
     const n = sizes[i] || 1;
     if (o.does === "merge") out.merged += n;
     else if (o.does === "answer" || o.does === "reply") out.answered += n;
-    else if (o.does === "approve" || o.does === "reject" || o.does === "apply") out.decided += n;
+    else if (o.does === "approve" || o.does === "reject" || o.does === "apply" || o.does === "decide" || o.does === "publish" || o.does === "drop") out.decided += n;
     else if (o.does === "changes" && o.draft) out.drafts += n;
     else if (o.does === "changes") out.asked += n;
     else if (o.does === "prepare") out.prepared += n;

@@ -168,6 +168,7 @@ export function useInbox(on: boolean): InboxData {
       [open, openError, "/pulls?state=open"],
       [happened, happenedError, "/happened"],
       [saved, savedError, "/inbox/marks"],
+      [decided, decidedError, "/decisions"],
     ];
     const read = new Set(saved?.read || []);
     const gone = new Set(saved?.gone || []);
