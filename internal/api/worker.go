@@ -385,8 +385,9 @@ func (s *Server) workReport(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
-// workLive keeps what the worktree of a task a computer runs changes now, for its Changes to show while it runs. It
-// tells no app: the Changes of a running task ask for it themselves.
+// workLive keeps what the worktree of a task a computer runs changes now, for its Changes to show while it runs, or,
+// with none, that the computer looked and found it the same. It tells no app: the Changes of a running task ask for it
+// themselves.
 func (s *Server) workLive(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.workTask(w, r)
 	if !ok {
@@ -396,8 +397,8 @@ func (s *Server) workLive(w http.ResponseWriter, r *http.Request) {
 		Changes json.RawMessage `json:"changes"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*config.MaxLiveMB<<20))
-	if err := dec.Decode(&in); err != nil || len(in.Changes) == 0 || in.Changes[0] != '{' {
-		fail(w, http.StatusBadRequest, errors.New("send what the task's worktree changes as a JSON object in changes"))
+	if err := dec.Decode(&in); err != nil || (len(in.Changes) > 0 && in.Changes[0] != '{' && string(in.Changes) != "null") {
+		fail(w, http.StatusBadRequest, errors.New("send what the task's worktree changes as a JSON object in changes, or none when it is the same"))
 		return
 	}
 	if err := s.Store.LiveChanges(t.ID, in.Changes); err != nil {

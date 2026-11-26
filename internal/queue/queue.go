@@ -72,7 +72,8 @@ type Record interface {
 	Progress(id string, report json.RawMessage) error
 	// SetPlanned makes what a running task asks the task its planner made of its issue.
 	SetPlanned(id, text string) error
-	// LiveChanges keeps what a running task's worktree changes now, as LiveChanges in JSON.
+	// LiveChanges keeps what a running task's worktree changes now, as LiveChanges in JSON; with none, that it is still
+	// what it last kept.
 	LiveChanges(id string, changes json.RawMessage) error
 }
 

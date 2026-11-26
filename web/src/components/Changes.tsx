@@ -628,18 +628,23 @@ export function Changes({ repo, number, url }: { repo: string; number: string; h
   return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
 }
 
-// LiveTag says the changes are those of a task that runs, as they were a moment ago.
-function LiveTag({ at }: { at: string }) {
+// LiveTag says the changes are those of a task that runs, as its computer last looked, a moment ago; or, when it has
+// not looked for a while, that nothing came from it since. It counts by the server's clock, which seen and now are.
+function LiveTag({ seen, now, every }: { seen: string; now: string; every: number }) {
   const [, tick] = useState(0);
+  const skew = useMemo(() => Date.now() - new Date(now).getTime(), [now]);
   useEffect(() => {
     const timer = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const s = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 1000));
+  const at = new Date(seen).getTime();
+  const s = Math.max(0, Math.round((Date.now() - skew - at) / 1000));
+  const stale = s > Math.max(3 * every, 30);
+  const when = new Date(at + skew).toISOString();
   return (
-    <span className="cd-live" title={new Date(at).toLocaleString()}>
-      <span className="cd-live-dot pulse" aria-hidden="true" />
-      {s < 60 ? t("changes.live", { s }) : t("changes.liveAgo", { ago: ago(at) })}
+    <span className={"cd-live" + (stale ? " stale" : "")} title={new Date(at + skew).toLocaleString()}>
+      <span className={"cd-live-dot" + (stale ? "" : " pulse")} aria-hidden="true" />
+      {stale ? t("changes.stale", { ago: ago(when) }) : s < 60 ? t("changes.live", { s }) : t("changes.liveAgo", { ago: ago(when) })}
     </span>
   );
 }
@@ -648,9 +653,12 @@ interface TaskChangesData {
   files: Patch[];
   commits: { sha: string; subject: string; author: string; date: string }[];
   rounds?: { number: number; files: Patch[] }[];
-  // live says they are what the task's worktree changes now, as it was at at, while it runs.
+  // live says they are what the task's worktree changes now, while it runs: as it was at at, by its computer's clock,
+  // which last looked at seen, by the server's, whose time was now.
   live?: boolean;
   at?: string;
+  seen?: string;
+  now?: string;
   // every is how often, in seconds, to ask again while the task runs; 0 when they do not follow it.
   every?: number;
 }
@@ -684,9 +692,9 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
   };
   const rounds = data.rounds || [];
   const shown = round ? rounds.find((r) => r.number === round)?.files || data.files : data.files;
-  const live = running && data.live && data.at;
+  const live = running && data.live && data.seen && data.now;
   const bar = live ? (
-    <LiveTag at={data.at!} />
+    <LiveTag seen={data.seen!} now={data.now!} every={every} />
   ) : (
     rounds.length > 1 && (
       <div className="seg" role="group" aria-label={t("changes.round", { n: "" })}>

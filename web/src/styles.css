@@ -8532,6 +8532,10 @@ tr.ctx-on > td {
   flex: none;
 }
 
+.cd-live.stale .cd-live-dot {
+  background: var(--text-4);
+}
+
 .cd-file-head .cd-touched {
   flex: none;
   font-size: 11.5px;

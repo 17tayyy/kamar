@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,5 +84,55 @@ func TestLiveOfAWorktreeThatChangesNothing(t *testing.T) {
 	now, err := Worktree{Dir: dir, Base: "main"}.Live(context.Background(), 1<<20)
 	if err != nil || len(now.Files) != 0 || now.Files == nil || now.Commits == nil {
 		t.Errorf("Live = %+v, %v", now, err)
+	}
+}
+
+func TestLiveKeepsTheNewFilesWrittenLast(t *testing.T) {
+	dir := source(t)
+	old := time.Now().Add(-time.Hour)
+	for i := range liveUntracked + 20 {
+		path := filepath.Join(dir, fmt.Sprintf("a%03d.txt", i))
+		os.WriteFile(path, []byte("x\n"), 0o644)
+		os.Chtimes(path, old, old)
+	}
+	last := filepath.Join(dir, "z-last.txt")
+	os.WriteFile(last, []byte("newest\n"), 0o644)
+	now, err := Worktree{Dir: dir, Base: "main"}.Live(context.Background(), 1<<20)
+	if err != nil || len(now.Files) != liveUntracked || now.Files[0].Path != "z-last.txt" || now.Files[0].Patch == "" {
+		t.Fatalf("%d files, first %+v, %v", len(now.Files), now.Files[0], err)
+	}
+}
+
+func TestTheStampChangesOnlyWithWhatLiveReads(t *testing.T) {
+	ctx := context.Background()
+	dir := source(t)
+	w := Worktree{Dir: dir, Base: "main"}
+	stamp := func() string {
+		t.Helper()
+		s, err := w.Stamp(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	clean := stamp()
+	if stamp() != clean {
+		t.Fatal("the stamp of a worktree that did not change changed")
+	}
+	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("a\n"), 0o644)
+	added := stamp()
+	if added == clean {
+		t.Error("a new file did not change the stamp")
+	}
+	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("ab\n"), 0o644)
+	if stamp() == added {
+		t.Error("a new file that grew did not change the stamp")
+	}
+	os.WriteFile(filepath.Join(dir, "README.md"), []byte("changed\n"), 0o644)
+	edited := stamp()
+	run(t, dir, "git", "add", ".")
+	run(t, dir, "git", "commit", "--quiet", "-m", "more")
+	if s := stamp(); s == edited || s == clean {
+		t.Error("a commit did not change the stamp")
 	}
 }

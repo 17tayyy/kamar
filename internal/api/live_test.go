@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -44,6 +45,24 @@ func TestTheChangesOfARunningTaskAreWhatItsWorktreeChangesNow(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, `"live":true`) || !strings.Contains(body, `"new.go"`) || strings.Contains(body, `"old.go"`) ||
 		!strings.Contains(body, `"at":"2026-01-02T03:04:06Z"`) || !strings.Contains(body, `"touched":"2026-01-02T03:04:05Z"`) || !strings.Contains(body, `"subject":"Start"`) {
 		t.Errorf("the changes of the running task = %d %s", code, body)
+	}
+
+	var first struct{ Seen, Now time.Time }
+	json.Unmarshal([]byte(body), &first)
+	if first.Seen.IsZero() || first.Now.Before(first.Seen) {
+		t.Errorf("when the computer last looked = %s, now %s", first.Seen, first.Now)
+	}
+	k.s.Store.DB().Exec(`UPDATE live_changes SET at = '2026-01-01T00:00:00Z'`)
+	k.token = desk.Token
+	if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/live", `{"changes":null}`); code != http.StatusOK {
+		t.Fatalf("saying the changes are the same = %d %s", code, body)
+	}
+	k.token = person
+	_, body = k.do("GET", "/api/tasks/"+task.ID+"/changes", "")
+	var again struct{ Seen time.Time }
+	json.Unmarshal([]byte(body), &again)
+	if !again.Seen.After(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) || !strings.Contains(body, `"new.go"`) {
+		t.Errorf("after the computer looked again = %s", body)
 	}
 
 	if err := k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Changes":[{"path":"final.go","status":"added"}]}`), ""); err != nil {

@@ -415,8 +415,8 @@ func (r Recorder) Progress(id string, report json.RawMessage) error {
 	})
 }
 
-// LiveChanges sends what the worktree of a task this computer runs changes now, once: the next reading sends it again
-// if this one does not reach the server.
+// LiveChanges sends what the worktree of a task this computer runs changes now, or, with none, that it is the same,
+// once: the next reading sends it again if this one does not reach the server.
 func (r Recorder) LiveChanges(id string, changes json.RawMessage) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

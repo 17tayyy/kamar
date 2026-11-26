@@ -20,7 +20,7 @@ type LiveChanges struct {
 }
 
 // live sends, every so often while a task runs, what its worktree changes over its base, when that changed since it
-// last sent it.
+// last sent it, and otherwise that it is still what it sent.
 type live struct {
 	record  Record
 	id      string
@@ -30,6 +30,8 @@ type live struct {
 	mu      sync.Mutex
 	wt      repo.Worktree
 	sent    [sha256.Size]byte
+	stamp   string
+	ever    bool
 	stopped chan struct{}
 	done    chan struct{}
 }
@@ -68,7 +70,8 @@ func (l *live) at(wt repo.Worktree) {
 	l.mu.Unlock()
 }
 
-// send reads the worktree and records what it changes, unless it is what it sent last.
+// send reads the worktree and records what it changes, unless it is what it sent last: then it only says it looked.
+// Git's status, cheaper than the diffs, tells first whether anything may have changed.
 func (l *live) send(ctx context.Context) {
 	l.mu.Lock()
 	wt := l.wt
@@ -78,12 +81,22 @@ func (l *live) send(ctx context.Context) {
 	}
 	rctx, cancel := context.WithTimeout(ctx, max(l.every, 30*time.Second))
 	defer cancel()
+	stamp, err := wt.Stamp(rctx)
+	if err != nil {
+		return
+	}
+	if l.ever && stamp == l.stamp {
+		_ = l.record.LiveChanges(l.id, nil)
+		return
+	}
 	now, err := wt.Live(rctx, l.limit)
 	if err != nil {
 		return
 	}
 	sum := fingerprint(now)
-	if sum == l.sent {
+	if l.ever && sum == l.sent {
+		l.stamp = stamp
+		_ = l.record.LiveChanges(l.id, nil)
 		return
 	}
 	data, err := json.Marshal(LiveChanges{Live: now, At: time.Now().UTC()})
@@ -97,7 +110,7 @@ func (l *live) send(ctx context.Context) {
 		}
 	}
 	if err := l.record.LiveChanges(l.id, data); err == nil {
-		l.sent = sum
+		l.sent, l.stamp, l.ever = sum, stamp, true
 	}
 }
 

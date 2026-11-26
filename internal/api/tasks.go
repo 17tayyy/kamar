@@ -45,8 +45,9 @@ func (s *Server) taskChanges(w http.ResponseWriter, r *http.Request) {
 				if now.Commits == nil {
 					now.Commits = []repo.Made{}
 				}
+				// seen is when its run last looked, and now this server's time, for the page to count from them.
 				reply(w, http.StatusOK, map[string]any{"files": now.Files, "commits": now.Commits, "pr": t.PRURL,
-					"rounds": []any{}, "live": true, "at": now.At, "every": every})
+					"rounds": []any{}, "live": true, "at": now.At, "seen": at, "now": time.Now().UTC(), "every": every})
 				return
 			}
 		}

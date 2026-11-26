@@ -20,7 +20,9 @@ type liveRecord struct {
 	Record
 	mu   sync.Mutex
 	sent []LiveChanges
-	down bool
+	// looked counts the sends that only said the changes are the same.
+	looked int
+	down   bool
 }
 
 func (r *liveRecord) LiveChanges(_ string, data json.RawMessage) error {
@@ -28,6 +30,10 @@ func (r *liveRecord) LiveChanges(_ string, data json.RawMessage) error {
 	defer r.mu.Unlock()
 	if r.down {
 		return os.ErrDeadlineExceeded
+	}
+	if data == nil {
+		r.looked++
+		return nil
 	}
 	var c LiveChanges
 	if err := json.Unmarshal(data, &c); err != nil {
@@ -65,8 +71,8 @@ func TestTheLiveChangesGoOnlyWhenTheyChanged(t *testing.T) {
 	l.at(repo.Worktree{Dir: dir, Base: "main"})
 	l.send(ctx)
 	l.send(ctx)
-	if rec.count() != 1 || len(rec.sent[0].Files) != 0 {
-		t.Fatalf("a worktree that changes nothing was sent %d times: %+v", rec.count(), rec.sent)
+	if rec.count() != 1 || len(rec.sent[0].Files) != 0 || rec.looked != 1 {
+		t.Fatalf("a worktree that changes nothing was sent %d times, and said the same %d: %+v", rec.count(), rec.looked, rec.sent)
 	}
 
 	path := filepath.Join(dir, "new.go")
@@ -88,8 +94,8 @@ func TestTheLiveChangesGoOnlyWhenTheyChanged(t *testing.T) {
 	later := time.Now().Add(time.Minute)
 	os.Chtimes(path, later, later)
 	l.send(ctx)
-	if rec.count() != 2 {
-		t.Error("a file written again with the same text was sent again")
+	if rec.count() != 2 || rec.looked != 2 {
+		t.Errorf("a file written again with the same text was sent again: %d sends, %d said the same", rec.count(), rec.looked)
 	}
 
 	rec.down = true
