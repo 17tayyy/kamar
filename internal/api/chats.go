@@ -106,8 +106,21 @@ func (s *Server) workerWoken(device string) <-chan struct{} {
 type drafts struct {
 	mu sync.Mutex
 	of map[string]*draft
-	// tools is the tool each conversation's Claude Code is using now, which the list of conversations shows.
-	tools map[string]string
+	// tools are the calls to tools each conversation's Claude Code has open, in the order it made them, which the list of
+	// conversations shows by the latest.
+	tools map[string][]openTool
+}
+
+// openTool is a call to a tool whose result has not come yet.
+type openTool struct{ id, name string }
+
+// toolNow is the tool a conversation's Claude Code uses now, the latest it called of those still open; the caller
+// holds s.drafts.mu.
+func (s *Server) toolNow(id string) string {
+	if open := s.drafts.tools[id]; len(open) > 0 {
+		return open[len(open)-1].name
+	}
+	return ""
 }
 
 // draft is the fragments written after the kept event after, joined by block.
@@ -161,27 +174,29 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 // usingTool follows the tool a conversation's Claude Code uses now, and tells the apps when it changes, as chat: not as
 // changed, which would have every app load its lists again on each call; the caller holds s.drafts.mu.
 func (s *Server) usingTool(id string, e chat.Event) {
-	now, was := s.drafts.tools[id], s.drafts.tools[id]
+	was := s.toolNow(id)
+	open := s.drafts.tools[id]
 	switch e.Kind {
 	case chat.ToolUse:
-		now = e.Tool
-	case chat.ToolResult, chat.Notice, chat.TurnEnd:
-		now = ""
+		open = append(open, openTool{e.ToolID, e.Tool})
+	case chat.ToolResult:
+		open = slices.DeleteFunc(open, func(t openTool) bool { return t.id == e.ToolID })
+	case chat.Notice, chat.TurnEnd:
+		open = nil
 	default:
 		return
 	}
-	if now == was {
-		return
-	}
-	if s.drafts.tools == nil {
-		s.drafts.tools = map[string]string{}
-	}
-	if now == "" {
+	if len(open) == 0 {
 		delete(s.drafts.tools, id)
 	} else {
-		s.drafts.tools[id] = now
+		if s.drafts.tools == nil {
+			s.drafts.tools = map[string][]openTool{}
+		}
+		s.drafts.tools[id] = open
 	}
-	s.Hub.Publish(Event{Type: "chat", Data: map[string]string{"id": id, "tool": now}})
+	if now := s.toolNow(id); now != was {
+		s.Hub.Publish(Event{Type: "chat", Data: map[string]string{"id": id, "tool": now}})
+	}
 }
 
 // chatItem is a conversation as the list shows it: with the tool it uses now, and whether its last turn failed.
@@ -518,7 +533,7 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	s.drafts.mu.Lock()
 	out := make([]chatItem, len(cs))
 	for i, c := range cs {
-		out[i] = chatItem{ClaudeChat: c, Tool: s.drafts.tools[c.ID]}
+		out[i] = chatItem{ClaudeChat: c, Tool: s.toolNow(c.ID)}
 		if end, ok := ends[c.ID]; ok && c.State != store.ChatAnswering && c.State != store.ChatWaiting {
 			out[i].Failed = failed(end)
 		}

@@ -406,6 +406,48 @@ func TestATurnThatFailsKeepsWhatWasWrittenAndTheListSaysItFailed(t *testing.T) {
 	}
 }
 
+func TestTheListFollowsToolsThatRunAtOnce(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	c, err := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.s.addChatEvent(c.ID, chat.Event{Kind: chat.User, Text: "hi"})
+	tool := func() any {
+		_, out := k.do("GET", "/api/chats", "")
+		var got []map[string]any
+		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 1 {
+			t.Fatalf("list = %s", out)
+		}
+		return got[0]["tool"]
+	}
+	use := func(id, name string) {
+		k.s.chatLine(c.ID, []byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"`+id+`","name":"`+name+`","input":{}}]}}`))
+	}
+	result := func(id string) {
+		k.s.chatLine(c.ID, []byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"`+id+`","content":"ok"}]}}`))
+	}
+	use("t1", "Read")
+	use("t2", "Bash")
+	if got := tool(); got != "Bash" {
+		t.Errorf("with Read and Bash open, the list says %v", got)
+	}
+	result("t2")
+	if got := tool(); got != "Read" {
+		t.Errorf("with Read still open, the list says %v", got)
+	}
+	use("t3", "Grep")
+	result("t1")
+	if got := tool(); got != "Grep" {
+		t.Errorf("once Read ended and Grep runs, the list says %v", got)
+	}
+	k.s.chatLine(c.ID, []byte(`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.1}`))
+	if got := tool(); got != nil {
+		t.Errorf("after the turn, the list says %v", got)
+	}
+}
+
 func TestAServerRestartedInTheMiddleOfATurnSaysSo(t *testing.T) {
 	k := setup(t)
 	k.pair()
