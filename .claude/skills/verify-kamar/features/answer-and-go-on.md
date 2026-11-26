@@ -28,16 +28,23 @@ Preconditions:
 - `A` holds the id of the seeded `asks` task, and `H` that of `needs_human` (`$V seed`).
 - For a real round trip, a task made by [the worker journey](./worker-end-to-end.md) that waits for an answer.
 
-- **The question in the inbox.** `$V browse ask-inbox goto=/ "click=[data-ib^=\"ask:$A:\"]" "expect=.ib-quick::Should the farewell say adiós or hasta luego?" shot=inbox`.
-  The row names the task and the quick view shows the question with the box (see [the inbox](./inbox.md)).
-- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::asks you: answer in Next" "expect=.props::adiós" shot=asks`.
+- **The question in the inbox.** `$V browse ask-inbox goto=/ "click=[data-ib^=\"ask:$A:\"]" "expect=.ib-quick .dc-q::Should the farewell say adiós or hasta luego?" shot=inbox`.
+  The seeded question is a decision: the quick view shows it with one button per option (`.dc-opt`), the recommended
+  one black with «Recommended», and «Another answer» for the box (see [the inbox](./inbox.md)).
+- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::asks you: answer in Next" "expect=.next .dc::adiós" shot=asks`.
   The question shows once, in Next; the activity only says the agent asks.
-- **Answer.** Continue the same journey with `"fill=.go-on textarea::adiós" shot=typed "click=.go-on button.primary" "expect=.props::verify-worker" shot=answered`.
-  The box empties and the task is queued again for `verify-worker`.
+- **Pick an option.** Continue the same journey with `"click=.dc-opt:nth-child(2)"` (or `press=2`) and `sleep=6000`:
+  a pick waits 5 s behind a toast with «Undo» before it is sent; then `"expect=.props::verify-worker" shot=answered`.
+  In the inbox the row leaves «Waiting for you» at once and comes back if the toast is undone.
+- **Answer in words.** `"click=.dc-more button:nth-child(2)" "fill=.go-on textarea::adiós" "click=.go-on button.primary"`
+  sends at once, as the questions without a decision do.
+- **The reviewer's stop.** `$V browse stop goto=/tasks/$H "expect=.next .dc::The reviewer still finds problems" shot=stop`:
+  four options; «Open the PR as it is», «I'll look at it myself» and «Cancel the task» take no note, so they are
+  disabled while the note has text.
 - **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s
   `$RUN/logs/worker.log` says `<id> started` on the worker, which shows the answer reached the computer that ran it.
   The seeded task then fails with `the task's worktree is gone` (see Gotchas).
-- **Go on with a stopped task.** `$V browse go-on goto=/tasks/$H "fill=.go-on textarea::Read TZ." "click=.go-on button.primary" shot=after`.
+- **Go on with a stopped task.** `$V browse go-on goto=/tasks/$H "click=.dc-more button:nth-child(2)" "fill=.go-on textarea::Read TZ." "click=.go-on button.primary" shot=after`.
   The server, with an agent free, takes it within a second: `$RUN/logs/server.log` says `<id> started` and then
   `failed: the task's worktree is gone`, and `$V cli go-on -- kamar task $H` says `failed` with that error (seen
   2026-11-18). That the server took it again proves the go-on reached it; the round itself cannot run (see Gotchas).

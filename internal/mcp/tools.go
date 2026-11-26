@@ -415,12 +415,15 @@ type optionView struct {
 	Option int    `json:"option"`
 	Label  string `json:"label"`
 	Effect string `json:"effect,omitempty"`
+	// Does is what kamar does with it, for kamar's own stops: go_on, publish, look or cancel; only an option that does
+	// nothing or go_on takes a note.
+	Does string `json:"does,omitempty"`
 }
 
 func viewDecision(d factory.Decision) *decisionView {
 	v := &decisionView{Question: d.Question, Context: d.Context, Recommended: d.Recommended, Options: []optionView{}}
 	for i, o := range d.Options {
-		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect})
+		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect, Does: o.Do})
 	}
 	return v
 }

@@ -748,7 +748,7 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
       );
     }
     default:
-      if (task.can_go_on) return <GoOn task={task} why={sentence(whyText(task.why))} />;
+      if (task.can_go_on || (task.decision && task.state === "needs_human")) return <GoOn task={task} why={sentence(whyText(task.why))} />;
       return (
         <Card icon={task.state === "cancelled" ? CircleX : RotateCcw} tone={task.state === "cancelled" ? "gray" : "red"} title={stateName(task.state)}>
           {task.why && <div className="tk-next-what">{sentence(whyText(task.why))}</div>}

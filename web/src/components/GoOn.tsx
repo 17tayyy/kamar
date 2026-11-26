@@ -4,6 +4,7 @@ import { api, changed, type TaskLine } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
+import { Decide } from "./Decision";
 import { SecretForm } from "./SecretForm";
 import { toast } from "./Toast";
 
@@ -31,7 +32,7 @@ function useGoOn(task: TaskLine) {
 }
 
 // Reply is a box to answer a task's agent, or tell it how to go on, with its button.
-export function Reply({ task, placeholder, label, focus }: { task: TaskLine; placeholder: string; label: string; focus?: boolean }) {
+export function Reply({ task, placeholder, label, focus, onCancel }: { task: TaskLine; placeholder: string; label: string; focus?: boolean; onCancel?: () => void }) {
   const { text, setText, busy, send } = useGoOn(task);
   return (
     <div className="go-on">
@@ -47,6 +48,10 @@ export function Reply({ task, placeholder, label, focus }: { task: TaskLine; pla
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
             send();
+          } else if (e.key === "Escape" && onCancel) {
+            e.preventDefault();
+            e.stopPropagation();
+            onCancel();
           }
         }}
       />
@@ -96,6 +101,13 @@ export function GoOn({ task, why }: { task: TaskLine; why?: string }) {
     return (
       <div className="block next">
         <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />
+      </div>
+    );
+  if (task.decision && (asks || task.state === "needs_human"))
+    return (
+      <div className="block next">
+        <div className="label">{asks ? t("ask.question") : t("pull.next")}</div>
+        <Decide task={task} decision={task.decision} />
       </div>
     );
   // A done task goes on with what the user wants changed after reading it, until its pull request is merged.

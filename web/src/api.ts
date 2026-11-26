@@ -25,12 +25,23 @@ export interface TaskLine {
   question?: string;
   // secret is the name of a secret it asks for, which the user stores in kamar for it to go on.
   secret?: string;
+  // decision is what a task waiting for the user or needing a person waits on as a choice, when it has one.
+  decision?: Decision;
   // gates_passed and review say how the gates and the reviewer judged its last round, once it ended.
   gates_passed?: boolean;
   review?: { approved: boolean; summary?: string };
   // round is the round it runs or last ran, and phase, while it runs, what that round does now.
   round?: number;
   phase?: "setup" | "work" | "gates" | "try" | "review";
+}
+
+// Decision is a short question with 2 to 4 options numbered from 1, of which recommended is the one its asker would
+// pick. does says what kamar does with an option of its own stops; only one that does nothing or go_on takes a note.
+export interface Decision {
+  question: string;
+  context?: string;
+  options: { option: number; label: string; effect?: string; does?: "go_on" | "publish" | "look" | "cancel" }[];
+  recommended: number;
 }
 
 // Machine is one of the user's computers that runs tasks for kamar.
