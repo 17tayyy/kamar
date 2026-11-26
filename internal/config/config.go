@@ -57,8 +57,45 @@ type Config struct {
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
 	Live LiveChanges `yaml:"live_changes,omitempty" json:"live_changes"`
+	// Review is how an agent prepares the review of the inbox.
+	Review InboxReview `yaml:"inbox_review,omitempty" json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks the user about.
 	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
+}
+
+// InboxReview is how the review of the inbox puts alike things together and how much of the inbox it reads: Batch is
+// the fewest alike things that go in one decision, Small the most lines a pull request in one changes, Max the most
+// things it reads, and Notices the most notices not yet read it sums up, the newest; the defaults below unless set.
+type InboxReview struct {
+	Batch int `yaml:"batch,omitempty" json:"batch,omitempty"`
+	Small int `yaml:"small_lines,omitempty" json:"small_lines,omitempty"`
+	Max   int `yaml:"max,omitempty" json:"max,omitempty"`
+	// Notices is the most notices not yet read the review sums up, the newest of them.
+	Notices int `yaml:"notices,omitempty" json:"notices,omitempty"`
+}
+
+// What the review of the inbox keeps to unless kamar.yaml says otherwise, and its bounds.
+const (
+	DefaultReviewBatch = 3
+	DefaultReviewSmall = 200
+	DefaultReviewMax   = 40
+	DefaultReviewNotes = 20
+	MaxReviewBatch     = 20
+	MaxReviewSmall     = 5000
+	MaxReviewMax       = 150
+	MaxReviewNotes     = 100
+)
+
+// Filled is the review's settings with the defaults where kamar.yaml says nothing, within their bounds.
+func (r InboxReview) Filled() InboxReview {
+	fill := func(n, def, lo, hi int) int {
+		if n == 0 {
+			return def
+		}
+		return min(max(n, lo), hi)
+	}
+	return InboxReview{Batch: fill(r.Batch, DefaultReviewBatch, 2, MaxReviewBatch), Small: fill(r.Small, DefaultReviewSmall, 1, MaxReviewSmall),
+		Max: fill(r.Max, DefaultReviewMax, 1, MaxReviewMax), Notices: fill(r.Notices, DefaultReviewNotes, 1, MaxReviewNotes)}
 }
 
 // PullDecisions is which decisions a pull request's brief finds kamar asks the user about, to leave or to change: those

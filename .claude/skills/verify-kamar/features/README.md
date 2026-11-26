@@ -8,7 +8,8 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
 - A kamar launched by this run: `$V launch`, then `$V doctor` with every line `ok` (`V=.claude/skills/verify-kamar/bin/verify-kamar`).
 - The seed of that launch: `$V seed` gives the ids of the tasks `done`, `asks`, `needs_human`, `failed` and `backlog`,
   the repository `verify-kamar-seed/demo`, the pull requests 6, 7 and 8, the release `v0.2.0`, and after it the
-  merged pull requests 9 and 10 and a note of the brain left for the next release.
+  merged pull requests 9 and 10 and a note of the brain left for the next release; `small`, the open pull requests 21
+  to 23 of one author, and `proposal`, a proposal to keep a note in the brain, for the review of the inbox.
 - The worker, `verify-worker`, only for the features that say so: `$V worker`.
 - Never drive a kamar this run did not start, and never the user's.
 
@@ -41,6 +42,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
   evidence, in the web, the terminal and the MCP tools.
 - [The inbox](./inbox.md): the home page, with what waits for the user, the notices and what merged by itself, and
   the quick view of the one picked: merging a pull request and answering a question from there.
+- [The review of the inbox](./inbox-review.md): an agent's decisions on what waits, one at a time, with batches and
+  what does not need the user, from the inbox's Review.
 - [Answer or go on](./answer-and-go-on.md): answering a task's question, or telling a stopped task how to go on, from
   the web.
 - [A pull request's page](./pull-request-page.md): the list of pull requests and one's brief, risks and overlaps.

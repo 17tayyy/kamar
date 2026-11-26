@@ -107,6 +107,8 @@ type settingsView struct {
 	Generated []string `json:"generated"`
 	// Live is how the Changes of a running task follow its worktree, as it runs now, defaults filled in.
 	Live liveView `json:"live_changes"`
+	// InboxReview is how the review of the inbox puts alike things together, defaults filled in.
+	InboxReview config.InboxReview `json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
 	PullDecisions pullDecisionsView `json:"pull_decisions"`
 }
@@ -167,6 +169,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		Live:          liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
+		InboxReview:   c.Review.Filled(),
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
@@ -367,20 +370,21 @@ func (s *Server) changeSettings(w http.ResponseWriter, r *http.Request, change f
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Strange *config.Strange    `json:"strange"`
-		Linear  *config.Linear     `json:"linear"`
-		Notify  *config.Notify     `json:"notify"`
-		Machine *string            `json:"machine"`
-		Learn   *bool              `json:"learn"`
-		Review  *bool              `json:"review_notes"`
-		CIFix   *bool              `json:"ci_fix"`
-		Brain   *brainUpkeepView   `json:"brain"`
-		Chat    *chatView          `json:"chat"`
-		OOM     *int               `json:"oom_score_adj"`
-		Fold    *int               `json:"fold_lines"`
-		Gen     *[]string          `json:"generated"`
-		Live    *liveView          `json:"live_changes"`
-		Decide  *pullDecisionsView `json:"pull_decisions"`
+		Strange *config.Strange     `json:"strange"`
+		Linear  *config.Linear      `json:"linear"`
+		Notify  *config.Notify      `json:"notify"`
+		Machine *string             `json:"machine"`
+		Learn   *bool               `json:"learn"`
+		Review  *bool               `json:"review_notes"`
+		CIFix   *bool               `json:"ci_fix"`
+		Brain   *brainUpkeepView    `json:"brain"`
+		Chat    *chatView           `json:"chat"`
+		OOM     *int                `json:"oom_score_adj"`
+		Fold    *int                `json:"fold_lines"`
+		Gen     *[]string           `json:"generated"`
+		Live    *liveView           `json:"live_changes"`
+		Decide  *pullDecisionsView  `json:"pull_decisions"`
+		Inbox   *config.InboxReview `json:"inbox_review"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -415,6 +419,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
+		return
+	}
+	if rv := in.Inbox; rv != nil && (rv.Batch < 2 || rv.Batch > config.MaxReviewBatch || rv.Small < 1 || rv.Small > config.MaxReviewSmall || rv.Max < 1 || rv.Max > config.MaxReviewMax || rv.Notices < 1 || rv.Notices > config.MaxReviewNotes) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("the inbox review puts 2 to %d things in a batch, of pull requests of 1 to %d lines, reads 1 to %d things and sums up 1 to %d notices",
+			config.MaxReviewBatch, config.MaxReviewSmall, config.MaxReviewMax, config.MaxReviewNotes))
 		return
 	}
 	if d := in.Decide; d != nil {
@@ -479,6 +488,22 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			c.OOMScore = in.OOM
 			if *in.OOM == config.DefaultOOMScore {
 				c.OOMScore = nil
+			}
+		}
+		if rv := in.Inbox; rv != nil {
+			def := config.InboxReview{}.Filled()
+			c.Review = config.InboxReview{}
+			if rv.Batch != def.Batch {
+				c.Review.Batch = rv.Batch
+			}
+			if rv.Small != def.Small {
+				c.Review.Small = rv.Small
+			}
+			if rv.Max != def.Max {
+				c.Review.Max = rv.Max
+			}
+			if rv.Notices != def.Notices {
+				c.Review.Notices = rv.Notices
 			}
 		}
 		if l := in.Live; l != nil {

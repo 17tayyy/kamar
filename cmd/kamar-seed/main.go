@@ -41,6 +41,10 @@ type Seeded struct {
 	// left for it.
 	Next []int  `json:"next"`
 	Note string `json:"note"`
+	// Small are the small pull requests of one author the review of the inbox puts in a batch, and Proposal the
+	// proposal to keep a note in the brain that waits for the user.
+	Small    []int  `json:"small"`
+	Proposal string `json:"proposal"`
 	// Decision is the brain's decision note that someone else's pull request, #8, goes against.
 	Decision string `json:"decision"`
 }
@@ -286,11 +290,53 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err := seedBig(s, &got, data, source, now); err != nil {
 		return got, err
 	}
+	if err := seedReview(s, &got, now); err != nil {
+		return got, err
+	}
 	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.12, ResetsAt: now.Add(3 * time.Hour)},
 		SevenDay: agent.Window{Utilization: 0.88, ResetsAt: now.Add(72 * time.Hour)}}); err != nil {
 		return got, err
 	}
 	return got, s.SetSynced(name, now)
+}
+
+// seedReview adds what the review of the inbox puts together and decides besides the rest: three small pull requests
+// of one author, with briefs and no high risks, and a proposal to keep a note in the brain.
+func seedReview(s *store.Store, got *Seeded, now time.Time) error {
+	name := got.Repo
+	for i, p := range []struct{ title, summary, file string }{
+		{"fix: Trim the trailing space of the greeting", "The greeting no longer ends with a space.", "greet.sh"},
+		{"docs: Say how to run the test script", "The README says to run sh test.sh before a pull request.", "README.md"},
+		{"fix: Quote the name in test.sh", "test.sh quotes the name it passes, so a name with a space works.", "test.sh"},
+	} {
+		n := 21 + i
+		at := now.Add(-time.Duration(5-i) * time.Hour)
+		pull := store.Pull{Repo: name, Pull: github.Pull{Number: n, Title: p.title, Author: "contributor", State: "open",
+			Head: fmt.Sprintf("small-%d", n), HeadSHA: fmt.Sprintf("h%d", n), Base: "main", URL: fmt.Sprintf("https://github.com/%s/pull/%d", name, n), Created: at, Updated: at},
+			Files: []github.File{{Path: p.file, Status: "modified", Additions: 2 + i, Deletions: 1}}}
+		if err := s.SavePull(pull); err != nil {
+			return err
+		}
+		brief, err := json.Marshal(factory.Brief{SHA: pull.Pull.HeadSHA, Summary: p.summary, Why: "A small fix the author found.",
+			Changes: []factory.BriefChange{{Area: "greeting", What: p.summary, Files: []string{p.file}}},
+			Risks:   []factory.BriefRisk{{Level: "low", What: "nothing beyond the line it changes"}}})
+		if err != nil {
+			return err
+		}
+		if err := s.SetBrief(name, n, pull.Pull.HeadSHA, brief); err != nil {
+			return err
+		}
+		got.Pulls = append(got.Pulls, n)
+		got.Small = append(got.Small, n)
+	}
+	note := "---\nname: greet-reads-its-name\ndescription: greet.sh greets the name it is given as its first argument\n---\n\nThe tests pass the name as the first argument.\n"
+	p, err := s.Propose(store.Proposal{Why: "Keep in the brain how greet.sh takes its name", Items: []store.Item{{Kind: "note", Repo: name, Shelf: "projects/demo",
+		Note: note}}})
+	if err != nil {
+		return err
+	}
+	got.Proposal = p.ID
+	return nil
 }
 
 // GoneRepo is a repository kamar followed and that is no longer in its configuration, as one archived: its pull
