@@ -105,6 +105,16 @@ type settingsView struct {
 	FoldLines int `json:"fold_lines"`
 	// Generated are the globs of the files the web closes by default.
 	Generated []string `json:"generated"`
+	// Live is how the Changes of a running task follow its worktree, as it runs now, defaults filled in.
+	Live liveView `json:"live_changes"`
+}
+
+// liveView is how often, in seconds, the worktree of a running task is read for its Changes, and the most megabytes
+// of diffs they carry; none when off.
+type liveView struct {
+	On    bool `json:"on"`
+	Every int  `json:"every"`
+	MaxMB int  `json:"max_mb"`
 }
 
 type chatView struct {
@@ -146,7 +156,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Notify:   notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
 		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed()}
+		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
+		Live: liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}
@@ -358,6 +369,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		OOM     *int             `json:"oom_score_adj"`
 		Fold    *int             `json:"fold_lines"`
 		Gen     *[]string        `json:"generated"`
+		Live    *liveView        `json:"live_changes"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -388,6 +400,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time of a minute or more, such as 30m", in.Chat.Idle))
 			return
 		}
+	}
+	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
+			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
+		return
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
@@ -439,6 +456,15 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			c.OOMScore = in.OOM
 			if *in.OOM == config.DefaultOOMScore {
 				c.OOMScore = nil
+			}
+		}
+		if l := in.Live; l != nil {
+			c.Live = config.LiveChanges{Off: !l.On}
+			if every := time.Duration(l.Every) * time.Second; every != config.DefaultLiveEvery {
+				c.Live.Every = every.String()
+			}
+			if l.MaxMB != config.DefaultLiveMB {
+				c.Live.MaxMB = l.MaxMB
 			}
 		}
 		if in.Strange != nil {

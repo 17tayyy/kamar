@@ -448,6 +448,8 @@ export interface Settings {
   learn: boolean;
   review_notes: boolean;
   ci_fix: boolean;
+  // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
+  live_changes: LiveChanges;
   brain: { on: boolean; fixes_per_day: number };
   // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
   fold_lines: number;
@@ -456,6 +458,12 @@ export interface Settings {
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
   automerge: { protected: string[]; lines: number };
+}
+
+export interface LiveChanges {
+  on: boolean;
+  every: number;
+  max_mb: number;
 }
 
 // ServerUpdate is the version kamar's server runs, and how its updates of itself went.
@@ -554,7 +562,8 @@ export interface Step {
 }
 
 export interface LiveEvent {
-  type: "hello" | "changed" | "agent" | "notify";
+  // chat says the tool a conversation's Claude Code uses now, in data, without anything else changing.
+  type: "hello" | "changed" | "agent" | "notify" | "chat";
   data?: any;
 }
 

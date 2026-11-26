@@ -1,5 +1,5 @@
 import { WifiOff } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, startLive, useConnected, useData, useLive, type Status } from "./api";
 import { notice, startNotices, type Notice } from "./notify";
 import { takeAgentEvent } from "./agents";
@@ -31,6 +31,10 @@ import { link, match, navigate, usePath } from "./router";
 import { ContextMenuHost } from "./components/ContextMenu";
 import { moveInList, Shortcuts } from "./components/Shortcuts";
 import { scoped, useProject } from "./project";
+
+// The chat and its libraries load when the user first opens it.
+const Chat = lazy(() => import("./pages/Chat").then((m) => ({ default: m.Chat })));
+const ChatNav = lazy(() => import("./pages/Chat").then((m) => ({ default: m.ChatNav })));
 
 function typing(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement;
@@ -101,9 +105,16 @@ function Shell() {
         return;
       }
       if (k === "g") pendingG.current = Date.now();
-      else if (k === "c") {
+      else if (k === "c" && sectionOf(location.pathname) === "chat") {
+        e.preventDefault();
+        navigate("/chat");
+        window.setTimeout(() => document.querySelector<HTMLTextAreaElement>(".ch-input")?.focus(), 50);
+      } else if (k === "c") {
         e.preventDefault();
         setAdding(true);
+      } else if (k === "/" && sectionOf(location.pathname) === "chat") {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>(".ch-search input")?.focus();
       } else if (k === "/") {
         e.preventDefault();
         setPalette(true);
@@ -164,6 +175,8 @@ function Shell() {
   else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
   else if (match("/metrics", path)) page = <Metrics />;
+  else if (match("/chat", path)) page = <Chat waiting={needs} />;
+  else if ((m = match("/chat/:id", path))) page = <Chat id={m.id} waiting={needs} />;
   else if (match("/agents", path)) page = <Agents />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
   else if ((m = match("/settings/repos/:repo/:tab", path) || match("/settings/repos/:repo", path))) page = <Settings page="repos" repo={m.repo} tab={m.tab} key={"repo:" + m.repo} />;
@@ -176,15 +189,22 @@ function Shell() {
   let side;
   if (section === "settings") side = <SettingsNav page={path.split("?")[0].split("/")[2]} />;
   else if (section === "memory") side = <CerebroNav view={match("/memory/changes/:seq", path) ? "changes" : match("/memory/:view", path)?.view || ""} />;
+  else if (section === "chat") side = <ChatNav current={match("/chat/:id", path)?.id} />;
   else if (section === "releases") side = <ReleasesNav status={status} path={path} />;
   else if (home) side = <InboxNav inbox={inbox} onSearch={() => setPalette(true)} onNewTask={newTask} />;
 
   return (
     <div className={"app" + (side ? " sided" : "")}>
       <Rail section={section} waiting={needs} />
-      {side && <aside className="side">{side}</aside>}
+      {side && (
+        <aside className="side">
+          <Suspense fallback={null}>{side}</Suspense>
+        </aside>
+      )}
       <main className="main">
-        <div className="panel">{page}</div>
+        <div className="panel">
+          <Suspense fallback={null}>{page}</Suspense>
+        </div>
       </main>
       <Tabbar section={section} waiting={needs} />
       <Toaster />

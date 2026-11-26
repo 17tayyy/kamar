@@ -67,6 +67,9 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 	if done.PRNumber != 7 || len(r.Rounds[1].Evidence) != 2 {
 		t.Errorf("the done task = PR %d, evidence %+v", done.PRNumber, r.Rounds[1].Evidence)
 	}
+	if len(r.Learned) != 2 || len(r.NoteVerdicts) != 2 {
+		t.Errorf("the done task learned %+v, judged %+v: its page has no notes to show", r.Learned, r.NoteVerdicts)
+	}
 	for _, f := range r.Rounds[1].Evidence {
 		info, err := os.Stat(filepath.Join(factory.EvidenceDir(data, done.ID, 2), f.Name))
 		if err != nil || info.Size() != f.Size || f.Kind == "" {

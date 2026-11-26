@@ -159,6 +159,12 @@ each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
 user slice.
 
+While a task runs, wherever it runs, its Changes tab shows what its worktree changes over its
+base, new files included, and updates itself: the computer looks every `live_changes.every`
+(5s) and sends it only when it changed, with at most `live_changes.max_mb` (2) MB of diffs,
+the files written last first; past that, and for binary files, only the name and the lines go.
+`live_changes.off: true`, or Settings, turns it off.
+
 You can also talk with Claude Code itself through kamar's API (`/api/chats`): your own Claude
 Code, with your settings, plugins and MCP servers, in your home folder or in one of kamar's
 repositories: its folder when it is one on that computer, or else a worktree of its own of

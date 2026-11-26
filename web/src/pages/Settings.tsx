@@ -22,7 +22,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Machine, type KeyState, type ProjectSetting, type PushState, type Settings as SettingsData } from "../api";
+import { api, useData, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PushState, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -976,6 +976,55 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
   );
 }
 
+// LiveFields are how the Changes of a running task follow it: whether they do, how often, and with how much diff.
+function LiveFields({ live, save }: { live: LiveChanges; save: Save }) {
+  const [every, setEvery] = useState<string>();
+  const [mb, setMB] = useState<string>();
+  const put = (next: LiveChanges) => save("/settings", { live_changes: next }, t("settings.saved"));
+  const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(parseInt(draft ?? "", 10) || now, lo), hi);
+  return (
+    <>
+      <Field label={t("settings.live")} desc={t("settings.liveDesc")}>
+        <input type="checkbox" className="check" checked={live.on} onChange={(e) => put({ ...live, on: e.target.checked })} />
+      </Field>
+      {live.on && (
+        <>
+          <Field label={t("settings.liveEvery")} desc={t("settings.liveEveryDesc")}>
+            <input
+              className="input live-number"
+              type="number"
+              min={2}
+              max={300}
+              value={every ?? String(live.every)}
+              onChange={(e) => setEvery(e.target.value)}
+              onBlur={() => {
+                const n = number(every, live.every, 2, 300);
+                setEvery(undefined);
+                if (n !== live.every) put({ ...live, every: n });
+              }}
+            />
+          </Field>
+          <Field label={t("settings.liveMax")} desc={t("settings.liveMaxDesc")}>
+            <input
+              className="input live-number"
+              type="number"
+              min={1}
+              max={16}
+              value={mb ?? String(live.max_mb)}
+              onChange={(e) => setMB(e.target.value)}
+              onBlur={() => {
+                const n = number(mb, live.max_mb, 1, 16);
+                setMB(undefined);
+                if (n !== live.max_mb) put({ ...live, max_mb: n });
+              }}
+            />
+          </Field>
+        </>
+      )}
+    </>
+  );
+}
+
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
   return (
@@ -997,6 +1046,7 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         <Field label={t("settings.ciFix")} desc={t("settings.ciFixDesc")}>
           <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
         </Field>
+        <LiveFields live={s.live_changes} save={save} />
         {data && data.length > 0 && (
           <Field label={t("where.default")} desc={t("where.defaultDesc")}>
             <MachinePicker value={s.machine} align="right" onChange={(m) => save("/settings", { machine: m || "server" }, t("settings.saved"))} />

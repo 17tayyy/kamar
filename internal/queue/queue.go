@@ -53,6 +53,9 @@ type Exec struct {
 	SecretsFor func(source string) map[string]string
 	// VerifyFor, when set, is how to try a change end to end in a task's repository.
 	VerifyFor func(source string) string
+	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
+	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
+	Live      func() (every time.Duration, limit int)
 	stopEvery time.Duration
 }
 
@@ -69,6 +72,9 @@ type Record interface {
 	Progress(id string, report json.RawMessage) error
 	// SetPlanned makes what a running task asks the task its planner made of its issue.
 	SetPlanned(id, text string) error
+	// LiveChanges keeps what a running task's worktree changes now, as LiveChanges in JSON; with none, that it is still
+	// what it last kept.
+	LiveChanges(id string, changes json.RawMessage) error
 }
 
 func (e Exec) record() Record {
@@ -159,8 +165,18 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		ft.Reply, ft.Prior = t.Reply, &prior
 	}
 	p := startProgress(e.record(), t.ID)
-	ft.Progress = p.send
+	var every time.Duration
+	limit := 0
+	if e.Live != nil {
+		every, limit = e.Live()
+	}
+	l := startLive(ctx, e.record(), t.ID, every, limit, ft.Secrets)
+	ft.Progress = func(r factory.Report) {
+		l.at(r.Worktree)
+		p.send(r)
+	}
 	r, err := f.Run(ctx, ft)
+	l.stop()
 	p.stop()
 	if u := r.Usage(); u.Status != "" {
 		if uerr := e.record().SetUsage(u); uerr != nil {
@@ -385,6 +401,7 @@ type Worker struct {
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	now   func() time.Time
+	wait  func(ctx context.Context, d time.Duration)
 }
 
 // DefaultReadEvery is how often the worker reads the plan's usage while the queue waits for the plan.
@@ -415,8 +432,8 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	defer forget()
 	for ctx.Err() == nil {
-		if w.Intake != nil && time.Since(polled) >= w.pollEvery() {
-			polled = time.Now()
+		if w.Intake != nil && w.clock().Sub(polled) >= w.pollEvery() {
+			polled = w.clock()
 			if _, err := w.Intake.Poll(ctx); err != nil && ctx.Err() == nil {
 				w.say("taking issues: %v", err)
 			}
@@ -537,7 +554,7 @@ func (w *Worker) hold() (time.Time, string, time.Time) {
 func (w *Worker) readUsage(ctx context.Context) {
 	u, res, err := w.ReadUsage(ctx)
 	if res.Subtype != "" || res.CostUSD > 0 {
-		if rerr := w.Exec.Store.AddUsageRead(store.UsageRead{At: time.Now(), USD: res.CostUSD, Tokens: res.Tokens,
+		if rerr := w.Exec.Store.AddUsageRead(store.UsageRead{At: w.clock(), USD: res.CostUSD, Tokens: res.Tokens,
 			Seconds: int64(res.Duration.Seconds())}); rerr != nil {
 			w.say("keeping what reading the plan's usage cost: %v", rerr)
 		}
@@ -548,7 +565,7 @@ func (w *Worker) readUsage(ctx context.Context) {
 		}
 		return
 	}
-	if err := w.Exec.Store.SetUsage(u); err != nil {
+	if err := w.Exec.Store.SetUsageAt(u, w.clock()); err != nil {
 		w.say("keeping the plan's usage: %v", err)
 		return
 	}
@@ -571,6 +588,10 @@ func later(a, b time.Time) time.Time {
 
 func (w *Worker) sleep(ctx context.Context, d time.Duration) {
 	if d <= 0 {
+		return
+	}
+	if w.wait != nil {
+		w.wait(ctx, d)
 		return
 	}
 	select {
