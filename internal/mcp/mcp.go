@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
 // Modern versions carry their version on every request; legacy ones open with an initialize handshake.
@@ -111,6 +112,11 @@ type Server struct {
 
 	// Pause is the share of each window of the Claude plan at which kamar starts no new task, for the status to say.
 	Pause plan.Limits
+
+	// Update, when set, says what version of kamar its update of itself installed, and Started is when this kamar
+	// started; they say what runs of the repository kamar updates itself from.
+	Update  func() upgrade.Status
+	Started time.Time
 
 	// PublishWait is how long publish_task waits for another computer that is on to open a task's pull request; a
 	// minute when zero.
@@ -281,7 +287,7 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 // scoped is the server for one project's work.
 func (s *Server) scoped(project string) *Server {
 	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Issues: s.Issues, Project: project, Session: s.Session, now: s.now,
-		PublishWait: s.PublishWait, Decide: s.Decide}
+		PublishWait: s.PublishWait, Decide: s.Decide, Update: s.Update, Started: s.Started}
 }
 
 // call runs a tool and turns what it returns, or why it refused, into a tool result.

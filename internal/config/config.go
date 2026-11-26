@@ -341,6 +341,19 @@ type Release struct {
 	Branch   string   `yaml:"branch,omitempty" json:"branch"`
 	Sections []string `yaml:"sections,omitempty" json:"sections"`
 	Files    []string `yaml:"files,omitempty" json:"files"`
+	// OnMerge says each merge into the main branch reaches production on its own once its CI passes, so the repository
+	// has no next release; left out, it is on only for the repository kamar updates itself from.
+	OnMerge *bool `yaml:"on_merge,omitempty" json:"on_merge,omitempty"`
+}
+
+// ShipsOnMerge says whether the repository r, named owner/name, reaches production with each merge, as its
+// release.on_merge says or, left out, when it is the repository kamar updates itself from.
+func (c Config) ShipsOnMerge(r Repo, name string) bool {
+	if r.Release.OnMerge != nil {
+		return *r.Release.OnMerge
+	}
+	from, _ := c.Update.From()
+	return name != "" && strings.EqualFold(name, from)
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review

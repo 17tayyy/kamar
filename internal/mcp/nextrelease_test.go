@@ -12,6 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
 const deployBody = `Rellena los precios.
@@ -93,7 +94,7 @@ func TestTheNextReleaseCarriesWhatMergedSinceTheLatestTag(t *testing.T) {
 	s := nextWorld(t, config.Release{})
 	var v nextReleaseView
 	asOK(t, s, "", "get_next_release", `{}`, &v)
-	if v.Repo != "acme/api" || v.After != "v1.0.0" || v.Branch != "main" || !reflect.DeepEqual(numbers(v), []int{3, 2}) {
+	if v.Repo != "acme/api" || v.After != "v1.0.0" || v.Branch != "main" || !reflect.DeepEqual(numbers(v), []int{3, 2}) || v.OnMerge || v.Running != nil {
 		t.Fatalf("next release = %+v", v)
 	}
 	if p := v.Pulls[1]; p.Summary != "Fills the prices." || len(p.Risks) != 1 || len(p.Sections) != 0 || len(p.Files) != 0 {
@@ -315,5 +316,90 @@ func TestTheNextReleaseSaysTheIssueAreasAndCIOfWhatItCarries(t *testing.T) {
 	asOK(t, s, "", "get_next_release", `{}`, &v)
 	if v.Deploys != "merge" {
 		t.Errorf("a repository released by its merges deploys by %q", v.Deploys)
+	}
+}
+
+func TestARepositoryThatShipsOnMergeHasNoNextRelease(t *testing.T) {
+	on := true
+	s := nextWorld(t, config.Release{OnMerge: &on})
+	green := time.Date(2026, 11, 25, 9, 30, 0, 0, time.UTC)
+	s.Store.SetBranchCI("acme/api", &store.BranchCI{Branch: "main", State: "passing", Green: "0123456789abcdef", GreenAt: green})
+	var v nextReleaseView
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if !v.OnMerge || v.Deploys != "merge" || len(v.Pulls) != 0 || len(v.Notes) != 0 || len(v.Checklist) != 0 || v.Left != 0 {
+		t.Fatalf("next release = %+v", v)
+	}
+	if v.Running == nil || v.Running.From != "ci" || v.Running.Commit != "0123456789abcdef" || v.Running.Since == nil || !v.Running.Since.Equal(green) {
+		t.Errorf("running = %+v", v.Running)
+	}
+	if !strings.Contains(v.Says, "ships on each merge into main") || !strings.Contains(v.Says, "runs 0123456, the newest commit of main whose CI passed since ") {
+		t.Errorf("says %q", v.Says)
+	}
+	if text, failed := as(t, s, "s-1", "take_release", `{}`); !failed || !strings.Contains(text, "there is no release to prepare") {
+		t.Errorf("take_release on a repository that ships on merge: %s", text)
+	}
+	if _, held, _ := s.Store.ReleaseHolder("acme/api"); held {
+		t.Error("the release was taken")
+	}
+	var st statusView
+	asOK(t, s, "s-1", "status", `{}`, &st)
+	if len(st.Repos) != 1 || !st.Repos[0].OnMerge {
+		t.Errorf("status repos = %+v", st.Repos)
+	}
+}
+
+func TestKamarsRepositoryShipsOnMergeWithTheVersionItsUpdateInstalled(t *testing.T) {
+	s := nextWorld(t, config.Release{})
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main"}}, Update: config.Update{On: true, Repo: "acme/api"}})
+	installed := time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)
+	s.Version = "abc1234"
+	s.Update = func() upgrade.Status {
+		return upgrade.Status{Version: "abc1234", Installed: "abc1234", InstalledAt: &installed}
+	}
+	for name, version := range map[string]string{"PC-Casa": "old7777", "Mac": "abc1234", "Quiet": ""} {
+		d, _, err := s.Store.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Store.SetMachine(d.ID, name, 1)
+		s.Store.SetMachineVersion(d.ID, version)
+	}
+	var v nextReleaseView
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if !v.OnMerge || len(v.Pulls) != 0 {
+		t.Fatalf("kamar's repository has a next release: %+v", v)
+	}
+	r := v.Running
+	if r == nil || r.From != "update" || !r.Installed || r.Commit != "abc1234" || r.Since == nil || !r.Since.Equal(installed) {
+		t.Fatalf("running = %+v", r)
+	}
+	if !reflect.DeepEqual(r.Workers, []workerVersion{{Machine: "PC-Casa", Version: "old7777"}}) {
+		t.Errorf("workers = %+v", r.Workers)
+	}
+	if !strings.Contains(v.Says, "kamar abc1234 runs since ") || !strings.Contains(v.Says, "PC-Casa runs kamar old7777") {
+		t.Errorf("says %q", v.Says)
+	}
+
+	started := installed.Add(time.Hour)
+	s.Version, s.Started = "def5678", started
+	v = nextReleaseView{}
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if r := v.Running; r == nil || r.Installed || r.Commit != "def5678" || !r.Since.Equal(started) || !strings.Contains(v.Says, "def5678 runs since ") ||
+		!strings.Contains(v.Says, "when it started") {
+		t.Errorf("a kamar its update did not install: %+v, says %q", r, v.Says)
+	}
+	s.Started = time.Time{}
+	v = nextReleaseView{}
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if v.Running == nil || v.Running.Since != nil || !strings.Contains(v.Says, "kamar def5678 runs.") {
+		t.Errorf("a kamar that does not know when it started: %+v, says %q", v.Running, v.Says)
+	}
+
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main", Release: config.Release{OnMerge: new(false)}}},
+		Update: config.Update{On: true, Repo: "acme/api"}})
+	v = nextReleaseView{}
+	asOK(t, s, "s-1", "get_next_release", `{}`, &v)
+	if v.OnMerge || v.Running != nil || !reflect.DeepEqual(numbers(v), []int{3, 2}) {
+		t.Errorf("with on_merge: false = %+v", v)
 	}
 }

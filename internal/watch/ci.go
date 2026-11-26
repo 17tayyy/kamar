@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"os"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
@@ -64,7 +65,44 @@ func CIOf(runs []github.Run, branch string) (store.BranchCI, bool) {
 	return *out, true
 }
 
-// ci keeps how GitHub Actions goes on the main branch of a repository released with tags. GitHub may not let kamar
+// LastGreen is the newest commit pushed to branch whose runs of GitHub Actions all ended and passed, from runs the
+// newest first, and when the last of them ended; empty when none did.
+func LastGreen(runs []github.Run, branch string) (string, time.Time) {
+	bySHA := map[string][]github.Run{}
+	var order []string
+	for _, r := range runs {
+		if r.Branch != branch || r.Event != "push" || r.SHA == "" {
+			continue
+		}
+		if _, ok := bySHA[r.SHA]; !ok {
+			order = append(order, r.SHA)
+		}
+		bySHA[r.SHA] = append(bySHA[r.SHA], r)
+	}
+	for _, sha := range order {
+		var ended time.Time
+		green := true
+		for _, r := range bySHA[sha] {
+			if r.Status != "completed" || !passed[r.Conclusion] {
+				green = false
+				break
+			}
+			at := r.Updated
+			if at.IsZero() {
+				at = r.Created
+			}
+			if at.After(ended) {
+				ended = at
+			}
+		}
+		if green {
+			return sha, ended
+		}
+	}
+	return "", time.Time{}
+}
+
+// ci keeps how GitHub Actions goes on the main branch of a repository released with tags or with each merge. GitHub may not let kamar
 // read the runs: then it keeps nothing, as it does when there are none.
 func (w *Watcher) ci(ctx context.Context, r config.Repo, gr github.Repo, client github.Client) error {
 	branch := r.Base
@@ -84,5 +122,6 @@ func (w *Watcher) ci(ctx context.Context, r config.Repo, gr github.Repo, client 
 		return w.Store.SetBranchCI(gr.String(), nil)
 	}
 	ci.Read = w.clock()
+	ci.Green, ci.GreenAt = LastGreen(runs, branch)
 	return w.Store.SetBranchCI(gr.String(), &ci)
 }

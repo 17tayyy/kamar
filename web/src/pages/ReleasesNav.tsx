@@ -5,7 +5,7 @@ import { t, tn } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link, match } from "../router";
 import { releasePath } from "./Release";
-import { nextPath, shortDay } from "./NextRelease";
+import { nextPath, onMergeLine, shortDay } from "./NextRelease";
 
 const tones = ["blue", "purple", "green", "orange", "accent"];
 
@@ -28,6 +28,12 @@ function RepoRow({ repo, index, on }: { repo: string; index: number; on: boolean
   const days = oldest ? Math.max(1, Math.round((Date.now() - oldest) / 86400000)) : 0;
   let state;
   if (!data) state = <span className="faint">…</span>;
+  else if (data.on_merge)
+    state = (
+      <>
+        <span className="nr-dot green" /> {onMergeLine(data)}
+      </>
+    );
   else if (data.deploys === "merge")
     state = (
       <>

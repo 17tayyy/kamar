@@ -90,6 +90,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	var in struct {
 		Machine string   `json:"machine"`
+		Version string   `json:"version"`
 		Slots   int      `json:"slots"`
 		Running []string `json:"running"`
 		Wait    int      `json:"wait"`
@@ -104,6 +105,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Slots = min(max(in.Slots, 0), 32)
 	if err := s.Store.SetMachine(d.ID, in.Machine, in.Slots); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.Store.SetMachineVersion(d.ID, strings.TrimSpace(in.Version)); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -99,7 +99,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		// A drain does not cut short a claim that waits for work: the server may have given it a task already, which
 		// would be lost. The worker runs what it brings, and asks with no slots from then on.
-		c, err := w.Client.Claim(ctx, w.Machine, slots, ids, claimWait)
+		c, err := w.Client.Claim(ctx, w.Machine, w.Version, slots, ids, claimWait)
 		if ctx.Err() != nil {
 			break
 		}

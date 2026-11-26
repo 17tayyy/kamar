@@ -21,6 +21,7 @@ type Run struct {
 	Status     string    `json:"status"`
 	Conclusion string    `json:"conclusion"`
 	Created    time.Time `json:"created_at"`
+	Updated    time.Time `json:"updated_at"`
 	URL        string    `json:"html_url"`
 }
 

@@ -343,7 +343,8 @@ CREATE TABLE inbox_marks (
 	gone INTEGER NOT NULL DEFAULT 0,
 	at   TEXT NOT NULL
 );
-CREATE INDEX inbox_marks_at ON inbox_marks(at);`}
+CREATE INDEX inbox_marks_at ON inbox_marks(at);`, `
+ALTER TABLE devices ADD COLUMN version TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
