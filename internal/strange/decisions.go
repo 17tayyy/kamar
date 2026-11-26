@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -54,12 +55,13 @@ func (s *Strange) DecisionsFor(ctx context.Context, t store.Task) map[string]str
 	return out
 }
 
-// Decided is what the user decided of a decision of a pull request: what stays, what they turned down, why, and the
-// files it applies to.
+// Decided is what the user decided of a decision of a pull request: what stays, what they turned down, whether they
+// changed what the pull request decided, why, and the files it applies to.
 type Decided struct {
 	Pull     store.Pull
 	Kept     string
 	Rejected string
+	Changed  bool
 	Why      string
 	Files    []string
 }
@@ -98,7 +100,14 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 	if len(files) > 10 {
 		files = files[:10]
 	}
-	l := memory.Lesson{Name: noteName(d.Kept), Description: clip(firstLine(d.Kept), 200), Kind: "decision", Body: body,
+	desc := firstLine(d.Kept)
+	if d.Changed {
+		desc = fmt.Sprintf("%s, instead of: %s", strings.TrimSuffix(desc, "."), firstLine(d.Rejected))
+		if es {
+			desc = fmt.Sprintf("%s, en vez de: %s", strings.TrimSuffix(firstLine(d.Kept), "."), firstLine(d.Rejected))
+		}
+	}
+	l := memory.Lesson{Name: noteName(d.Kept), Description: clip(desc, 200), Kind: "decision", Body: body,
 		Sources: sources, AppliesTo: files, Tags: []string{"decisions"}}
 	shelf, content, err := l.Note(shelf)
 	if err != nil {
@@ -122,7 +131,7 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 
 // noteName is a note's name from what it decided: its first words, as a file name.
 func noteName(text string) string {
-	words := strings.Fields(strings.ToLower(firstLine(text)))
+	words := strings.FieldsFunc(strings.ToLower(firstLine(text)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	name := ""
 	for _, w := range words {
 		next := strings.Trim(name+"-"+w, "-")

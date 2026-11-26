@@ -47,6 +47,12 @@ func TestADecisionOfAPullRequestRewritesTheNoteOfItsName(t *testing.T) {
 		t.Errorf("the note = %+v %v", n, err)
 	}
 
+	id, err = s.ProposeDecision(context.Background(), Decided{Pull: p, Kept: "lowercase, as now", Rejected: "The greeting is in uppercase.", Changed: true})
+	pr, _ = s.Store.GetProposal(id)
+	if n, err := note.Parse([]byte(pr.Items[0].Note)); err != nil || n.Name != "lowercase-as-now" || n.Description != "lowercase, as now, en vez de: The greeting is in uppercase." {
+		t.Errorf("the note of a decision changed = %+v %v", n, err)
+	}
+
 	id, err = s.ProposeDecision(context.Background(), Decided{Pull: p, Kept: "deploy", Rejected: "x"})
 	if pr, _ := s.Store.GetProposal(id); err != nil || len(pr.Items) != 1 || pr.Items[0].Path != "projects/api/deploy.md" || pr.Items[0].Sha == "" {
 		t.Errorf("a decision named as a note the shelf has = %+v %v", pr.Items, err)

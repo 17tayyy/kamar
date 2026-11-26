@@ -243,7 +243,7 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 		if a.Choice == store.AnswerChange {
 			kept, rejected = d.Instead, d.What
 		}
-		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Kept: kept, Rejected: rejected, Why: in.Note, Files: d.Files})
+		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Kept: kept, Rejected: rejected, Changed: a.Choice == store.AnswerChange, Why: in.Note, Files: d.Files})
 		if err != nil {
 			log.Printf("proposing the note of the decision %s of %s: %v", q.ID, k, err)
 		} else if a.Proposal = id; s.Store.SetPullAnswerDone(p.Repo, number, q.ID, a.Proposal, a.Task) != nil {
