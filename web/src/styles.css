@@ -7553,6 +7553,12 @@ select.input,
 
 .cd-body {
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+
+.cd-table.unified {
+  table-layout: fixed;
 }
 
 .cd-table {
@@ -7656,6 +7662,11 @@ select.input,
 
   .cd-main {
     padding: 0 10px 40px;
+  }
+
+  /* The lines wrap, so a swipe over them only ever scrolls the page. */
+  .cd-body {
+    overflow-x: clip;
   }
 }
 
@@ -14062,4 +14073,11 @@ a.ag-row.on:hover {
   .dc-more .btn {
     height: 40px;
   }
+}
+
+.input.set-fold-lines {
+  width: 80px;
+  padding: 3px 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

@@ -8,8 +8,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 )
+
+// foldLines is how many lines a file's diff may have before the web folds it.
+func (s *Server) foldLines() int {
+	if s.Config == nil {
+		return config.Diff{}.Folds()
+	}
+	return s.Config.Get().Diff.Folds()
+}
 
 // pullChanges is what a pull request changes, file by file with its diff, and its commits, read from GitHub when the
 // user opens it.
@@ -41,5 +50,5 @@ func (s *Server) pullChanges(w http.ResponseWriter, r *http.Request) {
 	if commits == nil {
 		commits = []github.Commit{}
 	}
-	reply(w, http.StatusOK, map[string]any{"files": files, "commits": commits})
+	reply(w, http.StatusOK, map[string]any{"files": files, "commits": commits, "fold_lines": s.foldLines()})
 }

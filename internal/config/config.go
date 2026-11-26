@@ -53,6 +53,28 @@ type Config struct {
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
+	// Diff is how the web shows the changes of a task or a pull request.
+	Diff Diff `yaml:"diff,omitempty" json:"diff"`
+}
+
+// Diff is how the web shows a change: a file whose diff has more than FoldLines lines comes folded, behind a button
+// that shows it; DefaultFoldLines unless set, and a negative number folds none.
+type Diff struct {
+	FoldLines int `yaml:"fold_lines,omitempty" json:"fold_lines"`
+}
+
+// DefaultFoldLines is how many lines a file's diff may have before the web folds it.
+const DefaultFoldLines = 600
+
+// Folds is how many lines a file's diff may have before the web folds it, 0 for no limit.
+func (d Diff) Folds() int {
+	switch {
+	case d.FoldLines < 0:
+		return 0
+	case d.FoldLines == 0:
+		return DefaultFoldLines
+	}
+	return d.FoldLines
 }
 
 // DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.

@@ -449,6 +449,8 @@ export interface Settings {
   review_notes: boolean;
   ci_fix: boolean;
   brain: { on: boolean; fixes_per_day: number };
+  // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
+  fold_lines: number;
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
   automerge: { protected: string[]; lines: number };

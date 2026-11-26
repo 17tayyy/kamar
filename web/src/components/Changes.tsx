@@ -1,5 +1,5 @@
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, ExternalLink, FileCode2, GitCommitHorizontal, MessageSquarePlus, Rows2, Search, Send, Trash2 } from "lucide-react";
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useData } from "../api";
 import { ago } from "../format";
 import { t, tn } from "../i18n";
@@ -88,7 +88,8 @@ function split(ls: Line[]): Row[] {
   return rows;
 }
 
-const generated = /(^|\/)(go\.sum|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|uv\.lock)$|(^|\/)(dist|vendor|node_modules|build)\/|\.min\.(js|css)$|\.snap$/;
+const generated =
+  /(^|\/)(go\.sum|go\.work\.sum|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|flake\.lock|mix\.lock|Package\.resolved)$|(^|\/)(dist|vendor|node_modules|build|__snapshots__)\/|\.min\.(js|css)$|\.(js|css)\.map$|\.snap$/;
 
 function anchor(path: string) {
   return "f-" + path.replace(/[^a-zA-Z0-9]+/g, "-");
@@ -115,6 +116,8 @@ export interface Review {
 
 interface ReviewState {
   comments: LineComment[];
+  // at is the comments by the line they are on.
+  at: Map<string, LineComment[]>;
   editing: string | null;
   edit: (at: string | null) => void;
   add: (c: Omit<LineComment, "id">) => void;
@@ -181,7 +184,7 @@ function Thread({ path, side, line, code, cols }: { path: string; side: "new" | 
   const review = useContext(ReviewContext);
   if (!review) return null;
   const at = lineKey(path, side, line);
-  const here = review.comments.filter((c) => lineKey(c.path, c.side, c.line) === at);
+  const here = review.at.get(at) || [];
   if (!here.length && review.editing !== at) return null;
   return (
     <tr className="cd-thread">
@@ -220,41 +223,165 @@ function AddButton({ path, l }: { path: string; l: Line }) {
   );
 }
 
+// A diff is drawn in blocks of lines, each only while it is near the screen; away from it, a block is an empty row of
+// the height it had, so that scrolling, the scrollbar and jumping to a file stay as they were.
+const BLOCK = 80;
+const ROW = 18.6;
+
+interface Near {
+  watch: (el: Element, on: (near: boolean) => void) => () => void;
+}
+
+const NearContext = createContext<Near | null>(null);
+
+function chunks<T>(xs: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += BLOCK) out.push(xs.slice(i, i + BLOCK));
+  return out;
+}
+
+// Lazy is a block of a diff's table, its rows drawn while near the screen or while keep says so.
+function Lazy({ count, cols, keep, children }: { count: number; cols: number; keep: boolean; children: () => ReactNode }) {
+  const near = useContext(NearContext);
+  const ref = useRef<HTMLTableSectionElement>(null);
+  const [shown, setShown] = useState(!near);
+  const height = useRef(count * ROW);
+  useEffect(() => {
+    const el = ref.current;
+    if (!near || !el) return;
+    return near.watch(el, (n) => {
+      if (!n) height.current = el.getBoundingClientRect().height || height.current;
+      setShown(n);
+    });
+  }, [near]);
+  return (
+    <tbody ref={ref}>
+      {shown || keep ? (
+        children()
+      ) : (
+        <tr className="cd-gap" aria-hidden="true">
+          <td colSpan={cols} style={{ height: height.current }} />
+        </tr>
+      )}
+    </tbody>
+  );
+}
+
+// editingIn says whether the line being commented on is one of these.
+function useEditingIn(path: string, ls: (Line | undefined)[]): boolean {
+  const review = useContext(ReviewContext);
+  const editing = review?.editing;
+  if (!editing || !editing.startsWith(path + "|")) return false;
+  return ls.some((l) => {
+    const side = l && sideOf(l);
+    return !!side && lineKey(path, side[0], side[1]) === editing;
+  });
+}
+
+const UnifiedRows = memo(function UnifiedRows({ ls, path, lang }: { ls: Line[]; path: string; lang: ReturnType<typeof langOf> }) {
+  const code = useMemo(() => ls.map((l) => (l.op === "hunk" ? null : highlight(l.text, lang))), [ls, lang]);
+  return ls.map((l, i) => {
+    if (l.op === "hunk")
+      return (
+        <tr key={i} className="hunk">
+          <td colSpan={3}>{l.text}</td>
+        </tr>
+      );
+    const side = sideOf(l);
+    return (
+      <Fragment key={i}>
+        <tr className={l.op}>
+          <td className="num">{l.left ?? ""}</td>
+          <td className="num">{l.right ?? ""}</td>
+          <td className="code">
+            <AddButton path={path} l={l} />
+            <span className="sign">{l.op === "added" ? "+" : l.op === "removed" ? "−" : " "}</span>
+            {code[i]}
+          </td>
+        </tr>
+        {side && <Thread path={path} side={side[0]} line={side[1]} code={l.text} cols={3} />}
+      </Fragment>
+    );
+  });
+});
+
+function UnifiedBlock({ ls, path, lang }: { ls: Line[]; path: string; lang: ReturnType<typeof langOf> }) {
+  const keep = useEditingIn(path, ls);
+  return (
+    <Lazy count={ls.length} cols={3} keep={keep}>
+      {() => <UnifiedRows ls={ls} path={path} lang={lang} />}
+    </Lazy>
+  );
+}
+
+// numWidth is the width of a column of line numbers, for the widest number of the diff.
+function numWidth(ls: Line[]): string {
+  let most = 0;
+  for (const l of ls) most = Math.max(most, l.left || 0, l.right || 0);
+  return `calc(${Math.max(String(most).length, 3)}ch + 16px)`;
+}
+
 function Unified({ ls, path }: { ls: Line[]; path: string }) {
   const lang = langOf(path);
+  const blocks = useMemo(() => chunks(ls), [ls]);
+  const w = useMemo(() => numWidth(ls), [ls]);
   return (
-    <table className="cd-table">
-      <tbody>
-        {ls.map((l, i) => {
-          if (l.op === "hunk")
-            return (
-              <tr key={i} className="hunk">
-                <td colSpan={3}>{l.text}</td>
-              </tr>
-            );
-          const side = sideOf(l);
-          return (
-            <Fragment key={i}>
-              <tr className={l.op}>
-                <td className="num">{l.left ?? ""}</td>
-                <td className="num">{l.right ?? ""}</td>
-                <td className="code">
-                  <AddButton path={path} l={l} />
-                  <span className="sign">{l.op === "added" ? "+" : l.op === "removed" ? "−" : " "}</span>
-                  {highlight(l.text, lang)}
-                </td>
-              </tr>
-              {side && <Thread path={path} side={side[0]} line={side[1]} code={l.text} cols={3} />}
-            </Fragment>
-          );
-        })}
-      </tbody>
+    <table className="cd-table unified">
+      <colgroup>
+        <col style={{ width: w }} />
+        <col style={{ width: w }} />
+        <col />
+      </colgroup>
+      {blocks.map((b, i) => (
+        <UnifiedBlock key={i} ls={b} path={path} lang={lang} />
+      ))}
     </table>
   );
 }
 
+const SplitRows = memo(function SplitRows({ rows, path, lang }: { rows: Row[]; path: string; lang: ReturnType<typeof langOf> }) {
+  const code = useMemo(() => rows.map((r) => [r.left ? highlight(r.left.text, lang) : "", r.right ? highlight(r.right.text, lang) : ""]), [rows, lang]);
+  return rows.map((r, i) => {
+    if (r.hunk)
+      return (
+        <tr key={i} className="hunk">
+          <td colSpan={4}>{r.hunk}</td>
+        </tr>
+      );
+    const left = r.left && r.left.op === "removed" ? r.left : undefined;
+    return (
+      <Fragment key={i}>
+        <tr>
+          <td className={"num " + (r.left?.op || "blank")}>{r.left?.left ?? ""}</td>
+          <td className={"code " + (r.left ? r.left.op : "blank")}>
+            {left && <AddButton path={path} l={left} />}
+            {code[i][0]}
+          </td>
+          <td className={"num " + (r.right?.op || "blank")}>{r.right?.right ?? ""}</td>
+          <td className={"code " + (r.right ? r.right.op : "blank")}>
+            {r.right && <AddButton path={path} l={r.right} />}
+            {code[i][1]}
+          </td>
+        </tr>
+        {left?.left && <Thread path={path} side="old" line={left.left} code={left.text} cols={4} />}
+        {r.right?.right && <Thread path={path} side="new" line={r.right.right} code={r.right.text} cols={4} />}
+      </Fragment>
+    );
+  });
+});
+
+function SplitBlock({ rows, path, lang }: { rows: Row[]; path: string; lang: ReturnType<typeof langOf> }) {
+  const sides = useMemo(() => rows.flatMap((r) => [r.left?.op === "removed" ? r.left : undefined, r.right]), [rows]);
+  const keep = useEditingIn(path, sides);
+  return (
+    <Lazy count={rows.length} cols={4} keep={keep}>
+      {() => <SplitRows rows={rows} path={path} lang={lang} />}
+    </Lazy>
+  );
+}
+
 function Split({ ls, path }: { ls: Line[]; path: string }) {
-  const rows = useMemo(() => split(ls), [ls]);
+  const blocks = useMemo(() => chunks(split(ls)), [ls]);
   const lang = langOf(path);
   return (
     <table className="cd-table split">
@@ -264,35 +391,9 @@ function Split({ ls, path }: { ls: Line[]; path: string }) {
         <col className="numc" />
         <col className="codec" />
       </colgroup>
-      <tbody>
-        {rows.map((r, i) => {
-          if (r.hunk)
-            return (
-              <tr key={i} className="hunk">
-                <td colSpan={4}>{r.hunk}</td>
-              </tr>
-            );
-          const left = r.left && r.left.op === "removed" ? r.left : undefined;
-          return (
-            <Fragment key={i}>
-              <tr>
-                <td className={"num " + (r.left?.op || "blank")}>{r.left?.left ?? ""}</td>
-                <td className={"code " + (r.left ? r.left.op : "blank")}>
-                  {left && <AddButton path={path} l={left} />}
-                  {r.left ? highlight(r.left.text, lang) : ""}
-                </td>
-                <td className={"num " + (r.right?.op || "blank")}>{r.right?.right ?? ""}</td>
-                <td className={"code " + (r.right ? r.right.op : "blank")}>
-                  {r.right && <AddButton path={path} l={r.right} />}
-                  {r.right ? highlight(r.right.text, lang) : ""}
-                </td>
-              </tr>
-              {left?.left && <Thread path={path} side="old" line={left.left} code={left.text} cols={4} />}
-              {r.right?.right && <Thread path={path} side="new" line={r.right.right} code={r.right.text} cols={4} />}
-            </Fragment>
-          );
-        })}
-      </tbody>
+      {blocks.map((b, i) => (
+        <SplitBlock key={i} rows={b} path={path} lang={lang} />
+      ))}
     </table>
   );
 }
@@ -331,13 +432,14 @@ function ReviewBar({ review, state, clear }: { review: Review; state: ReviewStat
 
 const statusLetter: Record<string, string> = { added: "A", removed: "D", modified: "M", renamed: "R", copied: "C", changed: "M" };
 
-function FileDiff({
+const FileDiff = memo(function FileDiff({
   f,
   mode,
   open,
   viewed,
   changed,
-  onToggle,
+  fold,
+  setOpen,
   onViewed,
   url,
 }: {
@@ -346,12 +448,15 @@ function FileDiff({
   open: boolean;
   viewed: boolean;
   changed?: boolean;
-  onToggle: () => void;
-  onViewed: (v: boolean) => void;
+  // fold is how many lines the diff may have before it comes folded, 0 for no limit.
+  fold: number;
+  setOpen: (path: string, open: boolean) => void;
+  onViewed: (path: string, v: boolean) => void;
   url?: string;
 }) {
   const ls = useMemo(() => lines(f.patch || ""), [f.patch]);
-  const [big, setBig] = useState(ls.length > 600);
+  const [big, setBig] = useState(fold > 0 && ls.length > fold);
+  const onToggle = () => setOpen(f.path, !open);
   return (
     <section className={"cd-file" + (viewed ? " viewed" : "")} id={anchor(f.path)}>
       <header className="cd-file-head">
@@ -369,7 +474,7 @@ function FileDiff({
           {f.deletions > 0 && <span className="minus">−{f.deletions}</span>}
         </span>
         <label className="cd-viewed">
-          <input type="checkbox" className="check" checked={viewed} onChange={(e) => onViewed(e.target.checked)} /> {t("changes.viewed")}
+          <input type="checkbox" className="check" checked={viewed} onChange={(e) => onViewed(f.path, e.target.checked)} /> {t("changes.viewed")}
         </label>
         {url && (
           <a className="icon-btn" href={url} target="_blank" rel="noreferrer" title="GitHub">
@@ -389,7 +494,7 @@ function FileDiff({
         ))}
     </section>
   );
-}
+});
 
 // fingerprint tells one version of a file's diff from another, for a viewed mark to hold only until the file changes.
 function fingerprint(patch?: string): string {
@@ -416,10 +521,13 @@ export function ChangesView({
   fileURL,
   review,
   bar,
+  fold = 600,
 }: {
   files: Patch[];
   commits: Commit[];
   viewedKey: string;
+  // fold is how many lines a file's diff may have before it comes folded, 0 for no limit.
+  fold?: number;
   commitURL?: (sha: string) => string;
   fileURL?: string;
   review?: Review;
@@ -438,15 +546,23 @@ export function ChangesView({
       /* the comments stay for this visit only */
     }
   };
-  const reviewState: ReviewState | null = review
-    ? {
-        comments,
-        editing,
-        edit: setEditing,
-        add: (c) => saveComments([...comments, { ...c, id: Math.random().toString(36).slice(2) }]),
-        remove: (id) => saveComments(comments.filter((c) => c.id !== id)),
-      }
-    : null;
+  const hasReview = !!review;
+  const reviewState = useMemo<ReviewState | null>(() => {
+    if (!hasReview) return null;
+    const at = new Map<string, LineComment[]>();
+    for (const c of comments) {
+      const k = lineKey(c.path, c.side, c.line);
+      at.set(k, [...(at.get(k) || []), c]);
+    }
+    return {
+      comments,
+      at,
+      editing,
+      edit: setEditing,
+      add: (c) => saveComments([...comments, { ...c, id: Math.random().toString(36).slice(2) }]),
+      remove: (id) => saveComments(comments.filter((c) => c.id !== id)),
+    };
+  }, [hasReview, comments, editing]);
   const [mode, setMode] = useState<"unified" | "split">(() => {
     try {
       return (localStorage.getItem("kamar:diff-mode") as "split") || "unified";
@@ -459,11 +575,29 @@ export function ChangesView({
   const key = viewedKey;
   // A file stays viewed while its diff is the one the user marked; one that changed since says so.
   const [marks, setViewed] = useState<Record<string, string | boolean>>(() => readViewed(key));
-  const viewed = useMemo(() => Object.fromEntries(all.map((f) => [f.path, marks[f.path] === fingerprint(f.patch)])), [marks, all]);
-  const changedSince = (f: Patch) => typeof marks[f.path] === "string" && marks[f.path] !== fingerprint(f.patch);
+  const prints = useMemo(() => new Map(all.map((f) => [f.path, fingerprint(f.patch)])), [all]);
+  const viewed = useMemo(() => Object.fromEntries(all.map((f) => [f.path, marks[f.path] === prints.get(f.path)])), [marks, all, prints]);
+  const changedSince = (f: Patch) => typeof marks[f.path] === "string" && marks[f.path] !== prints.get(f.path);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [q, setQ] = useState("");
   const main = useRef<HTMLDivElement>(null);
+  const near = useMemo<Near | null>(() => {
+    if (typeof IntersectionObserver === "undefined") return null;
+    const subs = new Map<Element, (near: boolean) => void>();
+    let io: IntersectionObserver | undefined;
+    return {
+      watch(el, on) {
+        // Blocks start drawing a couple of screens before they come into view, and stop as far after they leave it.
+        io ??= new IntersectionObserver((es) => es.forEach((e) => subs.get(e.target)?.(e.isIntersecting)), { root: main.current, rootMargin: "1600px 0px" });
+        subs.set(el, on);
+        io.observe(el);
+        return () => {
+          subs.delete(el);
+          io?.unobserve(el);
+        };
+      },
+    };
+  }, []);
   useEffect(() => setViewed(readViewed(key)), [key]);
   useEffect(() => {
     try {
@@ -475,25 +609,32 @@ export function ChangesView({
   const data = { files: all, commits };
   const files = data.files.filter((f) => !q || f.path.toLowerCase().includes(q.toLowerCase()));
   const isOpen = (f: Patch) => (f.path in closed ? !closed[f.path] : !(viewed[f.path] || generated.test(f.path)));
-  const mark = (path: string, v: boolean) => {
-    const f = all.find((x) => x.path === path);
-    const next = { ...marks, [path]: fingerprint(f?.patch) };
+  const now = useRef({ marks, prints, key });
+  now.current = { marks, prints, key };
+  const mark = useCallback((path: string, v: boolean) => {
+    const { marks, prints, key } = now.current;
+    const next = { ...marks, [path]: prints.get(path) ?? fingerprint() };
     if (!v) delete next[path];
     setViewed(next);
-    if (v) setClosed({ ...closed, [path]: true });
+    if (v) setClosed((c) => ({ ...c, [path]: true }));
     try {
       localStorage.setItem(key, JSON.stringify(next));
     } catch {
       /* viewed marks stay for this visit only */
     }
-  };
+  }, []);
+  const setOpen = useCallback((path: string, open: boolean) => setClosed((c) => ({ ...c, [path]: !open })), []);
   const seen = data.files.filter((f) => viewed[f.path]).length;
+  // go jumps to a file at once, and again once the blocks around it have drawn and taken their real heights.
   const go = (path: string) => {
     setClosed({ ...closed, [path]: false });
-    window.setTimeout(() => document.getElementById(anchor(path))?.scrollIntoView({ block: "start", behavior: "smooth" }), 0);
+    const to = () => document.getElementById(anchor(path))?.scrollIntoView({ block: "start" });
+    window.setTimeout(to, 0);
+    window.setTimeout(to, 150);
   };
   return (
     <ReviewContext.Provider value={reviewState}>
+    <NearContext.Provider value={near}>
     <div className={"cd" + (review ? " reviewing" : "")}>
       <aside className="cd-tree">
         <label className="cd-find">
@@ -564,8 +705,9 @@ export function ChangesView({
             open={isOpen(f)}
             viewed={!!viewed[f.path]}
             changed={changedSince(f)}
-            onToggle={() => setClosed({ ...closed, [f.path]: isOpen(f) })}
-            onViewed={(v) => mark(f.path, v)}
+            fold={fold}
+            setOpen={setOpen}
+            onViewed={mark}
             url={fileURL}
           />
         ))}
@@ -573,13 +715,14 @@ export function ChangesView({
         {review && reviewState && <ReviewBar review={review} state={reviewState} clear={() => saveComments([])} />}
       </div>
     </div>
+    </NearContext.Provider>
     </ReviewContext.Provider>
   );
 }
 
 // Changes is a pull request's files and diffs, read from GitHub when the user opens them.
 export function Changes({ repo, number, url }: { repo: string; number: string; head?: string; url: string }) {
-  const { data, error } = useData<{ files: Patch[]; commits: Commit[] }>(`/pulls/${repo}/${number}/changes`);
+  const { data, error } = useData<{ files: Patch[]; commits: Commit[]; fold_lines?: number }>(`/pulls/${repo}/${number}/changes`);
   if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
   if (!data)
     return (
@@ -587,12 +730,12 @@ export function Changes({ repo, number, url }: { repo: string; number: string; h
         <Skeleton rows={10} />
       </div>
     );
-  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
+  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} fold={data.fold_lines} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
 }
 
 // TaskChanges is what a task's branch changed, as its run left it.
 export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: string; state?: string; canGoOn?: boolean }) {
-  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[]; rounds?: { number: number; files: Patch[] }[] }>(
+  const { data, error } = useData<{ files: Patch[]; commits: { sha: string; subject: string; author: string; date: string }[]; rounds?: { number: number; files: Patch[] }[]; fold_lines?: number }>(
     `/tasks/${id}/changes`,
   );
   const [round, setRound] = useState(0);
@@ -633,6 +776,7 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
       viewedKey={`kamar:viewed:task:${id}` + (round ? ":r" + round : "")}
       commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined}
       review={review}
+      fold={data.fold_lines}
     />
   );
 }

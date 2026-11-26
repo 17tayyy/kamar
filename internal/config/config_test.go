@@ -288,3 +288,15 @@ func TestConversationsAndTheOOMScoreHaveDefaultsForAnyone(t *testing.T) {
 		t.Errorf("out of range: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
 	}
 }
+
+func TestADiffFoldsPastSixHundredLinesUnlessSaidOtherwise(t *testing.T) {
+	for in, want := range map[int]int{0: 600, 200: 200, -1: 0} {
+		if got := (Diff{FoldLines: in}).Folds(); got != want {
+			t.Errorf("fold_lines %d folds at %d, want %d", in, got, want)
+		}
+	}
+	c, err := LoadFile(write(t, "diff:\n  fold_lines: 250\n"))
+	if err != nil || c.Diff.Folds() != 250 {
+		t.Errorf("kamar.yaml's diff.fold_lines = %+v, %v", c.Diff, err)
+	}
+}

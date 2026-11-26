@@ -101,6 +101,8 @@ type settingsView struct {
 	Chat chatView `json:"chat"`
 	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
 	OOMScore int `json:"oom_score_adj"`
+	// FoldLines is how many lines a file's diff may have before the web folds it, 0 for no limit.
+	FoldLines int `json:"fold_lines"`
 }
 
 type chatView struct {
@@ -142,7 +144,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Notify:   notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
 		Chat:     chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj()}
+		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds()}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}
@@ -352,6 +354,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Brain   *brainUpkeepView `json:"brain"`
 		Chat    *chatView        `json:"chat"`
 		OOM     *int             `json:"oom_score_adj"`
+		Fold    *int             `json:"fold_lines"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -387,7 +390,20 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
 		return
 	}
+	if in.Fold != nil && (*in.Fold < 0 || *in.Fold > 100000) {
+		fail(w, http.StatusBadRequest, errors.New("fold_lines goes from 0, for no limit, to 100000"))
+		return
+	}
 	s.changeSettings(w, r, func(c *config.Config) error {
+		if in.Fold != nil {
+			c.Diff.FoldLines = *in.Fold
+			switch *in.Fold {
+			case 0:
+				c.Diff.FoldLines = -1
+			case config.DefaultFoldLines:
+				c.Diff.FoldLines = 0
+			}
+		}
 		if in.Chat != nil {
 			slots := in.Chat.ServerSlots
 			if slots == 0 {
