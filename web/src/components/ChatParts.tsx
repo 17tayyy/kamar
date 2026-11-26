@@ -109,7 +109,8 @@ export function ToolCard(props: ToolCallMessagePartProps) {
     if (ref.task || ref.pull) return <KamarCard tool={mcp.tool} task={ref.task} pull={ref.pull} failed={failed} />;
   }
   const diff = diffOf(toolName, a);
-  const shown = open ?? (failed || (kind === "command" && (done || running)));
+  const long = typeof a.command === "string" && (a.command.length > 90 || a.command.includes("\n"));
+  const shown = open ?? (failed || (kind === "command" && (output !== "" || long)));
   const Icon = icons[kind];
   const subject = toolSubject(toolName, a);
   const took = turn?.took[toolCallId];
@@ -134,7 +135,7 @@ export function ToolCard(props: ToolCallMessagePartProps) {
       </button>
       {shown && (
         <div className="ch-tool-body">
-          {kind === "command" && typeof a.command === "string" && (a.command.length > 90 || a.command.includes("\n")) && <pre className="ch-cmd">{a.command}</pre>}
+          {kind === "command" && long && <pre className="ch-cmd">{a.command as string}</pre>}
           {diff ? (
             <pre className="ch-diff">
               {diff.slice(0, 400).map((l, i) => (
