@@ -148,7 +148,7 @@ function Shell() {
     if (action === "newTask") setAdding(true);
   }, []);
 
-  const needs = inbox.waits.length;
+  const needs = inbox.waits.length + inbox.unseen.size;
   useEffect(() => {
     document.title = needs > 0 ? `(${needs}) Kamar` : "Kamar";
   }, [needs]);
