@@ -48,6 +48,7 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      - run: pnpm test
 
   # build makes on every push to main what make server makes, once the checks pass, and keeps it as an artifact.
   build:

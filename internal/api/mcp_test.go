@@ -1,9 +1,13 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAClaudeCodeSessionHandsWorkToKamarThroughItsServer(t *testing.T) {
@@ -51,5 +55,56 @@ func TestTheServerKnowsTheClaudeCodeSessionThatQueuesATask(t *testing.T) {
 	_, body = k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"following","arguments":{}}}`)
 	if !strings.Contains(body, "not a Claude Code session") {
 		t.Errorf("following without a session = %s", body)
+	}
+}
+
+func TestOnlyTheToolsThatWriteTellTheAppsSomethingChanged(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, body := k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	var list struct {
+		Result struct {
+			Tools []struct {
+				Name        string
+				Annotations map[string]any
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatal(err)
+	}
+	var reads []string
+	for _, tool := range list.Result.Tools {
+		if tool.Annotations["readOnlyHint"] == true {
+			reads = append(reads, tool.Name)
+		}
+	}
+	if !slices.Contains(reads, "status") || !slices.Contains(reads, "get_task") || slices.Contains(reads, "add_task") {
+		t.Fatalf("the tools that only read = %v", reads)
+	}
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+	changed := func(within time.Duration) int {
+		n := 0
+		for {
+			select {
+			case e := <-events:
+				if e.Type == "changed" {
+					n++
+				}
+			case <-time.After(within):
+				return n
+			}
+		}
+	}
+	for _, name := range reads {
+		k.do("POST", "/api/mcp", fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, name))
+		if n := changed(20 * time.Millisecond); n != 0 {
+			t.Errorf("%s only reads, and told the apps something changed %d times", name, n)
+		}
+	}
+	k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_task","arguments":{"repo":"api","task":"Fix it"}}}`)
+	if n := changed(500 * time.Millisecond); n != 1 {
+		t.Errorf("add_task told the apps something changed %d times, not once", n)
 	}
 }

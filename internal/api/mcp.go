@@ -41,8 +41,11 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	var call struct {
 		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
 	}
-	if json.Unmarshal(message, &call) == nil && call.Method == "tools/call" {
+	if json.Unmarshal(message, &call) == nil && call.Method == "tools/call" && s.Tools.Writes(call.Params.Name) {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 }
