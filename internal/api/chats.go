@@ -114,17 +114,30 @@ type draft struct {
 	Parts []chat.Event `json:"parts"`
 }
 
-// addChatEvent keeps an event of a conversation and shows it.
+// addChatEvent keeps an event of a conversation and shows it. A turn that ends or is cut with a draft keeps the draft
+// first, as Claude Code sends no whole block of what it was writing when it stops.
 func (s *Server) addChatEvent(id string, e chat.Event) {
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
 	}
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	if d := s.drafts.of[id]; d != nil && (e.Kind == chat.Notice || e.Kind == chat.TurnEnd) {
+		for _, p := range d.Parts {
+			if strings.TrimSpace(p.Text) != "" {
+				s.keepChatEvent(id, chat.Event{Kind: p.Block, Text: p.Text, At: e.At})
+			}
+		}
+	}
+	s.keepChatEvent(id, e)
+}
+
+// keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu.
+func (s *Server) keepChatEvent(id string, e chat.Event) {
 	data, err := json.Marshal(e)
 	if err != nil {
 		return
 	}
-	s.drafts.mu.Lock()
-	defer s.drafts.mu.Unlock()
 	seq, err := s.Store.AddChatEvent(id, e.Kind, data, e.At)
 	if err != nil {
 		log.Printf("conversation %s: keeping its event: %v", id, err)

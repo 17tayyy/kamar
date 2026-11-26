@@ -132,6 +132,10 @@ func TestAConversationOnTheServerTalksUsesToolsAndStops(t *testing.T) {
 	if last.Subtype != "error_during_execution" || !slices.ContainsFunc(evs, func(e chat.Event) bool { return e.Code == chat.NoticeInterrupted }) {
 		t.Errorf("the stopped turn = %+v", evs[len(evs)-4:])
 	}
+	// What it had written when it stopped stays, though Claude Code never sent it whole.
+	if i := slices.IndexFunc(evs, func(e chat.Event) bool { return e.Code == chat.NoticeInterrupted }); i < 1 || evs[i-1].Kind != chat.Text || evs[i-1].Text != "Working" {
+		t.Errorf("before the stop = %+v", evs[max(0, i-2):])
+	}
 	if runs := chattest.Runs(t, dir); len(runs) != 1 {
 		t.Errorf("claude started %d times for one conversation", len(runs))
 	}

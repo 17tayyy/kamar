@@ -14471,8 +14471,8 @@ a.ag-row.on:hover {
 }
 
 .ch-diff > div {
-  margin: 0 -12px 0 -34px;
-  padding: 0 12px 0 14px;
+  padding: 0 6px;
+  border-radius: 3px;
 }
 
 .ch-diff > div > span {
@@ -14649,6 +14649,10 @@ a.ag-row.on:hover {
   font-size: 14px;
   line-height: 1.5;
   resize: none;
+}
+
+.ch-input:focus-visible {
+  outline: none;
 }
 
 .ch-input::placeholder {

@@ -134,7 +134,7 @@ export function ToolCard(props: ToolCallMessagePartProps) {
       </button>
       {shown && (
         <div className="ch-tool-body">
-          {kind === "command" && typeof a.command === "string" && <pre className="ch-cmd">{a.command}</pre>}
+          {kind === "command" && typeof a.command === "string" && (a.command.length > 90 || a.command.includes("\n")) && <pre className="ch-cmd">{a.command}</pre>}
           {diff ? (
             <pre className="ch-diff">
               {diff.slice(0, 400).map((l, i) => (
