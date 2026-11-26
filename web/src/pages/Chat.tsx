@@ -13,7 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
 import { addDelta, askTool, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
-import { AskCard } from "../components/ChatAsk";
+import { AskCard, answerEvent } from "../components/ChatAsk";
 import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices } from "../components/ChatParts";
 import { Keys } from "../components/Keys";
 import { Orbit, type OrbitState } from "../components/Orbit";
@@ -270,6 +270,11 @@ function Thread({ id }: { id: string }) {
       // While Claude waits on a permission, what the user writes denies it and tells Claude what to do instead; while it
       // waits on a question, it answers it in the user's words.
       if (ask) {
+        // Several questions are answered one at a time, on the card: the box answers the one it is on.
+        if (ask.tool === askTool && questionsOf(ask.input).length > 1) {
+          window.dispatchEvent(new CustomEvent(answerEvent, { detail: text.trim() }));
+          return;
+        }
         const body =
           ask.tool === askTool
             ? { decision: "answer", answers: Object.fromEntries(questionsOf(ask.input).map((q) => [q.question, text.trim()])) }

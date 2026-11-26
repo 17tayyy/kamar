@@ -18,6 +18,9 @@ async function answerAsk(chat: string, request: string, body: { decision: string
   }
 }
 
+// answerEvent carries what the user writes in the chat's box to the question card it answers.
+export const answerEvent = "kamar:chat-answer";
+
 // typing says whether a key goes to a box the user writes in; the chat's own box counts only while it has text.
 function typing(el: HTMLElement): boolean {
   if (el.classList.contains("ch-input")) return !!(el as HTMLTextAreaElement).value.trim();
@@ -105,13 +108,15 @@ function PermissionCard({ chat, ask, keys, lead: focus, onWrite, onAnswered }: {
   };
   const act = useRef(send);
   act.current = send;
+  // Once the user goes to the chat's box to say what to do instead, Enter there no longer allows.
+  const instead = useRef(false);
   useEffect(() => {
     if (!keys) return;
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (typing(el) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       if (document.querySelector(".dialog, .overlay, .ctx-menu, .more-sheet")) return;
-      if (e.key === "Enter" && !el.closest("button, a")) {
+      if (e.key === "Enter" && !el.closest("button, a") && !(instead.current && el.classList.contains("ch-input"))) {
         e.preventDefault();
         e.stopPropagation();
         act.current("allow");
@@ -179,7 +184,15 @@ function PermissionCard({ chat, ask, keys, lead: focus, onWrite, onAnswered }: {
             {t("chat.perm.deny")}
             {keys && <Kbd k="Esc" />}
           </button>
-          <button className="ch-ask-instead" disabled={busy} onClick={() => (onWrite ? onWrite() : setWriting(true))}>
+          <button
+            className="ch-ask-instead"
+            disabled={busy}
+            onClick={() => {
+              instead.current = true;
+              if (onWrite) onWrite();
+              else setWriting(true);
+            }}
+          >
             {t("chat.perm.instead")}
           </button>
         </div>
@@ -239,6 +252,14 @@ function QuestionCard({ chat, ask, keys, lead: focus, onAnswered }: { chat: stri
 
   const pick = useRef(choose);
   pick.current = choose;
+  const say = useRef(give);
+  say.current = give;
+  // What the user writes in the chat's box while the card waits answers the question it is on.
+  useEffect(() => {
+    const own = (e: Event) => say.current((e as CustomEvent<string>).detail);
+    window.addEventListener(answerEvent, own);
+    return () => window.removeEventListener(answerEvent, own);
+  }, []);
   const n = Math.min(4, q?.options.length || 0);
   useEffect(() => {
     if (!keys || free) return;
