@@ -32,18 +32,27 @@ const stopPress = () => {
   press = null;
 };
 
-// contextMenu is what makes an element open its menu: spread it on the element.
-export function contextMenu(render: Render | null | undefined) {
+// pressed marks a touch an element with a menu took, for the elements around it to leave it to the innermost.
+const pressed = new WeakSet<Event>();
+
+// contextMenu is what makes an element open its menu: spread it on the element. With touch false only a right click
+// opens it, and a long press is left to the browser, as on text the user may want to select.
+export function contextMenu(render: Render | null | undefined, { touch = true }: { touch?: boolean } = {}) {
   if (!render) return {};
+  const onContextMenu = (e: React.MouseEvent) => {
+    if (!touch && (e.nativeEvent as PointerEvent).pointerType === "touch") return;
+    e.preventDefault();
+    e.stopPropagation();
+    stopPress();
+    set({ x: e.clientX, y: e.clientY, render, el: e.currentTarget as HTMLElement });
+  };
+  if (!touch) return { onContextMenu };
   return {
     "data-ctx": "",
-    onContextMenu: (e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      stopPress();
-      set({ x: e.clientX, y: e.clientY, render, el: e.currentTarget as HTMLElement });
-    },
+    onContextMenu,
     onTouchStart: (e: React.TouchEvent) => {
+      if (pressed.has(e.nativeEvent)) return;
+      pressed.add(e.nativeEvent);
       const t = e.touches[0];
       if (!t || e.touches.length > 1) return stopPress();
       stopPress();

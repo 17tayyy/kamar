@@ -5,6 +5,8 @@ import type { StickToBottomInstance } from "use-stick-to-bottom";
 import { askTool, saidOf, turnOf, type Ask } from "../chat";
 import { splitMentions } from "../mention";
 import { AskCard } from "./ChatAsk";
+import { MessageItems } from "./ChatMenu";
+import { contextMenu } from "./ContextMenu";
 import { FileChip, MentionChip } from "./ChatBox";
 import { t } from "../i18n";
 import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices } from "./ChatParts";
@@ -152,8 +154,14 @@ function UserMessage() {
   const [open, setOpen] = useState(false);
   const clamped = !!custom?.asked && split.text.length > 700 && !open;
   const file = (fid?: string) => (fid && id ? `/api/chats/${encodeURIComponent(id)}/files/${encodeURIComponent(fid)}` : undefined);
+  const root = useRef<HTMLDivElement>(null);
+  const said = split.text.trim();
   return (
-    <MessagePrimitive.Root className={"ch-msg ch-user" + (pending ? " pending" : "") + (custom?.asked ? " ch-asked" : "")}>
+    <MessagePrimitive.Root
+      ref={root}
+      className={"ch-msg ch-user" + (pending ? " pending" : "") + (custom?.asked ? " ch-asked" : "")}
+      {...contextMenu(said ? (close) => <MessageItems text={said} el={root.current} close={close} /> : null, { touch: false })}
+    >
       {custom?.asked && <div className="ch-who">{t("tc.asked")}</div>}
       {(files?.length || split.mentions.length) > 0 && (
         <div className="ch-said">
@@ -183,8 +191,19 @@ const parts = {
 };
 
 function AssistantMessage() {
+  const text = useAuiState((s) =>
+    s.message.parts
+      .map((p) => (p.type === "text" ? p.text : ""))
+      .filter((x) => x.trim())
+      .join("\n\n"),
+  );
+  const root = useRef<HTMLDivElement>(null);
   return (
-    <MessagePrimitive.Root className="ch-msg ch-ai">
+    <MessagePrimitive.Root
+      ref={root}
+      className="ch-msg ch-ai"
+      {...contextMenu(text ? (close) => <MessageItems text={text} markdown el={root.current} close={close} /> : null, { touch: false })}
+    >
       <MessagePrimitive.Parts components={parts} />
       <Tail />
     </MessagePrimitive.Root>

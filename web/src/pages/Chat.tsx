@@ -5,14 +5,17 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ChevronLeft, Ellipsis, Folder, Paperclip, Plus, Search, Server, SquarePen, SquareTerminal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Archive, ChevronLeft, Ellipsis, Folder, Paperclip, Pin, Search, Server, SquarePen, SquareTerminal, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
-import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
+import { api, ApiError, changed, useData, useLive, type Machine, type Status } from "../api";
 import { addDelta, askTool, boxState, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type Ask, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
 import { answerEvent } from "../components/ChatAsk";
 import { asSent, BoxProvider, boxStateKeys, Composer, useBox, useDrop, type Box } from "../components/ChatBox";
+import { ConvItems } from "../components/ChatMenu";
 import { ChatFiles, page, ThreadAsk, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
+import { contextMenu } from "../components/ContextMenu";
+import { byPlace } from "../chatmenu";
 import { withMentions } from "../mention";
 import { usePhone } from "./Settings";
 import { Keys } from "../components/Keys";
@@ -63,12 +66,15 @@ function useRoom(chats: ClaudeChat[] | undefined): Room | undefined {
 const days = ["today", "yesterday", "week", "earlier"] as const;
 const dayKeys: Record<(typeof days)[number], Key> = { today: "chat.today", yesterday: "chat.yesterday", week: "chat.week", earlier: "chat.earlier" };
 
-// ChatNav is the sidebar of the chat: the conversations by day, each with how it stands and where it runs, the search,
-// a new conversation and where the chat runs.
+// ChatNav is the sidebar of the chat: the pinned conversations and the rest by day, each with how it stands and where
+// it runs, the search, the archived ones, a new conversation and where the chat runs.
 export function ChatNav({ current, page }: { current?: string; page?: boolean }) {
   const { data: chats } = useData<ClaudeChat[]>("/chats");
+  const [archived, setArchivedView] = useState(false);
+  const { data: archive } = useData<ClaudeChat[]>(archived ? "/chats?archived=1" : null);
   const room = useRoom(chats);
   const [q, setQ] = useState("");
+  const [renaming, setRenaming] = useState("");
   // The tool each one uses now comes with the list, and then as kamar tells it.
   const [tools, setTools] = useState<Record<string, string>>({});
   useEffect(() => setTools(Object.fromEntries((chats || []).filter((c) => c.tool).map((c) => [c.id, c.tool!]))), [chats]);
@@ -77,11 +83,27 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
     const { id, tool } = e.data as { id: string; tool: string };
     setTools((t) => ({ ...t, [id]: tool }));
   });
-  const shown = (chats || []).filter((c) => !q || (c.title || "").toLowerCase().includes(q.toLowerCase()));
+  const list = archived ? archive : chats;
+  const shown = (list || []).filter((c) => !q || (c.title || "").toLowerCase().includes(q.toLowerCase()));
+  const { pinned, rest } = byPlace(shown);
+  const row = (c: ClaudeChat) => {
+    const o = orbitOf(c, tools[c.id]);
+    const mark = o ? <Orbit size={13} state={o} /> : <span className={"ch-dot" + (c.lost ? " lost" : "")} />;
+    const cls = "nav ch-conv" + (c.id === current ? " on" : "") + (c.state === "closed" ? " closed" : "");
+    if (renaming === c.id) return <Rename key={c.id} c={c} className={cls} mark={mark} done={() => setRenaming("")} />;
+    return (
+      <a key={c.id} className={cls} {...link("/chat/" + c.id)} title={c.title} {...contextMenu((close) => <ConvItems c={c} close={close} rename={() => setRenaming(c.id)} />)}>
+        {mark}
+        <span className="ch-conv-title">{c.title || t("chat.untitled")}</span>
+        {c.pinned && !archived && <Pin size={11} className="ch-conv-pin" aria-label={t("chat.ctx.pinned")} />}
+        {!c.machine && <span className="ch-conv-where">{t("chat.server")}</span>}
+      </a>
+    );
+  };
   return (
     <>
-      <a className="btn primary ch-new-btn" {...link(page ? "/chat?new=1" : "/chat")}>
-        <Plus size={14} /> {t("chat.new")}
+      <a className="btn ch-new-btn" {...link(page ? "/chat?new=1" : "/chat")}>
+        <SquarePen size={14} /> {t("chat.new")}
         <Keys k={["C"]} />
       </a>
       <label className="search-btn ch-search">
@@ -90,26 +112,37 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
         <Keys k={["/"]} />
       </label>
       <div className="ch-list">
+        {archived && (
+          <div className="ch-filter">
+            <Archive size={13} />
+            <span>{t("chat.ctx.archived")}</span>
+            <button className="btn quiet icon-only" onClick={() => setArchivedView(false)} aria-label={t("chat.ctx.archivedBack")} title={t("chat.ctx.archivedBack")}>
+              <X size={13} />
+            </button>
+          </div>
+        )}
+        {pinned.length > 0 && (
+          <div>
+            <div className="side-label">{t("chat.ctx.pinned")}</div>
+            {pinned.map(row)}
+          </div>
+        )}
         {days.map((d) => {
-          const these = shown.filter((c) => day(c.updated) === d);
+          const these = rest.filter((c) => day(c.updated) === d);
           if (these.length === 0) return null;
           return (
             <div key={d}>
               <div className="side-label">{t(dayKeys[d])}</div>
-              {these.map((c) => {
-                const o = orbitOf(c, tools[c.id]);
-                return (
-                  <a key={c.id} className={"nav ch-conv" + (c.id === current ? " on" : "") + (c.state === "closed" ? " closed" : "")} {...link("/chat/" + c.id)} title={c.title}>
-                    {o ? <Orbit size={13} state={o} /> : <span className={"ch-dot" + (c.lost ? " lost" : "")} />}
-                    <span className="ch-conv-title">{c.title || t("chat.untitled")}</span>
-                    {!c.machine && <span className="ch-conv-where">{t("chat.server")}</span>}
-                  </a>
-                );
-              })}
+              {these.map(row)}
             </div>
           );
         })}
-        {chats && chats.length === 0 && <p className="ch-none">{t("chat.none")}</p>}
+        {list && list.length === 0 && <p className="ch-none">{archived ? t("chat.ctx.archivedNone") : t("chat.none")}</p>}
+        {!archived && (
+          <button className="nav ch-archived-btn" onClick={() => setArchivedView(true)}>
+            <Archive size={14} /> {t("chat.ctx.archived")}
+          </button>
+        )}
       </div>
       {room && (
         <div className="side-foot ch-room">
@@ -129,6 +162,46 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
         </div>
       )}
     </>
+  );
+}
+
+// Rename is a conversation of the list while the user gives it a title: Enter or leaving keeps it, Escape does not.
+function Rename({ c, className, mark, done }: { c: ClaudeChat; className: string; mark: ReactNode; done: () => void }) {
+  const [title, setTitle] = useState(c.title);
+  const kept = useRef(false);
+  const keep = () => {
+    if (kept.current) return;
+    kept.current = true;
+    done();
+    const next = title.trim();
+    if (!next || next === c.title) return;
+    api(`/chats/${encodeURIComponent(c.id)}/title`, { title: next }).then(
+      () => changed(),
+      (e: Error) => toast(e.message, { kind: "error" }),
+    );
+  };
+  return (
+    <div className={className + " renaming"}>
+      {mark}
+      <input
+        className="ch-rename"
+        value={title}
+        autoFocus
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={keep}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") keep();
+          else if (e.key === "Escape") {
+            kept.current = true;
+            done();
+          }
+        }}
+        aria-label={t("chat.ctx.rename")}
+        maxLength={120}
+      />
+    </div>
   );
 }
 

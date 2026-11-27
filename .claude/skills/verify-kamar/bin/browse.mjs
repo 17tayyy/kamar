@@ -24,6 +24,8 @@ const context = await browser.newContext({
   viewport: { width, height },
   locale: process.env.VK_LOCALE || "en-US",
   colorScheme: process.env.VK_SCHEME === "dark" ? "dark" : "light",
+  hasTouch: process.env.VK_TOUCH === "1",
+  isMobile: process.env.VK_TOUCH === "1",
   timezoneId: "Europe/Madrid",
   recordVideo: { dir: videos, size: { width, height } },
 });
@@ -54,6 +56,20 @@ for (const step of steps) {
       case "click":
         await target(arg).click();
         break;
+      case "rclick":
+        await target(arg).click({ button: "right" });
+        break;
+      case "longpress": {
+        const box = await target(arg).boundingBox();
+        if (!box) throw new Error(arg + " is not on the screen");
+        const point = [{ x: box.x + Math.min(40, box.width / 2), y: box.y + box.height / 2 }];
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point });
+        await page.waitForTimeout(700);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await cdp.detach();
+        break;
+      }
       case "fill":
         await target(what).fill(value ?? "");
         break;
