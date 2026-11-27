@@ -40,6 +40,25 @@ func TestParsePath(t *testing.T) {
 	}
 }
 
+func TestParsePathArc(t *testing.T) {
+	polys, err := parsePath("M10 55V31a22 22 0 0 1 44 0V55z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := point{32, 100}
+	for _, p := range polys[0] {
+		if p.y < top.y {
+			top = p
+		}
+		if r := math.Hypot(p.x-32, p.y-31); p.y < 31 && math.Abs(r-22) > 1e-9 {
+			t.Fatalf("%v is %v from the centre, want 22", p, r)
+		}
+	}
+	if math.Abs(top.x-32) > 1e-9 || math.Abs(top.y-9) > 1e-9 {
+		t.Fatalf("the arc peaks at %v, want it over the top of the centre, at 32 9", top)
+	}
+}
+
 func TestGenerateIsStableAndComplete(t *testing.T) {
 	a, err := generate("../..")
 	if err != nil {
