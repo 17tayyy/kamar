@@ -308,8 +308,10 @@ func (s *Store) QueueChatCommand(chat, device, kind string, data json.RawMessage
 	return err
 }
 
-// TakeChatCommands hands the paired device what it is to do with its conversations, in order, once.
-func (s *Store) TakeChatCommands(device string) ([]ChatCommand, error) {
+// TakeChatCommands hands the paired device what it is to do with its conversations, in order, once: as many as fit in
+// max bytes of data, and always the first, so that a message with large files goes alone and the rest wait for the
+// next time it asks.
+func (s *Store) TakeChatCommands(device string, max int) ([]ChatCommand, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -320,12 +322,16 @@ func (s *Store) TakeChatCommands(device string) ([]ChatCommand, error) {
 		return nil, err
 	}
 	out := []ChatCommand{}
+	size := 0
 	for rows.Next() {
 		var c ChatCommand
 		var data string
 		if err := rows.Scan(&c.Seq, &c.Chat, &c.Kind, &data); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if size += len(data); len(out) > 0 && size > max {
+			break
 		}
 		if data != "" {
 			c.Data = json.RawMessage(data)

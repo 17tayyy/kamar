@@ -473,6 +473,8 @@ type worker struct {
 	k      *kit
 	device store.Device
 	token  string
+	// takesFiles says it is a kamar worker that takes the files of a message, as it tells the server when it polls.
+	takesFiles bool
 }
 
 func (k *kit) worker(name string, slots int) *worker {
@@ -504,7 +506,11 @@ func (w *worker) claim(name string, slots int, running []string) string {
 func (w *worker) poll(running ...string) []store.ChatCommand {
 	w.k.t.Helper()
 	r, _ := json.Marshal(append([]string{}, running...))
-	code, body := w.do("POST", "/api/worker/chats/poll", fmt.Sprintf(`{"running":%s}`, r))
+	takes := "[]"
+	if w.takesFiles {
+		takes = `["say"]`
+	}
+	code, body := w.do("POST", "/api/worker/chats/poll", fmt.Sprintf(`{"running":%s,"takes":%s}`, r, takes))
 	var out struct{ Commands []store.ChatCommand }
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil {
 		w.k.t.Fatalf("poll = %d %s", code, body)

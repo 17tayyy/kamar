@@ -110,7 +110,9 @@ type Server struct {
 	chats        *chat.Host
 	feeds        map[string]*Hub
 	chatWake     map[string]chan struct{}
-	drafts       drafts
+	// chatFiles are the paired devices whose kamar worker says it takes the files of a message, with the message.
+	chatFiles map[string]bool
+	drafts    drafts
 }
 
 const cookie = "kamar_token"
@@ -260,6 +262,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats", s.createChat)
 	paired("GET /api/chats/{id}", s.getChat)
 	paired("GET /api/chats/{id}/events", s.chatStream)
+	paired("GET /api/chats/{id}/files/{file}", s.chatFile)
 	paired("POST /api/chats/{id}/messages", s.sayChat)
 	paired("POST /api/chats/{id}/interrupt", s.interruptChat)
 	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)

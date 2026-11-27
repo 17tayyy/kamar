@@ -16,12 +16,20 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 - `chat-interrupt` stops a turn in the middle.
 - `chat-restart` sends a message after kamar worker restarted: the same conversation goes on with `--resume`.
 - `chat-server` starts one on kamar's server when no computer has room, up to `chat.server_slots`.
+- `chat-attach` sends files with a message: images reach Claude as image blocks, and every file lands in the
+  conversation's folder of files (`<data>/chat-files/<id>`, given to Claude with `--add-dir`), with its path in the
+  message; the thread shows a thumbnail or a chip, served by `GET /api/chats/<id>/files/<file>`.
+- `chat-mention` picks with `@` a task, pull request, release or note, which reaches Claude as a `<kamar-mentions>`
+  block (kamar's tool, its arguments and its path) and shows as a chip in the message.
+- `chat-phone` is the chat at 390 px: the list and the thread full screen with a way back, the tools as chips that
+  open, the box at the bottom above the keyboard, and Chat in the tab bar.
 
 ## How to get to it (user POV)
 
 - `POST /api/chats` (`where`, `repo`, `model`, `permission`, `text`), `POST /api/chats/<id>/messages`,
   `/interrupt`, `/permissions/<request>`, `/close`, `/continue`; `GET /api/chats/<id>` and its stream
-  `GET /api/chats/<id>/events`.
+  `GET /api/chats/<id>/events`. Files go in `files` of a message or a new conversation, each `{"name","type","data"}`
+  with `data` in base64, up to `chat.attach_mb` (20 MB) a message.
 
 ## Driving it with verify-kamar
 
@@ -32,7 +40,9 @@ Preconditions:
   Claude Code does (its instructions and a reminder come as messages of the user's), `ASK` asks the permission
   to `touch chat-made.txt` (denied with words, it says them back), `QUESTION` asks with AskUserQuestion which file to
   start with (`README.md` recommended), writes the answer to `chat-chosen.txt` and says it back, `SLOW` writes a little and waits for an interrupt, `TOUR` thinks, runs Bash, Read, Grep,
-  Edit and kamar's `get_task` and answers in markdown, and `STREAM` writes an answer over about twenty seconds.
+  Edit and kamar's `get_task` and answers in markdown, and `STREAM` writes an answer over about twenty seconds. A
+  message with files or mentions has it `Read` each file at the path kamar gave and call `get_task` for each task
+  mentioned, and answer `I was shown N image(s), read <file> (<bytes> bytes), read task <id> with get_task.`
 
 - **The screen.** `$V browse chat goto=/chat fill=.ch-input::"TOUR the repo" press=Enter url=…`: the conversation
   opens at `/chat/<id>` and its turn ends with the tool cards (`.ch-tool`), the task card (`.ch-kamar`) and the
@@ -60,6 +70,15 @@ Preconditions:
 - **Restart.** `$V worker restart`, then `$V api POST /chats/C/messages '{"text":"hello again"}'`: the turn ends with
   `Hello`, and the double's new `$RUN/agent/args-<n>` has `--resume` and the session of the first ones.
 - **The server.** `$V api POST /chats '{"where":"server"}'` twice works, a third answers 409 `no_room`.
+- **Files and a mention.** `$V api POST /chats/C/messages` with `{"text":"…","files":[{"name":"shot.png",
+  "type":"image/png","data":"<base64>"}]}` and a text ending in a `<kamar-mentions>` block (as the web's `@` writes
+  it): the double's `$RUN/agent/chat-<n>` has the image block and the path, and the turn has a `Read` of that path,
+  a `get_task` of the task, and the answer above. In the web, the box's clip (`.ch-tool-btn`) or a paste attaches,
+  `@` opens `.ch-mentions`, and the message shows `.ch-thumb` and `.ch-said-chip`.
+- **Phone.** `VK_SIZE=390x844 $V browse …`: `/chat` is the list, `/chat/<id>` the thread
+  without the tab bar, with `.ch-back`, `.ch-chips` for the tools and `.ch-plus`, the input and the send or the
+  microphone in a row at the bottom. A headless browser shows no keyboard: the box above it is `html.kb-open` and
+  `--vv-height`, set from `visualViewport` by the thread (`ThreadView`).
 
 ## Gotchas
 

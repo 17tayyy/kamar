@@ -24,6 +24,8 @@ type Chat struct {
 	Permission string
 	Resume     string
 	Env        []string
+	// AddDirs are folders besides Dir that Claude Code may read and work in, such as the one of the files attached.
+	AddDirs []string
 }
 
 // Args are the arguments of claude for the conversation.
@@ -40,6 +42,9 @@ func (c Chat) Args() []string {
 	}
 	if c.Resume != "" {
 		a = append(a, "--resume", c.Resume)
+	}
+	for _, d := range c.AddDirs {
+		a = append(a, "--add-dir", d)
 	}
 	return a
 }
