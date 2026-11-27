@@ -402,3 +402,11 @@ func (h *Host) Busy() int {
 	}
 	return n
 }
+
+// InTurn says whether the conversation id runs here and is in a turn or asks the user something now.
+func (h *Host) InTurn(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, ok := h.convs[id]
+	return ok && (r.busy || r.asking)
+}

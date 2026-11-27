@@ -314,6 +314,11 @@ func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err
 			release()
 		}
 	}()
+	// Only updates hold the server: one this kamar finds in place, as one a kamar before left, is this update's, and
+	// counts for its longest hold.
+	if held, _, why, err := u.Queue.Held(); err == nil && held {
+		ours = why
+	}
 	hold := func(why string) error {
 		if err := u.Queue.Hold(why); err != nil {
 			return err
@@ -640,7 +645,7 @@ func (u *Updater) Confirm(ctx context.Context, probe func(ctx context.Context) e
 		u.mu.Unlock()
 		return
 	}
-	paused := st.Paused
+	paused, kept := st.Paused, st.Held
 	st.Paused, st.Held = "", ""
 	if trying {
 		a := st.Trying
@@ -655,8 +660,9 @@ func (u *Updater) Confirm(ctx context.Context, probe func(ctx context.Context) e
 		if paused != "" {
 			u.resume(paused)
 		}
-		// Only updates hold the server: a hold left by a kamar that stopped while it waited ends here too.
-		if held, _, _, err := u.Queue.Held(); err == nil && held && u.waitingFor() == "" {
+		// Only updates hold the server: a hold left by a kamar that stopped while it waited ends here too, unless an
+		// update of this kamar holds it already.
+		if held, _, why, err := u.Queue.Held(); err == nil && held && (why == kept || u.waitingFor() == "") {
 			if err := u.Queue.Release(); err != nil {
 				u.say("letting kamar's server go on: " + err.Error())
 			}

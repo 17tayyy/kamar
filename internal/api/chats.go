@@ -557,6 +557,12 @@ func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.At
 	if c, err = s.Store.GetChat(id); err != nil {
 		return err
 	}
+	// A new turn on the held server would grow what an update of kamar waits for; one in a turn already goes on.
+	if h := s.chatHost(); c.Machine == "" && h != nil && !h.InTurn(c.ID) {
+		if held, _, why, err := s.Store.ServerHeld(); err == nil && held {
+			return errNoRoom{"kamar's server takes no new message in its conversations now: " + why}
+		}
+	}
 	kept, err := s.keepFiles(id, files)
 	if err != nil {
 		return err

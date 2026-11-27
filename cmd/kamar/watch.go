@@ -91,7 +91,9 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 		if err := doing(busy.Merge, func() error { return w.Follow(ctx) }); err != nil && ctx.Err() == nil {
 			say(err.Error())
 		}
-		if u, _, err := s.Usage(); err == nil {
+		// While an update of kamar holds the server, the briefs and notes wait for the new kamar.
+		held, _, _, _ := s.ServerHeld()
+		if u, _, err := s.Usage(); err == nil && !held {
 			if until, _ := limits.Wait(u, time.Now()); until.IsZero() {
 				if err := doing(busy.Summary, func() error { _, err := w.BriefNext(ctx, 5); return err }); err != nil && ctx.Err() == nil {
 					say("briefing: " + err.Error())

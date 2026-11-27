@@ -1,4 +1,4 @@
-import { Pause } from "lucide-react";
+import { Pause, RefreshCw } from "lucide-react";
 import type { Key } from "../i18n";
 import { api, type Status } from "../api";
 import { ago } from "../format";
@@ -41,24 +41,34 @@ export function Activity({ status }: { status?: Status }) {
   const since = status.queue_paused_since;
   const running = status.running.length;
   const queued = status.queued.length;
-  const update = status.update;
+  const update = status.update && (
+    <a className="queue-update" {...link("/settings/server")}>
+      <RefreshCw size={12} />
+      <span>{updateLine(status.update)}</span>
+    </a>
+  );
   if (since)
     return (
-      <button className="activity paused" onClick={() => setPaused(false)} title={t("queue.since", { when: ago(since) }) + (status.queue_paused_why ? " · " + status.queue_paused_why : "")}>
-        <Pause size={13} />
-        <span className="label">{queued > 0 ? tn("activity.pausedWaiting", queued) : t("queue.paused")}</span>
-        <span className="act">{t("queue.resume")}</span>
-      </button>
+      <>
+        <button className="activity paused" onClick={() => setPaused(false)} title={t("queue.since", { when: ago(since) }) + (status.queue_paused_why ? " · " + status.queue_paused_why : "")}>
+          <Pause size={13} />
+          <span className="label">{queued > 0 ? tn("activity.pausedWaiting", queued) : t("queue.paused")}</span>
+          <span className="act">{t("queue.resume")}</span>
+        </button>
+        {update}
+      </>
     );
   return (
-    <a className={"activity" + (running ? " busy" : "")} {...link("/tasks")} title={update ? updateLine(update) : undefined}>
-      {running ? <span className="pulse" /> : <span className="idle" />}
-      <span className="label">
-        {running ? tn("activity.running", running) : t("activity.idle")}
-        {queued > 0 && <span className="faint"> · {tn("activity.queued", queued)}</span>}
-        {update && <span className="faint"> · {t(update.holding_since ? "activity.updateHolding" : "activity.updateWaiting")}</span>}
-      </span>
-      {status.backlog > 0 && <span className="act">{tn("activity.backlog", status.backlog)}</span>}
-    </a>
+    <>
+      <a className={"activity" + (running ? " busy" : "")} {...link("/tasks")}>
+        {running ? <span className="pulse" /> : <span className="idle" />}
+        <span className="label">
+          {running ? tn("activity.running", running) : t("activity.idle")}
+          {queued > 0 && <span className="faint"> · {tn("activity.queued", queued)}</span>}
+        </span>
+        {status.backlog > 0 && <span className="act">{tn("activity.backlog", status.backlog)}</span>}
+      </a>
+      {update}
+    </>
   );
 }

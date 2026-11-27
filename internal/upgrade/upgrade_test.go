@@ -702,6 +702,45 @@ func TestLetsGoOfAHoldWhenSomethingStartsPastTheLongestHold(t *testing.T) {
 	<-done
 }
 
+func TestAnUpdateCountsAHoldItFindsForItsLongestHold(t *testing.T) {
+	r := newRig(t)
+	r.settings.Wait, r.settings.MaxHold = "1h", "100ms"
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	r.q.set(1)
+	r.q.Hold("kamar is updating itself to " + newSHA[:7])
+	r.q.mu.Lock()
+	r.q.heldAt = time.Now().Add(-time.Minute)
+	r.q.mu.Unlock()
+	u := r.updater(oldSHA[:7])
+	c, _ := u.Check(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := u.Update(ctx, c)
+		done <- err
+	}()
+	waitFor(t, "the hold it found to end past the longest hold", func() bool { h, _, _ := r.q.state(); return !h })
+	cancel()
+	<-done
+}
+
+func TestTheNewKamarLetsGoOfItsHoldThoughAnotherUpdateWaits(t *testing.T) {
+	r := newRig(t)
+	r.install()
+	held, why, _ := r.q.state()
+	if !held {
+		t.Fatal("the install left the server unheld")
+	}
+	next := r.updater(newSHA[:7])
+	next.Started()
+	next.setWaiting("ccccccc", time.Now())
+	next.Confirm(context.Background(), func(context.Context) error { return nil })
+	if held, _, events := r.q.state(); held {
+		t.Errorf("the hold %q the old kamar left stays while another update waits: %v", why, events)
+	}
+}
+
 func TestResumesTheQueueAKamarBeforePausedToUpdateItself(t *testing.T) {
 	r := newRig(t)
 	why := "kamar is updating itself to " + newSHA[:7]
