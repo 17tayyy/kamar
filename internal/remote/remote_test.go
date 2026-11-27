@@ -98,6 +98,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	server, _ := st.Add(store.Task{Source: src, Text: "Stay on the server"})
 	desk, _ := st.Add(store.Task{Source: src, Text: "Make a file\n\nOn the desk.", Machine: "desk"})
 
+	var mu sync.Mutex
 	var lines []string
 	w := &Worker{
 		Client:  Client{Server: url, Token: token},
@@ -105,7 +106,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 		Slots:   2,
 		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Kamar: "/kamar",
 			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
-		Say:      func(l string) { lines = append(lines, l) },
+		// The worker says what each task does from the task's own goroutine.
+		Say:      func(l string) { mu.Lock(); lines = append(lines, l); mu.Unlock() },
 		LogEvery: 50 * time.Millisecond,
 		Wait:     time.Second,
 	}
