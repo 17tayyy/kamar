@@ -107,6 +107,7 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
     return (
       <div className="block next">
         <div className="label">{asks ? t("ask.question") : t("pull.next")}</div>
+        {why && <div className="go-on-why">{why}</div>}
         <Decide task={task} decision={task.decision} canGoOn={canGoOn} />
       </div>
     );
