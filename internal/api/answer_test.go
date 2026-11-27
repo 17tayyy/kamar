@@ -149,7 +149,7 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 		if code, body := k.do("GET", "/api/tasks/"+task.ID, ""); code != http.StatusOK || strings.Contains(body, `"cut":true`) {
 			t.Errorf("the running task = %d %s", code, body)
 		}
-		for range 50 {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 			if n, _ := k.s.Store.Lapse(0); n > 0 {
 				break
 			}

@@ -416,20 +416,28 @@ func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Cli
 // listenRetrying listens at addr, and while another program still holds it, as a kamar that is stopping does, tries
 // again every second for up to patience.
 func listenRetrying(ctx context.Context, addr string, patience time.Duration, say func(string)) (net.Listener, error) {
-	deadline := time.Now().Add(patience)
+	return listenRetryingBy(ctx, addr, patience, say, time.Now, func(ctx context.Context, d time.Duration) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(d):
+		}
+	})
+}
+
+// listenRetryingBy is listenRetrying with the clock it reads and the wait between tries given.
+func listenRetryingBy(ctx context.Context, addr string, patience time.Duration, say func(string),
+	now func() time.Time, wait func(context.Context, time.Duration)) (net.Listener, error) {
+	deadline := now().Add(patience)
 	for said := false; ; {
 		ln, err := net.Listen("tcp", addr)
-		if err == nil || !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(deadline) || ctx.Err() != nil {
+		if err == nil || !errors.Is(err, syscall.EADDRINUSE) || now().After(deadline) || ctx.Err() != nil {
 			return ln, err
 		}
 		if !said {
 			say(fmt.Sprintf("%s is in use: kamar tries again every second for up to %s", addr, patience))
 			said = true
 		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(time.Second):
-		}
+		wait(ctx, time.Second)
 	}
 }
 

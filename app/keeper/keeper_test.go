@@ -200,9 +200,12 @@ func TestAnUpdateWaitsForAWorkerThatCannotDrainYet(t *testing.T) {
 	w.mu.Lock()
 	w.noDrain, w.noState = false, false
 	w.mu.Unlock()
-	time.Sleep(200 * time.Millisecond)
-	if _, _, _, waiting := k.State(); waiting != 1 {
-		t.Errorf("once kamar worker drains, the keeper waits for %d tasks", waiting)
+	deadline := time.Now().Add(5 * time.Second)
+	for _, _, _, waiting := k.State(); waiting != 1; _, _, _, waiting = k.State() {
+		if time.Now().After(deadline) {
+			t.Fatalf("once kamar worker drains, the keeper waits for %d tasks", waiting)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	w.end()
 	select {

@@ -32,7 +32,7 @@ func TestAnAgentProposesHowToSetUpARepositoryAndTheUserAccepts(t *testing.T) {
 		if got != src {
 			t.Fatalf("the agent read %s", got)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("a new repository got no proposal")
 	}
 	waitFor(t, "the proposal", func() bool { sg, ok := k.s.suggestionOf(src); return ok && sg.State == "ready" })

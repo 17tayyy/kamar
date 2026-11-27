@@ -31,6 +31,39 @@ func executeCtx(t *testing.T, ctx context.Context, args ...string) (string, erro
 	return out.String(), err
 }
 
+// executeUntil runs kamar until what it prints says want, and gives what it printed.
+func executeUntil(t *testing.T, want string, args ...string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out := &untilWriter{want: want, cancel: cancel}
+	cmd := newRootCmd()
+	cmd.SetContext(ctx)
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+	cmd.SetArgs(args)
+	err := cmd.Execute()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Errorf("%v never said %q", args, want)
+	}
+	return out.String(), err
+}
+
+// untilWriter keeps what is written to it, and calls cancel once it holds want.
+type untilWriter struct {
+	syncBuffer
+	want   string
+	cancel func()
+}
+
+func (w *untilWriter) Write(p []byte) (int, error) {
+	n, err := w.syncBuffer.Write(p)
+	if strings.Contains(w.String(), w.want) {
+		w.cancel()
+	}
+	return n, err
+}
+
 func TestVersion(t *testing.T) {
 	for _, args := range [][]string{{"version"}, {"--version"}} {
 		if out, err := execute(t, args...); err != nil || out != "kamar dev\n" {
@@ -157,9 +190,7 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 		t.Errorf("pause --status once paused = %q, %v", out, err)
 	}
 	execute(t, "resume")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	out, err := executeCtx(t, ctx, "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0")
+	out, err := executeUntil(t, ids[0]+" done in 1 round", "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0")
 	if err != nil || !strings.Contains(out, ids[0]+" started: Add done.txt") || !strings.Contains(out, ids[0]+" done in 1 round") {
 		t.Errorf("serve = %v\n%s", err, out)
 	}

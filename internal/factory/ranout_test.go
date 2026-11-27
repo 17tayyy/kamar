@@ -121,8 +121,18 @@ func TestAnAgentThatRunsOutOfTimeGoesOnInItsSession(t *testing.T) {
 func TestATaskStoppedWhileItsAgentWorksDoesNotGoOn(t *testing.T) {
 	fk := stretches(t)
 	fk.set(t, "plan-1", "slow")
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Stopped once its agent works.
+	go func() {
+		for ctx.Err() == nil {
+			if data, _ := os.ReadFile(filepath.Join(fk.state, "count")); string(data) == "1\n" {
+				cancel()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	_, err := fk.stretchFactory(t, Limits{}).Run(ctx, Task{Source: source(t), Text: "Add work.txt"})
 	if err == nil || fk.get(t, "count") != "1\n" {
 		t.Errorf("err = %v, calls = %s", err, fk.get(t, "count"))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,6 +98,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	server, _ := st.Add(store.Task{Source: src, Text: "Stay on the server"})
 	desk, _ := st.Add(store.Task{Source: src, Text: "Make a file\n\nOn the desk.", Machine: "desk"})
 
+	var mu sync.Mutex
 	var lines []string
 	w := &Worker{
 		Client:  Client{Server: url, Token: token},
@@ -103,7 +106,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 		Slots:   2,
 		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Kamar: "/kamar",
 			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
-		Say:      func(l string) { lines = append(lines, l) },
+		// The worker says what each task does from the task's own goroutine.
+		Say:      func(l string) { mu.Lock(); lines = append(lines, l); mu.Unlock() },
 		LogEvery: 50 * time.Millisecond,
 		Wait:     time.Second,
 	}
@@ -236,10 +240,31 @@ func TestAComputerRunsTheServersKamar(t *testing.T) {
 	}
 	<-done
 
+	// For another platform's kamar, the worker hears of v2 in a few answers of the server and updates to none of them.
 	w.Platform, w.Update = "darwin/arm64", func(context.Context, string) error { t.Error("updated to another platform's kamar"); return nil }
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel2()
+	claims := &claimCounter{after: 3, then: cancel2}
+	w.Client.HTTP = &http.Client{Transport: claims}
 	w.Run(ctx2)
+	if claims.n.Load() < 3 {
+		t.Errorf("the worker read %d answers of the server", claims.n.Load())
+	}
+}
+
+// claimCounter counts the answers to the worker's claims for work, and calls then once there were after of them.
+type claimCounter struct {
+	n     atomic.Int32
+	after int32
+	then  func()
+}
+
+func (c *claimCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil && res.StatusCode == http.StatusOK && strings.HasSuffix(r.URL.Path, "/worker/claim") && c.n.Add(1) == c.after {
+		c.then()
+	}
+	return res, err
 }
 
 func TestAComputerTriesAFailedUpdateAgain(t *testing.T) {
@@ -268,24 +293,47 @@ func TestAComputerTriesAFailedUpdateAgain(t *testing.T) {
 func TestAComputerWaitsLongerEachTimeAnUpdateFails(t *testing.T) {
 	s, _, url, token := server(t)
 	s.Version = "v2"
-	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	clock := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), step: 25 * time.Millisecond}
 	var said []string
-	tries := 0
+	var tries []time.Time
 	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: 10 * time.Millisecond,
-		Version: "v1", Platform: runtime.GOOS + "/" + runtime.GOARCH, RetryUpdate: 100 * time.Millisecond,
+		Version: "v1", Platform: runtime.GOOS + "/" + runtime.GOARCH, RetryUpdate: 100 * time.Millisecond, now: clock.now,
 		Say: func(s string) { said = append(said, s) },
 		Update: func(context.Context, string) error {
-			tries++
+			if tries = append(tries, clock.at); len(tries) == 4 {
+				cancel()
+			}
 			return errors.New("disk full")
 		}}
 	w.Run(ctx)
-	if tries < 2 || tries > 3 {
-		t.Errorf("tried %d times in 700ms, waiting 100ms, 200ms and 400ms between tries", tries)
+	if len(tries) != 4 {
+		t.Fatalf("tried %d times", len(tries))
 	}
-	if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "tries again in 200ms") }) {
-		t.Errorf("said %q", said)
+	// Each try comes once its wait has passed, and before the next, longer wait would have.
+	for i, wait := range []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond} {
+		if gap := tries[i+1].Sub(tries[i]); gap < wait || gap >= 2*wait {
+			t.Errorf("try %d came %s after the one before, which said it waits %s", i+2, gap, wait)
+		}
 	}
+	for _, wait := range []string{"100ms", "200ms", "400ms", "800ms"} {
+		if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "tries again in "+wait) }) {
+			t.Errorf("did not say it tries again in %s: %q", wait, said)
+		}
+	}
+}
+
+// stepClock is a worker's clock that moves by step each time it is read, so that how far it gets depends on how many
+// times the worker looks at it and not on how fast the computer runs.
+type stepClock struct {
+	at   time.Time
+	step time.Duration
+}
+
+func (c *stepClock) now() time.Time {
+	c.at = c.at.Add(c.step)
+	return c.at
 }
 
 // slowTask is a task for the desk that runs until its agent is stopped or until it finds the file release in its
@@ -401,7 +449,10 @@ func TestAComputerDrainingRunsTheTaskItsClaimBrings(t *testing.T) {
 	_, st, url, token := server(t)
 	src, w, release := slowWorker(t, url, token)
 	os.WriteFile(release, nil, 0o644)
-	w.Wait = 6 * time.Second
+	// The longest a claim waits, so that the one under way still waits when the task comes.
+	w.Wait = 25 * time.Second
+	claims := &claimCounter{after: -1}
+	w.Client.HTTP = &http.Client{Transport: claims}
 	drain := make(chan struct{})
 	var mu sync.Mutex
 	var said []string
@@ -409,16 +460,21 @@ func TestAComputerDrainingRunsTheTaskItsClaimBrings(t *testing.T) {
 	w.Say = func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }
 	done := make(chan error, 1)
 	go func() { done <- w.Run(context.Background()) }()
-	// The worker waits for work with the server, which has none yet, when it is asked to drain and the task comes.
-	for range 200 {
+	// The worker waits for work with the server, which has none yet, when it is asked to drain and the task comes: the
+	// server keeps the computer as soon as its claim reaches it.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if ms, _ := st.Machines(); len(ms) == 1 {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatal("the worker's claim never reached the server")
+		}
 	}
-	time.Sleep(100 * time.Millisecond)
 	close(drain)
 	task, _ := st.Add(store.Task{Source: src, Text: "Come while draining", Machine: "desk"})
+	if n := claims.n.Load(); n != 0 {
+		t.Fatalf("the server answered %d claims before the task came, not none", n)
+	}
 	select {
 	case <-done:
 	case <-time.After(30 * time.Second):

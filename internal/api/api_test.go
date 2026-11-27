@@ -255,31 +255,42 @@ func (k *kit) listen(want func(Event) bool) []Event {
 
 func (k *kit) listenAt(path string, want func(Event) bool) []Event {
 	k.t.Helper()
+	return k.openStream(path)(want)
+}
+
+// openStream connects to the event stream at path and returns once kamar streams it, so that what happens after it
+// returns reaches the stream; reading from it gives the events up to the first that want takes.
+func (k *kit) openStream(path string) func(want func(Event) bool) []Event {
+	k.t.Helper()
 	req, _ := http.NewRequest("GET", k.url+path, nil)
 	req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	k.t.Cleanup(cancel)
+	// The response comes with the stream's first event, which kamar sends once it listens to what happens.
 	res, err := k.client.Do(req.WithContext(ctx))
 	if err != nil {
 		k.t.Fatal(err)
 	}
-	defer res.Body.Close()
-	var got []Event
+	k.t.Cleanup(func() { res.Body.Close() })
 	sc := bufio.NewScanner(res.Body)
-	for sc.Scan() {
-		data, ok := strings.CutPrefix(sc.Text(), "data: ")
-		if !ok {
-			continue
+	return func(want func(Event) bool) []Event {
+		k.t.Helper()
+		var got []Event
+		for sc.Scan() {
+			data, ok := strings.CutPrefix(sc.Text(), "data: ")
+			if !ok {
+				continue
+			}
+			var e Event
+			json.Unmarshal([]byte(data), &e)
+			got = append(got, e)
+			if want(e) {
+				return got
+			}
 		}
-		var e Event
-		json.Unmarshal([]byte(data), &e)
-		got = append(got, e)
-		if want(e) {
-			return got
-		}
+		k.t.Errorf("the stream ended before the event wanted: %+v", got)
+		return nil
 	}
-	k.t.Fatalf("the stream ended before the event wanted: %+v", got)
-	return nil
 }
 
 func TestDecidingAProposalThroughTheAPI(t *testing.T) {
@@ -322,14 +333,12 @@ func TestClientsHearWhenSomethingChanges(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	go k.s.watch(k.s.ctx, 20*time.Millisecond)
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		k.s.Store.Add(store.Task{Source: "/code/api", Text: "x"})
-		k.s.Agent("a1", agent.Event{Type: "assistant", Raw: json.RawMessage(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/main.go"}}]}}`)})
-	}()
+	next := k.openStream("/api/events")
+	k.s.Store.Add(store.Task{Source: "/code/api", Text: "x"})
+	k.s.Agent("a1", agent.Event{Type: "assistant", Raw: json.RawMessage(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/main.go"}}]}}`)})
 	var changed bool
 	var step map[string]any
-	k.listen(func(e Event) bool {
+	next(func(e Event) bool {
 		changed = changed || e.Type == "changed"
 		if e.Type == "agent" {
 			step = e.Data.(map[string]any)
