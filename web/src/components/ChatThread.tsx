@@ -2,7 +2,7 @@ import { ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAui, useAuiSta
 import { ArrowDown, ArrowUp, Square } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type HTMLAttributes, type ReactNode } from "react";
 import type { StickToBottomInstance } from "use-stick-to-bottom";
-import { askTool, saidOf, turnOf } from "../chat";
+import { askTool, saidOf, turnOf, type Ask } from "../chat";
 import { splitMentions } from "../mention";
 import { AskCard } from "./ChatAsk";
 import { FileChip, MentionChip } from "./ChatBox";
@@ -19,6 +19,9 @@ export const ThreadChat = createContext("");
 function focusComposer() {
   document.querySelector<HTMLTextAreaElement>(".ch-input")?.focus();
 }
+
+// ThreadAsk is what the conversation waits on, for its last turn to show it even when the events left it to another.
+export const ThreadAsk = createContext<Ask | undefined>(undefined);
 
 // ChatFiles is the conversation whose thread this is, for its messages to fetch the files attached to them; empty
 // where there are none to fetch, as once the conversation is closed.
@@ -199,15 +202,15 @@ function Tail() {
     const open = s.message.parts.findLast((p) => p.type === "tool-call" && p.result === undefined);
     return open?.type === "tool-call" ? open.toolName : "";
   });
+  const isLast = useAuiState((s) => s.message.isLast);
+  const pending = useContext(ThreadAsk);
+  const waiting = turn?.waiting ?? (isLast ? pending : undefined);
   const out: ReactNode[] = [];
-  if (turn) {
-    if (chat && turn.waiting && status?.type === "running")
-      out.push(<AskCard key={turn.waiting.request} chat={chat} ask={turn.waiting} onWrite={focusComposer} />);
-    out.push(<Notices key="n" turn={turn} />);
-  }
+  if (chat && waiting && status?.type === "running") out.push(<AskCard key={waiting.request} chat={chat} ask={waiting} onWrite={focusComposer} />);
+  if (turn) out.push(<Notices key="n" turn={turn} />);
   if (status?.type === "running") {
-    const state: OrbitState = turn?.waiting ? "waiting" : last ? "tool" : "thinking";
-    const say = turn?.waiting ? (turn.waiting.tool === askTool ? t("chat.waitingAnswer") : t("chat.waitingYou")) : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
+    const state: OrbitState = waiting ? "waiting" : last ? "tool" : "thinking";
+    const say = waiting ? (waiting.tool === askTool ? t("chat.waitingAnswer") : t("chat.waitingYou")) : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
     out.push(
       <div key="s" className={"ch-live " + state}>
         <Orbit size={16} state={state} />

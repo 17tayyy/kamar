@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDelta, askSubject, askWhy, diffOf, orbitOf, kamarRef, mcpName, pendingAsk, questionsOf, saidOf, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
+import { addDelta, askSubject, boxState, askWhy, diffOf, orbitOf, kamarRef, mcpName, pendingAsk, questionsOf, saidOf, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 
@@ -210,6 +210,16 @@ test("permissions asked at once are answered one after another, and each tool sa
   assert.equal(pendingAsk(both), undefined);
   assert.equal(turnOf(toMessages(both, { running: true })[1] as any)!.decided.t2.decision, "allow_always");
   assert.equal(pendingAsk([...asked, { seq: 6, kind: "turn_end", at: at(5), subtype: "success" }]), undefined);
+});
+
+test("the box says what the conversation waits on from its state, not from its turn still running", () => {
+  const question = { tool: "AskUserQuestion" };
+  assert.equal(boxState({ state: "waiting", running: true } as any, question), "asks");
+  assert.equal(boxState({ state: "waiting", running: true } as any, { tool: "Bash" }), "permission");
+  assert.equal(boxState({ state: "waiting", running: true } as any, undefined), "waiting");
+  assert.equal(boxState({ state: "answering", running: true } as any, undefined), "answering");
+  assert.equal(boxState({ state: "idle", running: true } as any, question), "");
+  assert.equal(boxState(undefined, undefined), "");
 });
 
 test("a permission says what it is about and why, as Claude gave it", () => {

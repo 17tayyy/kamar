@@ -9,10 +9,10 @@ import { ChevronLeft, Ellipsis, Folder, Paperclip, Plus, Search, Server, SquareP
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
-import { addDelta, askTool, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
+import { addDelta, askTool, boxState, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type Ask, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
 import { answerEvent } from "../components/ChatAsk";
-import { asSent, BoxProvider, Composer, useBox, useDrop, type Box } from "../components/ChatBox";
-import { ChatFiles, page, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
+import { asSent, BoxProvider, boxStateKeys, Composer, useBox, useDrop, type Box } from "../components/ChatBox";
+import { ChatFiles, page, ThreadAsk, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
 import { withMentions } from "../mention";
 import { usePhone } from "./Settings";
 import { Keys } from "../components/Keys";
@@ -276,6 +276,16 @@ function Thread({ id }: { id: string }) {
   const messages = useMemo(() => (steady.length > count ? steady.slice(steady.length - count) : steady), [steady, count]);
   const seconds = useMemo(() => all.reduce((n, m) => n + (turnOf(m as never)?.seconds || 0), 0), [all]);
   const stick = useStickToBottom({ initial: "instant", resize: "smooth" });
+  // What Claude comes to wait on is brought into sight, also when the user had gone up the thread.
+  useEffect(() => {
+    if (!ask) return;
+    const frame = requestAnimationFrame(() => {
+      const card = stick.scrollRef.current?.querySelector<HTMLElement>(`[data-ask="${CSS.escape(ask.request)}"]`);
+      if (card) card.scrollIntoView({ block: "nearest" });
+      else stick.scrollToBottom("instant");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ask?.request]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const say = useCallback(
     async (typed: string) => {
@@ -346,39 +356,40 @@ function Thread({ id }: { id: string }) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <BoxProvider box={box} sendFiles={() => say("")} dictation={!!settings?.dictation}>
-        <ChatFiles.Provider value={c?.state === "closed" || c?.lost ? "" : id}>
-          <ThreadView
-            stick={stick}
-            className={drop.over ? "dropping" : undefined}
-            rootProps={drop.props}
-            head={<Head chat={c} seconds={seconds} />}
-            earlier={all.length > count}
-            foot={
-              <>
-                {c?.lost ? (
-                  <Lost chat={c} />
-                ) : c?.state === "closed" ? (
-                  <div className="ch-closed">{t("chat.closed")}</div>
-                ) : (
-                  <Composer
-                    placeholder={!ask ? t("chat.reply") : ask.tool === askTool ? t("chat.replyAnswer") : t("chat.replyInstead")}
-                    state={c?.state}
-                    question={ask?.tool === askTool}
-                    onStop={ask ? onCancel : undefined}
-                  />
-                )}
-                {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
-              </>
-            }
-            overlay={drop.over && <DropHint />}
-          />
-        </ChatFiles.Provider>
+        <ThreadAsk.Provider value={ask}>
+          <ChatFiles.Provider value={c?.state === "closed" || c?.lost ? "" : id}>
+            <ThreadView
+              stick={stick}
+              className={drop.over ? "dropping" : undefined}
+              rootProps={drop.props}
+              head={<Head chat={c} ask={ask} seconds={seconds} />}
+              earlier={all.length > count}
+              foot={
+                <>
+                  {c?.lost ? (
+                    <Lost chat={c} />
+                  ) : c?.state === "closed" ? (
+                    <div className="ch-closed">{t("chat.closed")}</div>
+                  ) : (
+                    <Composer
+                      placeholder={!ask ? t("chat.reply") : ask.tool === askTool ? t("chat.replyAnswer") : t("chat.replyInstead")}
+                      now={boxState(c, ask)}
+                      onStop={ask ? onCancel : undefined}
+                    />
+                  )}
+                  {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
+                </>
+              }
+              overlay={drop.over && <DropHint />}
+            />
+          </ChatFiles.Provider>
+        </ThreadAsk.Provider>
       </BoxProvider>
     </AssistantRuntimeProvider>
   );
 }
 
-function Head({ chat: c, seconds }: { chat?: ClaudeChat; seconds: number }) {
+function Head({ chat: c, ask, seconds }: { chat?: ClaudeChat; ask?: Ask; seconds: number }) {
   const [menu, setMenu] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -405,7 +416,8 @@ function Head({ chat: c, seconds }: { chat?: ClaudeChat; seconds: number }) {
     setMenu(false);
     api(`/chats/${c.id}/close`, {}).catch((e: Error) => toast(e.message, { kind: "error" }));
   };
-  const now = c.state === "waiting" ? t("chat.waitingYou") : c.state === "answering" ? t("chat.answering") : c.state === "closed" ? t("chat.closedShort") : "";
+  const state = boxState(c, ask);
+  const now = state ? t(boxStateKeys[state]) : c.state === "closed" ? t("chat.closedShort") : "";
   return (
     <header className="ch-head">
       <a className="ch-back" {...link("/chat")} aria-label={t("nav.chat")}>
