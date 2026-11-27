@@ -619,18 +619,21 @@ func chatFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// listChats lists the conversations, the latest changed first; with state, only those in it, as the inbox asks for
-// the ones that wait.
+// listChats lists the conversations, the pinned first and then the latest changed, leaving out the archived ones, or
+// only those with archived=1; with state, every one in it, archived or not, as the inbox asks for the ones that wait.
 func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	state := store.ChatState(r.URL.Query().Get("state"))
+	var cs []store.ClaudeChat
+	var err error
 	if state != "" {
-		limit = 500
+		cs, err = s.Store.Chats(500)
+	} else {
+		cs, err = s.Store.ListChats(limit, r.URL.Query().Get("archived") == "1")
 	}
-	cs, err := s.Store.Chats(limit)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -975,6 +978,58 @@ func (s *Server) closeChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, s.chatOrZero(c.ID))
+}
+
+// renameChat gives a conversation the user's title, which Claude Code's no longer replaces.
+func (s *Server) renameChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Title string `json:"title"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	title := clip(strings.Join(strings.Fields(in.Title), " "), 120)
+	if title == "" {
+		fail(w, http.StatusBadRequest, errors.New("say the conversation's new title in title"))
+		return
+	}
+	s.changeChat(w, r.PathValue("id"), func(id string) error { return s.Store.RenameChat(id, title) })
+}
+
+// pinChat keeps a conversation above the others in the list, or lets it go back among them.
+func (s *Server) pinChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Pinned bool `json:"pinned"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.changeChat(w, r.PathValue("id"), func(id string) error { return s.Store.SetChatPinned(id, in.Pinned) })
+}
+
+// archiveChat takes a conversation out of the list, kept whole for the list of archived ones, or puts it back. It does
+// not stop its Claude Code: closing does.
+func (s *Server) archiveChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Archived bool `json:"archived"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.changeChat(w, r.PathValue("id"), func(id string) error { return s.Store.SetChatArchived(id, in.Archived) })
+}
+
+// changeChat makes a change to how the list shows a conversation and tells the apps.
+func (s *Server) changeChat(w http.ResponseWriter, id string, change func(id string) error) {
+	if err := change(id); err != nil {
+		chatFail(w, err)
+		return
+	}
+	s.chatChanged(id)
+	reply(w, http.StatusOK, s.chatOrZero(id))
 }
 
 // continueChat goes on, on kamar's server, with a conversation that ran on one of the user's computers: a new one

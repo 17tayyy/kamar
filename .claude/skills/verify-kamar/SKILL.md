@@ -111,6 +111,8 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `goto=/tasks` | opens a route of the app and waits for it to render |
 | `wait=<selector>` / `gone=<selector>` | waits for an element to be there / to leave |
 | `click=<selector>` | clicks the first match |
+| `rclick=<selector>` | right-clicks it, to open its context menu |
+| `longpress=<selector>` | touches it for 0.7 s, as a long press on a phone; needs `VK_TOUCH=1` |
 | `fill=<selector>::<text>` | types into a field |
 | `press=<key>` | presses a key, such as `Escape` or `Control+Enter` |
 | `expect=<selector>::<text>[::<seconds>]` | waits up to 10 s, or the seconds given, for the element's text to contain the text, else fails |
@@ -127,7 +129,8 @@ landmarks: `h1`, `.feed` (a task's activity), `.props` (its properties), `.go-on
 text in English: the interface follows the browser's language.
 
 To compare with a mockup, `VK_SIZE=1440x900`, `VK_SCHEME=dark` and `VK_LOCALE=es-ES` before `$V browse` change the
-window, the color scheme and the language of that journey (a phone: `VK_SIZE=390x844`).
+window, the color scheme and the language of that journey (a phone: `VK_SIZE=390x844`, with `VK_TOUCH=1` for a touch
+screen).
 
 ### The terminal: `V cli`
 

@@ -21,6 +21,11 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
   message; the thread shows a thumbnail or a chip, served by `GET /api/chats/<id>/files/<file>`.
 - `chat-mention` picks with `@` a task, pull request, release or note, which reaches Claude as a `<kamar-mentions>`
   block (kamar's tool, its arguments and its path) and shows as a chip in the message.
+- `chat-menus` is the right click: on a conversation of the list (open in a new tab, rename, pin, copy the resume
+  command and the link, archive, close, which asks first while Claude answers), long-pressed on a phone
+  (`VK_TOUCH=1`, `longpress=`); on a message (`.ch-msg`: copy its text or its Markdown); on a tool's card (`.ch-tool`:
+  copy the command, the output or the file's path). Each item is `[data-action=…]` in `.ctx-menu`. Archived ones
+  leave the list for the one `.ch-archived-btn` opens, from `POST /api/chats/<id>/archive`; `/pin` and `/title` too.
 - `chat-phone` is the chat at 390 px: the list and the thread full screen with a way back, the tools as chips that
   open, the box at the bottom above the keyboard, and Chat in the tab bar.
 

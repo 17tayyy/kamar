@@ -694,3 +694,87 @@ func TestTheGitHubTokenOfAConversationIsLentAsItIsHandedAndNeverKept(t *testing.
 		t.Errorf("once handed, the store keeps the token in %d commands", kept)
 	}
 }
+
+func (k *kit) chatList(query string) []string {
+	k.t.Helper()
+	code, out := k.do("GET", "/api/chats"+query, "")
+	var cs []store.ClaudeChat
+	if code != http.StatusOK || json.Unmarshal([]byte(out), &cs) != nil {
+		k.t.Fatalf("listing = %d %s", code, out)
+	}
+	var titles []string
+	for _, c := range cs {
+		titles = append(titles, c.Title)
+	}
+	return titles
+}
+
+func TestTheUserRenamesPinsAndArchivesConversations(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	id := map[string]string{}
+	for _, title := range []string{"old", "middle", "new"} {
+		c, err := k.s.Store.AddChat(store.ClaudeChat{Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id[title] = c.ID
+		time.Sleep(2 * time.Millisecond)
+	}
+	k.s.Store.AddChatEvent(id["old"], chat.User, json.RawMessage(`{"kind":"user","text":"hello"}`), time.Now())
+	if got := k.chatList(""); !slices.Equal(got, []string{"old", "new", "middle"}) {
+		t.Fatalf("list = %v", got)
+	}
+	updated := k.chatState(id["middle"]).Updated
+
+	if code, body := k.do("POST", "/api/chats/"+id["middle"]+"/pin", `{"pinned":true}`); code != http.StatusOK || !strings.Contains(body, `"pinned":true`) {
+		t.Fatalf("pinning = %d %s", code, body)
+	}
+	if got := k.chatList(""); !slices.Equal(got, []string{"middle", "old", "new"}) {
+		t.Errorf("with middle pinned = %v", got)
+	}
+
+	if code, body := k.do("POST", "/api/chats/"+id["middle"]+"/title", `{"title":"  the\nplan  "}`); code != http.StatusOK || !strings.Contains(body, `"title":"the plan"`) {
+		t.Fatalf("renaming = %d %s", code, body)
+	}
+	k.s.Store.SetChatTitle(id["middle"], "Claude's title", true)
+	if c := k.chatState(id["middle"]); c.Title != "the plan" || !c.Updated.Equal(updated) {
+		t.Errorf("renamed = %q, updated %v then %v", c.Title, updated, c.Updated)
+	}
+	if code, _ := k.do("POST", "/api/chats/"+id["middle"]+"/title", `{"title":"  "}`); code != http.StatusBadRequest {
+		t.Errorf("renaming to nothing = %d", code)
+	}
+	if code, _ := k.do("POST", "/api/chats/nope/title", `{"title":"x"}`); code != http.StatusNotFound {
+		t.Errorf("renaming no conversation = %d", code)
+	}
+
+	if code, body := k.do("POST", "/api/chats/"+id["old"]+"/archive", `{"archived":true}`); code != http.StatusOK || !strings.Contains(body, `"archived":true`) {
+		t.Fatalf("archiving = %d %s", code, body)
+	}
+	if got := k.chatList(""); !slices.Equal(got, []string{"the plan", "new"}) {
+		t.Errorf("with old archived = %v", got)
+	}
+	if got := k.chatList("?archived=1"); !slices.Equal(got, []string{"old"}) {
+		t.Errorf("archived = %v", got)
+	}
+	if evs := k.chatEventsOf(id["old"]); len(evs) != 1 || evs[0].Text != "hello" {
+		t.Errorf("the archived conversation kept %+v", evs)
+	}
+	if got := k.chatList("?state=idle"); len(got) != 3 {
+		t.Errorf("by state, the archived ones too = %v", got)
+	}
+	if code, _ := k.do("POST", "/api/chats/"+id["old"]+"/archive", `{"archived":false}`); code != http.StatusOK {
+		t.Fatalf("unarchiving = %d", code)
+	}
+	if got := k.chatList(""); !slices.Equal(got, []string{"the plan", "old", "new"}) {
+		t.Errorf("back = %v", got)
+	}
+	if got := k.chatList("?archived=1"); len(got) != 0 {
+		t.Errorf("archived after = %v", got)
+	}
+
+	k.do("POST", "/api/chats/"+id["middle"]+"/pin", `{"pinned":false}`)
+	if got := k.chatList(""); !slices.Equal(got, []string{"old", "new", "the plan"}) {
+		t.Errorf("unpinned = %v", got)
+	}
+}

@@ -6,6 +6,8 @@ import { askTool, diffOf, kamarRef, mcpName, questionsOf, toolCounts, toolKind, 
 import { t, tn, type Key } from "../i18n";
 import { usePhone } from "../pages/Settings";
 import { link } from "../router";
+import { toolItems } from "./ChatMenu";
+import { contextMenu } from "./ContextMenu";
 import { Markdown } from "./Markdown";
 import { StatusIcon } from "./Status";
 
@@ -156,7 +158,7 @@ export function ToolCard(props: ToolCallMessagePartProps) {
   const added = diff?.filter((l) => l.sign === "+").length || 0;
   const removed = diff?.filter((l) => l.sign === "-").length || 0;
   return (
-    <div className={"ch-tool" + (shown ? " open" : "") + (failed ? " failed" : "")}>
+    <div className={"ch-tool" + (shown ? " open" : "") + (failed ? " failed" : "")} {...contextMenu(toolItems(toolName, a, output), { touch: false })}>
       <button className="ch-tool-head" onClick={() => setOpen(!shown)} aria-expanded={shown}>
         <ChevronRight size={13} className="ch-chev" />
         <Icon size={14} />
