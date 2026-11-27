@@ -40,6 +40,25 @@ func TestParsePath(t *testing.T) {
 	}
 }
 
+func TestParsePathArc(t *testing.T) {
+	polys, err := parsePath("M10 55V31a22 22 0 0 1 44 0V55z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := point{32, 100}
+	for _, p := range polys[0] {
+		if p.y < top.y {
+			top = p
+		}
+		if r := math.Hypot(p.x-32, p.y-31); p.y < 31 && math.Abs(r-22) > 1e-9 {
+			t.Fatalf("%v is %v from the centre, want 22", p, r)
+		}
+	}
+	if math.Abs(top.x-32) > 1e-9 || math.Abs(top.y-9) > 1e-9 {
+		t.Fatalf("the arc peaks at %v, want it over the top of the centre, at 32 9", top)
+	}
+}
+
 func TestGenerateIsStableAndComplete(t *testing.T) {
 	a, err := generate("../..")
 	if err != nil {
@@ -74,6 +93,24 @@ func TestGenerateIsStableAndComplete(t *testing.T) {
 	icnsFile := a["app/icon.icns"]
 	if string(icnsFile[:4]) != "icns" || int(binary.BigEndian.Uint32(icnsFile[4:])) != len(icnsFile) {
 		t.Errorf("icon.icns has a bad header")
+	}
+}
+
+func TestNoSeamUnderTheGlyph(t *testing.T) {
+	ic, err := parseSVG(strings.NewReader(`<svg viewBox="0 0 64 64"><rect width="64" height="64" fill="#141413"/>` +
+		`<path d="M10 55V31H54V55z" fill="#f2efe8"/><path d="M27 55V36H37V55z" fill="#141413"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, px := range []int{16, 32, 180, 192, 512} {
+		for _, v := range []variant{{}, {bleed: true}, {bleed: true, scale: maskable}} {
+			img := render(ic, px, v)
+			for y := px * 40 / 64; y < px; y++ {
+				if c := img.NRGBAAt(px/2, y); c.R != 0x14 || c.G != 0x14 || c.B != 0x13 {
+					t.Fatalf("%d px %+v: %v at %d,%d, want the background", px, v, c, px/2, y)
+				}
+			}
+		}
 	}
 }
 

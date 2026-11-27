@@ -28,7 +28,7 @@ type icon struct {
 }
 
 // parseSVG reads the subset of SVG the icon uses: a square viewBox at 0 0, and rects and paths filled with a hex
-// colour, paths with M, L, H, V and Z only. Anything else is an error, so that a new icon cannot be drawn wrong.
+// colour, paths with M, L, H, V, A and Z only. Anything else is an error, so that a new icon cannot be drawn wrong.
 func parseSVG(r io.Reader) (*icon, error) {
 	dec := xml.NewDecoder(r)
 	ic := &icon{}
@@ -134,7 +134,7 @@ func parsePath(d string) ([][]point, error) {
 		switch {
 		case c == ' ' || c == ',' || c == '\n' || c == '\t':
 			i++
-		case strings.IndexByte("MmLlHhVvZz", c) >= 0:
+		case strings.IndexByte("MmLlHhVvAaZz", c) >= 0:
 			toks = append(toks, string(c))
 			i++
 		case c == '-' || c == '.' || (c >= '0' && c <= '9'):
@@ -162,7 +162,7 @@ func parsePath(d string) ([][]point, error) {
 		return v, err
 	}
 	for i := 0; i < len(toks); {
-		if t := toks[i]; strings.Contains("MmLlHhVvZz", t) {
+		if t := toks[i]; strings.Contains("MmLlHhVvAaZz", t) {
 			cmd = t
 			i++
 			if cmd == "Z" || cmd == "z" {
@@ -177,7 +177,22 @@ func parsePath(d string) ([][]point, error) {
 		}
 		rel := cmd == strings.ToLower(cmd)
 		var p point
+		var arcPts []point
 		switch strings.ToUpper(cmd) {
+		case "A":
+			var v [7]float64
+			for j := range v {
+				n, err := num(&i)
+				if err != nil {
+					return nil, err
+				}
+				v[j] = n
+			}
+			p = point{v[5], v[6]}
+			if rel {
+				p = point{pos.x + v[5], pos.y + v[6]}
+			}
+			arcPts = arc(pos, p, v[0], v[1], v[2], v[3] != 0, v[4] != 0)
 		case "M", "L":
 			x, err := num(&i)
 			if err != nil {
@@ -217,6 +232,7 @@ func parsePath(d string) ([][]point, error) {
 			cur, start = nil, p
 			cmd = map[bool]string{true: "l", false: "L"}[rel]
 		}
+		cur = append(cur, arcPts...)
 		cur = append(cur, p)
 		pos = p
 	}
@@ -224,4 +240,41 @@ func parsePath(d string) ([][]point, error) {
 		polys = append(polys, cur)
 	}
 	return polys, nil
+}
+
+// arc flattens an SVG elliptical arc from p0 to p1 into the points between them, following the endpoint to centre
+// conversion of SVG 1.1, appendix F.6.
+func arc(p0, p1 point, rx, ry, rot float64, large, sweep bool) []point {
+	rx, ry = math.Abs(rx), math.Abs(ry)
+	if p0 == p1 || rx == 0 || ry == 0 {
+		return nil
+	}
+	sin, cos := math.Sincos(rot * math.Pi / 180)
+	dx, dy := (p0.x-p1.x)/2, (p0.y-p1.y)/2
+	x1, y1 := cos*dx+sin*dy, -sin*dx+cos*dy
+	if l := x1*x1/(rx*rx) + y1*y1/(ry*ry); l > 1 {
+		rx, ry = rx*math.Sqrt(l), ry*math.Sqrt(l)
+	}
+	num := rx*rx*ry*ry - rx*rx*y1*y1 - ry*ry*x1*x1
+	k := math.Sqrt(math.Max(0, num) / (rx*rx*y1*y1 + ry*ry*x1*x1))
+	if large == sweep {
+		k = -k
+	}
+	cx1, cy1 := k*rx*y1/ry, -k*ry*x1/rx
+	cx, cy := cos*cx1-sin*cy1+(p0.x+p1.x)/2, sin*cx1+cos*cy1+(p0.y+p1.y)/2
+	from := math.Atan2((y1-cy1)/ry, (x1-cx1)/rx)
+	delta := math.Atan2((-y1-cy1)/ry, (-x1-cx1)/rx) - from
+	if sweep && delta < 0 {
+		delta += 2 * math.Pi
+	} else if !sweep && delta > 0 {
+		delta -= 2 * math.Pi
+	}
+	steps := int(math.Ceil(math.Abs(delta) / (math.Pi / 2) * 64))
+	var pts []point
+	for i := 1; i < steps; i++ {
+		a := from + delta*float64(i)/float64(steps)
+		ex, ey := rx*math.Cos(a), ry*math.Sin(a)
+		pts = append(pts, point{cos*ex - sin*ey + cx, sin*ex + cos*ey + cy})
+	}
+	return pts
 }

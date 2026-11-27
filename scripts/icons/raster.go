@@ -15,6 +15,26 @@ type variant struct {
 func render(ic *icon, px int, v variant) *image.NRGBA {
 	k := float64(px) / ic.size
 	c := ic.size / 2
+	// Shapes painted over each other leave a light seam where they share an edge that falls inside a pixel, as the
+	// glyph's base does: the glyph moves at most half a pixel so that its base lies on a pixel's edge.
+	f, base := 1.0, math.Inf(-1)
+	if v.scale != 0 {
+		f = v.scale
+	}
+	for _, s := range ic.shapes {
+		if s.background {
+			continue
+		}
+		for _, poly := range s.polys {
+			for _, p := range poly {
+				base = math.Max(base, (c+(p.y-c)*f)*k)
+			}
+		}
+	}
+	snap := 0.0
+	if !math.IsInf(base, -1) {
+		snap = math.Round(base) - base
+	}
 	// Premultiplied colour, so that shapes compose with source-over.
 	buf := make([][4]float64, px*px)
 	for _, s := range ic.shapes {
@@ -24,12 +44,15 @@ func render(ic *icon, px int, v variant) *image.NRGBA {
 			r[4] = 0
 			polys = [][]point{roundRect(r)}
 		}
-		f := 1.0
-		if !s.background && v.scale != 0 {
-			f = v.scale
+		f, dy := 1.0, 0.0
+		if !s.background {
+			if v.scale != 0 {
+				f = v.scale
+			}
+			dy = snap
 		}
 		cov := coverage(polys, px, func(p point) point {
-			return point{(c + (p.x-c)*f) * k, (c + (p.y-c)*f) * k}
+			return point{(c + (p.x-c)*f) * k, (c+(p.y-c)*f)*k + dy}
 		})
 		col := [4]float64{float64(s.fill.R) / 255, float64(s.fill.G) / 255, float64(s.fill.B) / 255, float64(s.fill.A) / 255}
 		for i, a := range cov {
