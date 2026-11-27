@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,10 +238,31 @@ func TestAComputerRunsTheServersKamar(t *testing.T) {
 	}
 	<-done
 
+	// For another platform's kamar, the worker hears of v2 in a few answers of the server and updates to none of them.
 	w.Platform, w.Update = "darwin/arm64", func(context.Context, string) error { t.Error("updated to another platform's kamar"); return nil }
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel2()
+	claims := &claimCounter{after: 3, then: cancel2}
+	w.Client.HTTP = &http.Client{Transport: claims}
 	w.Run(ctx2)
+	if claims.n.Load() < 3 {
+		t.Errorf("the worker read %d answers of the server", claims.n.Load())
+	}
+}
+
+// claimCounter counts the answers to the worker's claims for work, and calls then once there were after of them.
+type claimCounter struct {
+	n     atomic.Int32
+	after int32
+	then  func()
+}
+
+func (c *claimCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil && res.StatusCode == http.StatusOK && strings.HasSuffix(r.URL.Path, "/worker/claim") && c.n.Add(1) == c.after {
+		c.then()
+	}
+	return res, err
 }
 
 func TestAComputerTriesAFailedUpdateAgain(t *testing.T) {
