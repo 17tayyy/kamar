@@ -11,6 +11,7 @@ import {
   FolderGit2,
   GitMerge,
   GitPullRequest,
+  ListChecks,
   MessageCircleQuestionMark,
   Pause,
   Plus,
@@ -19,6 +20,7 @@ import {
   Search,
   Settings2,
   ShieldCheck,
+  ShieldQuestionMark,
   Sparkle,
   TriangleAlert,
   Undo2,
@@ -27,6 +29,8 @@ import {
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, changed, drafted, useData, type AutoMerge, type NextRelease, type Proposal, type PullLine, type PullQuestions, type PullView, type Release, type Status, type TaskLine, type TaskView } from "../api";
+import { askOf, askTool, type ClaudeChat } from "../chat";
+import { AskCard, askTitle } from "../components/ChatAsk";
 import { Chip, type Tone } from "../components/Chip";
 import { Decide } from "../components/Decision";
 import { DoneWhen } from "../components/DoneWhen";
@@ -51,6 +55,7 @@ import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
 import { nextPath } from "./NextRelease";
+import { reviewPath } from "./Review";
 import { taskPath, type Part } from "./Task";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
@@ -68,6 +73,7 @@ export type Wait =
   | { key: string; type: WaitType; repo?: string; kind: "ask" | "task"; at: string; task: TaskLine }
   | { key: string; type: WaitType; repo?: string; kind: "proposal"; at: string; proposal: Proposal }
   | { key: string; type: WaitType; repo?: string; kind: "setup"; at: string; setup: SuggestionLine }
+  | { key: string; type: WaitType; repo?: string; kind: "chat"; at: string; chat: ClaudeChat & { asks: NonNullable<ClaudeChat["asks"]> } }
   | { key: string; type: WaitType; repo?: string; kind: "release"; at: string; pulls: PullLine[]; last: Release; holder?: string; stopped?: string }
   | { key: string; type: WaitType; repo?: string; kind: "decisions"; at: string; decisions: PullQuestions };
 
@@ -112,6 +118,11 @@ export interface InboxData {
   gone: number;
   mark: (change: { read?: string[]; unread?: string[]; gone?: string[]; back?: string[] }) => void;
   hiddenWaits: string[];
+  // ready says everything the inbox reads has loaded once, or failed to; missing says what failed, by its address.
+  ready: boolean;
+  missing: string[];
+  // chats is how many conversations wait for the user.
+  chats: number;
 }
 
 const day = 86400000;
@@ -127,14 +138,15 @@ function aloneKey(p: PullLine): string {
 export function useInbox(on: boolean): InboxData {
   const project = useProject();
   const { data: status, error } = useData<Status>(on ? scoped("/status", project) : null);
-  const { data: whole } = useData<Proposal[]>(on ? "/proposals" : null);
-  const { data: suggestions } = useData<SuggestionLine[]>(on ? "/suggestions" : null);
-  const { data: releases } = useData<Release[]>(on ? scoped("/releases?limit=200", project) : null);
-  const { data: merged } = useData<PullLine[]>(on ? scoped("/pulls?state=merged&limit=200", project) : null);
-  const { data: open } = useData<PullLine[]>(on ? scoped("/pulls?state=open&limit=500", project) : null);
-  const { data: happened } = useData<Happened>(on ? scoped("/happened?since=7d", project) : null);
-  const { data: saved, reload } = useData<Marks>(on ? "/inbox/marks" : null);
-  const { data: decided } = useData<PullQuestions[]>(on ? "/decisions" : null);
+  const { data: whole, error: wholeError } = useData<Proposal[]>(on ? "/proposals" : null);
+  const { data: suggestions, error: suggestionsError } = useData<SuggestionLine[]>(on ? "/suggestions" : null);
+  const { data: releases, error: releasesError } = useData<Release[]>(on ? scoped("/releases?limit=200", project) : null);
+  const { data: merged, error: mergedError } = useData<PullLine[]>(on ? scoped("/pulls?state=merged&limit=200", project) : null);
+  const { data: open, error: openError } = useData<PullLine[]>(on ? scoped("/pulls?state=open&limit=500", project) : null);
+  const { data: happened, error: happenedError } = useData<Happened>(on ? scoped("/happened?since=7d", project) : null);
+  const { data: saved, error: savedError, reload } = useData<Marks>(on ? "/inbox/marks" : null);
+  const { data: decided, error: decidedError } = useData<PullQuestions[]>(on ? "/decisions" : null);
+  const { data: chats } = useData<ClaudeChat[]>(on ? "/chats?state=waiting" : null);
   // Marks the user made on this device show at once, before the server answers.
   const [pending, setPending] = useState<{ read: Map<string, boolean>; gone: Map<string, boolean> }>({ read: new Map(), gone: new Map() });
 
@@ -154,6 +166,17 @@ export function useInbox(on: boolean): InboxData {
   };
 
   return useMemo(() => {
+    const loads: [unknown, string | undefined, string][] = [
+      [status, error, "/status"],
+      [whole, wholeError, "/proposals"],
+      [suggestions, suggestionsError, "/suggestions"],
+      [releases, releasesError, "/releases"],
+      [merged, mergedError, "/pulls?state=merged"],
+      [open, openError, "/pulls?state=open"],
+      [happened, happenedError, "/happened"],
+      [saved, savedError, "/inbox/marks"],
+      [decided, decidedError, "/decisions"],
+    ];
     const read = new Set(saved?.read || []);
     const gone = new Set(saved?.gone || []);
     for (const [k, v] of pending.read) v ? read.add(k) : read.delete(k);
@@ -172,6 +195,8 @@ export function useInbox(on: boolean): InboxData {
         const proposal = whole?.find((w) => w.id === p.id) || p;
         all.push({ key: `proposal:${p.id}`, type: "questions", kind: "proposal", at: p.created, proposal });
       }
+      for (const chat of chats || [])
+        if (chat.asks) all.push({ key: `chat:${chat.id}:${chat.asks.request}`, type: "questions", kind: "chat", at: chat.asks.at, chat: { ...chat, asks: chat.asks } });
       // The decisions of a pull request wait together, in one row, as long as one is unanswered, left to talk over, or
       // has a comment that waits for the user's OK; the key changes with a new decision, not with an answer, as the
       // server's summary counts it.
@@ -232,8 +257,11 @@ export function useInbox(on: boolean): InboxData {
       gone: notices.length - shown.length,
       mark,
       hiddenWaits,
+      ready: loads.every(([data, why]) => data !== undefined || !!why),
+      missing: loads.flatMap(([data, why, name]) => (data === undefined && why ? [name] : [])),
+      chats: (chats || []).filter((c) => c.asks).length,
     };
-  }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending, decided]);
+  }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending, decided, chats, wholeError, suggestionsError, releasesError, mergedError, openError, happenedError, savedError, decidedError]);
 }
 
 // noticesOf is what kamar has to tell from the last week, newest first.
@@ -792,6 +820,9 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
               <>
                 <Kbd k={["J", "K"]} label={t("inbox.keys.move")} />
                 <Kbd k="↵" label={t("inbox.keys.open")} />
+                <a className="btn" {...link(reviewPath)} title={t("inboxReview.openTitle")}>
+                  <ListChecks size={14} /> {t("inboxReview.open")}
+                </a>
               </>
             )}
           </span>
@@ -801,9 +832,14 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
             <h1>{t("nav.now")}</h1>
             <PlanWeek plan={s?.plan} />
           </div>
-          <button className="ib-round" onClick={() => window.dispatchEvent(new Event("kamar:palette"))} aria-label={t("common.search")}>
-            <Search size={18} />
-          </button>
+          <span className="ib-round-pair">
+            <a className="ib-round" {...link(reviewPath)} aria-label={t("inboxReview.openTitle")} title={t("inboxReview.openTitle")}>
+              <ListChecks size={18} />
+            </a>
+            <button className="ib-round" onClick={() => window.dispatchEvent(new Event("kamar:palette"))} aria-label={t("common.search")}>
+              <Search size={18} />
+            </button>
+          </span>
         </div>
         <div className="ib-tabs" role="tablist">
           {views.map((v) => {
@@ -1041,6 +1077,8 @@ function openPath(i: Item): string | undefined {
       return pullPath(w.pull.pull);
     case "ask":
       return "/tasks/" + w.task.id;
+    case "chat":
+      return "/chat/" + w.chat.id;
     case "task":
       return taskPath(w.task.id, partFor(w.task.why));
     case "release":
@@ -1064,6 +1102,8 @@ function titleOf(w: Wait): string {
       return firstLine(w.task.task);
     case "proposal":
       return w.proposal.why;
+    case "chat":
+      return askTitle(askOf(w.chat.asks));
     case "setup":
       return t("suggest.title", { repo: w.setup.repo });
     case "release":
@@ -1207,6 +1247,25 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
           onPick={() => onPick("focus")}
         />
       );
+    case "chat": {
+      const question = w.chat.asks.tool === askTool;
+      return (
+        <Row
+          id={w.key}
+          on={on}
+          icon={question ? MessageCircleQuestionMark : ShieldQuestionMark}
+          tone="accent"
+          title={titleOf(w)}
+          sub={
+            <>
+              {t("inbox.chat.in", { title: w.chat.title || t("chat.untitled") })} · {question ? t("inbox.chat.question") : t("inbox.chat.permission")}
+            </>
+          }
+          at={w.at}
+          onPick={() => onPick("focus")}
+        />
+      );
+    }
     case "proposal":
       return <Row id={w.key} on={on} icon={Sparkle} tone="accent" title={w.proposal.why} sub={tn("inbox.why.proposal", w.proposal.items.length)} at={w.at} onPick={pick} />;
     case "setup":
@@ -1368,6 +1427,8 @@ function Quick({ w, focus, onClose, onMerged, mergeRef, onHide, onAnswer }: { w:
     case "ask":
     case "task":
       return <TaskQuick task={w.task} focus={focus} onClose={onClose} onAnswer={onAnswer} />;
+    case "chat":
+      return <ChatQuick chat={w.chat} onClose={onClose} onAnswer={onAnswer} />;
     case "proposal":
       return (
         <>
@@ -1892,6 +1953,32 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
             <Reply task={task} focus={focus} placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} />
           </>
         )}
+      </div>
+    </>
+  );
+}
+
+// ChatQuick is a conversation that waits for the user, with what it asks, to answer here.
+function ChatQuick({ chat, onClose, onAnswer }: { chat: Extract<Wait, { kind: "chat" }>["chat"]; onClose: () => void; onAnswer: () => () => void }) {
+  const ask = askOf(chat.asks);
+  const question = ask.tool === askTool;
+  return (
+    <>
+      <QuickHead
+        icon={question ? MessageCircleQuestionMark : ShieldQuestionMark}
+        crumb={t("nav.chat")}
+        strong={chat.title || t("chat.untitled")}
+        to={"/chat/" + chat.id}
+        toLabel={t("inbox.chat.open")}
+        onClose={onClose}
+      />
+      <div className="ib-quick-body">
+        <h2>{chat.title || t("chat.untitled")}</h2>
+        <div className="ib-quick-meta">
+          <span>{t("inbox.why.chat")}</span>
+          <span>{chat.machine || t("chat.server")}</span>
+        </div>
+        <AskCard key={ask.request} chat={chat.id} ask={ask} keys={question} lead={false} onAnswered={() => onAnswer()} />
       </div>
     </>
   );

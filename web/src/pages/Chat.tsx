@@ -9,9 +9,10 @@ import { ChevronLeft, Ellipsis, Folder, Paperclip, Plus, Search, Server, SquareP
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
-import { addDelta, day, orbitOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
+import { addDelta, askTool, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
+import { answerEvent } from "../components/ChatAsk";
 import { asSent, BoxProvider, Composer, useBox, useDrop, type Box } from "../components/ChatBox";
-import { ChatFiles, page, ThreadView, useSteady } from "../components/ChatThread";
+import { ChatFiles, page, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
 import { withMentions } from "../mention";
 import { usePhone } from "./Settings";
 import { Keys } from "../components/Keys";
@@ -135,7 +136,12 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
 // and a new one with ?new.
 export function Chat({ id, waiting }: { id?: string; waiting: number }) {
   const phone = usePhone();
-  if (id) return <Thread id={id} key={id} />;
+  if (id)
+    return (
+      <ThreadChat.Provider value={id} key={id}>
+        <Thread id={id} />
+      </ThreadChat.Provider>
+    );
   if (phone && !query("new")) return <ChatList />;
   return <NewChat waiting={waiting} />;
 }
@@ -251,6 +257,7 @@ function useFeed(id: string): Feed {
 function Thread({ id }: { id: string }) {
   const feed = useFeed(id);
   const c = feed.chat;
+  const ask = useMemo(() => (c?.state === "waiting" ? pendingAsk(feed.events) : undefined), [c?.state, feed.events]);
   const [pending, setPending] = useState<(Pending & { after: number })[]>([]);
   const settings = useChatSettings();
   const box = useBox(settings?.attach_mb || 20);
@@ -273,6 +280,28 @@ function Thread({ id }: { id: string }) {
   const say = useCallback(
     async (typed: string) => {
       if (!typed.trim() && box.files.length === 0) return;
+      // While Claude waits on a permission, what the user writes denies it and tells Claude what to do instead; while it
+      // waits on a question, it answers it in the user's words. Files wait in the box for the next message.
+      if (ask) {
+        const text = typed;
+        if (!text.trim()) return;
+        // Several questions are answered one at a time, on the card: the box answers the one it is on.
+        if (ask.tool === askTool && questionsOf(ask.input).length > 1) {
+          window.dispatchEvent(new CustomEvent(answerEvent, { detail: text.trim() }));
+          return;
+        }
+        const body =
+          ask.tool === askTool
+            ? { decision: "answer", answers: Object.fromEntries(questionsOf(ask.input).map((q) => [q.question, text.trim()])) }
+            : { decision: "deny", message: text.trim() };
+        try {
+          await api(`/chats/${encodeURIComponent(id)}/permissions/${encodeURIComponent(ask.request)}`, body);
+        } catch (e) {
+          toast(t("chat.notAnswered"), { sub: (e as Error).message, kind: "error" });
+          throw e;
+        }
+        return;
+      }
       const { text, files, shown } = toSend(typed, box);
       box.clear();
       setPending((p) => [...p, { text, files: shown, after: lastSeq }]);
@@ -284,7 +313,7 @@ function Thread({ id }: { id: string }) {
         toast(t("chat.notSent"), { sub: (e as Error).message, kind: "error" });
       }
     },
-    [id, lastSeq, stick, box],
+    [id, lastSeq, stick, box, ask],
   );
   const onNew = useCallback(async (m: AppendMessage) => say(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), [say]);
   const onCancel = useCallback(async () => {
@@ -293,7 +322,8 @@ function Thread({ id }: { id: string }) {
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages,
     convertMessage: (m) => m,
-    isRunning: running,
+    // While Claude waits on the user, the box answers it, as a turn that does not run.
+    isRunning: running && !ask,
     isDisabled: !c || c.state === "closed" || !!c.lost,
     hasEarlier: all.length > count,
     onLoadEarlier: async () => setCount((n) => n + page),
@@ -327,7 +357,12 @@ function Thread({ id }: { id: string }) {
                 ) : c?.state === "closed" ? (
                   <div className="ch-closed">{t("chat.closed")}</div>
                 ) : (
-                  <Composer placeholder={t("chat.reply")} state={c?.state} />
+                  <Composer
+                    placeholder={!ask ? t("chat.reply") : ask.tool === askTool ? t("chat.replyAnswer") : t("chat.replyInstead")}
+                    state={c?.state}
+                    question={ask?.tool === askTool}
+                    onStop={ask ? onCancel : undefined}
+                  />
                 )}
                 {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
               </>

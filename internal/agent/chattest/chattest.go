@@ -11,7 +11,7 @@ import (
 )
 
 // script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
-// and says how it was answered, SLOW writes a little and waits for what comes next, which an interrupt stops, and
+// and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops, and
 // CRASH ends with an error. Anything else gets "Hello" in two fragments. It keeps its arguments, input and pid next
 // to itself, and runs in its own folder, since kamar gives it no environment of the test's.
 const script = `#!/bin/sh
@@ -43,6 +43,22 @@ while IFS= read -r line; do
     emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-1","name":"Bash","input":{"command":"ls"}}]}}'
     emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-1","content":"'"$(ls | tr '\n' ' ')"'","is_error":false}]}}'
     text "Listed."
+    result ;;
+  *QUESTION*)
+    q='{"questions":[{"question":"Which way?","header":"Way","options":[{"label":"Left (Recommended)","description":"The short one"},{"label":"Right","description":"The long one"}],"multiSelect":false}]}'
+    emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-3","name":"AskUserQuestion","input":'"$q"'}]}}'
+    emit '{"type":"control_request","request_id":"q-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":'"$q"',"tool_use_id":"t-3"}}'
+    IFS= read -r answer
+    printf '%s\n' "$answer" >> "$dir/stdin"
+    chose=$(printf '%s' "$answer" | sed -n 's/.*"answers":{"Which way?":"\([^"]*\)".*/\1/p')
+    case "$answer" in
+    *'"behavior":"allow"'*)
+      emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-3","content":"Answered: '"$chose"'","is_error":false}]}}'
+      text "Going $chose." ;;
+    *)
+      emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-3","content":"declined","is_error":true}]}}'
+      text "Not asked then." ;;
+    esac
     result ;;
   *ASK*)
     emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-2","name":"Bash","input":{"command":"touch made.txt"}}]}}'

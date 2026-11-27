@@ -113,7 +113,21 @@ export function BoxProvider({ box, sendFiles, dictation, children }: { box: Box;
 // Composer is the box to write to Claude: Enter sends and Shift+Enter goes to a new line; @ looks for something of
 // kamar's to mention; files come with the clip, dropped or pasted; the microphone dictates where the browser turns
 // speech into text on the device. While Claude answers, a button stops it, and it says what Claude does.
-export function Composer({ placeholder, state, tools }: { placeholder: string; state?: string; tools?: ReactNode }) {
+// While Claude waits on the user, question says it asks rather than wants a permission, and onStop stops the turn
+// beside Send.
+export function Composer({
+  placeholder,
+  state,
+  question,
+  onStop,
+  tools,
+}: {
+  placeholder: string;
+  state?: string;
+  question?: boolean;
+  onStop?: () => void;
+  tools?: ReactNode;
+}) {
   const ctx = useContext(BoxContext)!;
   const { box, sendFiles } = ctx;
   const aui = useAui();
@@ -192,6 +206,11 @@ export function Composer({ placeholder, state, tools }: { placeholder: string; s
       <ArrowUp size={15} />
     </button>
   );
+  const stop = onStop && (
+    <button type="button" className="ch-send stop" onClick={onStop} aria-label={t("chat.stop")} title={t("chat.stop")}>
+      <Square size={11} fill="currentColor" />
+    </button>
+  );
   const mic = dictate.can && (
     <button
       type="button"
@@ -266,7 +285,10 @@ export function Composer({ placeholder, state, tools }: { placeholder: string; s
             box.add(files);
           }}
         />
-        <span className="ch-row-end">{running || !empty || !mic ? send : mic}</span>
+        <span className="ch-row-end">
+          {stop}
+          {running || !empty || !mic ? send : mic}
+        </span>
       </div>
       <input
         ref={picker}
@@ -296,14 +318,17 @@ export function Composer({ placeholder, state, tools }: { placeholder: string; s
             </span>
           ) : state === "waiting" ? (
             <span className="ch-state waiting">
-              <span className="ch-dot" /> {t("chat.waitingYou")}
+              <span className="ch-dot" /> {question ? t("chat.waitingAnswer") : t("chat.waitingYou")}
             </span>
           ) : state === "answering" ? (
             <span className="ch-state">
               <span className="ch-dot" /> {t("chat.answering")}
             </span>
           ) : null}
-          <span className="ch-send-desk">{send}</span>
+          <span className="ch-send-desk">
+            {stop}
+            {send}
+          </span>
         </span>
       </div>
     </ComposerPrimitive.Root>

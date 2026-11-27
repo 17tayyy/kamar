@@ -21,6 +21,7 @@ import { Pulls } from "./pages/Pulls";
 import { NextRelease } from "./pages/NextRelease";
 import { Release } from "./pages/Release";
 import { Releases } from "./pages/Releases";
+import { Review, reviewPath } from "./pages/Review";
 import { ReleasesNav } from "./pages/ReleasesNav";
 import { Settings, SettingsNav } from "./pages/Settings";
 import { Rail, Tabbar } from "./components/Rail";
@@ -52,7 +53,8 @@ function Shell() {
   const [taskText, setTaskText] = useState("");
   const [offline, setOffline] = useState(false);
   const pendingG = useRef(0);
-  const section = sectionOf(path);
+  // The review of the inbox is part of the inbox, though on a page of its own.
+  const section = match(reviewPath, path) ? "" : sectionOf(path);
   const home = path.split("?")[0] === "/" || path.split("?")[0] === "";
   // The inbox's count goes on the rail and the title wherever the user is.
   const inbox = useInbox(true);
@@ -175,6 +177,7 @@ function Shell() {
   else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
   else if (match("/releases", path)) page = <Releases />;
   else if (match("/metrics", path)) page = <Metrics />;
+  else if (match(reviewPath, path)) page = <Review inbox={inbox} />;
   else if (match("/chat", path)) page = <Chat waiting={needs} />;
   else if ((m = match("/chat/:id", path))) page = <Chat id={m.id} waiting={needs} />;
   else if (match("/agents", path)) page = <Agents />;
@@ -198,7 +201,7 @@ function Shell() {
 
   return (
     <div className={"app" + (side ? " sided" : "") + (immersive ? " immersive" : "")}>
-      <Rail section={section} waiting={needs} />
+      <Rail section={section} waiting={needs} chats={inbox.chats} />
       {side && (
         <aside className="side">
           <Suspense fallback={null}>{side}</Suspense>
@@ -209,7 +212,7 @@ function Shell() {
           <Suspense fallback={null}>{page}</Suspense>
         </div>
       </main>
-      <Tabbar section={section} waiting={needs} />
+      <Tabbar section={section} waiting={needs} chats={inbox.chats} />
       <Toaster />
       <ContextMenuHost />
       {offline && (

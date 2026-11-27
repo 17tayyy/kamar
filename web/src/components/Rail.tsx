@@ -7,7 +7,8 @@ import { sections } from "../sections";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 
 // Rail is the app's sections on a computer, each with its icon and its name, and below, the settings and who you are.
-export function Rail({ section, waiting }: { section: string; waiting: number }) {
+// The inbox says how many things wait for the user, and the chat is marked while a conversation waits for them.
+export function Rail({ section, waiting, chats = 0 }: { section: string; waiting: number; chats?: number }) {
   const { data: me } = useData<{ name?: string }>("/me");
   const name = me?.name || "";
   return (
@@ -21,6 +22,7 @@ export function Rail({ section, waiting }: { section: string; waiting: number })
               <span className="rail-icon">
                 <s.icon size={18} strokeWidth={on ? 2 : 1.75} />
                 {s.section === "" && waiting > 0 && <span className="rail-count">{waiting}</span>}
+                {s.section === "chat" && chats > 0 && <span className="rail-dot" role="img" aria-label={t("chat.railWaits")} />}
               </span>
               <span className="rail-name">{t(s.key)}</span>
             </a>
@@ -49,8 +51,9 @@ export function Rail({ section, waiting }: { section: string; waiting: number })
 
 const extra = ["pulls", "agents", "memory", "settings"];
 
-// Tabbar is the sections on a phone: the four most used, and More with the rest and the settings.
-export function Tabbar({ section, waiting }: { section: string; waiting: number }) {
+// Tabbar is the sections on a phone: the four most used, and More with the rest and the settings; More and the chat in
+// it are marked while a conversation waits for the user.
+export function Tabbar({ section, waiting, chats = 0 }: { section: string; waiting: number; chats?: number }) {
   const [more, setMore] = useState(false);
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => setMore(false), [section]);
@@ -76,6 +79,7 @@ export function Tabbar({ section, waiting }: { section: string; waiting: number 
               <a key={s.to} role="menuitem" className={section === s.section ? "on" : ""} {...link(s.to)} onClickCapture={() => setMore(false)}>
                 <s.icon size={19} strokeWidth={1.8} />
                 {t(s.key)}
+                {s.section === "chat" && chats > 0 && <span className="rail-dot inline" role="img" aria-label={t("chat.railWaits")} />}
               </a>
             ))}
           <div className="more-sep" />
@@ -103,6 +107,7 @@ export function Tabbar({ section, waiting }: { section: string; waiting: number 
         <button className={inMore || more ? "on" : ""} onClick={() => setMore(!more)} aria-expanded={more} aria-haspopup="menu">
           <span className="tab-icon">
             <Ellipsis size={22} strokeWidth={inMore || more ? 2 : 1.75} />
+            {chats > 0 && <span className="rail-dot" role="img" aria-label={t("chat.railWaits")} />}
           </span>
           {t("nav.more")}
         </button>

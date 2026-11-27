@@ -1,8 +1,8 @@
 import { useAuiState, type ToolCallMessagePartProps } from "@assistant-ui/react";
-import { Bot, Check, ChevronRight, FileText, Globe, Pencil, Plug, Search, SquareTerminal, Wrench, X } from "lucide-react";
+import { Bot, Check, ChevronRight, FileText, Globe, MessageCircleQuestionMark, Pencil, Plug, Search, SquareTerminal, Wrench, X } from "lucide-react";
 import { useState, type PropsWithChildren, type ReactNode } from "react";
 import { useData, type TaskLine } from "../api";
-import { diffOf, kamarRef, mcpName, toolCounts, toolKind, toolSubject, turnOf, type ToolKind, type Turn } from "../chat";
+import { askTool, diffOf, kamarRef, mcpName, questionsOf, toolCounts, toolKind, toolSubject, turnOf, type Decided, type ToolKind, type Turn } from "../chat";
 import { t, tn, type Key } from "../i18n";
 import { usePhone } from "../pages/Settings";
 import { link } from "../router";
@@ -141,6 +141,8 @@ export function ToolCard(props: ToolCallMessagePartProps) {
   const a = (args || {}) as Record<string, unknown>;
   const output = typeof result === "string" ? result : result === undefined ? "" : JSON.stringify(result, null, 2);
   const mcp = mcpName(toolName);
+  const decided = turn?.decided[toolCallId];
+  if (toolName === askTool) return done || decided ? <Asked args={a} decided={decided} failed={failed} /> : null;
   if (kind === "kamar" && mcp) {
     const ref = kamarRef(mcp.tool, a, result);
     if (ref.task || ref.pull) return <KamarCard tool={mcp.tool} task={ref.task} pull={ref.pull} failed={failed} />;
@@ -161,6 +163,7 @@ export function ToolCard(props: ToolCallMessagePartProps) {
         <b>{mcp ? mcp.server + " · " + mcp.tool : toolLabel(toolName)}</b>
         <span className="ch-tool-sub">{subject}</span>
         <span className="ch-tool-end">
+          {decided && <span className={"ch-decided" + (decided.decision === "deny" ? " denied" : "")}>{decidedText(decided)}</span>}
           {diff && (
             <span className="ch-diffstat">
               <span className="add">+{added}</span> <span className="del">−{removed}</span>
@@ -233,17 +236,33 @@ function KamarCard({ tool, task, pull, failed }: { tool: string; task?: string; 
   );
 }
 
-// Waiting says Claude waits for the user's permission to use a tool, and for what.
-export function Waiting({ turn }: { turn: Turn }) {
-  if (!turn.waiting) return null;
-  const subject = toolSubject(turn.waiting.tool, (turn.waiting.input || {}) as Record<string, unknown>);
+// Asked is a question Claude asked with AskUserQuestion, once it is answered: each question with what the user said.
+function Asked({ args, decided, failed }: { args: Record<string, unknown>; decided?: Decided; failed: boolean }) {
+  const qs = questionsOf(args);
+  if (!qs.length) return null;
+  const declined = decided?.decision === "deny" || (!decided && failed);
   return (
-    <div className="ch-ask">
-      <div className="ch-ask-head">{t("chat.asks", { tool: turn.waiting.tool })}</div>
-      {subject && <pre className="ch-cmd">{subject}</pre>}
-      <p>{t("chat.asksLater")}</p>
+    <div className="ch-asked">
+      {qs.map((q) => {
+        const a = decided?.answers?.[q.question];
+        const name = q.options.find((o) => o.label === a)?.name || a;
+        return (
+          <div key={q.question} className="ch-asked-row">
+            <MessageCircleQuestionMark size={14} />
+            <span className="ch-asked-q">{q.question}</span>
+            {name ? <b className="ch-asked-a">{name}</b> : declined ? <span className="ch-asked-a faint">{t("chat.ask.declined")}</span> : null}
+          </div>
+        );
+      })}
     </div>
   );
+}
+
+// decidedText is how the user answered a permission, as a tool's card says it.
+function decidedText(d: Decided): string {
+  if (d.decision === "allow_always") return t("chat.perm.allowedAlways");
+  if (d.decision === "deny") return d.text ? t("chat.perm.deniedSaying", { text: d.text }) : t("chat.perm.denied");
+  return t("chat.perm.allowed");
 }
 
 export function Notices({ turn }: { turn: Turn }): ReactNode {

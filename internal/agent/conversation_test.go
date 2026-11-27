@@ -202,3 +202,26 @@ func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestAnsweringAQuestionLetsItThroughWithTheAnswers(t *testing.T) {
+	p := agent.PermissionAsked{ID: "q-1", Tool: "AskUserQuestion", Input: json.RawMessage(`{"questions":[{"question":"Which?","options":[{"label":"A"}]}]}`)}
+	var got struct {
+		Response struct {
+			RequestID string `json:"request_id"`
+			Response  struct {
+				Behavior string `json:"behavior"`
+				Input    struct {
+					Questions []map[string]any  `json:"questions"`
+					Answers   map[string]string `json:"answers"`
+				} `json:"updatedInput"`
+			} `json:"response"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(agent.AnswerLine(p, map[string]string{"Which?": "A"}), &got); err != nil {
+		t.Fatal(err)
+	}
+	r := got.Response.Response
+	if got.Response.RequestID != "q-1" || r.Behavior != "allow" || len(r.Input.Questions) != 1 || r.Input.Answers["Which?"] != "A" {
+		t.Errorf("answer = %+v", got)
+	}
+}

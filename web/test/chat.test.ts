@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDelta, diffOf, orbitOf, kamarRef, mcpName, saidOf, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
+import { addDelta, askSubject, askWhy, diffOf, orbitOf, kamarRef, mcpName, pendingAsk, questionsOf, saidOf, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 
@@ -52,6 +52,18 @@ test("a tool call carries its arguments and, once it comes, its result", () => {
   assert.equal((failed[1].content as any[])[1].isError, true);
 });
 
+test("a skill's instructions go in its card after its result, not as a notice of the turn", () => {
+  const msgs = toMessages([
+    { seq: 1, kind: "user", at: at(0), text: "greet me" },
+    { seq: 2, kind: "tool_use", at: at(1), tool: "Skill", tool_id: "s1", input: { skill: "greet" } },
+    { seq: 3, kind: "tool_result", at: at(2), tool_id: "s1", text: "Launching skill: greet" },
+    { seq: 4, kind: "tool_detail", at: at(2), tool_id: "s1", text: "# Greet\n\nSay hello." },
+    { seq: 5, kind: "turn_end", at: at(3), subtype: "success" },
+  ]);
+  assert.equal((msgs[1].content as any[])[0].result, "Launching skill: greet\n\n# Greet\n\nSay hello.");
+  assert.equal(turnOf(msgs[1] as any)!.notices.length, 0);
+});
+
 test("what Claude is writing now goes on the turn it is in, after what was kept, and the turn runs", () => {
   const msgs = toMessages(turn.slice(0, 4), {
     running: true,
@@ -100,7 +112,10 @@ test("a permission asked leaves the turn waiting until it is answered", () => {
     ...turn.slice(0, 3),
     { seq: 4, kind: "permission", at: at(8), tool: "Bash", request: "p1", permission: { id: "p1", tool: "Bash", input: { command: "touch x" } } },
   ];
-  assert.deepEqual(turnOf(toMessages(asked, { running: true })[1] as any)!.waiting, { tool: "Bash", input: { command: "touch x" } });
+  const waiting = turnOf(toMessages(asked, { running: true })[1] as any)!.waiting!;
+  assert.equal(waiting.request, "p1");
+  assert.equal(waiting.tool, "Bash");
+  assert.deepEqual(waiting.input, { command: "touch x" });
   const answered = toMessages([...asked, { seq: 5, kind: "permission_answer", at: at(9), request: "p1", decision: "allow" }], { running: true });
   assert.equal(turnOf(answered[1] as any)!.waiting, undefined);
 });
@@ -174,6 +189,59 @@ test("the list's mark says whether a conversation waits, uses a tool, thinks or 
   assert.equal(orbitOf({ ...c, state: "answering" }), "thinking");
   assert.equal(orbitOf({ ...c, failed: true }), "error");
   assert.equal(orbitOf(c), null);
+});
+
+test("permissions asked at once are answered one after another, and each tool says how it was answered", () => {
+  const asked: ChatEvent[] = [
+    { seq: 1, kind: "user", at: at(0), text: "Make two files" },
+    { seq: 2, kind: "tool_use", at: at(1), tool: "Bash", tool_id: "t1", input: { command: "touch a" } },
+    { seq: 3, kind: "tool_use", at: at(1), tool: "Write", tool_id: "t2", input: { file_path: "/w/b.txt", content: "b" } },
+    { seq: 4, kind: "permission", at: at(2), tool: "Bash", tool_id: "t1", request: "p1", permission: { id: "p1", tool: "Bash", input: { command: "touch a", description: "Make a" } } },
+    { seq: 5, kind: "permission", at: at(2), tool: "Write", tool_id: "t2", request: "p2", permission: { id: "p2", tool: "Write", input: { file_path: "/w/b.txt" } } },
+  ];
+  assert.equal(pendingAsk(asked)?.request, "p1");
+  assert.equal(turnOf(toMessages(asked, { running: true })[1] as any)!.waiting!.request, "p1");
+  const one: ChatEvent[] = [...asked, { seq: 6, kind: "permission_answer", at: at(3), request: "p1", decision: "deny", text: "use b" }];
+  const turn = turnOf(toMessages(one, { running: true })[1] as any)!;
+  assert.equal(turn.waiting!.request, "p2");
+  assert.deepEqual(turn.decided.t1, { decision: "deny", text: "use b", answers: undefined });
+  assert.equal(pendingAsk(one)?.request, "p2");
+  const both: ChatEvent[] = [...one, { seq: 7, kind: "permission_answer", at: at(4), request: "p2", decision: "allow_always" }];
+  assert.equal(pendingAsk(both), undefined);
+  assert.equal(turnOf(toMessages(both, { running: true })[1] as any)!.decided.t2.decision, "allow_always");
+  assert.equal(pendingAsk([...asked, { seq: 6, kind: "turn_end", at: at(5), subtype: "success" }]), undefined);
+});
+
+test("a permission says what it is about and why, as Claude gave it", () => {
+  assert.equal(askSubject({ tool: "Bash", input: { command: "touch a" } }), "touch a");
+  assert.equal(askSubject({ tool: "Edit", input: { file_path: "/w/a.go" } }), "/w/a.go");
+  assert.equal(askSubject({ tool: "Other", input: {}, blocked: "/etc" }), "/etc");
+  assert.equal(askWhy({ input: { command: "x", description: " Make a " } }), "Make a");
+  assert.equal(askWhy({ input: {}, description: "From the request" }), "From the request");
+  assert.equal(askWhy({ input: {} }), "");
+});
+
+test("the questions of AskUserQuestion say the option Claude recommends", () => {
+  const qs = questionsOf({
+    questions: [
+      { question: "Which way?", header: "Way", options: [{ label: "Left (Recommended)", description: "Short" }, { label: "Right" }] },
+      { question: " ", options: [{ label: "x" }] },
+      { question: "¿Cuáles?", multiSelect: true, options: [{ label: "Una" }, { label: "Otra (recomendada)" }, { nolabel: 1 }] },
+    ],
+  });
+  assert.equal(qs.length, 2);
+  assert.deepEqual(qs[0].options[0], { label: "Left (Recommended)", name: "Left", description: "Short", recommended: true });
+  assert.equal(qs[0].options[1].recommended, false);
+  assert.equal(qs[1].multi, true);
+  assert.deepEqual(
+    qs[1].options.map((o) => [o.name, o.recommended]),
+    [
+      ["Una", false],
+      ["Otra", true],
+    ],
+  );
+  assert.deepEqual(questionsOf({ command: "ls" }), []);
+  assert.deepEqual(questionsOf(undefined), []);
 });
 
 test("the files attached to a message go with it, also before kamar shows it back", () => {

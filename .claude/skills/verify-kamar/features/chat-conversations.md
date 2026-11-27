@@ -9,7 +9,10 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 
 - `chat-create` starts a conversation, on the worker when it has a free slot, which takes that slot.
 - `chat-tools` has Claude Code use a tool (Bash, ls) and kamar keep the call, its output, the text and the cost.
-- `chat-permission` has Claude Code ask a permission, which the user answers.
+- `chat-permission` has Claude Code ask a permission, which the user answers on its card in the thread or in the
+  Inbox.
+- `chat-question` has Claude Code ask with AskUserQuestion, shown as a decision with options, whose answer goes back
+  to Claude as the tool's result.
 - `chat-interrupt` stops a turn in the middle.
 - `chat-restart` sends a message after kamar worker restarted: the same conversation goes on with `--resume`.
 - `chat-server` starts one on kamar's server when no computer has room, up to `chat.server_slots`.
@@ -33,8 +36,10 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 Preconditions:
 
 - A fresh launch with `$V doctor` all `ok`, then `$V worker`, and `$V doctor` again with the worker lines `ok`. The
-  agent double answers a conversation by a word in each message: `LIST` runs `ls` with Bash, `ASK` asks the permission
-  to `touch chat-made.txt`, `SLOW` writes a little and waits for an interrupt, `TOUR` thinks, runs Bash, Read, Grep,
+  agent double answers a conversation by a word in each message: `LIST` runs `ls` with Bash, `SKILL` loads a skill as
+  Claude Code does (its instructions and a reminder come as messages of the user's), `ASK` asks the permission
+  to `touch chat-made.txt` (denied with words, it says them back), `QUESTION` asks with AskUserQuestion which file to
+  start with (`README.md` recommended), writes the answer to `chat-chosen.txt` and says it back, `SLOW` writes a little and waits for an interrupt, `TOUR` thinks, runs Bash, Read, Grep,
   Edit and kamar's `get_task` and answers in markdown, and `STREAM` writes an answer over about twenty seconds. A
   message with files or mentions has it `Read` each file at the path kamar gave and call `get_task` for each task
   mentioned, and answer `I was shown N image(s), read <file> (<bytes> bytes), read task <id> with get_task.`
@@ -47,10 +52,19 @@ Preconditions:
 - **Create on the worker.** `$V api POST /chats '{"repo":"demo","text":"LIST the files"}'` answers the conversation,
   `C`, with `"machine":"verify-worker"`; the worker log says `conversation C runs here`. `$V api GET /chats/C` shows
   `user`, `tool_use` (Bash, ls), `tool_result` with `greet.sh`, `text`, `cost` and `turn_end`, `"state":"idle"`.
+- **Skill.** `$V api POST /chats/C/messages '{"text":"SKILL"}'`: `GET /chats/C` has the `tool_use` Skill, its
+  `tool_result` and a `tool_detail` with the skill's instructions, and no `notice`; in the thread the Skill card,
+  opened, shows them, and nothing is said after the answer.
 - **Permission.** `$V api POST /chats/C/messages '{"text":"ASK"}'`; `GET /chats/C` says `"state":"waiting"` and the
   last event is a `permission` with its `request`, `R`. `$V api POST /chats/C/permissions/R '{"decision":"allow"}'`;
   the turn ends with `Made chat-made.txt.` and the file is in the repository's folder, `$RUN/src/demo`: its source is a
   folder on this machine, which a conversation runs in as it is.
+- **Cards.** In the thread, a permission is `.ch-ask` with Allow (Enter), Allow in this conversation and Deny (Esc), and
+  `.ch-ask-instead` puts the cursor in the box, where what is sent denies it with those words. A question is
+  `.ch-ask.ch-question` with the options as `.dc-opt` (the recommended one `.primary`) and the keys 1 to 4. While one
+  waits, `GET /chats?state=waiting` lists it with `asks`, the Inbox lists it under questions (`chat:<id>:<request>`)
+  with the same card, the rail's Chat has `.rail-dot`, and a device with notifications gets one (`chats` in
+  Settings, Notifications).
 - **Interrupt.** `$V api POST /chats/C/messages '{"text":"SLOW"}'`, then `$V api POST /chats/C/interrupt '{}'`: the
   turn ends with `turn_end` `error_during_execution` and an `interrupted` notice.
 - **Restart.** `$V worker restart`, then `$V api POST /chats/C/messages '{"text":"hello again"}'`: the turn ends with
