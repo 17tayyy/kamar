@@ -499,6 +499,11 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		}
+		// A hold of the server that began while the worker waited for a slot counts before it takes a task.
+		if on, _, _, err := w.Exec.Store.ServerHeld(); err == nil && on {
+			<-slots
+			continue
+		}
 		if w.Stale != nil {
 			if t, ok, err := w.Exec.Store.Next(""); err == nil && ok && w.Stale(ctx, t) {
 				<-slots

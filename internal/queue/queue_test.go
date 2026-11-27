@@ -391,6 +391,40 @@ func TestNoTaskStartsOnTheServerWhileItIsHeld(t *testing.T) {
 	}
 }
 
+func TestAHoldThatBeganWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "go")
+	s, f := setup(t, "while [ ! -e '"+gate+"' ]; do sleep 0.05; done\necho hi > done.txt")
+	first, _ := s.Add(store.Task{Source: source(t), Text: "first"})
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	for ctx.Err() == nil {
+		if got, _ := s.Get(first.ID); got.State == store.Running {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := s.HoldServer("kamar waits for 1 task to end to update itself to bbbbbbb"); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := s.Add(store.Task{Source: source(t), Text: "next"})
+	os.WriteFile(gate, nil, 0o644)
+	for ctx.Err() == nil {
+		if got, _ := s.Get(first.ID); got.State != store.Running {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got, _ := s.Get(next.ID); got.State != store.Queued {
+		t.Errorf("the next task, once the slot freed while the server is held, is %s", got.State)
+	}
+	cancel()
+	<-done
+}
+
 func TestNoTaskStartsWhileTheQueueIsPaused(t *testing.T) {
 	s, f := setup(t, "echo hi > done.txt")
 	if err := s.SetPaused(true); err != nil {
