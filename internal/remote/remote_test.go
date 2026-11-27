@@ -449,7 +449,10 @@ func TestAComputerDrainingRunsTheTaskItsClaimBrings(t *testing.T) {
 	_, st, url, token := server(t)
 	src, w, release := slowWorker(t, url, token)
 	os.WriteFile(release, nil, 0o644)
-	w.Wait = 6 * time.Second
+	// The longest a claim waits, so that the one under way still waits when the task comes.
+	w.Wait = 25 * time.Second
+	claims := &claimCounter{after: -1}
+	w.Client.HTTP = &http.Client{Transport: claims}
 	drain := make(chan struct{})
 	var mu sync.Mutex
 	var said []string
@@ -457,16 +460,21 @@ func TestAComputerDrainingRunsTheTaskItsClaimBrings(t *testing.T) {
 	w.Say = func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }
 	done := make(chan error, 1)
 	go func() { done <- w.Run(context.Background()) }()
-	// The worker waits for work with the server, which has none yet, when it is asked to drain and the task comes.
-	for range 200 {
+	// The worker waits for work with the server, which has none yet, when it is asked to drain and the task comes: the
+	// server keeps the computer as soon as its claim reaches it.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if ms, _ := st.Machines(); len(ms) == 1 {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatal("the worker's claim never reached the server")
+		}
 	}
-	time.Sleep(100 * time.Millisecond)
 	close(drain)
 	task, _ := st.Add(store.Task{Source: src, Text: "Come while draining", Machine: "desk"})
+	if n := claims.n.Load(); n != 0 {
+		t.Fatalf("the server answered %d claims before the task came, not none", n)
+	}
 	select {
 	case <-done:
 	case <-time.After(30 * time.Second):
