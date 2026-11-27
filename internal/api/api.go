@@ -220,7 +220,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/tasks/{id}/cancel", s.asUser(s.tool("cancel_task", pathAndMaybe("id"))))
 	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
 	paired("POST /api/tasks/{id}/publish", s.tool("publish_task", path("id")))
-	paired("POST /api/tasks/{id}/answer", s.tool("answer_task", pathAnd("id")))
+	paired("POST /api/tasks/{id}/answer", s.asUser(s.tool("answer_task", pathAnd("id"))))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
 	paired("GET /api/pulls/{owner}/{name}/{number}/changes", s.pullChanges)

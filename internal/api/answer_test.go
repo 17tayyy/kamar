@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -224,5 +225,23 @@ func TestATaskThatAsksWithADecisionIsNewsWithItsQuestionAndTheRecommended(t *tes
 	}
 	if n := h.notice("en"); n.Title != "A or B?" || n.Body != "Recommended: B" {
 		t.Errorf("notice = %+v", n)
+	}
+}
+
+func TestCancellingATaskInItsDecisionFromTheAppKeepsTheDevice(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
+	k.s.Store.Start(task.ID)
+	d, _ := json.Marshal(factory.ReviewerStop(2, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 2 rounds","Decision":` + string(d) + `}`
+	if err := k.s.Store.Finish(task.ID, store.NeedsHuman, json.RawMessage(report), ""); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/answer", `{"option":4}`); code != http.StatusOK || !strings.Contains(body, `"cancelled"`) {
+		t.Fatalf("cancelling in the decision = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" || got.Stopped.Reason != "" {
+		t.Errorf("the task keeps %+v", got.Stopped)
 	}
 }
