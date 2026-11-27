@@ -379,3 +379,11 @@ func (s *Store) RunningOn(machine string) (int, error) {
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE machine = ? AND state = ?`, machine, Running).Scan(&n)
 	return n, err
 }
+
+// RunningHere is how many tasks run on kamar's server itself, which stopping kamar serve cuts; those of the user's
+// computers go on there.
+func (s *Store) RunningHere() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE worker = '' AND state = ?`, Running).Scan(&n)
+	return n, err
+}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 )
@@ -85,7 +86,9 @@ func (s *Server) reviewInbox(w http.ResponseWriter, r *http.Request) {
 	if base == nil {
 		base = context.Background()
 	}
+	done := s.Work.Start(busy.Summary)
 	go func() {
+		defer done()
 		defer s.reviewing.done(key)
 		ctx, cancel := context.WithTimeout(base, 10*time.Minute)
 		defer cancel()

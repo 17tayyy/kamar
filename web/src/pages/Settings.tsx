@@ -31,6 +31,7 @@ import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { MachinePicker } from "../components/MachinePicker";
 import { Field, Section } from "../components/SetField";
+import { serverWork } from "../components/Queue";
 import { RepoPage, repoPath } from "./Repo";
 import { Topbar } from "../components/Topbar";
 import { link, navigate, query } from "../router";
@@ -226,7 +227,7 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         body = <DesktopSection />;
         break;
       case "server":
-        body = <ServerSection s={s} />;
+        body = <ServerSection s={s} save={save} />;
         break;
       case "chat":
         body = <ChatSection chat={s.chat} save={save} />;
@@ -1278,8 +1279,9 @@ function ChatSection({ chat, save }: { chat: ChatSettings; save: Save }) {
 }
 
 // ServerSection is the version kamar's server runs and how its updates of itself went, which kamar.yaml turns on.
-function ServerSection({ s }: { s: SettingsData }) {
+function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
   const u = s.update;
+  const [hold, setHold] = useState<string>();
   if (!u) return null;
   return (
     <Section title={t("server.title")} desc={t("server.desc")}>
@@ -1296,6 +1298,11 @@ function ServerSection({ s }: { s: SettingsData }) {
             <RefreshCw size={15} className="lead faint" />
             <span className="lines">
               <span className="title">{t("server.waiting", { version: u.waiting })}</span>
+              <span className="sub wrap">
+                {t("server.waitsFor", { what: serverWork(u.here) })}
+                {u.waiting_since && " · " + t("server.waitingSince", { when: ago(u.waiting_since) })}
+                {u.holding_since && " · " + t("update.holding", { when: ago(u.holding_since) })}
+              </span>
             </span>
           </div>
         )}
@@ -1331,6 +1338,20 @@ function ServerSection({ s }: { s: SettingsData }) {
             </span>
           </div>
         )}
+      </div>
+      <div className="boxed set-fields">
+        <Field label={t("server.maxHold")} desc={t("server.maxHoldDesc")}>
+          <input
+            className="input live-number"
+            value={hold ?? u.max_hold}
+            onChange={(e) => setHold(e.target.value)}
+            onBlur={() => {
+              const v = (hold ?? u.max_hold).trim();
+              setHold(undefined);
+              if (v && v !== u.max_hold) save("/settings", { update: { max_hold: v } }, t("settings.saved"));
+            }}
+          />
+        </Field>
       </div>
     </Section>
   );

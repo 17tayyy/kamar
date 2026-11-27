@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/plan"
@@ -78,20 +79,24 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 // watchEvery syncs and briefs every interval until ctx ends, briefing at most a few at a time and none while the plan
 // is at its limits.
 // watchEvery follows the pull requests every so often, and at once when woken, as when the user asks for a brief.
-func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string), wake <-chan struct{}) {
+func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string), wake <-chan struct{}, work *busy.Work) {
+	doing := func(kind string, do func() error) error {
+		defer work.Start(kind)()
+		return do()
+	}
 	for {
 		if err := w.Sync(ctx); err != nil && ctx.Err() == nil {
 			say("watching: " + err.Error())
 		}
-		if err := w.Follow(ctx); err != nil && ctx.Err() == nil {
+		if err := doing(busy.Merge, func() error { return w.Follow(ctx) }); err != nil && ctx.Err() == nil {
 			say(err.Error())
 		}
 		if u, _, err := s.Usage(); err == nil {
 			if until, _ := limits.Wait(u, time.Now()); until.IsZero() {
-				if _, err := w.BriefNext(ctx, 5); err != nil && ctx.Err() == nil {
+				if err := doing(busy.Summary, func() error { _, err := w.BriefNext(ctx, 5); return err }); err != nil && ctx.Err() == nil {
 					say("briefing: " + err.Error())
 				}
-				if _, err := w.NotesNext(ctx, 2); err != nil && ctx.Err() == nil {
+				if err := doing(busy.Notes, func() error { _, err := w.NotesNext(ctx, 2); return err }); err != nil && ctx.Err() == nil {
 					say("writing release notes: " + err.Error())
 				}
 			}

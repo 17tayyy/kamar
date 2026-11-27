@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -189,7 +190,9 @@ func (s *Server) writeNotes(w http.ResponseWriter, r *http.Request) {
 	if base == nil {
 		base = context.Background()
 	}
+	done := s.Work.Start(busy.Notes)
 	go func() {
+		defer done()
 		defer s.writingNotes.done(key)
 		ctx, cancel := context.WithTimeout(base, 10*time.Minute)
 		defer cancel()

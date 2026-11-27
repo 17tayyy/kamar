@@ -1,11 +1,12 @@
-// Package upgrade updates kamar serve to the newest build of kamar that CI made and passed, once no task runs, and
-// goes back to the version before when the new one does not start.
+// Package upgrade updates kamar serve to the newest build of kamar that CI made and passed, once nothing runs on the
+// server itself, and goes back to the version before when the new one does not start.
 package upgrade
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -15,17 +16,29 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 )
 
-// Queue is kamar's queue of tasks, as the updater sees it.
+// Kinds of what runs on kamar's server itself, besides what busy counts.
+const (
+	Tasks = "tasks"
+	Chats = "chats"
+)
+
+// Queue is kamar's queue, as the updater sees it.
 type Queue interface {
-	// Running is how many tasks run now, on kamar's server or on any computer.
-	Running() (int, error)
-	// Paused says whether the queue is paused, and why.
+	// Here is what runs on kamar's server itself now, by kind, which a restart cuts. The tasks of the user's computers
+	// are not here: they go on there while kamar restarts, and tell it how they went once it answers again.
+	Here() (map[string]int, error)
+	// Held says whether kamar's server starts nothing of its own now, since when, and why. Hold and Release start and
+	// end that; the user's computers take their tasks either way.
+	Held() (bool, time.Time, string, error)
+	Hold(why string) error
+	Release() error
+	// Paused and Resume are the pause of the whole queue, which a kamar before this one held while it updated itself.
 	Paused() (bool, string, error)
-	Pause(why string) error
 	Resume() error
 }
 
@@ -57,6 +70,8 @@ type Updater struct {
 	mu      sync.Mutex
 	said    map[string]bool
 	waiting string
+	since   time.Time
+	here    map[string]int
 	retry   retry
 }
 
@@ -223,7 +238,7 @@ func cannotWrite(exe string) string {
 		filepath.Join(home, ".local", "bin", "kamar"))
 }
 
-// Run looks for a new build every while, and installs it once no task runs. It returns when ctx ends, or once it
+// Run looks for a new build every while, and installs it once nothing runs on kamar's server itself. It returns when ctx ends, or once it
 // has called Restart.
 func (u *Updater) Run(ctx context.Context) {
 	for ctx.Err() == nil {
@@ -278,19 +293,36 @@ type retry struct {
 	at       time.Time
 }
 
-// Update waits for a moment with no task running, pausing the queue so that none starts meanwhile, or, after the
-// patience of the settings, so that those that run are the last; it cuts none. Then it installs c and calls Restart.
-// It resumes the queue it paused unless it restarts: then the new kamar does, once it serves.
+// Update waits for a moment with nothing running on kamar's server itself, which a restart would cut, and then
+// installs c and calls Restart. After the patience of the settings it holds what would start on the server, so that
+// what runs there is the last, for up to its longest hold; past that it lets the server go on and waits without
+// holding it. The user's computers take tasks all along: a restart does not cut what they run. A hold it leaves in
+// place for the restart ends once the new kamar serves; it releases any other.
 func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err error) {
-	u.setWaiting(c.Version)
-	defer u.setWaiting("")
 	since := time.Now()
-	ours, waitSaid, resumed := "", false, false
+	u.setWaiting(c.Version, since)
+	defer u.setWaiting("", time.Time{})
+	ours, waitSaid, gaveUp := "", false, false
+	release := func() {
+		if ours != "" {
+			u.release(ours)
+			ours = ""
+		}
+	}
 	defer func() {
-		if !restarted && ours != "" {
-			u.resume(ours)
+		if !restarted {
+			release()
 		}
 	}()
+	hold := func(why string) error {
+		if err := u.Queue.Hold(why); err != nil {
+			return err
+		}
+		if held, _, now, err := u.Queue.Held(); err == nil && held && now == why {
+			ours = why
+		}
+		return nil
+	}
 	for {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
@@ -298,40 +330,53 @@ func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err
 		if !u.Settings().On {
 			return false, nil
 		}
-		n, err := u.Queue.Running()
+		here, err := u.Queue.Here()
 		if err != nil {
 			return false, err
 		}
-		paused, why, err := u.Queue.Paused()
-		if err != nil {
-			return false, err
-		}
-		if ours != "" && (!paused || why != ours) {
-			// Someone resumed the queue, or paused it for something else: the pause is no longer kamar's.
-			ours, resumed = "", true
-		}
-		if n == 0 && paused {
-			break
-		}
-		if n == 0 || (!paused && !resumed && time.Since(since) >= u.Settings().Patience()) {
-			why := fmt.Sprintf("kamar is updating itself to %s", c.Version)
-			if n > 0 {
-				why = fmt.Sprintf("kamar waits for the running tasks to end to update itself to %s", c.Version)
-				u.say(fmt.Sprintf("%d tasks still run after %s: the queue is paused so that kamar updates itself to %s once they end",
-					n, u.Settings().Patience(), c.Version))
+		u.setHere(here)
+		n := count(here)
+		if ours != "" {
+			if held, _, why, err := u.Queue.Held(); err != nil {
+				return false, err
+			} else if !held || why != ours {
+				ours = ""
 			}
-			if err := u.Queue.Pause(why); err != nil {
+		}
+		if n == 0 {
+			if ours != "" {
+				break
+			}
+			// What was being started as the server's hold began shows up as running within this while.
+			if err := hold(fmt.Sprintf("kamar is updating itself to %s", c.Version)); err != nil {
 				return false, err
 			}
-			ours = why
-			if n == 0 {
-				// A task that was being started as the queue paused shows up as running within this while.
-				sleep(ctx, dur(u.Settle, 5*time.Second))
-				continue
+			sleep(ctx, dur(u.Settle, 5*time.Second))
+			continue
+		}
+		s := u.Settings()
+		switch {
+		case ours == "" && !gaveUp && time.Since(since) >= s.Patience():
+			if err := hold(fmt.Sprintf("kamar waits for %s to end to update itself to %s", Describe(here), c.Version)); err != nil {
+				return false, err
+			}
+			if ours != "" {
+				u.say(fmt.Sprintf("kamar's server still runs %s after %s: it starts nothing more there, for up to %s, so that kamar updates itself to %s once that ends; the user's computers go on taking tasks",
+					Describe(here), short(s.Patience()), short(s.Hold()), c.Version))
+			}
+		case ours != "" && gaveUp:
+			// Something started on the server while kamar made sure nothing ran there: it goes on, unheld.
+			release()
+		case ours != "":
+			if _, at, _, err := u.Queue.Held(); err == nil && time.Since(at) >= s.Hold() {
+				release()
+				gaveUp = true
+				u.say(fmt.Sprintf("kamar's server still runs %s after holding it for %s: it goes on starting tasks and conversations, and kamar updates itself to %s once nothing runs there",
+					Describe(here), short(s.Hold()), c.Version))
 			}
 		}
 		if !waitSaid {
-			u.say(fmt.Sprintf("kamar %s is out: kamar installs it once the %d running tasks end", c.Version, n))
+			u.say(fmt.Sprintf("kamar %s is out: kamar installs it once what runs on its server ends: %s", c.Version, Describe(here)))
 			waitSaid = true
 		}
 		sleep(ctx, dur(u.Poll, 30*time.Second))
@@ -350,6 +395,57 @@ func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err
 	return true, nil
 }
 
+// short writes d without the zero minutes and seconds it ends with, such as 15m for 15m0s.
+func short(d time.Duration) string {
+	out := d.String()
+	if strings.HasSuffix(out, "m0s") {
+		out = strings.TrimSuffix(out, "0s")
+	}
+	if strings.HasSuffix(out, "h0m") {
+		out = strings.TrimSuffix(out, "0m")
+	}
+	return out
+}
+
+func count(here map[string]int) int {
+	n := 0
+	for _, k := range here {
+		n += k
+	}
+	return n
+}
+
+// names are what Describe calls each kind, one and many.
+var names = map[string][2]string{
+	Tasks:        {"task", "tasks"},
+	Chats:        {"conversation", "conversations"},
+	busy.Merge:   {"merge", "merges"},
+	busy.Publish: {"publication", "publications"},
+	busy.Summary: {"summary", "summaries"},
+	busy.Notes:   {"release notes", "release notes"},
+	busy.Revert:  {"revert", "reverts"},
+}
+
+// Describe says in short what runs on kamar's server, such as "2 tasks, 1 merge".
+func Describe(here map[string]int) string {
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(here)) {
+		n := here[k]
+		if n <= 0 {
+			continue
+		}
+		name, ok := names[k]
+		if !ok {
+			name = [2]string{k, k}
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", n, name[min(n-1, 1)]))
+	}
+	if len(parts) == 0 {
+		return "nothing"
+	}
+	return strings.Join(parts, ", ")
+}
+
 func sleep(ctx context.Context, d time.Duration) {
 	select {
 	case <-ctx.Done():
@@ -357,10 +453,31 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-func (u *Updater) setWaiting(v string) {
+func (u *Updater) setWaiting(v string, since time.Time) {
 	u.mu.Lock()
-	u.waiting = v
+	u.waiting, u.since, u.here = v, since, nil
 	u.mu.Unlock()
+}
+
+func (u *Updater) waitingFor() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.waiting
+}
+
+func (u *Updater) setHere(here map[string]int) {
+	u.mu.Lock()
+	u.here = here
+	u.mu.Unlock()
+}
+
+// release lets kamar's server go on when it still holds it for why.
+func (u *Updater) release(why string) {
+	if held, _, now, err := u.Queue.Held(); err == nil && held && now == why {
+		if err := u.Queue.Release(); err != nil {
+			u.say("letting kamar's server go on: " + err.Error())
+		}
+	}
 }
 
 // resume resumes the queue when it is still paused for why.
@@ -387,8 +504,8 @@ func (u *Updater) fail(version, why string) {
 	_ = saveState(u.Data, st)
 }
 
-// install stages c, puts its dist and its kamar in place and notes the attempt, with the pause it leaves.
-func (u *Updater) install(ctx context.Context, c *Candidate, paused string) error {
+// install stages c, puts its dist and its kamar in place and notes the attempt, with the hold of the server it leaves.
+func (u *Updater) install(ctx context.Context, c *Candidate, held string) error {
 	if !writable(u.Exe) {
 		return errors.New(cannotWrite(u.Exe))
 	}
@@ -411,7 +528,7 @@ func (u *Updater) install(ctx context.Context, c *Candidate, paused string) erro
 		return fmt.Errorf("putting kamar in place of %s: %w", u.Exe, err)
 	}
 	st.Trying = &Attempt{Version: c.Version, Commit: c.Commit, Previous: u.Version, At: time.Now()}
-	st.Paused = paused
+	st.Held = held
 	return saveState(u.Data, st)
 }
 
@@ -491,8 +608,8 @@ func (u *Updater) Failed(err error) error {
 	return serr
 }
 
-// Confirm is called once kamar serve runs: it asks probe until kamar answers, and then resumes the queue it paused
-// to update itself and notes the update. When a version on trial does not answer within Startup, it goes back to
+// Confirm is called once kamar serve runs: it asks probe until kamar answers, and then lets kamar's server go on if
+// it was held to update itself, resumes a queue a kamar before this one paused for that, and notes the update. When a version on trial does not answer within Startup, it goes back to
 // the one before and calls Restart. After Probation, the version is on trial no more.
 func (u *Updater) Confirm(ctx context.Context, probe func(ctx context.Context) error) {
 	trying := u.Trying()
@@ -524,7 +641,7 @@ func (u *Updater) Confirm(ctx context.Context, probe func(ctx context.Context) e
 		return
 	}
 	paused := st.Paused
-	st.Paused = ""
+	st.Paused, st.Held = "", ""
 	if trying {
 		a := st.Trying
 		a.Serving, a.Served, a.Failures = true, true, 0
@@ -534,8 +651,16 @@ func (u *Updater) Confirm(ctx context.Context, probe func(ctx context.Context) e
 	}
 	_ = saveState(u.Data, st)
 	u.mu.Unlock()
-	if paused != "" && u.Queue != nil {
-		u.resume(paused)
+	if u.Queue != nil {
+		if paused != "" {
+			u.resume(paused)
+		}
+		// Only updates hold the server: a hold left by a kamar that stopped while it waited ends here too.
+		if held, _, _, err := u.Queue.Held(); err == nil && held && u.waitingFor() == "" {
+			if err := u.Queue.Release(); err != nil {
+				u.say("letting kamar's server go on: " + err.Error())
+			}
+		}
 	}
 	if !trying {
 		return
@@ -600,20 +725,36 @@ type Status struct {
 	InstalledAt *time.Time `json:"installed_at,omitempty"`
 	Trying      string     `json:"trying,omitempty"`
 	Waiting     string     `json:"waiting,omitempty"`
-	Problem     string     `json:"problem,omitempty"`
-	ProblemAt   *time.Time `json:"problem_at,omitempty"`
-	Failed      []string   `json:"failed,omitempty"`
+	// WaitingSince is since when kamar waits to install Waiting, and Here what runs on its server meanwhile, by kind.
+	WaitingSince *time.Time     `json:"waiting_since,omitempty"`
+	Here         map[string]int `json:"here,omitempty"`
+	// HoldingSince is since when kamar's server starts nothing of its own, for the update; MaxHold is the longest it
+	// does, as the settings say.
+	HoldingSince *time.Time `json:"holding_since,omitempty"`
+	MaxHold      string     `json:"max_hold"`
+	Problem      string     `json:"problem,omitempty"`
+	ProblemAt    *time.Time `json:"problem_at,omitempty"`
+	Failed       []string   `json:"failed,omitempty"`
 }
 
 // Status says what version runs and how its updates went.
 func (u *Updater) Status() Status {
 	s := u.Settings()
 	repo, branch := s.From()
-	out := Status{Version: u.Version, On: s.On, Repo: repo, Branch: branch}
+	out := Status{Version: u.Version, On: s.On, Repo: repo, Branch: branch, MaxHold: short(s.Hold())}
 	u.mu.Lock()
 	out.Waiting = u.waiting
+	if u.waiting != "" {
+		since := u.since
+		out.WaitingSince, out.Here = &since, maps.Clone(u.here)
+	}
 	st, _ := loadState(u.Data)
 	u.mu.Unlock()
+	if out.Waiting != "" && u.Queue != nil {
+		if held, at, _, err := u.Queue.Held(); err == nil && held {
+			out.HoldingSince = &at
+		}
+	}
 	out.Installed, out.From = st.Installed, st.From
 	if !st.InstalledAt.IsZero() {
 		out.InstalledAt = &st.InstalledAt

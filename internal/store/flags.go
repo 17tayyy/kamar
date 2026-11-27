@@ -155,3 +155,18 @@ func (s *Store) BranchCIOf(repo string) (BranchCI, bool, error) {
 	}
 	return ci, true, nil
 }
+
+// HoldServer has kamar's server start no task or conversation of its own while why is not empty, as while it waits
+// to update itself; the user's computers go on taking theirs. An empty why lets the server go on.
+func (s *Store) HoldServer(why string) error { return s.SetFlag(serverHold, why) }
+
+// ServerHeld says whether kamar's server starts nothing of its own now, since when, and why.
+func (s *Store) ServerHeld() (bool, time.Time, string, error) {
+	why, at, err := s.Flag(serverHold)
+	if err != nil || why == "" {
+		return false, time.Time{}, "", err
+	}
+	return true, at, why, nil
+}
+
+const serverHold = "server_hold"

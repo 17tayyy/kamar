@@ -393,6 +393,9 @@ func (s *Server) serverRoom() error {
 	case h.Len() >= slots:
 		return errNoRoom{fmt.Sprintf("kamar's server runs %d conversations already, as many as chat.server_slots lets it", h.Len())}
 	}
+	if held, _, why, err := s.Store.ServerHeld(); err == nil && held {
+		return errNoRoom{"kamar's server starts no conversation now: " + why}
+	}
 	return nil
 }
 

@@ -425,7 +425,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	paused, polled, tried, next := time.Time{}, time.Time{}, time.Time{}, time.Time{}
-	held := false
+	held, kept := false, false
 	// The next reading is only said while the plan holds the queue and this worker will make it.
 	if left, _, err := w.Exec.Store.Flag(plan.NextRead); err == nil && left != "" {
 		_ = w.Exec.Store.SetFlag(plan.NextRead, "")
@@ -455,6 +455,18 @@ func (w *Worker) Run(ctx context.Context) error {
 		} else if held {
 			w.say("the queue goes on")
 			held = false
+		}
+		if on, _, why, err := w.Exec.Store.ServerHeld(); err == nil && on {
+			forget()
+			if !kept {
+				w.say("kamar's server starts no task of its own for now, while the user's computers go on: %s", why)
+				kept = true
+			}
+			w.sleep(ctx, w.holdEvery())
+			continue
+		} else if kept {
+			w.say("kamar's server starts its tasks again")
+			kept = false
 		}
 		if until, why, read := w.hold(); !until.IsZero() {
 			if !until.Equal(paused) {

@@ -345,6 +345,52 @@ func TestTheWorkerWaitsForThePlan(t *testing.T) {
 	}
 }
 
+func TestNoTaskStartsOnTheServerWhileItIsHeld(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	if err := s.HoldServer("kamar waits for 1 task to end to update itself to bbbbbbb"); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
+	var mu sync.Mutex
+	var said []string
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond,
+		Say: func(line string) { mu.Lock(); said = append(said, line); mu.Unlock() }}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	for ctx.Err() == nil {
+		mu.Lock()
+		n := len(said)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got, _ := s.Get(task.ID); got.State != store.Queued {
+		t.Fatalf("a task was taken while the server was held: %s", got.State)
+	}
+	s.HoldServer("")
+	for ctx.Err() == nil {
+		if got, _ := s.Get(task.ID); got.State == store.Done {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got, _ := s.Get(task.ID); got.State != store.Done {
+		t.Errorf("once the server goes on, the task is %s", got.State)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(said) < 2 || !strings.Contains(said[0], "update itself") || said[1] != "kamar's server starts its tasks again" {
+		t.Errorf("the worker said: %q", said)
+	}
+}
+
 func TestNoTaskStartsWhileTheQueueIsPaused(t *testing.T) {
 	s, f := setup(t, "echo hi > done.txt")
 	if err := s.SetPaused(true); err != nil {

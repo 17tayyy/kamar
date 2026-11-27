@@ -173,19 +173,53 @@ func buildZip(t *testing.T, version string, change func(files map[string][]byte)
 	return buf.Bytes()
 }
 
-// fakeQueue is kamar's queue: how many tasks run, and whether it is paused and why, with what happened to it.
+// fakeQueue is kamar's queue: what runs on kamar's server itself, whether the server is held and the whole queue
+// paused and why, with what happened to them.
 type fakeQueue struct {
 	mu      sync.Mutex
 	running int
+	other   int
+	held    bool
+	heldWhy string
+	heldAt  time.Time
 	paused  bool
 	why     string
 	events  []string
 }
 
-func (q *fakeQueue) Running() (int, error) {
+func (q *fakeQueue) Here() (map[string]int, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.running, nil
+	here := map[string]int{}
+	if q.running > 0 {
+		here[Tasks] = q.running
+	}
+	if q.other > 0 {
+		here["merge"] = q.other
+	}
+	return here, nil
+}
+
+func (q *fakeQueue) Held() (bool, time.Time, string, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.held, q.heldAt, q.heldWhy, nil
+}
+
+func (q *fakeQueue) Hold(why string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.held, q.heldWhy, q.heldAt = true, why, time.Now()
+	q.events = append(q.events, fmt.Sprintf("held (%d running): %s", q.running+q.other, why))
+	return nil
+}
+
+func (q *fakeQueue) Release() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.held, q.heldWhy, q.heldAt = false, "", time.Time{}
+	q.events = append(q.events, "released")
+	return nil
 }
 
 func (q *fakeQueue) Paused() (bool, string, error) {
@@ -216,10 +250,30 @@ func (q *fakeQueue) set(running int) {
 	q.running = running
 }
 
+func (q *fakeQueue) setOther(n int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.other = n
+}
+
+func (q *fakeQueue) busyNow() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.running + q.other
+}
+
+// state is whether the server is held, why, and what happened to the queue.
 func (q *fakeQueue) state() (bool, string, []string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.paused, q.why, slices.Clone(q.events)
+	return q.held, q.heldWhy, slices.Clone(q.events)
+}
+
+// pause is whether the whole queue is paused, and why.
+func (q *fakeQueue) pause() (bool, string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.paused, q.why
 }
 
 type rig struct {
@@ -270,7 +324,7 @@ func (r *rig) updater(version string) *Updater {
 			r.t.Log("kamar: " + line)
 		},
 		Restart: func() {
-			n, _ := r.q.Running()
+			n := r.q.busyNow()
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.restarts = append(r.restarts, n)
@@ -340,19 +394,22 @@ func TestInstallsANewGreenBuild(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.data, "update")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the downloaded build is left behind: %v", err)
 	}
-	paused, why, _ := r.q.state()
-	if !paused || !strings.Contains(why, "updating itself to "+newSHA[:7]) {
-		t.Errorf("the queue, until the new kamar serves: paused %v, %q", paused, why)
+	held, why, _ := r.q.state()
+	if !held || !strings.Contains(why, "updating itself to "+newSHA[:7]) {
+		t.Errorf("the server, until the new kamar serves: held %v, %q", held, why)
+	}
+	if paused, _ := r.q.pause(); paused {
+		t.Error("the update paused the whole queue")
 	}
 
-	// The new kamar starts, serves, and resumes the queue the old one paused.
+	// The new kamar starts, serves, and lets the server go on that the old one held.
 	next := r.updater(newSHA[:7])
 	if err := next.Started(); err != nil {
 		t.Fatal(err)
 	}
 	next.Confirm(context.Background(), func(context.Context) error { return nil })
-	if paused, _, events := r.q.state(); paused || events[len(events)-1] != "resumed" {
-		t.Errorf("the queue after the new kamar serves: paused %v, %v", paused, events)
+	if held, _, events := r.q.state(); held || events[len(events)-1] != "released" {
+		t.Errorf("the server after the new kamar serves: held %v, %v", held, events)
 	}
 	st := next.Status()
 	if st.Installed != newSHA[:7] || st.From != oldSHA[:7] || st.InstalledAt == nil || st.Trying != "" || st.Problem != "" {
@@ -495,8 +552,11 @@ func TestWaitsWhileTasksRunAndCutsNone(t *testing.T) {
 	}()
 	waitFor(t, "the update to wait", func() bool { return u.Status().Waiting == newSHA[:7] })
 	time.Sleep(200 * time.Millisecond)
-	if paused, _, events := r.q.state(); paused || len(events) > 0 {
-		t.Errorf("the queue, while the patience lasts: paused %v, %v", paused, events)
+	if held, _, events := r.q.state(); held || len(events) > 0 {
+		t.Errorf("the server, while the patience lasts: held %v, %v", held, events)
+	}
+	if st := u.Status(); st.Here[Tasks] != 2 || st.WaitingSince == nil || st.HoldingSince != nil {
+		t.Errorf("status while it waits: %+v", st)
 	}
 	if got := r.exeSays(); got != oldSHA[:7] || len(r.restarted()) > 0 {
 		t.Fatalf("it installed while tasks ran: the program says %q, restarts %v", got, r.restarted())
@@ -515,15 +575,15 @@ func TestWaitsWhileTasksRunAndCutsNone(t *testing.T) {
 	}
 	_, _, events := r.q.state()
 	t.Logf("the queue: %v", events)
-	if len(events) != 1 || !strings.HasPrefix(events[0], "paused (0 running)") {
-		t.Errorf("the queue: %v; want it paused only once none ran", events)
+	if len(events) != 1 || !strings.HasPrefix(events[0], "held (0 running)") {
+		t.Errorf("the queue: %v; want the server held only once nothing ran there", events)
 	}
-	if !strings.Contains(r.saidAll(), "installs it once the 2 running tasks end") {
+	if !strings.Contains(r.saidAll(), "installs it once what runs on its server ends: 2 tasks") {
 		t.Errorf("the log does not say it waits:\n%s", r.saidAll())
 	}
 }
 
-func TestPausesTheQueueAfterItsPatienceAndResumesIt(t *testing.T) {
+func TestHoldsTheServerAfterItsPatienceAndLetsItGoOn(t *testing.T) {
 	r := newRig(t)
 	r.settings.Wait = "100ms"
 	r.newBuild(buildZip(t, newSHA[:7], nil))
@@ -535,10 +595,13 @@ func TestPausesTheQueueAfterItsPatienceAndResumesIt(t *testing.T) {
 		_, err := u.Update(context.Background(), c)
 		done <- err
 	}()
-	waitFor(t, "the queue to pause", func() bool { p, _, _ := r.q.state(); return p })
+	waitFor(t, "the server to be held", func() bool { p, _, _ := r.q.state(); return p })
 	_, why, _ := r.q.state()
-	if !strings.Contains(why, "waits for the running tasks to end to update itself to "+newSHA[:7]) {
-		t.Errorf("why the queue is paused: %q", why)
+	if !strings.Contains(why, "waits for 1 task to end to update itself to "+newSHA[:7]) {
+		t.Errorf("why the server is held: %q", why)
+	}
+	if st := u.Status(); st.HoldingSince == nil {
+		t.Errorf("the status does not say since when it holds the server: %+v", st)
 	}
 	time.Sleep(100 * time.Millisecond)
 	if len(r.restarted()) > 0 || r.exeSays() != oldSHA[:7] {
@@ -556,13 +619,101 @@ func TestPausesTheQueueAfterItsPatienceAndResumesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	next.Confirm(context.Background(), func(context.Context) error { return nil })
-	paused, _, events := r.q.state()
+	held, _, events := r.q.state()
 	t.Logf("the queue: %v", events)
-	if paused || len(events) != 2 || events[1] != "resumed" {
-		t.Errorf("the queue at the end: paused %v, %v", paused, events)
+	if held || len(events) != 2 || events[1] != "released" {
+		t.Errorf("the server at the end: held %v, %v", held, events)
 	}
-	if !strings.Contains(r.saidAll(), "1 tasks still run after 100ms: the queue is paused") {
+	if !strings.Contains(r.saidAll(), "kamar's server still runs 1 task after 100ms: it starts nothing more there") {
 		t.Errorf("the log:\n%s", r.saidAll())
+	}
+}
+
+func TestHoldsTheServerOnlyUpToItsLongestHold(t *testing.T) {
+	r := newRig(t)
+	r.settings.Wait, r.settings.MaxHold = "0s", "150ms"
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	r.q.set(1)
+	r.q.setOther(1)
+	u := r.updater(oldSHA[:7])
+	c, _ := u.Check(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := u.Update(context.Background(), c)
+		done <- err
+	}()
+	waitFor(t, "the server to be held", func() bool { h, _, _ := r.q.state(); return h })
+	waitFor(t, "the server to go on past the longest hold", func() bool {
+		_, _, events := r.q.state()
+		return slices.Contains(events, "released")
+	})
+	if !strings.Contains(r.saidAll(), "kamar's server still runs 1 merge, 1 task after holding it for 150ms: it goes on starting tasks and conversations") {
+		t.Errorf("the log:\n%s", r.saidAll())
+	}
+	time.Sleep(100 * time.Millisecond)
+	if held, _, events := r.q.state(); held || len(r.restarted()) > 0 {
+		t.Fatalf("past its longest hold: held %v, %v, restarts %v", held, events, r.restarted())
+	}
+	if st := u.Status(); st.Waiting != newSHA[:7] || st.HoldingSince != nil {
+		t.Errorf("status past the longest hold: %+v", st)
+	}
+	r.q.set(0)
+	r.q.setOther(0)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	_, _, events := r.q.state()
+	t.Logf("the queue: %v", events)
+	if got := r.restarted(); !slices.Equal(got, []int{0}) {
+		t.Errorf("restarts: %v", got)
+	}
+	if len(events) != 3 || !strings.HasPrefix(events[2], "held (0 running)") {
+		t.Errorf("the queue: %v; want the server held once more, only once nothing ran there", events)
+	}
+}
+
+func TestLetsGoOfAHoldWhenSomethingStartsPastTheLongestHold(t *testing.T) {
+	r := newRig(t)
+	r.settings.Wait, r.settings.MaxHold = "0s", "0s"
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	r.q.set(1)
+	u := r.updater(oldSHA[:7])
+	u.Settle = 100 * time.Millisecond
+	c, _ := u.Check(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := u.Update(ctx, c)
+		done <- err
+	}()
+	waitFor(t, "the server to go on past the longest hold", func() bool {
+		_, _, events := r.q.state()
+		return slices.Contains(events, "released")
+	})
+	r.q.set(0)
+	waitFor(t, "the server to be held again, with nothing running", func() bool { h, _, _ := r.q.state(); return h })
+	r.q.set(1)
+	waitFor(t, "the server to go on again", func() bool { h, _, _ := r.q.state(); return !h })
+	if len(r.restarted()) > 0 {
+		t.Fatal("it restarted with a task running")
+	}
+	cancel()
+	<-done
+}
+
+func TestResumesTheQueueAKamarBeforePausedToUpdateItself(t *testing.T) {
+	r := newRig(t)
+	why := "kamar is updating itself to " + newSHA[:7]
+	r.q.Pause(why)
+	if err := saveState(r.data, State{Paused: why, Trying: &Attempt{Version: newSHA[:7], Previous: oldSHA[:7], At: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	next := r.updater(newSHA[:7])
+	next.Started()
+	next.Confirm(context.Background(), func(context.Context) error { return nil })
+	if paused, _ := r.q.pause(); paused {
+		t.Errorf("the queue a kamar before paused stays paused: %v", r.q.events)
 	}
 }
 
@@ -574,12 +725,12 @@ func TestLeavesAQueueTheUserPausedPaused(t *testing.T) {
 	next := r.updater(newSHA[:7])
 	next.Started()
 	next.Confirm(context.Background(), func(context.Context) error { return nil })
-	if paused, _, events := r.q.state(); !paused || len(events) != 0 {
-		t.Errorf("the queue the user paused: paused %v, %v", paused, events)
+	if paused, _ := r.q.pause(); !paused {
+		t.Errorf("the queue the user paused was resumed: %v", r.q.events)
 	}
 }
 
-func TestResumesTheQueueWhenTheInstallFails(t *testing.T) {
+func TestLetsTheServerGoOnWhenTheInstallFails(t *testing.T) {
 	r := newRig(t)
 	r.newBuild(buildZip(t, newSHA[:7], nil))
 	u := r.updater(oldSHA[:7])
@@ -590,8 +741,8 @@ func TestResumesTheQueueWhenTheInstallFails(t *testing.T) {
 	if _, err := u.Update(context.Background(), c); err == nil {
 		t.Fatal("the download of a missing zip did not fail")
 	}
-	if paused, _, events := r.q.state(); paused || !slices.Equal(events[1:], []string{"resumed"}) {
-		t.Errorf("the queue: paused %v, %v", paused, events)
+	if held, _, events := r.q.state(); held || !slices.Equal(events[1:], []string{"released"}) {
+		t.Errorf("the server: held %v, %v", held, events)
 	}
 	if st := u.Status(); slices.Contains(st.Failed, newSHA[:7]) {
 		t.Error("a download that failed marks the build as one never to install")

@@ -388,3 +388,17 @@ func git(ctx context.Context, dir string, args ...string) error {
 	}
 	return nil
 }
+
+// Busy is how many conversations here are in a turn or ask the user something now: those stopping kamar would cut.
+// One that waits for the user goes on in its session the next time.
+func (h *Host) Busy() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, r := range h.convs {
+		if r.busy || r.asking {
+			n++
+		}
+	}
+	return n
+}
