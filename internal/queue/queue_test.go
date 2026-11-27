@@ -264,10 +264,13 @@ func TestARunningTaskStopsWhenAsked(t *testing.T) {
 
 func TestTheWorkerKeepsToItsAgents(t *testing.T) {
 	marks := t.TempDir()
-	// Each agent marks its start, waits, notes how many are running, and marks its end.
-	s, f := setup(t, `id=$(basename "$PWD"); touch "`+marks+`/$id.start"; sleep 0.4
-running=$(( $(ls "`+marks+`"/*.start | wc -l) - $(ls "`+marks+`"/*.end 2>/dev/null | wc -l) ))
-echo "$running" >> "`+marks+`/peaks"; touch "`+marks+`/$id.end"; echo hi > done.txt`)
+	// Each agent marks its start, waits until another runs with it or every task started, waits a little more for any
+	// that would run beyond the limit, notes how many are running, and marks its end.
+	s, f := setup(t, `id=$(basename "$PWD"); touch "`+marks+`/$id.start"
+running() { echo $(( $(ls "`+marks+`"/*.start | wc -l) - $(ls "`+marks+`"/*.end 2>/dev/null | wc -l) )); }
+i=0; while [ $(running) -lt 2 ] && [ $(ls "`+marks+`"/*.start | wc -l) -lt 3 ] && [ $i -lt 400 ]; do i=$((i+1)); sleep 0.05; done
+sleep 0.4
+echo "$(running)" >> "`+marks+`/peaks"; touch "`+marks+`/$id.end"; echo hi > done.txt`)
 	src := source(t)
 	for i := range 3 {
 		s.Add(store.Task{Source: src, Text: "task " + strconv.Itoa(i)})

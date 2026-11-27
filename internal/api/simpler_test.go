@@ -349,7 +349,7 @@ func TestAReleaseGetsNotesOfItsOwn(t *testing.T) {
 		Notes   *factory.ReleaseNotes
 		Writing bool
 	}
-	for i := 0; i < 100; i++ {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		_, body = k.do("GET", path, "")
 		page.Notes = nil
 		json.Unmarshal([]byte(body), &page)
