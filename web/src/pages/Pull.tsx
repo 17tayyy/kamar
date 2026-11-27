@@ -13,6 +13,8 @@ import { Changes } from "../components/Changes";
 import { Checks, Conversation, PullActions, Reviews, type Activity } from "../components/PullActivity";
 import { toast } from "../components/Toast";
 import { PullDecisions } from "../components/PullDecision";
+import { Clamp, Fold, useFolds, words } from "../components/Fold";
+import { briefOf, pullLines, pullOpens, pullParts, told as toldOf, type PullPart } from "../fold";
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -23,13 +25,15 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Items({ title, items }: { title: string; items?: string[] }) {
+function Items({ title, items }: { title?: string; items?: string[] }) {
   if (!items?.length) return null;
   return (
     <>
-      <h3>
-        {title} <span className="n">{items.length}</span>
-      </h3>
+      {title && (
+        <h3>
+          {title} <span className="n">{items.length}</span>
+        </h3>
+      )}
       <ul>
         {items.map((c, i) => (
           <li key={i}>
@@ -201,6 +205,9 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
   const { data: activity, error: activityError } = useData<Activity>(p ? `/pulls/${owner}/${name}/${number}/activity` : null);
   const { data: decided } = useData<PullQuestions>(p ? `/pulls/${owner}/${name}/${number}/decisions` : null);
   const repo = `${owner}/${name}`;
+  const here = `/pulls/${owner}/${name}/${number}`;
+  const part = query("part") as PullPart;
+  const folds = useFolds<PullPart>("pull", here, p ? pullOpens(p, decided) : undefined, query("tab") === "" && pullParts.includes(part) ? part : undefined);
   const crumbs = [{ to: "/pulls", label: t("pulls.title") }, `${repo}#${number}`];
   if (error)
     return (
@@ -210,21 +217,25 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
       </>
     );
   if (!p) return <Topbar crumbs={crumbs} back="/pulls" />;
-  const b = p.brief?.summary ? p.brief : undefined;
+  const b = briefOf(p);
   const risks = [...(b?.risks || [])].sort(byLevel);
   const top = risks[0]?.level;
   const zones = b ? zonesOf(b, p.files_touched) : [];
   const fresh = risks.filter((r) => r.new).length;
   const resolved = b?.resolved || [];
-  const asked = new Set((decided?.questions || []).map((q) => q.decision.what));
-  const told = (b?.decisions || []).filter((d) => !asked.has(d.what)).map((d) => d.what);
+  const told = toldOf(b, decided);
   const adds = p.files_touched.reduce((n, f) => n + f.additions, 0);
   const dels = p.files_touched.reduce((n, f) => n + f.deletions, 0);
   const waiting = p.state === "open" || p.state === "draft";
   const next = p.state === "open" ? t("pull.next.merge") : p.state === "draft" ? t("pull.next.ready") : p.state === "merged" && !p.released_in ? t("pull.next.release") : "";
   const tab = query("tab") === "changes" ? "changes" : query("tab") === "conversation" ? "conversation" : "brief";
   const said = activity ? activity.comments.length + activity.line_comments.length + activity.reviews.filter((r) => r.body).length : 0;
-  const here = `/pulls/${owner}/${name}/${number}`;
+  const lines = pullLines(p, decided, words);
+  const fold = (id: PullPart, title: string, body: ReactNode) => (
+    <Fold id={id} title={title} line={lines[id]} open={folds.open(id)} onToggle={() => folds.toggle(id)}>
+      {body}
+    </Fold>
+  );
   const tabs = (
     <div className="seg" role="tablist">
       <button className={tab === "brief" ? "on" : ""} onClick={() => navigate(here, true)}>
@@ -309,7 +320,9 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
               ) : (
                 <div className="verdict">
                   <div className="lead">
-                    <Markdown text={b.summary} />
+                    <Clamp lines={5}>
+                      <Markdown text={b.summary} />
+                    </Clamp>
                   </div>
                   <div className="meta">
                     {top && (
@@ -334,7 +347,11 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                       <div className="since-head">
                         <GitCompareArrows size={13} /> {t("pull.since", { sha: b.compared_with.slice(0, 7) })}
                       </div>
-                      {b.since && <Markdown text={b.since} />}
+                      {b.since && (
+                        <Clamp lines={4}>
+                          <Markdown text={b.since} />
+                        </Clamp>
+                      )}
                       <div className="since-counts">
                         {fresh > 0 && <span className="tag tint blue">{tn("pull.newRisks", fresh)}</span>}
                         {resolved.length > 0 && (
@@ -348,76 +365,12 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                   )}
                 </div>
               )}
-              {/* A pull request kamar did not brief can still have a review comment the user drafted, that waits. */}
-              {!b && decided && decided.questions.length > 0 && (
-                <>
-                  <h3>
-                    {t("pd.title")} <span className="n">{decided.questions.length}</span>
-                  </h3>
-                  <PullDecisions pq={decided} />
-                </>
-              )}
               {b && (
                 <>
                   <h3>{t("pull.why")}</h3>
-                  <Markdown text={b.why} />
-                  {decided && decided.questions.length > 0 && (
-                    <>
-                      <h3>
-                        {t("pd.title")} <span className="n">{decided.questions.length}</span>
-                      </h3>
-                      <PullDecisions pq={decided} />
-                    </>
-                  )}
-                  <Items title={t("pull.check")} items={b.check} />
-                  {zones.length > 0 && (
-                    <>
-                      <h3>
-                        {t("pull.zones")} <span className="n">{tn("pull.zoneRisks", risks.length)}</span>
-                      </h3>
-                      <div className="zones">
-                        {zones.map((z) => (
-                          <ZoneRow z={z} key={z.area || "-"} />
-                        ))}
-                      </div>
-                    </>
-                  )}
-                  {resolved.length > 0 && b.compared_with && (
-                    <>
-                      <h3>
-                        {t("pull.resolved", { sha: b.compared_with.slice(0, 7) })} <span className="n">{resolved.length}</span>
-                      </h3>
-                      {resolved.map((r, i) => (
-                        <div className="risk resolved" key={i}>
-                          <span className="level">
-                            <RiskGlyph level={r.level} /> {t(("risk." + r.level) as any)}
-                          </span>
-                          <div className="what">
-                            <Markdown text={r.what} />
-                            {r.how && (
-                              <div className="how">
-                                <CircleCheck size={13} />
-                                <Markdown text={r.how} />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </>
-                  )}
-                  <Items title={t("pull.decisions")} items={told} />
-                  {b.beyond && (
-                    <>
-                      <h3>{t("pull.beyond")}</h3>
-                      <Markdown text={b.beyond} />
-                    </>
-                  )}
-                  {b.mixed && (
-                    <>
-                      <h3>{t("pull.mixed")}</h3>
-                      <Markdown text={b.mixed} />
-                    </>
-                  )}
+                  <Clamp lines={4}>
+                    <Markdown text={b.why} />
+                  </Clamp>
                 </>
               )}
               {p.overlaps_with && p.overlaps_with.length > 0 && (
@@ -441,6 +394,95 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                   </p>
                 </>
               )}
+              <div className="fd-list">
+                {(!!decided?.questions.length || told.length > 0) &&
+                  fold(
+                    "decisiones",
+                    t("pull.part.decisiones"),
+                    <>
+                      {decided && decided.questions.length > 0 && (
+                        <>
+                          <h3>
+                            {t("pd.title")} <span className="n">{decided.questions.length}</span>
+                          </h3>
+                          <PullDecisions pq={decided} />
+                        </>
+                      )}
+                      <Items title={t("pull.decisions")} items={told} />
+                    </>,
+                  )}
+                {!!b?.check?.length && fold("mirar", t("pull.check"), <Items items={b.check} />)}
+                {(risks.length > 0 || (resolved.length > 0 && !!b?.compared_with)) &&
+                  fold(
+                    "riesgos",
+                    t("pull.part.riesgos"),
+                    <>
+                      {risks.length > 0 && (
+                        <div className="zone-risks">
+                          {risks.map((r, i) => (
+                            <RiskRow r={r} key={i} />
+                          ))}
+                        </div>
+                      )}
+                      {resolved.length > 0 && b?.compared_with && (
+                        <>
+                          <h3>
+                            {t("pull.resolved", { sha: b.compared_with.slice(0, 7) })} <span className="n">{resolved.length}</span>
+                          </h3>
+                          {resolved.map((r, i) => (
+                            <div className="risk resolved" key={i}>
+                              <span className="level">
+                                <RiskGlyph level={r.level} /> {t(("risk." + r.level) as any)}
+                              </span>
+                              <div className="what">
+                                <Markdown text={r.what} />
+                                {r.how && (
+                                  <div className="how">
+                                    <CircleCheck size={13} />
+                                    <Markdown text={r.how} />
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </>,
+                  )}
+                {zones.length > 0 &&
+                  fold(
+                    "zonas",
+                    t("pull.part.zonas"),
+                    <div className="zones">
+                      {zones.map((z) => (
+                        <ZoneRow z={z} key={z.area || "-"} />
+                      ))}
+                    </div>,
+                  )}
+                {(b?.beyond || b?.mixed) &&
+                  fold(
+                    "demas",
+                    t("pull.part.demas"),
+                    <>
+                      {b.beyond && (
+                        <>
+                          <h3>{t("pull.beyond")}</h3>
+                          <Clamp>
+                            <Markdown text={b.beyond} />
+                          </Clamp>
+                        </>
+                      )}
+                      {b.mixed && (
+                        <>
+                          <h3>{t("pull.mixed")}</h3>
+                          <Clamp>
+                            <Markdown text={b.mixed} />
+                          </Clamp>
+                        </>
+                      )}
+                    </>,
+                  )}
+              </div>
               <div className="block-title">
                 {t("pull.files")} <span className="n">{p.files_touched.length}</span>
                 <a className="link block-link" {...link(here + "?tab=changes")}>
