@@ -1,20 +1,9 @@
 import { Circle, CircleAlert, CircleCheck, FileText, Image } from "lucide-react";
 import { useState } from "react";
-import type { EvidenceFile, Round } from "../api";
+import type { Round } from "../api";
 import { t, tn } from "../i18n";
 import { Lightbox } from "./Evidence";
-
-// proven says whether a point of when the task is done has its proof: files the round kept, and no reason it could not.
-function proven(p: NonNullable<Round["proofs"]>[number], kept: Map<string, EvidenceFile>): boolean {
-  return !p.not_done && !!p.files?.length && p.files.every((f) => kept.has(f));
-}
-
-// proofCount is how many points of when the task is done a round proved, of how many.
-export function proofCount(round: Round): [number, number] {
-  const kept = new Map((round.evidence || []).map((f) => [f.name, f]));
-  const proofs = round.proofs || [];
-  return [proofs.filter((p) => proven(p, kept)).length, proofs.length];
-}
+import { proven } from "../fold";
 
 // DoneWhen is each point of when the task is done with the proof its agent gave for it beside it, and the screenshots
 // and videos of a point under it.

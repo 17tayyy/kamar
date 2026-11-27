@@ -7553,12 +7553,6 @@ select.input,
   background: var(--hover);
 }
 
-.block-link {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: normal;
-}
-
 @media (max-width: 900px) {
   .cd {
     grid-template-columns: minmax(0, 1fr);
@@ -11838,20 +11832,6 @@ button.ib-proof:hover {
   color: var(--text-2);
 }
 
-.tk-asks .tk-clamped {
-  max-height: 230px;
-  overflow: hidden;
-  mask-image: linear-gradient(#000 65%, transparent);
-}
-
-.tk-see-all {
-  margin-top: 4px;
-  padding: 0;
-  border: none;
-  background: none;
-  font-size: 12.5px;
-}
-
 .tk-count {
   color: var(--orange);
   font-size: 12px;
@@ -12290,68 +12270,108 @@ details[open] > summary .tk-line-fold svg {
   grid-template-columns: 112px minmax(0, 1fr);
 }
 
-.tk-parts {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  gap: 22px;
-  padding: 0 48px;
+/* Folding blocks: the parts of a task's review and of a pull request's page, folded to a title and a line */
+
+.fd-list {
   border-bottom: var(--hair) solid var(--line);
-  background: var(--panel);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.tk-parts::-webkit-scrollbar {
-  display: none;
+.fd {
+  border-top: var(--hair) solid var(--line);
+  scroll-margin-top: 8px;
 }
 
-.tk-parts a {
-  flex: none;
-  display: inline-flex;
+.fd-h {
+  margin: 0;
+  font: inherit;
+}
+
+.fd-head {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: calc(-1 * var(--hair));
-  padding: 10px 2px 9px;
-  border-bottom: 2px solid transparent;
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: var(--w-medium);
-  white-space: nowrap;
-  transition: color var(--d2) var(--ease);
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px 0 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 14px;
+  transition: background-color var(--d2) var(--ease);
 }
 
-.tk-parts a:hover {
-  color: var(--text);
+.fd-head:hover {
+  background: var(--hover);
   transition-duration: 0s;
 }
 
-.tk-parts a.on {
-  border-bottom-color: var(--text);
-  color: var(--text);
-}
-
-.tk-parts .n {
+.fd-chev {
+  flex: none;
   color: var(--text-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  transition: transform var(--d2) var(--ease);
 }
 
-.detail.tk-solo {
-  grid-template-columns: minmax(0, 1fr);
+.fd.open .fd-chev {
+  transform: rotate(90deg);
+}
+
+.fd-title {
+  flex: none;
+  font-weight: var(--w-semi);
+}
+
+.fd-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fd-line::before {
+  content: "· ";
+}
+
+.fd-body {
+  padding: 4px 0 28px 26px;
+}
+
+.fd-body > :first-child,
+.fd-body > .tk-section:first-child > .block-title:first-child,
+.fd-body > .tk-asks:first-child + * > .block-title:first-child {
+  margin-top: 0;
+}
+
+.fd-files-link {
+  margin-bottom: 8px;
+}
+
+.fd-clamp-box {
+  max-height: calc(var(--lines) * 1.65em);
+  overflow: hidden;
+}
+
+.fd-clamp-box.over {
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+.fd-more {
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 820px) {
+  .fd-body {
+    padding-left: 0;
+  }
 }
 
 .tk-none {
   margin: 16px 0 0;
-}
-
-.tk-next-here {
-  margin-bottom: 8px;
-}
-
-.tk-next-here .block + .block {
-  margin-top: 12px;
 }
 
 .block-title + .tk-none {
@@ -12469,11 +12489,6 @@ details[open] > summary .tk-line-fold svg {
 }
 
 @media (max-width: 820px) {
-  .tk-parts {
-    gap: 20px;
-    padding: 0 16px;
-  }
-
   .tk-glance-row {
     grid-template-columns: 14px 78px minmax(0, 1fr) 13px;
   }
