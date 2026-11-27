@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
+	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
@@ -522,6 +523,19 @@ type statusView struct {
 	Repos     []repoView     `json:"repos"`
 	Paused    *time.Time     `json:"queue_paused_since,omitempty"`
 	PausedWhy string         `json:"queue_paused_why,omitempty"`
+	// Update is the new version of kamar that waits for what runs on its server to end, while it does.
+	Update *updateView `json:"update,omitempty"`
+}
+
+// updateView is a new version of kamar waiting to be installed: since when, what it waits for on kamar's server, by
+// kind, and since when that holds what would start there; the user's computers take their tasks all along.
+type updateView struct {
+	Version      string         `json:"version"`
+	Since        *time.Time     `json:"since,omitempty"`
+	Here         map[string]int `json:"here,omitempty"`
+	WaitsFor     string         `json:"waits_for"`
+	HoldingSince *time.Time     `json:"holding_since,omitempty"`
+	MaxHold      string         `json:"max_hold,omitempty"`
 }
 
 type proposalLine struct {
@@ -676,6 +690,12 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	if paused, since, err := s.Store.Paused(); err == nil && paused {
 		v.Paused = at(since)
 		v.PausedWhy, _ = s.Store.PausedWhy()
+	}
+	if s.Update != nil {
+		if u := s.Update(); u.Waiting != "" {
+			v.Update = &updateView{Version: u.Waiting, Since: u.WaitingSince, Here: u.Here, WaitsFor: upgrade.Describe(u.Here),
+				HoldingSince: u.HoldingSince, MaxHold: u.MaxHold}
+		}
 	}
 	tasks, err := s.Store.List(500)
 	if err != nil {
