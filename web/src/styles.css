@@ -12341,8 +12341,7 @@ details[open] > summary .tk-line-fold svg {
 }
 
 .fd-body > :first-child,
-.fd-body > .tk-section:first-child > .block-title:first-child,
-.fd-body > .tk-asks:first-child + * > .block-title:first-child {
+.fd-body > .tk-section:first-child > .block-title:first-child {
   margin-top: 0;
 }
 
