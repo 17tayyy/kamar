@@ -1282,7 +1282,7 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 		}
 		return out, nil
 	case factory.DoCancel:
-		if err := s.Store.Drop(t.ID, s.stopper(ctx, o.Label)); err != nil {
+		if err := s.Store.Drop(t.ID, s.stopper(ctx, "")); err != nil {
 			return nil, err
 		}
 		return map[string]any{"id": t.ID, "state": store.Cancelled, "chose": o.Label}, nil

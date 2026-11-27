@@ -79,7 +79,6 @@ const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^kamar stopped while it ran: it updated itself to (\S+)$/, (m) => t("why.updated", { version: m[1] })],
   [/^its pull request #(\d+) still conflicts with (.+) after kamar had its agent bring it up to date (\d+) times$/, (m) => t("why.conflicts", { n: m[1], base: m[2], times: m[3] })],
   [/^its pull request #(\d+) still conflicts with (.+): its agent did not bring it up to date$/, (m) => t("why.conflictsStill", { n: m[1], base: m[2] })],
-  [/^in Strange's proposal (\S+)$/, (m) => t("why.proposal", { id: m[1] })],
 ];
 
 // whyText is why a task stopped short, in the apps' language when kamar knows the reason.
@@ -115,7 +114,7 @@ export function stopText(task: Pick<TaskLine, "state" | "why" | "stopped">): str
     default:
       who = t(s.machine ? "stop.byKamarOn" : "stop.byKamar", { machine: s.machine || "", when });
   }
-  const why = s.by === "kamar" ? whyText(s.reason) : s.reason?.trim();
+  const why = s.by === "kamar" ? whyText(s.reason) : s.reason?.trim() || (s.proposal ? t("why.proposal", { id: s.proposal }) : "");
   return why ? who + ": " + why : who;
 }
 

@@ -102,7 +102,7 @@ func TestDecidingAProposal(t *testing.T) {
 	if stop, _ := s.Store.StopAsked(running.ID); !stop {
 		t.Error("the running task was not asked to stop")
 	}
-	if r, _ := s.Store.Get(running.ID); r.Stopped == nil || r.Stopped.By != store.StopByUser || r.Stopped.Reason != "in Strange's proposal "+p.ID {
+	if r, _ := s.Store.Get(running.ID); r.Stopped == nil || r.Stopped.By != store.StopByUser || r.Stopped.Proposal != p.ID || r.Stopped.Reason != "" {
 		t.Errorf("the task stopped in the proposal keeps %+v", r.Stopped)
 	}
 	if kept, _ := s.Store.GetProposal(p.ID); !kept.Items[0].Kept || kept.Items[0].TaskID != task.ID {

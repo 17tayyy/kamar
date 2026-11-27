@@ -169,6 +169,9 @@ func TestTheOptionsOfAStopDoWhatTheySay(t *testing.T) {
 	if got, _ := s.Store.Get(cancel); got.State != store.Cancelled || out["state"] != string(store.Cancelled) {
 		t.Errorf("cancelling: %s, %+v", got.State, out)
 	}
+	if got, _ := s.Store.Get(cancel); got.Stopped == nil || got.Stopped.Reason != "" {
+		t.Errorf("cancelling in the decision keeps the option as a reason: %+v", got.Stopped)
+	}
 	if text, failed := call(t, s, "answer_task", `{"id":"`+cancel+`","option":1}`); !failed || !strings.Contains(text, "no longer waits") {
 		t.Errorf("choosing again once cancelled: %s", text)
 	}

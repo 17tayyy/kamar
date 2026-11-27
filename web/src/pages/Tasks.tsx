@@ -13,6 +13,7 @@ import { Skeleton } from "../components/Skeleton";
 import { StatusIcon } from "../components/Status";
 import { Chip } from "../components/Chip";
 import { TaskItems, TaskRow } from "../components/TaskRow";
+import { stopTasks } from "../components/StopTask";
 import { Topbar } from "../components/Topbar";
 import { pct, short, shortRepo, stopText, whyText } from "../format";
 import { t, tn } from "../i18n";
@@ -452,9 +453,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           <button
             className="btn quiet danger"
             onClick={() => {
-              const ids = stoppable.map((x) => x.id);
-              sel.clear();
-              later(tn("select.stopping", ids.length), () => Promise.all(ids.map((id) => api(`/tasks/${id}/cancel`, {}))));
+              stopTasks(stoppable, () => sel.clear());
             }}
           >
             <Square size={11} /> {tn("select.stop", stoppable.length)}

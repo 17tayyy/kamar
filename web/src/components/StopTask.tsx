@@ -1,22 +1,29 @@
 import { Square, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, changed, type TaskLine } from "../api";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 import { Keys } from "./Keys";
 import { toast } from "./Toast";
 
 // maxReason is the most characters kamar keeps of why a task was stopped.
 const maxReason = 500;
 
-type Asked = { task: Pick<TaskLine, "id" | "task" | "state">; done?: () => void };
+type Stoppable = Pick<TaskLine, "id" | "task" | "state">;
+type Asked = { tasks: Stoppable[]; done?: () => void };
 
 let asked: Asked | null = null;
 const watchers = new Set<() => void>();
 const emit = () => watchers.forEach((w) => w());
 
 // stopTask asks why before it stops a running task or takes a queued one out of the queue; the reason may stay empty.
-export function stopTask(task: Asked["task"], done?: () => void) {
-  asked = { task, done };
+export function stopTask(task: Stoppable, done?: () => void) {
+  stopTasks([task], done);
+}
+
+// stopTasks asks why once for several tasks, and stops each with that reason.
+export function stopTasks(tasks: Stoppable[], done?: () => void) {
+  if (tasks.length === 0) return;
+  asked = { tasks, done };
   emit();
 }
 
@@ -34,25 +41,29 @@ export function StopTask() {
     },
     () => asked,
   );
-  return now ? <Dialog key={now.task.id} asked={now} /> : null;
+  return now ? <Dialog key={now.tasks.map((x) => x.id).join()} asked={now} /> : null;
 }
 
-function Dialog({ asked: { task, done } }: { asked: Asked }) {
+function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
+  const task = tasks[0];
+  const many = tasks.length > 1;
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
-  const running = task.state === "running";
-  const label = running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : t("task.cancel");
+  const running = many || task.state === "running";
+  const label = many ? tn("select.stop", tasks.length) : running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : t("task.cancel");
+  const title = many ? t("stop.titleMany", { n: tasks.length }) : running ? t("stop.title") : t("stop.titleQueued");
 
   async function stop() {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      await api(`/tasks/${task.id}/cancel`, { reason: reason.trim() });
-      toast(running ? t("toast.stopping") : t("toast.cancelled"), { sub: task.task });
+      await Promise.all(tasks.map((x) => api(`/tasks/${x.id}/cancel`, { reason: reason.trim() })));
+      if (many) toast(tn("select.stopping", tasks.length));
+      else toast(running ? t("toast.stopping") : t("toast.cancelled"), { sub: task.task });
       close();
       changed();
       done?.();
@@ -64,15 +75,15 @@ function Dialog({ asked: { task, done } }: { asked: Asked }) {
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === "Escape" && close()}>
-      <div className="dialog stop-dialog" role="dialog" aria-label={running ? t("stop.title") : t("stop.titleQueued")}>
+      <div className="dialog stop-dialog" role="dialog" aria-label={title}>
         <div className="dialog-head">
-          <span className="stop-dialog-what">{running ? t("stop.title") : t("stop.titleQueued")}</span>
+          <span className="stop-dialog-what">{title}</span>
           <button className="icon-btn close" onClick={close} aria-label={t("common.close")}>
             <X size={15} />
           </button>
         </div>
         <div className="dialog-body">
-          <div className="stop-dialog-task">{task.task}</div>
+          <div className="stop-dialog-task">{tasks.map((x) => x.task).join(" · ")}</div>
           <textarea
             ref={field}
             className="big stop-dialog-why"

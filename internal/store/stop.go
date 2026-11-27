@@ -8,13 +8,14 @@ import (
 
 // Stop is who stopped a task, or left it short, when and why: By is one of the StopBy kinds, Name the device, the
 // Claude Code session or kamar's part that did, Machine the computer it was on, and Reason, optional for a person,
-// why in their words or in kamar's.
+// why in their words or in kamar's. Proposal is Strange's proposal the user approved to stop it, when it was so.
 type Stop struct {
-	By      string    `json:"by"`
-	Name    string    `json:"name,omitempty"`
-	Machine string    `json:"machine,omitempty"`
-	At      time.Time `json:"at"`
-	Reason  string    `json:"reason,omitempty"`
+	By       string    `json:"by"`
+	Name     string    `json:"name,omitempty"`
+	Machine  string    `json:"machine,omitempty"`
+	At       time.Time `json:"at"`
+	Reason   string    `json:"reason,omitempty"`
+	Proposal string    `json:"proposal,omitempty"`
 }
 
 const (

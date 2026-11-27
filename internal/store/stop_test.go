@@ -67,10 +67,10 @@ func TestCancellingKeepsWhoWhenAndWhy(t *testing.T) {
 	waits, _ := s.Add(Task{Source: "a", Text: "waits"})
 	s.Claim()
 	s.Finish(waits.ID, NeedsHuman, json.RawMessage(`{"Why":"the reviewer still finds problems after 2 rounds"}`), "")
-	if err := s.Drop(waits.ID, Stop{By: StopByUser, Name: "laptop", Reason: "Cancel it"}); err != nil {
+	if err := s.Drop(waits.ID, Stop{By: StopByUser, Name: "laptop"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := stopOf(t, s, waits.ID); got.By != StopByUser || got.Name != "laptop" || got.Reason != "Cancel it" {
+	if got := stopOf(t, s, waits.ID); got.By != StopByUser || got.Name != "laptop" || got.Reason != "" {
 		t.Errorf("a task dropped in its decision keeps %+v", got)
 	}
 }

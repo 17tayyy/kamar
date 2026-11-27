@@ -12,6 +12,8 @@ export interface Stopped {
   machine?: string;
   at: string;
   reason?: string;
+  // proposal is Strange's proposal the user approved to stop it.
+  proposal?: string;
 }
 
 export interface TaskLine {
