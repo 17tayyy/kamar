@@ -268,24 +268,47 @@ func TestAComputerTriesAFailedUpdateAgain(t *testing.T) {
 func TestAComputerWaitsLongerEachTimeAnUpdateFails(t *testing.T) {
 	s, _, url, token := server(t)
 	s.Version = "v2"
-	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	clock := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), step: 25 * time.Millisecond}
 	var said []string
-	tries := 0
+	var tries []time.Time
 	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1, Wait: 10 * time.Millisecond,
-		Version: "v1", Platform: runtime.GOOS + "/" + runtime.GOARCH, RetryUpdate: 100 * time.Millisecond,
+		Version: "v1", Platform: runtime.GOOS + "/" + runtime.GOARCH, RetryUpdate: 100 * time.Millisecond, now: clock.now,
 		Say: func(s string) { said = append(said, s) },
 		Update: func(context.Context, string) error {
-			tries++
+			if tries = append(tries, clock.at); len(tries) == 4 {
+				cancel()
+			}
 			return errors.New("disk full")
 		}}
 	w.Run(ctx)
-	if tries < 2 || tries > 3 {
-		t.Errorf("tried %d times in 700ms, waiting 100ms, 200ms and 400ms between tries", tries)
+	if len(tries) != 4 {
+		t.Fatalf("tried %d times", len(tries))
 	}
-	if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "tries again in 200ms") }) {
-		t.Errorf("said %q", said)
+	// Each try comes once its wait has passed, and before the next, longer wait would have.
+	for i, wait := range []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond} {
+		if gap := tries[i+1].Sub(tries[i]); gap < wait || gap >= 2*wait {
+			t.Errorf("try %d came %s after the one before, which said it waits %s", i+2, gap, wait)
+		}
 	}
+	for _, wait := range []string{"100ms", "200ms", "400ms", "800ms"} {
+		if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "tries again in "+wait) }) {
+			t.Errorf("did not say it tries again in %s: %q", wait, said)
+		}
+	}
+}
+
+// stepClock is a worker's clock that moves by step each time it is read, so that how far it gets depends on how many
+// times the worker looks at it and not on how fast the computer runs.
+type stepClock struct {
+	at   time.Time
+	step time.Duration
+}
+
+func (c *stepClock) now() time.Time {
+	c.at = c.at.Add(c.step)
+	return c.at
 }
 
 // slowTask is a task for the desk that runs until its agent is stopped or until it finds the file release in its

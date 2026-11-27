@@ -283,11 +283,13 @@ func (c *conflictWorld) queuedToCatchUp(t *testing.T) store.Task {
 	return before
 }
 
-// serve runs kamar's queue on the task until it ran or for a while, and says whether its agent started and how many
-// times kamar went to push.
-func (c *conflictWorld) serve(t *testing.T, wait time.Duration) (started bool, pushes int) {
+// serve runs kamar's queue on the task until its agent starts or the task is no longer queued, and says whether its
+// agent started and how many times kamar went to push.
+func (c *conflictWorld) serve(t *testing.T) (started bool, pushes int) {
 	t.Helper()
 	var mu sync.Mutex
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	e := queue.Exec{Store: c.store, Factory: c.watcher.Factory,
 		Publisher: func(context.Context, string) (factory.Publisher, error) {
 			mu.Lock()
@@ -295,13 +297,23 @@ func (c *conflictWorld) serve(t *testing.T, wait time.Duration) (started bool, p
 			pushes++
 			return nil, fmt.Errorf("no pushing in a test")
 		},
-		OnStart: func(context.Context, string) { mu.Lock(); started = true; mu.Unlock() }}
+		OnStart: func(context.Context, string) { mu.Lock(); started = true; mu.Unlock(); cancel() }}
 	q := &queue.Worker{Exec: e, Agents: 1, Every: 20 * time.Millisecond, Stale: c.watcher.Stale,
 		Say: func(s string) { mu.Lock(); *c.said = append(*c.said, s); mu.Unlock() }}
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if task, _ := c.store.Get(c.taskID); task.State != store.Queued {
+				cancel()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	if err := q.Run(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatal("the queue neither ran the task nor gave it back")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -329,7 +341,7 @@ func TestACatchUpWhosePullRequestSettledBeforeItRanGivesTheTaskBackAsDone(t *tes
 			}
 			prompts, _ := os.ReadDir(c.prompts)
 
-			started, pushes := c.serve(t, 500*time.Millisecond)
+			started, pushes := c.serve(t)
 			task, _ := c.store.Get(c.taskID)
 			if task.State != store.Done || task.Reply != "" || !task.Finished.Equal(before.Finished) || !task.Started.Equal(before.Started) {
 				t.Fatalf("the task is not done as it was: %s %q, finished %s (was %s), started %s (was %s)",
@@ -362,7 +374,7 @@ func TestACatchUpWhosePullRequestSettledBeforeItRanGivesTheTaskBackAsDone(t *tes
 func TestACatchUpWhosePullRequestStillConflictsRunsAsBefore(t *testing.T) {
 	c := newConflictWorld(t)
 	c.queuedToCatchUp(t)
-	started, _ := c.serve(t, 1500*time.Millisecond)
+	started, _ := c.serve(t)
 	task, _ := c.store.Get(c.taskID)
 	if !started || task.State == store.Queued || task.State == store.Done {
 		t.Fatalf("the catch-up did not run: started %v, %s", started, task.State)

@@ -88,14 +88,17 @@ func addAs(t *testing.T, session, repo, task string) string {
 	return added.ID
 }
 
-// watchAs runs kamar watch as a session for at most a moment, and returns what it printed and whether it ended on
-// its own.
+// watchAs runs kamar watch as a session until its first look at the tasks, and returns what it printed and whether it
+// ended on its own.
 func watchAs(t *testing.T, session string, args ...string) (string, bool) {
 	t.Helper()
 	t.Setenv("CLAUDE_CODE_SESSION_ID", session)
 	defer os.Setenv("CLAUDE_CODE_SESSION_ID", "")
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	ended := false
+	onWatch = func(w *taskWatch) { w.checked = func(over bool) { ended = over; cancel() } }
+	defer func() { onWatch = nil }()
 	cmd := newRootCmd()
 	cmd.SetContext(ctx)
 	var out, errs bytes.Buffer
@@ -105,7 +108,10 @@ func watchAs(t *testing.T, session string, args ...string) (string, bool) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("watch %v: %v\n%s", args, err, errs.String())
 	}
-	return out.String(), ctx.Err() == nil
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("watch %v never looked at its tasks", args)
+	}
+	return out.String(), ended
 }
 
 func finish(t *testing.T, st *store.Store, id string, state store.State, r factory.Report, why string) {
@@ -459,15 +465,66 @@ func (p *prServer) set(k string, v any) {
 	p.task[k] = v
 }
 
-func doneTask(wantsPR bool) map[string]any {
+func doneTask(wantsPR bool, ended time.Time) map[string]any {
 	return map[string]any{"id": "t1", "state": "done", "repo": "api", "task": "Fix the pager", "wants_pr": wantsPR,
-		"ended": time.Now().UTC().Format(time.RFC3339Nano), "gates_passed": true}
+		"ended": ended.UTC().Format(time.RFC3339Nano), "gates_passed": true}
 }
 
-func (p *prServer) watch(statePath string, wait time.Duration) (*taskWatch, *syncBuffer) {
+func (p *prServer) watch(statePath string, wait time.Duration, clock *watchClock) (*taskWatch, *syncBuffer) {
 	out := &syncBuffer{}
 	return &taskWatch{tasks: []string{"t1"}, out: out, errs: out, statePath: statePath, prWait: wait,
-		call: remoteCall(remote.Client{Server: p.srv.URL, Token: "t"})}, out
+		now: clock.now, after: clock.after, call: remoteCall(remote.Client{Server: p.srv.URL, Token: "t"})}, out
+}
+
+// watchClock is a watch's clock that moves only when the test says; it tells timers each time the watch sets one,
+// with how long the watch waits.
+type watchClock struct {
+	mu     sync.Mutex
+	at     time.Time
+	timers []watchTimer
+	set    chan time.Duration
+}
+
+type watchTimer struct {
+	at time.Time
+	c  chan time.Time
+}
+
+func newWatchClock(at time.Time) *watchClock {
+	return &watchClock{at: at, set: make(chan time.Duration, 16)}
+}
+
+func (c *watchClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *watchClock) after(d time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	ch := make(chan time.Time, 1)
+	c.timers = append(c.timers, watchTimer{at: c.at.Add(d), c: ch})
+	c.fire()
+	c.mu.Unlock()
+	c.set <- d
+	return ch
+}
+
+func (c *watchClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+	c.fire()
+}
+
+func (c *watchClock) fire() {
+	c.timers = slices.DeleteFunc(c.timers, func(t watchTimer) bool {
+		if t.at.After(c.at) {
+			return false
+		}
+		t.c <- c.at
+		return true
+	})
 }
 
 // runFor runs a watch until it ends on its own, or for at most d, and says whether it ended.
@@ -481,24 +538,34 @@ func runFor(t *testing.T, w *taskWatch, changes chan struct{}, d time.Duration) 
 	return ctx.Err() == nil
 }
 
+// startWatch runs a watch until it ends or cancel is called, and gives what run returns.
+func startWatch(w *taskWatch, changes chan struct{}) (done <-chan error, cancel func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := make(chan error, 1)
+	go func() { c <- w.run(ctx, changes) }()
+	return c, cancel
+}
+
+var taskEnded = time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
+
 func TestWatchTellsADoneTaskWithThePullRequestThatOpensAfter(t *testing.T) {
-	p := newPRServer(t, doneTask(true))
-	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute)
+	p := newPRServer(t, doneTask(true, taskEnded))
+	clock := newWatchClock(taskEnded)
+	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute, clock)
 	changes := make(chan struct{}, 1)
-	start := time.Now()
-	go func() {
-		time.Sleep(2 * time.Second)
-		if got := out.String(); got != "" {
-			t.Errorf("before its pull request opened: %q", got)
-		}
-		p.set("pr", "https://github.com/acme/api/pull/7")
-		changes <- struct{}{}
-	}()
-	if !runFor(t, w, changes, 20*time.Second) {
-		t.Fatal("the watch did not end once the pull request opened")
+	done, cancel := startWatch(w, changes)
+	defer cancel()
+	if d := within(t, "the watch to wait for the pull request", clock.set); d != time.Minute {
+		t.Errorf("the watch waits %s for the pull request, not the minute from when the task ended", d)
 	}
-	if took := time.Since(start); took < 2*time.Second {
-		t.Errorf("the watch ended after %v, before the pull request opened", took)
+	clock.advance(30 * time.Second)
+	if got := out.String(); got != "" {
+		t.Errorf("before its pull request opened: %q", got)
+	}
+	p.set("pr", "https://github.com/acme/api/pull/7")
+	changes <- struct{}{}
+	if err := within(t, "the watch to end once the pull request opened", done); err != nil {
+		t.Fatal(err)
 	}
 	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. pull request https://github.com/acme/api/pull/7; gates passed\n" {
 		t.Errorf("printed %q", got)
@@ -506,23 +573,30 @@ func TestWatchTellsADoneTaskWithThePullRequestThatOpensAfter(t *testing.T) {
 }
 
 func TestWatchTellsADoneTaskWithoutThePullRequestThatNeverOpens(t *testing.T) {
-	// The watch waits from the task's ended, so the wait is measured from before it.
-	start := time.Now()
-	p := newPRServer(t, doneTask(true))
-	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), 2*time.Second)
-	if !runFor(t, w, make(chan struct{}), 20*time.Second) {
-		t.Fatal("the watch did not end once it stopped waiting for the pull request")
+	p := newPRServer(t, doneTask(true, taskEnded))
+	// The watch starts a moment after the task ended, and waits from when it ended.
+	clock := newWatchClock(taskEnded.Add(500 * time.Millisecond))
+	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), 2*time.Second, clock)
+	done, cancel := startWatch(w, make(chan struct{}))
+	defer cancel()
+	d := within(t, "the watch to wait for the pull request", clock.set)
+	if d != 1500*time.Millisecond {
+		t.Errorf("the watch waits %s for the pull request, not what is left of 2s since the task ended", d)
 	}
-	if took := time.Since(start); took < 2*time.Second {
-		t.Errorf("the watch waited %v for the pull request", took)
+	if got := out.String(); got != "" {
+		t.Errorf("while it waits for the pull request: %q", got)
+	}
+	clock.advance(d)
+	if err := within(t, "the watch to end once it stopped waiting for the pull request", done); err != nil {
+		t.Fatal(err)
 	}
 	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. pull request not opened; gates passed\n" {
 		t.Errorf("printed %q", got)
 	}
 
-	p = newPRServer(t, doneTask(true))
+	p = newPRServer(t, doneTask(true, taskEnded))
 	p.set("why", "publishing: github is down")
-	w, out = p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute)
+	w, out = p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute, newWatchClock(taskEnded))
 	if !runFor(t, w, make(chan struct{}), 5*time.Second) {
 		t.Fatal("the watch waited for a pull request that failed to open")
 	}
@@ -532,8 +606,8 @@ func TestWatchTellsADoneTaskWithoutThePullRequestThatNeverOpens(t *testing.T) {
 }
 
 func TestWatchTellsADoneTaskThatWantsNoPullRequestAtOnce(t *testing.T) {
-	p := newPRServer(t, doneTask(false))
-	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute)
+	p := newPRServer(t, doneTask(false, taskEnded))
+	w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute, newWatchClock(taskEnded))
 	if !runFor(t, w, make(chan struct{}), 5*time.Second) {
 		t.Fatal("the watch did not end")
 	}
@@ -543,25 +617,33 @@ func TestWatchTellsADoneTaskThatWantsNoPullRequestAtOnce(t *testing.T) {
 }
 
 func TestWatchStartedAgainWhileWaitingForAPullRequestTellsItOnce(t *testing.T) {
-	p := newPRServer(t, doneTask(true))
+	p := newPRServer(t, doneTask(true, taskEnded))
 	state := filepath.Join(t.TempDir(), "w.json")
-	w, out := p.watch(state, 3*time.Second)
-	if runFor(t, w, make(chan struct{}), time.Second) || out.String() != "" {
-		t.Fatalf("while waiting for the pull request: %q", out.String())
+	clock := newWatchClock(taskEnded)
+	w, out := p.watch(state, 3*time.Second, clock)
+	done, cancel := startWatch(w, make(chan struct{}))
+	within(t, "the watch to wait for the pull request", clock.set)
+	cancel()
+	if err := within(t, "the watch to stop", done); err != nil || out.String() != "" {
+		t.Fatalf("while waiting for the pull request: %v, %q", err, out.String())
 	}
-	w, out = p.watch(state, 3*time.Second)
-	start := time.Now()
-	if !runFor(t, w, make(chan struct{}), 20*time.Second) {
-		t.Fatal("started again, the watch did not end")
+	clock.advance(time.Second)
+	w, out = p.watch(state, 3*time.Second, clock)
+	done, cancel = startWatch(w, make(chan struct{}))
+	defer cancel()
+	d := within(t, "started again, the watch to wait for the pull request", clock.set)
+	if d != 2*time.Second {
+		t.Errorf("started again a second later, the watch waits %s, not what was left of 3s", d)
 	}
-	if took := time.Since(start); took > 2900*time.Millisecond {
-		t.Errorf("started again, the watch waited %v anew", took)
+	clock.advance(d)
+	if err := within(t, "started again, the watch to end", done); err != nil {
+		t.Fatal(err)
 	}
 	if got := out.String(); got != "kamar task t1 done (api): Fix the pager. pull request not opened; gates passed\n" {
 		t.Errorf("started again: %q", got)
 	}
 	p.set("pr", "https://github.com/acme/api/pull/7")
-	w, out = p.watch(state, 3*time.Second)
+	w, out = p.watch(state, 3*time.Second, clock)
 	if !runFor(t, w, make(chan struct{}), 5*time.Second) || out.String() != "" {
 		t.Errorf("never twice: %q", out.String())
 	}

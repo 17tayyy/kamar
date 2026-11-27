@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
@@ -178,17 +177,13 @@ func TestNotifyingTheUser(t *testing.T) {
 	if code, body := k.do("POST", "/api/presence", `{"visible":true}`); code != 200 {
 		t.Fatalf("presence: %d %s", code, body)
 	}
-	heard := make(chan []Event)
-	go func() {
-		heard <- k.listenAt("/api/events?lang=en", func(e Event) bool { return e.Type == "notify" })
-	}()
-	time.Sleep(200 * time.Millisecond)
+	next := k.openStream("/api/events?lang=en")
 	if _, err := k.s.Store.Propose(store.Proposal{Why: "The **cache** is slow",
 		Items: []store.Item{{Kind: store.ItemTask, Task: "Speed it up"}, {Kind: store.ItemTask, Task: "Measure it"}}}); err != nil {
 		t.Fatal(err)
 	}
 	k.s.lookForNews(ctx)
-	events := <-heard
+	events := next(func(e Event) bool { return e.Type == "notify" })
 	last := events[len(events)-1]
 	data, _ := json.Marshal(last.Data)
 	if !strings.Contains(string(data), `"title":"Strange proposes 2 tasks"`) || !strings.Contains(string(data), `"body":"The cache is slow"`) ||

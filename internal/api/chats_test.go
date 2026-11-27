@@ -250,18 +250,14 @@ func TestTheFragmentsOfAnAnswerAreNotToldToEveryApp(t *testing.T) {
 	c := k.newChat(`{"where":"server"}`)
 	events, stop := k.s.Hub.Subscribe()
 	defer stop()
-	stream := make(chan []Event, 1)
-	go func() {
-		stream <- k.listenAt("/api/chats/"+c.ID+"/events", func(e Event) bool {
-			ev, _ := e.Data.(map[string]any)
-			return e.Type == "event" && ev["kind"] == chat.TurnEnd
-		})
-	}()
-	time.Sleep(100 * time.Millisecond)
+	next := k.openStream("/api/chats/" + c.ID + "/events")
 	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"hi"}`); code != http.StatusAccepted {
 		t.Fatal(code)
 	}
-	got := <-stream
+	got := next(func(e Event) bool {
+		ev, _ := e.Data.(map[string]any)
+		return e.Type == "event" && ev["kind"] == chat.TurnEnd
+	})
 	var deltas []string
 	for _, e := range got {
 		if ev, _ := e.Data.(map[string]any); e.Type == "event" && ev["kind"] == chat.Delta {
@@ -271,16 +267,18 @@ func TestTheFragmentsOfAnAnswerAreNotToldToEveryApp(t *testing.T) {
 	if !slices.Equal(deltas, []string{"Hel", "lo"}) {
 		t.Errorf("the conversation's stream gave the fragments %v: %+v", deltas, got)
 	}
-	time.Sleep(100 * time.Millisecond)
+	// The conversation is idle again a moment after its turn ends; what came before that is in events already.
 	var global []string
-	for {
+	for strings.Count(strings.Join(global, " "), "changed") < 2 {
 		select {
 		case e := <-events:
 			global = append(global, e.Type)
-			continue
-		default:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("/api/events got %v, and nothing more", global)
 		}
-		break
+	}
+	for len(events) > 0 {
+		global = append(global, (<-events).Type)
 	}
 	// Answering and idle again: the conversation's two changes of state, and nothing for its four lines and fragments.
 	if !slices.Equal(global, []string{"changed", "changed"}) {

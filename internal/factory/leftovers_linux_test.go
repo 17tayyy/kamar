@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,7 +38,7 @@ func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
 	user, userDone := start(claude)
 	defer server.Process.Kill()
 	defer user.Process.Kill()
-	time.Sleep(200 * time.Millisecond)
+	execed(t, server, user)
 	stopProcessesIn(dir, false)
 	select {
 	case <-serverDone:
@@ -70,7 +72,7 @@ func TestWhatACutRoundLeftStopsWithItsAgentButTheUsersClaude(t *testing.T) {
 	user, userDone := start("--resume", "s1")
 	defer agent.Process.Kill()
 	defer user.Process.Kill()
-	time.Sleep(200 * time.Millisecond)
+	execed(t, agent, user)
 	if stopProcessesIn(dir, false); func() bool {
 		select {
 		case <-agentDone:
@@ -116,7 +118,7 @@ func TestWhatTheUsersClaudeRunsGoesOnWhenACutRoundStops(t *testing.T) {
 	user, userDone := start("--resume", "s1")
 	defer agent.Process.Kill()
 	defer user.Process.Kill()
-	time.Sleep(200 * time.Millisecond)
+	execed(t, agent, user)
 	if err := stopCutRound(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
@@ -129,5 +131,22 @@ func TestWhatTheUsersClaudeRunsGoesOnWhenACutRoundStops(t *testing.T) {
 	case <-userDone:
 		t.Error("what the user's Claude Code ran was stopped, and so it ended")
 	default:
+	}
+}
+
+// execed waits until each command runs its own program: until then its process is a copy of the test's, which
+// stopProcessesIn does not take for what the command is.
+func execed(t *testing.T, cmds ...*exec.Cmd) {
+	t.Helper()
+	for _, cmd := range cmds {
+		cmdline := filepath.Join("/proc", strconv.Itoa(cmd.Process.Pid), "cmdline")
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if raw, err := os.ReadFile(cmdline); err != nil || strings.Contains(string(raw), cmd.Path) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s did not start", cmd.Path)
+			}
+		}
 	}
 }

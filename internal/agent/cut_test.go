@@ -9,10 +9,15 @@ import (
 
 func TestARunCutShortKeepsItsSessionToGoOnIn(t *testing.T) {
 	bin, _ := fakeClaude(t, `echo '{"type":"system","subtype":"init","session_id":"s-cut"}'; sleep 30`)
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	res, err := Runner{Binary: bin, Grace: 300 * time.Millisecond}.Run(ctx, Spec{Dir: t.TempDir()})
-	if !errors.Is(err, context.DeadlineExceeded) || res.SessionID != "s-cut" {
+	cutOnInit := func(e Event) {
+		if e.Subtype == "init" {
+			cancel()
+		}
+	}
+	res, err := Runner{Binary: bin, OnEvent: cutOnInit, Grace: 300 * time.Millisecond}.Run(ctx, Spec{Dir: t.TempDir()})
+	if !errors.Is(err, context.Canceled) || res.SessionID != "s-cut" {
 		t.Errorf("res = %+v, err = %v", res, err)
 	}
 }
