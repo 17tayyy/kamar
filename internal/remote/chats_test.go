@@ -127,4 +127,16 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	if got := strings.TrimSpace(chattest.Read(t, dir, "pwd")); got != home {
 		t.Errorf("ran in %s, not the home folder", got)
 	}
+	// A file attached reaches this computer with its message, in the conversation's folder of files here.
+	call(t, url, token, "POST", "/api/chats/"+c.ID+"/messages", `{"text":"read it","files":[{"name":"todo.txt","type":"text/plain","data":"ZG8gaXQ="}]}`)
+	chattest.Eventually(t, "the turn with a file", ended(5))
+	stdin := chattest.Read(t, dir, "stdin")
+	at := strings.Index(stdin, "todo.txt (text/plain")
+	if at < 0 {
+		t.Fatalf("claude was not told of the file:\n%s", stdin)
+	}
+	path := stdin[strings.LastIndex(stdin[:at], "- ")+2:at] + "todo.txt"
+	if data, err := os.ReadFile(path); err != nil || string(data) != "do it" || !strings.Contains(path, filepath.Join("chat-files", c.ID)) {
+		t.Errorf("%s = %q, %v", path, data, err)
+	}
 }

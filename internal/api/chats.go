@@ -26,6 +26,10 @@ import (
 // takes one of its slots, or else on kamar's server, in slots of their own. What their Claude Code says goes to each
 // conversation's own stream, never to /api/events: only a conversation's change of state is told there, as changed.
 
+// chatPollBytes is about the most a computer is handed at once of what to do with its conversations: the files of a
+// message take up to chat.attach_mb, so those of several go one poll each, within what kamar worker reads of an answer.
+const chatPollBytes = 8 << 20
+
 // chatStartPatience is how long a computer may take to start a conversation's Claude Code before kamar gives up.
 const chatStartPatience = 45 * time.Second
 
@@ -503,12 +507,13 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 			return err
 		}
 	}
+	// The start goes first: a poll in between that saw it running, with no start waiting, would end it.
 	data, _ := json.Marshal(spec)
-	if err := s.Store.SetChatRunning(c.ID, true); err != nil {
+	if err := s.Store.QueueChatCommand(c.ID, m.Device, "start", data); err != nil {
 		return err
 	}
-	if err := s.Store.QueueChatCommand(c.ID, m.Device, "start", data); err != nil {
-		_ = s.Store.SetChatRunning(c.ID, false)
+	if err := s.Store.SetChatRunning(c.ID, true); err != nil {
+		_ = s.Store.DropChatCommands(c.ID)
 		return err
 	}
 	s.wakeWorker(m.Device)
@@ -533,8 +538,9 @@ func (s *Server) writeChat(c store.ClaudeChat, line []byte) error {
 
 var errChatClosed = errors.New("this conversation is closed")
 
-// sayToChat has a conversation's Claude Code read what the user says, starting it again when it stopped.
-func (s *Server) sayToChat(ctx context.Context, id, text string) error {
+// sayToChat has a conversation's Claude Code read what the user says, with the files attached to it, starting it
+// again when it stopped.
+func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.Attachment) error {
 	c, err := s.Store.GetChat(id)
 	if err != nil {
 		return err
@@ -548,12 +554,52 @@ func (s *Server) sayToChat(ctx context.Context, id, text string) error {
 	if c, err = s.Store.GetChat(id); err != nil {
 		return err
 	}
+	kept, err := s.keepFiles(id, files)
+	if err != nil {
+		return err
+	}
 	if line, _, _ := strings.Cut(strings.TrimSpace(text), "\n"); line != "" {
 		_ = s.Store.SetChatTitle(id, clip(line, 80), false)
+	} else if len(files) > 0 {
+		_ = s.Store.SetChatTitle(id, clip(files[0].Name, 80), false)
 	}
-	s.addChatEvent(id, chat.Event{Kind: chat.User, Text: text})
+	s.addChatEvent(id, chat.Event{Kind: chat.User, Text: text, Files: kept})
 	s.setChatState(id, store.ChatAnswering)
-	return s.writeChat(c, agent.UserLine(text))
+	if len(files) == 0 {
+		return s.writeChat(c, agent.UserLine(text))
+	}
+	m := chat.Message{Text: text, Files: files}
+	if c.Machine == "" {
+		h := s.chatHost()
+		if h == nil {
+			return chat.ErrNotRunning
+		}
+		return h.Say(c.ID, m)
+	}
+	s.mu.Lock()
+	takes := s.chatFiles[c.Device]
+	s.mu.Unlock()
+	if !takes {
+		// A kamar worker from before files were attached would drop the message: Claude gets its text, and is told
+		// what did not come.
+		var names []string
+		for _, f := range files {
+			names = append(names, f.Name)
+		}
+		s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: chat.NoticeNoFiles, Text: strings.Join(names, ", ")})
+		note := fmt.Sprintf("(The user attached %s, which did not reach this computer: its kamar worker takes no files yet. "+
+			"Say so if you need them; updating kamar there fixes it.)", strings.Join(names, ", "))
+		return s.writeChat(c, agent.UserLine(strings.TrimSpace(text+"\n\n"+note)))
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.QueueChatCommand(c.ID, c.Device, "say", data); err != nil {
+		return err
+	}
+	s.wakeWorker(c.Device)
+	return nil
 }
 
 // chatFail answers a request about conversations with what went wrong.
@@ -643,13 +689,18 @@ func (s *Server) chatRepo(name string) (string, error) {
 // when it comes with one.
 func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Where      string `json:"where"`
-		Repo       string `json:"repo"`
-		Model      string `json:"model"`
-		Permission string `json:"permission"`
-		Text       string `json:"text"`
+		Where      string            `json:"where"`
+		Repo       string            `json:"repo"`
+		Model      string            `json:"model"`
+		Permission string            `json:"permission"`
+		Text       string            `json:"text"`
+		Files      []chat.Attachment `json:"files"`
 	}
-	if err := read(r, &in); err != nil {
+	if err := s.readSaid(w, r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.checkFiles(in.Files); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -688,8 +739,8 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if text := strings.TrimSpace(in.Text); text != "" {
-		if err := s.sayToChat(r.Context(), c.ID, in.Text); err != nil {
+	if text := strings.TrimSpace(in.Text); text != "" || len(in.Files) > 0 {
+		if err := s.sayToChat(r.Context(), c.ID, in.Text, in.Files); err != nil {
 			chatFail(w, err)
 			return
 		}
@@ -733,13 +784,22 @@ func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) sayChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text string `json:"text"`
+		Text  string            `json:"text"`
+		Files []chat.Attachment `json:"files"`
 	}
-	if err := read(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
-		fail(w, http.StatusBadRequest, errors.New("say something in text"))
+	if err := s.readSaid(w, r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.sayToChat(r.Context(), r.PathValue("id"), in.Text); err != nil {
+	if strings.TrimSpace(in.Text) == "" && len(in.Files) == 0 {
+		fail(w, http.StatusBadRequest, errors.New("say something in text, or attach files"))
+		return
+	}
+	if err := s.checkFiles(in.Files); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.sayToChat(r.Context(), r.PathValue("id"), in.Text, in.Files); err != nil {
 		chatFail(w, err)
 		return
 	}
@@ -895,6 +955,8 @@ func (s *Server) closeChat(w http.ResponseWriter, r *http.Request) {
 	if c.State != store.ChatClosed {
 		s.setChatState(c.ID, store.ChatClosed)
 	}
+	// The copies of the files the user attached, kept to show them in the thread, go with it.
+	s.dropFiles(c.ID)
 	// Its Claude Code stops, and its worktree goes, where it runs, even when it no longer runs: on the computer once
 	// it next asks.
 	if c.Machine == "" {
@@ -947,7 +1009,7 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if err := s.sayToChat(r.Context(), n.ID, summarize(c, events)); err != nil {
+	if err := s.sayToChat(r.Context(), n.ID, summarize(c, events), nil); err != nil {
 		chatFail(w, err)
 		return
 	}
@@ -962,6 +1024,9 @@ func summarize(c store.ClaudeChat, events []chat.Event) string {
 		switch e.Kind {
 		case chat.User:
 			fmt.Fprintf(&b, "\nUser: %s\n", e.Text)
+			for _, f := range e.Files {
+				fmt.Fprintf(&b, "(the user attached %s, which is not here)\n", f.Name)
+			}
 		case chat.Text:
 			fmt.Fprintf(&b, "\nClaude: %s\n", e.Text)
 		case chat.ToolUse:
@@ -1089,11 +1154,19 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Running []string `json:"running"`
 		Wait    int      `json:"wait"`
+		// Takes says what the computer's kamar worker takes besides what every one does, such as say.
+		Takes []string `json:"takes"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	s.mu.Lock()
+	if s.chatFiles == nil {
+		s.chatFiles = map[string]bool{}
+	}
+	s.chatFiles[d.ID] = slices.Contains(in.Takes, "say")
+	s.mu.Unlock()
 	thought, err := s.Store.RunningChats(d.ID)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -1109,21 +1182,29 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		s.chatEnded(c.ID, chat.EndFailed, d.Name+" no longer runs it")
 	}
 	// What the computer runs that kamar no longer has it run, as a conversation left to read only while the computer
-	// was out of reach, it closes.
+	// was out of reach, it closes; one still open that kamar took for ended, as when the computer took its start
+	// before kamar marked it running, it runs there again.
 	var strays []store.ChatCommand
 	for _, id := range in.Running {
-		if !slices.ContainsFunc(thought, func(c store.ClaudeChat) bool { return c.ID == id }) {
-			var data json.RawMessage
-			if c, err := s.Store.GetChat(id); err == nil {
-				data, _ = json.Marshal(map[string]string{"repo": c.Repo})
-			}
-			strays = append(strays, store.ChatCommand{Chat: id, Kind: "close", Data: data})
+		if slices.ContainsFunc(thought, func(c store.ClaudeChat) bool { return c.ID == id }) {
+			continue
 		}
+		c, err := s.Store.GetChat(id)
+		if err == nil && c.State != store.ChatClosed && !c.Lost && c.Device == d.ID {
+			if s.Store.SetChatRunning(id, true) == nil {
+				continue
+			}
+		}
+		var data json.RawMessage
+		if err == nil {
+			data, _ = json.Marshal(map[string]string{"repo": c.Repo})
+		}
+		strays = append(strays, store.ChatCommand{Chat: id, Kind: "close", Data: data})
 	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
 		woken := s.workerWoken(d.ID)
-		cmds, err := s.Store.TakeChatCommands(d.ID)
+		cmds, err := s.Store.TakeChatCommands(d.ID, chatPollBytes)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return
@@ -1246,6 +1327,7 @@ func (s *Server) checkChats(now time.Time) {
 		m, ok := s.machineNamed(c.Machine)
 		if !ok || !m.Online(now) {
 			if s.Store.SetChatLost(c.ID) == nil {
+				s.dropFiles(c.ID)
 				_ = s.Store.DropChatCommands(c.ID)
 				s.addChatEvent(c.ID, chat.Event{Kind: chat.Notice, Code: chat.NoticeLost, Text: c.Machine})
 				s.chatChanged(c.ID)

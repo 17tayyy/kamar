@@ -40,6 +40,9 @@ const (
 	NoticeLost = "lost"
 	// NoticeInterrupted says Claude Code stopped the turn, as the user asked.
 	NoticeInterrupted = "interrupted"
+	// NoticeNoFiles says the files of a message did not reach the computer, whose kamar worker takes none yet, with
+	// their names in Text.
+	NoticeNoFiles = "no_files"
 )
 
 // Event is something that happened in a conversation, as kamar keeps and shows it.
@@ -48,6 +51,8 @@ type Event struct {
 	Kind string    `json:"kind"`
 	At   time.Time `json:"at"`
 	Text string    `json:"text,omitempty"`
+	// Files are the files the user attached to what they said.
+	Files []File `json:"files,omitempty"`
 	// Block is what a delta adds to: text or thinking; After is the seq of the latest kept event when it came.
 	Block string `json:"block,omitempty"`
 	After int64  `json:"after,omitempty"`

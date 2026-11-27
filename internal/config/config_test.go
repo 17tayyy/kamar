@@ -290,6 +290,21 @@ func TestConversationsAndTheOOMScoreHaveDefaultsForAnyone(t *testing.T) {
 	}
 }
 
+func TestAttachmentsAndDictationHaveDefaultsForAnyone(t *testing.T) {
+	var c Chat
+	if c.AttachLimit() != 20<<20 || !c.Dictates() {
+		t.Errorf("defaults: %d %v", c.AttachLimit(), c.Dictates())
+	}
+	off := false
+	c = Chat{AttachMB: 5, Dictation: &off}
+	if c.AttachLimit() != 5<<20 || c.Dictates() {
+		t.Errorf("set: %d %v", c.AttachLimit(), c.Dictates())
+	}
+	if c = (Chat{AttachMB: 500}); c.AttachLimit() != MaxChatAttachMB<<20 {
+		t.Errorf("too much: %d", c.AttachLimit())
+	}
+}
+
 func TestADiffFoldsPastSixHundredLinesUnlessSaidOtherwise(t *testing.T) {
 	for in, want := range map[int]int{0: 600, 200: 200, -1: 0} {
 		if got := (Diff{FoldLines: in}).Folds(); got != want {

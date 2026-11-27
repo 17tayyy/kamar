@@ -49,7 +49,7 @@ export function Rail({ section, waiting, chats = 0 }: { section: string; waiting
   );
 }
 
-const extra = ["chat", "pulls", "agents", "memory", "settings"];
+const extra = ["pulls", "agents", "memory", "settings"];
 
 // Tabbar is the sections on a phone: the four most used, and More with the rest and the settings; More and the chat in
 // it are marked while a conversation waits for the user.

@@ -5,24 +5,29 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { Ellipsis, Folder, Plus, Search, Server, SquareTerminal } from "lucide-react";
+import { ChevronLeft, Ellipsis, Folder, Paperclip, Plus, Search, Server, SquarePen, SquareTerminal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, useData, useLive, type Machine, type Status } from "../api";
-import { addDelta, askTool, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft } from "../chat";
+import { addDelta, askTool, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
 import { answerEvent } from "../components/ChatAsk";
-import { Composer, page, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
+import { asSent, BoxProvider, Composer, useBox, useDrop, type Box } from "../components/ChatBox";
+import { ChatFiles, page, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
+import { withMentions } from "../mention";
+import { usePhone } from "./Settings";
 import { Keys } from "../components/Keys";
 import { Orbit } from "../components/Orbit";
 import { Select, type Option } from "../components/Select";
 import { toast } from "../components/Toast";
 import { at, shortRepo, took, usd } from "../format";
 import { t, tn, type Key } from "../i18n";
-import { link, navigate } from "../router";
+import { link, navigate, query } from "../router";
 
 interface ChatSettings {
   server_slots: number;
   permission: string;
+  attach_mb: number;
+  dictation: boolean;
   modes: string[];
 }
 
@@ -60,7 +65,7 @@ const dayKeys: Record<(typeof days)[number], Key> = { today: "chat.today", yeste
 
 // ChatNav is the sidebar of the chat: the conversations by day, each with how it stands and where it runs, the search,
 // a new conversation and where the chat runs.
-export function ChatNav({ current }: { current?: string }) {
+export function ChatNav({ current, page }: { current?: string; page?: boolean }) {
   const { data: chats } = useData<ClaudeChat[]>("/chats");
   const room = useRoom(chats);
   const [q, setQ] = useState("");
@@ -75,7 +80,7 @@ export function ChatNav({ current }: { current?: string }) {
   const shown = (chats || []).filter((c) => !q || (c.title || "").toLowerCase().includes(q.toLowerCase()));
   return (
     <>
-      <a className="btn primary ch-new-btn" {...link("/chat")}>
+      <a className="btn primary ch-new-btn" {...link(page ? "/chat?new=1" : "/chat")}>
         <Plus size={14} /> {t("chat.new")}
         <Keys k={["C"]} />
       </a>
@@ -127,14 +132,49 @@ export function ChatNav({ current }: { current?: string }) {
   );
 }
 
-// Chat is a conversation with Claude Code, or a new one without id.
+// Chat is a conversation with Claude Code, or a new one without id; on a phone, without id, the list of conversations,
+// and a new one with ?new.
 export function Chat({ id, waiting }: { id?: string; waiting: number }) {
-  return id ? (
-    <ThreadChat.Provider value={id} key={id}>
-      <Thread id={id} />
-    </ThreadChat.Provider>
-  ) : (
-    <NewChat waiting={waiting} />
+  const phone = usePhone();
+  if (id)
+    return (
+      <ThreadChat.Provider value={id} key={id}>
+        <Thread id={id} />
+      </ThreadChat.Provider>
+    );
+  if (phone && !query("new")) return <ChatList />;
+  return <NewChat waiting={waiting} />;
+}
+
+// ChatList is the conversations on a phone, on a page of their own.
+function ChatList() {
+  return (
+    <div className="ch-page ch-list-page">
+      <header className="ch-head ch-list-head">
+        <h1>{t("nav.chat")}</h1>
+        <a className="btn quiet icon-only" {...link("/chat?new=1")} aria-label={t("chat.new")}>
+          <SquarePen size={18} />
+        </a>
+      </header>
+      <div className="ch-list-body">
+        <ChatNav page />
+      </div>
+    </div>
+  );
+}
+
+// toSend is what the box holds as a message carries it: the text with what it mentions, and the files.
+function toSend(text: string, box: Box) {
+  const files = asSent(box.files);
+  return { text: withMentions(text, box.mentions), files: files.send, shown: files.shown };
+}
+
+function DropHint() {
+  return (
+    <div className="ch-drop">
+      <Paperclip size={18} />
+      {t("chat.attach.drop.here")}
+    </div>
   );
 }
 
@@ -218,15 +258,18 @@ function Thread({ id }: { id: string }) {
   const feed = useFeed(id);
   const c = feed.chat;
   const ask = useMemo(() => (c?.state === "waiting" ? pendingAsk(feed.events) : undefined), [c?.state, feed.events]);
-  const [pending, setPending] = useState<{ text: string; after: number }[]>([]);
+  const [pending, setPending] = useState<(Pending & { after: number })[]>([]);
+  const settings = useChatSettings();
+  const box = useBox(settings?.attach_mb || 20);
+  const drop = useDrop(box);
   const [count, setCount] = useState(page);
   const running = !!c && (c.state === "answering" || c.state === "waiting");
   const lastSeq = feed.events.length ? feed.events[feed.events.length - 1].seq || 0 : 0;
   useEffect(() => {
-    setPending((p) => p.filter((x) => !feed.events.some((e) => e.kind === "user" && (e.seq || 0) > x.after && e.text === x.text)));
+    setPending((p) => p.filter((x) => !feed.events.some((e) => e.kind === "user" && (e.seq || 0) > x.after && (e.text || "") === x.text)));
   }, [feed.events]);
   const all = useMemo(
-    () => toMessages(feed.events, { draft: feed.draft, running, pending: pending.map((p) => p.text) }),
+    () => toMessages(feed.events, { draft: feed.draft, running, pending }),
     [feed.events, feed.draft, running, pending],
   );
   const steady = useSteady(all);
@@ -234,13 +277,14 @@ function Thread({ id }: { id: string }) {
   const seconds = useMemo(() => all.reduce((n, m) => n + (turnOf(m as never)?.seconds || 0), 0), [all]);
   const stick = useStickToBottom({ initial: "instant", resize: "smooth" });
 
-  const onNew = useCallback(
-    async (m: AppendMessage) => {
-      const text = m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
-      if (!text.trim()) return;
+  const say = useCallback(
+    async (typed: string) => {
+      if (!typed.trim() && box.files.length === 0) return;
       // While Claude waits on a permission, what the user writes denies it and tells Claude what to do instead; while it
-      // waits on a question, it answers it in the user's words.
+      // waits on a question, it answers it in the user's words. Files wait in the box for the next message.
       if (ask) {
+        const text = typed;
+        if (!text.trim()) return;
         // Several questions are answered one at a time, on the card: the box answers the one it is on.
         if (ask.tool === askTool && questionsOf(ask.input).length > 1) {
           window.dispatchEvent(new CustomEvent(answerEvent, { detail: text.trim() }));
@@ -258,17 +302,23 @@ function Thread({ id }: { id: string }) {
         }
         return;
       }
-      setPending((p) => [...p, { text, after: lastSeq }]);
+      const { text, files, shown } = toSend(typed, box);
+      const kept = { files: box.files, mentions: box.mentions };
+      box.clear();
+      setPending((p) => [...p, { text, files: shown, after: lastSeq }]);
       stick.scrollToBottom();
       try {
-        await api(`/chats/${encodeURIComponent(id)}/messages`, { text });
+        await api(`/chats/${encodeURIComponent(id)}/messages`, { text, files });
       } catch (e) {
+        // What it carried goes back to the box, for the user to send it again.
+        box.restore(kept.files, kept.mentions);
         setPending((p) => p.filter((x) => x.text !== text));
         toast(t("chat.notSent"), { sub: (e as Error).message, kind: "error" });
       }
     },
-    [id, lastSeq, stick, ask],
+    [id, lastSeq, stick, box, ask],
   );
+  const onNew = useCallback(async (m: AppendMessage) => say(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), [say]);
   const onCancel = useCallback(async () => {
     await api(`/chats/${encodeURIComponent(id)}/interrupt`, {}).catch((e: Error) => toast(t("chat.notStopped"), { sub: e.message, kind: "error" }));
   }, [id]);
@@ -295,28 +345,35 @@ function Thread({ id }: { id: string }) {
     );
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadView
-        stick={stick}
-        head={<Head chat={c} seconds={seconds} />}
-        earlier={all.length > count}
-        foot={
-          <>
-            {c?.lost ? (
-              <Lost chat={c} />
-            ) : c?.state === "closed" ? (
-              <div className="ch-closed">{t("chat.closed")}</div>
-            ) : (
-              <Composer
-                placeholder={!ask ? t("chat.reply") : ask.tool === askTool ? t("chat.replyAnswer") : t("chat.replyInstead")}
-                state={c?.state}
-                question={ask?.tool === askTool}
-                onStop={ask ? onCancel : undefined}
-              />
-            )}
-            {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
-          </>
-        }
-      />
+      <BoxProvider box={box} sendFiles={() => say("")} dictation={!!settings?.dictation}>
+        <ChatFiles.Provider value={c?.state === "closed" || c?.lost ? "" : id}>
+          <ThreadView
+            stick={stick}
+            className={drop.over ? "dropping" : undefined}
+            rootProps={drop.props}
+            head={<Head chat={c} seconds={seconds} />}
+            earlier={all.length > count}
+            foot={
+              <>
+                {c?.lost ? (
+                  <Lost chat={c} />
+                ) : c?.state === "closed" ? (
+                  <div className="ch-closed">{t("chat.closed")}</div>
+                ) : (
+                  <Composer
+                    placeholder={!ask ? t("chat.reply") : ask.tool === askTool ? t("chat.replyAnswer") : t("chat.replyInstead")}
+                    state={c?.state}
+                    question={ask?.tool === askTool}
+                    onStop={ask ? onCancel : undefined}
+                  />
+                )}
+                {c && <p className="ch-note">{t("chat.note", { where: c.machine || t("chat.server") })}</p>}
+              </>
+            }
+            overlay={drop.over && <DropHint />}
+          />
+        </ChatFiles.Provider>
+      </BoxProvider>
     </AssistantRuntimeProvider>
   );
 }
@@ -330,7 +387,14 @@ function Head({ chat: c, seconds }: { chat?: ClaudeChat; seconds: number }) {
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
   }, [menu]);
-  if (!c) return <header className="ch-head" />;
+  if (!c)
+    return (
+      <header className="ch-head">
+        <a className="ch-back" {...link("/chat")} aria-label={t("nav.chat")}>
+          <ChevronLeft size={20} />
+        </a>
+      </header>
+    );
   const resume = c.session ? `claude --resume ${c.session}` : "";
   const copy = () =>
     navigator.clipboard?.writeText(resume).then(
@@ -341,9 +405,19 @@ function Head({ chat: c, seconds }: { chat?: ClaudeChat; seconds: number }) {
     setMenu(false);
     api(`/chats/${c.id}/close`, {}).catch((e: Error) => toast(e.message, { kind: "error" }));
   };
+  const now = c.state === "waiting" ? t("chat.waitingYou") : c.state === "answering" ? t("chat.answering") : c.state === "closed" ? t("chat.closedShort") : "";
   return (
     <header className="ch-head">
-      <h1 title={c.title}>{c.title || t("chat.untitled")}</h1>
+      <a className="ch-back" {...link("/chat")} aria-label={t("nav.chat")}>
+        <ChevronLeft size={20} />
+      </a>
+      <span className="ch-head-titles">
+        <h1 title={c.title}>{c.title || t("chat.untitled")}</h1>
+        <span className="ch-head-sub">
+          {(c.state === "waiting" || c.state === "answering") && <span className={"ch-dot " + c.state} />}
+          {[c.machine || t("chat.server"), now].filter(Boolean).join(" · ")}
+        </span>
+      </span>
       <span className="ch-chip">
         {c.machine ? <SquareTerminal size={12} /> : <Server size={12} />}
         {c.machine || t("chat.server")} · {c.repo ? shortRepo(c.repo) : "~"}
@@ -358,9 +432,12 @@ function Head({ chat: c, seconds }: { chat?: ClaudeChat; seconds: number }) {
           {usd(c.cost_usd)}
           {seconds > 0 && " · " + took(seconds)}
         </span>
-        <button className="btn" disabled={!resume} onClick={copy} title={resume}>
+        <button className="btn ch-resume" disabled={!resume} onClick={copy} title={resume}>
           <SquareTerminal size={13} /> {t("chat.resume")}
         </button>
+        <a className="btn quiet icon-only ch-head-new" {...link("/chat?new=1")} aria-label={t("chat.new")}>
+          <SquarePen size={17} />
+        </a>
         <div className="ch-menu" ref={box}>
           <button className="btn quiet icon-only" onClick={() => setMenu(!menu)} aria-label={t("chat.more")} aria-expanded={menu}>
             <Ellipsis size={15} />
@@ -373,6 +450,11 @@ function Head({ chat: c, seconds }: { chat?: ClaudeChat; seconds: number }) {
                 </button>
               )}
               {c.machine && <ContinueItem chat={c} done={() => setMenu(false)} />}
+              {resume && (
+                <button role="menuitem" className="ch-resume-item" onClick={() => (setMenu(false), copy())}>
+                  {t("chat.resume")}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -444,7 +526,9 @@ function NewChat({ waiting }: { waiting: number }) {
   const [repo, setRepo] = useState("");
   const [model, setModel] = useState("");
   const [mode, setMode] = useState("");
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<Pending | null>(null);
+  const box = useBox(settings?.attach_mb || 20);
+  const drop = useDrop(box);
   const permission = mode || settings?.permission || "auto";
   const free = room?.machines.find((m) => m.online && m.used < m.slots);
   const off = room?.machines.filter((m) => !m.online) || [];
@@ -452,22 +536,24 @@ function NewChat({ waiting }: { waiting: number }) {
   const on = where === "server" ? !!room && room.server.slots > 0 : where ? !!room?.machines.find((m) => m.name === where)?.online : !!free || (!!room && room.server.slots > 0);
   const goesToServer = !!room && room.machines.length > 0 && (where === "server" || (!where && !free));
 
-  const onNew = useCallback(
-    async (m: AppendMessage) => {
-      const text = m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
-      if (!text.trim()) return;
-      setSent(text);
+  const start = useCallback(
+    async (typed: string) => {
+      if (!typed.trim() && box.files.length === 0) return;
+      const { text, files, shown } = toSend(typed, box);
+      setSent({ text, files: shown });
       try {
-        const c = await api<ClaudeChat>("/chats", { where, repo, model, permission, text });
+        const c = await api<ClaudeChat>("/chats", { where, repo, model, permission, text, files });
+        box.clear();
         navigate("/chat/" + c.id);
       } catch (e) {
         setSent(null);
         toast(t("chat.notStarted"), { sub: (e as Error).message, kind: "error", ms: 8000 });
       }
     },
-    [where, repo, model, permission],
+    [where, repo, model, permission, box],
   );
-  const messages = useMemo<ThreadMessageLike[]>(() => (sent ? [{ id: "new", role: "user", content: [{ type: "text", text: sent }] }] : []), [sent]);
+  const onNew = useCallback(async (m: AppendMessage) => start(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), [start]);
+  const messages = useMemo<ThreadMessageLike[]>(() => (sent ? toMessages([], { pending: [sent] }) : []), [sent]);
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({ messages, convertMessage: (m) => m, isRunning: !!sent, onNew });
 
   const whereOptions: Option[] = [
@@ -490,46 +576,57 @@ function NewChat({ waiting }: { waiting: number }) {
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <div className="ch-page ch-new-page">
-        <div className="ch-new">
-          <img className="ch-new-mark" src="/icon.svg" alt="" />
-          <h1>{name ? t("chat.hello", { name }) : t("chat.helloNoName")}</h1>
-          {sub.length > 0 && <p className="ch-new-sub">{sub.join(" · ")}</p>}
-          {goesToServer && (off.length > 0 || full.length > 0) && (
-            <div className="ch-warn">
-              <Server size={15} />
-              <span>
-                <b>
-                  {off.length > 0
-                    ? off[0].seen
-                      ? t("chat.warnOffSince", { machine: off[0].name, when: at(off[0].seen) })
-                      : t("chat.warnOff", { machine: off[0].name })
-                    : t("chat.warnFull", { machine: full[0].name })}
-                </b>{" "}
-                {t("chat.warnServer")}
-              </span>
-            </div>
-          )}
-          <Composer
-            placeholder={t("chat.ask")}
-            tools={
-              <span className="ch-picks">
-                <Select value={where} onChange={setWhere} options={whereOptions} className="ch-pick" icon={<span className={"ch-dot" + (on ? " on" : "")} />} />
-                <Select value={repo} onChange={setRepo} options={repoOptions} className="ch-pick" icon={<Folder size={13} />} />
-                <Select value={model} onChange={setModel} options={models()} className="ch-pick" />
-                <Select value={permission} onChange={setMode} options={modeOptions} className="ch-pick" />
-              </span>
-            }
-          />
-          {sent === null && (
-            <div className="ch-sugs">
-              {suggestions.map((s) => (
-                <Suggestion key={s.title} title={t(s.title)} sub={t(s.sub)} prompt={t(s.prompt)} />
-              ))}
-            </div>
-          )}
+      <BoxProvider box={box} sendFiles={() => start("")} dictation={!!settings?.dictation}>
+        <div className={"ch-page ch-new-page" + (drop.over ? " dropping" : "")} {...drop.props}>
+          <header className="ch-head ch-new-head">
+            <a className="ch-back" {...link("/chat")} aria-label={t("nav.chat")}>
+              <ChevronLeft size={20} />
+            </a>
+            <span className="ch-head-titles">
+              <h1>{t("chat.new")}</h1>
+            </span>
+          </header>
+          <div className="ch-new">
+            <img className="ch-new-mark" src="/icon.svg" alt="" />
+            <h1>{name ? t("chat.hello", { name }) : t("chat.helloNoName")}</h1>
+            {sub.length > 0 && <p className="ch-new-sub">{sub.join(" · ")}</p>}
+            {goesToServer && (off.length > 0 || full.length > 0) && (
+              <div className="ch-warn">
+                <Server size={15} />
+                <span>
+                  <b>
+                    {off.length > 0
+                      ? off[0].seen
+                        ? t("chat.warnOffSince", { machine: off[0].name, when: at(off[0].seen) })
+                        : t("chat.warnOff", { machine: off[0].name })
+                      : t("chat.warnFull", { machine: full[0].name })}
+                  </b>{" "}
+                  {t("chat.warnServer")}
+                </span>
+              </div>
+            )}
+            <Composer
+              placeholder={t("chat.ask")}
+              tools={
+                <span className="ch-picks">
+                  <Select value={where} onChange={setWhere} options={whereOptions} className="ch-pick" icon={<span className={"ch-dot" + (on ? " on" : "")} />} />
+                  <Select value={repo} onChange={setRepo} options={repoOptions} className="ch-pick" icon={<Folder size={13} />} />
+                  <Select value={model} onChange={setModel} options={models()} className="ch-pick" />
+                  <Select value={permission} onChange={setMode} options={modeOptions} className="ch-pick" />
+                </span>
+              }
+            />
+            {sent === null && (
+              <div className="ch-sugs">
+                {suggestions.map((s) => (
+                  <Suggestion key={s.title} title={t(s.title)} sub={t(s.sub)} prompt={t(s.prompt)} />
+                ))}
+              </div>
+            )}
+          </div>
+          {drop.over && <DropHint />}
         </div>
-      </div>
+      </BoxProvider>
     </AssistantRuntimeProvider>
   );
 }

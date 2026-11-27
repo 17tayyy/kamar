@@ -29,8 +29,9 @@ pwd > "$S/dir-$n"
 # A conversation of the user's (--permission-prompts host) stays alive, reading stream-json a line at a time, and
 # answers each message by a word in it: LIST runs ls with Bash, SKILL loads a skill as Claude Code does, ASK asks the permission to touch chat-made.txt and does
 # what the answer says, QUESTION asks with AskUserQuestion which file to start with and says what was chosen, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
-# Edit and one of kamar's tools and answers in markdown, STREAM writes an answer over about twenty seconds; anything
-# else gets "Hello".
+# Edit and one of kamar's tools and answers in markdown, STREAM writes an answer over about twenty seconds; a message
+# with files attached or mentions reads each file where kamar says it is and each task with get_task, and says what it
+# got; anything else gets "Hello".
 case " $* " in
 *" --permission-prompts host "*)
 	session=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "double-chat-$n")
@@ -48,6 +49,36 @@ case " $* " in
 		case "$line" in *'"type":"user"'*) ;; *) continue ;; esac
 		[ -n "$started" ] || { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"verify-kamar-double"}'; started=1; }
 		case "$line" in
+		*'Files the user attached'*|*'<kamar-mentions>'*)
+			# Files and mentions: it reads each file attached where kamar says it is, counts the images it was shown,
+			# reads each task mentioned with kamar's get_task, and says what it got.
+			printf '%s' "$line" | python3 -c '
+import json, re, sys
+line = json.loads(sys.stdin.read())
+s = sys.argv[1]
+content = line["message"]["content"]
+images = [b for b in content if b.get("type") == "image"]
+text = "".join(b.get("text", "") for b in content if b.get("type") == "text")
+out = lambda e: print(json.dumps(dict(e, session_id=s)), flush=True)
+call = lambda i, name, args: out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": i, "name": name, "input": args}]}})
+back = lambda i, r: out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": i, "content": r, "is_error": False}]}})
+said = []
+for k, path in enumerate(re.findall(r"^- (/\S+) \(", text, re.M)):
+    call("t-file-%d" % k, "Read", {"file_path": path})
+    try:
+        data = open(path, "rb").read()
+        back("t-file-%d" % k, "[image]" if data[:4] == b"\x89PNG" or data[:3] == b"\xff\xd8\xff" else data[:300].decode("utf-8", "replace"))
+        said.append("read %s (%d bytes)" % (path.rsplit("/", 1)[-1], len(data)))
+    except OSError as e:
+        back("t-file-%d" % k, str(e))
+for k, task in enumerate(re.findall(r"^- task \"([^\"]+)\"", text, re.M)):
+    call("t-task-%d" % k, "mcp__plugin_kamar_kamar__get_task", {"id": task})
+    back("t-task-%d" % k, json.dumps({"id": task}))
+    said.append("read task %s with get_task" % task)
+answer = "I was shown %d image(s), " % len(images) + ", ".join(said) + "."
+out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
+out({"type": "result", "subtype": "success", "is_error": False, "result": "", "num_turns": 1, "total_cost_usd": 0.02})
+' "$session" ;;
 		*LIST*) tool t-ls ls; output t-ls "$(ls | tr '\n' ' ')"; say "Those are the files in $(pwd)."; ended ;;
 		*SKILL*)
 			# As Claude Code 2.1.327 loads a skill: its result, then its instructions and a reminder as messages of the

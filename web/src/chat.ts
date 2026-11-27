@@ -34,6 +34,7 @@ export interface ChatEvent {
   kind: string;
   at: string;
   text?: string;
+  files?: ChatFile[];
   block?: "text" | "thinking";
   after?: number;
   tool?: string;
@@ -47,6 +48,38 @@ export interface ChatEvent {
   cost_usd?: number;
   subtype?: string;
   code?: string;
+}
+
+// ChatFile is a file the user attached to a message, as kamar keeps it; preview is a data: address to show an image
+// by before kamar has it.
+export interface ChatFile {
+  id?: string;
+  name: string;
+  type?: string;
+  size: number;
+  preview?: string;
+}
+
+// Said is what kamar adds to a message of the user's: the files attached to it.
+export interface Said {
+  files: ChatFile[];
+}
+
+// Pending is a message the user sent that kamar has not shown back yet.
+export interface Pending {
+  text: string;
+  files?: ChatFile[];
+}
+
+// saidOf is what kamar added to a message of the user's.
+export function saidOf(m: { metadata?: { custom?: Record<string, unknown> } }): Said | undefined {
+  return m.metadata?.custom?.said as Said | undefined;
+}
+
+// userMessage is a message of the user's, with the files attached to it.
+function userMessage(id: string, text: string, files: ChatFile[] | undefined, extra: Partial<ThreadMessageLike> = {}): ThreadMessageLike {
+  const custom = files?.length ? { custom: { said: { files } satisfies Said } } : {};
+  return { id, role: "user", content: [{ type: "text", text }], ...extra, ...(files?.length ? { metadata: { ...extra.metadata, ...custom } } : {}) };
 }
 
 // Draft is what Claude wrote after the kept event after, as the stream gives it to an app that joins in the middle.
@@ -114,7 +147,7 @@ const secs = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.pa
 // turn of Claude's with its text, reasoning and tools, each tool with its result. draft is what Claude is writing
 // now, added to the turn it is in; running says the conversation is in a turn, which leaves the last one running;
 // pending are messages the user sent that kamar has not shown back yet.
-export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; running?: boolean; pending?: string[] } = {}): ThreadMessageLike[] {
+export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; running?: boolean; pending?: Pending[] } = {}): ThreadMessageLike[] {
   const out: ThreadMessageLike[] = [];
   let cur: Building | null = null;
   let lastUser = "";
@@ -145,7 +178,7 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
       close();
       lastUser = String(e.seq ?? out.length);
       userAt = e.at;
-      out.push({ id: "u" + lastUser, role: "user", content: [{ type: "text", text: e.text || "" }], createdAt: new Date(e.at) });
+      out.push(userMessage("u" + lastUser, e.text || "", e.files, { createdAt: new Date(e.at) }));
       continue;
     }
     if (e.kind === "delta" || e.kind === "state") continue;
@@ -226,7 +259,7 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
     cur = null;
   }
   close();
-  for (const [i, text] of (opts.pending || []).entries()) out.push({ id: "p" + i, role: "user", content: [{ type: "text", text }], metadata: { isOptimistic: true } });
+  for (const [i, p] of (opts.pending || []).entries()) out.push(userMessage("p" + i, p.text, p.files, { metadata: { isOptimistic: true } }));
   return out;
 }
 

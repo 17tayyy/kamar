@@ -11,6 +11,7 @@ import {
   FolderGit2,
   FolderKanban,
   KeyRound,
+  MessageCircle,
   ListChecks,
   Monitor,
   Moon,
@@ -23,7 +24,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type ReviewSettings, type PushState, type Settings as SettingsData } from "../api";
+import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type ReviewSettings, type PushState, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -56,6 +57,7 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
     group: "settings.groupAgents",
     pages: [
       { id: "computers", label: "where.computers", icon: Monitor },
+      { id: "chat", label: "nav.chat", icon: MessageCircle },
       { id: "server", label: "server.title", icon: Server },
     ],
   },
@@ -225,6 +227,9 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         break;
       case "server":
         body = <ServerSection s={s} />;
+        break;
+      case "chat":
+        body = <ChatSection chat={s.chat} save={save} />;
         break;
     }
   return (
@@ -1214,6 +1219,61 @@ function ConnectOther() {
         </span>
       )}
     </div>
+  );
+}
+
+// ChatSection is how the conversations with Claude Code run: where, how, and what a message may carry.
+function ChatSection({ chat, save }: { chat: ChatSettings; save: Save }) {
+  const [draft, setDraft] = useState<Partial<Record<"server_slots" | "idle" | "attach_mb", string>>>({});
+  const put = (next: Partial<ChatSettings>) => save("/settings", { chat: { ...chat, ...next } }, t("settings.saved"));
+  const number = (k: "server_slots" | "attach_mb", lo: number, hi: number) => (
+    <input
+      className="input live-number"
+      type="number"
+      min={lo}
+      max={hi}
+      value={draft[k] ?? String(chat[k])}
+      onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+      onBlur={() => {
+        const n = Math.min(Math.max(parseInt(draft[k] ?? "", 10), lo), hi);
+        setDraft({ ...draft, [k]: undefined });
+        if (!Number.isNaN(n) && n !== chat[k]) put(k === "server_slots" && n === 0 ? { server_slots: -1 } : { [k]: n });
+      }}
+    />
+  );
+  const modeName = (m: string) => {
+    const key = ("chat.mode." + m) as Key;
+    return t(key) === key ? m : t(key);
+  };
+  return (
+    <Section title={t("nav.chat")} desc={t("chat.settings.desc")}>
+      <div className="boxed set-fields">
+        <Field label={t("chat.settings.slots")} desc={t("chat.settings.slotsDesc")}>
+          {number("server_slots", 0, 32)}
+        </Field>
+        <Field label={t("chat.settings.permission")} desc={t("chat.settings.permissionDesc")}>
+          <Select value={chat.permission} onChange={(m) => put({ permission: m })} options={chat.modes.map((m) => ({ value: m, label: modeName(m) }))} />
+        </Field>
+        <Field label={t("chat.settings.idle")} desc={t("chat.settings.idleDesc")}>
+          <input
+            className="input live-number"
+            value={draft.idle ?? chat.idle}
+            onChange={(e) => setDraft({ ...draft, idle: e.target.value })}
+            onBlur={() => {
+              const v = (draft.idle ?? chat.idle).trim();
+              setDraft({ ...draft, idle: undefined });
+              if (v && v !== chat.idle) put({ idle: v });
+            }}
+          />
+        </Field>
+        <Field label={t("chat.settings.attach")} desc={t("chat.settings.attachDesc")}>
+          {number("attach_mb", 1, 40)}
+        </Field>
+        <Field label={t("chat.settings.dictation")} desc={t("chat.settings.dictationDesc")}>
+          <input type="checkbox" className="check" checked={chat.dictation} onChange={(e) => put({ dictation: e.target.checked })} />
+        </Field>
+      </div>
+    </Section>
   );
 }
 

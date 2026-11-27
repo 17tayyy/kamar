@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDelta, askSubject, askWhy, diffOf, orbitOf, kamarRef, mcpName, pendingAsk, questionsOf, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
+import { addDelta, askSubject, askWhy, diffOf, orbitOf, kamarRef, mcpName, pendingAsk, questionsOf, saidOf, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 
@@ -132,7 +132,7 @@ test("messages keep their ids and their signature changes only when they do", ()
 });
 
 test("what the user sent and kamar has not shown back yet comes last", () => {
-  const msgs = toMessages(turn, { pending: ["and now?"] });
+  const msgs = toMessages(turn, { pending: [{ text: "and now?" }] });
   assert.equal(msgs.length, 3);
   assert.equal(msgs[2].role, "user");
   assert.deepEqual(msgs[2].content, [{ type: "text", text: "and now?" }]);
@@ -242,4 +242,15 @@ test("the questions of AskUserQuestion say the option Claude recommends", () => 
   );
   assert.deepEqual(questionsOf({ command: "ls" }), []);
   assert.deepEqual(questionsOf(undefined), []);
+});
+
+test("the files attached to a message go with it, also before kamar shows it back", () => {
+  const shot = { id: "ab12-shot.png", name: "shot.png", type: "image/png", size: 2048 };
+  const msgs = toMessages([{ seq: 1, kind: "user", at: at(0), text: "what is this?", files: [shot] }], {
+    pending: [{ text: "", files: [{ name: "log.txt", type: "text/plain", size: 5 }] }],
+  });
+  assert.deepEqual(saidOf(msgs[0] as any), { files: [shot] });
+  assert.deepEqual(saidOf(msgs[1] as any), { files: [{ name: "log.txt", type: "text/plain", size: 5 }] });
+  assert.equal((msgs[1].metadata as any).isOptimistic, true);
+  assert.equal(saidOf(toMessages(turn)[0] as any), undefined);
 });

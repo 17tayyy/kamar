@@ -188,6 +188,9 @@ function Shell() {
   else if (home) page = <Inbox inbox={inbox} onNewTask={newTask} />;
   else page = <NotFound />;
 
+  // A conversation, and a new one, take the whole of a phone's screen, without the tab bar.
+  const immersive = section === "chat" && (!!match("/chat/:id", path) || path.includes("new="));
+
   // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
   let side;
   if (section === "settings") side = <SettingsNav page={path.split("?")[0].split("/")[2]} />;
@@ -197,7 +200,7 @@ function Shell() {
   else if (home) side = <InboxNav inbox={inbox} onSearch={() => setPalette(true)} onNewTask={newTask} />;
 
   return (
-    <div className={"app" + (side ? " sided" : "")}>
+    <div className={"app" + (side ? " sided" : "") + (immersive ? " immersive" : "")}>
       <Rail section={section} waiting={needs} chats={inbox.chats} />
       {side && (
         <aside className="side">

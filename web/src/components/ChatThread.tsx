@@ -1,9 +1,11 @@
 import { ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAui, useAuiState, type ThreadMessageLike } from "@assistant-ui/react";
 import { ArrowDown, ArrowUp, Square } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type HTMLAttributes, type ReactNode } from "react";
 import type { StickToBottomInstance } from "use-stick-to-bottom";
-import { askTool, turnOf } from "../chat";
+import { askTool, saidOf, turnOf } from "../chat";
+import { splitMentions } from "../mention";
 import { AskCard } from "./ChatAsk";
+import { FileChip, MentionChip } from "./ChatBox";
 import { t } from "../i18n";
 import { ReasoningGroup, ReasoningPart, TextPart, ToolCard, ToolGroup, Notices } from "./ChatParts";
 import { Orbit, type OrbitState } from "./Orbit";
@@ -17,6 +19,10 @@ export const ThreadChat = createContext("");
 function focusComposer() {
   document.querySelector<HTMLTextAreaElement>(".ch-input")?.focus();
 }
+
+// ChatFiles is the conversation whose thread this is, for its messages to fetch the files attached to them; empty
+// where there are none to fetch, as once the conversation is closed.
+export const ChatFiles = createContext("");
 
 // page is how many messages a thread shows at first, and how many more each time it shows earlier ones.
 export const page = 60;
@@ -47,6 +53,8 @@ export function ThreadView({
   earlier,
   system,
   className,
+  rootProps,
+  overlay,
 }: {
   stick: StickToBottomInstance;
   head?: ReactNode;
@@ -54,6 +62,9 @@ export function ThreadView({
   earlier?: boolean;
   system?: ComponentType;
   className?: string;
+  // rootProps go on the thread's page, such as what takes files dropped on it, and overlay above it all.
+  rootProps?: HTMLAttributes<HTMLDivElement>;
+  overlay?: ReactNode;
 }) {
   useViewportFit();
   // The keyboard, or anything else, that makes the thread shorter keeps its end in sight when it was there.
@@ -70,7 +81,7 @@ export function ThreadView({
     return () => watch.disconnect();
   }, [stick.scrollRef, stick.state, stick.scrollToBottom]);
   return (
-    <ThreadPrimitive.Root className={"ch-page" + (className ? " " + className : "")}>
+    <ThreadPrimitive.Root className={"ch-page" + (className ? " " + className : "")} {...rootProps}>
       {head}
       <div className="ch-scroll" ref={stick.scrollRef}>
         <div className="ch-thread" ref={stick.contentRef}>
@@ -84,6 +95,7 @@ export function ThreadView({
         </button>
       )}
       <div className="ch-foot">{foot}</div>
+      {overlay}
     </ThreadPrimitive.Root>
   );
 }
@@ -125,19 +137,30 @@ function useViewportFit() {
   }, []);
 }
 
-// UserMessage is what the user said, in a bubble; what a task asks says so, and a long one shows its start until opened.
+// UserMessage is what the user said, in a bubble, with the files attached and what it mentions above it; what a task
+// asks says so, and a long one shows its start until opened.
 function UserMessage() {
   const pending = useAuiState((s) => !!s.message.metadata?.isOptimistic);
   const custom = useAuiState((s) => s.message.metadata?.custom) as { asked?: boolean; queued?: "way" | "late" } | undefined;
-  const long = useAuiState((s) => s.message.content.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0) > 700);
+  const text = useAuiState((s) => s.message.content.map((p) => (p.type === "text" ? p.text : "")).join(""));
+  const files = useAuiState((s) => saidOf(s.message)?.files);
+  const id = useContext(ChatFiles);
+  const split = useMemo(() => splitMentions(text), [text]);
   const [open, setOpen] = useState(false);
-  const clamped = !!custom?.asked && long && !open;
+  const clamped = !!custom?.asked && split.text.length > 700 && !open;
+  const file = (fid?: string) => (fid && id ? `/api/chats/${encodeURIComponent(id)}/files/${encodeURIComponent(fid)}` : undefined);
   return (
     <MessagePrimitive.Root className={"ch-msg ch-user" + (pending ? " pending" : "") + (custom?.asked ? " ch-asked" : "")}>
       {custom?.asked && <div className="ch-who">{t("tc.asked")}</div>}
-      <div className={"ch-bubble" + (clamped ? " clamped" : "")}>
-        <MessagePrimitive.Parts components={{ Text: ({ text }) => <>{text}</> }} />
-      </div>
+      {(files?.length || split.mentions.length) > 0 && (
+        <div className="ch-said">
+          {split.mentions.map((m) => (
+            <MentionChip key={m.kind + m.id} m={m} />
+          ))}
+          {files?.map((f, i) => <FileChip key={f.id || i} file={f} href={file(f.id)} />)}
+        </div>
+      )}
+      {split.text.trim() && <div className={"ch-bubble" + (clamped ? " clamped" : "")}>{split.text}</div>}
       {clamped && (
         <button className="link ch-more" onClick={() => setOpen(true)}>
           {t("tc.seeAll")}
