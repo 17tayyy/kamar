@@ -23,7 +23,10 @@ type State struct {
 	// Problem is what went wrong last, if anything did since the last good update.
 	Problem   string    `json:"problem,omitempty"`
 	ProblemAt time.Time `json:"problem_at,omitzero"`
-	// Paused is why kamar paused the queue to update itself, while it stays paused for that.
+	// Held is why kamar's server starts nothing of its own, which it left so for the restart into a new version, until
+	// that serves.
+	Held string `json:"held,omitempty"`
+	// Paused is why a kamar before this one paused the whole queue to update itself, while it stays paused for that.
 	Paused string `json:"paused,omitempty"`
 }
 
