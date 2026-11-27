@@ -20,3 +20,15 @@ func TestTheFirstBlockerSaysWhereAndWhatInALine(t *testing.T) {
 		t.Error("a minor finding blocks")
 	}
 }
+
+func TestWhatARoundLacksSaysTheFirstAndHowManyMore(t *testing.T) {
+	if got := lacking([]string{"point 2:\n  no file proves it", "point 3"}); got != ": point 2: no file proves it (and 1 more)" {
+		t.Errorf("lacking = %q", got)
+	}
+	if got := lacking([]string{"point 1"}); got != ": point 1" {
+		t.Errorf("one = %q", got)
+	}
+	if got := lacking(nil); got != "" {
+		t.Errorf("nothing = %q", got)
+	}
+}

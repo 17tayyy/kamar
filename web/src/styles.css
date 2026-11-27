@@ -3968,6 +3968,16 @@ a.tl-repo:hover {
   line-height: 1.45;
 }
 
+/* The reason of a stop gets a second line before it is cut. */
+.row .sub.stop-why {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  line-height: 1.45;
+}
+
 .set-fields {
   padding: 0;
 }

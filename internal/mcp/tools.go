@@ -1441,7 +1441,7 @@ func decideProposal(ctx context.Context, s *Server, args json.RawMessage) (any, 
 	default:
 		return nil, errors.New("decision is approve or reject")
 	}
-	decided, err := s.Decide(ctx, p.ID, keep, a.Start)
+	decided, err := s.Decide(store.WithStopper(ctx, s.stopper(ctx, "")), p.ID, keep, a.Start)
 	if err != nil {
 		return nil, err
 	}

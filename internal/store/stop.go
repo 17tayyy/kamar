@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -40,6 +41,20 @@ const (
 	PartPull     = "pull"
 	PartFactory  = "factory"
 )
+
+type stopperKey struct{}
+
+// WithStopper says who a request comes from, as a task it stops keeps it, for what stops tasks on its behalf, such as
+// a proposal it approves.
+func WithStopper(ctx context.Context, by Stop) context.Context {
+	return context.WithValue(ctx, stopperKey{}, by)
+}
+
+// StopperOf is who WithStopper said a request comes from, and whether it said.
+func StopperOf(ctx context.Context) (Stop, bool) {
+	by, ok := ctx.Value(stopperKey{}).(Stop)
+	return by, ok
+}
 
 // MaxStopReason is the most characters a person's reason to stop a task keeps.
 const MaxStopReason = 500

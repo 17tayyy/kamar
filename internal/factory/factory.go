@@ -711,9 +711,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 				continue
 			}
 			if n == f.rounds() {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)
+				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)+lacking(round.Unproven)
 				if len(round.Unproven) == 0 {
-					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", n)
+					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", n) + lacking(round.Undone)
 				}
 			}
 			continue

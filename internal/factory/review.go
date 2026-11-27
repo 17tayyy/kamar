@@ -25,6 +25,22 @@ type Finding struct {
 // Blocks reports whether the finding must be fixed before the change merges.
 func (f Finding) Blocks() bool { return f.Severity == "blocker" || f.Severity == "major" }
 
+// lacking is what a round still lacks, for why a task stopped: ": " and the first of it in a line, cut short, with how
+// many more; nothing when it lacks nothing.
+func lacking(items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	first := strings.Join(strings.Fields(items[0]), " ")
+	if r := []rune(first); len(r) > 160 {
+		first = string(r[:160]) + "…"
+	}
+	if len(items) > 1 {
+		first += fmt.Sprintf(" (and %d more)", len(items)-1)
+	}
+	return ": " + first
+}
+
 // firstBlocker is the first finding that must be fixed, in a line: where it is and what, cut short.
 func firstBlocker(fs []Finding) (string, bool) {
 	for _, f := range fs {

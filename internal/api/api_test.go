@@ -822,3 +822,16 @@ func TestStoppingATaskFromTheAppKeepsTheDeviceAndTheReason(t *testing.T) {
 		t.Errorf("a task stopped without a reason keeps %+v", task.Stopped)
 	}
 }
+
+func TestAStopApprovedInTheAppKeepsTheDevice(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Old run"})
+	p, _ := k.s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemStop, Target: task.ID}}})
+	if code, body := k.do("POST", "/api/proposals/"+p.ID+"/decide", `{"keep":[1]}`); code != http.StatusOK {
+		t.Fatalf("decide = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" || got.Stopped.Proposal != p.ID {
+		t.Errorf("the task stopped in the proposal keeps %+v", got.Stopped)
+	}
+}

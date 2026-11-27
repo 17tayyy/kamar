@@ -97,7 +97,8 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
   const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
   const [stopping, setStopping] = useState(false);
   useTick(running && !!live);
-  const why = task.state === "waiting" ? task.question : task.state !== "done" && (stopText(task) || whyText(task.why));
+  const stop = task.state !== "waiting" && task.state !== "done" && stopText(task);
+  const why = task.state === "waiting" ? task.question : task.state !== "done" && (stop || whyText(task.why));
   const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
   const tall = !!(second || why);
   return (
@@ -118,7 +119,7 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
             <span>{second}</span>
           </div>
         )}
-        {!second && why && <div className="sub">{why}</div>}
+        {!second && why && <div className={"sub" + (stop ? " stop-why" : "")}>{why}</div>}
       </div>
       <div className="end">
         {running && (
