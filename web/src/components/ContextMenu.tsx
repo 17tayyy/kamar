@@ -97,7 +97,11 @@ export function ContextMenuHost() {
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    const away = (e: Event) => !ref.current?.contains(e.target as Node) && closeMenu();
+    const away = (e: Event) => {
+      // The mouse events some browsers send when a long press ends land on what was pressed: they do not close it.
+      if (e.type === "mousedown" && swallow && open.el?.contains(e.target as Node)) return;
+      if (!ref.current?.contains(e.target as Node)) closeMenu();
+    };
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
