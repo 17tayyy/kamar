@@ -16352,7 +16352,7 @@ a.ch-said-chip:hover {
     white-space: normal;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
   }
 
   .ch-head-sub {
