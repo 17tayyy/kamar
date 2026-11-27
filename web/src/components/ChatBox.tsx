@@ -18,6 +18,8 @@ export interface Box {
   mention: (m: Mention) => void;
   unmention: (m: Mention) => void;
   clear: () => void;
+  // restore puts back what a message carried that could not be sent.
+  restore: (files: Picked[], mentions: Mention[]) => void;
 }
 
 // useBox keeps what the user is about to send, with up to mb megabytes of files.
@@ -52,6 +54,10 @@ export function useBox(mb: number): Box {
     clear: useCallback(() => {
       setFiles([]);
       setMentions([]);
+    }, []),
+    restore: useCallback((f: Picked[], m: Mention[]) => {
+      setFiles((was) => [...f, ...was]);
+      setMentions((was) => [...m.filter((x) => !was.some((y) => y.kind === x.kind && y.id === x.id)), ...was]);
     }, []),
   };
 }

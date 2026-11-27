@@ -22,7 +22,7 @@ func (c Client) ChatPoll(ctx context.Context, running []string, wait time.Durati
 	var out struct {
 		Commands []store.ChatCommand `json:"commands"`
 	}
-	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds())}, &out)
+	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()), "takes": []string{"say"}}, &out)
 	return out.Commands, err
 }
 

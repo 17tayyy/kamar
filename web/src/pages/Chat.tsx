@@ -303,12 +303,15 @@ function Thread({ id }: { id: string }) {
         return;
       }
       const { text, files, shown } = toSend(typed, box);
+      const kept = { files: box.files, mentions: box.mentions };
       box.clear();
       setPending((p) => [...p, { text, files: shown, after: lastSeq }]);
       stick.scrollToBottom();
       try {
         await api(`/chats/${encodeURIComponent(id)}/messages`, { text, files });
       } catch (e) {
+        // What it carried goes back to the box, for the user to send it again.
+        box.restore(kept.files, kept.mentions);
         setPending((p) => p.filter((x) => x.text !== text));
         toast(t("chat.notSent"), { sub: (e as Error).message, kind: "error" });
       }
@@ -343,7 +346,7 @@ function Thread({ id }: { id: string }) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <BoxProvider box={box} sendFiles={() => say("")} dictation={!!settings?.dictation}>
-        <ChatFiles.Provider value={c?.state === "closed" ? "" : id}>
+        <ChatFiles.Provider value={c?.state === "closed" || c?.lost ? "" : id}>
           <ThreadView
             stick={stick}
             className={drop.over ? "dropping" : undefined}

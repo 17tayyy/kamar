@@ -283,6 +283,8 @@ function noticeText(code?: string, text?: string): string {
       return t("chat.notice.notStarted") + (text ? ": " + text : "");
     case "lost":
       return t("chat.notice.lost", { machine: text || "" });
+    case "no_files":
+      return t("chat.notice.noFiles", { files: text || "" });
   }
   return text || "";
 }

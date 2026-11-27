@@ -40,6 +40,9 @@ const (
 	NoticeLost = "lost"
 	// NoticeInterrupted says Claude Code stopped the turn, as the user asked.
 	NoticeInterrupted = "interrupted"
+	// NoticeNoFiles says the files of a message did not reach the computer, whose kamar worker takes none yet, with
+	// their names in Text.
+	NoticeNoFiles = "no_files"
 )
 
 // Event is something that happened in a conversation, as kamar keeps and shows it.

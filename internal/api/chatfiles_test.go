@@ -146,6 +146,8 @@ func TestAComputerGetsTheFilesWithTheMessage(t *testing.T) {
 	k.pair()
 	k.chats()
 	w := k.worker("desk", 1)
+	w.takesFiles = true
+	w.poll()
 	c := k.newChat(fmt.Sprintf(`{"text":"look","files":[{"name":"shot.png","type":"image/png","data":%q}]}`, b64(shot)))
 	if c.Machine != "desk" {
 		t.Fatalf("it runs on %q", c.Machine)
@@ -195,6 +197,8 @@ func TestMessagesWithLargeFilesReachAComputerOnePollEach(t *testing.T) {
 	k.pair()
 	k.chats()
 	w := k.worker("desk", 1)
+	w.takesFiles = true
+	w.poll()
 	c := k.newChat(`{"text":"hi"}`)
 	if cmds := w.poll(); len(cmds) != 2 {
 		t.Fatalf("the computer got %+v", cmds)
@@ -234,6 +238,8 @@ func TestTheFilesOfAConversationWhoseComputerWentOffGo(t *testing.T) {
 	k.pair()
 	k.chats()
 	w := k.worker("desk", 1)
+	w.takesFiles = true
+	w.poll()
 	c := k.newChat(fmt.Sprintf(`{"text":"look","files":[{"name":"shot.png","type":"image/png","data":%q}]}`, b64(shot)))
 	w.poll()
 	if _, err := os.Stat(k.s.attachmentsDir(c.ID)); err != nil {
@@ -245,5 +251,49 @@ func TestTheFilesOfAConversationWhoseComputerWentOffGo(t *testing.T) {
 	}
 	if _, err := os.Stat(k.s.attachmentsDir(c.ID)); !os.IsNotExist(err) {
 		t.Errorf("the copies stayed once it was left to read only: %v", err)
+	}
+}
+
+// A poll that came between kamar marking a conversation running and its start, which took it for ended, does not
+// have the computer close it, with its files: it goes on there.
+func TestAConversationKamarTookForEndedGoesOnWhereItRuns(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	w := k.worker("desk", 1)
+	w.takesFiles = true
+	w.poll()
+	c := k.newChat(fmt.Sprintf(`{"text":"look","files":[{"name":"shot.png","type":"image/png","data":%q}]}`, b64(shot)))
+	w.poll()
+	if err := k.s.Store.SetChatRunning(c.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if cmds := w.poll(c.ID); len(cmds) != 0 {
+		t.Errorf("the computer was told %+v about a conversation it runs", cmds)
+	}
+	if got := k.chatState(c.ID); !got.Running {
+		t.Errorf("kamar does not take it as running again: %+v", got)
+	}
+	k.s.checkChats(time.Now().Add(2 * store.MachineGone))
+	if cmds := w.poll(c.ID); len(cmds) != 1 || cmds[0].Kind != "close" {
+		t.Errorf("a lost conversation still running there got %+v", cmds)
+	}
+}
+
+func TestAComputerWhoseWorkerTakesNoFilesGetsTheTextAndClaudeIsTold(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	w := k.worker("desk", 1)
+	w.poll()
+	c := k.newChat(fmt.Sprintf(`{"text":"look","files":[{"name":"shot.png","type":"image/png","data":%q}]}`, b64(shot)))
+	cmds := w.poll()
+	if len(cmds) != 2 || cmds[1].Kind != "write" || !strings.Contains(string(cmds[1].Data), "look") ||
+		!strings.Contains(string(cmds[1].Data), "shot.png, which did not reach this computer") {
+		t.Fatalf("an older kamar worker got %+v", cmds)
+	}
+	evs := k.chatEventsOf(c.ID)
+	if last := evs[len(evs)-1]; last.Kind != chat.Notice || last.Code != chat.NoticeNoFiles || last.Text != "shot.png" {
+		t.Errorf("the thread was not told: %+v", evs)
 	}
 }

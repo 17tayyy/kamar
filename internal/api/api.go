@@ -110,7 +110,9 @@ type Server struct {
 	chats        *chat.Host
 	feeds        map[string]*Hub
 	chatWake     map[string]chan struct{}
-	drafts       drafts
+	// chatFiles are the paired devices whose kamar worker says it takes the files of a message, with the message.
+	chatFiles map[string]bool
+	drafts    drafts
 }
 
 const cookie = "kamar_token"
