@@ -406,6 +406,18 @@ export function orbitOf(c: ClaudeChat, tool?: string): OrbitState | null {
   return null;
 }
 
+// BoxState is what the box says of the conversation: Claude asks the user, waits on a permission, waits on the user
+// for something not known yet, answers, or nothing.
+export type BoxState = "asks" | "permission" | "waiting" | "answering" | "";
+
+// boxState is what the box says, from the conversation's state: while it waits, what it waits on, even though its
+// process still runs the turn.
+export function boxState(c: Pick<ClaudeChat, "state"> | undefined, ask: Pick<Ask, "tool"> | undefined): BoxState {
+  if (c?.state === "waiting") return !ask ? "waiting" : ask.tool === askTool ? "asks" : "permission";
+  if (c?.state === "answering") return "answering";
+  return "";
+}
+
 // askOf is what a permission event asks the user.
 export function askOf(e: ChatEvent): Ask {
   const p = e.permission;
