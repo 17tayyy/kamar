@@ -600,7 +600,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			end(round)
 			r.Why = "the agent left no changes"
 			if round.Agent.IsError {
-				r.Why = "the agent stopped: " + round.Agent.Subtype
+				r.Why = fmt.Sprintf("the agent stopped: %s, in round %d", round.Agent.Subtype, round.Number)
 			}
 			break
 		}
@@ -675,7 +675,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 				continue
 			}
 			if n == f.rounds() {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds", n)
+				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds: %s", n, strings.Join(failedGates(round.Gates), ", "))
 				r.Decision = GatesStop(n, failedGates(round.Gates), feedback)
 			}
 			continue
@@ -748,6 +748,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			continue
 		case !review.Approved() && n == f.rounds():
 			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
+			if f, ok := firstBlocker(review.Findings); ok {
+				r.Why += ": " + f
+			}
 			r.Decision = ReviewerStop(n, reviewFeedback(review))
 		case !review.Approved():
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head

@@ -87,7 +87,7 @@ func TestAnAgentThatChangesNothingDoesNotGoOn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Done() || r.Why != "the agent stopped: error_max_turns" {
+			if r.Done() || !strings.HasPrefix(r.Why, "the agent stopped: error_max_turns, in round ") {
 				t.Errorf("report = %+v", r)
 			}
 			if got := strings.TrimSpace(fk.get(t, "count")); got != string(rune('0'+len(plans))) {

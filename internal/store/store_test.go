@@ -68,7 +68,7 @@ func TestTasksGoThroughTheQueueInOrder(t *testing.T) {
 func TestCancellingTakesAQueuedTaskOutAndAsksARunningOneToStop(t *testing.T) {
 	s, _ := open(t)
 	queued, _ := s.Add(Task{Source: "a", Text: "x"})
-	if stopping, err := s.Cancel(queued.ID); stopping || err != nil {
+	if stopping, err := s.Cancel(queued.ID, Stop{By: StopByUser}); stopping || err != nil {
 		t.Fatalf("Cancel = %v, %v", stopping, err)
 	}
 	if got, _ := s.Get(queued.ID); got.State != Cancelled {
@@ -84,7 +84,7 @@ func TestCancellingTakesAQueuedTaskOutAndAsksARunningOneToStop(t *testing.T) {
 	if asked, _ := s.StopAsked(running.ID); asked {
 		t.Error("a stop was asked before anyone asked it")
 	}
-	if stopping, err := s.Cancel(running.ID); !stopping || err != nil {
+	if stopping, err := s.Cancel(running.ID, Stop{By: StopByUser}); !stopping || err != nil {
 		t.Fatalf("Cancel of a running task = %v, %v", stopping, err)
 	}
 	if asked, _ := s.StopAsked(running.ID); !asked {
@@ -96,10 +96,10 @@ func TestCancellingTakesAQueuedTaskOutAndAsksARunningOneToStop(t *testing.T) {
 	if err := s.Finish(running.ID, Cancelled, nil, "stopped"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Cancel(running.ID); err == nil || !strings.Contains(err.Error(), "is cancelled") {
+	if _, err := s.Cancel(running.ID, Stop{By: StopByUser}); err == nil || !strings.Contains(err.Error(), "is cancelled") {
 		t.Errorf("cancelling an ended task: %v", err)
 	}
-	if _, err := s.Cancel("nope"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Cancel("nope", Stop{By: StopByUser}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("cancelling a missing task: %v", err)
 	}
 }
@@ -215,20 +215,21 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 	if stop, err := s.Renew("dev-desk", []string{desk.ID, "gone"}); err != nil || len(stop) != 1 || stop[0] != "gone" {
 		t.Errorf("Renew = %v, %v", stop, err)
 	}
-	s.Cancel(desk.ID)
+	s.Cancel(desk.ID, Stop{By: StopByUser})
 	if stop, _ := s.Renew("dev-desk", []string{desk.ID}); len(stop) != 1 {
 		t.Errorf("a task someone asked to stop was not given up: %v", stop)
 	}
 	if n, err := s.Abandon("kamar stopped", func(int) bool { return false }); err != nil || n != 1 {
 		t.Errorf("Abandon = %d, %v: it should only take the server's own task", n, err)
 	}
-	if n, err := s.Lapse(time.Hour, "gone quiet"); err != nil || n != 0 {
+	if n, err := s.Lapse(time.Hour); err != nil || n != 0 {
 		t.Errorf("Lapse took a task renewed a moment ago: %d, %v", n, err)
 	}
-	if n, err := s.Lapse(-time.Second, "gone quiet"); err != nil || n != 1 {
+	if n, err := s.Lapse(-time.Second); err != nil || n != 1 {
 		t.Errorf("Lapse = %d, %v", n, err)
 	}
-	if after, _ := s.Get(desk.ID); after.State != Failed || after.Error != "gone quiet" {
+	if after, _ := s.Get(desk.ID); after.State != Failed || !strings.HasPrefix(after.Error, "the computer running it, desktop, stopped answering at 20") ||
+		after.Stopped == nil || after.Stopped.By != StopByKamar || after.Stopped.Name != PartWorker || after.Stopped.Machine != "desktop" {
 		t.Errorf("after the desktop went quiet: %+v", after)
 	}
 

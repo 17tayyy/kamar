@@ -99,7 +99,7 @@ while true; do sleep 0.05; done
 	desk.Wait()
 
 	for range 100 {
-		if n, _ := st.Lapse(0, "the computer running it stopped answering"); n > 0 {
+		if n, _ := st.Lapse(0); n > 0 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)

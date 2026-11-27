@@ -4,6 +4,16 @@ import { locale } from "./i18n";
 
 export type TaskState = "backlog" | "queued" | "running" | "stopping" | "waiting" | "done" | "not_done" | "needs_human" | "failed" | "cancelled";
 
+// Stopped is who stopped a task: the user from a paired device, a Claude Code session, kamar's command line on a
+// computer, or kamar on its own, by its part; when, on what computer, and why, in a person's words or in kamar's.
+export interface Stopped {
+  by: "user" | "session" | "cli" | "kamar";
+  name?: string;
+  machine?: string;
+  at: string;
+  reason?: string;
+}
+
 export interface TaskLine {
   id: string;
   state: TaskState;
@@ -18,6 +28,8 @@ export interface TaskLine {
   started?: string;
   ended?: string;
   why?: string;
+  // stopped is who stopped it or left it short, when and why; a task stopped before kamar kept it has none.
+  stopped?: Stopped;
   machine?: string;
   // publishing says its pull request waits for the computer that ran it, which opens it once it is on.
   publishing?: boolean;

@@ -406,8 +406,11 @@ type Worker struct {
 	ReadEvery time.Duration
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
-	now   func() time.Time
-	wait  func(ctx context.Context, d time.Duration)
+	// Restarted, when set, is why kamar stopped before it started again, as when it updated itself: the tasks it left
+	// running say so.
+	Restarted string
+	now       func() time.Time
+	wait      func(ctx context.Context, d time.Duration)
 }
 
 // DefaultReadEvery is how often the worker reads the plan's usage while the queue waits for the plan.
@@ -416,7 +419,11 @@ const DefaultReadEvery = 15 * time.Minute
 // Run works until ctx ends, then lets the running tasks stop and returns. Tasks left running by a kamar that stopped
 // are marked failed first.
 func (w *Worker) Run(ctx context.Context) error {
-	if n, err := w.Exec.Store.Abandon("kamar stopped while it ran", proc.Alive); err != nil {
+	why := "kamar stopped while it ran"
+	if w.Restarted != "" {
+		why += ": " + w.Restarted
+	}
+	if n, err := w.Exec.Store.Abandon(why, proc.Alive); err != nil {
 		return err
 	} else if n > 0 {
 		w.say("%d tasks left running by a kamar that stopped are marked failed", n)

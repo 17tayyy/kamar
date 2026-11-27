@@ -620,3 +620,33 @@ func TestStatusLeavesOutRepositoriesNoLongerConfigured(t *testing.T) {
 		t.Errorf("repos = %+v; want the CI of acme/api's main branch", v.Repos)
 	}
 }
+
+func TestCancellingKeepsWhoAskedAndWhy(t *testing.T) {
+	s, ids := world(t)
+	ctx := WithSession(WithMachine(context.Background(), "desk"), "session-1")
+	if _, err := s.Call(ctx, "cancel_task", json.RawMessage(fmt.Sprintf(`{"id":%q,"reason":"it is the wrong repository"}`, ids["running"]))); err != nil {
+		t.Fatal(err)
+	}
+	var lines []taskLine
+	callOK(t, s, "list_tasks", `{"state":"running"}`, &lines)
+	if len(lines) != 1 || lines[0].Stopped == nil || lines[0].Stopped.By != store.StopBySession || lines[0].Stopped.Name != "session-1" ||
+		lines[0].Stopped.Machine != "desk" || lines[0].Stopped.Reason != "it is the wrong repository" || lines[0].Stopped.At.IsZero() {
+		t.Errorf("a task a session stopped = %+v", lines)
+	}
+
+	if _, err := s.Call(AsUser(context.Background(), "phone"), "cancel_task", json.RawMessage(fmt.Sprintf(`{"id":%q}`, ids["queued"]))); err != nil {
+		t.Fatal(err)
+	}
+	if task, _ := s.Store.Get(ids["queued"]); task.Stopped == nil || task.Stopped.By != store.StopByUser || task.Stopped.Name != "phone" || task.Stopped.Reason != "" {
+		t.Errorf("a task the user stopped from the phone without a reason keeps %+v", task.Stopped)
+	}
+
+	more, _ := s.Store.Add(store.Task{Source: src, Text: "Another"})
+	long := strings.Repeat("x", store.MaxStopReason+1)
+	if text, failed := call(t, s, "cancel_task", fmt.Sprintf(`{"id":%q,"reason":%q}`, more.ID, long)); !failed || !strings.Contains(text, "too long") {
+		t.Errorf("a reason too long: %q", text)
+	}
+	if task, _ := s.Store.Get(more.ID); task.State != store.Queued {
+		t.Errorf("a task stopped with a reason too long is %s", task.State)
+	}
+}

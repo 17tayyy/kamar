@@ -2,7 +2,7 @@ import { Copy, ExternalLink, GitPullRequest, Link2, Monitor, Play, RotateCcw, Sq
 import { useEffect, useState } from "react";
 import { api, changed, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
-import { clock, shortRepo, whyText } from "../format";
+import { clock, shortRepo, stopText, whyText } from "../format";
 import { t } from "../i18n";
 import { link, navigate } from "../router";
 import { Ago } from "./Ago";
@@ -10,6 +10,7 @@ import { contextMenu } from "./ContextMenu";
 import { copyLink } from "./Menu";
 import { Pick, type Selection } from "./Selection";
 import { PullIcon, StatusIcon, Tag } from "./Status";
+import { stopTask } from "./StopTask";
 import { later, toast } from "./Toast";
 
 const ended = (s: string) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(s);
@@ -38,7 +39,7 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
         </button>
       )}
       {(task.state === "queued" || task.state === "running") && (
-        <button role="menuitem" className="danger" onClick={run(() => api(`/tasks/${task.id}/cancel`, {}).then(() => toast(task.state === "running" ? t("toast.stopping") : t("toast.cancelled"), { sub: task.task })))}>
+        <button role="menuitem" className="danger" onClick={() => { close(); stopTask(task); }}>
           <Square size={12} /> {task.state === "running" ? t("task.stop") : t("task.cancel")}
         </button>
       )}
@@ -96,7 +97,7 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
   const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
   const [stopping, setStopping] = useState(false);
   useTick(running && !!live);
-  const why = task.state === "waiting" ? task.question : task.state !== "done" && whyText(task.why);
+  const why = task.state === "waiting" ? task.question : task.state !== "done" && (stopText(task) || whyText(task.why));
   const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
   const tall = !!(second || why);
   return (
@@ -124,16 +125,9 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
           <button
             className="btn quiet hover-only danger"
             disabled={stopping}
-            onClick={async (e) => {
+            onClick={(e) => {
               e.preventDefault();
-              setStopping(true);
-              try {
-                await api(`/tasks/${task.id}/cancel`, {});
-                toast(t("toast.stopping"), { sub: task.task });
-              } catch (err) {
-                setStopping(false);
-                toast((err as Error).message, { kind: "error" });
-              }
+              stopTask(task, () => setStopping(true));
             }}
           >
             <Square size={11} /> {t("task.stop")}

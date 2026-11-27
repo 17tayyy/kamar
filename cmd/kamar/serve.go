@@ -145,6 +145,9 @@ func newServeCmd() *cobra.Command {
 					return f.Runner.ReadUsage(ctx, filepath.Join(k.data, "usage"))
 				},
 			}
+			if up.Trying() {
+				w.Restarted = "it updated itself to " + up.Version
+			}
 			st, err := k.strange(cfg, af.claude)
 			if err != nil {
 				return err

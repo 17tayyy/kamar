@@ -42,7 +42,7 @@ func TestTheUserAnswersATaskThatAsks(t *testing.T) {
 	}
 
 	never, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "y", State: store.Backlog})
-	k.s.Store.Cancel(never.ID)
+	k.s.Store.Cancel(never.ID, store.Stop{By: store.StopByUser})
 	if code, body := k.do("POST", "/api/tasks/"+never.ID+"/answer", `{"answer":"go"}`); code != http.StatusBadRequest || !strings.Contains(body, "never got to work") {
 		t.Errorf("going on with a task that never ran = %d %s", code, body)
 	}
@@ -149,7 +149,7 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 			t.Errorf("the running task = %d %s", code, body)
 		}
 		for range 50 {
-			if n, _ := k.s.Store.Lapse(0, "the computer running it stopped answering"); n > 0 {
+			if n, _ := k.s.Store.Lapse(0); n > 0 {
 				break
 			}
 			time.Sleep(50 * time.Millisecond)

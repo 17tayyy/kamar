@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -169,7 +170,7 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 		}
 		if time.Since(lapsed) > 30*time.Second {
 			lapsed = time.Now()
-			if n, err := s.Store.Lapse(machineQuiet, "the computer running it stopped answering"); err == nil && n > 0 {
+			if n, err := s.Store.Lapse(machineQuiet); err == nil && n > 0 {
 				s.Hub.Publish(Event{Type: "changed"})
 			}
 		}
@@ -216,7 +217,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/tasks/{id}/delete", s.deleteTask)
 	paired("POST /api/tasks/{id}/say", s.sayToTask)
 	paired("GET /api/tasks/{id}/messages", s.taskMessages)
-	paired("POST /api/tasks/{id}/cancel", s.tool("cancel_task", path("id")))
+	paired("POST /api/tasks/{id}/cancel", s.asUser(s.tool("cancel_task", pathAndMaybe("id"))))
 	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
 	paired("POST /api/tasks/{id}/publish", s.tool("publish_task", path("id")))
 	paired("POST /api/tasks/{id}/answer", s.tool("answer_task", pathAnd("id")))
@@ -720,6 +721,18 @@ func pathAnd(name string) func(*http.Request) (map[string]any, error) {
 		in := map[string]any{}
 		if err := read(r, &in); err != nil {
 			return nil, err
+		}
+		in[name] = r.PathValue(name)
+		return in, nil
+	}
+}
+
+// pathAndMaybe is pathAnd for a request whose body may be empty.
+func pathAndMaybe(name string) func(*http.Request) (map[string]any, error) {
+	return func(r *http.Request) (map[string]any, error) {
+		in := map[string]any{}
+		if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("the request's JSON: %v", err)
 		}
 		in[name] = r.PathValue(name)
 		return in, nil

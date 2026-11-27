@@ -14,7 +14,7 @@ import { StatusIcon } from "../components/Status";
 import { Chip } from "../components/Chip";
 import { TaskItems, TaskRow } from "../components/TaskRow";
 import { Topbar } from "../components/Topbar";
-import { pct, short, shortRepo, whyText } from "../format";
+import { pct, short, shortRepo, stopText, whyText } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
 import { contextMenu } from "../components/ContextMenu";
@@ -108,12 +108,12 @@ function Labels({ task }: { task: TaskLine }) {
       chips.push(<Chip key="q" tone="accent">{task.secret ? t("tasks.chip.secret") : t("tasks.chip.asks")}</Chip>);
       break;
     case "needs_human":
-      why("red", whyText(task.why) || t("state.needs_human"));
+      why("red", stopText(task) || whyText(task.why) || t("state.needs_human"));
       break;
     case "failed":
     case "not_done":
     case "cancelled":
-      why(task.state === "failed" ? "red" : task.state === "not_done" ? "orange" : "gray", whyText(task.why) || t(("state." + task.state) as any));
+      why(task.state === "failed" ? "red" : task.state === "not_done" ? "orange" : "gray", stopText(task) || whyText(task.why) || t(("state." + task.state) as any));
       break;
   }
   if (task.state === "done") {
