@@ -594,13 +594,17 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 		_ = json.Unmarshal(report, &r)
 		why = r.Why
 	}
-	// A task that ends short keeps who stopped it, as kamar on its own unless a person asked to stop it and it ended
-	// cancelled for that; one that is done or waits for an answer is not stopped.
+	// A task that ends short keeps who stopped it: a person who asked to stop it, when it ended cancelled for that, or
+	// kamar's stop while its reason holds; otherwise kamar on its own, now, as when publishing it failed after it
+	// stopped. One that is done or waits for an answer is not stopped.
 	short := state == Cancelled || state == NotDone || state == NeedsHuman || state == Failed
 	_, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, reply = '',
-		stopped = CASE WHEN NOT ? THEN '' WHEN stopped != '' AND (? OR json_extract(stopped, '$.by') = 'kamar') THEN stopped ELSE `+kamarStop+` END,
+		stopped = CASE WHEN NOT ? THEN ''
+			WHEN stopped != '' AND json_extract(stopped, '$.by') != 'kamar' AND ? THEN stopped
+			WHEN stopped != '' AND json_extract(stopped, '$.by') = 'kamar' AND (? = '' OR json_extract(stopped, '$.reason') = ?) THEN stopped
+			ELSE `+kamarStop+` END,
 		`+worked+` WHERE id = ?`,
-		state, string(report), failure, now, short, state == Cancelled, partOf(why), now, why, now, id)
+		state, string(report), failure, now, short, state == Cancelled, why, why, partOf(why), now, why, now, id)
 	if err != nil {
 		return err
 	}

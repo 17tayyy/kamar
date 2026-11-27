@@ -156,3 +156,23 @@ func TestATaskStoppedBeforeKamarKeptWhoHasNone(t *testing.T) {
 		t.Errorf("an old cancelled task = %+v, %v", got, err)
 	}
 }
+
+func TestAFailedPublishingAfterKamarStoppedATaskBecomesItsReason(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "a", Text: "x"})
+	s.Claim()
+	why := "the reviewer still finds problems after 2 rounds: a.go:3 nil map"
+	report := json.RawMessage(`{"Why":"` + why + `"}`)
+	s.Finish(task.ID, NeedsHuman, report, why)
+	first := stopOf(t, s, task.ID)
+	// Finishing it again for the same reason keeps the stop as it was.
+	s.Finish(task.ID, NeedsHuman, report, why)
+	if got := stopOf(t, s, task.ID); got != first {
+		t.Errorf("the same reason again made the stop %+v, not %+v", got, first)
+	}
+	failed := why + "; publishing: github: connect GitHub in kamar's settings"
+	s.Finish(task.ID, NeedsHuman, report, failed)
+	if got := stopOf(t, s, task.ID); got.By != StopByKamar || got.Name != PartPublish || got.Reason != failed {
+		t.Errorf("after publishing failed the stop is %+v", got)
+	}
+}

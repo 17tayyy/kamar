@@ -1156,3 +1156,23 @@ func TestAsksForAnotherTokenOnceWhenTheDownloadGets401(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyTheFirstStartOfANewVersionJustUpdated(t *testing.T) {
+	r := newRig(t)
+	r.install()
+	next := r.updater(newSHA[:7])
+	if next.JustUpdated() {
+		t.Error("the new version just updated before it started")
+	}
+	next.Started()
+	if !next.JustUpdated() {
+		t.Error("the first start of the new version did not just update")
+	}
+	next.Started()
+	if next.JustUpdated() {
+		t.Error("a second start on trial, as after a crash, still says it just updated")
+	}
+	if r.updater(oldSHA[:7]).JustUpdated() {
+		t.Error("another version says it just updated")
+	}
+}
