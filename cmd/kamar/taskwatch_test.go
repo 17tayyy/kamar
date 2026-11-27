@@ -97,8 +97,7 @@ func watchAs(t *testing.T, session string, args ...string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	ended := false
-	onWatch = func(w *taskWatch) { w.checked = func(over bool) { ended = over; cancel() } }
-	defer func() { onWatch = nil }()
+	ctx = context.WithValue(ctx, watchChecked{}, func(over bool) { ended = over; cancel() })
 	cmd := newRootCmd()
 	cmd.SetContext(ctx)
 	var out, errs bytes.Buffer

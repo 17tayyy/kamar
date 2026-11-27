@@ -58,10 +58,10 @@ On a computer connected with kamar worker connect it watches that server's tasks
 				return err
 			}
 			w.out, w.errs = cmd.OutOrStdout(), cmd.ErrOrStderr()
-			if onWatch != nil {
-				onWatch(&w)
-			}
 			ctx := cmd.Context()
+			if checked, ok := ctx.Value(watchChecked{}).(func(over bool)); ok {
+				w.checked = checked
+			}
 			if !local {
 				if wc, err := loadWorker(); err == nil {
 					c := wc.client()
@@ -95,8 +95,9 @@ On a computer connected with kamar worker connect it watches that server's tasks
 	return cmd
 }
 
-// onWatch, when set, sees each watch kamar watch starts, before it runs.
-var onWatch func(*taskWatch)
+// watchChecked is the key of a func(over bool) in kamar watch's context that hears after each look at the tasks
+// whether the watch is over: from outside, a watch that ended on its own and one cut short look the same.
+type watchChecked struct{}
 
 // taskWatch prints a line for each change that asks something of the user in the tasks it watches: those the session
 // follows, or those its flags name.

@@ -283,8 +283,8 @@ func (c *conflictWorld) queuedToCatchUp(t *testing.T) store.Task {
 	return before
 }
 
-// serve runs kamar's queue on the task until its agent starts or the task is no longer queued, and says whether its
-// agent started and how many times kamar went to push.
+// serve runs kamar's queue on the task until its agent starts or the task is given back without running, and says
+// whether its agent started and how many times kamar went to push.
 func (c *conflictWorld) serve(t *testing.T) (started bool, pushes int) {
 	t.Helper()
 	var mu sync.Mutex
@@ -302,7 +302,8 @@ func (c *conflictWorld) serve(t *testing.T) (started bool, pushes int) {
 		Say: func(s string) { mu.Lock(); *c.said = append(*c.said, s); mu.Unlock() }}
 	go func() {
 		for ctx.Err() == nil {
-			if task, _ := c.store.Get(c.taskID); task.State != store.Queued {
+			// A task that runs is the agent's start to wait for, which OnStart hears.
+			if task, _ := c.store.Get(c.taskID); task.State != store.Queued && task.State != store.Running {
 				cancel()
 				return
 			}
