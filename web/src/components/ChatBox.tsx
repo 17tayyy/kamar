@@ -256,15 +256,15 @@ export function Composer({
       )}
       <div className="ch-box-row">
         <div className="ch-plus-wrap">
-          <button type="button" className="ch-plus" onClick={() => setPlus(!plus)} aria-label={t("chat.attach.more")} aria-expanded={plus}>
+          <button type="button" className="ch-plus" onMouseDown={keepFocus} onClick={() => setPlus(!plus)} aria-label={t("chat.attach.more")} aria-expanded={plus}>
             <Plus size={18} />
           </button>
           {plus && (
             <div className="wong-menu-pop ch-plus-pop" role="menu">
-              <button role="menuitem" type="button" onClick={attach}>
+              <button role="menuitem" type="button" onMouseDown={keepFocus} onClick={attach}>
                 <Paperclip size={15} /> {t("chat.attach")}
               </button>
-              <button role="menuitem" type="button" onClick={startMention}>
+              <button role="menuitem" type="button" onMouseDown={keepFocus} onClick={startMention}>
                 <AtSign size={15} /> {t("chat.mention")}
               </button>
             </div>
@@ -339,6 +339,12 @@ export function Composer({
       </div>
     </ComposerPrimitive.Root>
   );
+}
+
+// keepFocus leaves the focus in the box when one of its buttons is pressed: on a phone, taking it away would close the
+// keyboard, and the page, shorter or taller at once, would move the button from under the finger.
+function keepFocus(e: React.MouseEvent) {
+  e.preventDefault();
 }
 
 const kindIcons: Record<MentionKind, typeof FileText> = {
