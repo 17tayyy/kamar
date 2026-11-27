@@ -388,6 +388,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Live    *liveView           `json:"live_changes"`
 		Decide  *pullDecisionsView  `json:"pull_decisions"`
 		Inbox   *config.InboxReview `json:"inbox_review"`
+		Update  *struct {
+			MaxHold string `json:"max_hold"`
+		} `json:"update"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -442,6 +445,13 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if d.On && len(d.Kinds) == 0 {
 			fail(w, http.StatusBadRequest, errors.New("say at least one kind of decision to ask about, or turn it off"))
+			return
+		}
+	}
+	if u := in.Update; u != nil {
+		u.MaxHold = strings.TrimSpace(u.MaxHold)
+		if d, err := time.ParseDuration(u.MaxHold); u.MaxHold != "" && (err != nil || d < 0 || d > 24*time.Hour) {
+			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time from 0 to 24h, such as 15m", u.MaxHold))
 			return
 		}
 	}
@@ -503,6 +513,12 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 				c.Chat.Dictation = was.Dictation
 			case !*in.Chat.Dictation:
 				c.Chat.Dictation = in.Chat.Dictation
+			}
+		}
+		if u := in.Update; u != nil {
+			c.Update.MaxHold = u.MaxHold
+			if d, err := time.ParseDuration(u.MaxHold); err == nil && d == config.DefaultUpdateHold {
+				c.Update.MaxHold = ""
 			}
 		}
 		if in.OOM != nil {

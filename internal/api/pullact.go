@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -108,7 +109,9 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		if method != "merge" && method != "rebase" {
 			method = "squash"
 		}
+		done := s.Work.Start(busy.Merge)
 		err = c.Merge(ctx, repo, number, method, in.SHA)
+		done()
 	case "automerge", "automerge_off":
 		method := in.Method
 		if method != "merge" && method != "rebase" {

@@ -457,6 +457,9 @@ export interface Status {
   repos: { repo: string; source: string; project?: string; last_read_from_github?: string; ci?: BranchCI; on_merge?: boolean }[];
   queue_paused_since?: string;
   queue_paused_why?: string;
+  // update is a new version of kamar that waits for what runs on kamar's server to end, by kind, and since when that
+  // holds what would start there.
+  update?: { version: string; since?: string; here?: Record<string, number>; waits_for: string; holding_since?: string; max_hold?: string };
 }
 
 export interface RepoSetting {
@@ -565,6 +568,11 @@ export interface ServerUpdate {
   installed_at?: string;
   trying?: string;
   waiting?: string;
+  waiting_since?: string;
+  // here is what runs on kamar's server, by kind, which the waiting version waits for.
+  here?: Record<string, number>;
+  holding_since?: string;
+  max_hold: string;
   problem?: string;
   problem_at?: string;
   failed?: string[];

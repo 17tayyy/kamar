@@ -408,6 +408,9 @@ CREATE TABLE pull_answers (
 );`, `
 ALTER TABLE pull_answers ADD COLUMN instead TEXT NOT NULL DEFAULT '';
 ALTER TABLE pull_answers ADD COLUMN kind TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN named INTEGER NOT NULL DEFAULT 0;`, `
 ALTER TABLE tasks ADD COLUMN stopped TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.

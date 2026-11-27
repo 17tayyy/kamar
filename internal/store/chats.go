@@ -27,6 +27,7 @@ const (
 // on the user's computer of that name, through its paired Device; in the checkout of Repo, or the home folder when
 // empty; with Model and Permission, in Claude Code's Session. Running says its Claude Code runs now, and Lost that the
 // computer it ran on went off in the middle, which leaves it to read only. Follows is the conversation it goes on from.
+// Pinned keeps it above the others in the list, and Archived out of it, kept whole.
 type ClaudeChat struct {
 	ID         string    `json:"id"`
 	Title      string    `json:"title"`
@@ -40,6 +41,8 @@ type ClaudeChat struct {
 	Running    bool      `json:"running"`
 	Lost       bool      `json:"lost,omitempty"`
 	Follows    string    `json:"follows,omitempty"`
+	Pinned     bool      `json:"pinned,omitempty"`
+	Archived   bool      `json:"archived,omitempty"`
 	CostUSD    float64   `json:"cost_usd"`
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
@@ -65,13 +68,13 @@ type ChatCommand struct {
 // ErrNoChat marks a conversation the store does not have.
 var ErrNoChat = errors.New("no such conversation")
 
-const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at`
+const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at, pinned, archived`
 
 func scanChat(row interface{ Scan(...any) error }) (ClaudeChat, error) {
 	var c ClaudeChat
 	var created, updated string
 	err := row.Scan(&c.ID, &c.Title, &c.Machine, &c.Device, &c.Repo, &c.Model, &c.Permission, &c.Session, &c.State, &c.Running,
-		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated)
+		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated, &c.Pinned, &c.Archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNoChat
 	}
@@ -93,9 +96,9 @@ func (s *Store) AddChat(c ClaudeChat) (ClaudeChat, error) {
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			c.ID, c.Title, c.Machine, c.Device, c.Repo, c.Model, c.Permission, c.Session, c.State, c.Running, c.Lost, c.Follows, c.CostUSD,
-			nano(now), nano(now))
+			nano(now), nano(now), c.Pinned, c.Archived)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -111,6 +114,12 @@ func (s *Store) GetChat(id string) (ClaudeChat, error) {
 // Chats are the conversations, the latest changed first, up to limit.
 func (s *Store) Chats(limit int) ([]ClaudeChat, error) {
 	return s.chats(`SELECT `+chatColumns+` FROM chats ORDER BY updated_at DESC, id LIMIT ?`, limit)
+}
+
+// ListChats are the conversations the list shows, the pinned first and then the latest changed, up to limit: the
+// archived ones when archived says so, or else the others.
+func (s *Store) ListChats(limit int, archived bool) ([]ClaudeChat, error) {
+	return s.chats(`SELECT `+chatColumns+` FROM chats WHERE archived = ? ORDER BY pinned DESC, updated_at DESC, id LIMIT ?`, archived, limit)
 }
 
 // RunningChats are the conversations whose Claude Code runs, or was started, on the paired device, or on kamar's
@@ -189,13 +198,35 @@ func (s *Store) SetChatSession(id, session, model string) error {
 	return s.updateChat(id, `session = ?, model = ?`, session, model)
 }
 
-// SetChatTitle gives the conversation a title: over the one it has when replace says so, or else only when it has none.
+// SetChatTitle gives the conversation a title: over the one it has when replace says so, or else only when it has none;
+// never over one the user gave it.
 func (s *Store) SetChatTitle(id, title string, replace bool) error {
 	if replace {
-		return s.updateChat(id, `title = ?`, title)
+		_, err := s.db.Exec(`UPDATE chats SET title = ?, updated_at = ? WHERE id = ? AND named = 0`, title, nano(time.Now()), id)
+		return err
 	}
 	_, err := s.db.Exec(`UPDATE chats SET title = ? WHERE id = ? AND title = ''`, title, id)
 	return err
+}
+
+// RenameChat gives the conversation the user's title, which Claude Code's no longer replaces, leaving when it changed
+// as it was.
+func (s *Store) RenameChat(id, title string) error {
+	res, err := s.db.Exec(`UPDATE chats SET title = ?, named = 1 WHERE id = ?`, title, id)
+	return affected(res, err, ErrNoChat)
+}
+
+// SetChatPinned keeps the conversation above the others in the list, or not. It leaves when it changed as it was, as
+// the list orders by it.
+func (s *Store) SetChatPinned(id string, pinned bool) error {
+	res, err := s.db.Exec(`UPDATE chats SET pinned = ? WHERE id = ?`, pinned, id)
+	return affected(res, err, ErrNoChat)
+}
+
+// SetChatArchived takes the conversation out of the list, or puts it back, leaving when it changed as it was.
+func (s *Store) SetChatArchived(id string, archived bool) error {
+	res, err := s.db.Exec(`UPDATE chats SET archived = ? WHERE id = ?`, archived, id)
+	return affected(res, err, ErrNoChat)
 }
 
 // SetChatCost keeps what the conversation cost so far.
@@ -377,5 +408,13 @@ func (s *Store) DropChatCommands(chat string) error {
 func (s *Store) RunningOn(machine string) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE machine = ? AND state = ?`, machine, Running).Scan(&n)
+	return n, err
+}
+
+// RunningHere is how many tasks run on kamar's server itself, which stopping kamar serve cuts; those of the user's
+// computers go on there.
+func (s *Store) RunningHere() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE worker = '' AND state = ?`, Running).Scan(&n)
 	return n, err
 }

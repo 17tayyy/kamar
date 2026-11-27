@@ -285,7 +285,8 @@ func (c Chat) AttachLimit() int {
 func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
 
 // Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,
-// looking every Every, once no task runs; if tasks still run after Wait, it pauses the queue until they end. API is
+// looking every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
+// starts nothing of its own for up to MaxHold, while the user's computers go on. API is
 // GitHub's API, or another address that stands for it, which gets no token.
 type Update struct {
 	On     bool   `yaml:"on,omitempty" json:"on"`
@@ -293,7 +294,10 @@ type Update struct {
 	Branch string `yaml:"branch,omitempty" json:"branch"`
 	Every  string `yaml:"every,omitempty" json:"every"`
 	Wait   string `yaml:"wait,omitempty" json:"wait"`
-	API    string `yaml:"api,omitempty" json:"api,omitempty"`
+	// MaxHold is the longest kamar keeps its server from starting tasks and conversations while it waits for those
+	// that run there to end, to update itself.
+	MaxHold string `yaml:"max_hold,omitempty" json:"max_hold"`
+	API     string `yaml:"api,omitempty" json:"api,omitempty"`
 }
 
 // What kamar serve updates itself from, and how often, unless kamar.yaml says otherwise.
@@ -302,6 +306,7 @@ const (
 	DefaultUpdateBranch = "main"
 	DefaultUpdateEvery  = 5 * time.Minute
 	DefaultUpdateWait   = 30 * time.Minute
+	DefaultUpdateHold   = 15 * time.Minute
 )
 
 // From is the repository the builds come from, as owner/name, and their branch.
@@ -324,12 +329,21 @@ func (u Update) Interval() time.Duration {
 	return DefaultUpdateEvery
 }
 
-// Patience is how long kamar waits for a moment with no task running before it pauses the queue.
+// Patience is how long kamar waits for a moment with nothing running on its server before it holds what would start
+// there.
 func (u Update) Patience() time.Duration {
 	if d, err := time.ParseDuration(u.Wait); err == nil && d >= 0 {
 		return d
 	}
 	return DefaultUpdateWait
+}
+
+// Hold is the longest kamar holds what would start on its server while it waits to update itself.
+func (u Update) Hold() time.Duration {
+	if d, err := time.ParseDuration(u.MaxHold); err == nil && d >= 0 {
+		return d
+	}
+	return DefaultUpdateHold
 }
 
 // Learns says whether the agents of tasks say at the end what they learned.

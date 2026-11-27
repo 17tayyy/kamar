@@ -218,12 +218,17 @@ With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minute
 run of CI on a push to `main` of `17tayyy/kamar` that passed and kept the build as an artifact,
 and installs it when GitHub's comparison says its commit comes after the one that runs; it never
 goes back that way. `repo`, `branch`, `every` and `wait` change where and how often it looks.
-It waits for a moment with no task running anywhere, and pauses the queue meanwhile; when tasks
-still run after `wait` (30m by default), it pauses the queue, saying why, and waits for them to
-end. It cuts none. Then it downloads the build, checks it against its `SHA256SUMS` and that its
+It waits only for what a restart of `kamar serve` cuts: the tasks and the conversations that run
+on the server itself, and what the server is doing, such as a merge, a publication or a summary.
+The tasks of your computers go on there while it restarts and report to it once it answers, so
+they hold nothing, and your computers keep taking tasks all along. When something still runs on
+the server after `wait` (30m by default), the server starts no task or conversation of its own,
+saying why, for up to `max_hold` (15m by default, also in Settings, Server); past that it goes on,
+and the update waits until nothing runs there. It cuts nothing. The status of the queue in the
+web says which version waits, for what, and since when the server is held. Then it downloads the build, checks it against its `SHA256SUMS` and that its
 kamar says the version expected, puts `dist/` in the data folder, renames the new kamar over its
 own program, keeping the one before as `<program>.prev`, and runs it in its stead. The new kamar
-resumes the queue once it answers, if the update paused it.
+lets the server start its own tasks again once it answers.
 
 A version that does not answer within two minutes, stops before it does, or starts a fourth
 time while on trial, as when systemd restarts it again and again, gives way to the one before,

@@ -20,6 +20,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/desktop"
@@ -71,6 +72,8 @@ type Server struct {
 	WakeWatcher func()
 	// Revert, when set, opens the pull request that undoes one kamar merged by itself, with the user's reason.
 	Revert func(ctx context.Context, name string, number int, reason string) (github.Opened, error)
+	// Work counts what kamar's server does itself, such as merging or writing a summary, which its updates wait for.
+	Work *busy.Work
 	// Holding, when set, says whether the Claude plan is so used that no task may start, on a computer either.
 	Holding func() bool
 	// OnFinish, when set, hears of each task a computer ran once it ended, as the queue's own do.
@@ -219,14 +222,14 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/tasks/{id}/messages", s.taskMessages)
 	paired("POST /api/tasks/{id}/cancel", s.asUser(s.tool("cancel_task", pathAndMaybe("id"))))
 	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
-	paired("POST /api/tasks/{id}/publish", s.tool("publish_task", path("id")))
+	paired("POST /api/tasks/{id}/publish", s.doing(busy.Publish, s.tool("publish_task", path("id"))))
 	paired("POST /api/tasks/{id}/answer", s.asUser(s.tool("answer_task", pathAnd("id"))))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
 	paired("GET /api/pulls/{owner}/{name}/{number}/changes", s.pullChanges)
 	paired("GET /api/pulls/{owner}/{name}/{number}/activity", s.pullActivity)
 	paired("POST /api/pulls/{owner}/{name}/{number}/act", s.actOnPull)
-	paired("POST /api/pulls/{owner}/{name}/{number}/revert", s.revertPull)
+	paired("POST /api/pulls/{owner}/{name}/{number}/revert", s.doing(busy.Revert, s.revertPull))
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
 	paired("POST /api/pulls/{owner}/{name}/{number}/changes", s.askChanges)
 	paired("GET /api/pulls/{owner}/{name}/{number}/decisions", s.pullDecisions)
@@ -269,6 +272,9 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)
 	paired("POST /api/chats/{id}/close", s.closeChat)
 	paired("POST /api/chats/{id}/continue", s.continueChat)
+	paired("POST /api/chats/{id}/title", s.renameChat)
+	paired("POST /api/chats/{id}/pin", s.pinChat)
+	paired("POST /api/chats/{id}/archive", s.archiveChat)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)
@@ -818,4 +824,12 @@ func (s *Server) downloadDesktopApp(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(exe)))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(exe)
+}
+
+// doing counts h as kind of what kamar's server does itself while it answers.
+func (s *Server) doing(kind string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		defer s.Work.Start(kind)()
+		h(w, r)
+	}
 }

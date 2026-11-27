@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
@@ -104,7 +105,8 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			defer k.Close()
-			up.Queue = storeQueue{k.store}
+			here := &storeQueue{s: k.store, work: &busy.Work{}}
+			up.Queue = here
 			f, err := af.factory(k.data, nil)
 			if err != nil {
 				return err
@@ -206,6 +208,7 @@ func newServeCmd() *cobra.Command {
 			apps.ShelvesFor, apps.DecisionsFor = st.ShelvesFor, st.DecisionsFor
 			chats := &chat.Host{Binary: af.claude, Data: k.data}
 			apps.RunChats(chats)
+			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
@@ -258,7 +261,7 @@ func newServeCmd() *cobra.Command {
 				}
 				go func() {
 					defer close(watched)
-					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake)
+					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake, here.work)
 				}()
 			} else {
 				close(watched)
@@ -447,15 +450,39 @@ func answers(ctx context.Context, ln net.Listener) error {
 	return nil
 }
 
-// storeQueue is kamar's queue, for its updates.
-type storeQueue struct{ s *store.Store }
-
-func (q storeQueue) Running() (int, error) {
-	ts, err := q.s.Running()
-	return len(ts), err
+// storeQueue is kamar's queue, for its updates: what runs on kamar's server itself are its own tasks and
+// conversations, and what work counts.
+type storeQueue struct {
+	s     *store.Store
+	work  *busy.Work
+	chats *chat.Host
 }
 
-func (q storeQueue) Paused() (bool, string, error) {
+func (q *storeQueue) Here() (map[string]int, error) {
+	here := q.work.Now()
+	if here == nil {
+		here = map[string]int{}
+	}
+	n, err := q.s.RunningHere()
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		here[upgrade.Tasks] = n
+	}
+	if q.chats != nil {
+		if n := q.chats.Busy(); n > 0 {
+			here[upgrade.Chats] = n
+		}
+	}
+	return here, nil
+}
+
+func (q *storeQueue) Held() (bool, time.Time, string, error) { return q.s.ServerHeld() }
+func (q *storeQueue) Hold(why string) error                  { return q.s.HoldServer(why) }
+func (q *storeQueue) Release() error                         { return q.s.HoldServer("") }
+
+func (q *storeQueue) Paused() (bool, string, error) {
 	paused, _, err := q.s.Paused()
 	if err != nil || !paused {
 		return paused, "", err
@@ -464,5 +491,4 @@ func (q storeQueue) Paused() (bool, string, error) {
 	return paused, why, err
 }
 
-func (q storeQueue) Pause(why string) error { return q.s.PauseFor(true, why) }
-func (q storeQueue) Resume() error          { return q.s.PauseFor(false, "") }
+func (q *storeQueue) Resume() error { return q.s.PauseFor(false, "") }
