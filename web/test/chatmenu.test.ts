@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClaudeChat } from "../src/chat.ts";
-import { byPlace, chatActions, closeAsks, plainText, resumeCommand, toolCopies } from "../src/chatmenu.ts";
+import { byPlace, chatActions, closeAsks, plainText, resumeCommand, toolCopies, toolsOf } from "../src/chatmenu.ts";
 
 const chat = (over: Partial<ClaudeChat> = {}): ClaudeChat => ({
   id: "c1",
@@ -86,4 +86,11 @@ test("a message's text reads without its Markdown marks", () => {
     plainText(md),
     ["Two files", "", "Run make test and see the docs, not that.", "- one", "done", "a quote", "a\tb", "1\t2", "echo **as is**", "snake_case_name stays, 2*3*4 too"].join("\n"),
   );
+});
+
+test("the tool each one uses comes from the list and from the archived ones, which may still run", () => {
+  const list = [chat({ id: "a", tool: "Bash" }), chat({ id: "b" })];
+  const archived = [chat({ id: "c", archived: true, tool: "Read" })];
+  assert.deepEqual(toolsOf(list, archived), { a: "Bash", c: "Read" });
+  assert.deepEqual(toolsOf(list, undefined), { a: "Bash" });
 });

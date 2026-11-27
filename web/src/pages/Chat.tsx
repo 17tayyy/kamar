@@ -15,7 +15,7 @@ import { asSent, BoxProvider, boxStateKeys, Composer, useBox, useDrop, type Box 
 import { ConvItems } from "../components/ChatMenu";
 import { ChatFiles, page, ThreadAsk, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
 import { contextMenu } from "../components/ContextMenu";
-import { byPlace } from "../chatmenu";
+import { byPlace, toolsOf } from "../chatmenu";
 import { withMentions } from "../mention";
 import { usePhone } from "./Settings";
 import { Keys } from "../components/Keys";
@@ -80,7 +80,7 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
   const [renaming, setRenaming] = useState("");
   // The tool each one uses now comes with the list, and then as kamar tells it.
   const [tools, setTools] = useState<Record<string, string>>({});
-  useEffect(() => setTools(Object.fromEntries((chats || []).filter((c) => c.tool).map((c) => [c.id, c.tool!]))), [chats]);
+  useEffect(() => setTools(toolsOf(chats, archive)), [chats, archive]);
   useLive((e) => {
     if (e.type !== "chat") return;
     const { id, tool } = e.data as { id: string; tool: string };

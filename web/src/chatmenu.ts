@@ -20,6 +20,12 @@ export function closeAsks(c: ClaudeChat): boolean {
 
 export const resumeCommand = (c: ClaudeChat) => (c.session ? `claude --resume ${c.session}` : "");
 
+// toolsOf is the tool each conversation of the lists given uses now, as the lists bring it: those of the list and of
+// the archived ones, which may still run.
+export function toolsOf(...lists: (ClaudeChat[] | undefined)[]): Record<string, string> {
+  return Object.fromEntries(lists.flatMap((l) => l || []).filter((c) => c.tool).map((c) => [c.id, c.tool!]));
+}
+
 // byPlace splits the list into the pinned conversations and the rest, each in the order it came.
 export function byPlace(chats: ClaudeChat[]): { pinned: ClaudeChat[]; rest: ClaudeChat[] } {
   return { pinned: chats.filter((c) => c.pinned), rest: chats.filter((c) => !c.pinned) };
