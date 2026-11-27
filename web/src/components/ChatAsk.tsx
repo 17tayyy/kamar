@@ -131,7 +131,7 @@ function PermissionCard({ chat, ask, keys, lead: focus, onWrite, onAnswered }: {
   }, [keys]);
 
   return (
-    <div className="ch-ask" role="group" aria-label={permissionTitle(ask)}>
+    <div className="ch-ask" role="group" aria-label={permissionTitle(ask)} data-ask={ask.request}>
       <div className="ch-ask-head">
         <span className="ch-ask-icon">
           <ShieldQuestionMark size={15} />

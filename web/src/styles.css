@@ -16000,6 +16000,16 @@ a.ag-row.on:hover {
   gap: 8px;
 }
 
+.ch-box-now {
+  display: none;
+}
+
+.ch-send.held {
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--hair) var(--line-2);
+  color: var(--text-2);
+}
+
 .ch-head-titles {
   display: flex;
   align-items: center;
@@ -16310,8 +16320,9 @@ a.ch-said-chip:hover {
 
   .ch-head {
     gap: 2px;
-    height: 54px;
-    padding: 0 6px;
+    height: auto;
+    min-height: 54px;
+    padding: 4px 6px;
   }
 
   .ch-back,
@@ -16333,9 +16344,15 @@ a.ch-said-chip:hover {
   }
 
   .ch-head h1 {
+    display: -webkit-box;
     max-width: 100%;
     margin: 0;
     font-size: 15px;
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .ch-head-sub {
@@ -16517,6 +16534,11 @@ a.ch-said-chip:hover {
 
   .ch-box-said {
     margin: 0 0 8px;
+  }
+
+  .ch-box-now {
+    display: flex;
+    margin: 0 0 8px 4px;
   }
 
   .ch-mentions {

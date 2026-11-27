@@ -3,8 +3,8 @@ import { ArrowUp, AtSign, BookOpen, FileText, GitPullRequest, Mic, Paperclip, Pl
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { api, type PullLine, type Release, type TaskLine } from "../api";
 import { fileSize, isImage, readFile, tooMuch, type Picked } from "../attach";
-import type { ChatFile } from "../chat";
-import { locale, t } from "../i18n";
+import type { BoxState, ChatFile } from "../chat";
+import { locale, t, type Key } from "../i18n";
 import { mentionName, mentionQuery, mentionRef, pickMention, type Mention, type MentionKind } from "../mention";
 import { link } from "../router";
 import { toast } from "./Toast";
@@ -118,19 +118,16 @@ export function BoxProvider({ box, sendFiles, dictation, children }: { box: Box;
 
 // Composer is the box to write to Claude: Enter sends and Shift+Enter goes to a new line; @ looks for something of
 // kamar's to mention; files come with the clip, dropped or pasted; the microphone dictates where the browser turns
-// speech into text on the device. While Claude answers, a button stops it, and it says what Claude does.
-// While Claude waits on the user, question says it asks rather than wants a permission, and onStop stops the turn
-// beside Send.
+// speech into text on the device. While Claude answers, a button stops it, and now says what Claude does or waits on.
+// While Claude waits on the user, onStop stops the turn beside Send.
 export function Composer({
   placeholder,
-  state,
-  question,
+  now,
   onStop,
   tools,
 }: {
   placeholder: string;
-  state?: string;
-  question?: boolean;
+  now?: BoxState;
   onStop?: () => void;
   tools?: ReactNode;
 }) {
@@ -213,7 +210,7 @@ export function Composer({
     </button>
   );
   const stop = onStop && (
-    <button type="button" className="ch-send stop" onClick={onStop} aria-label={t("chat.stop")} title={t("chat.stop")}>
+    <button type="button" className="ch-send stop held" onClick={onStop} aria-label={t("chat.stopTurn")} title={t("chat.stopTurn")}>
       <Square size={11} fill="currentColor" />
     </button>
   );
@@ -229,6 +226,15 @@ export function Composer({
       <Mic size={15} />
     </button>
   );
+  const said = dictate.on ? (
+    <span className="ch-state listening">
+      <span className="ch-dot" /> {t("chat.dictate.on")}
+    </span>
+  ) : now ? (
+    <span className={"ch-state" + (now === "answering" ? "" : " waiting")}>
+      <span className="ch-dot" /> {t(boxStateKeys[now])}
+    </span>
+  ) : null;
   return (
     <ComposerPrimitive.Root
       className={"ch-box" + (tools ? " with-tools" : "")}
@@ -254,6 +260,7 @@ export function Composer({
           ))}
         </div>
       )}
+      {said && <div className="ch-box-now">{said}</div>}
       <div className="ch-box-row">
         <div className="ch-plus-wrap">
           <button type="button" className="ch-plus" onMouseDown={keepFocus} onClick={() => setPlus(!plus)} aria-label={t("chat.attach.more")} aria-expanded={plus}>
@@ -318,19 +325,7 @@ export function Composer({
         </span>
         {tools}
         <span className="ch-box-end">
-          {dictate.on ? (
-            <span className="ch-state listening">
-              <span className="ch-dot" /> {t("chat.dictate.on")}
-            </span>
-          ) : state === "waiting" ? (
-            <span className="ch-state waiting">
-              <span className="ch-dot" /> {question ? t("chat.waitingAnswer") : t("chat.waitingYou")}
-            </span>
-          ) : state === "answering" ? (
-            <span className="ch-state">
-              <span className="ch-dot" /> {t("chat.answering")}
-            </span>
-          ) : null}
+          {said}
           <span className="ch-send-desk">
             {stop}
             {send}
@@ -340,6 +335,14 @@ export function Composer({
     </ComposerPrimitive.Root>
   );
 }
+
+// boxStateKeys are the words for what the box says of the conversation.
+export const boxStateKeys: Record<Exclude<BoxState, "">, Key> = {
+  asks: "chat.box.asks",
+  permission: "chat.waitingYou",
+  waiting: "chat.box.yourTurn",
+  answering: "chat.answering",
+};
 
 // keepFocus leaves the focus in the box when one of its buttons is pressed: on a phone, taking it away would close the
 // keyboard, and the page, shorter or taller at once, would move the button from under the finger.
