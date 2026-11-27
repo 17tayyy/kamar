@@ -54,9 +54,12 @@ interface Room {
 
 function useRoom(chats: ClaudeChat[] | undefined): Room | undefined {
   const { data: machines } = useData<Machine[]>("/machines");
+  // An archived conversation still takes its slot while its Claude Code runs.
+  const { data: archived } = useData<ClaudeChat[]>("/chats?archived=1");
   const settings = useChatSettings();
   if (!machines || !settings) return undefined;
-  const running = (where: string) => (chats || []).filter((c) => c.running && c.machine === where).length;
+  const all = [...(chats || []), ...(archived || [])];
+  const running = (where: string) => all.filter((c) => c.running && c.machine === where).length;
   return {
     machines: machines.map((m) => ({ name: m.name, online: m.online, seen: m.seen, used: m.running + running(m.name), slots: m.slots })),
     server: { used: running(""), slots: settings.server_slots },
@@ -85,7 +88,7 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
   });
   const list = archived ? archive : chats;
   const shown = (list || []).filter((c) => !q || (c.title || "").toLowerCase().includes(q.toLowerCase()));
-  const { pinned, rest } = byPlace(shown);
+  const { pinned, rest } = archived ? { pinned: [], rest: shown } : byPlace(shown);
   const row = (c: ClaudeChat) => {
     const o = orbitOf(c, tools[c.id]);
     const mark = o ? <Orbit size={13} state={o} /> : <span className={"ch-dot" + (c.lost ? " lost" : "")} />;
