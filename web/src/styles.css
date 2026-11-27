@@ -12345,8 +12345,10 @@ details[open] > summary .tk-line-fold svg {
   margin-top: 0;
 }
 
-.fd-files-link {
-  margin-bottom: 8px;
+.block-link {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: normal;
 }
 
 .fd-clamp-box {
@@ -12371,6 +12373,14 @@ details[open] > summary .tk-line-fold svg {
 
 .tk-none {
   margin: 16px 0 0;
+}
+
+.tk-next-here {
+  margin-bottom: 8px;
+}
+
+.tk-next-here .block + .block {
+  margin-top: 12px;
 }
 
 .block-title + .tk-none {

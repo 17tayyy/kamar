@@ -96,9 +96,9 @@ export function taskLines(task: TaskView, w: Words): Record<Part, string> {
   };
 }
 
-export type PullPart = "decisiones" | "mirar" | "riesgos" | "zonas" | "demas" | "ficheros";
+export type PullPart = "decisiones" | "mirar" | "riesgos" | "zonas" | "demas";
 
-export const pullParts: PullPart[] = ["decisiones", "mirar", "riesgos", "zonas", "demas", "ficheros"];
+export const pullParts: PullPart[] = ["decisiones", "mirar", "riesgos", "zonas", "demas"];
 
 type Brief = NonNullable<PullView["brief"]>;
 
@@ -143,8 +143,6 @@ export function pullLines(p: PullView, decided: PullQuestions | undefined, w: Wo
   const risky = [...levels.map(([l, n]) => w.tn(("fold.risk." + l) as Key, n)), fresh ? w.tn("pull.newRisks", fresh) : "", resolved && b?.compared_with ? w.tn("pull.resolvedCount", resolved) : ""].filter(Boolean);
 
   const zones = (b?.changes || []).map((c) => c.area).filter(Boolean);
-  const adds = p.files_touched.reduce((n, f) => n + f.additions, 0);
-  const dels = p.files_touched.reduce((n, f) => n + f.deletions, 0);
 
   return {
     decisiones: decisions,
@@ -152,6 +150,5 @@ export function pullLines(p: PullView, decided: PullQuestions | undefined, w: Wo
     riesgos: risky.length ? risky.join(", ") : w.t("pull.noRisks"),
     zonas: zones.join(", "),
     demas: firstLine(b?.beyond) || firstLine(b?.mixed),
-    ficheros: w.tn("fold.filesN", p.files_touched.length) + (adds + dels ? ` · +${adds} −${dels}` : ""),
   };
 }

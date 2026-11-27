@@ -56,7 +56,7 @@ import { Topbar } from "../components/Topbar";
 import { Undo } from "../components/Undo";
 import { WorkDone } from "../components/WorkDone";
 import { at, clock, lasted, shortRepo, usd, whyText } from "../format";
-import { parts, proofCount, taskLines, taskOpens, type Part } from "../fold";
+import { parts, proofCount, taskLines, taskOpens, waits, type Part } from "../fold";
 import { t, tn, type Key } from "../i18n";
 import { link, navigate, query } from "../router";
 
@@ -298,6 +298,8 @@ export function Task({ id }: { id: string }) {
                 {fold(
                   "revisor",
                   <>
+                    {/* A task stopped for a person opens here from the Inbox: what to do with it goes with why. */}
+                    {waits(task) && <div className="tk-next-here">{next}</div>}
                     {reviewed ? (
                       [...rounds]
                         .reverse()

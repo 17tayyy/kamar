@@ -20,7 +20,6 @@ const strings: Record<string, string> = {
   "fold.risk.medium.one": "1 medium",
   "fold.risk.low": "{n} low",
   "fold.pointsN": "{n} points",
-  "fold.filesN": "{n} files",
   "pull.newRisks.one": "1 new risk",
   "pull.noRisks": "no risks",
   "task.roundsN": "{n} rounds",
@@ -149,7 +148,6 @@ test("a pull request's lines say what each block holds", () => {
     riesgos: "1 medium, 2 low, 1 new risk",
     zonas: "api, web",
     demas: "Renames the pager too.",
-    ficheros: "2 files · +15 −2",
   });
   const bare = pullLines(pull(undefined), undefined, words);
   assert.equal(bare.riesgos, "no risks");

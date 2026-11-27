@@ -482,19 +482,14 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                       )}
                     </>,
                   )}
-                {fold(
-                  "ficheros",
-                  t("pull.files"),
-                  <>
-                    <div className="fd-files-link">
-                      <a className="link" {...link(here + "?tab=changes")}>
-                        {t("pull.seeChanges")}
-                      </a>
-                    </div>
-                    <Files files={p.files_touched} />
-                  </>,
-                )}
               </div>
+              <div className="block-title">
+                {t("pull.files")} <span className="n">{p.files_touched.length}</span>
+                <a className="link block-link" {...link(here + "?tab=changes")}>
+                  {t("pull.seeChanges")}
+                </a>
+              </div>
+              <Files files={p.files_touched} />
             </div>
           </div>
           <aside className="props">
