@@ -17,6 +17,9 @@ export interface ClaudeChat {
   running: boolean;
   lost?: boolean;
   follows?: string;
+  // pinned keeps it above the others in the list, and archived out of it.
+  pinned?: boolean;
+  archived?: boolean;
   cost_usd: number;
   // tool is the tool it uses now, and failed says its last turn went wrong, as the list gives them.
   tool?: string;
