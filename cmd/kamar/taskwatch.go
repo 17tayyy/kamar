@@ -59,6 +59,9 @@ On a computer connected with kamar worker connect it watches that server's tasks
 			}
 			w.out, w.errs = cmd.OutOrStdout(), cmd.ErrOrStderr()
 			ctx := cmd.Context()
+			if checked, ok := ctx.Value(watchChecked{}).(func(over bool)); ok {
+				w.checked = checked
+			}
 			if !local {
 				if wc, err := loadWorker(); err == nil {
 					c := wc.client()
@@ -92,6 +95,10 @@ On a computer connected with kamar worker connect it watches that server's tasks
 	return cmd
 }
 
+// watchChecked is the key of a func(over bool) in kamar watch's context that hears after each look at the tasks
+// whether the watch is over: from outside, a watch that ended on its own and one cut short look the same.
+type watchChecked struct{}
+
 // taskWatch prints a line for each change that asks something of the user in the tasks it watches: those the session
 // follows, or those its flags name.
 type taskWatch struct {
@@ -107,6 +114,11 @@ type taskWatch struct {
 
 	// prWait is how long a done task waits for its pull request before its line is printed without it.
 	prWait time.Duration
+	// now and after are its clock, the real one when nil; checked, when set, hears after each check whether the
+	// watch is over.
+	now     func() time.Time
+	after   func(time.Duration) <-chan time.Time
+	checked func(over bool)
 
 	seen   map[string]string
 	held   map[string]heldLine
@@ -259,7 +271,7 @@ func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err e
 	if err != nil {
 		return false, time.Time{}, err
 	}
-	now := time.Now()
+	now := w.clock()
 	wait := w.prWait
 	if wait == 0 {
 		wait = prWait
@@ -364,13 +376,18 @@ func (w *taskWatch) run(ctx context.Context, changes <-chan struct{}) error {
 	if err != nil {
 		return err
 	}
+	w.heard(over)
 	failing := false
 	for !over {
 		var timeout <-chan time.Time
 		var timer *time.Timer
 		if !wake.IsZero() {
-			timer = time.NewTimer(time.Until(wake))
-			timeout = timer.C
+			if w.after != nil {
+				timeout = w.after(wake.Sub(w.clock()))
+			} else {
+				timer = time.NewTimer(time.Until(wake))
+				timeout = timer.C
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -394,11 +411,25 @@ func (w *taskWatch) run(ctx context.Context, changes <-chan struct{}) error {
 		failing = err != nil
 		if err == nil {
 			wake = next
+			w.heard(over)
 		} else if !wake.IsZero() {
-			wake = time.Now().Add(10 * time.Second)
+			wake = w.clock().Add(10 * time.Second)
 		}
 	}
 	return nil
+}
+
+func (w *taskWatch) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
+}
+
+func (w *taskWatch) heard(over bool) {
+	if w.checked != nil {
+		w.checked(over)
+	}
 }
 
 // newsLine is one line for a change: what came of the task, and what it asks of the user.

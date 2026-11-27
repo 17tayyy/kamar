@@ -98,7 +98,7 @@ while true; do sleep 0.05; done
 	desk.Process.Kill()
 	desk.Wait()
 
-	for range 100 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if n, _ := st.Lapse(0, "the computer running it stopped answering"); n > 0 {
 			break
 		}

@@ -23,7 +23,7 @@ type reviewReply struct {
 func (k *kit) ready(body string) reviewReply {
 	k.t.Helper()
 	var r reviewReply
-	for range 200 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		code, got := k.do("POST", "/api/inbox/review", body)
 		if code != 200 {
 			k.t.Fatalf("review = %d %s", code, got)

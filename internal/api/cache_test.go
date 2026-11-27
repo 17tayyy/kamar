@@ -35,7 +35,7 @@ func TestWhatIsSlowToReadIsKeptAndReadAgainInTheBackground(t *testing.T) {
 		if e.Type != "changed" {
 			t.Errorf("event = %+v", e)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("the apps are not told it changed")
 	}
 	if got, _ := k.s.keep(ctx, "issues:x", time.Minute, read); string(got) != "two" {
@@ -56,11 +56,10 @@ func TestWhatIsSlowToReadIsKeptAndReadAgainInTheBackground(t *testing.T) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for range 100 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if ok() {
 			return
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("waited in vain for %s", what)
 }

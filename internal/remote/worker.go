@@ -50,6 +50,7 @@ type Worker struct {
 	// Running, when set, hears the tasks the worker runs, and whether it is stopping once they end, as they change.
 	Running   func(ids []string, draining bool)
 	reporting sync.Mutex
+	now       func() time.Time
 }
 
 // Run works until ctx ends, then stops the running tasks, which records them cancelled because kamar worker was
@@ -126,13 +127,13 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		backoff = time.Second
 		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0
-		if idle && !draining.Load() && w.outdated(c) && (c.Version != triedVersion || time.Since(tried) >= wait) {
+		if idle && !draining.Load() && w.outdated(c) && (c.Version != triedVersion || w.clock().Sub(tried) >= wait) {
 			if c.Version != triedVersion {
 				triedVersion, wait = c.Version, w.retry()
 			} else {
 				wait = min(wait*2, maxRetryUpdate)
 			}
-			tried = time.Now()
+			tried = w.clock()
 			w.say("updating kamar here to the server's version, " + c.Version)
 			if err := w.Update(ctx, c.Version); err != nil {
 				w.say("kamar here could not update, and tries again in " + wait.String() + ": " + err.Error())
@@ -254,6 +255,13 @@ func plural(n int, what string) string {
 		return "1 " + what
 	}
 	return fmt.Sprintf("%d %ss", n, what)
+}
+
+func (w *Worker) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
 }
 
 // maxRetryUpdate is the longest the worker waits to try again an update that keeps failing.
