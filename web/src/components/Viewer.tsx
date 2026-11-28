@@ -24,6 +24,16 @@ const focusable = 'a[href], button:not([disabled]), video[controls], [tabindex]:
 // controlsBar is the height of the bottom of a video where its own controls take the finger, not the viewer.
 const controlsBar = 56;
 
+// hold keeps a pointer's moves and its lifting on the stage once it drags, even over the arrows or out of the window; a
+// tap is left alone, so that a video's own controls still take it.
+function hold(stage: HTMLElement, id: number) {
+  try {
+    stage.setPointerCapture(id);
+  } catch {
+    // The pointer lifted already.
+  }
+}
+
 interface Drag {
   id: number;
   x0: number;
@@ -135,6 +145,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
       drag.current = undefined;
       setShift([0, 0]);
       pinch.current = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]), m0: centre((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), from: view };
+      for (const id of pointers.current.keys()) hold(e.currentTarget, id);
     }
     setLive(true);
   }
@@ -155,6 +166,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
     const dy = e.clientY - g.y0;
     if (!g.moved && Math.hypot(dx, dy) < 6) return;
     g.moved = true;
+    hold(e.currentTarget, e.pointerId);
     if (g.from.scale > 1) {
       setView(fit({ ...g.from, x: g.from.x + dx, y: g.from.y + dy }));
       return;

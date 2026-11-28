@@ -75,8 +75,8 @@ Preconditions:
   line until the click opens it; round 2 passed and was approved. Each line of the activity has its time.
 - **Evidence.** `"goto=/tasks/$D?tab=review&part=pruebas" "wait=.evidence-shot img[alt=\"greeting.png\"]" "expect=.evidence::hola otra vez" "click=.evidence-shot" "wait=.vw img" shot=evidence-open press=Escape "gone=.vw"`.
   Proofs shows the task's text and its evidence: the screenshot opens in the viewer, and the log reads `hola otra vez`.
-- **Done when, with its proofs.** `$V browse task-done-when "goto=/tasks/$G?tab=review&part=pruebas" "expect=.tk-parts::Proofs 2/2" "expect=.scroll::Done when" "expect=.scroll::2 of 2 with their proof" "wait=.tk-shot img[alt=\"greeting.png\"]" "expect=.scroll::log.md" "expect=.scroll::Approved at the first try" shot=done-when`.
-  Each point has its file beside it, the screenshot inline.
+- **Done when, with its proofs.** `$V browse task-done-when "goto=/tasks/$G?tab=review&part=pruebas" "expect=.fd-head[aria-controls=fd-body-pruebas][aria-expanded=true]::Proofs" "expect=.scroll::Done when" "expect=.scroll::2 of 2 with their proof" "wait=.tk-shot img[alt=\"greeting-2-gl.png\"]" "wait=.tk-shot.is-video .vw-play" "expect=.scroll::1 screenshot · 1 video" "expect=.scroll::log.md" "expect=.scroll::Approved at the first try" shot=done-when`.
+  Each point has its files beside it, its screenshot and its video (first frame with ▶) inline.
 - **The viewer.** The seeded `alone` task (`$G`) left four screenshots and a video, `greeting-3-run.webm`, which its
   first point gives as proof:
   `$V browse task-viewer "goto=/tasks/$G?tab=review&part=pruebas" "click=.tk-shot.is-video" "wait=.vw video" "expect=.vw-count::3 / 5" press=ArrowLeft "wait=.vw img[alt=\"greeting-2-gl.png\"]" press=ArrowRight press=ArrowRight "expect=.vw-name::greeting-4-error.png" shot=viewer press=Escape "gone=.vw"`.
