@@ -100,7 +100,7 @@ This session hears only of the tasks it queued or follows, never of everything k
 - A task may wait for a secret, such as an API key: the user pastes it in kamar's app, on the task, where it is kept
   sealed and reaches the agent without entering any conversation. Never ask for a secret here.
 - `publish_task` opens the pull request of a task that has none; it pushes to GitHub, so only when the user asks.
-- `cancel_task` stops a task, when the user asks.
+- `cancel_task` stops a task, when the user asks; pass their reason in `reason` when they gave one.
 
 ## How you answer
 

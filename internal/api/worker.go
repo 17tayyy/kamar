@@ -118,7 +118,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if _, err := s.Store.Lapse(machineQuiet, "the computer running it stopped answering"); err != nil {
+	if _, err := s.Store.Lapse(machineQuiet); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

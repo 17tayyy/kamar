@@ -215,8 +215,11 @@ var tools = []tool{
 		Name:  "cancel_task",
 		Title: "Cancel or stop a task",
 		Description: "Take a queued task out of the queue, or stop a running one: its agent is stopped within seconds " +
-			"and the task ends cancelled, with what it did so far left in its worktree.",
-		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
+			"and the task ends cancelled, with what it did so far left in its worktree. The task keeps who stopped it, when, and the reason, if given.",
+		InputSchema: object([]string{"id"}, map[string]any{
+			"id":     str(taskArg),
+			"reason": str("Why it is stopped, in the user's words, when they said; optional."),
+		}),
 		Annotations: stops,
 		run:         cancelTask,
 	},
@@ -385,6 +388,9 @@ type taskLine struct {
 	Started *time.Time `json:"started,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
+	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
+	// command line on a computer, or kamar on its own, by its part. A task stopped before kamar kept it has none.
+	Stopped *store.Stop `json:"stopped,omitempty"`
 	// Machine is the user's computer it runs on; empty for kamar's server.
 	Machine string `json:"machine,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
@@ -443,7 +449,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
-		Publishing: t.Publishing && t.PRURL == ""}
+		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped}
 	if t.State == store.Done {
 		l.Why = t.Error
 	} else {
@@ -1203,16 +1209,20 @@ func (s *Server) Machine(name string) (string, error) {
 
 func cancelTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		ID string `json:"id"`
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
+	}
+	if len([]rune(a.Reason)) > store.MaxStopReason {
+		return nil, fmt.Errorf("the reason is too long: keep it under %d characters", store.MaxStopReason)
 	}
 	t, err := s.Store.Get(a.ID)
 	if err != nil {
 		return nil, err
 	}
-	stopping, err := s.Store.Cancel(t.ID)
+	stopping, err := s.Store.Cancel(t.ID, s.stopper(ctx, a.Reason))
 	if err != nil {
 		return nil, err
 	}
@@ -1292,7 +1302,7 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 		}
 		return out, nil
 	case factory.DoCancel:
-		if err := s.Store.Drop(t.ID); err != nil {
+		if err := s.Store.Drop(t.ID, s.stopper(ctx, "")); err != nil {
 			return nil, err
 		}
 		return map[string]any{"id": t.ID, "state": store.Cancelled, "chose": o.Label}, nil
@@ -1431,7 +1441,7 @@ func decideProposal(ctx context.Context, s *Server, args json.RawMessage) (any, 
 	default:
 		return nil, errors.New("decision is approve or reject")
 	}
-	decided, err := s.Decide(ctx, p.ID, keep, a.Start)
+	decided, err := s.Decide(store.WithStopper(ctx, s.stopper(ctx, "")), p.ID, keep, a.Start)
 	if err != nil {
 		return nil, err
 	}

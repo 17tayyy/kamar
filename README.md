@@ -58,7 +58,9 @@ repos:
   in the backlog until you start each, from its page, on the server or one of your
   computers; the app and Claude Code can also create and start at once. `kamar start <id>`
   starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
-  they went, and `kamar cancel <id>` drops one or stops it while it runs. `kamar pause`
+  they went, and `kamar cancel <id>` drops one or stops it while it runs, with `--reason`
+  saying why. Every stopped task keeps who stopped it, when and why, kamar too when it stops
+  one on its own. `kamar pause`
   keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
   same from the sidebar.
 - When a task from a Linear issue starts, a planner that only reads, with no network, first

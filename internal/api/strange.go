@@ -54,7 +54,8 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	p, err := s.Strange.Decide(r.Context(), r.PathValue("id"), in.Keep, in.Start)
+	ctx := store.WithStopper(r.Context(), store.Stop{By: store.StopByUser, Name: writer(r)})
+	p, err := s.Strange.Decide(ctx, r.PathValue("id"), in.Keep, in.Start)
 	switch {
 	case errors.Is(err, store.ErrDecided):
 		fail(w, http.StatusConflict, err)

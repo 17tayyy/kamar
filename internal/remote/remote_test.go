@@ -192,7 +192,7 @@ func TestAComputerStopsWhatItIsAskedTo(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if _, err := st.Cancel(task.ID); err != nil {
+	if _, err := st.Cancel(task.ID, store.Stop{By: store.StopByUser}); err != nil {
 		t.Fatal(err)
 	}
 	var got store.Task

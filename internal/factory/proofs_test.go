@@ -194,7 +194,7 @@ func TestAMapThatStillLacksAfterTheRoundsNeedsAPerson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Done() || !r.NeedsHuman || len(r.Rounds) != 2 || r.Why != "the evidence map still lacks proofs after 2 rounds" {
+	if r.Done() || !r.NeedsHuman || len(r.Rounds) != 2 || r.Why != `the evidence map still lacks proofs after 2 rounds: point 1, "The pager shows page 2.": the map cites no file for it, nor says why it could not be shown (and 2 more)` {
 		t.Errorf("report = %+v", r)
 	}
 	if _, err := os.Stat(filepath.Join(fk.state, "reviews")); err == nil {

@@ -1,3 +1,4 @@
+import type { TaskLine } from "./api";
 import { locale, t } from "./i18n";
 
 const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
@@ -60,14 +61,26 @@ export function hoursSince(when?: string): number {
 // whys are the reasons kamar gives, in English, why a task stopped short, and how the apps say each.
 const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^the agent left no changes$/, () => t("why.noChanges")],
+  [/^the agent stopped: (.+), in round (\d+)$/, (m) => t("why.agentStoppedRound", { what: m[1], n: m[2] })],
   [/^the agent stopped: (.+)$/, (m) => t("why.agentStopped", { what: m[1] })],
   [/^the gates still fail after (\d+|N) rounds$/, (m) => t("why.gates", { n: m[1] })],
+  [/^the gates still fail after (\d+|N) rounds: (.+)$/, (m) => t("why.gatesWhich", { n: m[1], what: m[2] })],
   [/^the reviewer changed files, which kamar undid$/, () => t("why.reviewerChanged")],
   [/^the reviewer gave no verdict: (.+)$/, (m) => t("why.noVerdict", { what: m[1] })],
   [/^the reviewer still finds problems after (\d+|N) rounds$/, (m) => t("why.reviewer", { n: m[1] })],
+  [/^the reviewer still finds problems after (\d+|N) rounds: (.+)$/, (m) => t("why.reviewerWhat", { n: m[1], what: m[2] })],
+  [/^the evidence map still lacks proofs after (\d+|N) rounds$/, (m) => t("why.proofs", { n: m[1] })],
+  [/^the evidence map still lacks proofs after (\d+|N) rounds: (.+)$/, (m) => t("why.proofsWhat", { n: m[1], what: m[2] })],
+  [/^the work map still lacks points after (\d+|N) rounds$/, (m) => t("why.workMap", { n: m[1] })],
+  [/^the work map still lacks points after (\d+|N) rounds: (.+)$/, (m) => t("why.workMapWhat", { n: m[1], what: m[2] })],
   [/^the computer running it stopped answering$/, () => t("why.computerGone")],
+  [/^the computer running it, (.+), stopped answering at (\S+)$/, (m) => t("why.computerGoneSince", { name: m[1], at: at(m[2]) })],
   [/^stopped on request$/, () => t("why.stopped")],
   [/^kamar worker was stopped on (.+)$/, (m) => t("why.workerStopped", { name: m[1] })],
+  [/^kamar stopped while it ran$/, () => t("why.restarted")],
+  [/^kamar stopped while it ran: it updated itself to (\S+)$/, (m) => t("why.updated", { version: m[1] })],
+  [/^its pull request #(\d+) still conflicts with (.+) after kamar had its agent bring it up to date (\d+) times$/, (m) => t("why.conflicts", { n: m[1], base: m[2], times: m[3] })],
+  [/^its pull request #(\d+) still conflicts with (.+): its agent did not bring it up to date$/, (m) => t("why.conflictsStill", { n: m[1], base: m[2] })],
 ];
 
 // whyText is why a task stopped short, in the apps' language when kamar knows the reason.
@@ -78,6 +91,33 @@ export function whyText(why?: string): string {
     if (m) return say(m);
   }
   return why;
+}
+
+// stopText says who stopped a task or left it short, how long ago and why, as "Stopped by you from the phone 2 hours
+// ago: no longer needed"; empty when the task is not stopped. A task stopped before kamar kept who says so.
+export function stopText(task: Pick<TaskLine, "state" | "why" | "stopped">): string {
+  const s = task.stopped;
+  if (!s) {
+    if (task.state === "cancelled" && (!task.why || task.why === "stopped on request")) return t("stop.old");
+    return "";
+  }
+  const when = ago(s.at);
+  let who: string;
+  switch (s.by) {
+    case "user":
+      who = s.name ? t("stop.byUserFrom", { name: s.name, when }) : t("stop.byUser", { when });
+      break;
+    case "session":
+      who = !s.name ? t("stop.byAnySession", { when }) : t(s.machine ? "stop.bySessionOn" : "stop.bySession", { name: s.name.slice(0, 8), machine: s.machine || "", when });
+      break;
+    case "cli":
+      who = t(s.machine ? "stop.byCLIOn" : "stop.byCLI", { machine: s.machine || "", when });
+      break;
+    default:
+      who = t(s.machine ? "stop.byKamarOn" : "stop.byKamar", { machine: s.machine || "", when });
+  }
+  const why = s.by === "kamar" ? whyText(s.reason) : s.reason?.trim() || (s.proposal ? t("why.proposal", { id: s.proposal }) : "");
+  return why ? who + ": " + why : who;
 }
 
 const units = Object.fromEntries(

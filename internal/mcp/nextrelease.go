@@ -89,6 +89,16 @@ func WithMachine(ctx context.Context, machine string) context.Context {
 	return context.WithValue(ctx, machineKey{}, machine)
 }
 
+// stopper is who a request that stops a task comes from, as the task keeps it, with why: the user from the device
+// named, or a Claude Code session from the computer it is on.
+func (s *Server) stopper(ctx context.Context, reason string) store.Stop {
+	machine, _ := ctx.Value(machineKey{}).(string)
+	if user, _ := ctx.Value(userKey{}).(bool); user {
+		return store.Stop{By: store.StopByUser, Name: machine, Reason: reason}
+	}
+	return store.Stop{By: store.StopBySession, Name: s.session(ctx), Machine: machine, Reason: reason}
+}
+
 // actor is who a request comes from, or errNoSession when it is neither the user nor a session.
 func (s *Server) actor(ctx context.Context) (store.Actor, error) {
 	machine, _ := ctx.Value(machineKey{}).(string)

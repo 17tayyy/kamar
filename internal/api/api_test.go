@@ -799,3 +799,39 @@ func TestATokenForEachOwner(t *testing.T) {
 		t.Errorf("removing Intake's token: %d %s", code, body)
 	}
 }
+
+func TestStoppingATaskFromTheAppKeepsTheDeviceAndTheReason(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	with, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "with a reason"})
+	if code, body := k.do("POST", "/api/tasks/"+with.ID+"/cancel", `{"reason":"no longer needed"}`); code != http.StatusOK || !strings.Contains(body, `"cancelled"`) {
+		t.Fatalf("cancel = %d %s", code, body)
+	}
+	code, body := k.do("GET", "/api/tasks/"+with.ID, "")
+	var got struct{ Stopped *store.Stop }
+	json.Unmarshal([]byte(body), &got)
+	if code != http.StatusOK || got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" || got.Stopped.Reason != "no longer needed" ||
+		time.Since(got.Stopped.At) > time.Minute {
+		t.Errorf("the task = %d %s", code, body)
+	}
+	without, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "without a body"})
+	if code, body := k.do("POST", "/api/tasks/"+without.ID+"/cancel", "", "Content-Type", "application/json"); code != http.StatusOK {
+		t.Fatalf("cancel without a body = %d %s", code, body)
+	}
+	if task, _ := k.s.Store.Get(without.ID); task.Stopped == nil || task.Stopped.By != store.StopByUser || task.Stopped.Reason != "" {
+		t.Errorf("a task stopped without a reason keeps %+v", task.Stopped)
+	}
+}
+
+func TestAStopApprovedInTheAppKeepsTheDevice(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Old run"})
+	p, _ := k.s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemStop, Target: task.ID}}})
+	if code, body := k.do("POST", "/api/proposals/"+p.ID+"/decide", `{"keep":[1]}`); code != http.StatusOK {
+		t.Fatalf("decide = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" || got.Stopped.Proposal != p.ID {
+		t.Errorf("the task stopped in the proposal keeps %+v", got.Stopped)
+	}
+}

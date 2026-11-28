@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -152,7 +153,8 @@ computer, where its branch is, once it is on.`,
 }
 
 func newCancelCmd() *cobra.Command {
-	return &cobra.Command{
+	var reason string
+	cmd := &cobra.Command{
 		Use:   "cancel <id>",
 		Short: "Take a queued task out of the queue, or stop a running one",
 		Args:  cobra.ExactArgs(1),
@@ -166,7 +168,11 @@ func newCancelCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			stopping, err := k.store.Cancel(t.ID)
+			if len([]rune(reason)) > store.MaxStopReason {
+				return fmt.Errorf("the reason is too long: keep it under %d characters", store.MaxStopReason)
+			}
+			host, _ := os.Hostname()
+			stopping, err := k.store.Cancel(t.ID, store.Stop{By: store.StopByCLI, Machine: host, Reason: reason})
 			if err != nil {
 				return err
 			}
@@ -178,6 +184,8 @@ func newCancelCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&reason, "reason", "", "why it is stopped, kept with the task")
+	return cmd
 }
 
 func newStartCmd() *cobra.Command {

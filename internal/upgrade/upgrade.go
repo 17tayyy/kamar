@@ -576,6 +576,13 @@ func orDefault(n, def int) int {
 	return def
 }
 
+// JustUpdated says whether this kamar is a version on trial in its first start since it was installed, which it has
+// not served before: Started has counted that start. A later start on trial, as after a crash, is not.
+func (u *Updater) JustUpdated() bool {
+	st, err := loadState(u.Data)
+	return err == nil && st.Trying != nil && st.Trying.Version == u.Version && st.Trying.Starts == 1 && !st.Trying.Served
+}
+
 // Trying says whether this kamar is a version on trial.
 func (u *Updater) Trying() bool {
 	st, err := loadState(u.Data)

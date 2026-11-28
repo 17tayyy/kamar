@@ -3028,6 +3028,32 @@ a.tl-repo:hover {
   width: min(680px, 100%);
 }
 
+.dialog.stop-dialog {
+  width: min(480px, 100%);
+}
+
+.stop-dialog-what {
+  color: var(--text);
+}
+
+.stop-dialog-task {
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog-body .big.stop-dialog-why {
+  min-height: 72px;
+}
+
+.stop-dialog-hint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 .palette-input {
   display: flex;
   align-items: center;
@@ -3938,6 +3964,16 @@ a.tl-repo:hover {
 }
 
 .row .sub.wrap {
+  white-space: normal;
+  line-height: 1.45;
+}
+
+/* The reason of a stop gets a second line before it is cut. */
+.row .sub.stop-why {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   white-space: normal;
   line-height: 1.45;
 }
