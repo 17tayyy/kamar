@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -187,7 +188,7 @@ func newApproveCmd() *cobra.Command {
 			if !ok || len(keep) == 0 {
 				return fmt.Errorf("proposal %s has items 1 to %d", p.ID, len(p.Items))
 			}
-			decided, err := s.Decide(cmd.Context(), p.ID, keep, start)
+			decided, err := s.Decide(cliStopper(cmd.Context()), p.ID, keep, start)
 			if err != nil {
 				return err
 			}
@@ -210,7 +211,7 @@ func newRejectCmd() *cobra.Command {
 				return err
 			}
 			defer k.Close()
-			decided, err := s.Decide(cmd.Context(), args[0], nil, false)
+			decided, err := s.Decide(cliStopper(cmd.Context()), args[0], nil, false)
 			if err != nil {
 				return err
 			}
@@ -218,4 +219,10 @@ func newRejectCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// cliStopper says that what a command decides stops tasks from kamar's command line on this computer.
+func cliStopper(ctx context.Context) context.Context {
+	host, _ := os.Hostname()
+	return store.WithStopper(ctx, store.Stop{By: store.StopByCLI, Machine: host})
 }

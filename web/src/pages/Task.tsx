@@ -52,10 +52,11 @@ import { StatusIcon, stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
 import { Tile } from "../components/Tile";
 import { later, toast } from "../components/Toast";
+import { stopTask } from "../components/StopTask";
 import { Topbar } from "../components/Topbar";
 import { Undo } from "../components/Undo";
 import { WorkDone } from "../components/WorkDone";
-import { at, clock, lasted, shortRepo, usd, whyText } from "../format";
+import { at, clock, lasted, shortRepo, stopText, usd, whyText } from "../format";
 import { parts, proofCount, taskLines, taskOpens, waits, type Part } from "../fold";
 import { t, tn, type Key } from "../i18n";
 import { link, navigate, query } from "../router";
@@ -898,7 +899,8 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
     case "stopping":
       return (
         <Card icon={task.state === "queued" ? Square : Bot} title={task.state === "queued" ? t("task.next.queued") : t("task.next.running")}>
-          <button className="btn danger" disabled={busy || task.state === "stopping"} onClick={() => act("cancel")}>
+          {task.state === "stopping" && stopText(task) && <div className="tk-next-what">{stopText(task)}</div>}
+          <button className="btn danger" disabled={busy || task.state === "stopping"} onClick={() => stopTask(task)}>
             <Square size={12} /> {task.state === "queued" ? t("task.cancel") : t("task.stop")}
           </button>
         </Card>
@@ -954,10 +956,11 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
       );
     }
     default: {
-      if (task.can_go_on) return <GoOn task={task} why={sentence(whyText(task.why))} />;
+      const why = sentence(stopText(task) || whyText(task.why));
+      if (task.can_go_on) return <GoOn task={task} why={why} />;
       const again = (
         <Card icon={task.state === "cancelled" ? CircleX : RotateCcw} tone={task.state === "cancelled" ? "gray" : "red"} title={stateName(task.state)}>
-          {task.why && <div className="tk-next-what">{sentence(whyText(task.why))}</div>}
+          {why && <div className="tk-next-what">{why}</div>}
           <div className="tk-next-what faint">{t("task.next.retryWhat")}</div>
           <button className="btn primary" disabled={busy} onClick={retry}>
             <RotateCcw size={13} /> {t("task.retry")}
@@ -1027,17 +1030,6 @@ function StartTask({ task }: { task: TaskView }) {
       setBusy(false);
     }
   }
-  async function drop() {
-    setBusy(true);
-    try {
-      await api(`/tasks/${task.id}/cancel`, {});
-      toast(t("toast.cancelled"), { sub: task.task });
-    } catch (e) {
-      toast((e as Error).message, { kind: "error" });
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <div className="block next">
       <div className="label">{t("pull.next")}</div>
@@ -1050,7 +1042,7 @@ function StartTask({ task }: { task: TaskView }) {
       <button className="btn primary" disabled={busy} onClick={start}>
         <Play size={13} /> {t("task.start")}
       </button>
-      <button className="btn quiet" disabled={busy} onClick={drop}>
+      <button className="btn quiet" disabled={busy} onClick={() => stopTask(task)}>
         {t("task.drop")}
       </button>
     </div>

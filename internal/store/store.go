@@ -74,6 +74,9 @@ type Task struct {
 	Plan bool `json:",omitempty"`
 	// IssueRead is the issue as kamar read it when it took the task, which tells whether the user edited the task since.
 	IssueRead string `json:",omitempty"`
+	// Stopped is who stopped the task, or left it short, when and why, until it goes on; nil for one stopped before
+	// kamar kept it.
+	Stopped *Stop `json:",omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -407,7 +410,8 @@ ALTER TABLE pull_answers ADD COLUMN instead TEXT NOT NULL DEFAULT '';
 ALTER TABLE pull_answers ADD COLUMN kind TEXT NOT NULL DEFAULT '';`, `
 ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE chats ADD COLUMN named INTEGER NOT NULL DEFAULT 0;`}
+ALTER TABLE chats ADD COLUMN named INTEGER NOT NULL DEFAULT 0;`, `
+ALTER TABLE tasks ADD COLUMN stopped TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -523,13 +527,30 @@ func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 }
 
 // Lapse marks failed the tasks running on a computer that has not said it still runs them for longer than after, as
-// when it was turned off, and returns how many.
-func (s *Store) Lapse(after time.Duration, why string) (int, error) {
-	now := stamp(time.Now())
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, `+worked+` WHERE state = ? AND worker != '' AND lease < ?`,
-		Failed, why, now, now, Running, stamp(time.Now().Add(-after)))
-	n, err := rows(res, err)
-	return int(n), err
+// when it was turned off, and returns how many. Each says which computer it was and since when it said nothing.
+func (s *Store) Lapse(after time.Duration) (int, error) {
+	before := stamp(time.Now().Add(-after))
+	type lapsed struct{ id, machine, lease string }
+	gone, err := many(s.db, `SELECT id, machine, lease FROM tasks WHERE state = ? AND worker != '' AND lease < ?`, func(row scanner) (lapsed, error) {
+		var l lapsed
+		return l, row.Scan(&l.id, &l.machine, &l.lease)
+	}, Running, before)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, l := range gone {
+		now := stamp(time.Now())
+		why := fmt.Sprintf("the computer running it, %s, stopped answering at %s", l.machine, l.lease)
+		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`
+			WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Failed, why, now, PartWorker, now, why, now, l.id, Running, before)
+		k, err := rows(res, err)
+		if err != nil {
+			return n, err
+		}
+		n += int(k)
+	}
+	return n, nil
 }
 
 // Mine reports whether a running task is run by the device worker, so that only that device records how it goes.
@@ -567,8 +588,23 @@ func (s *Store) Start(id string) error {
 // Finish records how a running task ended and its report.
 func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
 	now := stamp(time.Now())
-	_, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, reply = '', `+worked+` WHERE id = ?`,
-		state, string(report), failure, now, now, id)
+	why := failure
+	if why == "" {
+		var r struct{ Why string }
+		_ = json.Unmarshal(report, &r)
+		why = r.Why
+	}
+	// A task that ends short keeps who stopped it: a person who asked to stop it, when it ended cancelled for that, or
+	// kamar's stop while its reason holds; otherwise kamar on its own, now, as when publishing it failed after it
+	// stopped. One that is done or waits for an answer is not stopped.
+	short := state == Cancelled || state == NotDone || state == NeedsHuman || state == Failed
+	_, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, reply = '',
+		stopped = CASE WHEN NOT ? THEN ''
+			WHEN stopped != '' AND json_extract(stopped, '$.by') != 'kamar' AND ? THEN stopped
+			WHEN stopped != '' AND json_extract(stopped, '$.by') = 'kamar' AND (? = '' OR json_extract(stopped, '$.reason') = ?) THEN stopped
+			ELSE `+kamarStop+` END,
+		`+worked+` WHERE id = ?`,
+		state, string(report), failure, now, short, state == Cancelled, why, why, partOf(why), now, why, now, id)
 	if err != nil {
 		return err
 	}
@@ -613,7 +649,7 @@ func (s *Store) goOn(id, reply, by string) error {
 	case err != nil:
 		return err
 	}
-	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', finished_at = '', lease = '', publish = ''
+	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', publish = ''
 		WHERE id = ? AND state IN (?, ?, ?, ?, ?, ?)`, Queued, reply, id, Waiting, NeedsHuman, NotDone, Failed, Cancelled, Done)
 	n, err := rows(res, err)
 	if err != nil {
@@ -631,8 +667,9 @@ func (s *Store) goOn(id, reply, by string) error {
 // Hold leaves a done task to the user, needing a person for why, as when kamar no longer has its agent go on with its
 // pull request on its own. Only a done task can be held.
 func (s *Store) Hold(id, why string) error {
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ? WHERE id = ? AND state = ?`,
-		NeedsHuman, why, stamp(time.Now()), id, Done)
+	now := stamp(time.Now())
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+` WHERE id = ? AND state = ?`,
+		NeedsHuman, why, now, PartPull, now, why, id, Done)
 	return affected(res, err, fmt.Errorf("task %s is not done", id))
 }
 
@@ -678,14 +715,16 @@ func (s *Store) SetPR(id string, number int, url string) error {
 }
 
 // Cancel takes a queued task out of the queue, or asks the kamar that runs a running one to stop it, and reports
-// whether the task is stopping rather than cancelled already. A task that has ended cannot be cancelled.
-func (s *Store) Cancel(id string) (stopping bool, err error) {
-	now := stamp(time.Now())
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state IN (?, ?)`, Cancelled, now, id, Queued, Backlog)
+// whether the task is stopping rather than cancelled already; the task keeps who stopped it, now, and why. A task that
+// has ended cannot be cancelled.
+func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
+	at := time.Now()
+	now, stop := stamp(at), by.json(at)
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ? WHERE id = ? AND state IN (?, ?)`, Cancelled, now, stop, id, Queued, Backlog)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return false, err
 	}
-	res, err = s.db.Exec(`UPDATE tasks SET stop_asked = ? WHERE id = ? AND state = ?`, now, id, Running)
+	res, err = s.db.Exec(`UPDATE tasks SET stop_asked = ?, stopped = ? WHERE id = ? AND state = ?`, now, stop, id, Running)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return n > 0, err
 	}
@@ -707,11 +746,12 @@ func rows(res sql.Result, err error) (int64, error) {
 	return res.RowsAffected()
 }
 
-// Drop cancels a task that waits for a person, as when the user picks to cancel it in the decision it waits on. Its
-// worktree and branch are left as they are.
-func (s *Store) Drop(id string) error {
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ? WHERE id = ? AND state IN (?, ?)`,
-		Cancelled, stamp(time.Now()), id, Waiting, NeedsHuman)
+// Drop cancels a task that waits for a person, as when the user picks to cancel it in the decision it waits on, and
+// keeps who did, now, and why. Its worktree and branch are left as they are.
+func (s *Store) Drop(id string, by Stop) error {
+	at := time.Now()
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ? WHERE id = ? AND state IN (?, ?)`,
+		Cancelled, stamp(at), by.json(at), id, Waiting, NeedsHuman)
 	return affected(res, err, fmt.Errorf("task %s does not wait for a person", id))
 }
 
@@ -747,8 +787,8 @@ func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
 	}
 	for _, id := range gone {
 		now := stamp(time.Now())
-		if _, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, `+worked+` WHERE id = ? AND state = ?`,
-			Failed, why, now, now, id, Running); err != nil {
+		if _, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+` WHERE id = ? AND state = ?`,
+			Failed, why, now, PartRestart, now, why, now, id, Running); err != nil {
 			return 0, err
 		}
 	}
@@ -923,17 +963,23 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped`
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
-	var g, report, created, started, finished, stop, lease, publish, first string
+	var g, report, created, started, finished, stop, lease, publish, first, stopped string
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead); err != nil {
+		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped); err != nil {
 		return t, err
+	}
+	if stopped != "" {
+		var st Stop
+		if json.Unmarshal([]byte(stopped), &st) == nil {
+			t.Stopped = &st
+		}
 	}
 	t.FirstStarted, t.Worked = parse(first), time.Duration(secs)*time.Second
 	t.Publishing = publish != ""

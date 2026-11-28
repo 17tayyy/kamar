@@ -50,7 +50,7 @@ import { Skeleton } from "../components/Skeleton";
 import { Tile } from "../components/Tile";
 import { toast } from "../components/Toast";
 import { Undo } from "../components/Undo";
-import { at as clockAt, short, shortRepo, usd, whyText } from "../format";
+import { at as clockAt, short, shortRepo, stopText, usd, whyText } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
 import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
@@ -372,11 +372,11 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
         tone: "red",
         icon: task.state === "failed" ? CircleX : TriangleAlert,
         title: t(task.state === "failed" ? "inbox.notice.failed" : "inbox.notice.needsHuman", { task: name }),
-        detail: whyText(task.why),
+        detail: stopText(task) || whyText(task.why),
         asks: { what: t(task.state === "failed" ? "inbox.ask.failed" : "inbox.ask.needsHuman"), act: { label: t("inbox.act.openTask"), to: taskPath(task.id, partFor(task.why)) } },
       });
     } else {
-      out.push({ ...base, key: "notice:end:" + task.id, group: "ended", tone: "gray", icon: CircleCheck, title: t("inbox.notice.ended", { task: name }), detail: whyText(task.why) });
+      out.push({ ...base, key: "notice:end:" + task.id, group: "ended", tone: "gray", icon: CircleCheck, title: t("inbox.notice.ended", { task: name }), detail: stopText(task) || whyText(task.why) });
     }
   }
   for (const p of alone)
@@ -1240,7 +1240,7 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
           title={titleOf(w)}
           sub={
             <>
-              {shortRepo(w.task.repo)} · {t("inbox.ref.task", { id: w.task.id })} · {whyText(w.task.why) || t("inbox.why.task")}
+              {shortRepo(w.task.repo)} · {t("inbox.ref.task", { id: w.task.id })} · {stopText(w.task) || whyText(w.task.why) || t("inbox.why.task")}
             </>
           }
           at={w.at}
@@ -1931,7 +1931,7 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
       <div className="ib-quick-body">
         <h2>{firstLine(task.task)}</h2>
         <div className="ib-quick-meta">
-          <span>{asks ? t("inbox.why.ask") : whyText(task.why) || t("inbox.why.task")}</span>
+          <span>{asks ? t("inbox.why.ask") : stopText(task) || whyText(task.why) || t("inbox.why.task")}</span>
         </div>
         {asks && task.secret ? (
           <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />

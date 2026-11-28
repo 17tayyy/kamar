@@ -114,7 +114,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 	}
 
 	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--gate", "false")
-	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || !strings.Contains(out, "\nneeds a human: the gates still fail after 2 rounds\n") {
+	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || !strings.Contains(out, "\nneeds a human: the gates still fail after 2 rounds: false\n") {
 		t.Errorf("a failing gate: %v\n%s", err, out)
 	}
 	if _, err := execute(t, "run", "--repo", src); err == nil {

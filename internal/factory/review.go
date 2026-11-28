@@ -25,6 +25,41 @@ type Finding struct {
 // Blocks reports whether the finding must be fixed before the change merges.
 func (f Finding) Blocks() bool { return f.Severity == "blocker" || f.Severity == "major" }
 
+// lacking is what a round still lacks, for why a task stopped: ": " and the first of it in a line, cut short, with how
+// many more; nothing when it lacks nothing.
+func lacking(items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	first := strings.Join(strings.Fields(items[0]), " ")
+	if r := []rune(first); len(r) > 160 {
+		first = string(r[:160]) + "…"
+	}
+	if len(items) > 1 {
+		first += fmt.Sprintf(" (and %d more)", len(items)-1)
+	}
+	return ": " + first
+}
+
+// firstBlocker is the first finding that must be fixed, in a line: where it is and what, cut short.
+func firstBlocker(fs []Finding) (string, bool) {
+	for _, f := range fs {
+		if !f.Blocks() {
+			continue
+		}
+		where := f.File
+		if f.Line > 0 {
+			where = fmt.Sprintf("%s:%d", f.File, f.Line)
+		}
+		problem := strings.Join(strings.Fields(f.Problem), " ")
+		if r := []rune(problem); len(r) > 160 {
+			problem = string(r[:160]) + "…"
+		}
+		return where + " " + problem, true
+	}
+	return "", false
+}
+
 // Review is what a reviewer made of a change: its findings and a sentence on the whole, the run that found them, and
 // whether it changed files, which a reviewer may not, or gave no verdict kamar could read.
 type Review struct {

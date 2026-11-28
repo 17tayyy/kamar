@@ -246,7 +246,7 @@ func TestARunningTaskStopsWhenAsked(t *testing.T) {
 		ended <- err
 	}()
 	time.Sleep(300 * time.Millisecond)
-	if stopping, err := s.Cancel(task.ID); !stopping || err != nil {
+	if stopping, err := s.Cancel(task.ID, store.Stop{By: store.StopByUser}); !stopping || err != nil {
 		t.Fatalf("Cancel = %v, %v", stopping, err)
 	}
 	select {

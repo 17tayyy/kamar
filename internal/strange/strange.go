@@ -133,7 +133,12 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 		}
 		return "put in the backlog as task " + t.ID + ", which the user starts when they want", t.ID
 	case store.ItemStop:
-		stopping, err := s.Store.Cancel(it.Target)
+		by, ok := store.StopperOf(ctx)
+		if !ok {
+			by = store.Stop{By: store.StopByUser}
+		}
+		by.Reason, by.Proposal = "", proposal
+		stopping, err := s.Store.Cancel(it.Target, by)
 		switch {
 		case err != nil:
 			return "not stopped: " + err.Error(), ""

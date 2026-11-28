@@ -74,7 +74,7 @@ func TestDecidingAProposal(t *testing.T) {
 	if _, err := s.Decide(context.Background(), p.ID, []int{1, 8}, true); err == nil || !strings.Contains(err.Error(), "items 1 to 7") {
 		t.Errorf("deciding an item it has not: %v", err)
 	}
-	got, err := s.Decide(context.Background(), p.ID[:5], []int{1, 2, 3, 4, 6, 7}, true)
+	got, err := s.Decide(store.WithStopper(context.Background(), store.Stop{By: store.StopByUser, Name: "phone"}), p.ID[:5], []int{1, 2, 3, 4, 6, 7}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,9 @@ func TestDecidingAProposal(t *testing.T) {
 	}
 	if stop, _ := s.Store.StopAsked(running.ID); !stop {
 		t.Error("the running task was not asked to stop")
+	}
+	if r, _ := s.Store.Get(running.ID); r.Stopped == nil || r.Stopped.By != store.StopByUser || r.Stopped.Name != "phone" || r.Stopped.Proposal != p.ID || r.Stopped.Reason != "" {
+		t.Errorf("the task stopped in the proposal keeps %+v", r.Stopped)
 	}
 	if kept, _ := s.Store.GetProposal(p.ID); !kept.Items[0].Kept || kept.Items[0].TaskID != task.ID {
 		t.Errorf("what came of the items was not kept: %+v", kept.Items)

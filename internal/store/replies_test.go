@@ -73,7 +73,7 @@ func TestLapsingAndAbandoningCountTheRunTheyEnd(t *testing.T) {
 	s.ClaimFor("pc", "dev")
 	ago := stamp(time.Now().Add(-time.Hour))
 	s.db.Exec(`UPDATE tasks SET started_at = ?, lease = ? WHERE id = ?`, ago, ago, task.ID)
-	if n, err := s.Lapse(time.Minute, "gone"); n != 1 || err != nil {
+	if n, err := s.Lapse(time.Minute); n != 1 || err != nil {
 		t.Fatalf("Lapse = %d, %v", n, err)
 	}
 	if got, _ := s.Get(task.ID); got.Worked < 59*time.Minute || got.FirstStarted.IsZero() {
