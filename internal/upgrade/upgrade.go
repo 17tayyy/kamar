@@ -73,6 +73,8 @@ type Updater struct {
 	since   time.Time
 	here    map[string]int
 	retry   retry
+	// now is the clock of Update's patience and longest hold; tests set theirs.
+	now func() time.Time
 }
 
 // ErrRolledBack says kamar put the version before back in place of a new one that did not start: kamar serve runs
@@ -114,6 +116,13 @@ func (u *Updater) problem(line string) {
 	}
 	st.Problem, st.ProblemAt = line, time.Now()
 	_ = saveState(u.Data, st)
+}
+
+func (u *Updater) clock() time.Time {
+	if u.now != nil {
+		return u.now()
+	}
+	return time.Now()
 }
 
 func dur(d, def time.Duration) time.Duration {
@@ -299,7 +308,7 @@ type retry struct {
 // holding it. The user's computers take tasks all along: a restart does not cut what they run. A hold it leaves in
 // place for the restart ends once the new kamar serves; it releases any other.
 func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err error) {
-	since := time.Now()
+	since := u.clock()
 	u.setWaiting(c.Version, since)
 	defer u.setWaiting("", time.Time{})
 	ours, waitSaid, gaveUp := "", false, false
@@ -361,7 +370,7 @@ func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err
 		}
 		s := u.Settings()
 		switch {
-		case ours == "" && !gaveUp && time.Since(since) >= s.Patience():
+		case ours == "" && !gaveUp && u.clock().Sub(since) >= s.Patience():
 			if err := hold(fmt.Sprintf("kamar waits for %s to end to update itself to %s", Describe(here), c.Version)); err != nil {
 				return false, err
 			}
@@ -373,7 +382,7 @@ func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err
 			// Something started on the server while kamar made sure nothing ran there: it goes on, unheld.
 			release()
 		case ours != "":
-			if _, at, _, err := u.Queue.Held(); err == nil && time.Since(at) >= s.Hold() {
+			if _, at, _, err := u.Queue.Held(); err == nil && u.clock().Sub(at) >= s.Hold() {
 				release()
 				gaveUp = true
 				u.say(fmt.Sprintf("kamar's server still runs %s after holding it for %s: it goes on starting tasks and conversations, and kamar updates itself to %s once nothing runs there",

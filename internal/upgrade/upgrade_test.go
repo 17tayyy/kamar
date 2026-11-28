@@ -173,10 +173,30 @@ func buildZip(t *testing.T, version string, change func(files map[string][]byte)
 	return buf.Bytes()
 }
 
+// fakeClock is the time of the updater and the queue, which only the test moves.
+type fakeClock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *fakeClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+}
+
 // fakeQueue is kamar's queue: what runs on kamar's server itself, whether the server is held and the whole queue
-// paused and why, with what happened to them.
+// paused and why, with what happened to them, and how many times the updater looked at what runs.
 type fakeQueue struct {
 	mu      sync.Mutex
+	clock   *fakeClock
+	looks   int
 	running int
 	other   int
 	held    bool
@@ -190,6 +210,7 @@ type fakeQueue struct {
 func (q *fakeQueue) Here() (map[string]int, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.looks++
 	here := map[string]int{}
 	if q.running > 0 {
 		here[Tasks] = q.running
@@ -209,7 +230,7 @@ func (q *fakeQueue) Held() (bool, time.Time, string, error) {
 func (q *fakeQueue) Hold(why string) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.held, q.heldWhy, q.heldAt = true, why, time.Now()
+	q.held, q.heldWhy, q.heldAt = true, why, q.clock.now()
 	q.events = append(q.events, fmt.Sprintf("held (%d running): %s", q.running+q.other, why))
 	return nil
 }
@@ -256,6 +277,12 @@ func (q *fakeQueue) setOther(n int) {
 	q.other = n
 }
 
+func (q *fakeQueue) looked() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.looks
+}
+
 func (q *fakeQueue) busyNow() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -278,6 +305,7 @@ func (q *fakeQueue) pause() (bool, string) {
 
 type rig struct {
 	t        *testing.T
+	clock    *fakeClock
 	gh       *fakeGitHub
 	q        *fakeQueue
 	data     string
@@ -290,7 +318,8 @@ type rig struct {
 
 // newRig is kamar serve at version oldSHA[:7], its program in a folder of its own, with dist/ of that version.
 func newRig(t *testing.T) *rig {
-	r := &rig{t: t, gh: newGitHub(t), q: &fakeQueue{}, data: t.TempDir()}
+	clock := &fakeClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	r := &rig{t: t, clock: clock, gh: newGitHub(t), q: &fakeQueue{clock: clock}, data: t.TempDir()}
 	r.settings = config.Update{On: true, API: r.gh.srv.URL, Wait: "1h"}
 	r.exe = filepath.Join(t.TempDir(), "kamar")
 	if err := os.WriteFile(r.exe, script(oldSHA[:7]), 0o755); err != nil {
@@ -329,7 +358,8 @@ func (r *rig) updater(version string) *Updater {
 			defer r.mu.Unlock()
 			r.restarts = append(r.restarts, n)
 		},
-		Poll: 10 * time.Millisecond, Settle: 10 * time.Millisecond, Startup: 300 * time.Millisecond, Probation: 50 * time.Millisecond}
+		Poll: 10 * time.Millisecond, Settle: 10 * time.Millisecond, Startup: 300 * time.Millisecond, Probation: 50 * time.Millisecond,
+		now: r.clock.now}
 }
 
 func (r *rig) restarted() []int {
@@ -530,13 +560,20 @@ func TestRefusesABuildWhoseKamarSaysAnotherVersion(t *testing.T) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// waitLooks waits for the updater to look at the server through a whole round that started after now.
+func (r *rig) waitLooks() {
+	r.t.Helper()
+	n := r.q.looked()
+	waitFor(r.t, "the updater to look at the server again", func() bool { return r.q.looked() >= n+3 })
 }
 
 func TestWaitsWhileTasksRunAndCutsNone(t *testing.T) {
@@ -551,7 +588,8 @@ func TestWaitsWhileTasksRunAndCutsNone(t *testing.T) {
 		done <- err
 	}()
 	waitFor(t, "the update to wait", func() bool { return u.Status().Waiting == newSHA[:7] })
-	time.Sleep(200 * time.Millisecond)
+	r.clock.add(59 * time.Minute)
+	r.waitLooks()
 	if held, _, events := r.q.state(); held || len(events) > 0 {
 		t.Errorf("the server, while the patience lasts: held %v, %v", held, events)
 	}
@@ -562,7 +600,7 @@ func TestWaitsWhileTasksRunAndCutsNone(t *testing.T) {
 		t.Fatalf("it installed while tasks ran: the program says %q, restarts %v", got, r.restarted())
 	}
 	r.q.set(1)
-	time.Sleep(50 * time.Millisecond)
+	r.waitLooks()
 	if len(r.restarted()) > 0 {
 		t.Fatal("it restarted with a task running")
 	}
@@ -595,6 +633,13 @@ func TestHoldsTheServerAfterItsPatienceAndLetsItGoOn(t *testing.T) {
 		_, err := u.Update(context.Background(), c)
 		done <- err
 	}()
+	waitFor(t, "the update to wait", func() bool { return u.Status().Waiting == newSHA[:7] })
+	r.clock.add(99 * time.Millisecond)
+	r.waitLooks()
+	if held, _, events := r.q.state(); held {
+		t.Fatalf("the server is held before the patience ends: %v", events)
+	}
+	r.clock.add(time.Millisecond)
 	waitFor(t, "the server to be held", func() bool { p, _, _ := r.q.state(); return p })
 	_, why, _ := r.q.state()
 	if !strings.Contains(why, "waits for 1 task to end to update itself to "+newSHA[:7]) {
@@ -603,7 +648,8 @@ func TestHoldsTheServerAfterItsPatienceAndLetsItGoOn(t *testing.T) {
 	if st := u.Status(); st.HoldingSince == nil {
 		t.Errorf("the status does not say since when it holds the server: %+v", st)
 	}
-	time.Sleep(100 * time.Millisecond)
+	r.clock.add(time.Minute)
+	r.waitLooks()
 	if len(r.restarted()) > 0 || r.exeSays() != oldSHA[:7] {
 		t.Fatal("it installed with a task running")
 	}
@@ -643,14 +689,20 @@ func TestHoldsTheServerOnlyUpToItsLongestHold(t *testing.T) {
 		done <- err
 	}()
 	waitFor(t, "the server to be held", func() bool { h, _, _ := r.q.state(); return h })
-	waitFor(t, "the server to go on past the longest hold", func() bool {
-		_, _, events := r.q.state()
-		return slices.Contains(events, "released")
-	})
-	if !strings.Contains(r.saidAll(), "kamar's server still runs 1 merge, 1 task after holding it for 150ms: it goes on starting tasks and conversations") {
-		t.Errorf("the log:\n%s", r.saidAll())
+	r.clock.add(149 * time.Millisecond)
+	r.waitLooks()
+	if held, _, events := r.q.state(); !held {
+		t.Fatalf("the server goes on before its longest hold: %v", events)
 	}
-	time.Sleep(100 * time.Millisecond)
+	r.clock.add(time.Millisecond)
+	waitFor(t, "the log to say the server goes on past the longest hold", func() bool {
+		return strings.Contains(r.saidAll(), "kamar's server still runs 1 merge, 1 task after holding it for 150ms: it goes on starting tasks and conversations")
+	})
+	if _, _, events := r.q.state(); !slices.Contains(events, "released") {
+		t.Fatalf("the server is not let go past the longest hold: %v", events)
+	}
+	r.clock.add(time.Hour)
+	r.waitLooks()
 	if held, _, events := r.q.state(); held || len(r.restarted()) > 0 {
 		t.Fatalf("past its longest hold: held %v, %v, restarts %v", held, events, r.restarted())
 	}
@@ -709,7 +761,7 @@ func TestAnUpdateCountsAHoldItFindsForItsLongestHold(t *testing.T) {
 	r.q.set(1)
 	r.q.Hold("kamar is updating itself to " + newSHA[:7])
 	r.q.mu.Lock()
-	r.q.heldAt = time.Now().Add(-time.Minute)
+	r.q.heldAt = r.clock.now().Add(-time.Minute)
 	r.q.mu.Unlock()
 	u := r.updater(oldSHA[:7])
 	c, _ := u.Check(context.Background())
