@@ -194,17 +194,19 @@ func (c *fakeClock) add(d time.Duration) {
 // fakeQueue is kamar's queue: what runs on kamar's server itself, whether the server is held and the whole queue
 // paused and why, with what happened to them, and how many times the updater looked at what runs.
 type fakeQueue struct {
-	mu      sync.Mutex
-	clock   *fakeClock
-	looks   int
-	running int
-	other   int
-	held    bool
-	heldWhy string
-	heldAt  time.Time
-	paused  bool
-	why     string
-	events  []string
+	mu    sync.Mutex
+	clock *fakeClock
+	looks int
+	// starting, when set, is what starts on the server as it is held, which shows up as running right after.
+	starting int
+	running  int
+	other    int
+	held     bool
+	heldWhy  string
+	heldAt   time.Time
+	paused   bool
+	why      string
+	events   []string
 }
 
 func (q *fakeQueue) Here() (map[string]int, error) {
@@ -232,6 +234,8 @@ func (q *fakeQueue) Hold(why string) error {
 	defer q.mu.Unlock()
 	q.held, q.heldWhy, q.heldAt = true, why, q.clock.now()
 	q.events = append(q.events, fmt.Sprintf("held (%d running): %s", q.running+q.other, why))
+	q.running += q.starting
+	q.starting = 0
 	return nil
 }
 
@@ -730,7 +734,6 @@ func TestLetsGoOfAHoldWhenSomethingStartsPastTheLongestHold(t *testing.T) {
 	r.newBuild(buildZip(t, newSHA[:7], nil))
 	r.q.set(1)
 	u := r.updater(oldSHA[:7])
-	u.Settle = 100 * time.Millisecond
 	c, _ := u.Check(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -743,10 +746,18 @@ func TestLetsGoOfAHoldWhenSomethingStartsPastTheLongestHold(t *testing.T) {
 		_, _, events := r.q.state()
 		return slices.Contains(events, "released")
 	})
-	r.q.set(0)
-	waitFor(t, "the server to be held again, with nothing running", func() bool { h, _, _ := r.q.state(); return h })
-	r.q.set(1)
-	waitFor(t, "the server to go on again", func() bool { h, _, _ := r.q.state(); return !h })
+	r.q.mu.Lock()
+	r.q.running, r.q.starting = 0, 1
+	r.q.mu.Unlock()
+	waitFor(t, "the server to go on again", func() bool {
+		h, _, events := r.q.state()
+		return !h && len(events) == 4
+	})
+	_, _, events := r.q.state()
+	t.Logf("the queue: %v", events)
+	if !strings.HasPrefix(events[2], "held (0 running)") || events[3] != "released" {
+		t.Errorf("the queue: %v; want the server held with nothing running, then let go once a task started", events)
+	}
 	if len(r.restarted()) > 0 {
 		t.Fatal("it restarted with a task running")
 	}
