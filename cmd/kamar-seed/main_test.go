@@ -292,3 +292,37 @@ func TestTheBigTaskChangesFiveThousandLinesInFortyFiles(t *testing.T) {
 		t.Errorf("the big change has %d files and %d lines", len(r.Changes), lines)
 	}
 }
+
+func TestTheTaskThatMergesByItselfLeavesPhotosAndAVideoToPassThrough(t *testing.T) {
+	data := t.TempDir()
+	var out bytes.Buffer
+	if err := run([]string{"--data", data, "--repo", "/src/demo"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var got Seeded
+	json.Unmarshal(out.Bytes(), &got)
+	s, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	alone, _ := s.Get(got.Tasks["alone"])
+	var r factory.Report
+	if err := json.Unmarshal(alone.Report, &r); err != nil || len(r.Rounds) != 1 {
+		t.Fatalf("the report = %+v, %v", r, err)
+	}
+	kinds := map[string]int{}
+	for _, f := range r.Rounds[0].Evidence {
+		info, err := os.Stat(filepath.Join(factory.EvidenceDir(data, alone.ID, 1), f.Name))
+		if err != nil || info.Size() != f.Size || f.Kind == "" {
+			t.Errorf("evidence %+v on disk: %v", f, err)
+		}
+		kinds[f.Kind]++
+	}
+	if kinds["image"] < 3 || kinds["video"] != 1 {
+		t.Errorf("the round left %v, want several photos and a video", kinds)
+	}
+	if files := r.Rounds[0].Proofs[0].Files; !slices.Contains(files, "greeting-3-run.webm") {
+		t.Errorf("the first point gives %v as its proof, without the video", files)
+	}
+}

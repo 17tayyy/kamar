@@ -2,16 +2,18 @@ import { Circle, CircleAlert, CircleCheck, FileText, Image } from "lucide-react"
 import { useState } from "react";
 import type { Round } from "../api";
 import { t, tn } from "../i18n";
-import { Lightbox } from "./Evidence";
 import { proven } from "../fold";
+import { at, pointed, sequence } from "../viewer";
+import { Thumb, Viewer } from "./Viewer";
 
 // DoneWhen is each point of when the task is done with the proof its agent gave for it beside it, and the screenshots
-// and videos of a point under it.
+// and videos of a point under it, which open the viewer on the round's photos and videos at that one.
 export function DoneWhen({ task, round }: { task: string; round: Round }) {
-  const [open, setOpen] = useState<string>();
+  const [open, setOpen] = useState<number>();
   const proofs = round.proofs || [];
   const kept = new Map((round.evidence || []).map((f) => [f.name, f]));
   const url = (name: string) => `/api/tasks/${encodeURIComponent(task)}/evidence/${round.number}/${encodeURIComponent(name)}`;
+  const seq = sequence(round.evidence);
   const shown = proofs.filter((p) => proven(p, kept)).length;
   return (
     <section className="tk-section">
@@ -22,10 +24,11 @@ export function DoneWhen({ task, round }: { task: string; round: Round }) {
       <div className="tk-box tk-done">
         {proofs.map((p, i) => {
           const files = (p.files || []).map((name) => ({ name, file: kept.get(name) }));
-          const shots = files.filter((f) => f.file?.kind === "image");
-          const videos = files.filter((f) => f.file?.kind === "video");
+          const media = pointed(seq, p.files);
+          const shots = media.filter((f) => f.kind === "image");
+          const videos = media.filter((f) => f.kind === "video");
           const rest = files.filter((f) => !f.file || f.file.kind === "log");
-          const media = [shots.length ? tn("done.shots", shots.length) : "", videos.length ? tn("done.videos", videos.length) : ""].filter(Boolean).join(" · ");
+          const says = [shots.length ? tn("done.shots", shots.length) : "", videos.length ? tn("done.videos", videos.length) : ""].filter(Boolean).join(" · ");
           return (
             <div className="tk-point" key={i}>
               <div className="tk-point-head">
@@ -38,9 +41,9 @@ export function DoneWhen({ task, round }: { task: string; round: Round }) {
                 )}
                 <div className="tk-point-text">{p.point}</div>
                 <div className="tk-point-files">
-                  {media && (
+                  {says && (
                     <span className="tk-file">
-                      <Image size={12} /> {media}
+                      <Image size={12} /> {says}
                     </span>
                   )}
                   {rest.map((f) =>
@@ -58,19 +61,11 @@ export function DoneWhen({ task, round }: { task: string; round: Round }) {
               </div>
               {p.not_done && <div className="tk-point-why">{t("proofs.notDone", { why: p.not_done })}</div>}
               {!p.not_done && !files.length && <div className="tk-point-why">{t("proofs.none")}</div>}
-              {(shots.length > 0 || videos.length > 0) && (
+              {media.length > 0 && (
                 <div className="tk-shots">
-                  {shots.map((f) => (
+                  {media.map((f) => (
                     <figure key={f.name}>
-                      <button className="tk-shot" title={f.name} onClick={() => setOpen(f.name)}>
-                        <img src={url(f.name)} alt={f.name} loading="lazy" />
-                      </button>
-                      <figcaption className="mono">{f.name}</figcaption>
-                    </figure>
-                  ))}
-                  {videos.map((f) => (
-                    <figure key={f.name}>
-                      <video src={url(f.name)} controls preload="metadata" />
+                      <Thumb file={f} src={url(f.name)} className="tk-shot" onOpen={() => setOpen(at(seq, f.name))} />
                       <figcaption className="mono">{f.name}</figcaption>
                     </figure>
                   ))}
@@ -90,7 +85,7 @@ export function DoneWhen({ task, round }: { task: string; round: Round }) {
           </ul>
         </div>
       )}
-      {open && <Lightbox src={url(open)} alt={open} onClose={() => setOpen(undefined)} />}
+      {open !== undefined && <Viewer items={seq} start={open} url={url} onClose={() => setOpen(undefined)} />}
     </section>
   );
 }
