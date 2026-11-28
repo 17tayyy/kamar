@@ -22,9 +22,13 @@ no bar: one page with what it asks and how to start it. Changes and Session are 
 - `task-parts` splits the Review tab in its five parts, with the bar on top and the part in the address.
 - `task-rounds` shows in the activity each round: what the agent said (folded), the gates passed or failed, the review
   approved or not, with the time of what has one.
-- `task-done-when` shows each point of when the task is done with the files that prove it, and its screenshots inline.
+- `task-done-when` shows each point of when the task is done with the files that prove it, and its screenshots and
+  videos inline, which open the viewer at that file.
 - `task-findings` shows the last reviewer's verdict and findings with severity, file and line.
-- `task-evidence` shows the evidence of a task without a «Done when»: screenshots that open large, the log as Markdown.
+- `task-evidence` shows the evidence of a task without a «Done when»: a grid of screenshots and videos (first frame
+  with ▶) that open in the viewer, the log as Markdown.
+- `task-viewer` passes through a round's photos and videos in one sequence: arrows, ← and →, «3 / 12» with the file's
+  name, «Open the original», Esc or ✕; on a phone, full screen, swipe sideways to pass, down to close, pinch to zoom.
 - `task-next` shows what to do now: start, stop, answer the agent's question (the only place the page shows it), open
   or merge the pull request, ask for changes, go on or try again, with why it stopped.
 - `task-props` shows, in Summary, repository, where it runs, branch, pull request, CI and gates; More has the runs:
@@ -69,10 +73,15 @@ Preconditions:
 - **Rounds, gates and review.** `"goto=/tasks/$D?tab=review&part=actividad" "expect=.feed::finished round 1" "expect=.feed::test fails" "expect=.feed::asked for changes" "click=text=asked for changes" "expect=.feed::the second greeting still says hello" "expect=.feed::finished round 2" "expect=.feed::approved the change"`.
   Round 1 failed its gate `test` and the review asked for changes with a Major finding on `greet.sh:3`, folded under its
   line until the click opens it; round 2 passed and was approved. Each line of the activity has its time.
-- **Evidence.** `"goto=/tasks/$D?tab=review&part=pruebas" "wait=.evidence-shot img[alt=\"greeting.png\"]" "expect=.evidence::hola otra vez" "click=.evidence-shot" "wait=.evidence-view img" shot=evidence-open press=Escape`.
-  Proofs shows the task's text and its evidence: the screenshot opens large, and the log reads `hola otra vez`.
+- **Evidence.** `"goto=/tasks/$D?tab=review&part=pruebas" "wait=.evidence-shot img[alt=\"greeting.png\"]" "expect=.evidence::hola otra vez" "click=.evidence-shot" "wait=.vw img" shot=evidence-open press=Escape "gone=.vw"`.
+  Proofs shows the task's text and its evidence: the screenshot opens in the viewer, and the log reads `hola otra vez`.
 - **Done when, with its proofs.** `$V browse task-done-when "goto=/tasks/$G?tab=review&part=pruebas" "expect=.tk-parts::Proofs 2/2" "expect=.scroll::Done when" "expect=.scroll::2 of 2 with their proof" "wait=.tk-shot img[alt=\"greeting.png\"]" "expect=.scroll::log.md" "expect=.scroll::Approved at the first try" shot=done-when`.
   Each point has its file beside it, the screenshot inline.
+- **The viewer.** The seeded `alone` task (`$G`) left four screenshots and a video, `greeting-3-run.webm`, which its
+  first point gives as proof:
+  `$V browse task-viewer "goto=/tasks/$G?tab=review&part=pruebas" "click=.tk-shot.is-video" "wait=.vw video" "expect=.vw-count::3 / 5" press=ArrowLeft "wait=.vw img[alt=\"greeting-2-gl.png\"]" press=ArrowRight press=ArrowRight "expect=.vw-name::greeting-4-error.png" shot=viewer press=Escape "gone=.vw"`.
+  `browse` has no swipe or pinch: on a phone (`VK_SIZE=390x844 VK_TOUCH=1`) drive them with a script of your own
+  that sends `Input.dispatchTouchEvent` over CDP (one finger sideways or down, two apart to pinch).
 - **Why it stopped, and what next.** Add `"goto=/tasks/$H" "expect=.props::The reviewer still blocks it after 2 rounds" shot=needs-human`,
   and for the failed task `"goto=/tasks/$F" "expect=.props::The computer running it stopped answering" "expect=.props::Try again" shot=failed`.
 - **The question, once.** `$V browse task-asks goto=/tasks/$A "expect=.props::Should the farewell say adiós" shot=asks "goto=/tasks/$A?tab=review&part=actividad" "expect=.feed::asks you: answer in Next"`;

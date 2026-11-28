@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -379,16 +380,21 @@ func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	if err := s.Start(t.ID); err != nil {
 		return err
 	}
+	media, err := writeMedia(factory.EvidenceDir(data, t.ID, 1))
+	if err != nil {
+		return err
+	}
 	evidence, err := writeEvidence(factory.EvidenceDir(data, t.ID, 1), "Greet in Galician")
 	if err != nil {
 		return err
 	}
+	evidence = append(media, evidence...)
 	r := factory.Report{ID: t.ID, Worktree: repo.Worktree{Dir: filepath.Join(data, "worktrees", t.ID), Branch: "kamar/" + t.ID, Base: "main"},
 		Rounds: []factory.Round{{Number: 1, Agent: paid(agent.Result{Subtype: "success", Text: "Added --gl.\n\nVerified: ran sh greet.sh --gl and saw bos días.", Turns: 4, SessionID: "seed-alone"}, 0.77),
 			Gates:    []gates.Outcome{{Gate: test, OK: true, Output: "ok: 4 checks", Duration: 2 * time.Second}},
 			Review:   &factory.Review{Summary: "Adds the flag as asked, with its test.", Agent: paid(agent.Result{Subtype: "success", Turns: 4}, 0.26)},
 			Verified: "ran sh greet.sh --gl and saw bos días.", Tried: true, Trial: ptr(paid(agent.Result{Subtype: "success", Turns: 3}, 0.34)), Evidence: evidence,
-			Proofs: []factory.Proof{{Point: "sh greet.sh --gl prints bos días.", Files: []string{"greeting.png"}}, {Point: "sh test.sh passes.", Files: []string{"log.md"}}}}},
+			Proofs: []factory.Proof{{Point: "sh greet.sh --gl prints bos días.", Files: []string{"greeting-2-gl.png", "greeting-3-run.webm"}}, {Point: "sh test.sh passes.", Files: []string{"log.md"}}}}},
 		Commits: []string{"feat: greet in Galician"},
 		Log:     []repo.Made{{SHA: "h17", Subject: "feat: greet in Galician", Author: "Kamar Verify", Date: now.Add(-20 * time.Minute)}},
 	}
@@ -698,32 +704,75 @@ func writeEvidence(dir, what string) ([]factory.EvidenceFile, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	shot, err := screenshot(40, color.RGBA{R: 94, G: 106, B: 210, A: 255})
+	if err != nil {
+		return nil, err
+	}
+	log := "# " + what + "\n\n- Ran `sh greet.sh`: it printed `hola` and `hola otra vez`.\n"
+	return leave(dir, []named{{"greeting.png", shot}, {"log.md", []byte(log)}})
+}
+
+// greetingVideo is a three second recording of a bar crossing a dark screen, the video a trial leaves.
+//
+//go:embed greeting.webm
+var greetingVideo []byte
+
+// writeMedia leaves in dir more screenshots and a video, for a round with a sequence of them to pass through.
+func writeMedia(dir string) ([]factory.EvidenceFile, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	var files []named
+	for i, s := range []struct {
+		name string
+		y    int
+		c    color.RGBA
+	}{{"greeting-1-help.png", 20, color.RGBA{R: 120, G: 160, B: 110, A: 255}}, {"greeting-2-gl.png", 75, color.RGBA{R: 210, G: 140, B: 70, A: 255}}, {"greeting-4-error.png", 130, color.RGBA{R: 200, G: 80, B: 80, A: 255}}} {
+		shot, err := screenshot(s.y, s.c)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, named{s.name, shot})
+		if i == 1 {
+			files = append(files, named{"greeting-3-run.webm", greetingVideo})
+		}
+	}
+	return leave(dir, files)
+}
+
+type named struct {
+	name string
+	data []byte
+}
+
+// screenshot is a dark 320×180 PNG with a bar of colour c from height y.
+func screenshot(y0 int, c color.RGBA) ([]byte, error) {
 	img := image.NewRGBA(image.Rect(0, 0, 320, 180))
 	for y := range 180 {
 		for x := range 320 {
-			c := color.RGBA{R: 30, G: 32, B: 40, A: 255}
-			if y > 40 && y < 70 && x > 20 && x < 300 {
-				c = color.RGBA{R: 94, G: 106, B: 210, A: 255}
+			px := color.RGBA{R: 30, G: 32, B: 40, A: 255}
+			if y > y0 && y < y0+30 && x > 20 && x < 300 {
+				px = c
 			}
-			img.Set(x, y, c)
+			img.Set(x, y, px)
 		}
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return nil, err
 	}
-	log := "# " + what + "\n\n- Ran `sh greet.sh`: it printed `hola` and `hola otra vez`.\n"
-	var files []factory.EvidenceFile
-	for _, f := range []struct {
-		name string
-		data []byte
-	}{{"greeting.png", buf.Bytes()}, {"log.md", []byte(log)}} {
+	return buf.Bytes(), nil
+}
+
+func leave(dir string, files []named) ([]factory.EvidenceFile, error) {
+	var out []factory.EvidenceFile
+	for _, f := range files {
 		if err := os.WriteFile(filepath.Join(dir, f.name), f.data, 0o600); err != nil {
 			return nil, err
 		}
-		files = append(files, factory.EvidenceFile{Name: f.name, Kind: factory.EvidenceKind(f.name, bytes.NewReader(f.data)), Size: int64(len(f.data))})
+		out = append(out, factory.EvidenceFile{Name: f.name, Kind: factory.EvidenceKind(f.name, bytes.NewReader(f.data)), Size: int64(len(f.data))})
 	}
-	return files, nil
+	return out, nil
 }
 
 func firstLine(text string) string {
