@@ -218,6 +218,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
       aria-label={t("viewer.title")}
       tabIndex={-1}
       onKeyDown={onKey}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
       style={{ "--vw-fade": fade } as CSSProperties}
     >
       <div className="vw-bar">
