@@ -122,7 +122,8 @@ export interface Round {
   removes?: string[];
   removes_nothing?: boolean;
   undone?: string[];
-  gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean }[];
+  // skipped, with paths, says the gate did not run because the change touched none of its paths.
+  gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean; skipped?: string; paths?: string[] }[];
   review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
   // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
   started?: string;

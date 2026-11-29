@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -12,10 +14,85 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 )
 
-// Gate is one check: a name to show and the shell command that runs it.
+// Gate is one check: a name to show and the shell command that runs it. Paths, when set, are the globs from the
+// repository's root of the files it checks, such as backend/**: it runs only for a change that touches one of them.
 type Gate struct {
 	Name    string
 	Command string
+	Paths   []string `json:",omitempty"`
+}
+
+// Same says whether g and o are the same gate.
+func (g Gate) Same(o Gate) bool {
+	return g.Name == o.Name && g.Command == o.Command && slices.Equal(g.Paths, o.Paths)
+}
+
+// Touched says whether any of the files changed, as paths from the repository's root, falls under the gate's paths;
+// a gate without paths is touched by every change.
+func (g Gate) Touched(changed []string) bool {
+	if len(g.Paths) == 0 {
+		return true
+	}
+	for _, f := range changed {
+		for _, p := range g.Paths {
+			if Match(p, f) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Match says whether file, a path from the repository's root, falls under glob: ** stands for any number of folders,
+// a trailing one only for what is inside a folder, and the other wildcards are those of path.Match within one; a glob
+// without wildcards names a file or a folder.
+func Match(glob, file string) bool {
+	glob, file = strings.Trim(glob, "/"), strings.Trim(file, "/")
+	if glob == "" || file == "" {
+		return false
+	}
+	if !strings.ContainsAny(glob, "*?[") {
+		return file == glob || strings.HasPrefix(file, glob+"/")
+	}
+	return matchParts(strings.Split(glob, "/"), strings.Split(file, "/"))
+}
+
+func matchParts(glob, file []string) bool {
+	for len(glob) > 0 {
+		if glob[0] == "**" {
+			i := 0
+			if len(glob) == 1 {
+				// A trailing ** is what is inside a folder, not the folder.
+				i = 1
+			}
+			for ; i <= len(file); i++ {
+				if matchParts(glob[1:], file[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(file) == 0 {
+			return false
+		}
+		if ok, err := path.Match(glob[0], file[0]); err != nil || !ok {
+			return false
+		}
+		glob, file = glob[1:], file[1:]
+	}
+	return len(file) == 0
+}
+
+// BadPath is the first of the gate's paths that is not a glob Match reads, or nothing.
+func (g Gate) BadPath() string {
+	for _, p := range g.Paths {
+		for _, part := range strings.Split(p, "/") {
+			if _, err := path.Match(part, ""); err != nil {
+				return p
+			}
+		}
+	}
+	return ""
 }
 
 // Outcome is how a gate went, with the end of what it printed.
@@ -28,19 +105,37 @@ type Outcome struct {
 	Duration time.Duration
 	// Flaky says it failed, then passed when run again on the same change: its result says little about the change.
 	Flaky bool `json:",omitempty"`
+	// Skipped, when set, says why the gate did not run: the change touched none of its paths. It counts as passed.
+	Skipped string `json:",omitempty"`
 }
 
-// Parse reads gates written as NAME=COMMAND, or as a bare COMMAND named after its first word.
+// Parse reads gates written as NAME=COMMAND, NAME[GLOB,GLOB]=COMMAND for one that checks only those paths, or as a
+// bare COMMAND named after its first word.
 func Parse(specs []string) []Gate {
 	gs := make([]Gate, 0, len(specs))
 	for _, s := range specs {
 		name, command, ok := strings.Cut(s, "=")
-		if !ok || strings.ContainsAny(name, " \t'\"") {
-			name, command = strings.Fields(s + " gate")[0], s
+		var paths []string
+		if open := strings.IndexByte(name, '['); ok && open > 0 && strings.HasSuffix(name, "]") {
+			for _, p := range strings.Split(name[open+1:len(name)-1], ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					paths = append(paths, p)
+				}
+			}
+			name = name[:open]
 		}
-		gs = append(gs, Gate{Name: name, Command: command})
+		if !ok || strings.ContainsAny(name, " \t'\"[]") {
+			gs = append(gs, Gate{Name: strings.Fields(s + " gate")[0], Command: s})
+			continue
+		}
+		gs = append(gs, Gate{Name: name, Command: command, Paths: paths})
 	}
 	return gs
+}
+
+// Skip is the outcome of a gate that did not run because the change touched none of its paths.
+func Skip(g Gate) Outcome {
+	return Outcome{Gate: g, OK: true, Skipped: "the change touches none of " + strings.Join(g.Paths, ", ")}
 }
 
 // Passed reports whether every gate passed.

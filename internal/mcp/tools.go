@@ -991,6 +991,9 @@ type gateView struct {
 	Output   string `json:"output,omitempty"`
 	// Flaky says it failed, then passed when kamar ran it again on the same change.
 	Flaky bool `json:"flaky,omitempty"`
+	// Skipped says why it did not run: the change touched none of its paths. It counts as passed.
+	Skipped string   `json:"skipped,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
 }
 
 type reviewView struct {
@@ -1072,7 +1075,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.AgentStopped = rd.Agent.Subtype
 		}
 		for _, g := range rd.Gates {
-			gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky}
+			gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
 			if !g.OK {
 				gv.Output = tail(g.Output, 2000)
 			}

@@ -156,6 +156,8 @@ func publicBody(r Report) string {
 			state := english.passed
 			if !g.OK {
 				state = english.failed
+			} else if g.Skipped != "" {
+				state = fmt.Sprintf(english.skipped, strings.Join(g.Gate.Paths, ", "))
 			}
 			fmt.Fprintf(&b, "- %s: %s\n", g.Gate.Name, state)
 		}
@@ -166,16 +168,18 @@ func publicBody(r Report) string {
 // prWords are the words of the text kamar adds to a pull request, in one language.
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
-	flaky, verified, page, notFixed                                                          string
+	flaky, verified, page, notFixed, skipped                                                 string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
 	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
-	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix"}
+	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix",
+	"skipped: the change touches none of %s"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
-	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar"}
+	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar",
+	"no se pasa: el cambio no toca %s"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -238,6 +242,8 @@ func prBody(r Report, t Task, language, address string) string {
 			state := w.passed
 			if !g.OK {
 				state = w.failed
+			} else if g.Skipped != "" {
+				state = fmt.Sprintf(w.skipped, strings.Join(g.Gate.Paths, ", "))
 			} else if g.Flaky {
 				state = w.passed + " (" + w.flaky + ")"
 			}

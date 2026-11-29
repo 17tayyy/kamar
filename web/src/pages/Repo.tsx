@@ -10,6 +10,7 @@ import { StatusIcon } from "../components/Status";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
+import { gateSpec, parseGate, splitPaths } from "../gate";
 import { t, type Key } from "../i18n";
 import { link, navigate } from "../router";
 
@@ -339,25 +340,11 @@ function Deploy({ r, put }: { r: RepoSetting; put: Put }) {
   );
 }
 
-// parseGate reads a gate as kamar does: NAME=COMMAND, or a bare command named after its first word.
-function parseGate(spec: string): { name: string; command: string; bare: boolean } {
-  const i = spec.indexOf("=");
-  const name = i < 0 ? "" : spec.slice(0, i);
-  if (i < 0 || /[ \t'"]/.test(name)) return { name: (spec + " gate").trim().split(/\s+/)[0], command: spec.trim(), bare: true };
-  return { name, command: spec.slice(i + 1).trim(), bare: false };
-}
-
 // at finds a gate shown at i in the gates as they are with the changes still on their way, by its spec, which a
 // change before it may have moved; when it is no longer there, the gates stay as they are.
 function at(gates: string[], spec: string, i: number, change: (j: number) => string[]): string[] {
   const j = gates[i] === spec ? i : gates.indexOf(spec);
   return j < 0 ? gates : change(j);
-}
-
-function gateSpec(name: string, command: string) {
-  name = name.trim();
-  command = command.trim();
-  return name ? name + "=" + command : command;
 }
 
 function Quality({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
@@ -379,6 +366,7 @@ function Quality({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
             <span />
             <span>{t("repo.gateName")}</span>
             <span>{t("repo.gateCommand")}</span>
+            <span title={t("repo.gatePathsHint")}>{t("repo.gatePaths")}</span>
             <span className="rp-gate-last">{t("repo.gateLast")}</span>
             <span />
           </div>
@@ -436,11 +424,12 @@ function GateRow({
   const g = parseGate(spec);
   const [name, setName] = useState(g.bare ? "" : g.name);
   const [command, setCommand] = useState(g.command);
+  const [paths, setPaths] = useState(g.paths.join(", "));
   const row = useRef<HTMLDivElement>(null);
   function leave(e: React.FocusEvent) {
-    // A change keeps once the row is left, not when going from its name to its command.
+    // A change keeps once the row is left, not when going from one of its cells to another.
     if (row.current?.contains(e.relatedTarget as Node)) return;
-    const next = command.trim() ? gateSpec(name, command) : "";
+    const next = command.trim() ? gateSpec(name, command, splitPaths(paths)) : "";
     if (fresh || next !== spec) onChange(next);
   }
   return (
@@ -465,6 +454,16 @@ function GateRow({
         aria-label={t("repo.gateCommand")}
         spellCheck={false}
         onChange={(e) => setCommand(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      <input
+        className="rp-cell mono rp-gate-paths"
+        value={paths}
+        placeholder={t("repo.gatePathsAll")}
+        title={t("repo.gatePathsHint")}
+        aria-label={t("repo.gatePaths")}
+        spellCheck={false}
+        onChange={(e) => setPaths(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
       <span className="rp-gate-last faint">

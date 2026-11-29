@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/17tayyy/kamar/internal/gates"
 )
 
 // Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
@@ -538,7 +540,8 @@ type Linear struct {
 func (l Linear) Plans() bool { return l.Plan == nil || *l.Plan }
 
 // Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
-// gates that judge its tasks, and the Linear issues that are its tasks.
+// gates that judge its tasks, and the Linear issues that are its tasks. Each gate is NAME=COMMAND, a bare COMMAND, or
+// NAME[GLOB,GLOB]=COMMAND for one that runs only when a task touches those paths, such as test[backend/**]=make test.
 type Repo struct {
 	Source  string   `yaml:"source,omitempty" json:"source"`
 	Project string   `yaml:"project,omitempty" json:"project"`
@@ -710,6 +713,11 @@ func (c *Config) check() error {
 		}
 		if r.AutoMergeLines < 0 {
 			return fmt.Errorf("%s: automerge_lines %d: give how many lines at most, or leave it out", r.Source, r.AutoMergeLines)
+		}
+		for _, g := range gates.Parse(r.Gates) {
+			if bad := g.BadPath(); bad != "" {
+				return fmt.Errorf("%s: gate %s: %q is not a path or a glob such as backend/**", r.Source, g.Name, bad)
+			}
 		}
 		if seen[r.Source] {
 			return fmt.Errorf("%s is listed twice", r.Source)

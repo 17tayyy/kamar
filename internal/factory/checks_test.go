@@ -41,7 +41,7 @@ func TestTheFilesThatDefineAChangesChecks(t *testing.T) {
 func TestAGateThatPassesTheSecondTimeIsFlaky(t *testing.T) {
 	dir := t.TempDir()
 	once := `test -f ran && exit 0; touch ran; exit 1`
-	out := Factory{}.runGates(context.Background(), dir, Task{Gates: []gates.Gate{
+	out := Factory{}.runGates(context.Background(), repo.Worktree{Dir: dir}, Task{Gates: []gates.Gate{
 		{Name: "flaky", Command: once}, {Name: "broken", Command: "exit 3"}, {Name: "fine", Command: "true"},
 	}})
 	byName := map[string]gates.Outcome{}
@@ -124,5 +124,129 @@ func TestTheAgentIsToldHowToTryTheChange(t *testing.T) {
 		if !strings.Contains(trial, want) {
 			t.Errorf("the trial's prompt lacks %q", want)
 		}
+	}
+}
+
+// pathRepo is a repository on main with a backend and a frontend, and a branch off it that changes the files given.
+func pathRepo(t *testing.T, changed ...string) repo.Worktree {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	write("backend/app/x.py", "x = 1\n")
+	write("frontend/src/app.ts", "export {}\n")
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "kamar/t1")
+	for _, name := range changed {
+		write(name, "changed\n")
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "change")
+	return repo.Worktree{Dir: dir, Branch: "kamar/t1", Base: "main"}
+}
+
+func pathGates() []gates.Gate {
+	return gates.Parse([]string{"backend[backend/**]=touch ran-backend", "web[frontend/**]=touch ran-web", "all=touch ran-all"})
+}
+
+func outcomesByName(out []gates.Outcome) map[string]gates.Outcome {
+	byName := map[string]gates.Outcome{}
+	for _, o := range out {
+		byName[o.Gate.Name] = o
+	}
+	return byName
+}
+
+func TestAGateWithPathsTheChangeDoesNotTouchIsSkipped(t *testing.T) {
+	w := pathRepo(t, "frontend/src/app.ts")
+	out := Factory{}.runGates(context.Background(), w, Task{Gates: pathGates()})
+	byName := outcomesByName(out)
+	if o := byName["backend"]; !o.OK || o.Skipped == "" || !strings.Contains(o.Skipped, "backend/**") {
+		t.Errorf("the backend gate on a frontend change = %+v", o)
+	}
+	if _, err := os.Stat(filepath.Join(w.Dir, "ran-backend")); err == nil {
+		t.Error("the backend gate ran on a change that only touches the frontend")
+	}
+	for _, name := range []string{"web", "all"} {
+		if o := byName[name]; !o.OK || o.Skipped != "" {
+			t.Errorf("the %s gate = %+v", name, o)
+		}
+	}
+	if len(out) != 3 || out[0].Gate.Name != "backend" || out[1].Gate.Name != "web" || out[2].Gate.Name != "all" {
+		t.Errorf("the outcomes are not in the gates' order: %+v", out)
+	}
+	if !gates.Passed(out) {
+		t.Errorf("a skipped gate fails the task: %+v", out)
+	}
+}
+
+func TestAGateWithPathsTheChangeTouchesRuns(t *testing.T) {
+	w := pathRepo(t, "backend/app/x.py")
+	byName := outcomesByName(Factory{}.runGates(context.Background(), w, Task{Gates: pathGates()}))
+	if o := byName["backend"]; !o.OK || o.Skipped != "" {
+		t.Errorf("the backend gate on a backend change = %+v", o)
+	}
+	if _, err := os.Stat(filepath.Join(w.Dir, "ran-backend")); err != nil {
+		t.Error("the backend gate did not run on a change to backend/app/x.py")
+	}
+	if o := byName["web"]; o.Skipped == "" {
+		t.Errorf("the frontend gate on a backend change = %+v", o)
+	}
+	if o := byName["all"]; !o.OK || o.Skipped != "" {
+		t.Errorf("the gate without paths = %+v", o)
+	}
+}
+
+func TestAGateWithoutPathsAlwaysRuns(t *testing.T) {
+	for _, changed := range [][]string{{"backend/app/x.py"}, {"frontend/src/app.ts"}, {"README.md"}} {
+		w := pathRepo(t, changed...)
+		o := outcomesByName(Factory{}.runGates(context.Background(), w, Task{Gates: pathGates()}))["all"]
+		if _, err := os.Stat(filepath.Join(w.Dir, "ran-all")); err != nil || !o.OK || o.Skipped != "" {
+			t.Errorf("the gate without paths on a change to %v = %+v", changed, o)
+		}
+	}
+}
+
+func TestEveryGateRunsWhenTheChangeCannotBeTold(t *testing.T) {
+	w := pathRepo(t, "frontend/src/app.ts")
+	w.Base = "no-such-base"
+	out := Factory{}.runGates(context.Background(), w, Task{Gates: pathGates()})
+	for _, o := range out {
+		if !o.OK || o.Skipped != "" {
+			t.Errorf("the gate %s when the diff fails = %+v", o.Gate.Name, o)
+		}
+	}
+	for _, f := range []string{"ran-backend", "ran-web", "ran-all"} {
+		if _, err := os.Stat(filepath.Join(w.Dir, f)); err != nil {
+			t.Errorf("%s: the gate did not run when the diff fails", f)
+		}
+	}
+}
+
+func TestASkippedGateDoesNotFailTheTaskButABrokenOneStill(t *testing.T) {
+	w := pathRepo(t, "frontend/src/app.ts")
+	gs := gates.Parse([]string{"backend[backend/**]=exit 1", "web[frontend/**]=true"})
+	if out := (Factory{}).runGates(context.Background(), w, Task{Gates: gs}); !gates.Passed(out) || out[0].Skipped == "" {
+		t.Errorf("a skipped gate that would fail fails the task: %+v", out)
+	}
+	gs = gates.Parse([]string{"backend[backend/**]=true", "web[frontend/**]=exit 1"})
+	if out := (Factory{}).runGates(context.Background(), w, Task{Gates: gs}); gates.Passed(out) {
+		t.Errorf("a touched gate that fails passes: %+v", out)
 	}
 }
