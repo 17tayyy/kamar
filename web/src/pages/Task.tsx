@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Circle,
   CircleCheck,
+  CircleMinus,
   CircleX,
   Cloud,
   Copy,
@@ -485,6 +486,15 @@ function Resume({ task }: { task: TaskView }) {
   );
 }
 
+// gatesOK says that a round's gates pass, and how many it skipped because the change did not touch their paths.
+function gatesOK(gates: NonNullable<Round["gates"]>): string {
+  const ran = gates.filter((g) => !g.skipped).length;
+  const skipped = ran < gates.length ? t("act.gatesSkipped", { n: gates.length - ran }) : "";
+  if (!ran) return skipped;
+  const ok = t("act.gatesOK", { n: ran, of: ran });
+  return skipped ? ok + " · " + skipped : ok;
+}
+
 // GateList is each gate of the last round that ran them, whether it passed and what a failing one printed; or the
 // gates the task has, before they ran.
 function GateList({ task }: { task: TaskView }) {
@@ -501,9 +511,23 @@ function GateList({ task }: { task: TaskView }) {
           ? ran.gates!.map((g) => {
               const head = (
                 <>
-                  {g.passed ? <CircleCheck size={15} className={g.flaky ? "tk-warn" : "tk-ok"} /> : <CircleX size={15} className="tk-bad" />}
+                  {g.skipped ? (
+                    <CircleMinus size={15} className="faint" />
+                  ) : g.passed ? (
+                    <CircleCheck size={15} className={g.flaky ? "tk-warn" : "tk-ok"} />
+                  ) : (
+                    <CircleX size={15} className="tk-bad" />
+                  )}
                   <span className="mono tk-gate-what">{g.name}</span>
-                  <span className={"tk-gate-state " + (g.passed ? "faint" : "tk-bad")}>{g.flaky ? t("repo.gateFlaky") : g.passed ? t("repo.gatePassed") : t("repo.gateFailed")}</span>
+                  <span className={"tk-gate-state " + (g.passed ? "faint" : "tk-bad")}>
+                    {g.skipped
+                      ? t("repo.gateSkipped", { paths: (g.paths || []).join(", ") })
+                      : g.flaky
+                        ? t("repo.gateFlaky")
+                        : g.passed
+                          ? t("repo.gatePassed")
+                          : t("repo.gateFailed")}
+                  </span>
                 </>
               );
               return g.output && (!g.passed || g.flaky) ? (
@@ -694,7 +718,7 @@ function Feed({ task }: { task: TaskView }) {
             ? t("act.gatesFail", { name: failed.map((g) => g.name).join(", ") })
             : flaky.length
               ? t("act.gatesFlaky", { name: flaky.map((g) => g.name).join(", ") })
-              : t("act.gatesOK", { n: r.gates.length, of: r.gates.length });
+              : gatesOK(r.gates);
         const said = r.agent_said && withoutQuestion(r.verified ? withoutVerified(r.agent_said) : r.agent_said);
         const outputs = [...failed, ...flaky].filter((g) => g.output);
         const waiting = task.state === "waiting" && r.number === last;

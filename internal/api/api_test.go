@@ -661,6 +661,13 @@ func TestChoosingRepositoriesOnGitHub(t *testing.T) {
 	if v.Repos[0].Branch != "develop" || !slices.Contains(v.Repos[0].Suggest, "test=go test ./...") || v.Repos[0].Local {
 		t.Errorf("a repository on GitHub once cloned: %+v", v.Repos[0])
 	}
+	k.do("POST", "/api/settings/repos/update", `{"source":"https://github.com/acme/api.git","gates":["test[backend/**]=go test ./..."]}`)
+	_, body = k.do("GET", "/api/settings", "")
+	var after settingsView
+	json.Unmarshal([]byte(body), &after)
+	if slices.Contains(after.Repos[0].Suggest, "test=go test ./...") || !slices.Equal(after.Repos[0].Gates, []string{"test[backend/**]=go test ./..."}) {
+		t.Errorf("a suggested gate given paths is suggested again: %+v", after.Repos[0])
+	}
 }
 
 func TestAskingForABrief(t *testing.T) {

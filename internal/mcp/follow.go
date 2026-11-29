@@ -240,7 +240,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	}
 	last := r.Rounds[len(r.Rounds)-1]
 	for _, g := range last.Gates {
-		gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky}
+		gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
 		if !g.OK {
 			gv.Output = tail(g.Output, 1000)
 		}

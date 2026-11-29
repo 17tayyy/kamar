@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -604,7 +605,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			}
 			break
 		}
-		round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
+		round.Gates = f.runGates(ctx, r.Worktree, t)
 		if cutShort(ctx) {
 			// The gates were stopped with it: what they say is not about the change.
 			round.Gates = nil
@@ -649,7 +650,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 					}
 					return r, err
 				}
-				round.Gates = f.runGates(ctx, r.Worktree.Dir, t)
+				round.Gates = f.runGates(ctx, r.Worktree, t)
 				if cutShort(ctx) {
 					round.Gates = nil
 					return cutAt(round)
@@ -821,22 +822,43 @@ func PytestWorkers(cores, slots int) string {
 
 // runGates runs the task's gates, and runs again once the ones that failed, but for those that ran out of time: one
 // that passes the second time on the same change is flaky, and counts as passed, marked so for the user to see,
-// rather than costing the agent a round over something its change did not break. They run in this computer's heavy
-// turn.
-func (f Factory) runGates(ctx context.Context, dir string, t Task) []gates.Outcome {
+// rather than costing the agent a round over something its change did not break. A gate with paths the change does
+// not touch is skipped, unless what the change touches cannot be told. They run in this computer's heavy turn.
+func (f Factory) runGates(ctx context.Context, w repo.Worktree, t Task) []gates.Outcome {
 	limit, env := f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, secretEnv(t.Secrets))
 	if len(t.Gates) == 0 {
 		return nil
 	}
-	if !heavyTurn(ctx) {
-		out := make([]gates.Outcome, 0, len(t.Gates))
-		for _, g := range t.Gates {
-			out = append(out, gates.Outcome{Gate: g, ExitCode: -1, Output: "stopped while waiting for its turn: " + ctx.Err().Error()})
+	changed, known := touchedFiles(ctx, w)
+	var run []gates.Gate
+	for _, g := range t.Gates {
+		if !known || g.Touched(changed) {
+			run = append(run, g)
 		}
-		return out
 	}
-	defer func() { <-heavySlot }()
-	out := gates.RunEnv(ctx, dir, t.Gates, limit, env)
+	out := make([]gates.Outcome, 0, len(t.Gates))
+	if len(run) > 0 {
+		if !heavyTurn(ctx) {
+			for _, g := range t.Gates {
+				if slices.ContainsFunc(run, g.Same) {
+					out = append(out, gates.Outcome{Gate: g, ExitCode: -1, Output: "stopped while waiting for its turn: " + ctx.Err().Error()})
+				} else {
+					out = append(out, gates.Skip(g))
+				}
+			}
+			return out
+		}
+		defer func() { <-heavySlot }()
+	}
+	ran := gates.RunEnv(ctx, w.Dir, run, limit, env)
+	for _, g := range t.Gates {
+		if i := slices.IndexFunc(run, g.Same); i >= 0 {
+			out = append(out, ran[i])
+			run, ran = slices.Delete(run, i, i+1), slices.Delete(ran, i, i+1)
+		} else {
+			out = append(out, gates.Skip(g))
+		}
+	}
 	var again []gates.Gate
 	for _, o := range out {
 		if !o.OK && !o.TimedOut {
@@ -846,16 +868,35 @@ func (f Factory) runGates(ctx context.Context, dir string, t Task) []gates.Outco
 	if len(again) == 0 || ctx.Err() != nil {
 		return out
 	}
-	second := gates.RunEnv(ctx, dir, again, limit, env)
+	second := gates.RunEnv(ctx, w.Dir, again, limit, env)
 	for i, o := range out {
 		for _, s := range second {
-			if !o.OK && s.OK && s.Gate == o.Gate {
+			if !o.OK && s.OK && s.Gate.Same(o.Gate) {
 				s.Flaky = true
 				out[i] = s
 			}
 		}
 	}
 	return out
+}
+
+// touchedFiles are the files the worktree's branch changes from its base, renamed ones by both names, and whether
+// they could be told.
+func touchedFiles(ctx context.Context, w repo.Worktree) ([]string, bool) {
+	if w.Base == "" {
+		return nil, false
+	}
+	out, err := exec.CommandContext(ctx, "git", "-C", w.Dir, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", w.Base+"...HEAD").Output()
+	if err != nil {
+		return nil, false
+	}
+	var files []string
+	for _, p := range strings.Split(string(out), "\n") {
+		if p = strings.TrimSpace(p); p != "" {
+			files = append(files, p)
+		}
+	}
+	return files, true
 }
 
 // goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in

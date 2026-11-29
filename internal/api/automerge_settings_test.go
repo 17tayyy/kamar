@@ -77,7 +77,7 @@ func TestRepoGatesLastRun(t *testing.T) {
 	older, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "older"})
 	k.s.Store.Finish(older.ID, store.Done, json.RawMessage(`{"Rounds":[{"Gates":[{"Gate":{"Name":"go"},"OK":true},{"Gate":{"Name":"lint"},"OK":true}]}]}`), "")
 	newer, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "newer"})
-	k.s.Store.Finish(newer.ID, store.Failed, json.RawMessage(`{"Rounds":[{"Gates":[{"Gate":{"Name":"go"},"OK":true}]},{"Gates":[{"Gate":{"Name":"go"},"OK":false}]},{}]}`), "")
+	k.s.Store.Finish(newer.ID, store.Failed, json.RawMessage(`{"Rounds":[{"Gates":[{"Gate":{"Name":"go"},"OK":true}]},{"Gates":[{"Gate":{"Name":"go"},"OK":false},{"Gate":{"Name":"lint"},"OK":true,"Skipped":"the change touches none of web/**"}]},{}]}`), "")
 	other, _ := k.s.Store.Add(store.Task{Source: "/code/web", Text: "elsewhere"})
 	k.s.Store.Finish(other.ID, store.Done, json.RawMessage(`{"Rounds":[{"Gates":[{"Gate":{"Name":"go"},"OK":true}]}]}`), "")
 

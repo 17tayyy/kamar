@@ -209,6 +209,23 @@ repos:
 	}
 }
 
+func TestAGateSaysThePathsItChecks(t *testing.T) {
+	c, err := LoadFile(write(t, `
+repos:
+  - source: /code/api
+    gates: ["back[backend/**]=make test", "lint=make lint"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(c.Repos[0].Gates, []string{"back[backend/**]=make test", "lint=make lint"}) {
+		t.Errorf("gates = %v", c.Repos[0].Gates)
+	}
+	if _, err := LoadFile(write(t, "repos:\n  - source: x\n    gates: [\"back[src/[a]=make\"]\n")); err == nil || !strings.Contains(err.Error(), "src/[a") {
+		t.Errorf("a gate with a broken glob = %v", err)
+	}
+}
+
 func TestUpdate(t *testing.T) {
 	c, err := LoadFile(write(t, ""))
 	if err != nil {

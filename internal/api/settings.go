@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -238,9 +239,10 @@ func (s *Server) gatesLast() map[string]map[string]gateLast {
 		var rep struct {
 			Rounds []struct {
 				Gates []struct {
-					Gate  struct{ Name string }
-					OK    bool
-					Flaky bool
+					Gate    struct{ Name string }
+					OK      bool
+					Flaky   bool
+					Skipped string
 				}
 			}
 		}
@@ -256,6 +258,10 @@ func (s *Server) gatesLast() map[string]map[string]gateLast {
 				continue
 			}
 			for _, g := range rep.Rounds[i].Gates {
+				if g.Skipped != "" {
+					// A gate the change did not touch says nothing of how it goes: an older task may.
+					continue
+				}
 				byName := out[t.Source]
 				if byName == nil {
 					byName = map[string]gateLast{}
@@ -297,8 +303,11 @@ func describe(ctx context.Context, r config.Repo, data string) repoSetting {
 	c, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	rs.Branch = repo.DefaultBranchOf(c, dir)
+	have := gates.Parse(r.Gates)
 	for _, g := range repo.Gates(dir) {
-		if !slices.Contains(r.Gates, g) {
+		// A gate the user gave paths to is still the one suggested.
+		s := gates.Parse([]string{g})[0]
+		if !slices.ContainsFunc(have, func(h gates.Gate) bool { return h.Name == s.Name && h.Command == s.Command }) {
 			rs.Suggest = append(rs.Suggest, g)
 		}
 	}
