@@ -30,7 +30,7 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 	s, st, url, token := server(t)
 	task, _ := st.Add(store.Task{Source: "/code/api", Text: "Fix the pager", Machine: "desk"})
 	c := Client{Server: url, Token: token}
-	if got, err := c.Claim(context.Background(), "desk", "", 1, nil, 0); err != nil || len(got.Tasks) != 1 {
+	if got, err := c.Claim(context.Background(), "desk", "", 1, nil, 0, false); err != nil || len(got.Tasks) != 1 {
 		t.Fatalf("claim = %+v, %v", got, err)
 	}
 	// The server keeps 180 MB of the task's evidence already, from round 1.
@@ -80,7 +80,7 @@ func TestAComputerSendsTheEvidenceTheServerMayKeep(t *testing.T) {
 		t.Errorf("the server's folder holds %d entries, an upload left behind", len(entries))
 	}
 	other, _ := st.Add(store.Task{Source: "/code/api", Text: "Fix the menu", Machine: "desk"})
-	if got, err := c.Claim(context.Background(), "desk", "", 2, []string{task.ID}, 0); err != nil || len(got.Tasks) != 1 {
+	if got, err := c.Claim(context.Background(), "desk", "", 2, []string{task.ID}, 0, false); err != nil || len(got.Tasks) != 1 {
 		t.Fatalf("claim = %+v, %v", got, err)
 	}
 	big := filepath.Join(t.TempDir(), "big.png")

@@ -23,6 +23,7 @@ import (
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
@@ -306,11 +307,17 @@ func newServeCmd() *cobra.Command {
 				}
 				apps.DetectMissing(ctx)
 			}()
+			readied := make(chan struct{})
+			go func() {
+				defer close(readied)
+				keepReady(ctx, f, apps, cfg, k.store, say)
+			}()
 			err = w.Run(ctx)
 			stop()
 			<-updated
 			<-watched
 			<-kept
+			<-readied
 			if serr := <-served; err == nil {
 				err = serr
 			}
@@ -370,6 +377,24 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+// keepReady has kamar's server keep a worktree ready for each of its repositories with a setup, as often as its settings
+// say, while no task runs on it and it starts tasks of its own, as the factory's KeepReady does.
+func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *config.Live, st *store.Store, say func(string)) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(cfg.Get().ReadyInterval()):
+		}
+		if held, _, _, err := st.ServerHeld(); err == nil && held {
+			continue
+		}
+		if !factory.Busy() {
+			f.KeepReady(ctx, apps.ReadyRepos(ctx, false), say)
+		}
+	}
 }
 
 // setupOf is the setup command of a repository as kamar's settings say now, which readies its new worktrees.

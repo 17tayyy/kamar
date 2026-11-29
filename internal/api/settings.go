@@ -98,6 +98,10 @@ type settingsView struct {
 	Update *upgrade.Status `json:"update,omitempty"`
 	// AutoMerge is what a repository's automerge keeps to when it says nothing else.
 	AutoMerge automergeDefaults `json:"automerge"`
+	// Deps are the dependency files a repository's ready worktree runs its setup again for, when it says none.
+	Deps []string `json:"deps"`
+	// ReadyEvery is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
+	ReadyEvery int `json:"ready_every"`
 	// Chat is how the conversations with Claude Code run, as they run now, defaults filled in.
 	Chat chatView `json:"chat"`
 	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
@@ -168,6 +172,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
+		Deps: config.DefaultDeps, ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
 		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
@@ -395,6 +400,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Fold    *int                `json:"fold_lines"`
 		Gen     *[]string           `json:"generated"`
 		Live    *liveView           `json:"live_changes"`
+		Ready   *int                `json:"ready_every"`
 		Decide  *pullDecisionsView  `json:"pull_decisions"`
 		Inbox   *config.InboxReview `json:"inbox_review"`
 		Update  *struct {
@@ -438,6 +444,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
+		return
+	}
+	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("worktrees kept ready are looked at every %d to %d minutes",
+			int(config.MinReadyEvery/time.Minute), int(config.MaxReadyEvery/time.Minute)))
 		return
 	}
 	if rv := in.Inbox; rv != nil && (rv.Batch < 2 || rv.Batch > config.MaxReviewBatch || rv.Small < 1 || rv.Small > config.MaxReviewSmall || rv.Max < 1 || rv.Max > config.MaxReviewMax || rv.Notices < 1 || rv.Notices > config.MaxReviewNotes) {
@@ -550,6 +561,12 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if rv.Notices != def.Notices {
 				c.Review.Notices = rv.Notices
+			}
+		}
+		if n := in.Ready; n != nil {
+			c.ReadyEvery = ""
+			if every := time.Duration(*n) * time.Minute; every != config.DefaultReadyEvery {
+				c.ReadyEvery = fmt.Sprintf("%dm", *n)
 			}
 		}
 		if l := in.Live; l != nil {
@@ -892,6 +909,19 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		c.Repos[i].Briefs = trim(in.Briefs)
 		c.Repos[i].Gates = gates
 		c.Repos[i].Setup = strings.TrimSpace(in.Setup)
+		// Keeping a worktree ready and its dependency files change only when they come, as from an app older than them.
+		if in.Ready != nil {
+			c.Repos[i].Ready = nil
+			if !*in.Ready {
+				c.Repos[i].Ready = in.Ready
+			}
+		}
+		if in.Deps != nil {
+			c.Repos[i].Deps = nonEmpty(in.Deps)
+			if slices.Equal(c.Repos[i].Deps, config.DefaultDeps) {
+				c.Repos[i].Deps = nil
+			}
+		}
 		c.Repos[i].Verify = strings.TrimSpace(in.Verify)
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}

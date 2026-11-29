@@ -476,6 +476,10 @@ export interface RepoSetting {
   base: string;
   gates: string[];
   setup?: string;
+  // ready, when false, has no computer keep a worktree of the repository ready; deps, when set, are the files whose
+  // change has a ready worktree run the setup again.
+  ready?: boolean;
+  deps?: string[] | null;
   verify?: string;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
@@ -531,6 +535,10 @@ export interface Settings {
   update?: ServerUpdate;
   // automerge is what a repository's automerge keeps to when it says nothing else.
   automerge: { protected: string[]; lines: number };
+  // deps are the dependency files a repository's ready worktree runs its setup again for, when it says none.
+  deps: string[];
+  // ready_every is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
+  ready_every: number;
   // chat is how the conversations with Claude Code run, defaults filled in.
   chat: ChatSettings;
 }

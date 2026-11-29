@@ -59,6 +59,9 @@ type Config struct {
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
 	Live LiveChanges `yaml:"live_changes,omitempty" json:"live_changes"`
+	// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, such as 10m;
+	// DefaultReadyEvery when empty.
+	ReadyEvery string `yaml:"ready_every,omitempty" json:"ready_every,omitempty"`
 	// Review is how an agent prepares the review of the inbox.
 	Review InboxReview `yaml:"inbox_review,omitempty" json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks the user about.
@@ -207,6 +210,23 @@ func (l LiveChanges) Limit() int {
 		mb = DefaultLiveMB
 	}
 	return min(mb, MaxLiveMB) << 20
+}
+
+// How often a free computer brings up to date the worktrees it keeps ready, unless kamar.yaml says otherwise, and its
+// bounds.
+const (
+	DefaultReadyEvery = 5 * time.Minute
+	MinReadyEvery     = time.Minute
+	MaxReadyEvery     = 24 * time.Hour
+)
+
+// ReadyInterval is how often a free computer brings up to date the worktrees it keeps ready.
+func (c Config) ReadyInterval() time.Duration {
+	d, err := time.ParseDuration(c.ReadyEvery)
+	if err != nil || d <= 0 {
+		return DefaultReadyEvery
+	}
+	return min(max(d, MinReadyEvery), MaxReadyEvery)
 }
 
 // DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.
@@ -548,8 +568,15 @@ type Repo struct {
 	Base    string   `yaml:"base,omitempty" json:"base"`
 	Gates   []string `yaml:"gates,omitempty" json:"gates"`
 	// Setup is a shell command that readies each new worktree before its agent starts, such as copying a .env and
-	// installing dependencies; it gets KAMAR_WORKTREE, KAMAR_CLONE, KAMAR_TASK and a free KAMAR_PORT.
+	// installing dependencies; it gets KAMAR_WORKTREE, KAMAR_CLONE, KAMAR_TASK and a free KAMAR_PORT, but no KAMAR_TASK in
+	// a worktree made ready.
 	Setup string `yaml:"setup,omitempty" json:"setup"`
+	// Ready, unless false, has each computer that has a clone of a repository with a setup keep a worktree of its base
+	// ready while it is free, with the setup run, for its next task to start on. Deps are the files whose change makes a
+	// ready worktree brought up to date run the setup again, by name or by path from the root, where * matches within a
+	// name; DefaultDeps when empty.
+	Ready *bool    `yaml:"ready,omitempty" json:"ready,omitempty"`
+	Deps  []string `yaml:"deps,omitempty" json:"deps"`
 	// Verify says how to try a change end to end in this repository, as a person would, beyond its tests: what to
 	// start and what to look at. The agent does it before it finishes, and says what it saw.
 	Verify  string     `yaml:"verify,omitempty" json:"verify"`
@@ -585,6 +612,23 @@ var DefaultProtected = []string{".github/**", "scripts/deploy*", "internal/vault
 
 // DefaultAutoMergeLines is how many lines, added and removed, a pull request merged on its own may change at most.
 const DefaultAutoMergeLines = 400
+
+// DefaultDeps are the files whose change makes a ready worktree run its setup again, unless the repository says others:
+// the lock files and lists of dependencies of the usual package managers.
+var DefaultDeps = []string{"uv.lock", "poetry.lock", "Pipfile.lock", "requirements*.txt", "package-lock.json", "pnpm-lock.yaml",
+	"yarn.lock", "bun.lockb", "go.sum", "Cargo.lock", "Gemfile.lock", "composer.lock"}
+
+// KeepsReady says whether computers keep a worktree of the repository ready for its next task: it has a setup, and
+// ready is not off.
+func (r Repo) KeepsReady() bool { return r.Setup != "" && (r.Ready == nil || *r.Ready) }
+
+// DepFiles are the files whose change makes a ready worktree of the repository run its setup again.
+func (r Repo) DepFiles() []string {
+	if len(r.Deps) > 0 {
+		return r.Deps
+	}
+	return DefaultDeps
+}
 
 // MergesSafe says whether kamar merges on its own the pull requests of its tasks that meet every safe condition.
 func (r Repo) MergesSafe() bool { return r.AutoMerge == AutoMergeSafe }
@@ -700,6 +744,9 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if d, err := time.ParseDuration(c.ReadyEvery); c.ReadyEvery != "" && (err != nil || d < MinReadyEvery || d > MaxReadyEvery) {
+		return fmt.Errorf("ready_every %q: say a time from 1m to 24h, such as 10m", c.ReadyEvery)
+	}
 	seen := map[string]bool{}
 	for i, r := range c.Repos {
 		if r.Source == "" {

@@ -1070,6 +1070,28 @@ function LiveFields({ live, save }: { live: LiveChanges; save: Save }) {
   );
 }
 
+// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, in minutes.
+function ReadyEvery({ minutes, save }: { minutes: number; save: Save }) {
+  const [draft, setDraft] = useState<string>();
+  return (
+    <Field label={t("settings.readyEvery")} desc={t("settings.readyEveryDesc")}>
+      <input
+        className="input live-number"
+        type="number"
+        min={1}
+        max={1440}
+        value={draft ?? String(minutes)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const n = Math.min(Math.max(parseInt(draft ?? "", 10) || minutes, 1), 1440);
+          setDraft(undefined);
+          if (n !== minutes) save("/settings", { ready_every: n }, t("settings.saved"));
+        }}
+      />
+    </Field>
+  );
+}
+
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
   return (
@@ -1123,6 +1145,7 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
           </Field>
         )}
         <LiveFields live={s.live_changes} save={save} />
+        <ReadyEvery minutes={s.ready_every} save={save} />
         {data && data.length > 0 && (
           <Field label={t("where.default")} desc={t("where.defaultDesc")}>
             <MachinePicker value={s.machine} align="right" onChange={(m) => save("/settings", { machine: m || "server" }, t("settings.saved"))} />

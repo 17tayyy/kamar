@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -13,27 +14,59 @@ import (
 // lives on in the pull request and GitHub's branch.
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
-	return f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
+	err := f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
 		PublicBranchOf(id, ""), publicPrefix+"*-"+branchToken(id))
+	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.
+	for _, dir := range takenBy(f.Data, id) {
+		if rerr := f.removeWorktree(ctx, source, dir); rerr != nil {
+			err = errors.Join(err, rerr)
+			continue
+		}
+		_ = os.Remove(takenFile(f.Data, dir))
+	}
+	return err
 }
 
-// removeWorktree removes the worktree at dir and the clone's branches that match any of the patterns.
+// removeWorktree removes the worktree at dir, and those on the clone's branches that match any of the patterns, as a
+// task's that started on a worktree kept ready, and those branches.
 func (f Factory) removeWorktree(ctx context.Context, source, dir string, branches ...string) error {
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
 	clone := repo.Clone{Dir: repo.CloneDir(f.Data, source)}
-	var err error
-	repo.Locked(clone.Dir, func() {
-		if err = clone.RemoveWorktree(ctx, repo.Worktree{Dir: dir}); err == nil {
-			names, _ := clone.LocalBranches(ctx, branches...)
-			for _, b := range names {
-				_ = clone.DeleteBranch(ctx, b)
-			}
+	_, statErr := os.Stat(dir)
+	if _, err := os.Stat(clone.Dir); err != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			return nil
 		}
-	})
-	if err != nil {
 		return os.RemoveAll(dir)
 	}
-	return nil
+	var err error
+	repo.Locked(clone.Dir, func() {
+		var names []string
+		if len(branches) > 0 {
+			names, _ = clone.LocalBranches(ctx, branches...)
+		}
+		var dirs []string
+		if statErr == nil {
+			dirs = append(dirs, dir)
+		}
+		if all, lerr := clone.Worktrees(ctx); lerr == nil {
+			for _, w := range all {
+				if w.Branch != "" && slices.Contains(names, w.Branch) && w.Dir != dir {
+					dirs = append(dirs, w.Dir)
+				}
+			}
+		}
+		if len(dirs) == 0 {
+			return
+		}
+		for _, d := range dirs {
+			if rerr := clone.RemoveWorktree(ctx, repo.Worktree{Dir: d}); rerr != nil {
+				err = errors.Join(err, os.RemoveAll(d))
+			}
+		}
+		_ = clone.PruneWorktrees(ctx)
+		for _, b := range names {
+			_ = clone.DeleteBranch(ctx, b)
+		}
+	})
+	return err
 }
