@@ -238,9 +238,10 @@ func (s *Server) gatesLast() map[string]map[string]gateLast {
 		var rep struct {
 			Rounds []struct {
 				Gates []struct {
-					Gate  struct{ Name string }
-					OK    bool
-					Flaky bool
+					Gate    struct{ Name string }
+					OK      bool
+					Flaky   bool
+					Skipped string
 				}
 			}
 		}
@@ -256,6 +257,10 @@ func (s *Server) gatesLast() map[string]map[string]gateLast {
 				continue
 			}
 			for _, g := range rep.Rounds[i].Gates {
+				if g.Skipped != "" {
+					// A gate the change did not touch says nothing of how it goes: an older task may.
+					continue
+				}
 				byName := out[t.Source]
 				if byName == nil {
 					byName = map[string]gateLast{}
