@@ -486,15 +486,17 @@ function Resume({ task }: { task: TaskView }) {
   );
 }
 
-// GateList is each gate of the last round that ran them, whether it passed and what a failing one printed; or the
-// gates the task has, before they ran.
 // gatesOK says that a round's gates pass, and how many it skipped because the change did not touch their paths.
 function gatesOK(gates: NonNullable<Round["gates"]>): string {
   const ran = gates.filter((g) => !g.skipped).length;
+  const skipped = ran < gates.length ? t("act.gatesSkipped", { n: gates.length - ran }) : "";
+  if (!ran) return skipped;
   const ok = t("act.gatesOK", { n: ran, of: ran });
-  return ran < gates.length ? ok + " · " + t("act.gatesSkipped", { n: gates.length - ran }) : ok;
+  return skipped ? ok + " · " + skipped : ok;
 }
 
+// GateList is each gate of the last round that ran them, whether it passed and what a failing one printed; or the
+// gates the task has, before they ran.
 function GateList({ task }: { task: TaskView }) {
   const ran = [...(task.rounds || [])].reverse().find((r) => r.gates?.length);
   if (!ran && !task.gates?.length) return null;
