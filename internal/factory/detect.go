@@ -70,7 +70,7 @@ run anything: only read.
 func (f Factory) DetectSetup(ctx context.Context, source, base string) (RepoSetup, error) {
 	name := fmt.Sprintf("detect-%s-%d", repo.Name(source), time.Now().Unix())
 	dir := filepath.Join(f.Data, "worktrees", name)
-	w, err := f.worktreeAt(ctx, Task{Source: source, Base: base}, dir, "kamar/"+name)
+	w, _, err := f.worktreeAt(ctx, Task{Source: source, Base: base}, dir, "kamar/"+name, false)
 	if err != nil {
 		return RepoSetup{}, err
 	}

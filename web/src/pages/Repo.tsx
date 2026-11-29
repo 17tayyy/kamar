@@ -35,6 +35,8 @@ export function repoPath(r: RepoSetting, repos: RepoSetting[], tab = ""): string
 // The body the server takes to change a repository, as it is now.
 type RepoBody = Pick<RepoSetting, "source" | "project" | "base" | "gates" | "setup" | "verify" | "linear" | "release" | "briefs" | "automerge" | "automerge_lines"> & {
   automerge_protected: string[];
+  ready: boolean;
+  deps: string[];
 };
 
 function bodyOf(r: RepoSetting): RepoBody {
@@ -44,6 +46,8 @@ function bodyOf(r: RepoSetting): RepoBody {
     base: r.base,
     gates: r.gates,
     setup: r.setup || "",
+    ready: r.ready !== false,
+    deps: r.deps || [],
     verify: r.verify || "",
     linear: r.linear,
     release: { ...r.release, sections: r.release.sections || [], files: r.release.files || [] },
@@ -194,7 +198,7 @@ export function RepoPage({ s, error, repoKey: key, tab, onSettings }: { s?: Sett
               </nav>
               <div className="rp-body" key={open}>
                 {open === "general" && <General r={r} s={s} put={put} />}
-                {open === "agents" && <Agents r={r} put={put} />}
+                {open === "agents" && <Agents r={r} s={s} put={put} />}
                 {open === "quality" && <Quality r={r} s={s} put={put} />}
                 {open === "secrets" && (
                   <Section title={t("secrets.title")} desc={t("secrets.desc")}>
@@ -307,7 +311,7 @@ function General({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
   );
 }
 
-function Agents({ r, put }: { r: RepoSetting; put: Put }) {
+function Agents({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
   return (
     <>
       <RepoSuggestion r={r} />
@@ -315,6 +319,18 @@ function Agents({ r, put }: { r: RepoSetting; put: Put }) {
         <Field label={t("settings.setup")} desc={t("settings.setupDesc")} wide>
           <Text multiline className="mono" rows={3} value={r.setup || ""} placeholder={t("settings.setupHint")} onCommit={(setup) => put({ setup })} />
         </Field>
+        {r.setup && (
+          <>
+            <Field label={t("repo.ready")} desc={t("repo.readyDesc")}>
+              <input type="checkbox" className="check" checked={r.ready !== false} onChange={(e) => put({ ready: e.target.checked })} />
+            </Field>
+            {r.ready !== false && (
+              <Field label={t("repo.deps")} desc={t("repo.depsDesc")} wide>
+                <Text multiline rows={3} className="mono" placeholder={(s.deps || []).join("\n")} value={(r.deps || []).join("\n")} onCommit={(v) => put({ deps: lines(v) })} />
+              </Field>
+            )}
+          </>
+        )}
         <Field label={t("settings.verify")} desc={t("settings.verifyDesc")} wide>
           <Text multiline rows={4} value={r.verify || ""} placeholder={t("settings.verifyHint")} onCommit={(verify) => put({ verify })} />
         </Field>

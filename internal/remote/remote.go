@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -54,6 +55,9 @@ type Claimed struct {
 	Platform string `json:"platform"`
 	// Platforms are the systems the server has its kamar for, its own among them.
 	Platforms []string `json:"platforms"`
+	// Ready, when this computer asked for it, are the repositories it keeps a worktree ready for; nil when it did not
+	// ask or the server does not know of them.
+	Ready []factory.ReadyRepo `json:"ready"`
 }
 
 // ClaimedTask is a task the server hands this computer, with who its commits are by when its project says, the
@@ -163,13 +167,14 @@ func (c Client) postStatus(ctx context.Context, path string, in, out any) (int, 
 }
 
 // Claim asks for work as the computer called machine, which runs up to slots tasks and is running those of running,
-// waiting up to wait for some.
-func (c Client) Claim(ctx context.Context, machine, version string, slots int, running []string, wait time.Duration) (Claimed, error) {
+// waiting up to wait for some; with ready, it also asks for the repositories it keeps a worktree ready for.
+func (c Client) Claim(ctx context.Context, machine, version string, slots int, running []string, wait time.Duration, ready bool) (Claimed, error) {
 	var out Claimed
 	if running == nil {
 		running = []string{}
 	}
-	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": machine, "version": version, "slots": slots, "running": running, "wait": int(wait.Seconds())}, &out)
+	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": machine, "version": version, "slots": slots, "running": running,
+		"wait": int(wait.Seconds()), "ready": ready}, &out)
 	return out, err
 }
 

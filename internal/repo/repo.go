@@ -255,6 +255,59 @@ func (c Clone) Fetch(ctx context.Context, url, token string, refspecs ...string)
 	return err
 }
 
+// Worktrees are the clone's worktrees but its own checkout: where each is, and its branch, empty when it has none.
+func (c Clone) Worktrees(ctx context.Context) ([]Worktree, error) {
+	out, err := git(ctx, c.Dir, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var all []Worktree
+	for _, rec := range strings.Split(out, "\x00\x00") {
+		var w Worktree
+		for _, l := range strings.Split(rec, "\x00") {
+			if dir, ok := strings.CutPrefix(l, "worktree "); ok {
+				w.Dir = dir
+			} else if b, ok := strings.CutPrefix(l, "branch "); ok {
+				w.Branch = strings.TrimPrefix(b, "refs/heads/")
+			}
+		}
+		if w.Dir != "" {
+			all = append(all, w)
+		}
+	}
+	if len(all) > 0 {
+		all = all[1:]
+	}
+	return all, nil
+}
+
+// ChangedFiles are the paths of the files that differ from one commit to another.
+func (c Clone) ChangedFiles(ctx context.Context, from, to string) ([]string, error) {
+	out, err := git(ctx, c.Dir, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", from, to, "--")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// Detach puts the worktree at commit with no branch, carrying over what it changes that the move does not touch.
+func (w Worktree) Detach(ctx context.Context, commit string) error {
+	_, err := git(ctx, w.Dir, "checkout", "--quiet", "--detach", commit)
+	return err
+}
+
+// Switch puts the worktree on a new branch at commit, carrying over what it changes that the move does not touch.
+func (w Worktree) Switch(ctx context.Context, branch, commit string) error {
+	_, err := git(ctx, w.Dir, "switch", "--quiet", "--no-guess", "-c", branch, commit)
+	return err
+}
+
+// PruneWorktrees has the clone forget the worktrees whose folders are gone.
+func (c Clone) PruneWorktrees(ctx context.Context) error {
+	_, err := git(ctx, c.Dir, "worktree", "prune")
+	return err
+}
+
 // RemoveWorktree deletes a worktree and keeps its branch.
 func (c Clone) RemoveWorktree(ctx context.Context, w Worktree) error {
 	_, err := git(ctx, c.Dir, "worktree", "remove", "--force", w.Dir)

@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -50,6 +51,9 @@ type Claimed struct {
 	Platform string `json:"platform,omitempty"`
 	// Platforms are the systems the server has this version of kamar for, its own among them.
 	Platforms []string `json:"platforms,omitempty"`
+	// Ready, when the computer asks for it while it is free, are the repositories it keeps a worktree ready for, with
+	// what readying one takes; null when it did not ask.
+	Ready []factory.ReadyRepo `json:"ready"`
 }
 
 // Cleanup is a task whose worktree and branch a computer can remove, with the repository they are of.
@@ -100,6 +104,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Slots   int      `json:"slots"`
 		Running []string `json:"running"`
 		Wait    int      `json:"wait"`
+		Ready   bool     `json:"ready"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -130,6 +135,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, Version: s.Version, Platform: platform, Platforms: s.platforms()}
 	if out.Stop == nil {
 		out.Stop = []string{}
+	}
+	if in.Ready && len(in.Running) == 0 {
+		out.Ready = s.ReadyRepos(r.Context(), true)
 	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
@@ -215,6 +223,27 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// ReadyRepos are the repositories kamar's computers keep a worktree ready for, those with a setup that do not turn it
+// off, with what readying one takes: their secrets and, with token, as a computer of the user's needs, the GitHub
+// token to fetch each with.
+func (s *Server) ReadyRepos(ctx context.Context, token bool) []factory.ReadyRepo {
+	out := []factory.ReadyRepo{}
+	if s.Config == nil {
+		return out
+	}
+	for _, rp := range s.Config.Get().Repos {
+		if !rp.KeepsReady() {
+			continue
+		}
+		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		if token {
+			rr.Token = s.tokenFor(ctx, rp.Source)
+		}
+		out = append(out, rr)
+	}
+	return out
 }
 
 // claimed is a task as a computer gets it, with what pushing its branch and opening its pull request take: the GitHub

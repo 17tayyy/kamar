@@ -48,9 +48,19 @@ type Worker struct {
 	Drain      <-chan struct{}
 	DrainEvery time.Duration
 	// Running, when set, hears the tasks the worker runs, and whether it is stopping once they end, as they change.
-	Running   func(ids []string, draining bool)
-	reporting sync.Mutex
-	now       func() time.Time
+	Running func(ids []string, draining bool)
+	// ReadyEvery is how often, while no task runs here, the worker asks the server for its repositories and keeps a
+	// worktree of each ready, as the factory's KeepReady does; factory.ReadyEvery when zero, never when negative.
+	ReadyEvery time.Duration
+	reporting  sync.Mutex
+	now        func() time.Time
+}
+
+func (w *Worker) readyEvery() time.Duration {
+	if w.ReadyEvery == 0 {
+		return factory.ReadyEvery
+	}
+	return w.ReadyEvery
 }
 
 // Run works until ctx ends, then stops the running tasks, which records them cancelled because kamar worker was
@@ -78,11 +88,18 @@ func (w *Worker) Run(ctx context.Context) error {
 	backoff, failing := time.Second, false
 	var tried time.Time
 	triedVersion, wait := "", time.Duration(0)
+	// The worktrees kept ready are made while the worker is free, and stop when it stops or drains.
+	readyCtx, stopReady := context.WithCancel(ctx)
+	defer stopReady()
+	var readied time.Time
+	var preparing atomic.Bool
+	askReady := false
 	for ctx.Err() == nil {
 		if !draining.Load() && w.Drain != nil {
 			select {
 			case <-w.Drain:
 				draining.Store(true)
+				stopReady()
 				ids := runningIDs()
 				w.say("asked to stop once its tasks end: it takes no new ones, and " + waitingFor(ids))
 				w.report(ids, true)
@@ -100,7 +117,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		// A drain does not cut short a claim that waits for work: the server may have given it a task already, which
 		// would be lost. The worker runs what it brings, and asks with no slots from then on.
-		c, err := w.Client.Claim(ctx, w.Machine, w.Version, slots, ids, claimWait)
+		c, err := w.Client.Claim(ctx, w.Machine, w.Version, slots, ids, claimWait, askReady)
 		if ctx.Err() != nil {
 			break
 		}
@@ -127,6 +144,19 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		backoff = time.Second
 		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0
+		if askReady {
+			readied = w.clock()
+			if c.Ready != nil && idle && !draining.Load() && !w.outdated(c) && preparing.CompareAndSwap(false, true) {
+				wg.Add(1)
+				go func(repos []factory.ReadyRepo) {
+					defer wg.Done()
+					defer preparing.Store(false)
+					w.Exec.Factory.KeepReady(readyCtx, repos, w.say)
+				}(c.Ready)
+			}
+		}
+		askReady = idle && !draining.Load() && !w.outdated(c) && !preparing.Load() && w.readyEvery() > 0 &&
+			w.clock().Sub(readied) >= w.readyEvery()
 		if idle && !draining.Load() && w.outdated(c) && (c.Version != triedVersion || w.clock().Sub(tried) >= wait) {
 			if c.Version != triedVersion {
 				triedVersion, wait = c.Version, w.retry()
@@ -207,6 +237,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 	}
+	stopReady()
 	if ids := runningIDs(); len(ids) > 0 && ctx.Err() != nil {
 		w.say(fmt.Sprintf("stopped with %s running: %s end cancelled, as kamar worker was stopped", plural(len(ids), "task"), strings.Join(ids, ", ")))
 		mu.Lock()
