@@ -65,3 +65,38 @@ func TestAFreeComputerGetsTheRepositoriesToKeepAWorktreeReadyFor(t *testing.T) {
 		t.Errorf("an update without them changed them: %+v", r)
 	}
 }
+
+func TestHowOftenWorktreesAreKeptReadyIsASetting(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	every := func() (int, string) {
+		t.Helper()
+		_, body := k.do("GET", "/api/settings", "")
+		var v settingsView
+		json.Unmarshal([]byte(body), &v)
+		_, out := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+		var c Claimed
+		json.Unmarshal([]byte(out), &c)
+		return v.ReadyEvery, c.ReadyEvery.String()
+	}
+	if m, claim := every(); m != 5 || claim != "5m0s" {
+		t.Errorf("by default: %d minutes, a computer is told %s", m, claim)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"ready_every":10}`); code != 200 {
+		t.Fatalf("setting it: %d %s", code, body)
+	}
+	if m, claim := every(); m != 10 || claim != "10m0s" {
+		t.Errorf("after setting it: %d minutes, a computer is told %s", m, claim)
+	}
+	yaml, _ := os.ReadFile(k.s.Config.Path())
+	if !strings.Contains(string(yaml), "ready_every: 10m") {
+		t.Errorf("kamar.yaml does not say it:\n%s", yaml)
+	}
+	if code, _ := k.do("POST", "/api/settings", `{"ready_every":0}`); code != 400 {
+		t.Errorf("0 minutes was taken: %d", code)
+	}
+	k.do("POST", "/api/settings", `{"ready_every":5}`)
+	if yaml, _ := os.ReadFile(k.s.Config.Path()); strings.Contains(string(yaml), "ready_every") {
+		t.Errorf("the default is written down:\n%s", yaml)
+	}
+}

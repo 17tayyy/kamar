@@ -306,3 +306,69 @@ func TestTouchesDeps(t *testing.T) {
 		t.Errorf("a path of another folder matched: %v", got)
 	}
 }
+
+func TestATakenWorktreeWithItsHeadDetachedIsNotPrunedAndGoesWithItsTask(t *testing.T) {
+	f, src := readyRepo(t)
+	setup, _ := readySetup(t)
+	rr := ReadyRepo{Source: src, Setup: setup}
+	prepare(t, f, rr)
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Setup: setup})
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	// The agent left it off its branch, as a rebase halfway or a checkout of a commit does.
+	git(t, r.Worktree.Dir, "checkout", "--quiet", "--detach", "HEAD~1")
+	f.PruneReady(context.Background(), []ReadyRepo{rr})
+	if _, err := os.Stat(r.Worktree.Dir); err != nil {
+		t.Fatalf("the task's worktree was pruned: %v", err)
+	}
+	if err := f.Cleanup(context.Background(), src, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(r.Worktree.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the task's worktree outlived its cleanup: %v", err)
+	}
+	if _, err := os.Stat(takenFile(f.Data, r.Worktree.Dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the note that the task took it outlived its cleanup: %v", err)
+	}
+	clone := repo.Clone{Dir: repo.CloneDir(f.Data, src)}
+	if b, _ := clone.LocalBranches(context.Background(), "main"); len(b) != 1 {
+		t.Errorf("the cleanup took other branches with it: %v", b)
+	}
+}
+
+func TestAReadyWorktreeMadeWithOtherSecretsIsNotTaken(t *testing.T) {
+	f, src := readyRepo(t)
+	setup, runs := readySetup(t)
+	prepare(t, f, ReadyRepo{Source: src, Setup: setup, Secrets: map[string]string{"API_KEY": "old"}})
+	old := readyNow(t, f)[0].Dir
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Setup: setup, Secrets: map[string]string{"API_KEY": "new"}})
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if runs() != 2 || r.Worktree.Dir == old {
+		t.Errorf("the setup ran %d times, in %s", runs(), r.Worktree.Dir)
+	}
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the worktree ready with the old secrets is still there: %v", err)
+	}
+
+	prepare(t, f, ReadyRepo{Source: src, Setup: setup, Secrets: map[string]string{"API_KEY": "new"}})
+	r, err = f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Setup: setup, Secrets: map[string]string{"API_KEY": "new"}})
+	if err != nil || !r.Done() || runs() != 3 || r.Setup == nil || !strings.Contains(r.Setup.Output, "had ready") {
+		t.Errorf("with the same secrets: the setup ran %d times, %+v, %v", runs(), r.Setup, err)
+	}
+}
+
+func TestPrepareMakesAnotherWhenTheSecretsChange(t *testing.T) {
+	f, src := readyRepo(t)
+	setup, runs := readySetup(t)
+	prepare(t, f, ReadyRepo{Source: src, Setup: setup, Secrets: map[string]string{"API_KEY": "old"}})
+	old := readyNow(t, f)[0].Dir
+	if said := prepare(t, f, ReadyRepo{Source: src, Setup: setup, Secrets: map[string]string{"API_KEY": "new"}}); said == "" || runs() != 2 {
+		t.Errorf("new secrets: %q, the setup ran %d times", said, runs())
+	}
+	if ready := readyNow(t, f); len(ready) != 1 || ready[0].Dir == old {
+		t.Errorf("ready = %+v", ready)
+	}
+}

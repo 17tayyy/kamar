@@ -1108,7 +1108,7 @@ func (f Factory) worktreeAt(ctx context.Context, t Task, at, branch string, read
 		}
 		if ready {
 			var ok bool
-			if w, setup, ok = f.takeReady(ctx, clone, t, base, branch); ok {
+			if w, setup, ok = f.takeReady(ctx, clone, t, filepath.Base(at), base, branch); ok {
 				return
 			}
 		}

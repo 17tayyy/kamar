@@ -70,3 +70,17 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestTheWorkerKeepsWorktreesReadyAsOftenAsTheServerSays(t *testing.T) {
+	w := &Worker{}
+	if got := w.readyEvery(Claimed{ReadyEvery: 10 * time.Minute}); got != 10*time.Minute {
+		t.Errorf("with the server's 10m: %s", got)
+	}
+	if got := w.readyEvery(Claimed{}); got != config.DefaultReadyEvery {
+		t.Errorf("from a server that says nothing: %s", got)
+	}
+	w.ReadyEvery = -1
+	if got := w.readyEvery(Claimed{ReadyEvery: 10 * time.Minute}); got >= 0 {
+		t.Errorf("a worker that never keeps them: %s", got)
+	}
+}

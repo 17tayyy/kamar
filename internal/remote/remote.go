@@ -58,6 +58,8 @@ type Claimed struct {
 	// Ready, when this computer asked for it, are the repositories it keeps a worktree ready for; nil when it did not
 	// ask or the server does not know of them.
 	Ready []factory.ReadyRepo `json:"ready"`
+	// ReadyEvery is how often kamar's settings say a free computer brings up to date the worktrees it keeps ready.
+	ReadyEvery time.Duration `json:"ready_every"`
 }
 
 // ClaimedTask is a task the server hands this computer, with who its commits are by when its project says, the

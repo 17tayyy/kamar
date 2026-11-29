@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -50,17 +51,20 @@ type Worker struct {
 	// Running, when set, hears the tasks the worker runs, and whether it is stopping once they end, as they change.
 	Running func(ids []string, draining bool)
 	// ReadyEvery is how often, while no task runs here, the worker asks the server for its repositories and keeps a
-	// worktree of each ready, as the factory's KeepReady does; factory.ReadyEvery when zero, never when negative.
+	// worktree of each ready, as the factory's KeepReady does; as the server says when zero, never when negative.
 	ReadyEvery time.Duration
 	reporting  sync.Mutex
 	now        func() time.Time
 }
 
-func (w *Worker) readyEvery() time.Duration {
-	if w.ReadyEvery == 0 {
-		return factory.ReadyEvery
+func (w *Worker) readyEvery(c Claimed) time.Duration {
+	switch {
+	case w.ReadyEvery != 0:
+		return w.ReadyEvery
+	case c.ReadyEvery > 0:
+		return c.ReadyEvery
 	}
-	return w.ReadyEvery
+	return config.DefaultReadyEvery
 }
 
 // Run works until ctx ends, then stops the running tasks, which records them cancelled because kamar worker was
@@ -155,8 +159,8 @@ func (w *Worker) Run(ctx context.Context) error {
 				}(c.Ready)
 			}
 		}
-		askReady = idle && !draining.Load() && !w.outdated(c) && !preparing.Load() && w.readyEvery() > 0 &&
-			w.clock().Sub(readied) >= w.readyEvery()
+		askReady = idle && !draining.Load() && !w.outdated(c) && !preparing.Load() && w.readyEvery(c) > 0 &&
+			w.clock().Sub(readied) >= w.readyEvery(c)
 		if idle && !draining.Load() && w.outdated(c) && (c.Version != triedVersion || w.clock().Sub(tried) >= wait) {
 			if c.Version != triedVersion {
 				triedVersion, wait = c.Version, w.retry()

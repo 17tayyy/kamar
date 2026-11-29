@@ -310,7 +310,7 @@ func newServeCmd() *cobra.Command {
 			readied := make(chan struct{})
 			go func() {
 				defer close(readied)
-				keepReady(ctx, f, apps, k.store, say)
+				keepReady(ctx, f, apps, cfg, k.store, say)
 			}()
 			err = w.Run(ctx)
 			stop()
@@ -379,14 +379,14 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// keepReady has kamar's server keep a worktree ready for each of its repositories with a setup, every so often while no
-// task runs on it and it starts tasks of its own, as the factory's KeepReady does.
-func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, st *store.Store, say func(string)) {
+// keepReady has kamar's server keep a worktree ready for each of its repositories with a setup, as often as its settings
+// say, while no task runs on it and it starts tasks of its own, as the factory's KeepReady does.
+func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *config.Live, st *store.Store, say func(string)) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(factory.ReadyEvery):
+		case <-time.After(cfg.Get().ReadyInterval()):
 		}
 		if held, _, _, err := st.ServerHeld(); err == nil && held {
 			continue

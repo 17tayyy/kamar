@@ -54,6 +54,8 @@ type Claimed struct {
 	// Ready, when the computer asks for it while it is free, are the repositories it keeps a worktree ready for, with
 	// what readying one takes; null when it did not ask.
 	Ready []factory.ReadyRepo `json:"ready"`
+	// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, as kamar's settings say.
+	ReadyEvery time.Duration `json:"ready_every,omitempty"`
 }
 
 // Cleanup is a task whose worktree and branch a computer can remove, with the repository they are of.
@@ -135,6 +137,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, Version: s.Version, Platform: platform, Platforms: s.platforms()}
 	if out.Stop == nil {
 		out.Stop = []string{}
+	}
+	if s.Config != nil {
+		out.ReadyEvery = s.Config.Get().ReadyInterval()
 	}
 	if in.Ready && len(in.Running) == 0 {
 		out.Ready = s.ReadyRepos(r.Context(), true)

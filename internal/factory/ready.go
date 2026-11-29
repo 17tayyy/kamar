@@ -32,18 +32,17 @@ type ReadyRepo struct {
 	Token   string            `json:"github,omitempty"`
 }
 
-// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready.
-const ReadyEvery = 5 * time.Minute
-
 // readyWorktree is a worktree kept ready, detached at Commit of its base with Setup run in it.
 type readyWorktree struct {
-	Source string    `json:"source"`
-	Base   string    `json:"base"`
-	Setup  string    `json:"setup"`
-	Deps   []string  `json:"deps"`
-	Dir    string    `json:"dir"`
-	Commit string    `json:"commit"`
-	At     time.Time `json:"at"`
+	Source string `json:"source"`
+	Base   string `json:"base"`
+	Setup  string `json:"setup"`
+	// Secrets is a digest of the secrets the setup ran with, which a task with others does not take it with.
+	Secrets string    `json:"secrets,omitempty"`
+	Deps    []string  `json:"deps"`
+	Dir     string    `json:"dir"`
+	Commit  string    `json:"commit"`
+	At      time.Time `json:"at"`
 }
 
 // readyPrefix starts the folder of a worktree made ready, under worktrees/: a task that takes it works there.
@@ -53,6 +52,33 @@ const readyPrefix = "ready-"
 func readyFile(data, source, base string) string {
 	sum := sha256.Sum256([]byte(source + "\n" + base))
 	return filepath.Join(data, "ready", repo.Name(source)+"-"+hex.EncodeToString(sum[:4])+".json")
+}
+
+// secretsDigest stands for a setup's secrets, empty when there are none, so that a change of any of them shows.
+func secretsDigest(secrets map[string]string) string {
+	if len(secrets) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.Join(secretEnv(secrets), "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+// takenFile is where kamar notes that the worktree made ready at dir is a task's now, with the task's id: it is pruned
+// no more, whatever its branch, and goes when the task is cleaned up.
+func takenFile(data, dir string) string {
+	return filepath.Join(data, "ready", "taken", filepath.Base(dir))
+}
+
+// takenBy are the worktrees made ready that the task took, by where they are.
+func takenBy(data, id string) []string {
+	files, _ := filepath.Glob(filepath.Join(data, "ready", "taken", readyPrefix+"*"))
+	var dirs []string
+	for _, f := range files {
+		if got, err := os.ReadFile(f); err == nil && strings.TrimSpace(string(got)) == id {
+			dirs = append(dirs, filepath.Join(data, "worktrees", filepath.Base(f)))
+		}
+	}
+	return dirs
 }
 
 func readReady(file string) (readyWorktree, bool) {
@@ -117,7 +143,7 @@ func touchesDeps(changed, patterns []string) []string {
 // task's setup, on a new branch at the base as it is now. It reports how the setup went: already run, or nil when the
 // base changed a dependency file since and the setup has to run again. Without one ready it takes nothing. The clone's
 // lock is held and the clone is up to date.
-func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, base, branch string) (repo.Worktree, *gates.Outcome, bool) {
+func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, id, base, branch string) (repo.Worktree, *gates.Outcome, bool) {
 	if t.Setup == "" {
 		return repo.Worktree{}, nil, false
 	}
@@ -128,7 +154,7 @@ func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, base, 
 	}
 	_ = os.Remove(file)
 	target, err := clone.Resolve(ctx, "origin/"+base)
-	if rw.Setup != t.Setup || err != nil {
+	if rw.Setup != t.Setup || rw.Secrets != secretsDigest(t.Secrets) || err != nil {
 		dropReady(ctx, clone, rw.Dir)
 		return repo.Worktree{}, nil, false
 	}
@@ -145,6 +171,9 @@ func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, base, 
 		return repo.Worktree{}, nil, false
 	}
 	w.Branch, w.Base = branch, "origin/"+base
+	if err := os.MkdirAll(filepath.Dir(takenFile(f.Data, w.Dir)), 0o700); err == nil {
+		_ = os.WriteFile(takenFile(f.Data, w.Dir), []byte(id+"\n"), 0o600)
+	}
 	if len(touchesDeps(changed, rw.Deps)) > 0 {
 		return w, nil, true
 	}
@@ -252,12 +281,12 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 			return
 		}
 		file = readyFile(f.Data, rr.Source, base)
-		if failed, ok := readyFailed.Load(file); ok && failed == rr.Setup+"\n"+target {
+		if failed, ok := readyFailed.Load(file); ok && failed == rr.Setup+"\n"+secretsDigest(rr.Secrets)+"\n"+target {
 			file = ""
 			return
 		}
 		rw, had := readReady(file)
-		if had && rw.Setup != rr.Setup {
+		if had && (rw.Setup != rr.Setup || rw.Secrets != secretsDigest(rr.Secrets)) {
 			_ = os.Remove(file)
 			dropReady(ctx, clone, rw.Dir)
 			had = false
@@ -306,7 +335,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx)
 		}
-		readyFailed.Store(file, rr.Setup+"\n"+target)
+		readyFailed.Store(file, rr.Setup+"\n"+secretsDigest(rr.Secrets)+"\n"+target)
 		out := strings.TrimSpace(o.Output)
 		if r := []rune(out); len(r) > 500 {
 			out = "…" + string(r[len(r)-500:])
@@ -315,7 +344,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	}
 	readyFailed.Delete(file)
 	repo.Locked(clone.Dir, func() {
-		err = writeReady(file, readyWorktree{Source: rr.Source, Base: base, Setup: rr.Setup, Deps: deps, Dir: w.Dir, Commit: target,
+		err = writeReady(file, readyWorktree{Source: rr.Source, Base: base, Setup: rr.Setup, Secrets: secretsDigest(rr.Secrets), Deps: deps, Dir: w.Dir, Commit: target,
 			At: time.Now().UTC()})
 	})
 	return said, err
@@ -365,6 +394,12 @@ func (f Factory) PruneReady(ctx context.Context, repos []ReadyRepo) {
 		clone := repo.Clone{Dir: repo.CloneDir(f.Data, rw.Source)}
 		repo.Locked(clone.Dir, func() { dropReady(ctx, clone, rw.Dir) })
 	}
+	marks, _ := filepath.Glob(filepath.Join(f.Data, "ready", "taken", readyPrefix+"*"))
+	for _, m := range marks {
+		if _, err := os.Stat(filepath.Join(f.Data, "worktrees", filepath.Base(m))); errors.Is(err, os.ErrNotExist) {
+			_ = os.Remove(m)
+		}
+	}
 	tasksHere.Lock()
 	busy := tasksHere.preparing != nil
 	tasksHere.Unlock()
@@ -380,12 +415,18 @@ func (f Factory) PruneReady(ctx context.Context, repos []ReadyRepo) {
 				return
 			}
 			for _, w := range all {
-				if w.Branch == "" && strings.HasPrefix(filepath.Base(w.Dir), readyPrefix) && !kept[w.Dir] {
+				if w.Branch == "" && strings.HasPrefix(filepath.Base(w.Dir), readyPrefix) && !kept[w.Dir] && !taken(f.Data, w.Dir) {
 					dropReady(ctx, clone, w.Dir)
 				}
 			}
 		})
 	}
+}
+
+// taken says a task took the worktree made ready at dir.
+func taken(data, dir string) bool {
+	_, err := os.Stat(takenFile(data, dir))
+	return err == nil
 }
 
 // KeepReady prunes the worktrees kept ready on this computer to those of repos, and then, one repository after

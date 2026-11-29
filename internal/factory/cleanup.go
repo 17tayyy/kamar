@@ -14,8 +14,17 @@ import (
 // lives on in the pull request and GitHub's branch.
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
-	return f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
+	err := f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
 		PublicBranchOf(id, ""), publicPrefix+"*-"+branchToken(id))
+	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.
+	for _, dir := range takenBy(f.Data, id) {
+		if rerr := f.removeWorktree(ctx, source, dir); rerr != nil {
+			err = errors.Join(err, rerr)
+			continue
+		}
+		_ = os.Remove(takenFile(f.Data, dir))
+	}
+	return err
 }
 
 // removeWorktree removes the worktree at dir, and those on the clone's branches that match any of the patterns, as a
@@ -31,7 +40,10 @@ func (f Factory) removeWorktree(ctx context.Context, source, dir string, branche
 	}
 	var err error
 	repo.Locked(clone.Dir, func() {
-		names, _ := clone.LocalBranches(ctx, branches...)
+		var names []string
+		if len(branches) > 0 {
+			names, _ = clone.LocalBranches(ctx, branches...)
+		}
 		var dirs []string
 		if statErr == nil {
 			dirs = append(dirs, dir)

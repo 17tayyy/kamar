@@ -57,6 +57,9 @@ type Config struct {
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
 	Live LiveChanges `yaml:"live_changes,omitempty" json:"live_changes"`
+	// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, such as 10m;
+	// DefaultReadyEvery when empty.
+	ReadyEvery string `yaml:"ready_every,omitempty" json:"ready_every,omitempty"`
 	// Review is how an agent prepares the review of the inbox.
 	Review InboxReview `yaml:"inbox_review,omitempty" json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks the user about.
@@ -205,6 +208,23 @@ func (l LiveChanges) Limit() int {
 		mb = DefaultLiveMB
 	}
 	return min(mb, MaxLiveMB) << 20
+}
+
+// How often a free computer brings up to date the worktrees it keeps ready, unless kamar.yaml says otherwise, and its
+// bounds.
+const (
+	DefaultReadyEvery = 5 * time.Minute
+	MinReadyEvery     = time.Minute
+	MaxReadyEvery     = 24 * time.Hour
+)
+
+// ReadyInterval is how often a free computer brings up to date the worktrees it keeps ready.
+func (c Config) ReadyInterval() time.Duration {
+	d, err := time.ParseDuration(c.ReadyEvery)
+	if err != nil || d <= 0 {
+		return DefaultReadyEvery
+	}
+	return min(max(d, MinReadyEvery), MaxReadyEvery)
 }
 
 // DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.
@@ -721,6 +741,9 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if d, err := time.ParseDuration(c.ReadyEvery); c.ReadyEvery != "" && (err != nil || d < MinReadyEvery || d > MaxReadyEvery) {
+		return fmt.Errorf("ready_every %q: say a time from 1m to 24h, such as 10m", c.ReadyEvery)
+	}
 	seen := map[string]bool{}
 	for i, r := range c.Repos {
 		if r.Source == "" {
