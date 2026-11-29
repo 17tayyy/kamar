@@ -83,6 +83,8 @@ func report(out io.Writer, r factory.Report) {
 		}
 		for _, g := range rd.Gates {
 			switch {
+			case g.Skipped != "":
+				fmt.Fprintf(out, "  skip %s: %s\n", g.Gate.Name, g.Skipped)
 			case g.OK:
 				fmt.Fprintf(out, "  ok   %s (%s)\n", g.Gate.Name, g.Duration.Round(100*time.Millisecond))
 			case g.TimedOut:

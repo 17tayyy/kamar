@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,5 +46,46 @@ func TestParseGates(t *testing.T) {
 	gs := Parse([]string{"test=go test ./...", "go vet ./...", "a=b=c"})
 	if gs[0].Name != "test" || gs[0].Command != "go test ./..." || gs[1].Name != "go" || gs[1].Command != "go vet ./..." || gs[2].Name != "a" || gs[2].Command != "b=c" {
 		t.Errorf("parseGates = %+v", gs)
+	}
+}
+
+func TestParseGatesWithPaths(t *testing.T) {
+	gs := Parse([]string{"back[backend/**, integrations/**]=make test", "web[]=pnpm test", `[ -f x ] && echo "a=b"`})
+	if gs[0].Name != "back" || gs[0].Command != "make test" || !slices.Equal(gs[0].Paths, []string{"backend/**", "integrations/**"}) {
+		t.Errorf("a gate with paths = %+v", gs[0])
+	}
+	if gs[1].Name != "web" || gs[1].Paths != nil {
+		t.Errorf("a gate with no paths in its brackets = %+v", gs[1])
+	}
+	if gs[2].Name != "[" || gs[2].Command != `[ -f x ] && echo "a=b"` || gs[2].Paths != nil {
+		t.Errorf("a bare command with brackets = %+v", gs[2])
+	}
+}
+
+func TestTheFilesAGateChecks(t *testing.T) {
+	for _, c := range []struct {
+		glob, file string
+		want       bool
+	}{
+		{"backend/**", "backend/app/x.py", true},
+		{"backend/**", "backend", false},
+		{"backend/**", "frontend/src/a.ts", false},
+		{"backend/**", "backend-old/a.py", false},
+		{"backend", "backend/app/x.py", true},
+		{"backend/", "backend/app/x.py", true},
+		{"**/*.py", "backend/app/x.py", true},
+		{"**/*.py", "x.py", true},
+		{"*.py", "backend/x.py", false},
+		{"web/*/a.ts", "web/src/a.ts", true},
+		{"web/**/a.ts", "web/a.ts", true},
+		{"pyproject.toml", "pyproject.toml", true},
+	} {
+		if got := Match(c.glob, c.file); got != c.want {
+			t.Errorf("Match(%q, %q) = %v", c.glob, c.file, got)
+		}
+	}
+	g := Gate{Name: "back", Paths: []string{"backend/**"}}
+	if g.Touched([]string{"frontend/a.ts"}) || !g.Touched([]string{"frontend/a.ts", "backend/app/x.py"}) || !(Gate{}).Touched(nil) {
+		t.Error("Touched is wrong")
 	}
 }
