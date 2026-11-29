@@ -335,6 +335,7 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 // them or say why not. When the agent asks the user something, the task stops there and waits for the answer, which
 // goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
+	defer taskStarts()()
 	r, err := f.runTask(ctx, t)
 	return redactReport(r, t.Secrets), err
 }
@@ -419,7 +420,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		r = *t.Prior
 		r.NeedsHuman, r.Why, r.Question, r.Decision = false, "", "", nil
 		if r.Worktree.Dir == "" {
-			if r.Worktree, r.Public, err = f.worktree(ctx, t, r.ID); err != nil {
+			if r.Worktree, r.Public, r.Setup, err = f.worktree(ctx, t, r.ID); err != nil {
 				return r, err
 			}
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
@@ -444,7 +445,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 				return *t.Prior, err
 			}
 		}
-	} else if r.Worktree, r.Public, err = f.worktree(ctx, t, r.ID); err != nil {
+	} else if r.Worktree, r.Public, r.Setup, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
 	} else if progress(); t.Plan {
 		if t, err = f.planned(ctx, t, &r, nil, progress); err != nil || !r.Plan.Ready() {
@@ -1093,15 +1094,16 @@ const (
 )
 
 // worktree brings the task's clone up to date and makes the task's worktree in it, one task of a clone at a time, on
-// a branch for anyone to read when its repository is public, which it reports.
-func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, bool, error) {
+// a branch for anyone to read when its repository is public, which it reports. It takes the worktree this computer
+// kept ready for the task's base when there is one, and then reports the setup, when it need not run again.
+func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, bool, *gates.Outcome, error) {
 	public := f.public(ctx, t.Source)
 	branch := BranchOf(id, t.Issue)
 	if public {
 		branch = PublicBranchOf(id, t.Issue)
 	}
-	w, err := f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), branch)
-	return w, public, err
+	w, setup, err := f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), branch, true)
+	return w, public, setup, err
 }
 
 // setup runs the repository's setup command in a new worktree, with where it is, its clone, the task and a free
@@ -1127,10 +1129,12 @@ func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) 
 	return o
 }
 
-// worktreeAt makes a worktree at dir on a new branch from the task's base, in its clone brought up to date.
-func (f Factory) worktreeAt(ctx context.Context, t Task, at, branch string) (repo.Worktree, error) {
+// worktreeAt makes a worktree at dir on a new branch from the task's base, in its clone brought up to date, or, with
+// ready, takes the one kept ready for that base, as takeReady does.
+func (f Factory) worktreeAt(ctx context.Context, t Task, at, branch string, ready bool) (repo.Worktree, *gates.Outcome, error) {
 	dir := repo.CloneDir(f.Data, t.Source)
 	var w repo.Worktree
+	var setup *gates.Outcome
 	var err error
 	repo.Locked(dir, func() {
 		var clone repo.Clone
@@ -1143,9 +1147,15 @@ func (f Factory) worktreeAt(ctx context.Context, t Task, at, branch string) (rep
 				return
 			}
 		}
+		if ready {
+			var ok bool
+			if w, setup, ok = f.takeReady(ctx, clone, t, filepath.Base(at), base, branch); ok {
+				return
+			}
+		}
 		w, err = clone.AddWorktree(ctx, at, branch, base)
 	})
-	return w, err
+	return w, setup, err
 }
 
 func (f Factory) limit(d, otherwise time.Duration) time.Duration {
