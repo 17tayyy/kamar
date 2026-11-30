@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowUpRight, CircleAlert, CircleCheck, CircleDashed, Code, Eye, Sparkles, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, CircleAlert, CircleCheck, CircleDashed, Code, Eye, Gauge, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { api, changed, useData } from "../../api";
 import { findingText } from "../../components/Upkeep";
@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import { link, navigate } from "../../router";
 import type { NoteView } from "./Note";
 import { dismiss, toast } from "../../components/Toast";
-import { day, KindChip, linked, noteOp, pagePath, taskLabel, type WongFinding } from "./shared";
+import { confuses, day, KindChip, linked, noteOp, pagePath, taskLabel, uses, type WongFinding } from "./shared";
 
 // givenTo says which tasks kamar gives a note to: the ones that touch the paths it applies to, else every task of
 // its project, else every task.
@@ -130,6 +130,25 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                 <CircleDashed size={15} />
                 <p>
                   {t("cb.notFromTask")} {n.verified ? t("cb.verifiedOn", { day: day(n.verified) }) : t("cb.neverVerified")}
+                </p>
+              </div>
+            )}
+            {n.utility && (
+              <div className={"cb-origin" + (confuses(n.utility) ? " old" : "")}>
+                <Gauge size={15} />
+                <p>
+                  <b>{t("cb.utility", { n: Math.round(n.utility.score * 100) })}</b> {uses(n.utility)}
+                  {confuses(n.utility) && n.utility.confused_why && (
+                    <span className="cb-why">
+                      {t("cb.confusedWhy", { why: n.utility.confused_why })}
+                      {n.utility.confused_task && (
+                        <>
+                          {" "}
+                          <a {...link("/tasks/" + n.utility.confused_task)}>{n.utility.confused_task}</a>
+                        </>
+                      )}
+                    </span>
+                  )}
                 </p>
               </div>
             )}

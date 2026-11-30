@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, X } from "lucide-react";
 import { useState } from "react";
+import { uses } from "./wong/shared";
 import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type NoteReadVia, type RoundReason, type Settings, type ShelfUse, type TaskState } from "../api";
 import type { Tone } from "../components/Chip";
 import { tokensTitle } from "../components/Cost";
@@ -633,8 +634,9 @@ const vias: NoteReadVia[] = ["prompt", "file", "search", "index", "other"];
 const listed = 8;
 
 // BrainSection is whether the notes of the brain serve, by shelf: those most tasks received, those none received in
-// the last weeks, the findings that repeat a note their task had received, and how the notes the user's sessions read
-// had reached them. It archives nothing: it is for deciding.
+// the last weeks, the findings that repeat a note their task had received, the notes that serve best, those that
+// confused a task lately and those given often that nobody uses, and how the notes the user's sessions read had
+// reached them. It archives nothing: it is for deciding.
 function BrainSection({ shelves, weeks }: { shelves: ShelfUse[]; weeks: number }) {
   if (shelves.length === 0) return <Empty kind="tasks" title={t("metrics.notes.empty")} desc={t("metrics.notes.emptyDesc")} />;
   return (
@@ -655,6 +657,9 @@ function ShelfCard({ s }: { s: ShelfUse }) {
   const top = s.received[0]?.tasks || 0;
   const unused = more ? s.unused : s.unused.slice(0, listed);
   const share = (n: number) => (s.reads.total ? Math.round((n / s.reads.total) * 100) + " %" : "–");
+  const serving = s.serving || [],
+    confusing = s.confusing || [],
+    ignored = s.ignored || [];
   return (
     <div className="card nu-shelf">
       <div className="nu-shelf-head">
@@ -722,6 +727,61 @@ function ShelfCard({ s }: { s: ShelfUse }) {
                 </a>
               ))}
               <div className="faint nu-hint">{t("metrics.notes.repeatedHint")}</div>
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="cf-sub-head">
+            {t("metrics.notes.serving")} <span className="n">{serving.length}</span>
+          </div>
+          {serving.length === 0 ? (
+            <div className="faint">{t("metrics.notes.noServing")}</div>
+          ) : (
+            <div className="cf-parts">
+              {serving.map((n) => (
+                <div className="cf-part" key={n.path} title={uses(n)}>
+                  <span className="cf-part-name">{n.name}</span>
+                  <span className="cf-bar">
+                    <span style={{ width: Math.max(2, n.score * 100) + "%" }} />
+                  </span>
+                  <span className="num">{Math.round(n.score * 100)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="cf-sub-head">
+            {t("metrics.notes.confusing")} <span className="n">{confusing.length}</span>
+          </div>
+          {confusing.length === 0 ? (
+            <div className="faint">{t("metrics.notes.noConfusing")}</div>
+          ) : (
+            <div className="nu-repeats">
+              {confusing.map((n) => (
+                <a className="cf-costly" key={n.path} {...link(n.confused_task ? "/tasks/" + n.confused_task : "/memory?note=" + encodeURIComponent(n.path))}>
+                  <span className="tag tint orange">{n.name}</span>
+                  <span className="m-why">{n.confused_why || t("metrics.notes.noWhy")}</span>
+                  {n.confused_task && <span className="faint mono">{n.confused_task}</span>}
+                </a>
+              ))}
+              <div className="faint nu-hint">{t("metrics.notes.confusingHint")}</div>
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="cf-sub-head">
+            {tn("metrics.notes.ignored", s.ignored_after || 3)} <span className="n">{ignored.length}</span>
+          </div>
+          {ignored.length === 0 ? (
+            <div className="faint">{t("metrics.notes.noIgnored")}</div>
+          ) : (
+            <div className="nu-names">
+              {ignored.map((n) => (
+                <span className="tag tint" key={n.path} title={tn("metrics.notes.shownN", Math.round(n.shown))}>
+                  {n.name}
+                </span>
+              ))}
             </div>
           )}
         </div>

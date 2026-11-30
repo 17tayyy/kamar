@@ -1,5 +1,5 @@
 import { Copy, ExternalLink, Link2, Trash2 } from "lucide-react";
-import { api, changed } from "../../api";
+import { api, changed, type NoteUtility } from "../../api";
 import { Chip, type Tone } from "../../components/Chip";
 import { copyLink } from "../../components/Menu";
 import { Select as KamarSelect } from "../../components/Select";
@@ -55,6 +55,7 @@ export interface LibNote {
   findings?: WongFinding[];
   changed?: Change;
   learned?: LearnedBy;
+  utility?: NoteUtility;
 }
 
 // LearnedBy is the task that learned a note, and who let it into the brain: the notes' reviewer (kept) or the user.
@@ -271,3 +272,20 @@ export function NoteItems({ n, close }: { n: { path: string; name: string }; clo
     </>
   );
 }
+
+// uses says what tasks and sessions did with a note, the older the less, in a line: what it helped, confused, was read,
+// given and repeated, the counts rounded.
+export function uses(u: NoteUtility): string {
+  const n = (x: number) => Math.round(x * 10) / 10;
+  const parts: string[] = [];
+  if (u.helped >= 0.05) parts.push(t("cb.use.helped", { n: n(u.helped) }));
+  if (u.confused >= 0.05) parts.push(t("cb.use.confused", { n: n(u.confused) }));
+  if (u.unused >= 0.05) parts.push(t("cb.use.unused", { n: n(u.unused) }));
+  if (u.repeated >= 0.05) parts.push(t("cb.use.repeated", { n: n(u.repeated) }));
+  if (u.read >= 0.05) parts.push(t("cb.use.read", { n: n(u.read) }));
+  if (u.shown >= 0.05) parts.push(t("cb.use.shown", { n: n(u.shown) }));
+  return parts.join(" · ");
+}
+
+// confuses says whether a task said lately that the note confused it.
+export const confuses = (u?: NoteUtility) => !!u && u.confused >= 0.5;

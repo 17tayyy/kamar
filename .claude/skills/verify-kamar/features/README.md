@@ -59,6 +59,9 @@ labeled bullets pairing each action with its exact command and what proves it) a
   plan, says so, and goes on in the same round once it frees.
 - [What a task learned](./learned-notes.md): the notes a task learned, kept in the brain by kamar on its own once the
   reviewer of the notes approves them, or dropped with their reason, on the task's page, in the MCP tools and in Trust.
+- [The utility of a note](./note-utility.md): what a task's agent says of each note it was given and the notes its
+  reviewer says a finding repeats, kept as each note's utility, on the note in the app, in `read_note`, in Trust and in
+  `kamar check`.
 - [Conversations with Claude Code](./chat-conversations.md): a conversation on the worker that uses Bash, asks a
   permission, is stopped in the middle and goes on after kamar worker restarts; and the server's slots, through the API.
 - [MCP servers of a repository](./mcp-servers.md): a repository's MCP servers set in its settings, a task that waits

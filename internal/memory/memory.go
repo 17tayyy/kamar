@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
@@ -37,6 +38,8 @@ var (
 // Brain is the brain as kamar's store keeps it.
 type Brain struct {
 	Store *store.Store
+	// Use, when set, has the search move each note by its utility, as much as it says; nil leaves the search alone.
+	Use *config.NoteUse
 }
 
 // Shelf is where notes live: the user's own, me, or a project's, with how many notes it has and has archived.
@@ -193,7 +196,16 @@ func (b Brain) Notes(shelf string, archived bool, query string) ([]Summary, erro
 	for i, x := range all {
 		docs[i] = x.doc
 	}
-	for _, h := range search.New(docs).Search(search.Query{Text: query}) {
+	ix := search.New(docs)
+	scores := ix.Scores(search.Query{Text: query})
+	if u := b.utilities(); u.Weight > 0 {
+		of := make([]string, len(all))
+		for i, x := range all {
+			of[i] = x.s.Path
+		}
+		search.Nudge(scores, u.For(of), u.Weight)
+	}
+	for _, h := range search.Hits(scores) {
 		out = append(out, all[h.I].s)
 	}
 	return out, nil

@@ -8,6 +8,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -37,7 +38,10 @@ func init() {
 			"unused_weeks weeks, the findings of the reviewer that repeat a note their task had received (a sign the note " +
 			"does not do and a rule should), and of the notes the user's sessions read, how each had reached the session: " +
 			"the hook of the user's messages (prompt), the hook on files (file), a search (search), the shelf's index " +
-			"(index) or none of these (other). It archives nothing: it is for deciding.",
+			"(index) or none of these (other). And each note's utility, what tasks and sessions did with it, the older the " +
+			"less (half every half_life_weeks): the notes that serve best (serving), those a task said confused it lately " +
+			"(confusing, with why), and those given to ignored_after tasks or more that nobody read or used (ignored). " +
+			"It archives nothing: it is for deciding.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
@@ -169,6 +173,10 @@ func (s *Server) brainUse(ctx context.Context, ins []metrics.Input, repo string,
 			}
 		}
 	}
+	utility, err := noteuse.Load(s.Store, use, now)
+	if err != nil {
+		return nil, err
+	}
 	return metrics.BrainUse(ins, metrics.BrainIn{Files: files, Reads: reads, Shelves: shelves, Since: since, Now: now,
-		UnusedWeeks: use.Weeks(), RepeatScore: use.Score()}), nil
+		UnusedWeeks: use.Weeks(), RepeatScore: use.Score(), Utility: utility, IgnoredAfter: use.Ignored()}), nil
 }

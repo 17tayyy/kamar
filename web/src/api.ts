@@ -724,11 +724,32 @@ export interface ReviewSettings {
   notices: number;
 }
 
-// NoteUseSettings are the weeks without a task that received it that leave a note unused, and the score from which a
-// finding of the reviewer repeats a note its task had received.
+// NoteUseSettings are the weeks without a task that received it that leave a note unused, the score from which a
+// finding of the reviewer repeats a note its task had received, the weeks after which a note's marks weigh half, how
+// much of its score the search moves a note by for its utility (none when search_off), and after how many tasks a note
+// nobody used counts as ignored.
 export interface NoteUseSettings {
   unused_weeks: number;
   repeat_score: number;
+  half_life_weeks: number;
+  search_weight: number;
+  search_off?: boolean;
+  ignored_after: number;
+}
+
+// NoteUtility is what tasks and sessions did with a note, the older the less: how many tasks were given it, how many
+// times sessions read it, and how many tasks it helped, went unused in, confused or whose reviewer repeated it; score
+// sums it up from -1 to 1, and confused_why is what the latest task it confused said.
+export interface NoteUtility {
+  shown: number;
+  read: number;
+  helped: number;
+  unused: number;
+  confused: number;
+  repeated: number;
+  score: number;
+  confused_why?: string;
+  confused_task?: string;
 }
 
 export interface PromptNotes {
@@ -1208,6 +1229,12 @@ export interface ShelfUse {
   received: (NoteRef & { tasks: number; block: number; files: number })[];
   unused_weeks: number;
   unused: NoteRef[];
-  repeated: (NoteRef & { task: string; repo: string; round: number; severity: string; file?: string; problem: string })[];
+  repeated: (NoteRef & { task: string; repo: string; round: number; severity: string; file?: string; problem: string; named?: boolean })[];
   reads: { total: number; via: Partial<Record<NoteReadVia, number>>; prompted: number };
+  // serving are the notes whose utility is best, confusing those a task said lately confused it, and ignored those
+  // given to ignored_after tasks or more that nobody read or used.
+  serving?: (NoteRef & NoteUtility)[];
+  confusing?: (NoteRef & NoteUtility)[];
+  ignored_after?: number;
+  ignored?: (NoteRef & NoteUtility)[];
 }

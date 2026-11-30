@@ -19,10 +19,12 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/check"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -103,7 +105,15 @@ func (s *Strange) CheckBrain(ctx context.Context) (BrainCheck, error) {
 			tracker = linearTracker{linear.Client{Key: key}}
 		}
 	}
-	rep, err := check.Run(ctx, check.Options{Brain: dir, Repos: s.brainRepos(ctx), Tracker: tracker, Ref: "origin/HEAD"})
+	var use config.NoteUse
+	if s.Config != nil {
+		use = s.Config.Get().NoteUse
+	}
+	confused := map[string]string{}
+	if of, err := noteuse.Load(s.Store, use, s.clock()); err == nil {
+		confused = noteuse.Utilities(of, use).Confused
+	}
+	rep, err := check.Run(ctx, check.Options{Brain: dir, Repos: s.brainRepos(ctx), Tracker: tracker, Ref: "origin/HEAD", Confused: confused})
 	if err != nil {
 		return BrainCheck{}, err
 	}

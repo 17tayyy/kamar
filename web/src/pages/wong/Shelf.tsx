@@ -11,7 +11,7 @@ import { Topbar } from "../../components/Topbar";
 import { t, tn } from "../../i18n";
 import { link, navigate, query, usePath } from "../../router";
 import { NotePeek } from "./Peek";
-import { day, KindChip, kindName, kinds, NoteItems, Select, shelfName, taskLabel, type Library, type LibNote } from "./shared";
+import { confuses, day, KindChip, kindName, kinds, NoteItems, Select, shelfName, taskLabel, type Library, type LibNote } from "./shared";
 
 const shelvesShown = 7;
 const week = 7 * 86400000;
@@ -155,6 +155,7 @@ function edited(n: LibNote) {
 }
 
 function Mark({ n }: { n: LibNote }) {
+  if (confuses(n.utility)) return <Chip tone="orange">{t("cb.mark.confuses")}</Chip>;
   if (mayBeOld(n)) return <Chip tone="orange">{t("cb.mark.old")}</Chip>;
   if (forRelease(n)) return <Chip tone="blue">{t("cb.mark.release")}</Chip>;
   if (learnedLately(n)) return <Chip tone="purple">{t("cb.learnedBy", { task: taskLabel(n.learned!) })}</Chip>;

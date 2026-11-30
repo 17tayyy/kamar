@@ -46,6 +46,8 @@ type Graph struct {
 	names      map[string]string
 	tags       map[string]int
 	superseded map[string][]string
+	// Utility, when set, moves each note in a search by its utility, as kamar last gave it.
+	Utility search.Utilities
 }
 
 func New(notes []Note) *Graph {
@@ -378,7 +380,9 @@ func Load(dir string) (*Graph, error) {
 		}
 		notes, archived = append(notes, live...), append(archived, old...)
 	}
-	return New(notes).WithArchive(archived), nil
+	g := New(notes).WithArchive(archived)
+	g.Utility = search.LoadUtilities(dir)
+	return g, nil
 }
 
 // Hit is a note a search found, with the first line of its text that matched.
@@ -391,15 +395,15 @@ type Hit struct {
 // Search finds the notes of a project and me, or of the whole brain, that have to do with the query, as the brain's
 // search finds them, best first.
 func (g *Graph) Search(query, project string) []Hit {
-	return find(g.Notes, query, project)
+	return find(g.Notes, query, project, g.Utility)
 }
 
 // SearchArchive is Search on the archived notes.
 func (g *Graph) SearchArchive(query, project string) []Hit {
-	return find(g.Archived, query, project)
+	return find(g.Archived, query, project, g.Utility)
 }
 
-func find(notes []Note, query, project string) []Hit {
+func find(notes []Note, query, project string, utility search.Utilities) []Hit {
 	var in []Note
 	var docs []search.Doc
 	for _, n := range notes {
@@ -409,8 +413,16 @@ func find(notes []Note, query, project string) []Hit {
 		in = append(in, n)
 		docs = append(docs, search.FileDoc(n.Note, n.Path))
 	}
+	scores := search.New(docs).Scores(search.Query{Text: query})
+	if utility.Weight > 0 {
+		paths := make([]string, len(in))
+		for i, n := range in {
+			paths[i] = n.Path
+		}
+		search.Nudge(scores, utility.For(paths), utility.Weight)
+	}
 	var hits []Hit
-	for _, f := range search.New(docs).Search(search.Query{Text: query}) {
+	for _, f := range search.Hits(scores) {
 		h := Hit{Note: in[f.I], Score: f.Score}
 		for _, line := range strings.Split(h.Body, "\n") {
 			if search.Matches(line, query) {

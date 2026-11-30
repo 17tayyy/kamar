@@ -25,7 +25,8 @@ func newCheckCmd(brain *string) *cobra.Command {
 			"        (pending: release or main) happened.\n" +
 			"review  the note may be outdated: a file or commit cannot be found, a commit is on\n" +
 			"        no remote branch, an issue closed after the note was last updated, a tag is a\n" +
-			"        spelling of another, or its modified or verified date is later than the file.\n\n" +
+			"        spelling of another, its modified or verified date is later than the file, or a\n" +
+			"        task of kamar's said lately that the note confused it.\n\n" +
 			"Files and commits are looked up in this machine's repos of each project (kamar link).\n" +
 			"Linear issues are checked with a personal API key in LINEAR_API_KEY, or the one in kamar's\n" +
 			"Linear key file.\n\n" +

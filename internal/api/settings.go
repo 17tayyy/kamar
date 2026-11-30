@@ -227,7 +227,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},
-		NoteUse:     config.NoteUse{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score()},
+		NoteUse: config.NoteUse{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),
+			SearchWeight: config.NoteUse{SearchWeight: c.NoteUse.SearchWeight}.Weight(), SearchOff: c.NoteUse.SearchOff, IgnoredAfter: c.NoteUse.Ignored()},
 		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
@@ -521,9 +522,13 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore, float64(config.MinPromptShare), float64(config.MaxPromptShare)))
 		return
 	}
-	if u := in.Use; u != nil && (u.UnusedWeeks < 1 || u.UnusedWeeks > config.MaxUnusedWeeks || u.RepeatScore < config.MinRepeatScore || u.RepeatScore > config.MaxRepeatScore) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a note is unused after 1 to %d weeks, and a finding repeats it from a score of %d to %d",
-			config.MaxUnusedWeeks, config.MinRepeatScore, config.MaxRepeatScore))
+	if u := in.Use; u != nil && (u.UnusedWeeks < 1 || u.UnusedWeeks > config.MaxUnusedWeeks || u.RepeatScore < 0 || u.RepeatScore > config.MaxRepeatScore ||
+		u.HalfLifeWeeks < 0 || u.HalfLifeWeeks > config.MaxHalfLifeWeeks || u.IgnoredAfter < 0 || u.IgnoredAfter > config.MaxIgnoredAfter ||
+		u.SearchWeight != 0 && (u.SearchWeight < config.MinSearchWeight || u.SearchWeight > config.MaxSearchWeight)) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a note is unused after 1 to %d weeks, a finding repeats it from a score of %d to %d, "+
+			"its marks weigh half after 1 to %d weeks, the search moves it by %g to %g of its score, and it is ignored after 1 to %d tasks",
+			config.MaxUnusedWeeks, config.MinRepeatScore, config.MaxRepeatScore, config.MaxHalfLifeWeeks, config.MinSearchWeight,
+			config.MaxSearchWeight, config.MaxIgnoredAfter))
 		return
 	}
 	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
@@ -691,9 +696,19 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			if u.UnusedWeeks != config.DefaultUnusedWeeks {
 				c.NoteUse.UnusedWeeks = u.UnusedWeeks
 			}
-			if u.RepeatScore != config.DefaultRepeatScore {
+			if u.RepeatScore >= config.MinRepeatScore && u.RepeatScore != config.DefaultRepeatScore {
 				c.NoteUse.RepeatScore = u.RepeatScore
 			}
+			if u.HalfLifeWeeks != config.DefaultHalfLifeWeeks {
+				c.NoteUse.HalfLifeWeeks = u.HalfLifeWeeks
+			}
+			if u.SearchWeight != config.DefaultSearchWeight {
+				c.NoteUse.SearchWeight = u.SearchWeight
+			}
+			if u.IgnoredAfter != config.DefaultIgnoredAfter {
+				c.NoteUse.IgnoredAfter = u.IgnoredAfter
+			}
+			c.NoteUse.SearchOff = u.SearchOff
 		}
 		if d := in.Decide; d != nil {
 			c.PullDecisions = config.PullDecisions{Off: !d.On}

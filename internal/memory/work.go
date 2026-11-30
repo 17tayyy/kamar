@@ -36,7 +36,7 @@ func (b Brain) ForTask(shelves []string, repo, text string) Work {
 		return Work{}
 	}
 	var named []string
-	project := rank(text, repo, notes)
+	project := b.rank(text, repo, notes, paths)
 	var prefs strings.Builder
 	if len(everywhere) > 0 {
 		prefs.WriteString("\nWhat the user prefers everywhere:\n")

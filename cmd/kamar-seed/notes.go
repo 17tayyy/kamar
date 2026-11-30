@@ -2,16 +2,18 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
 // seedNotes has the brain's notes serve the seeded tasks as Trust measures it: a few more notes on the repository's
-// shelf and a preference, the notes some tasks of the week received, a finding that repeats one of them, and the
-// notes the user's sessions read, each with how it reached them.
+// shelf and a preference, the notes some tasks of the week received and what their agents said of them, a finding its
+// reviewer said repeats one of them, and the notes the user's sessions read, each with how it reached them.
 func seedNotes(s *store.Store, got *Seeded, source string, now time.Time) error {
 	shelf := repo.Name(source)
 	dir := "projects/" + shelf + "/"
@@ -41,6 +43,13 @@ func seedNotes(s *store.Store, got *Seeded, source string, now time.Time) error 
 		"answered":   {Block: block},
 		"resumed":    {Block: block, Files: []string{dir + "tests-run-offline.md"}},
 	} {
+		served := map[string][]noteuse.Served{
+			"first_pass": {{Path: dir + "greeting-comments-say-hola.md", Verdict: noteuse.Helped, Why: "it said the comments greet in Spanish too"}},
+			"minors":     {{Path: got.Decision, Verdict: noteuse.Helped, Why: "it kept the greeting lowercase"}},
+			"returned": {{Path: dir + "tests-run-offline.md", Verdict: noteuse.Confused, Why: "it says test.sh reaches no network, but it reads the locale from a server"},
+				{Path: dir + "greeting-comments-say-hola.md", Verdict: noteuse.Helped}},
+			"answered": {{Path: got.Decision, Verdict: noteuse.Unused, Why: "the answer settled it"}},
+		}[key]
 		id := got.Tasks[key]
 		t, err := s.Get(id)
 		if err != nil {
@@ -50,7 +59,17 @@ func seedNotes(s *store.Store, got *Seeded, source string, now time.Time) error 
 		if err := json.Unmarshal(t.Report, &r); err != nil {
 			return err
 		}
-		r.Received = &received
+		r.Received, r.Served = &received, served
+		for _, rd := range r.Rounds {
+			if rd.Review == nil || key != "minors" {
+				continue
+			}
+			for i, f := range rd.Review.Findings {
+				if strings.Contains(f.Problem, "comment") {
+					rd.Review.Findings[i].Note = "greeting-comments-say-hola"
+				}
+			}
+		}
 		report, err := json.Marshal(r)
 		if err != nil {
 			return err

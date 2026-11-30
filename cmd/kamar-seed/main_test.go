@@ -356,7 +356,11 @@ func TestTheSeededNotesServeAsTrustMeasuresThem(t *testing.T) {
 	demo := rep.Brain[0]
 	if demo.Tasks != 5 || len(demo.Received) != 3 || demo.Received[0].Path != got.Decision || demo.Received[0].Tasks != 5 ||
 		len(demo.Unused) != 3 || len(demo.Repeated) != 1 || demo.Repeated[0].Task != got.Tasks["minors"] ||
-		demo.Reads.Total != 8 || demo.Reads.Prompted != 3 {
+		demo.Reads.Total != 8 || demo.Reads.Prompted != 3 || !demo.Repeated[0].Named {
 		t.Errorf("the shelf demo = %+v", demo)
+	}
+	if len(demo.Confusing) != 1 || demo.Confusing[0].Name != "tests-run-offline" || demo.Confusing[0].Task != got.Tasks["returned"] ||
+		len(demo.Serving) == 0 || demo.Serving[0].Name != "greeting-comments-say-hola" {
+		t.Errorf("the utility of the notes of demo: serving %+v, confusing %+v", demo.Serving, demo.Confusing)
 	}
 }

@@ -31,6 +31,7 @@ export function findingText(m: string): string {
   if ((x = /^(.+) on (\d{4}-\d\d-\d\d), after the note was last updated on (\S+)$/.exec(m))) return t("upkeep.m.closedAfter", { state: x[1], when: x[2], asOf: x[3] });
   if ((x = /^a spelling of the tag (\S+), which (\d+) notes use: use that one$/.exec(m))) return t("upkeep.m.tag", { tag: x[1], n: x[2] });
   if ((x = /^the note does not parse: (.*)$/.exec(m))) return t("upkeep.m.parse", { why: x[1] });
+  if ((x = /^a task of kamar's said this note confused it(?:: (.*))?$/.exec(m))) return x[1] ? t("upkeep.m.confusedWhy", { why: x[1] }) : t("upkeep.m.confused");
   return m;
 }
 

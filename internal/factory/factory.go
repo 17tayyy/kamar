@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/hook"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -267,6 +268,8 @@ type Report struct {
 	// asked it.
 	Learned []memory.Lesson `json:",omitempty"`
 	Learn   *agent.Result   `json:",omitempty"`
+	// Served is what the agent said, as it learned, of how each note of the brain it received served the task.
+	Served []noteuse.Served `json:",omitempty"`
 	// NoteVerdicts are what the reviewer of the notes made of those of a project, and NoteReview its run.
 	NoteVerdicts []memory.NoteVerdict `json:",omitempty"`
 	NoteReview   *agent.Result        `json:",omitempty"`
@@ -896,7 +899,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		if lastEvidence == "" && len(r.Rounds) > 0 {
 			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
 		}
-		r.Learned, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree)
+		var received []string
+		if f.Data != "" {
+			received = hook.TaskShown(TaskBrainDir(f.Data, r.ID))
+		}
+		received = slices.Concat(r.Received.All(), received)
+		slices.Sort(received)
+		r.Learned, r.Served, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, slices.Compact(received))
 		if len(r.Learned) > 0 && f.ReviewNotes != nil && f.ReviewNotes() && ctx.Err() == nil {
 			r.NoteVerdicts, r.NoteReview = f.reviewNotes(ctx, t, r.ID, r.Learned, r.Worktree)
 		}

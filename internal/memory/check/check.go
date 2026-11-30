@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/search"
 )
 
 type Severity string
@@ -44,6 +45,9 @@ type Options struct {
 	// Ref, when set, is the ref whose files count as each repo's, such as origin/HEAD for a clone whose working tree
 	// nobody keeps up to date; empty, the working tree's.
 	Ref string
+	// Confused are the notes a task of kamar's said lately confused it, by path in the brain, with why; nil reads
+	// them from what this computer last had from kamar, in the brain's own state.
+	Confused map[string]string
 }
 
 type Report struct {
@@ -134,9 +138,16 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		rep.Skipped = append(rep.Skipped, "Linear issues: "+err.Error())
 	}
 
+	confused := opts.Confused
+	if confused == nil {
+		confused = search.LoadUtilities(opts.Brain).Confused
+	}
 	rep.Findings = append(rep.Findings, c.broken...)
 	for _, l := range notes {
 		rep.Findings = append(rep.Findings, c.check(l)...)
+		if why, ok := confused[filepath.ToSlash(l.rel)]; ok {
+			rep.Findings = append(rep.Findings, confusedFinding(l.rel, why))
+		}
 	}
 	stale := map[string]bool{}
 	for _, f := range rep.Findings {
@@ -447,4 +458,13 @@ func rank(s Severity) int {
 
 func day(t time.Time) string {
 	return t.Format(time.DateOnly)
+}
+
+// confusedFinding says a task of kamar's said lately that the note confused it, and why, for someone to read it again.
+func confusedFinding(rel, why string) Finding {
+	msg := "a task of kamar's said this note confused it"
+	if why != "" {
+		msg += ": " + why
+	}
+	return Finding{rel, Review, "confused", msg}
 }

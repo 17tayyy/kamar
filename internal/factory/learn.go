@@ -3,12 +3,14 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -34,25 +36,39 @@ Each note:
 Answer from what you already know, without using any tool: run, read and change nothing. End your reply with one JSON block, fenced as ` + "```json" + `, of this JSON schema, with an empty list of notes when there are none:
 ` + learnSchema
 
+// servedPrompt asks the learn run how each note of the brain the task was given served it.
+const servedPrompt = `
+
+In the same JSON block, say in notes_used how each note of the user's brain you were given served this task, every one of those listed below, by its path as listed: verdict helped when it guided what you did or kept you from a mistake, unused when you did not need it, or confused when it was wrong, out of date or misled you; and why, in one line. The notes you were given:
+`
+
 const learnSchema = `{"type":"object","properties":{"notes":{"type":"array","maxItems":3,"items":{"type":"object","properties":{` +
 	`"name":{"type":"string"},"description":{"type":"string"},"kind":{"type":"string","enum":["pitfall","decision","preference","reference"]},` +
 	`"body":{"type":"string"},"everywhere":{"type":"boolean"},"sources":{"type":"array","items":{"type":"string"}},` +
 	`"applies_to":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}}},` +
-	`"required":["name","description","kind","body"]}}},"required":["notes"]}`
+	`"required":["name","description","kind","body"]}},"notes_used":{"type":"array","items":{"type":"object","properties":{` +
+	`"path":{"type":"string"},"verdict":{"type":"string","enum":["helped","unused","confused"]},"why":{"type":"string"}},` +
+	`"required":["path","verdict"]}}},"required":["notes"]}`
 
 // learnTurns caps the learn run, whose agent keeps its tools but is told not to use them.
 const learnTurns = 3
 
-// learn has the task's agent, in its own session, say what it learned that is worth keeping. A run that fails
-// proposes nothing: learning is never why a task fails.
-func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree) ([]memory.Lesson, *agent.Result) {
+// learn has the task's agent, in its own session, say what it learned that is worth keeping, and how each note of
+// the brain it received, by path, served it. A run that fails proposes nothing: learning is never why a task fails.
+func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree, received []string) ([]memory.Lesson, []noteuse.Served, *agent.Result) {
 	prompt := strings.ReplaceAll(learnPrompt, "{{repo}}", repo.Name(t.Source))
+	if len(received) > 0 {
+		prompt += servedPrompt
+		for _, p := range received {
+			prompt += "- " + strings.TrimSuffix(path.Base(p), ".md") + " (" + p + ")\n"
+		}
+	}
 	prompt += f.writeIn("Write each description and body in %s.")
 	res, _, err := f.run(ctx, t, id, "learn", learnSpec(t, session, evidence, prompt, inbox), w)
 	if err != nil || res.IsError {
-		return nil, &res
+		return nil, nil, &res
 	}
-	return lessonsIn(res.Text), &res
+	return lessonsIn(res.Text), servedIn(res.Text, received), &res
 }
 
 // learnSpec is the learn run: what the session's last run had, evidence being its round's folder and inbox whether
@@ -71,17 +87,44 @@ var jsonBlock = regexp.MustCompile("(?s)```(?:json)?[ \\t]*\\n(.*?)```")
 
 var lessonKinds = []string{"pitfall", "decision", "preference", "reference"}
 
-// lessonsIn reads the notes of a learn run's reply from its last JSON block, or from all of it when it has none: at
-// most three, without those learnSchema does not allow, and none when it cannot be read.
-func lessonsIn(text string) []memory.Lesson {
+// replyJSON is the last JSON block of a learn run's reply, or all of it when it has none.
+func replyJSON(text string) []byte {
 	raw := text
 	if blocks := jsonBlock.FindAllStringSubmatch(text, -1); len(blocks) > 0 {
 		raw = blocks[len(blocks)-1][1]
 	}
+	return []byte(strings.TrimSpace(raw))
+}
+
+// servedIn reads what a learn run's reply said of the notes the task received: one verdict for each, by its path or
+// its file's name, those of notes it did not receive and those with no verdict it may give left out.
+func servedIn(text string, received []string) []noteuse.Served {
+	var out struct {
+		Used []noteuse.Served `json:"notes_used"`
+	}
+	if len(received) == 0 || json.Unmarshal(replyJSON(text), &out) != nil {
+		return nil
+	}
+	var served []noteuse.Served
+	for _, u := range out.Used {
+		i := slices.IndexFunc(received, func(p string) bool {
+			return p == u.Path || strings.TrimSuffix(path.Base(p), ".md") == strings.TrimSuffix(path.Base(u.Path), ".md")
+		})
+		if i < 0 || !slices.Contains(noteuse.Verdicts, u.Verdict) || slices.ContainsFunc(served, func(s noteuse.Served) bool { return s.Path == received[i] }) {
+			continue
+		}
+		served = append(served, noteuse.Served{Path: received[i], Verdict: u.Verdict, Why: strings.TrimSpace(u.Why)})
+	}
+	return served
+}
+
+// lessonsIn reads the notes of a learn run's reply from its last JSON block, or from all of it when it has none: at
+// most three, without those learnSchema does not allow, and none when it cannot be read.
+func lessonsIn(text string) []memory.Lesson {
 	var out struct {
 		Notes *[]memory.Lesson `json:"notes"`
 	}
-	if json.Unmarshal([]byte(strings.TrimSpace(raw)), &out) != nil || out.Notes == nil {
+	if json.Unmarshal(replyJSON(text), &out) != nil || out.Notes == nil {
 		return nil
 	}
 	var notes []memory.Lesson
