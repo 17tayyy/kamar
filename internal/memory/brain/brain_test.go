@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,11 +88,11 @@ func TestMoveUpdatesScopeAndBothIndexes(t *testing.T) {
 	if got := read(t, filepath.Join(brain, "me", "orca.md")); !strings.Contains(got, "scope: global\n") {
 		t.Errorf("moved note = %s", got)
 	}
-	if got, want := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")), "# Memory Index\n\n## Work\n- [A](a.md) — two notes\n"; got != want {
-		t.Errorf("acme index = %q, want %q", got, want)
+	if got, want := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")), "-->\n## Project\n- billing-migration (a.md) — about billing-migration\n"; !strings.HasSuffix(got, want) || strings.Contains(got, "orca") {
+		t.Errorf("acme index = %q, want it to end in %q", got, want)
 	}
-	if got, want := read(t, filepath.Join(brain, "me", "MEMORY.md")), "- [Use uv](use-uv.md) — uv run\n- [orca](orca.md) — about orca\n"; got != want {
-		t.Errorf("me index = %q, want %q", got, want)
+	if got, want := read(t, filepath.Join(brain, "me", "MEMORY.md")), "-->\n## Project\n- orca — about orca\n- use-uv — about use-uv\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("me index = %q, want it to end in %q", got, want)
 	}
 }
 
@@ -124,7 +125,7 @@ func TestWrite(t *testing.T) {
 	if got := read(t, filepath.Join(brain, rel)); !strings.Contains(got, "kind: decision\n") || !strings.Contains(got, "  type: project\n") {
 		t.Errorf("note = %s", got)
 	}
-	if got := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); !strings.HasSuffix(got, "- [move-billing](move-billing.md) — Decided to move billing to Stripe\n") {
+	if got := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); !strings.Contains(got, "\n## Decisions\n- move-billing — Decided to move billing to Stripe\n") {
 		t.Errorf("index = %q", got)
 	}
 	if _, err := Write(brain, "projects/acme", n); err == nil || !strings.Contains(err.Error(), "already exists") {
@@ -149,7 +150,7 @@ func TestRemove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(brain, "projects", "acme", "orca.md")); !os.IsNotExist(err) {
 		t.Errorf("note still there: %v", err)
 	}
-	if got := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); strings.Contains(got, "orca.md") {
+	if got := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); strings.Contains(got, "orca") {
 		t.Errorf("index = %q", got)
 	}
 	if len(linkers) != 1 || linkers[0] != "projects/other/b.md" {
@@ -184,7 +185,7 @@ func TestArchiveAndBack(t *testing.T) {
 	if !mustStat(t, filepath.Join(brain, dest)).ModTime().Equal(when) {
 		t.Error("archiving changed the note's time")
 	}
-	if index := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); strings.Contains(index, "orca.md") {
+	if index := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); strings.Contains(index, "orca") {
 		t.Errorf("the shelf's index still lists the archived note:\n%s", index)
 	}
 	if index := read(t, filepath.Join(brain, "projects", "acme", "archive", "MEMORY.md")); !strings.Contains(index, "(orca.md)") {
@@ -207,7 +208,7 @@ func TestArchiveAndBack(t *testing.T) {
 	if err != nil || back != filepath.Join("projects", "acme", "orca.md") {
 		t.Fatalf("Unarchive = %s, %v", back, err)
 	}
-	if index := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); !strings.Contains(index, "(orca.md)") {
+	if index := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); !strings.Contains(index, "\n- orca — about orca\n") {
 		t.Errorf("the note is not back in its shelf's index:\n%s", index)
 	}
 	if index := read(t, filepath.Join(brain, "projects", "acme", "archive", "MEMORY.md")); strings.Contains(index, "orca.md") {
@@ -257,5 +258,67 @@ func TestIgnoreStateAddsAPatternOnce(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, ".kamar", ".gitignore")); string(data) != "shown/\nlocal*\nother\n" {
 		t.Errorf(".gitignore = %q", data)
+	}
+}
+
+func TestTheShelfsIndexIsWrittenFromItsNotesWithoutTheArchivedOnes(t *testing.T) {
+	brain := t.TempDir()
+	acme := filepath.Join(brain, "projects", "acme")
+	write(t, filepath.Join(acme, "retries.md"), "---\nname: retries\ndescription: Charges are not retried\nkind: pitfall\nscope: project:acme\n---\nBody.\n")
+	write(t, filepath.Join(acme, "use-uv.md"), "---\nname: use-uv\ndescription: Run Python with uv\nkind: preference\nscope: project:acme\n---\nBody.\n")
+	write(t, filepath.Join(acme, "archive", "old.md"), "---\nname: old\ndescription: No longer true\nkind: pitfall\nscope: project:acme\n---\nBody.\n")
+	write(t, filepath.Join(acme, "MEMORY.md"), "# Acme\n\nAsk Ana about billing.\n\n## Notes\n- [Retries](retries.md) · [Old](archive/old.md) — by hand\n")
+	n := note.New("move-billing", "Decided to move billing to Stripe", note.Decision, "project:acme", "\nBody.\n")
+	if _, err := Write(brain, filepath.Join("projects", "acme"), n); err != nil {
+		t.Fatal(err)
+	}
+	want := "# Acme\n\nAsk Ana about billing.\n\n" +
+		"<!-- kamar writes the rest of this file from the notes, up to 6144 bytes; your own lines go above -->\n" +
+		"## Pitfalls\n- retries — Charges are not retried\n" +
+		"## Decisions\n- move-billing — Decided to move billing to Stripe\n" +
+		"## Preferences\n- use-uv — Run Python with uv\n"
+	if got := read(t, filepath.Join(acme, "MEMORY.md")); got != want {
+		t.Errorf("index =\n%s\nwant\n%s", got, want)
+	}
+
+	if _, err := Archive(brain, filepath.Join("projects", "acme", "retries.md")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, filepath.Join(acme, "MEMORY.md")), strings.Replace(want, "## Pitfalls\n- retries — Charges are not retried\n", "", 1); got != want {
+		t.Errorf("index once retries is archived =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestAShelfOfManyNotesKeepsItsIndexSmallAndSumsUpTheRestByTag(t *testing.T) {
+	brain := t.TempDir()
+	acme := filepath.Join(brain, "projects", "acme")
+	long := strings.Repeat("a description far longer than an index line should take, ", 3)
+	index := ""
+	for i := range 300 {
+		kind, tag := "project", fmt.Sprintf("topic-%d", i%5)
+		if i < 40 {
+			kind, tag = []string{"pitfall", "decision", "preference", "reference"}[i%4], "kept"
+		}
+		name := fmt.Sprintf("note-%03d", i)
+		write(t, filepath.Join(acme, name+".md"), "---\nname: "+name+"\ndescription: "+long+"\nkind: "+kind+"\nscope: project:acme\ntags: ["+tag+"]\n---\nBody.\n")
+		index += "- [" + name + "](" + name + ".md) — " + long + "\n"
+	}
+	write(t, filepath.Join(acme, "MEMORY.md"), index)
+	n := note.New("note-300", "The last one", note.Project, "project:acme", "\nBody.\n")
+	n.Tags = []string{"topic-0"}
+	if _, err := Write(brain, filepath.Join("projects", "acme"), n); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, filepath.Join(acme, "MEMORY.md"))
+	if len(got) > 6<<10 || strings.Count(got, "\n") > 200 {
+		t.Fatalf("the index takes %d bytes and %d lines:\n%s", len(got), strings.Count(got, "\n"), got)
+	}
+	for i := range 40 {
+		if i%4 != 3 && !strings.Contains(got, fmt.Sprintf("\n- note-%03d — ", i)) {
+			t.Errorf("note-%03d, a %s, is not listed", i, []string{"pitfall", "decision", "preference"}[i%4])
+		}
+	}
+	if !strings.Contains(got, "more notes, not listed here: find them with search_notes or read_note. By tag: topic-0 (") {
+		t.Errorf("the notes that do not fit are not summed up by tag:\n%s", got)
 	}
 }

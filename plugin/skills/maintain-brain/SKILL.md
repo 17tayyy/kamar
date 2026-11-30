@@ -226,8 +226,8 @@ verified: 2026-10-27
   happens, whoever deploys, the session start and kamar's server remind the user.
   Set it with `--pending` on `kamar note write`, and drop it once nothing is left.
 - `visibility: local`: the note stays on this machine, for what the user wants kept off the
-  server: it never goes to kamar's server, and a sync never overwrites it. Its `MEMORY.md`
-  line still syncs.
+  server: it never goes to kamar's server, and a sync never overwrites it, nor does it get a
+  line in `MEMORY.md`.
 - `verified`: the date you last checked the note against its sources; set it with `kamar
   note verify`. `kamar check` reads `sources` and measures from `verified`: when a source
   changes after that date (an issue closes, a file is deleted), the note comes back for
@@ -240,4 +240,6 @@ verified: 2026-10-27
   write `metadata.modified` or `verified` by hand: Claude Code sets the first and `kamar
   note verify` the second. `check` goes from those dates, so a made-up later one would
   hide what changed since; kamar ignores a date later than the file's own and reports it.
-- Update the project's `MEMORY.md` line if the note's name or description changes.
+- Never write note lines in `MEMORY.md` by hand: kamar writes each shelf's index from its
+  notes' names, descriptions and kinds, within a size, and sums up by tag the notes that do
+  not fit. Only lines above its `<!-- kamar writes ... -->` mark are yours, and stay.

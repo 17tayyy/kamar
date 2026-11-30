@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/brain"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/remote"
@@ -166,7 +169,7 @@ type brainSync struct {
 
 // pull brings down what changed on the server since the state's cursor.
 func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, conflicts []string, err error) {
-	indexes := map[string]remote.BrainChange{}
+	shelves := map[string]bool{}
 	for {
 		page, err := b.client.BrainChanges(ctx, st.Cursor)
 		if err != nil {
@@ -207,10 +210,16 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 					st.Files[c.Path] = c.Sha
 				}
 				applied++
+				if _, archived := memory.ShelfOf(c.Path); memory.IsNote(c.Path) && !archived {
+					shelves[path.Dir(c.Path)] = true
+				}
 			case path.Base(c.Path) == memory.Index && c.Sha != "" && rerr == nil:
 				// A shelf's index changed on both sides, as when a note is approved in the app while one is written
-				// here: both lists are joined once every change has come down, and the next push sends the result.
-				indexes[c.Path] = c
+				// here: it is written again from the notes once every change has come down, keeping what a person
+				// wrote here, and the next push sends it.
+				st.Files[c.Path] = c.Sha
+				shelves[path.Dir(c.Path)] = true
+				b.say(fmt.Sprintf("%s changed here and on kamar: it is written again from the notes", c.Path))
 			default:
 				// Both changed it: this computer's copy wins, and kamar's stays aside here and in its history.
 				conflicts = append(conflicts, c.Path)
@@ -227,22 +236,11 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 		}
 		st.Cursor = page.Cursor
 		if !page.More {
-			for rel, c := range indexes {
-				full := filepath.Join(b.dir, filepath.FromSlash(rel))
-				local, err := os.ReadFile(full)
-				if err != nil {
+			// The notes that came down may leave a shelf's index behind, as one written by hand or by an older kamar.
+			for _, folder := range slices.Sorted(maps.Keys(shelves)) {
+				if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
 					return applied, conflicts, err
 				}
-				joined := memory.MergeIndex(local, c.Content, func(file string) bool {
-					_, err := os.Stat(filepath.Join(filepath.Dir(full), filepath.FromSlash(file)))
-					return err == nil
-				})
-				if err := os.WriteFile(full, joined, 0o644); err != nil {
-					return applied, conflicts, err
-				}
-				st.Files[rel] = c.Sha
-				applied++
-				b.say(fmt.Sprintf("%s changed here and on kamar: both lists are joined", rel))
 			}
 			return applied, conflicts, nil
 		}
@@ -268,6 +266,9 @@ func (b brainSync) keepAside(rel string, content []byte) error {
 func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err error) {
 	if st.TooLarge == nil {
 		st.TooLarge = map[string]string{}
+	}
+	if err := b.reindexChanged(st); err != nil {
+		return 0, err
 	}
 	var uploads []remote.BrainUpload
 	seen := map[string]bool{}
@@ -354,6 +355,48 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 		}
 	}
 	return sent, nil
+}
+
+// reindexChanged writes again the index of each shelf where a note changed here since the last sync, as one Claude
+// Code's memory wrote, or one deleted or moved by hand, before it goes up.
+func (b brainSync) reindexChanged(st *brainState) error {
+	folders, err := brain.Folders(b.dir)
+	if err != nil {
+		return err
+	}
+	shelves := map[string]bool{}
+	seen := map[string]bool{}
+	for _, folder := range folders {
+		paths, err := filepath.Glob(filepath.Join(b.dir, folder, "*.md"))
+		if err != nil {
+			return err
+		}
+		for _, p := range paths {
+			rel := filepath.ToSlash(filepath.Join(folder, filepath.Base(p)))
+			if !memory.IsNote(rel) {
+				continue
+			}
+			seen[rel] = true
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if store.Sha(data) != st.Files[rel] {
+				shelves[filepath.ToSlash(folder)] = true
+			}
+		}
+	}
+	for rel := range st.Files {
+		if _, archived := memory.ShelfOf(rel); memory.IsNote(rel) && !archived && !seen[rel] {
+			shelves[path.Dir(rel)] = true
+		}
+	}
+	for _, folder := range slices.Sorted(maps.Keys(shelves)) {
+		if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tooLarge keeps a file the server takes no copy of on this computer, and says so once for each version of it.
