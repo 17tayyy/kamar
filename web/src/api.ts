@@ -47,6 +47,8 @@ export interface TaskLine {
   // round is the round it runs or last ran, and phase, while it runs, what that round does now.
   round?: number;
   phase?: "setup" | "work" | "gates" | "try" | "review";
+  // plan_until, while it runs, says one of its runs hit the plan's usage limit and it waits for the plan until then.
+  plan_until?: string;
   // start is how it starts from the backlog, after the tasks it goes after, position its place in the backlog, and
   // demoted why an automatic task went back to manual.
   start?: StartMode;
