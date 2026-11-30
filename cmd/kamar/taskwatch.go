@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,8 @@ does not end meanwhile; if none opens by then, its line says so and why, when ka
 It remembers in a file what it printed, so that started again it prints what happened meanwhile and never the
 same line twice. A session's watches share that file with the hooks of kamar's plugin, which tell the session the
 same lines with each message of the user: what one told, the others do not tell again. Run from Claude Code with
-Monitor, each line wakes the session.
+Monitor, each line wakes the session. While it watches a session's tasks, it leaves a sign that it runs, so that
+kamar mcp stops reminding the session to start one.
 
 On a computer connected with kamar worker connect it watches that server's tasks, as kamar mcp does.`,
 		Args: cobra.NoArgs,
@@ -62,6 +64,9 @@ On a computer connected with kamar worker connect it watches that server's tasks
 			}
 			w.out, w.errs = cmd.OutOrStdout(), cmd.ErrOrStderr()
 			ctx := cmd.Context()
+			if w.followsSession() {
+				defer keepWatchAlive(w.session)()
+			}
 			if checked, ok := ctx.Value(watchChecked{}).(func(over bool)); ok {
 				w.checked = checked
 			}
@@ -175,6 +180,80 @@ func parseOn(names []string) (map[store.State]bool, error) {
 		}
 	}
 	return on, nil
+}
+
+// followsSession says whether it watches the tasks the session queued or follows, and not what its flags name.
+func (w *taskWatch) followsSession() bool {
+	return w.session != "" && len(w.tasks) == 0 && w.repo == "" && w.project == "" && !w.all
+}
+
+// A kamar watch of a session's tasks renews its sign of life every watchAliveEvery; a sign older than watchAliveFor
+// is of one that died without taking it away.
+const (
+	watchAliveEvery = 30 * time.Second
+	watchAliveFor   = 2 * time.Minute
+)
+
+// watchAliveDir holds the signs of life of a session's kamar watches, a file for each, named by its process.
+func watchAliveDir(session string) (string, error) {
+	dir, err := brainStateDir()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(session))
+	return filepath.Join(dir, "watch", "alive", hex.EncodeToString(sum[:8])), nil
+}
+
+// keepWatchAlive leaves this process's sign of life for the session and renews it until stop, which takes it away.
+func keepWatchAlive(session string) (stop func()) {
+	dir, err := watchAliveDir(session)
+	if err != nil {
+		return func() {}
+	}
+	path := filepath.Join(dir, strconv.Itoa(os.Getpid()))
+	touch := func() {
+		if os.MkdirAll(dir, 0o700) == nil {
+			_ = os.WriteFile(path, []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
+		}
+	}
+	touch()
+	done, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		tick := time.NewTicker(watchAliveEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				touch()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-ended
+		os.Remove(path)
+	}
+}
+
+// watchRunning says whether the session has a kamar watch of its tasks running: one whose sign of life is fresh.
+func watchRunning(session string, now time.Time) bool {
+	dir, err := watchAliveDir(session)
+	if err != nil {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) < watchAliveFor {
+			return true
+		}
+	}
+	return false
 }
 
 // scope names what this watch watches, and which lines it prints, for its file.

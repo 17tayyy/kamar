@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,16 @@ func watchWorld(t *testing.T) *store.Store {
 // text.
 func tool(t *testing.T, session, name, args string) string {
 	t.Helper()
+	texts := toolTexts(t, session, name, args)
+	if len(texts) > 1 && (len(texts) > 2 || texts[1] != mcp.WatchReminder) {
+		t.Fatalf("%s: %q", name, texts)
+	}
+	return texts[0]
+}
+
+// toolTexts runs one of kamar mcp's tools as tool does, and returns each text of its result.
+func toolTexts(t *testing.T, session, name, args string) []string {
+	t.Helper()
 	t.Setenv("CLAUDE_CODE_SESSION_ID", session)
 	defer os.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	cmd := newRootCmd()
@@ -69,13 +80,17 @@ func tool(t *testing.T, session, name, args string) string {
 			IsError bool
 		}
 	}
-	if err := json.Unmarshal(out.Bytes(), &a); err != nil || len(a.Result.Content) != 1 {
+	if err := json.Unmarshal(out.Bytes(), &a); err != nil || len(a.Result.Content) == 0 {
 		t.Fatalf("%s: %s", name, out.String())
 	}
 	if a.Result.IsError {
 		t.Fatalf("%s failed: %s", name, a.Result.Content[0].Text)
 	}
-	return a.Result.Content[0].Text
+	var texts []string
+	for _, c := range a.Result.Content {
+		texts = append(texts, c.Text)
+	}
+	return texts
 }
 
 // addAs queues a task that wants no pull request, so that once done it is told at once.
@@ -663,4 +678,65 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.b.String()
+}
+
+func TestAddTaskRemindsToStartAWatchOnlyWhileTheSessionHasNone(t *testing.T) {
+	watchWorld(t)
+	add := func() []string {
+		return toolTexts(t, "session-a", "add_task", `{"repo":"api","task":"Add a pager"}`)
+	}
+	if got := add(); len(got) != 2 || got[1] != mcp.WatchReminder {
+		t.Fatalf("add_task without a watch: %q", got)
+	}
+	var during []string
+	var running bool
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "session-a")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	ctx = context.WithValue(ctx, watchChecked{}, func(bool) {
+		running = watchRunning("session-a", time.Now())
+		during = add()
+		cancel()
+	})
+	cmd := newRootCmd()
+	cmd.SetContext(ctx)
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"watch", "--local"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !running || len(during) != 1 {
+		t.Errorf("add_task while kamar watch runs (its sign seen: %v): %q", running, during)
+	}
+	if watchRunning("session-a", time.Now()) {
+		t.Error("kamar watch ended and left its sign of life")
+	}
+	if got := add(); len(got) != 2 {
+		t.Errorf("add_task once the watch ended: %q", got)
+	}
+}
+
+func TestAStaleSignOfLifeIsNoWatch(t *testing.T) {
+	watchWorld(t)
+	stop := keepWatchAlive("session-a")
+	defer stop()
+	now := time.Now()
+	if !watchRunning("session-a", now) || watchRunning("session-b", now) {
+		t.Fatal("the sign of life of a running watch is not read for its session alone")
+	}
+	if got := toolTexts(t, "session-a", "add_task", `{"repo":"api","task":"Add a pager"}`); len(got) != 1 {
+		t.Errorf("add_task with a fresh sign: %q", got)
+	}
+	dir, _ := watchAliveDir("session-a")
+	old := now.Add(-watchAliveFor - time.Second)
+	if err := os.Chtimes(filepath.Join(dir, strconv.Itoa(os.Getpid())), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if watchRunning("session-a", now) {
+		t.Error("a stale sign counts as a watch running")
+	}
+	if got := toolTexts(t, "session-a", "add_task", `{"repo":"api","task":"Add a logger"}`); len(got) != 2 || got[1] != mcp.WatchReminder {
+		t.Errorf("add_task with a stale sign: %q", got)
+	}
 }
