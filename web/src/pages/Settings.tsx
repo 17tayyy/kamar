@@ -37,7 +37,7 @@ import { RepoPage, repoPath } from "./Repo";
 import { Topbar } from "../components/Topbar";
 import { link, navigate, query } from "../router";
 import { ago } from "../format";
-import { t, tn, type Key } from "../i18n";
+import { locale, t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
 import { setTheme, themes, useTheme, type Theme } from "../theme";
 import { askWorker, desktop, openOutside, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
@@ -429,7 +429,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const registered = sub ? push?.subscriptions.find((x) => x.endpoint === sub.endpoint) : undefined;
   const mode = registered ? "push" : whileOpen() ? "open" : "off";
   const blocked = "Notification" in window && Notification.permission === "denied";
-  const put = (next: Partial<SettingsData["notify"]>) => save("/settings", { notify: { off: n.off, contact: n.contact, summary: n.summary, ...next } });
+  const put = (next: Partial<SettingsData["notify"]>) => save("/settings", { notify: { off: n.off, contact: n.contact, summary: n.summary, release: n.release, ...next } });
 
   async function act(f: () => Promise<void>) {
     setBusy(true);
@@ -541,6 +541,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
             />
           </Field>
         )}
+        {!n.off.includes("releases") && <ReleaseNotifyFields n={n} zone={s.strange.zone} put={put} />}
         <Field label={t("notify.contact")} desc={t("notify.contactDesc", { fallback: n.default_contact })} wide>
           <input
             className="input mono"
@@ -553,6 +554,66 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
         </Field>
       </div>
     </Section>
+  );
+}
+
+const weekDays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+// ReleaseNotifyFields are when kamar tells about the next releases: the day and time of each week, and how many pull
+// requests or days without deploying it waits for before telling once.
+function ReleaseNotifyFields({ n, zone, put }: { n: SettingsData["notify"]; zone: string; put: (next: Partial<SettingsData["notify"]>) => void }) {
+  const r = n.release;
+  const [at, setAt] = useState(r.at);
+  const [draft, setDraft] = useState<{ pulls?: string; days?: string }>({});
+  useEffect(() => setAt(r.at), [r.at]);
+  const set = (change: Partial<typeof r>) => put({ release: { ...r, ...change } });
+  const day = (d: string) => new Date(2024, 0, 1 + weekDays.indexOf(d)).toLocaleDateString(locale, { weekday: "long" });
+  const number = (key: "pulls" | "days", label: Key, desc: Key) => (
+    <Field label={t(label)} desc={t(desc)}>
+      <input
+        className="input live-number"
+        type="number"
+        min={0}
+        max={999}
+        value={draft[key] ?? String(r[key])}
+        aria-label={t(label)}
+        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+        onBlur={() => {
+          const v = Math.min(Math.max(parseInt(draft[key] ?? "", 10) || 0, 0), 999);
+          setDraft((d) => ({ ...d, [key]: undefined }));
+          if (v !== r[key]) set({ [key]: v });
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+    </Field>
+  );
+  return (
+    <>
+      <Field label={t("notify.releaseWeekly")} desc={t("notify.releaseWeeklyDesc", { zone: zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}>
+        <span className="release-weekly">
+          <Select
+            value={r.day}
+            onChange={(d) => d !== r.day && set({ day: d })}
+            align="right"
+            label={t("notify.releaseWeekly")}
+            options={[...weekDays.map((d) => ({ value: d, label: day(d) })), { value: "off", label: t("notify.releaseNever") }]}
+          />
+          {r.day !== "off" && (
+            <input
+              type="time"
+              className="input summary-time"
+              value={at}
+              aria-label={t("notify.releaseAt")}
+              onChange={(e) => setAt(e.target.value)}
+              onBlur={() => at && at !== r.at && set({ at })}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          )}
+        </span>
+      </Field>
+      {number("pulls", "notify.releasePulls", "notify.releasePullsDesc")}
+      {number("days", "notify.releaseDays", "notify.releaseDaysDesc")}
+    </>
   );
 }
 

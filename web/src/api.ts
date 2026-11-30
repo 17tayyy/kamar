@@ -566,7 +566,8 @@ export interface RepoSetting {
   verify?: string;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
-  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null };
+  // release.notify, when false, keeps kamar from telling about the repository's next release on its own.
+  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null; notify?: boolean | null };
   // ships_on_merge says each merge reaches production on its own, as release.on_merge says or by default.
   ships_on_merge: boolean;
   briefs: "" | "auto" | "ask";
@@ -735,6 +736,9 @@ export interface NotifySettings {
   contact: string;
   // summary is the time of day, such as 09:00, of the daily summary; off when the user turned it off, empty for 09:00.
   summary: string;
+  // release is when kamar tells about each repository's next release: each week on day (off for never) at at, and
+  // once past pulls pull requests or days days without deploying, never when 0.
+  release: { day: string; at: string; pulls: number; days: number };
   kinds: string[];
   default_contact: string;
   ready: boolean;

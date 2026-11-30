@@ -166,6 +166,33 @@ type notifyView struct {
 	Kinds          []string `json:"kinds"`
 	DefaultContact string   `json:"default_contact"`
 	Ready          bool     `json:"ready"`
+	// Release is when kamar tells about the next releases, defaults filled in.
+	Release releaseNotifyView `json:"release"`
+}
+
+// releaseNotifyView is when kamar tells about the next releases: on Day at At each week, none when Day is off, and
+// past Pulls pull requests or Days days, never when 0.
+type releaseNotifyView struct {
+	Day   string `json:"day"`
+	At    string `json:"at"`
+	Pulls int    `json:"pulls"`
+	Days  int    `json:"days"`
+}
+
+func releaseNotifyOf(r config.ReleaseNotify) releaseNotifyView {
+	v := releaseNotifyView{Day: config.ReleaseWeeklyOff, At: config.DefaultReleaseAt, Pulls: r.PullsOver(), Days: r.DaysOver()}
+	if w, on := r.Weekly(); on {
+		v.Day, v.At = w.Days[0], w.At
+	} else if r.At != "" {
+		v.At = r.At
+	}
+	return v
+}
+
+// notifyIn is what the apps send of the notifications; a release left out keeps the one kamar.yaml has.
+type notifyIn struct {
+	config.Notify
+	Release *config.ReleaseNotify `json:"release"`
 }
 
 // whoCache keeps whose each key is for a while, so that opening the settings does not ask GitHub and Linear each time.
@@ -187,7 +214,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0), IndexKB: c.Brain.IndexBytes() >> 10},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Deps: config.DefaultDeps, ReadyEvery: int(c.ReadyInterval() / time.Minute),
-		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
+		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil,
+			Release: releaseNotifyOf(c.Notify.Release)},
 		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
@@ -404,7 +432,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Strange *config.Strange     `json:"strange"`
 		Linear  *config.Linear      `json:"linear"`
-		Notify  *config.Notify      `json:"notify"`
+		Notify  *notifyIn           `json:"notify"`
 		Machine *string             `json:"machine"`
 		Learn   *bool               `json:"learn"`
 		Review  *bool               `json:"review_notes"`
@@ -640,7 +668,25 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every)}
 		}
 		if in.Notify != nil {
-			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact), Summary: strings.TrimSpace(in.Notify.Summary)}
+			release := c.Notify.Release
+			// The next release's notices change only when they come, as from an app older than them.
+			if in.Notify.Release != nil {
+				release = config.ReleaseNotify{Day: strings.TrimSpace(in.Notify.Release.Day), At: strings.TrimSpace(in.Notify.Release.At)}
+				if p := in.Notify.Release.Pulls; p != nil && *p != config.DefaultReleasePulls {
+					release.Pulls = p
+				}
+				if d := in.Notify.Release.Days; d != nil && *d != config.DefaultReleaseDays {
+					release.Days = d
+				}
+				if release.Day == config.DefaultReleaseDay {
+					release.Day = ""
+				}
+				if release.At == config.DefaultReleaseAt {
+					release.At = ""
+				}
+			}
+			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact), Summary: strings.TrimSpace(in.Notify.Summary),
+				Release: release}
 		}
 		if in.Machine != nil {
 			c.Machine = *in.Machine
@@ -987,7 +1033,14 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}
 		rel := config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch), Sections: c.Repos[i].Release.Sections, Files: c.Repos[i].Release.Files,
-			OnMerge: in.Release.OnMerge}
+			OnMerge: in.Release.OnMerge, Notify: c.Repos[i].Release.Notify}
+		// Telling about the next release changes only when it comes, as from an app older than it.
+		if in.Release.Notify != nil {
+			rel.Notify = nil
+			if !*in.Release.Notify {
+				rel.Notify = in.Release.Notify
+			}
+		}
 		if in.Release.Sections != nil {
 			rel.Sections = nonEmpty(in.Release.Sections)
 		}
