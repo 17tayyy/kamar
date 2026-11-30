@@ -178,6 +178,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 		ft.Reply, ft.Prior = t.Reply, &prior
 	}
+	// The queue hears at once that the plan is full, for nothing else to start meanwhile.
+	ft.OnLimit = func(u agent.Usage) { _ = e.record().SetUsage(u) }
 	p := startProgress(e.record(), t.ID)
 	var every time.Duration
 	limit := 0

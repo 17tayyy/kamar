@@ -191,6 +191,10 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
 - asked for an evidence map, as for a task with a «Hecho cuando» or "Done when" list, it cites what it left for every
   point; if the task's text says `[skip-proof]`, its first round in a worktree leaves the last point out, so kamar
   sends that round back to it without a review;
+- if the task's text says `[plan-limit]`, the plan's limit stops its first implementing run in a worktree halfway, as
+  Claude Code says it (the 429 of the usage limit and a rejected rate limit event), the plan freeing in the seconds
+  `$RUN/plan-frees-in` holds, 45 unless it says; the run told the plan freed finishes the round
+  (features/plan-limit.md);
 - as the planner of an issue it makes the task, with two points of when it is done; if the issue says `[unclear]`,
   its first reading asks `Which name should greet.sh greet…`, so the task waits, and the answer, in its session, has it
   make the task;
