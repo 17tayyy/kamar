@@ -28,6 +28,7 @@ import (
 	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/push"
@@ -246,6 +247,11 @@ func newServeCmd() *cobra.Command {
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
 			say(fmt.Sprintf("kamar's settings live in %s: the apps change them, and so can you by hand", cfg.Path()))
+			if n, err := (memory.Brain{Store: k.store}).Reindex("kamar", cfg.Get().Brain.IndexBytes()); err != nil {
+				say("writing the shelves' indexes from their notes: " + err.Error())
+			} else if n > 0 {
+				say(fmt.Sprintf("wrote the index of %d shelves from their notes", n))
+			}
 			if teams := (&intake.Linear{Config: cfg}).Teams(); len(teams) > 0 {
 				if in.intake() == nil {
 					say(fmt.Sprintf("Linear teams %v take issues, but kamar has no Linear key to read them: save one in the app's Settings", teams))

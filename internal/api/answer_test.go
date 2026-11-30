@@ -9,6 +9,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -115,7 +116,7 @@ func TestTheBrainsUpkeepAndItsSettings(t *testing.T) {
 	if code, body := k.do("POST", "/api/brain/fix", `{"path":"me/none.md"}`); code != http.StatusNotFound {
 		t.Errorf("fixing a note with nothing wrong = %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"fixes_per_day":2}`) {
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"fixes_per_day":2,"index_kb":6}`) {
 		t.Errorf("turning it off = %d %s", code, body)
 	}
 	if c := k.s.Config.Get().Brain; !c.Off || c.Fixes() != 0 {
@@ -123,6 +124,38 @@ func TestTheBrainsUpkeepAndItsSettings(t *testing.T) {
 	}
 	if code, body := k.do("POST", "/api/brain/check", `{}`); code != http.StatusOK || !strings.Contains(body, `"off":true`) {
 		t.Errorf("checking now = %d %s", code, body)
+	}
+}
+
+func TestTheSizeOfTheShelvesIndexesIsASetting(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	b := memory.Brain{Store: k.s.Store}
+	if _, err := b.Create("me", []byte("---\nname: use-uv\ndescription: Run Python with uv\nkind: preference\nscope: global\n---\nBody.\n"), "app"); err != nil {
+		t.Fatal(err)
+	}
+	index := func() string {
+		f, _ := k.s.Store.BrainFile("me/MEMORY.md")
+		return string(f.Content)
+	}
+	if !strings.Contains(index(), "up to 6144 bytes") {
+		t.Errorf("the index by default:\n%s", index())
+	}
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5,"index_kb":1}}`); code != http.StatusBadRequest {
+		t.Errorf("an index of 1 KB = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5,"index_kb":3}}`); code != http.StatusOK || !strings.Contains(body, `"index_kb":3`) {
+		t.Errorf("an index of 3 KB = %d %s", code, body)
+	}
+	if c := k.s.Config.Get().Brain; c.IndexKB != 3 || !strings.Contains(index(), "up to 3072 bytes") {
+		t.Errorf("the setting = %+v, and the index:\n%s", c, index())
+	}
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5}}`); code != http.StatusOK || !strings.Contains(body, `"index_kb":3`) {
+		t.Errorf("a change that does not say the size = %d %s", code, body)
+	}
+	k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5,"index_kb":6}}`)
+	if c := k.s.Config.Get().Brain; c.IndexKB != 0 || !strings.Contains(index(), "up to 6144 bytes") {
+		t.Errorf("back to the default = %+v, and the index:\n%s", c, index())
 	}
 }
 
