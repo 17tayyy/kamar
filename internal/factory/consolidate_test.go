@@ -2,6 +2,7 @@ package factory
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -107,5 +108,32 @@ func TestAPreferenceIsWeighedAgainstTheUsersOwnNotes(t *testing.T) {
 		`"note":{"name":"no-mocks","description":"No mocks of the payment provider: its sandbox","kind":"preference","body":"Real sandbox calls, in every project."},"why":"same preference"}]}`+"\n```", lessons, closer)
 	if got[0].Action != memory.Update || got[0].Target != "me/no-mocks.md" || !got[0].Everywhere {
 		t.Errorf("the preference's update: %+v", got[0])
+	}
+}
+
+func TestOnlyLearningGetsTheUsersOwnNotes(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "learned", `{"notes":[{"name":"sandbox-tests","description":"The user wants tests against the payment provider's sandbox, no mocks",`+
+		`"kind":"preference","body":"No mocks of the payment provider.","everywhere":true},`+
+		`{"name":"webhooks-retry","description":"The payment provider retries webhooks until it gets a 200","kind":"pitfall","body":"Answer 200 at once.","sources":["file:demo/webhooks.go"]}]}`)
+	f := fk.factory(t, false)
+	f.Learn = func() bool { return true }
+	f.ReviewNotes = func() bool { return true }
+	prefs := "---\nname: no-mocks\ndescription: The user wants tests without mocks of the payment provider\nkind: preference\nscope: global\n---\n\nPRIVATE-PREFERENCE sandbox calls.\n"
+	if _, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Brain: map[string]string{"projects/demo/webhook-retries.md": retries},
+		Preferences: map[string]string{"me/no-mocks.md": prefs}}); err != nil {
+		t.Fatal(err)
+	}
+	if weigh := fk.get(t, "prompt-3"); !strings.Contains(weigh, "### me/no-mocks.md") || !strings.Contains(weigh, "### projects/demo/webhook-retries.md") {
+		t.Errorf("learning did not weigh the preference against the user's own notes:\n%s", weigh)
+	}
+	if brain := fk.get(t, "brain-4"); strings.Contains(brain, "PRIVATE-PREFERENCE") || strings.Contains(brain, "me/") || !strings.Contains(brain, "webhook-retries") {
+		t.Errorf("the reviewer of the notes got the user's own notes:\n%s", brain)
+	}
+	for i := 1; i <= 4; i++ {
+		if i != 3 && strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", i)), "PRIVATE-PREFERENCE") {
+			t.Errorf("run %d got the user's own notes", i)
+		}
 	}
 }

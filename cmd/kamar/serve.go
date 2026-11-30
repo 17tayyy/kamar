@@ -172,6 +172,7 @@ func newServeCmd() *cobra.Command {
 			}
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.BrainFor = st.BrainFor
+			w.Exec.PreferencesFor = st.PreferencesFor
 			w.Exec.ShelvesFor = st.ShelvesFor
 			w.Exec.DecisionsFor = st.DecisionsFor
 			w.Exec.SetupFor = setupOf(cfg)
@@ -211,7 +212,7 @@ func newServeCmd() *cobra.Command {
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
-			apps.ShelvesFor, apps.DecisionsFor = st.ShelvesFor, st.DecisionsFor
+			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
 			chats := &chat.Host{Binary: af.claude, Data: k.data}
 			apps.RunChats(chats)
 			here.chats, apps.Work = chats, here.work

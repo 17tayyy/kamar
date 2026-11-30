@@ -85,6 +85,8 @@ type ClaimedTask struct {
 	// and those that wait for the user, by path.
 	ReviewNotes bool              `json:"review_notes"`
 	Brain       map[string]string `json:"brain"`
+	// Preferences are the user's own notes, by path, which only its learning weighs a preference against.
+	Preferences map[string]string `json:"preferences,omitempty"`
 	Setup       string            `json:"setup"`
 	Secrets     map[string]string `json:"secrets"`
 	Verify      string            `json:"verify"`

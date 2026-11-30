@@ -97,7 +97,16 @@ func closestNotes(brain map[string]string, lessons []memory.Lesson, repoName str
 // one of them, or none. learned is the learn run, which the consolidating run adds to; a run that fails, or a lesson
 // it says nothing of or says what kamar cannot take, leaves the lesson to be added.
 func (f Factory) consolidate(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree, lessons []memory.Lesson, learned *agent.Result) []memory.Lesson {
-	closer := closestNotes(t.Brain, lessons, repo.Name(t.Source))
+	brain := maps.Clone(t.Brain)
+	if brain == nil {
+		brain = map[string]string{}
+	}
+	for p, content := range t.Preferences {
+		if shelf, _ := memory.ShelfOf(p); shelf == "me" {
+			brain[p] = content
+		}
+	}
+	closer := closestNotes(brain, lessons, repo.Name(t.Source))
 	var b strings.Builder
 	for i, l := range lessons {
 		if len(closer[i]) == 0 {

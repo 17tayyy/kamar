@@ -366,9 +366,9 @@ func (s *Strange) learnShelves(ctx context.Context, t store.Task) []string {
 }
 
 // BrainFor is the brain the notes a task learns are weighed and judged against, when kamar.yaml has tasks learn, and
-// the one the planner of a task from an issue reads, whatever kamar.yaml says: the notes of the shelves of its project
-// and of me/, the user's own, which a preference it learns is weighed against, by path, and under waiting/ the new
-// notes for its project's shelves that wait for the user.
+// the one the planner of a task from an issue reads, whatever kamar.yaml says: the notes of the shelves of its project,
+// by path, and under waiting/ the new notes for them that wait for the user. The user's own notes, in me/, are never
+// in it: the planner and the reviewer of the notes read what an issue or a repository says.
 func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string {
 	if c := s.Config.Get(); !c.Learns() && !t.Plan {
 		return nil
@@ -377,7 +377,7 @@ func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string 
 	out := map[string]string{}
 	if files, err := s.Store.BrainFiles(); err == nil {
 		for _, f := range files {
-			if shelf, archived := memory.ShelfOf(f.Path); memory.IsNote(f.Path) && !archived && (shelf == "me" || slices.Contains(shelves, shelf)) {
+			if shelf, archived := memory.ShelfOf(f.Path); memory.IsNote(f.Path) && !archived && shelf != "me" && slices.Contains(shelves, shelf) {
 				out[f.Path] = string(f.Content)
 			}
 		}
@@ -391,6 +391,25 @@ func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string 
 					out["waiting/"+stem+".md"] = it.Note
 				}
 			}
+		}
+	}
+	return out
+}
+
+// PreferencesFor are the user's own notes, those of me/ by path, which only the learning of a task weighs a
+// preference it learned against, when kamar.yaml has tasks learn; none otherwise.
+func (s *Strange) PreferencesFor(ctx context.Context, t store.Task) map[string]string {
+	if !s.Config.Get().Learns() {
+		return nil
+	}
+	files, err := s.Store.BrainFiles()
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, f := range files {
+		if shelf, archived := memory.ShelfOf(f.Path); memory.IsNote(f.Path) && !archived && shelf == "me" {
+			out[f.Path] = string(f.Content)
 		}
 	}
 	return out

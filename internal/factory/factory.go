@@ -47,6 +47,9 @@ type Task struct {
 	// Brain is the brain the notes the task learns are judged against, by path: the notes of its project's shelf, and
 	// under waiting/ those other tasks learned that wait for the user.
 	Brain map[string]string
+	// Preferences are the user's own notes, those of me/ by path, which only learning weighs a preference the task
+	// learned against: no other run of the task, nor its planner, gets them.
+	Preferences map[string]string
 	// Shelves are the shelves of the brain of the task's repository: the notes of t.Brain on them that cite or apply
 	// to a file reach its agent as it reads or changes it.
 	Shelves []string

@@ -86,6 +86,8 @@ type ClaimedTask struct {
 	// and those that wait for the user, by path, which its agent also weighs what it learned against.
 	ReviewNotes bool              `json:"review_notes,omitempty"`
 	Brain       map[string]string `json:"brain,omitempty"`
+	// Preferences are the user's own notes, by path, which only its learning weighs a preference against.
+	Preferences map[string]string `json:"preferences,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves,omitempty"`
@@ -240,6 +242,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 			if s.BrainFor != nil && (ct.Learn || t.Plan) {
 				ct.Brain = s.BrainFor(r.Context(), t)
+			}
+			if s.PreferencesFor != nil && ct.Learn {
+				ct.Preferences = s.PreferencesFor(r.Context(), t)
 			}
 			if s.DecisionsFor != nil {
 				ct.Decisions = s.DecisionsFor(r.Context(), t)

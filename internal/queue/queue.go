@@ -47,6 +47,9 @@ type Exec struct {
 	// ShelvesFor, when set, are the shelves of the brain of a task's repository, whose notes in its brain reach its agent
 	// on each file it reads or changes.
 	ShelvesFor func(ctx context.Context, t store.Task) []string
+	// PreferencesFor, when set, are the user's own notes, by path, which only the learning of a task weighs what it
+	// learned against.
+	PreferencesFor func(ctx context.Context, t store.Task) map[string]string
 	// DecisionsFor, when set, are the decision notes of a task's project, by path, which reach its agent and its
 	// reviewer.
 	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
@@ -166,6 +169,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if e.ShelvesFor != nil {
 		ft.Shelves = e.ShelvesFor(ctx, t)
+	}
+	if e.PreferencesFor != nil {
+		ft.Preferences = e.PreferencesFor(ctx, t)
 	}
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)

@@ -194,10 +194,7 @@ func TestTheBrainANoteIsJudgedAgainst(t *testing.T) {
 	if brain["projects/api/deploy.md"] != deployNote || !strings.Contains(brain["waiting/i18n-trap.md"], "Add the key to all.") {
 		t.Errorf("the brain lacks the shelf's notes or the one that waits: %v", keys(brain))
 	}
-	if !strings.Contains(brain["me/prefs.md"], "P.") {
-		t.Errorf("the brain lacks the user's own notes, which a preference is weighed against: %v", keys(brain))
-	}
-	for _, p := range []string{"projects/web/other.md", "waiting/no-mocks.md", "remotes.yaml"} {
+	for _, p := range []string{"projects/web/other.md", "me/prefs.md", "waiting/no-mocks.md", "remotes.yaml"} {
 		if _, ok := brain[p]; ok {
 			t.Errorf("the brain has %s, which is not the project's", p)
 		}
@@ -401,5 +398,34 @@ func TestAPreferenceLikeOneTheUserHasWaitsAsAChangeToIt(t *testing.T) {
 	}
 	if got := learnedOf(t, s, task.ID)["no-mocks"]; got.Reason != store.WaitsChange || got.Path != "me/no-mocks.md" {
 		t.Errorf("what came of the preference = %+v", got)
+	}
+}
+
+func TestThePlanOfATaskFromAnIssueGetsNoneOfTheUsersOwnNotes(t *testing.T) {
+	s, _ := setup(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/deploy.md", []byte(deployNote), "", "pc", "push")
+	s.Store.PutBrain("me/prefs.md", []byte("---\nname: prefs\ndescription: p\nkind: preference\nscope: global\n---\n\nP.\n"), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "From an issue", Plan: true})
+	for _, learn := range []bool{true, false} {
+		on := learn
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}, Learn: &on})
+		brain := s.BrainFor(context.Background(), task)
+		if brain["projects/api/deploy.md"] != deployNote {
+			t.Errorf("learn %v: the plan has no brain of its shelf: %v", learn, keys(brain))
+		}
+		for p := range brain {
+			if strings.HasPrefix(p, "me/") {
+				t.Errorf("learn %v: the plan of a task from an issue gets the user's own note %s", learn, p)
+			}
+		}
+	}
+	if prefs := s.PreferencesFor(context.Background(), task); len(prefs) != 0 {
+		t.Errorf("with learning off, the task gets the user's own notes: %v", keys(prefs))
+	}
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	if prefs := s.PreferencesFor(context.Background(), task); len(prefs) != 1 || !strings.Contains(prefs["me/prefs.md"], "P.") {
+		t.Errorf("learning has not the user's own notes to weigh a preference against: %v", keys(prefs))
 	}
 }

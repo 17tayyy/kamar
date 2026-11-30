@@ -336,6 +336,9 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	if ct.Brain != nil {
 		exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
 	}
+	if ct.Preferences != nil {
+		exec.PreferencesFor = func(context.Context, store.Task) map[string]string { return ct.Preferences }
+	}
 	if ct.Shelves != nil {
 		exec.ShelvesFor = func(context.Context, store.Task) []string { return ct.Shelves }
 	}
