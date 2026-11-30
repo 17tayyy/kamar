@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -47,6 +48,19 @@ func (s *Server) setupFor(source string) string {
 		}
 	}
 	return ""
+}
+
+// mcpFor is the MCP servers of a repository kamar follows, which the agents of its tasks may use.
+func (s *Server) mcpFor(source string) []config.MCPServer {
+	if s.Config == nil {
+		return nil
+	}
+	for _, rp := range s.Config.Get().Repos {
+		if rp.Source == source {
+			return rp.MCP
+		}
+	}
+	return nil
 }
 
 // verifyFor is how to try a change end to end in a repository kamar follows.

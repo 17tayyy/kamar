@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -837,6 +838,145 @@ type Repo struct {
 	AutoMerge          string   `yaml:"automerge,omitempty" json:"automerge"`
 	AutoMergeProtected []string `yaml:"automerge_protected,omitempty" json:"automerge_protected"`
 	AutoMergeLines     int      `yaml:"automerge_lines,omitempty" json:"automerge_lines"`
+	// MCP are the MCP servers the agents of the repository's tasks may use.
+	MCP []MCPServer `yaml:"mcp_servers,omitempty" json:"mcp_servers"`
+}
+
+// MCPServer is an MCP server the agents of a repository's tasks may use: one reached by HTTP at URL (MCPHTTP), or one
+// they start with Command and Args (MCPStdio). The values of Headers, for HTTP, and of Env, for stdio, may name
+// secrets of kamar's of the repository as ${NAME}, which kamar puts in only when the agent runs.
+type MCPServer struct {
+	Name    string            `yaml:"name" json:"name"`
+	Type    string            `yaml:"type" json:"type"`
+	URL     string            `yaml:"url,omitempty" json:"url,omitempty"`
+	Command string            `yaml:"command,omitempty" json:"command,omitempty"`
+	Args    []string          `yaml:"args,omitempty" json:"args,omitempty"`
+	Headers map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
+	Env     map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+}
+
+// The types of MCP server kamar gives its agents.
+const (
+	MCPHTTP  = "http"
+	MCPStdio = "stdio"
+)
+
+var (
+	mcpNameRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	mcpSecretRE = regexp.MustCompile(`\$\{([^}]*)\}`)
+	headerRE    = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+	envNameRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+// Secrets are the names of the secrets the server's headers and env name, in order and once each.
+func (m MCPServer) Secrets() []string {
+	var out []string
+	for _, vals := range []map[string]string{m.Headers, m.Env} {
+		for _, k := range sortedKeys(vals) {
+			for _, sm := range mcpSecretRE.FindAllStringSubmatch(vals[k], -1) {
+				if !slices.Contains(out, sm[1]) {
+					out = append(out, sm[1])
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Resolved is the server as Claude Code's --mcp-config takes it, with the secrets it names put in from secrets; it
+// fails on the first one secrets lacks, naming it.
+func (m MCPServer) Resolved(secrets map[string]string) (map[string]any, error) {
+	var missing string
+	fill := func(vals map[string]string) map[string]string {
+		if len(vals) == 0 {
+			return nil
+		}
+		out := make(map[string]string, len(vals))
+		for k, v := range vals {
+			out[k] = mcpSecretRE.ReplaceAllStringFunc(v, func(ref string) string {
+				name := ref[2 : len(ref)-1]
+				val := secrets[name]
+				if val == "" && missing == "" {
+					missing = name
+				}
+				return val
+			})
+		}
+		return out
+	}
+	s := map[string]any{"type": m.Type}
+	if m.Type == MCPHTTP {
+		s["url"] = m.URL
+		if h := fill(m.Headers); h != nil {
+			s["headers"] = h
+		}
+	} else {
+		s["command"] = m.Command
+		s["args"] = append([]string{}, m.Args...)
+		if e := fill(m.Env); e != nil {
+			s["env"] = e
+		}
+	}
+	if missing != "" {
+		return nil, &MissingSecret{Server: m.Name, Name: missing}
+	}
+	return s, nil
+}
+
+// MissingSecret is a secret an MCP server names that the repository does not have.
+type MissingSecret struct{ Server, Name string }
+
+func (e *MissingSecret) Error() string {
+	return fmt.Sprintf("the MCP server %s needs the secret %s, which the repository does not have", e.Server, e.Name)
+}
+
+func (m MCPServer) check() error {
+	switch {
+	case !mcpNameRE.MatchString(m.Name):
+		return fmt.Errorf("name %q: give it a name of letters, digits, - and _, such as errors", m.Name)
+	case m.Type != MCPHTTP && m.Type != MCPStdio:
+		return fmt.Errorf("%s: type %q: say %s or %s", m.Name, m.Type, MCPHTTP, MCPStdio)
+	case m.Type == MCPHTTP && !strings.HasPrefix(m.URL, "https://") && !strings.HasPrefix(m.URL, "http://"):
+		return fmt.Errorf("%s: url %q: give its address, starting with https://", m.Name, m.URL)
+	case m.Type == MCPHTTP && (m.Command != "" || len(m.Args) > 0 || len(m.Env) > 0):
+		return fmt.Errorf("%s: an http server has a url and headers, not a command, args or env", m.Name)
+	case m.Type == MCPStdio && strings.TrimSpace(m.Command) == "":
+		return fmt.Errorf("%s: give the command that starts it", m.Name)
+	case m.Type == MCPStdio && (m.URL != "" || len(m.Headers) > 0):
+		return fmt.Errorf("%s: a stdio server has a command, args and env, not a url or headers", m.Name)
+	}
+	for k, v := range m.Headers {
+		if !headerRE.MatchString(k) {
+			return fmt.Errorf("%s: %q is not the name of a header", m.Name, k)
+		}
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%s: header %s: its value is one line", m.Name, k)
+		}
+	}
+	for k := range m.Env {
+		if !envNameRE.MatchString(k) {
+			return fmt.Errorf("%s: %q is not the name of an environment variable", m.Name, k)
+		}
+	}
+	for _, vals := range []map[string]string{m.Headers, m.Env} {
+		for _, v := range vals {
+			for _, sm := range mcpSecretRE.FindAllStringSubmatch(v, -1) {
+				if !secretNameRE.MatchString(sm[1]) {
+					return fmt.Errorf("%s: ${%s}: name a secret of the repository, such as ${ERRORS_TOKEN}", m.Name, sm[1])
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // The ways a repository's pull requests get briefed.
@@ -1021,6 +1161,16 @@ func (c *Config) check() error {
 				return fmt.Errorf("%s: gate %s: %q is not a path or a glob such as backend/**", r.Source, g.Name, bad)
 			}
 		}
+		servers := map[string]bool{}
+		for _, m := range r.MCP {
+			if err := m.check(); err != nil {
+				return fmt.Errorf("%s: mcp_servers: %w", r.Source, err)
+			}
+			if servers[m.Name] {
+				return fmt.Errorf("%s: two MCP servers are named %q", r.Source, m.Name)
+			}
+			servers[m.Name] = true
+		}
 		if seen[r.Source] {
 			return fmt.Errorf("%s is listed twice", r.Source)
 		}
@@ -1120,6 +1270,12 @@ func (c Config) clone() Config {
 	for i := range c.Repos {
 		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
 		c.Repos[i].AutoMergeProtected = slices.Clone(c.Repos[i].AutoMergeProtected)
+		c.Repos[i].MCP = slices.Clone(c.Repos[i].MCP)
+		for j, m := range c.Repos[i].MCP {
+			c.Repos[i].MCP[j].Args = slices.Clone(m.Args)
+			c.Repos[i].MCP[j].Headers = maps.Clone(m.Headers)
+			c.Repos[i].MCP[j].Env = maps.Clone(m.Env)
+		}
 	}
 	c.Projects = slices.Clone(c.Projects)
 	c.Notify.Off = slices.Clone(c.Notify.Off)

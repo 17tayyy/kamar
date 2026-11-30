@@ -239,6 +239,7 @@ func newWorkerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			f.SweepMCP()
 			if slots <= 0 {
 				slots = max(wc.Slots, 1)
 			}
