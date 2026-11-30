@@ -565,10 +565,12 @@ function Head({ task }: { task: TaskView }) {
   const span = task.started && task.ended ? lasted(task.started, task.ended) : task.started && task.state === "running" ? clock(task.started) : "";
   const time = span === "0 s" ? "" : span;
   const meta = [rounds ? tn("task.roundsN", rounds) : "", time, task.cost ? usd(task.cost.usd) : ""].filter(Boolean).join(" · ");
-  if (!task.issue && !first && !meta) return null;
+  const plan = task.state === "running" && task.plan_until ? t("tasks.planWait", { at: at(task.plan_until) }) : "";
+  if (!task.issue && !first && !meta && !plan) return null;
   return (
     <div className="tk-head">
       {task.issue && <Chip tone="blue">{task.issue}</Chip>}
+      {plan && <Chip tone="orange">{plan}</Chip>}
       {first && (
         <span className="ui-chip tk-first">
           <CircleCheck size={12} /> {t("task.firstPass")}

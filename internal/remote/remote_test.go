@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -89,7 +90,9 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing m
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
 `), 0o755)
 	s.Config = config.Fixed(config.Config{})
-	s.NotesFor = func(context.Context, store.Task) string { return "BRAIN NOTES for the desk" }
+	s.NotesFor = func(context.Context, store.Task) memory.Work {
+		return memory.Work{Text: "BRAIN NOTES for the desk", Paths: []string{"projects/desk/a.md"}}
+	}
 	s.BrainFor = func(context.Context, store.Task) map[string]string {
 		return map[string]string{"projects/desk/a.md": "THE DESK'S SHELF"}
 	}

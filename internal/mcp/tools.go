@@ -453,6 +453,9 @@ type taskLine struct {
 	// work, gates, try or review.
 	Round int    `json:"round,omitempty"`
 	Phase string `json:"phase,omitempty"`
+	// PlanUntil, while it runs, says one of its runs hit the plan's usage limit and it waits for the plan until then,
+	// to go on with that same run.
+	PlanUntil *time.Time `json:"plan_until,omitempty"`
 	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position its place in
 	// the backlog, the lowest first; and Demoted why an automatic task went back to manual, when it did.
 	Start    string          `json:"start"`
@@ -558,6 +561,9 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		if l.Phase, round = phaseOf(s.Data, t.ID); round > 0 {
 			l.Round = round
 		}
+	}
+	if r, ok := report(t); ok && t.State == store.Running && !r.PlanWait.IsZero() {
+		l.PlanUntil = at(r.PlanWait)
 	}
 	l.PRState = s.prState(t)
 	return l

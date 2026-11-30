@@ -109,3 +109,46 @@ func TestMetricsSayWhatPartOfTheWorkWentWithoutAPerson(t *testing.T) {
 		t.Errorf("another repository = %+v", none.Summaries[0])
 	}
 }
+
+func TestMetricsSayHowTheNotesOfTheBrainServed(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	note := func(name, kind string) string {
+		return "---\nname: " + name + "\ndescription: about " + name + "\nkind: " + kind + "\nscope: project:shop\n---\n\nBody.\n"
+	}
+	for name, kind := range map[string]string{"usada": "pitfall", "olvidada": "decision"} {
+		if _, err := st.PutBrain("projects/shop/"+name+".md", []byte(note(name, kind)), "", "test", "push"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, _ := st.Add(store.Task{Source: src, Text: "With notes", WantsPR: true})
+	st.Start(task.ID)
+	r, _ := json.Marshal(factory.Report{Commits: []string{"c"}, Rounds: []factory.Round{{Number: 1}},
+		Received: &factory.Received{Block: []string{"projects/shop/usada.md"}}})
+	st.Finish(task.ID, store.Done, r, "")
+	if err := st.AddNoteReads([]store.NoteRead{{At: time.Now(), Path: "projects/shop/olvidada.md", Via: "index"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{Store: st, Config: config.Fixed(config.Config{NoteUse: config.NoteUse{UnusedWeeks: 2}})}
+	var rep metrics.Report
+	callOK(t, s, "get_metrics", `{"weeks":1}`, &rep)
+	if rep.Brain != nil {
+		t.Errorf("without brain, get_metrics says how the notes served: %+v", rep.Brain)
+	}
+	callOK(t, s, "get_metrics", `{"weeks":1,"brain":true,"tasks":true}`, &rep)
+	if len(rep.Brain) != 1 {
+		t.Fatalf("brain = %+v", rep.Brain)
+	}
+	shop := rep.Brain[0]
+	if shop.Shelf != "shop" || shop.Tasks != 1 || len(shop.Received) != 1 || shop.Received[0].Path != "projects/shop/usada.md" ||
+		shop.UnusedWeeks != 2 || len(shop.Unused) != 1 || shop.Unused[0].Name != "olvidada" || shop.Reads.Via["index"] != 1 {
+		t.Errorf("the shelf shop = %+v", shop)
+	}
+	if len(rep.Tasks) != 1 || len(rep.Tasks[0].Received) != 1 {
+		t.Errorf("the task's notes = %+v", rep.Tasks)
+	}
+}

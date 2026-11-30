@@ -26,7 +26,7 @@ func (r Ranked) Relevant() bool { return r.Score >= relevantScore }
 // that have to do with it first, by score, and the rest as ForWork orders them when there is no text. A note scores as
 // the search scores it.
 func (b Brain) Rank(text string, shelves []string, repo string) []Ranked {
-	_, project := b.workNotes(shelves, repo)
+	_, project, _ := b.workNotes(shelves, repo)
 	return rank(text, repo, project)
 }
 

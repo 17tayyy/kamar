@@ -23,6 +23,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -38,8 +39,10 @@ type Task struct {
 	Text    string
 	Gates   []gates.Gate
 	OnEvent func(agent.Event)
-	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start.
-	Notes string
+	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start, and
+	// NotePaths the notes it names, by path.
+	Notes     string
+	NotePaths []string
 	// Brain is the brain the notes the task learns are judged against, by path: the notes of its project's shelf, and
 	// under waiting/ those other tasks learned that wait for the user.
 	Brain map[string]string
@@ -72,8 +75,13 @@ type Task struct {
 	// the issue is not ready, the task waits for the user's answer instead. Planned, when set, hears the task it made.
 	Plan    bool
 	Planned func(text string)
+	// OnLimit, when set, hears the plan's usage as soon as a run of the task hits the plan's limit, before the task
+	// waits for the plan.
+	OnLimit func(agent.Usage)
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
+	// planWait, when set, has a run the plan's limit stopped wait for the plan and go on.
+	planWait *planHook
 	// public says the task's repository is for anyone to read, as Report.Public does.
 	public bool
 	// mcp is the --mcp-config of the task's agent, written for this run of the task.
@@ -129,6 +137,9 @@ type Factory struct {
 	// Visibility, when set, says whether a source's repository is public on GitHub, read each time. A repository it
 	// cannot tell of counts as public; with no Visibility, none does.
 	Visibility func(ctx context.Context, source string) (bool, error)
+	// WaitPlan, when set, is how a task whose run the plan's limit stopped waits for the plan to free at until, instead
+	// of a timer; it returns early with an error once ctx ends.
+	WaitPlan func(ctx context.Context, until time.Time) error
 }
 
 // public says whether what kamar writes in the source's repository, its task's branch and commits, anyone may read.
@@ -270,6 +281,47 @@ type Report struct {
 	// and Describe the run that asked it.
 	Description string        `json:",omitempty"`
 	Describe    *agent.Result `json:",omitempty"`
+	// PlanWait, while the task runs, says one of its runs hit the plan's limit and waits for the plan until then, or
+	// for a while when the plan did not say.
+	PlanWait time.Time `json:",omitzero"`
+	// Received are the notes of the user's brain its agent was given, by path.
+	Received *Received `json:",omitempty"`
+}
+
+// Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
+// and those the hook on files told it as it read or changed one.
+type Received struct {
+	Block []string `json:"block,omitempty"`
+	Files []string `json:"files,omitempty"`
+}
+
+// All are the notes it was given, each once.
+func (r *Received) All() []string {
+	if r == nil {
+		return nil
+	}
+	out := slices.Concat(r.Block, r.Files)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (r *Report) received(block, files []string) {
+	if len(block)+len(files) == 0 {
+		return
+	}
+	if r.Received == nil {
+		r.Received = &Received{}
+	}
+	for _, p := range block {
+		if !slices.Contains(r.Received.Block, p) {
+			r.Received.Block = append(r.Received.Block, p)
+		}
+	}
+	for _, p := range files {
+		if !slices.Contains(r.Received.Files, p) {
+			r.Received.Files = append(r.Received.Files, p)
+		}
+	}
 }
 
 // Last is the last round, or a zero one before any.
@@ -345,6 +397,10 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
 	r, err := f.runTask(ctx, t)
+	r.PlanWait = time.Time{}
+	if r.ID != "" && f.Data != "" {
+		r.received(nil, hook.TaskShown(TaskBrainDir(f.Data, r.ID)))
+	}
 	return redactReport(r, t.Secrets), err
 }
 
@@ -398,6 +454,27 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			snap.Rounds = append(snap.Rounds, rd)
 		}
 		t.Progress(redactReport(snap, t.Secrets))
+	}
+	// waiting has Progress hear that the task waits for the plan, or no longer does.
+	waiting := func() {
+		if inFlight != nil {
+			progress(*inFlight)
+		} else {
+			progress()
+		}
+	}
+	t.planWait = &planHook{
+		limited: func(res agent.Result, until time.Time) {
+			if t.OnLimit != nil {
+				t.OnLimit(fullUntil(res.Usage, until))
+			}
+			r.PlanWait = until.UTC()
+			waiting()
+		},
+		freed: func() {
+			r.PlanWait = time.Time{}
+			waiting()
+		},
 	}
 	// keep leaves in a round's evidence only what may be evidence, once its trial ends or, when it has none, once it
 	// ends, and has OnEvidence hear of it.
@@ -529,6 +606,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			heardMu.Unlock()
 		case n+extra == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
+			if t.Notes != "" {
+				r.received(t.NotePaths, nil)
+			}
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
@@ -1048,7 +1128,6 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	}
 	defer log.Close()
 	actx, cancel := context.WithTimeout(ctx, f.limit(f.Limits.Agent, 30*time.Minute))
-	defer cancel()
 	runner := f.Runner
 	if t.OnEvent != nil {
 		runner.OnEvent = t.OnEvent
@@ -1075,7 +1154,86 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		s.MaxTurns = f.maxTurns()
 	}
 	res, err := runner.Run(actx, s)
+	cancel()
+	// A run the plan's limit stopped is no failure: the task waits for the plan and the same run goes on in its session.
+	for t.planWait != nil && res.Limited && ctx.Err() == nil {
+		// On the wall clock, as the plan's time is: a monotonic reading would have the wait count on that clock.
+		until := res.Frees
+		if now := time.Now().Round(0); !until.After(now) {
+			until = now.Add(PlanRecheck)
+		}
+		t.planWait.limited(res, until)
+		line, _ := json.Marshal(map[string]any{"type": "kamar_plan", "until": until.UTC(), "at": time.Now().UTC()})
+		out.Write(append(line, '\n'))
+		if werr := f.waitPlan(ctx, until); werr != nil {
+			return res, path, werr
+		}
+		t.planWait.freed()
+		if res.SessionID != "" && !s.Ephemeral {
+			s.Prompt, s.Resume, s.SessionID = planFreedPrompt, res.SessionID, ""
+		}
+		prior := res
+		actx, cancel = context.WithTimeout(ctx, f.limit(f.Limits.Agent, 30*time.Minute))
+		res, err = runner.Run(actx, s)
+		cancel()
+		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
+		res.Tokens = res.Tokens.Add(prior.Tokens)
+		res.Duration += prior.Duration
+		// The stopped run's usage is not carried on: the plan took the run that went on.
+		if res.SessionID == "" {
+			res.SessionID = prior.SessionID
+		}
+	}
 	return res, path, err
+}
+
+// planFreedPrompt is what a run the plan's limit stopped is told when it goes on, once the plan takes runs again.
+const planFreedPrompt = "The Claude plan's usage limit stopped your last run before it finished, and it has started over. " +
+	"Go on with what you were doing, from where you were, and end as you were asked to."
+
+// PlanRecheck is how long a task the plan's limit stopped waits before it tries again, when the plan did not say when
+// it frees or that time has passed and it still rejects the run.
+const PlanRecheck = time.Minute
+
+// fullUntil is the usage a run the plan's limit stopped reports to the queue: a window it says is full, with no time
+// to free or one past, is full until the task tries again.
+func fullUntil(u agent.Usage, until time.Time) agent.Usage {
+	u.Status = "rejected"
+	for _, w := range []*agent.Window{&u.FiveHour, &u.SevenDay} {
+		if w.Status == "rejected" && !w.ResetsAt.After(time.Now()) {
+			w.ResetsAt = until
+		}
+	}
+	if u.FiveHour.Status != "rejected" && u.SevenDay.Status != "rejected" {
+		u.FiveHour = agent.Window{Utilization: 1, ResetsAt: until, Status: "rejected"}
+	}
+	return u
+}
+
+// planHook is how a task's runs tell its run that the plan's limit stopped one, which waits for the plan, and that
+// the plan freed again.
+type planHook struct {
+	limited func(res agent.Result, until time.Time)
+	freed   func()
+}
+
+// waitPlan waits until the plan frees, at until by the wall clock, or until ctx ends.
+func (f Factory) waitPlan(ctx context.Context, until time.Time) error {
+	if f.WaitPlan != nil {
+		return f.WaitPlan(ctx, until)
+	}
+	// A timer counts on the monotonic clock, which may run ahead of the wall clock the plan's time is on.
+	until = until.Round(0)
+	for d := time.Until(until); d > 0; d = time.Until(until) {
+		timer := time.NewTimer(d)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return context.Cause(ctx)
+		}
+	}
+	return nil
 }
 
 // commitLeftovers commits what the agent left uncommitted, and reports whether there was anything.

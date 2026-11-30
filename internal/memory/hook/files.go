@@ -27,7 +27,11 @@ const (
 var sessionRE = regexp.MustCompile(`^[\w-]{1,128}$`)
 
 // FileNotes answers PreToolUse on files with the notes of their project that cite them or their folder, each once per session.
+// It keeps the notes of the brain the session reads, as NoteRead does.
 func FileNotes(in Input, env Env) string {
+	if NoteRead(in, env) {
+		return answer(env.Agent, "PreToolUse", "")
+	}
 	files, _ := touched(in, env, true)
 	var blocks []string
 	for _, file := range files {
@@ -250,5 +254,6 @@ func remember(brain, session string, paths []string) {
 func forget(brain, session string) {
 	if sessionRE.MatchString(session) {
 		os.Remove(shownPath(brain, session))
+		os.Remove(statePath(brain, promptedDir, session))
 	}
 }

@@ -47,6 +47,8 @@ export interface TaskLine {
   // round is the round it runs or last ran, and phase, while it runs, what that round does now.
   round?: number;
   phase?: "setup" | "work" | "gates" | "try" | "review";
+  // plan_until, while it runs, says one of its runs hit the plan's usage limit and it waits for the plan until then.
+  plan_until?: string;
   // start is how it starts from the backlog, after the tasks it goes after, position its place in the backlog, and
   // demoted why an automatic task went back to manual.
   start?: StartMode;
@@ -679,6 +681,8 @@ export interface Settings {
   live_changes: LiveChanges;
   // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.
   prompt_notes: PromptNotes;
+  // note_use is how Trust measures whether the notes of the brain serve.
+  note_use: NoteUseSettings;
   autostart: Autostart;
   error_trackers: ErrorTracker[];
   tracker_kinds: string[];
@@ -718,6 +722,13 @@ export interface ReviewSettings {
   small_lines: number;
   max: number;
   notices: number;
+}
+
+// NoteUseSettings are the weeks without a task that received it that leave a note unused, and the score from which a
+// finding of the reviewer repeats a note its task had received.
+export interface NoteUseSettings {
+  unused_weeks: number;
+  repeat_score: number;
 }
 
 export interface PromptNotes {
@@ -1106,6 +1117,8 @@ export interface MetricsTask {
   merged_alone?: boolean;
   cost: Cost;
   plan?: "ready" | "waited";
+  // notes_received are the notes of the brain its agent was given, by path.
+  notes_received?: string[];
 }
 
 // MetricsSummary is what the tasks created in a week measure, on one repository or, without repo, on all.
@@ -1174,4 +1187,27 @@ export interface Metrics {
   summaries: MetricsSummary[];
   tasks?: MetricsTask[];
   agents?: AgentWeek[];
+  brain?: ShelfUse[];
+}
+
+export interface NoteRef {
+  path: string;
+  name: string;
+}
+
+// NoteReadVia is how a note a session read had reached it: the hook of the user's messages, the hook on files, a
+// search, the shelf's index, or none of these.
+export type NoteReadVia = "prompt" | "file" | "search" | "index" | "other";
+
+// ShelfUse is how the notes of a shelf of the brain served the tasks and the user's sessions.
+export interface ShelfUse {
+  shelf: string;
+  notes: number;
+  tasks: number;
+  received_notes: number;
+  received: (NoteRef & { tasks: number; block: number; files: number })[];
+  unused_weeks: number;
+  unused: NoteRef[];
+  repeated: (NoteRef & { task: string; repo: string; round: number; severity: string; file?: string; problem: string })[];
+  reads: { total: number; via: Partial<Record<NoteReadVia, number>>; prompted: number };
 }
