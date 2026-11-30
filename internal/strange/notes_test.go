@@ -194,7 +194,10 @@ func TestTheBrainANoteIsJudgedAgainst(t *testing.T) {
 	if brain["projects/api/deploy.md"] != deployNote || !strings.Contains(brain["waiting/i18n-trap.md"], "Add the key to all.") {
 		t.Errorf("the brain lacks the shelf's notes or the one that waits: %v", keys(brain))
 	}
-	for _, p := range []string{"projects/web/other.md", "me/prefs.md", "waiting/no-mocks.md", "remotes.yaml"} {
+	if !strings.Contains(brain["me/prefs.md"], "P.") {
+		t.Errorf("the brain lacks the user's own notes, which a preference is weighed against: %v", keys(brain))
+	}
+	for _, p := range []string{"projects/web/other.md", "waiting/no-mocks.md", "remotes.yaml"} {
 		if _, ok := brain[p]; ok {
 			t.Errorf("the brain has %s, which is not the project's", p)
 		}
@@ -382,5 +385,21 @@ func TestStateIsDropped(t *testing.T) {
 		if strings.Contains(f.Path, "billing-move") || strings.Contains(f.Path, "cutover") || strings.Contains(f.Path, "queue-rewrite") {
 			t.Errorf("state went into the brain: %s", f.Path)
 		}
+	}
+}
+
+func TestAPreferenceLikeOneTheUserHasWaitsAsAChangeToIt(t *testing.T) {
+	s, _ := setup(t)
+	s.Store.PutBrain("me/no-mocks.md", []byte("---\nname: no-mocks\ndescription: The user wants no mocks\nkind: preference\nscope: global\n---\n\nReal services.\n"), "", "pc", "push")
+	update := `{"name":"no-mocks","description":"The user wants no mocks, in any project","kind":"preference","body":"Real services, sandboxes at most.",` +
+		`"everywhere":true,"action":"update","target":"me/no-mocks.md","why":"the same preference, wider"}`
+	task := reviewed(t, s, update, "", false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 || ps[0].Items[0].Path != "me/no-mocks.md" || !strings.Contains(ps[0].Items[0].Note, "scope: global") ||
+		!strings.Contains(ps[0].Items[0].Note, "sandboxes at most") {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	if got := learnedOf(t, s, task.ID)["no-mocks"]; got.Reason != store.WaitsChange || got.Path != "me/no-mocks.md" {
+		t.Errorf("what came of the preference = %+v", got)
 	}
 }

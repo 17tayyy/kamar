@@ -88,3 +88,24 @@ func TestDecisionsKamarCannotTakeLeaveTheLessonToBeAdded(t *testing.T) {
 		t.Errorf("a lesson the brain has: %+v", got[2])
 	}
 }
+
+func TestAPreferenceIsWeighedAgainstTheUsersOwnNotes(t *testing.T) {
+	prefs := "---\nname: no-mocks\ndescription: The user wants tests without mocks of the payment provider\nkind: preference\nscope: global\n---\n\nReal sandbox calls.\n"
+	brain := map[string]string{"projects/demo/webhook-retries.md": retries, "me/no-mocks.md": prefs}
+	lessons := []memory.Lesson{
+		{Name: "sandbox-tests", Description: "Tests call the payment provider's sandbox, no mocks", Kind: "preference", Body: "No mocks of the payment provider.", Everywhere: true},
+		{Name: "webhooks", Description: "The payment provider retries webhooks", Kind: "pitfall", Body: "Answer 200 at once."},
+	}
+	closer := closestNotes(brain, lessons, "demo")
+	if len(closer[0]) != 1 || closer[0][0].path != "me/no-mocks.md" {
+		t.Errorf("a preference is weighed against %+v, want the user's own notes only", closer[0])
+	}
+	if len(closer[1]) != 1 || closer[1][0].path != "projects/demo/webhook-retries.md" {
+		t.Errorf("a lesson of the project is weighed against %+v, want the project's notes only", closer[1])
+	}
+	got := decided("```json\n"+`{"decisions":[{"name":"sandbox-tests","action":"update","target":"me/no-mocks.md",`+
+		`"note":{"name":"no-mocks","description":"No mocks of the payment provider: its sandbox","kind":"preference","body":"Real sandbox calls, in every project."},"why":"same preference"}]}`+"\n```", lessons, closer)
+	if got[0].Action != memory.Update || got[0].Target != "me/no-mocks.md" || !got[0].Everywhere {
+		t.Errorf("the preference's update: %+v", got[0])
+	}
+}

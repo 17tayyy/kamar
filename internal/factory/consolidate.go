@@ -46,8 +46,8 @@ type near struct {
 	n             *note.Note
 }
 
-// closestNotes are, for each lesson of a project, the notes of the brain kamar's search finds closest to it in brain,
-// the notes of the task's shelves by path, at most closest of them.
+// closestNotes are, for each lesson, the notes of the brain kamar's search finds closest to it in brain, by path, at
+// most closest of them: of the task's shelves for a lesson of its project, and of me/ for a preference of the user's.
 func closestNotes(brain map[string]string, lessons []memory.Lesson, repoName string) [][]near {
 	var notes []near
 	for _, p := range slices.Sorted(maps.Keys(brain)) {
@@ -71,9 +71,6 @@ func closestNotes(brain map[string]string, lessons []memory.Lesson, repoName str
 	}
 	ix := search.New(docs)
 	for i, l := range lessons {
-		if l.Everywhere {
-			continue
-		}
 		q := search.Query{Text: strings.Join([]string{l.Name, l.Description, strings.Join(l.Tags, " "), l.Body}, "\n"), Repo: repoName}
 		for _, s := range l.Sources {
 			if f, ok := strings.CutPrefix(s, "file:"); ok {
@@ -86,13 +83,16 @@ func closestNotes(brain map[string]string, lessons []memory.Lesson, repoName str
 			if len(out[i]) == closest {
 				break
 			}
-			out[i] = append(out[i], notes[h.I])
+			// A preference of the user's is weighed against theirs, in me/, and a lesson of a project against its shelves.
+			if shelf, _ := memory.ShelfOf(notes[h.I].path); (shelf == "me") == l.Everywhere {
+				out[i] = append(out[i], notes[h.I])
+			}
 		}
 	}
 	return out
 }
 
-// consolidate has the learn run's agent, in its session, weigh each lesson of a project against the notes of the
+// consolidate has the learn run's agent, in its session, weigh each lesson against the notes of the
 // brain closest to it, and returns the lessons as it decided: added, a new version of one of those notes, merged into
 // one of them, or none. learned is the learn run, which the consolidating run adds to; a run that fails, or a lesson
 // it says nothing of or says what kamar cannot take, leaves the lesson to be added.
@@ -184,7 +184,7 @@ func decided(text string, lessons []memory.Lesson, closer [][]near) []memory.Les
 				continue
 			}
 			v := *d.Note
-			v.Name, v.Everywhere, v.Action, v.Target, v.Why = x.n.Name, false, d.Action, x.path, why
+			v.Name, v.Everywhere, v.Action, v.Target, v.Why = x.n.Name, l.Everywhere, d.Action, x.path, why
 			if strings.TrimSpace(v.Description) == "" {
 				v.Description = x.n.Description
 			}

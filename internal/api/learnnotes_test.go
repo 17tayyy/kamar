@@ -29,13 +29,18 @@ func TestHowManyNotesATaskLearnsIsASetting(t *testing.T) {
 	if yaml, _ := os.ReadFile(k.s.Config.Path()); !strings.Contains(string(yaml), "learn_notes: 5") {
 		t.Errorf("kamar.yaml does not say it:\n%s", yaml)
 	}
-	for _, bad := range []string{`{"learn_notes":0}`, `{"learn_notes":11}`} {
+	for _, bad := range []string{`{"learn_notes":-1}`, `{"learn_notes":11}`} {
 		if code, _ := k.do("POST", "/api/settings", bad); code != 400 {
 			t.Errorf("%s was taken: %d", bad, code)
 		}
 	}
-	k.do("POST", "/api/settings", `{"learn_notes":3}`)
-	if yaml, _ := os.ReadFile(k.s.Config.Path()); strings.Contains(string(yaml), "learn_notes") {
-		t.Errorf("the default is written down:\n%s", yaml)
+	for _, def := range []string{`{"learn_notes":3}`, `{"learn_notes":0}`} {
+		k.do("POST", "/api/settings", `{"learn_notes":5}`)
+		if code, body := k.do("POST", "/api/settings", def); code != 200 {
+			t.Fatalf("%s: %d %s", def, code, body)
+		}
+		if yaml, _ := os.ReadFile(k.s.Config.Path()); strings.Contains(string(yaml), "learn_notes") || most() != 3 {
+			t.Errorf("%s is not the default, unwritten: %d\n%s", def, most(), yaml)
+		}
 	}
 }

@@ -19,9 +19,10 @@ var (
 		`in progress|under way|underway|work in progress|not (?:yet )?deployed|not (?:yet )?merged|to be deployed|still to do|` +
 		`next steps?|left to do)(?:[^\p{L}]|$)`)
 	isoDate = regexp.MustCompile(`\b20\d\d-[01]\d-[0-3]\d\b`)
-	// planWords, on a line with a date, make it a plan: what is to happen then.
-	planWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(haremos|vamos a|hay que|toca|para el|se har[aá]|plan|planned|planificad[oa]|previst[oa]|` +
-		`scheduled|deadline|will|is due|due on|by then)(?:[^\p{L}]|$)`)
+	// planWords, on a line with a date, make it a plan: a verb in the future or of a schedule, of what is to happen then.
+	planWords = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(haremos|har[eé]|se har[aá]n?|saldr[aá]n?|se desplegar[aá]n?|desplegaremos|` +
+		`previst[oa]s? para|planead[oa]s? para|planificad[oa]s? para|programad[oa]s? para|` +
+		`scheduled for|scheduled on|planned for|due on|due by|will ship|will land|will be (?:deployed|released|done|merged))(?:[^\p{L}]|$)`)
 )
 
 // State says how a note without sources tells how work stands, which lives in the issue tracker, git and kamar,

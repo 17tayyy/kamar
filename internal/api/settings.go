@@ -571,8 +571,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
 		return
 	}
-	if in.LearnN != nil && (*in.LearnN < 1 || *in.LearnN > config.MaxLearnNotes) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("learn_notes goes from 1 to %d", config.MaxLearnNotes))
+	if in.LearnN != nil && (*in.LearnN < 0 || *in.LearnN > config.MaxLearnNotes) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("learn_notes goes from 1 to %d, or 0 for the default", config.MaxLearnNotes))
 		return
 	}
 	if in.Fold != nil && (*in.Fold < 0 || *in.Fold > 100000) {
@@ -774,7 +774,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.LearnN != nil {
 			c.LearnNotes = 0
-			if *in.LearnN != config.DefaultLearnNotes {
+			if *in.LearnN != 0 && *in.LearnN != config.DefaultLearnNotes {
 				c.LearnNotes = *in.LearnN
 			}
 		}
