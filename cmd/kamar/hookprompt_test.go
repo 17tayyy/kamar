@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
@@ -248,5 +249,33 @@ func TestAComputerOfAServerTakesHowManyNotesFromItsKamarYAML(t *testing.T) {
 	}
 	if got := say(t, repo, "s2", "the payments webhook and the weekly review of production"); strings.Count(got, "\n- ") != 2 {
 		t.Errorf("the server's best_share: 0.3 brought other than two notes:\n%s", got)
+	}
+}
+
+func TestAMessageOnAShelfOf300NotesTakesLessThan300ms(t *testing.T) {
+	repo, brain := shelfWorld(t, "")
+	words := strings.Fields("deploy worker queue retry webhook invoice cache index migration session token upload export report " +
+		"agente tarea rama revisión despliegue migración búsqueda caché índice factura usuario permiso")
+	for i := range 260 {
+		var body strings.Builder
+		for j := range 200 {
+			body.WriteString(words[(i*7+j*3)%len(words)] + " ")
+		}
+		name := fmt.Sprintf("note-%03d", i)
+		if err := os.WriteFile(filepath.Join(brain, "projects", "shop", name+".md"), []byte("---\nname: "+name+"\ndescription: "+
+			words[i%len(words)]+" and "+words[(i+5)%len(words)]+"\nkind: pitfall\nscope: project:shop\ntags: ["+words[(i+3)%len(words)]+
+			"]\n---\n\n"+body.String()+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	say(t, repo, "s0", "the payments webhook gives a 401")
+
+	start := time.Now()
+	got := say(t, repo, "s1", "the payments webhook gives a 401 since the migration of the worker")
+	if took := time.Since(start); took > 300*time.Millisecond {
+		t.Errorf("a message took %v", took)
+	}
+	if !strings.Contains(got, "payments-webhook-signature") {
+		t.Errorf("the message lacks the note on the webhook:\n%s", got)
 	}
 }

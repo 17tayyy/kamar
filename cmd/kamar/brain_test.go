@@ -282,3 +282,30 @@ func TestTheBrainSyncWritesTheIndexOfAShelfWhoseNotesChangedHere(t *testing.T) {
 		t.Errorf("a sync once settled: %v\n%s", err, out)
 	}
 }
+
+func TestBrainEvalSaysWhatTheSearchFinds(t *testing.T) {
+	conf, brain := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	sample := filepath.Join("..", "..", "internal", "memory", "testdata", "eval")
+	if err := os.CopyFS(brain, os.DirFS(filepath.Join(sample, "brain"))); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := executeIn(t, "", "brain", "eval", "--dir", brain, filepath.Join(sample, "cases.yaml"))
+	if err != nil || !strings.Contains(out, "11   1/1     1     send.py sends the confirmation twice") ||
+		!strings.Contains(out, "total: 11/11 of the notes wanted among the first 5 (100%), at least one in 11/11 cases, mean 1/first 1.00") {
+		t.Errorf("brain eval: %v\n%s", err, out)
+	}
+
+	if _, err := executeIn(t, "", "brain", "eval", "--dir", brain); err == nil || !strings.Contains(err.Error(), filepath.Join(conf, "kamar", "brain-eval.yaml")) {
+		t.Errorf("without cases nor brain-eval.yaml: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(conf, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(conf, "kamar", "brain-eval.yaml"), []byte("shelf: demo\ncases:\n  - text: the api returns a product twice\n    want: [deploy-viernes]\n"), 0o600)
+	out, err = executeIn(t, "", "brain", "eval", "--dir", brain)
+	if err != nil || !strings.Contains(out, "1    0/1     -     the api returns a product twice\n     wanted deploy-viernes; came api-paginacion") {
+		t.Errorf("brain eval with the cases of kamar's config folder: %v\n%s", err, out)
+	}
+}

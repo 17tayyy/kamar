@@ -215,6 +215,9 @@ verified: 2026-10-27
   shows the note before an agent reads or changes a file that matches, without the note
   citing each one. A glob with no folder matches the file's name anywhere. Set it with
   `--applies-to` on `kamar note write`.
+- `keys`: optional words or phrases the note should also be found by, beyond its own words:
+  synonyms in the other language, symbols, error texts, such as `[migration, alembic, "relation
+  does not exist"]`. kamar's search reads them as much as the name and the tags.
 - `supersedes`: the names of the notes this one replaces, such as an older decision a new
   one reverses: `supersedes: [rate-limits-per-ip]`. Write the new note instead of rewriting
   the old one when the old one still tells why things were as they were: it stays for its

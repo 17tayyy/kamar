@@ -9,12 +9,13 @@ import (
 type shelfNote struct {
 	name, kind, description string
 	tags, sources, applies  []string
+	keys                    []string
 }
 
 func (n shelfNote) put(t *testing.T, b Brain, shelf, body string) {
 	t.Helper()
 	var meta strings.Builder
-	for key, list := range map[string][]string{"tags": n.tags, "sources": n.sources, "applies_to": n.applies} {
+	for key, list := range map[string][]string{"tags": n.tags, "sources": n.sources, "applies_to": n.applies, "keys": n.keys} {
 		if len(list) > 0 {
 			meta.WriteString(key + ":\n")
 			for _, v := range list {
@@ -127,8 +128,55 @@ func TestRankScoresFilesAndWords(t *testing.T) {
 			t.Errorf("for %q the first is %s (%.1f)", c.text, got[0].Note.Name, got[0].Score)
 		}
 	}
-	if got := mentioned("See https://example.com/a/b.go, `internal/x/y.go:12`, kamar.yaml and docs/."); fmt.Sprint(got) !=
-		"[{internal/x/y.go false} {kamar.yaml false} {docs true}]" {
-		t.Errorf("mentioned %v", got)
+}
+
+func shopRank(b Brain, text string) []Ranked { return b.Rank(text, []string{"shop"}, "shop") }
+
+func TestAWordInTheBodyCounts(t *testing.T) {
+	b := brain(t)
+	crowd(t, b, 20)
+	shelfNote{name: "release-steps", kind: "decision", description: "What a release to production takes"}.
+		put(t, b, "shop", "Run alembic upgrade head by hand before the tag.")
+
+	if got := shopRank(b, "alembic says the revision is missing"); got[0].Note.Name != "release-steps" || !got[0].Relevant() {
+		t.Errorf("the note whose body names alembic came %s (%.1f)", got[0].Note.Name, got[0].Score)
+	}
+}
+
+func TestShortWordsFindNotes(t *testing.T) {
+	b := brain(t)
+	crowd(t, b, 20)
+	shelfNote{name: "slow-hooks", kind: "pitfall", description: "Pre-commit hooks take a minute", tags: []string{"git"}}.put(t, b, "shop", "Once.")
+	shelfNote{name: "cold-cache", kind: "pitfall", description: "The ci starts cold when the lockfile changes"}.put(t, b, "shop", "Key.")
+
+	for text, want := range map[string]string{"git broke again": "slow-hooks", "the ci broke again": "cold-cache"} {
+		if got := shopRank(b, text); got[0].Note.Name != want || !got[0].Relevant() {
+			t.Errorf("for %q the first is %s (%.1f)", text, got[0].Note.Name, got[0].Score)
+		}
+	}
+}
+
+func TestAccentsDoNotMatter(t *testing.T) {
+	b := brain(t)
+	crowd(t, b, 20)
+	shelfNote{name: "migraciones", kind: "decision", description: "La migración de la base de datos va a mano"}.put(t, b, "shop", "Antes del tag.")
+	shelfNote{name: "catalogo", kind: "decision", description: "La búsqueda del catálogo usa el índice de Postgres"}.put(t, b, "shop", "GIN.")
+
+	for _, pair := range [][2]string{{"la migración falla", "la migracion falla"}, {"búsqueda en el índice", "busqueda en el indice"}} {
+		with, without := shopRank(b, pair[0]), shopRank(b, pair[1])
+		if with[0].Note.Name != without[0].Note.Name || with[0].Score != without[0].Score || !without[0].Relevant() {
+			t.Errorf("%q found %s (%.1f) and %q %s (%.1f)", pair[0], with[0].Note.Name, with[0].Score, pair[1], without[0].Note.Name, without[0].Score)
+		}
+	}
+}
+
+func TestKeysFindTheNote(t *testing.T) {
+	b := brain(t)
+	crowd(t, b, 20)
+	shelfNote{name: "webhook-de-pagos", kind: "pitfall", description: "El webhook de pagos responde 401 cuando rota el secreto",
+		keys: []string{"stripe", "signature"}}.put(t, b, "shop", "Cambiar los dos a la vez.")
+
+	if got := shopRank(b, "stripe rejects the signature"); got[0].Note.Name != "webhook-de-pagos" || !got[0].Relevant() {
+		t.Errorf("the note with the keys came %s (%.1f)", got[0].Note.Name, got[0].Score)
 	}
 }

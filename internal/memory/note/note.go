@@ -149,6 +149,8 @@ type Note struct {
 	Kind        Kind
 	Scope       string
 	Tags        []string
+	// Keys are words or phrases the note should also be found by, such as synonyms, symbols or error texts.
+	Keys []string
 	// Supersedes names the notes this one replaces, which stay for their history.
 	Supersedes []string
 	// AppliesTo holds globs of the files the note holds for, from a repo's root: app/billing/**, *.sql.
@@ -200,6 +202,8 @@ func Parse(data []byte) (*Note, error) {
 			n.Scope, err = scope(value)
 		case "tags":
 			n.Tags = tags(value)
+		case "keys":
+			n.Keys, err = keys(value)
 		case "applies_to":
 			n.AppliesTo, err = globs(value)
 		case "supersedes":
@@ -268,6 +272,13 @@ func (n *Note) Marshal() ([]byte, error) {
 			seq.Content = append(seq.Content, str(t))
 		}
 		add("tags", seq)
+	}
+	if len(n.Keys) > 0 {
+		seq := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
+		for _, k := range n.Keys {
+			seq.Content = append(seq.Content, str(k))
+		}
+		add("keys", seq)
 	}
 	if len(n.Supersedes) > 0 {
 		seq := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
@@ -468,6 +479,24 @@ func tags(v *yaml.Node) []string {
 		}
 	}
 	return out
+}
+
+// keys reads a list of words or phrases, or one of them alone.
+func keys(v *yaml.Node) ([]string, error) {
+	list := []*yaml.Node{v}
+	if v.Kind == yaml.SequenceNode {
+		list = v.Content
+	}
+	var out []string
+	for _, k := range list {
+		if k.Kind != yaml.ScalarNode {
+			return nil, errors.New("keys must be a list of words or phrases")
+		}
+		if s := strings.TrimSpace(k.Value); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 func sources(v *yaml.Node) ([]string, error) {

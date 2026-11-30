@@ -228,7 +228,7 @@ func TestNoteSearch(t *testing.T) {
 	if err != nil || !strings.Contains(out, "1 notes match:") || !strings.Contains(out, "projects/acme/orca.md — the orca cli") || !strings.Contains(out, "> Use orca.exe.") {
 		t.Errorf("search: %v\n%s", err, out)
 	}
-	if out, _ := run(t, "--brain", brain, "note", "search", "nowhere"); !strings.Contains(out, "no note holds all of: nowhere") {
+	if out, _ := run(t, "--brain", brain, "note", "search", "nowhere"); !strings.Contains(out, "no note has to do with: nowhere") {
 		t.Errorf("search with no match:\n%s", out)
 	}
 }
@@ -238,7 +238,7 @@ func TestNoteArchive(t *testing.T) {
 	if out, err := run(t, "--brain", brain, "note", "archive", "orca"); err != nil || !strings.Contains(out, "archived projects/acme/orca.md -> projects/acme/archive/orca.md") {
 		t.Fatalf("archive: %v\n%s", err, out)
 	}
-	if out, _ := run(t, "--brain", brain, "note", "search", "orca"); !strings.Contains(out, "no note holds all of: orca") {
+	if out, _ := run(t, "--brain", brain, "note", "search", "orca"); !strings.Contains(out, "no note has to do with: orca") {
 		t.Errorf("a plain search found an archived note:\n%s", out)
 	}
 	if out, err := run(t, "--brain", brain, "note", "search", "--archive", "orca"); err != nil || !strings.Contains(out, "1 archived notes match:") || !strings.Contains(out, "projects/acme/archive/orca.md") {

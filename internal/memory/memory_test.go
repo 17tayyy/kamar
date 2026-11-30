@@ -111,3 +111,44 @@ func TestTheBrainRefusesSecretsAndBrokenNotes(t *testing.T) {
 		t.Error("a note was written outside the brain's shelves")
 	}
 }
+
+func TestNotesFindANoteByItsFileName(t *testing.T) {
+	b := brain(t)
+	content := "---\nname: La VM\ndescription: Where it runs\nkind: reference\nscope: project:kamar\n---\n\nBody.\n"
+	if _, err := b.Store.PutBrain("projects/kamar/servidor-de-produccion.md", []byte(content), "", "pc", "push"); err != nil {
+		t.Fatal(err)
+	}
+	if found, _ := b.Notes("kamar", false, "servidor"); len(found) != 1 || found[0].Path != "projects/kamar/servidor-de-produccion.md" {
+		t.Errorf("the search by the file's name found %+v", found)
+	}
+}
+
+func TestTypedFindsWhatIsBeingTyped(t *testing.T) {
+	b := brain(t)
+	put := func(name, description string) {
+		t.Helper()
+		content := "---\nname: " + name + "\ndescription: " + description + "\nkind: pitfall\nscope: project:kamar\n---\n\nBody.\n"
+		if _, err := b.Store.PutBrain("projects/kamar/"+name+".md", []byte(content), "", "pc", "push"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("webhook-de-pagos", "El webhook de pagos responde 401")
+	put("migraciones", "La migración va a mano")
+	put("deploy-steps", "How a deployment goes out")
+	put("hooks", "The hooks of the session")
+	for query, want := range map[string]string{
+		"hook":   "projects/kamar/hooks.md projects/kamar/webhook-de-pagos.md",
+		"mig":    "projects/kamar/migraciones.md",
+		"deploy": "projects/kamar/deploy-steps.md",
+		"zebra":  "",
+	} {
+		found, err := b.Typed("kamar", false, query)
+		var got []string
+		for _, n := range found {
+			got = append(got, n.Path)
+		}
+		if err != nil || strings.Join(got, " ") != want {
+			t.Errorf("Typed(%q) = %v, %v; want %s", query, got, err, want)
+		}
+	}
+}
