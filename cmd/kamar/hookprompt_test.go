@@ -198,6 +198,24 @@ func TestKamarYAMLSaysHowManyNotesAMessageBrings(t *testing.T) {
 	}
 }
 
+func TestKamarYAMLSaysHowCloseToTheBestNoteTheOthersHaveToScore(t *testing.T) {
+	both := "the payments webhook and the weekly review of production"
+	repo, _ := shelfWorld(t, "")
+	if got := say(t, repo, "s1", both); strings.Count(got, "\n- ") != 1 || !strings.Contains(got, "- weekly-review (") {
+		t.Errorf("without best_share, a message on two notes brought other than the best one:\n%s", got)
+	}
+
+	repo, _ = shelfWorld(t, "prompt_notes:\n  best_share: 0.3\n")
+	if got := say(t, repo, "s1", both); strings.Count(got, "\n- ") != 2 || !strings.Contains(got, "- payments-webhook-signature (") {
+		t.Errorf("best_share: 0.3 did not bring the second note:\n%s", got)
+	}
+
+	repo, _ = shelfWorld(t, "prompt_notes:\n  best_share: 0.8\n")
+	if got := say(t, repo, "s1", both); strings.Count(got, "\n- ") != 1 {
+		t.Errorf("best_share: 0.8, the default, brought other than one note:\n%s", got)
+	}
+}
+
 func TestAComputerOfAServerTakesHowManyNotesFromItsKamarYAML(t *testing.T) {
 	repo, _ := shelfWorld(t, "prompt_notes:\n  off: true\n")
 	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
@@ -219,5 +237,16 @@ func TestAComputerOfAServerTakesHowManyNotesFromItsKamarYAML(t *testing.T) {
 
 	if got := say(t, repo, "s1", "the payments webhook and the weekly review of production"); strings.Count(got, "\n- ") != 1 {
 		t.Errorf("the server's max: 1 brought other than one note:\n%s", got)
+	}
+
+	conf.Update(func(c *config.Config) error {
+		c.PromptNotes = config.PromptNotes{BestShare: 0.3}
+		return nil
+	})
+	if out, err := executeIn(t, `{"session_id": "s2", "cwd": "`+repo+`"}`, "hook", "session-start"); err != nil {
+		t.Fatalf("session start: %v\n%s", err, out)
+	}
+	if got := say(t, repo, "s2", "the payments webhook and the weekly review of production"); strings.Count(got, "\n- ") != 2 {
+		t.Errorf("the server's best_share: 0.3 brought other than two notes:\n%s", got)
 	}
 }

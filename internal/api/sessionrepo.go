@@ -19,7 +19,8 @@ type SessionRepo struct {
 	Setup   string            `json:"setup,omitempty"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets,omitempty"`
-	// PromptNotes is how many notes each message of the user brings to the session, as kamar.yaml says.
+	// PromptNotes is how many notes each message of the user brings to the session, from what score and how close to
+	// the best one, as kamar.yaml says.
 	PromptNotes config.PromptNotes `json:"prompt_notes"`
 }
 

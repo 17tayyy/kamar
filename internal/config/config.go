@@ -150,11 +150,13 @@ func (c Config) Tracker(name string) (ErrorTracker, bool) {
 }
 
 // PromptNotes is how many notes of its project's shelf a message of the user brings to a Claude Code session, Max
-// at most, 5 unless set, those that score MinScore for the message, 6 unless set; none when Off.
+// at most, 5 unless set, those that score MinScore for the message, 6 unless set, and BestShare of the best one, 0.8
+// unless set; none when Off.
 type PromptNotes struct {
-	Off      bool    `yaml:"off,omitempty" json:"off,omitempty"`
-	Max      int     `yaml:"max,omitempty" json:"max,omitempty"`
-	MinScore float64 `yaml:"min_score,omitempty" json:"min_score,omitempty"`
+	Off       bool    `yaml:"off,omitempty" json:"off,omitempty"`
+	Max       int     `yaml:"max,omitempty" json:"max,omitempty"`
+	MinScore  float64 `yaml:"min_score,omitempty" json:"min_score,omitempty"`
+	BestShare float64 `yaml:"best_share,omitempty" json:"best_share,omitempty"`
 }
 
 // What a message of the user brings unless kamar.yaml says otherwise, and the bounds. Below MinPromptScore a note
@@ -165,6 +167,9 @@ const (
 	DefaultPromptScore = 6
 	MinPromptScore     = 2
 	MaxPromptScore     = 50
+	DefaultPromptShare = 0.8
+	MinPromptShare     = 0.1
+	MaxPromptShare     = 1
 )
 
 // Most is how many notes a message brings at most, 0 when off.
@@ -184,6 +189,14 @@ func (p PromptNotes) Score() float64 {
 		return DefaultPromptScore
 	}
 	return min(max(p.MinScore, MinPromptScore), MaxPromptScore)
+}
+
+// Share is how close to the best note of a message another has to score, as a share of the best one's score.
+func (p PromptNotes) Share() float64 {
+	if p.BestShare <= 0 {
+		return DefaultPromptShare
+	}
+	return min(max(p.BestShare, MinPromptShare), MaxPromptShare)
 }
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
@@ -981,8 +994,10 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
-	if p := c.PromptNotes; p.Max < 0 || p.Max > MaxPromptNotes || p.MinScore != 0 && (p.MinScore < MinPromptScore || p.MinScore > MaxPromptScore) {
-		return fmt.Errorf("prompt_notes: max goes from 1 to %d and min_score from %d to %d", MaxPromptNotes, MinPromptScore, MaxPromptScore)
+	if p := c.PromptNotes; p.Max < 0 || p.Max > MaxPromptNotes || p.MinScore != 0 && (p.MinScore < MinPromptScore || p.MinScore > MaxPromptScore) ||
+		p.BestShare != 0 && (p.BestShare < MinPromptShare || p.BestShare > MaxPromptShare) {
+		return fmt.Errorf("prompt_notes: max goes from 1 to %d, min_score from %d to %d and best_share from %g to %g",
+			MaxPromptNotes, MinPromptScore, MaxPromptScore, float64(MinPromptShare), float64(MaxPromptShare))
 	}
 	if d, err := time.ParseDuration(c.ReadyEvery); c.ReadyEvery != "" && (err != nil || d < MinReadyEvery || d > MaxReadyEvery) {
 		return fmt.Errorf("ready_every %q: say a time from 1m to 24h, such as 10m", c.ReadyEvery)

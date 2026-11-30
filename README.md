@@ -160,7 +160,8 @@ notify:
   of its project that the message is about: those whose name, tags or description share its
   rarer words, or that cite or apply to a file it names. It gives their name, description and
   path, not their body, at most `prompt_notes.max` (5) and only those that score
-  `prompt_notes.min_score` (6) and close to the best one, each once in the session, and keeps nothing of the message.
+  `prompt_notes.min_score` (6) and `prompt_notes.best_share` (0.8, from 0.1 to 1) of the best one's score, each once in
+  the session, and keeps nothing of the message.
   `prompt_notes.off: true`, or Settings, turns it off; on a computer connected to a server,
   the server's `kamar.yaml` says, as it last told a session that started.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
