@@ -214,13 +214,13 @@ func originOf(ctx context.Context, dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// folderRepo is one of kamar's repositories in a folder of a folder a session starts in, such as ~/code/intake.
+// folderRepo is one of kamar's repositories in a folder of a folder a session starts in, such as ~/code/api.
 type folderRepo struct {
 	Folder string
 	Info   remote.SessionRepo
 }
 
-// reposIn are kamar's repositories among the folders of dir and their folders, such as ~/kamar and ~/Intake/intake
+// reposIn are kamar's repositories among the folders of dir and their folders, such as ~/kamar and ~/acme/api
 // for a session that starts in the home folder, as the ones Remote Control opens do.
 func reposIn(ctx context.Context, c remote.Client, dir string) []folderRepo {
 	var folders []string

@@ -256,8 +256,8 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 
 func TestAnAnswerQueuesATaskAgainWhereItRan(t *testing.T) {
 	s, _ := open(t)
-	task, _ := s.Add(Task{Source: "a", Text: "x", Machine: "PC-Casa"})
-	if _, ok, _ := s.ClaimFor("PC-Casa", "d1"); !ok {
+	task, _ := s.Add(Task{Source: "a", Text: "x", Machine: "workstation"})
+	if _, ok, _ := s.ClaimFor("workstation", "d1"); !ok {
 		t.Fatal("the task was not claimed")
 	}
 	if err := s.Answer(task.ID, "B"); err == nil || !strings.Contains(err.Error(), "is running") {
@@ -270,13 +270,13 @@ func TestAnAnswerQueuesATaskAgainWhereItRan(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := s.Get(task.ID)
-	if got.State != Queued || got.Reply != "B" || got.Machine != "PC-Casa" || !got.Finished.IsZero() || len(got.Report) == 0 {
+	if got.State != Queued || got.Reply != "B" || got.Machine != "workstation" || !got.Finished.IsZero() || len(got.Report) == 0 {
 		t.Fatalf("an answered task = %+v", got)
 	}
 	if _, ok, _ := s.Claim(); ok {
 		t.Error("kamar's server took a task that runs on a computer")
 	}
-	claimed, ok, _ := s.ClaimFor("PC-Casa", "d1")
+	claimed, ok, _ := s.ClaimFor("workstation", "d1")
 	if !ok || claimed.Reply != "B" {
 		t.Fatalf("the computer got %+v, %v", claimed, ok)
 	}

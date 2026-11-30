@@ -115,7 +115,7 @@ func TestATaskOnAPrivateRepositoryIsPublishedAsBefore(t *testing.T) {
 }
 
 func TestAPublicBranchIsKnownForATask(t *testing.T) {
-	for _, issue := range []string{"", "INT-245", "acme/api#3"} {
+	for _, issue := range []string{"", "ENG-245", "acme/api#3"} {
 		b := PublicBranchOf("ab12cd34", issue)
 		if !PublicBranch(b) || strings.Contains(b, "ab12cd34") || strings.Contains(b, "kamar") {
 			t.Errorf("PublicBranchOf(ab12cd34, %q) = %q", issue, b)

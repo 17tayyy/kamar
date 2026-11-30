@@ -17,7 +17,7 @@ import (
 
 const deployBody = `Rellena los precios.
 
-**Centro de ayuda:**
+**Notas de soporte:**
 Nada que cambiar.
 
 **Por qué**
@@ -27,7 +27,7 @@ Faltaban.
 Rellena los precios.
 
 <!-- Rellena esto antes de pedir revisión -->
-## Probado en la app
+## Probado en staging
 Abrí el panel en PRE y cargan.
 
 ### Detalle
@@ -80,7 +80,7 @@ func nextWorld(t *testing.T, rel config.Release) *Server {
 	return &Server{Store: s, Config: config.Fixed(cfg), Version: "test"}
 }
 
-var intakeLike = config.Release{Sections: []string{"Probado en la app", "Centro de ayuda", "pasos al desplegar"}, Files: []string{"backend/scripts/**"}}
+var customRelease = config.Release{Sections: []string{"Probado en staging", "Notas de soporte", "pasos al desplegar"}, Files: []string{"backend/scripts/**"}}
 
 func numbers(v nextReleaseView) []int {
 	var out []int
@@ -121,7 +121,7 @@ func TestNextPullsWithoutAnyReleaseOrBranch(t *testing.T) {
 }
 
 func TestTheSectionsAndFilesTheSettingsAskFor(t *testing.T) {
-	s := nextWorld(t, intakeLike)
+	s := nextWorld(t, customRelease)
 	var v nextReleaseView
 	asOK(t, s, "", "get_next_release", `{"repo":"api"}`, &v)
 	two := v.Pulls[1]
@@ -129,14 +129,14 @@ func TestTheSectionsAndFilesTheSettingsAskFor(t *testing.T) {
 	for _, sec := range two.Sections {
 		headings = append(headings, sec.Heading)
 	}
-	if !reflect.DeepEqual(headings, []string{"Probado en la app", "Centro de ayuda", "Pasos al desplegar"}) {
+	if !reflect.DeepEqual(headings, []string{"Probado en staging", "Notas de soporte", "Pasos al desplegar"}) {
 		t.Fatalf("sections = %+v", two.Sections)
 	}
 	if got := two.Sections[0].Text; got != "Abrí el panel en PRE y cargan.\n\n### Detalle\nCon el usuario demo." {
-		t.Errorf("Probado en la app = %q", got)
+		t.Errorf("Probado en staging = %q", got)
 	}
 	if got := two.Sections[1].Text; got != "Nada que cambiar." {
-		t.Errorf("Centro de ayuda = %q", got)
+		t.Errorf("Notas de soporte = %q", got)
 	}
 	if got := two.Sections[2].Text; !strings.Contains(got, "python backend/scripts/fill.py") || !strings.Contains(got, "En PRO") || strings.Contains(got, "Bien") {
 		t.Errorf("Pasos al desplegar = %q", got)
@@ -171,7 +171,7 @@ func TestGlobs(t *testing.T) {
 }
 
 func TestTakingAHeldReleaseSaysWhoHoldsIt(t *testing.T) {
-	s := nextWorld(t, intakeLike)
+	s := nextWorld(t, customRelease)
 	var took struct{ Holder holderView }
 	asOK(t, s, "s-1", "take_release", `{"repo":"acme/api"}`, &took)
 	if !took.Holder.You || took.Holder.By.Session != "s-1" || took.Holder.After != "v1.0.0" {
@@ -218,7 +218,7 @@ func TestTakingAHeldReleaseSaysWhoHoldsIt(t *testing.T) {
 }
 
 func TestANewTagLetsTheReleaseGo(t *testing.T) {
-	s := nextWorld(t, intakeLike)
+	s := nextWorld(t, customRelease)
 	asOK(t, s, "s-1", "take_release", `{}`, nil)
 	asOK(t, s, "s-1", "check_release_item", `{"item":"file:2:backend/scripts/fill.py"}`, nil)
 	s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1.1.0", SHA: "m3", At: time.Now(), Pulls: []int{2, 3}})
@@ -232,7 +232,7 @@ func TestANewTagLetsTheReleaseGo(t *testing.T) {
 }
 
 func TestCheckingAnItemKeepsWhoAndWhen(t *testing.T) {
-	s := nextWorld(t, intakeLike)
+	s := nextWorld(t, customRelease)
 	before := time.Now().Add(-time.Second)
 	asOK(t, s, "s-1", "take_release", `{}`, nil)
 	asOK(t, s, "s-1", "check_release_item", `{"item":"section:2:pasos al desplegar"}`, nil)
@@ -263,7 +263,7 @@ func TestCheckingAnItemKeepsWhoAndWhen(t *testing.T) {
 }
 
 func TestOnlyWhoHoldsTheReleaseChecksItsItems(t *testing.T) {
-	s := nextWorld(t, intakeLike)
+	s := nextWorld(t, customRelease)
 	item := `{"item":"file:2:backend/scripts/fill.py"}`
 	if text, failed := as(t, s, "s-2", "check_release_item", item); !failed || !strings.Contains(text, "take it with take_release") {
 		t.Errorf("a session checked a release nobody holds: %s", text)
@@ -285,7 +285,7 @@ func TestOnlyWhoHoldsTheReleaseChecksItsItems(t *testing.T) {
 
 func TestTheNextReleaseSaysTheIssueAreasAndCIOfWhatItCarries(t *testing.T) {
 	s := nextWorld(t, config.Release{})
-	task, err := s.Store.Add(store.Task{Source: src, Text: "Pager", Issue: "INT-7"})
+	task, err := s.Store.Add(store.Task{Source: src, Text: "Pager", Issue: "ENG-7"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestTheNextReleaseSaysTheIssueAreasAndCIOfWhatItCarries(t *testing.T) {
 	var v nextReleaseView
 	asOK(t, s, "", "get_next_release", `{}`, &v)
 	three := v.Pulls[0]
-	if three.Number != 3 || three.Issue != "INT-7" || three.Task != task.ID || !reflect.DeepEqual(three.Areas, []string{"backend", "panel"}) ||
+	if three.Number != 3 || three.Issue != "ENG-7" || three.Task != task.ID || !reflect.DeepEqual(three.Areas, []string{"backend", "panel"}) ||
 		!reflect.DeepEqual(three.Check, []string{"Open the second page"}) {
 		t.Errorf("#3 = %+v", three)
 	}
@@ -356,7 +356,7 @@ func TestKamarsRepositoryShipsOnMergeWithTheVersionItsUpdateInstalled(t *testing
 	s.Update = func() upgrade.Status {
 		return upgrade.Status{Version: "abc1234", Installed: "abc1234", InstalledAt: &installed}
 	}
-	for name, version := range map[string]string{"PC-Casa": "old7777", "Mac": "abc1234", "Quiet": ""} {
+	for name, version := range map[string]string{"workstation": "old7777", "Mac": "abc1234", "Quiet": ""} {
 		d, _, err := s.Store.AddDevice(name)
 		if err != nil {
 			t.Fatal(err)
@@ -373,10 +373,10 @@ func TestKamarsRepositoryShipsOnMergeWithTheVersionItsUpdateInstalled(t *testing
 	if r == nil || r.From != "update" || !r.Installed || r.Commit != "abc1234" || r.Since == nil || !r.Since.Equal(installed) {
 		t.Fatalf("running = %+v", r)
 	}
-	if !reflect.DeepEqual(r.Workers, []workerVersion{{Machine: "PC-Casa", Version: "old7777"}}) {
+	if !reflect.DeepEqual(r.Workers, []workerVersion{{Machine: "workstation", Version: "old7777"}}) {
 		t.Errorf("workers = %+v", r.Workers)
 	}
-	if !strings.Contains(v.Says, "kamar abc1234 runs since ") || !strings.Contains(v.Says, "PC-Casa runs kamar old7777") {
+	if !strings.Contains(v.Says, "kamar abc1234 runs since ") || !strings.Contains(v.Says, "workstation runs kamar old7777") {
 		t.Errorf("says %q", v.Says)
 	}
 

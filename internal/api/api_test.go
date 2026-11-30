@@ -490,24 +490,24 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 	t.Setenv("HOME", home)
 	k := setup(t)
 	k.pair()
-	for _, dir := range []string{"Intake/api", "Intake/web", "kamar"} {
+	for _, dir := range []string{"Acme/api", "Acme/web", "kamar"} {
 		os.MkdirAll(filepath.Join(home, dir), 0o755)
 		gitIn(t, filepath.Join(home, dir))("init", "--quiet")
 	}
-	code, body := k.do("POST", "/api/settings/repos", `{"sources":["~/Intake/api","~/Intake/web","~/kamar"]}`)
+	code, body := k.do("POST", "/api/settings/repos", `{"sources":["~/Acme/api","~/Acme/web","~/kamar"]}`)
 	var v settingsView
 	json.Unmarshal([]byte(body), &v)
 	names := []string{}
 	for _, p := range v.Projects {
 		names = append(names, p.Name+":"+strings.Join(p.Repos, ","))
 	}
-	if code != 200 || strings.Join(names, " ") != "api:api Intake:api,web kamar:kamar" {
+	if code != 200 || strings.Join(names, " ") != "api:api Acme:api,web kamar:kamar" {
 		t.Fatalf("projects after adding: %d %v", code, names)
 	}
-	if code, body = k.do("POST", "/api/settings/projects", `{"name":"Intake","author":"Ada"}`); code != 400 {
+	if code, body = k.do("POST", "/api/settings/projects", `{"name":"Acme","author":"Ada"}`); code != 400 {
 		t.Errorf("an author without an email: %d %s", code, body)
 	}
-	code, body = k.do("POST", "/api/settings/projects", `{"name":"Intake","rename":"Work","author":"Ada Lovelace <ada@work.example>"}`)
+	code, body = k.do("POST", "/api/settings/projects", `{"name":"Acme","rename":"Work","author":"Ada Lovelace <ada@work.example>"}`)
 	json.Unmarshal([]byte(body), &v)
 	if code != 200 || v.Projects[1].Name != "Work" || v.Projects[1].Author != "Ada Lovelace <ada@work.example>" || len(v.Projects[1].Repos) != 2 {
 		t.Fatalf("renaming: %d %s", code, body)
@@ -613,7 +613,7 @@ func TestChoosingRepositoriesOnGitHub(t *testing.T) {
 		case "/user/repos":
 			w.Write([]byte(`[{"name":"web","owner":{"login":"acme"},"pushed_at":"2026-11-15T10:00:00Z"},
 				{"name":"api","owner":{"login":"acme"},"private":true,"description":"The API","pushed_at":"2026-11-14T10:00:00Z"},
-				{"name":"ardiq","owner":{"login":"me"},"pushed_at":"2026-11-13T10:00:00Z"}]`))
+				{"name":"blog","owner":{"login":"me"},"pushed_at":"2026-11-13T10:00:00Z"}]`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -635,14 +635,14 @@ func TestChoosingRepositoriesOnGitHub(t *testing.T) {
 		t.Fatalf("found: %d %s", code, body)
 	}
 	if r := found.Repos; r[0].Kind != "folder" || r[0].GitHub != "acme/web" || r[1].Kind != "github" || r[1].Source != "https://github.com/acme/api.git" ||
-		!r[1].Private || r[1].About != "The API" || r[2].Shown != "me/ardiq" {
+		!r[1].Private || r[1].About != "The API" || r[2].Shown != "me/blog" {
 		t.Errorf("found: %+v", r)
 	}
 
-	code, body = k.do("POST", "/api/settings/repos", `{"sources":["https://github.com/acme/api.git","https://github.com/me/ardiq.git"]}`)
+	code, body = k.do("POST", "/api/settings/repos", `{"sources":["https://github.com/acme/api.git","https://github.com/me/blog.git"]}`)
 	var v settingsView
 	json.Unmarshal([]byte(body), &v)
-	if code != 200 || len(v.Repos) != 2 || v.Repos[0].Project != "acme" || v.Repos[1].Project != "ardiq" || v.Repos[0].Shown != "acme/api" {
+	if code != 200 || len(v.Repos) != 2 || v.Repos[0].Project != "acme" || v.Repos[1].Project != "blog" || v.Repos[0].Shown != "acme/api" {
 		t.Fatalf("adding from GitHub: %d %s", code, body)
 	}
 	if _, body := k.do("GET", "/api/settings/found", ""); !strings.Contains(body, `"shown":"acme/api","name":"api","kind":"github","github":"acme/api","private":true,"about":"The API","last":"2026-11-14T10:00:00Z","added":true`) {
@@ -760,9 +760,9 @@ func TestATokenForEachOwner(t *testing.T) {
 		case r.URL.Path == "/user":
 			w.Write([]byte(`{"login":"me"}`))
 		case r.URL.Path == "/user/repos" && r.Header.Get("Authorization") == "Bearer ghp_mine":
-			w.Write([]byte(`[{"name":"ardiq","owner":{"login":"me"}}]`))
+			w.Write([]byte(`[{"name":"blog","owner":{"login":"me"}}]`))
 		case r.URL.Path == "/user/repos" && r.Header.Get("Authorization") == "Bearer ghp_work":
-			w.Write([]byte(`[{"name":"api","owner":{"login":"Intake"},"private":true},{"name":"ardiq","owner":{"login":"me"}}]`))
+			w.Write([]byte(`[{"name":"api","owner":{"login":"Acme"},"private":true},{"name":"blog","owner":{"login":"me"}}]`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -782,16 +782,16 @@ func TestATokenForEachOwner(t *testing.T) {
 	if code, body := k.do("POST", "/api/settings/keys", `{"name":"github:../etc","key":"ghp_work"}`); code != 404 {
 		t.Errorf("a key for an owner that is not one: %d %s", code, body)
 	}
-	code, body := k.do("POST", "/api/settings/keys", `{"name":"github:Intake","key":"ghp_work"}`)
-	if code != 200 || !strings.Contains(body, `"github:intake":{"state":"saved","who":"me"}`) {
-		t.Fatalf("saving Intake's token: %d %s", code, body)
+	code, body := k.do("POST", "/api/settings/keys", `{"name":"github:Acme","key":"ghp_work"}`)
+	if code != 200 || !strings.Contains(body, `"github:acme":{"state":"saved","who":"me"}`) {
+		t.Fatalf("saving Acme's token: %d %s", code, body)
 	}
 	_, body = k.do("GET", "/api/settings/found", "")
-	if strings.Count(body, `"shown":"me/ardiq"`) != 1 || !strings.Contains(body, `"shown":"Intake/api"`) {
+	if strings.Count(body, `"shown":"me/blog"`) != 1 || !strings.Contains(body, `"shown":"Acme/api"`) {
 		t.Errorf("found with two tokens: %s", body)
 	}
-	k.do("POST", "/api/settings/repos", `{"sources":["https://github.com/Intake/api.git"]}`)
-	task, _ := k.s.Store.Add(store.Task{Source: "https://github.com/Intake/api.git", Text: "x", Machine: "desk"})
+	k.do("POST", "/api/settings/repos", `{"sources":["https://github.com/Acme/api.git"]}`)
+	task, _ := k.s.Store.Add(store.Task{Source: "https://github.com/Acme/api.git", Text: "x", Machine: "desk"})
 	app := k.token
 	_, body = k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
 	var got struct{ Token string }
@@ -802,8 +802,8 @@ func TestATokenForEachOwner(t *testing.T) {
 		t.Errorf("the computer got %s", body)
 	}
 	k.token = app
-	if code, body := k.do("POST", "/api/settings/keys", `{"name":"github:intake","remove":true}`); code != 200 || strings.Contains(body, "github:intake") {
-		t.Errorf("removing Intake's token: %d %s", code, body)
+	if code, body := k.do("POST", "/api/settings/keys", `{"name":"github:acme","remove":true}`); code != 200 || strings.Contains(body, "github:acme") {
+		t.Errorf("removing Acme's token: %d %s", code, body)
 	}
 }
 
