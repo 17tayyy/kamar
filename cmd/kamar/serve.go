@@ -175,6 +175,7 @@ func newServeCmd() *cobra.Command {
 			w.Exec.PreferencesFor = st.PreferencesFor
 			w.Exec.ShelvesFor = st.ShelvesFor
 			w.Exec.DecisionsFor = st.DecisionsFor
+			w.Exec.ShelfNotesFor = st.ShelfNotesFor
 			w.Exec.SetupFor = setupOf(cfg)
 			w.Exec.MCPFor = mcpOf(cfg)
 			w.Exec.VerifyFor = func(source string) string {
@@ -213,6 +214,7 @@ func newServeCmd() *cobra.Command {
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
+			apps.ShelfNotesFor = st.ShelfNotesFor
 			chats := &chat.Host{Binary: af.claude, Data: k.data}
 			apps.RunChats(chats)
 			here.chats, apps.Work = chats, here.work

@@ -40,6 +40,7 @@ type Input struct {
 	ToolInput      struct {
 		FilePath         string `json:"file_path"`
 		FilePathCamel    string `json:"filePath"`
+		NotebookPath     string `json:"notebook_path"`
 		Path             string `json:"path"`
 		Command          string `json:"command"`
 		PatchText        string `json:"patchText"`
@@ -64,6 +65,17 @@ type Env struct {
 	Reads ReadsServer
 	// Repo, when set, is what kamar knows of the repository the session opens in, for its start.
 	Repo func(ctx context.Context, in Input) string
+	// RepoNames are, by the folder of a repository in Repos, the names the notes cite its files by when they are not
+	// its folder's, as for the worktree of a task.
+	RepoNames map[string]string
+}
+
+// repoName is the name the notes cite the files of the repository at dir by.
+func (env Env) repoName(dir string) string {
+	if name := env.RepoNames[dir]; name != "" {
+		return name
+	}
+	return filepath.Base(dir)
 }
 
 // Server is kamar's server as the hooks reach it: the brain syncs with it, and it says what it found wrong in the
@@ -173,6 +185,8 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 			deploys = append(deploys, f)
 		case f.Severity == check.Stale:
 			stale = append(stale, f)
+		case f.Changed():
+			// The hooks mark the note where it reaches the agent, on its files or a message.
 		default:
 			review[f.Note] = true
 		}

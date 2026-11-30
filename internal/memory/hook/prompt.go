@@ -25,7 +25,8 @@ type Pick struct {
 // session's repository that have to do with its text, as the brain's search scores them, those the session has not
 // been shown yet and at most pick.Max of them, scoring pick.MinScore and pick.BestShare of the best. Empty when none
 // does.
-// The text is read and dropped: only the paths of the notes shown are kept, as FileNotes keeps them.
+// A note to review, as FileNotes marks them, says why. The text is read and dropped: only the paths of the notes shown
+// are kept, as FileNotes keeps them.
 func PromptNotes(in Input, env Env, pick Pick) string {
 	if pick.Max <= 0 || strings.TrimSpace(in.Prompt) == "" {
 		return ""
@@ -47,6 +48,8 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 		}
 	}
 	shown := seen(env.Brain, in.SessionID)
+	m := newMarker(env, project, dir)
+	defer m.save()
 	var b strings.Builder
 	var given []string
 	floor := pick.MinScore
@@ -70,6 +73,9 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 			b.WriteString(": " + d)
 		}
 		b.WriteString("\n")
+		for _, d := range m.doubts(p, r.Note) {
+			b.WriteString("  - " + d + "\n")
+		}
 		given = append(given, p)
 	}
 	if len(given) == 0 {

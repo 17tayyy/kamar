@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
@@ -98,6 +99,11 @@ type ClaimedTask struct {
 	Shelves []string `json:"shelves"`
 	// Decisions are the decision notes of the task's project, by path, which reach its agent and its reviewer.
 	Decisions map[string]string `json:"decisions"`
+	// ShelfNotes are the notes of its repository's shelves and the user's own, by path, which its agent hears of on
+	// each file it reads or changes and searches.
+	ShelfNotes map[string]memory.NoteCopy `json:"shelf_notes"`
+	// NotesRepo is the name of the folder the notes cite the files of the task's repository by.
+	NotesRepo string `json:"notes_repo"`
 	// LiveEvery is how often this computer sends what the task's worktree changes while it runs, when that changed,
 	// and LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
 	LiveEvery time.Duration `json:"live_every"`

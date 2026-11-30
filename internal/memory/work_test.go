@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
 )
@@ -56,6 +57,47 @@ func TestAgentsGetWhatTheBrainSaysForTheirProject(t *testing.T) {
 	}
 	if got := b.ForWork([]string{"api"}, "api", ""); len(got) > workBudget+200 || !strings.Contains(got, "in a line each") || !strings.Contains(got, "- commits: About commits") {
 		t.Errorf("the brain took %d bytes of the prompt", len(got))
+	}
+}
+
+func TestTheBlockSaysWhatItLeavesOutAndHowToSearchIt(t *testing.T) {
+	b := brain(t)
+	put(t, b, "projects/api/deploy.md", "deploy", "decision", "Deploys on tags.")
+	if got := b.ForWork([]string{"api"}, "api", ""); strings.Contains(got, "Left out") {
+		t.Errorf("a block that leaves nothing out says it does:\n%s", got)
+	}
+	for i := range 400 {
+		put(t, b, fmt.Sprintf("projects/api/p%03d.md", i), fmt.Sprintf("p%03d", i), "pitfall", strings.Repeat("long ", 300))
+	}
+	w := b.ForTask([]string{"api"}, "api", "")
+	t.Logf("the end of the block:\n%s", w.Text[max(0, len(w.Text)-400):])
+	left := 401 - len(w.Paths)
+	want := fmt.Sprintf("\nLeft out of this block for room: %d notes of the project. Search the brain for the ones your work needs: "+
+		"`kamar note search <words>` lists the notes that have to do with the words, the best first, and `kamar note show <note>` prints one.\n", left)
+	if left <= 0 || !strings.HasSuffix(w.Text, want) {
+		t.Errorf("the block does not say it left out %d notes:\n%s", left, w.Text[max(0, len(w.Text)-600):])
+	}
+	if len(w.Text) > workBudget+200 {
+		t.Errorf("the block took %d bytes", len(w.Text))
+	}
+}
+
+func TestTheBlockMarksTheNotesToReview(t *testing.T) {
+	b := brain(t)
+	put(t, b, "projects/api/deploy.md", "deploy", "decision", "Deploys on tags.")
+	put(t, b, "projects/api/retry.md", "retry", "pitfall", "Retries share a budget.")
+	b.Doubts = func(n *note.Note, written time.Time) string {
+		if n.Name == "retry" && !written.IsZero() {
+			return "to review: api/retry.go changed on 2026-11-29"
+		}
+		return ""
+	}
+	got := b.ForWork([]string{"api"}, "api", "")
+	if !strings.Contains(got, "### retry (pitfall)\nAbout retry\n(to review: api/retry.go changed on 2026-11-29: check it against its sources before relying on it)\n") {
+		t.Errorf("the note to review is not marked:\n%s", got)
+	}
+	if strings.Count(got, "to review") != 1 {
+		t.Errorf("another note is marked:\n%s", got)
 	}
 }
 

@@ -50,9 +50,15 @@ type Task struct {
 	// Preferences are the user's own notes, those of me/ by path, which only learning weighs a preference the task
 	// learned against: no other run of the task, nor its planner, gets them.
 	Preferences map[string]string
-	// Shelves are the shelves of the brain of the task's repository: the notes of t.Brain on them that cite or apply
-	// to a file reach its agent as it reads or changes it.
+	// Shelves are the shelves of the brain of the task's repository: the notes of t.ShelfNotes, t.Brain and
+	// t.Decisions on them that cite or apply to a file reach its agent as it reads or changes it, and it can search them.
 	Shelves []string
+	// ShelfNotes are the notes of the brain the task's agent reads on its own, by path, whatever kamar.yaml says of
+	// learning: those of its repository's shelves, and the user's own.
+	ShelfNotes map[string]memory.NoteCopy
+	// RepoName is the name of the folder the notes cite the files of the task's repository by, when it is not the
+	// name of its clone.
+	RepoName string
 	// Decisions are the decision notes of the task's project, by path, whatever kamar.yaml says of learning: those
 	// that apply to a file reach its agent as it reads or changes it, and its reviewer judges the change against those
 	// it touches.
@@ -633,6 +639,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			heardMu.Unlock()
 		case n+extra == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
+			prompt += f.searchNote(t.hook)
 			if t.Notes != "" {
 				r.received(t.NotePaths, nil)
 			}

@@ -2,21 +2,25 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
 // TestMain lets a test's agent run this test binary as kamar, for the hooks kamar gives it.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "hook" {
+	if len(os.Args) > 1 && (os.Args[1] == "hook" || os.Args[1] == "note") {
 		cmd := newRootCmd()
 		cmd.SetArgs(os.Args[1:])
 		if cmd.Execute() != nil {
@@ -34,7 +38,7 @@ const hookAgent = `#!/bin/sh
 S="{{state}}"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
-case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;; *) cat > /dev/null ;; esac
 case " $* " in
 *" --json-schema "*)
 	if [ -f "$S/reviewed" ]; then v='"structured_output":{"summary":"Fine.","findings":[]}'
@@ -104,6 +108,20 @@ func taskWithNotes(t *testing.T) string {
 // runTaskWithNotes is taskWithNotes, with a block of notes for the agent's prompt, and the task's report.
 func runTaskWithNotes(t *testing.T) (string, factory.Report) {
 	t.Helper()
+	return runTaskOn(t, func(ft *factory.Task) {
+		ft.Brain = map[string]string{
+			"projects/acme/cobro-redondea.md":        pitfallNote,
+			"projects/acme/cobro-en-euros.md":        sourcedNote,
+			"projects/otro/nota-de-otro-proyecto.md": otherShelfNote,
+			"waiting/nota-que-espera.md":             strings.ReplaceAll(otherShelfNote, "nota-de-otro-proyecto", "nota-que-espera"),
+		}
+	})
+}
+
+// runTaskOn runs a task on a repository of the shelf acme whose agent edits internal/pay/charge.go, with the brain
+// set gives it, and returns the state folder of its agent and the task's report.
+func runTaskOn(t *testing.T, set func(*factory.Task)) (string, factory.Report) {
+	t.Helper()
 	src := filepath.Join(t.TempDir(), "api")
 	for _, args := range [][]string{{"init", "--quiet", "--initial-branch=main", src}} {
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
@@ -130,14 +148,10 @@ func runTaskWithNotes(t *testing.T) (string, factory.Report) {
 	}
 	f := factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Review: true, Kamar: self,
 		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
-	r, err := f.Run(context.Background(), factory.Task{Source: src, Text: "Edit charge.go", Shelves: []string{"acme"},
-		Notes: "What the user's brain says: prefer small commits", NotePaths: []string{"me/commits-pequenos.md"},
-		Brain: map[string]string{
-			"projects/acme/cobro-redondea.md":        pitfallNote,
-			"projects/acme/cobro-en-euros.md":        sourcedNote,
-			"projects/otro/nota-de-otro-proyecto.md": otherShelfNote,
-			"waiting/nota-que-espera.md":             strings.ReplaceAll(otherShelfNote, "nota-de-otro-proyecto", "nota-que-espera"),
-		}})
+	task := factory.Task{Source: src, Text: "Edit charge.go", Shelves: []string{"acme"},
+		Notes: "What the user's brain says: prefer small commits", NotePaths: []string{"me/commits-pequenos.md"}}
+	set(&task)
+	r, err := f.Run(context.Background(), task)
 	if err != nil || !r.Done() || len(r.Rounds) != 2 {
 		t.Fatalf("the task: %v\n%+v", err, r)
 	}
@@ -216,5 +230,67 @@ func TestATaskKeepsTheNotesItReceived(t *testing.T) {
 	}
 	if want := []string{"me/commits-pequenos.md", "projects/acme/cobro-en-euros.md", "projects/acme/cobro-redondea.md"}; !slices.Equal(r.Received.All(), want) {
 		t.Errorf("all it received: %v, want %v", r.Received.All(), want)
+	}
+}
+
+// shelfNotes are the notes of a task that does not learn: kamar gives them to it apart from the brain learning
+// weighs against, which it does not get. The one on the shelf cites the repository by the folder the user keeps it
+// in, payments-api, as remotes.yaml says, and was verified long before charge.go last changed.
+var shelfNotes = map[string]memory.NoteCopy{
+	"projects/acme/cobro-redondea.md": {Content: pitfallNote, Written: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)},
+	"projects/acme/cobro-en-euros.md": {Content: strings.Replace(strings.ReplaceAll(sourcedNote, "file:api/", "file:payments-api/"),
+		"---\n\nBody.", "verified: 2020-01-01\n---\n\nLos importes de los cobros viajan siempre en céntimos.", 1)},
+	"me/commits-pequenos.md":                 {Content: "---\nname: commits-pequenos\ndescription: commits pequeños\nkind: preference\nscope: global\n---\n\nBody.\n"},
+	"projects/otro/nota-de-otro-proyecto.md": {Content: otherShelfNote},
+}
+
+func TestATaskThatDoesNotLearnHearsOfTheNotesOnItsFiles(t *testing.T) {
+	state, r := runTaskOn(t, func(ft *factory.Task) { ft.ShelfNotes, ft.RepoName = shelfNotes, "payments-api" })
+	got := readState(t, state, "hook-1-1")
+	t.Logf("what the hook told the agent as it went to edit internal/pay/charge.go:\n%s", got)
+	for _, want := range []string{"cobro-redondea", "a pitfall: el cobro redondea a la baja los céntimos", "cobro-en-euros"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the agent did not hear %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "nota-de-otro-proyecto") {
+		t.Errorf("the agent heard of a note of another shelf:\n%s", got)
+	}
+	if want := "  - to review: payments-api/internal/pay/charge.go changed on "; !strings.Contains(got, want) ||
+		strings.Count(got, "to review") != 1 {
+		t.Errorf("the note whose source changed since it was verified is not marked, or another is:\n%s", got)
+	}
+	if r.Received == nil || !slices.Equal(r.Received.Files, []string{"projects/acme/cobro-en-euros.md", "projects/acme/cobro-redondea.md"}) {
+		t.Errorf("the notes the task received on its files: %+v", r.Received)
+	}
+}
+
+func TestATasksAgentFindsANoteBySearching(t *testing.T) {
+	state, _ := runTaskOn(t, func(ft *factory.Task) { ft.ShelfNotes = shelfNotes })
+	var line struct {
+		Message struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(readState(t, state, "prompt-1")), &line); err != nil || len(line.Message.Content) == 0 {
+		t.Fatalf("the agent's prompt: %v", err)
+	}
+	prompt := line.Message.Content[0].Text
+	m := regexp.MustCompile("`([^`]+ note search --brain [^`]+) <words>`").FindStringSubmatch(prompt)
+	if m == nil {
+		t.Fatalf("the agent's prompt does not say how to search the brain:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, " note show --brain ") {
+		t.Errorf("the agent's prompt does not say how to read a note:\n%s", prompt)
+	}
+	out, err := exec.Command("sh", "-c", m[1]+" importes cobros").CombinedOutput()
+	t.Logf("%s importes cobros:\n%s", m[1], out)
+	if err != nil || !strings.Contains(string(out), "projects/acme/cobro-en-euros.md") {
+		t.Errorf("the search the prompt gives did not find the note: %v", err)
+	}
+	if strings.Contains(string(out), "nota-de-otro-proyecto") {
+		t.Errorf("the search found a note of another shelf:\n%s", out)
 	}
 }

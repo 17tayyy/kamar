@@ -129,6 +129,7 @@ func ReadInput(raw []byte) (Input, error) {
 		in.ToolName = name
 		t.FilePath = cmp.Or(t.FilePath, t.FilePathCamel, t.Path)
 	}
+	t.FilePath = cmp.Or(t.FilePath, t.NotebookPath)
 	t.Command = cmp.Or(t.Command, t.PatchText)
 	t.WorkingDirectory = cmp.Or(t.WorkingDirectory, t.Workdir)
 	return in, nil

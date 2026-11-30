@@ -95,6 +95,8 @@ type Server struct {
 	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// DecisionsFor, when set, are the decision notes of a computer's task's project, as the queue's are.
 	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
+	// ShelfNotesFor, when set, are the notes a computer's task reads on its own, as the queue's are.
+	ShelfNotesFor func(ctx context.Context, t store.Task) map[string]memory.NoteCopy
 	// OnStart, when set, hears of each task a computer takes, as it starts there.
 	OnStart func(ctx context.Context, id string)
 	// Stale, when set, says whether the next queued task of a computer no longer has to run, after giving it back.
