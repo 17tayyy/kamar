@@ -1,8 +1,8 @@
 import { Select } from "./Select";
 import { MachinePicker } from "./MachinePicker";
-import { Box, GitBranch, GitPullRequest, X } from "lucide-react";
+import { Box, GitBranch, GitPullRequest, ListOrdered, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, useData, type Machine } from "../api";
+import { api, useData, type Machine, type TaskLine } from "../api";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { Keys } from "./Keys";
@@ -19,6 +19,10 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
   const { data: machines } = useData<Machine[]>("/machines");
   const { data: me } = useData<{ machine?: string }>("/me");
   const [where, setWhere] = useState<string>();
+  const [auto, setAuto] = useState(false);
+  const [after, setAfter] = useState("");
+  const { data: others } = useData<TaskLine[]>("/tasks?limit=100");
+  const before = (others || []).filter((x) => !["cancelled", "failed", "not_done"].includes(x.state));
   const machine = where ?? me?.machine ?? "";
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => area.current?.focus(), []);
@@ -28,7 +32,16 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
     setBusy(true);
     setError(undefined);
     try {
-      const added = await api<{ id: string }>("/tasks", { repo, task: text, pr, start, machine: machine || "server", ...(base ? { base } : {}) });
+      const added = await api<{ id: string }>("/tasks", {
+        repo,
+        task: text,
+        pr,
+        start,
+        machine: machine || "server",
+        start_mode: auto ? "auto" : "manual",
+        ...(after ? { after: [after] } : {}),
+        ...(base ? { base } : {}),
+      });
       toast(start ? t("toast.taskQueued") : t("toast.taskBacklog"), { sub: text.split("\n")[0] });
       onClose();
       navigate("/tasks/" + added.id);
@@ -76,6 +89,20 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
                 <GitPullRequest size={13} color={pr ? "var(--green)" : undefined} />
                 {pr ? t("task.wantsPR") : t("task.noPR")}
               </button>
+              <button className={"pill" + (auto ? " on" : "")} onClick={() => setAuto(!auto)} title={t("start.autoHint")}>
+                <Zap size={13} color={auto ? "var(--green)" : undefined} />
+                {auto ? t("start.auto") : t("start.manual")}
+              </button>
+              {before.length > 0 && (
+                <Select
+                  className={"pill" + (after ? " on" : "")}
+                  icon={<ListOrdered size={13} />}
+                  value={after}
+                  onChange={setAfter}
+                  label={t("start.after")}
+                  options={[{ value: "", label: t("start.afterNoneShort") }, ...before.map((x) => ({ value: x.id, label: t("start.afterChip", { ids: x.id }) + " · " + x.task }))]}
+                />
+              )}
             </div>
             {error && (
               <div style={{ padding: "0 16px 12px" }}>

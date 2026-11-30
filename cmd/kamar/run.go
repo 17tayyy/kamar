@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 func newRunCmd() *cobra.Command {
@@ -79,16 +82,29 @@ func newRunCmd() *cobra.Command {
 
 func newAddCmd() *cobra.Command {
 	var tf taskFlags
+	var backlog bool
+	var start string
+	var after []string
 	cmd := &cobra.Command{
 		Use:   "add --repo <path-or-url> --task <text>",
 		Short: "Queue a task for kamar serve",
 		Long: "Queue a task for kamar serve, which runs it as soon as an agent is free. The flags are\n" +
-			"kamar run's: what to do, on which repository, the gates, and --pr for a draft pull request.",
+			"kamar run's: what to do, on which repository, the gates, and --pr for a draft pull request.\n\n" +
+			"--backlog leaves it in the backlog instead, for the user to start. --start auto, or --after with the\n" +
+			"tasks it goes after, leave it there too: an automatic task starts on its own once the factory works\n" +
+			"alone, which autostart.on of kamar.yaml turns on, the tasks it goes after are in and there is room.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			t, err := tf.task()
 			if err != nil {
 				return err
+			}
+			if t.Start, err = store.ParseStart(start); err != nil {
+				return err
+			}
+			t.After = after
+			if backlog || t.Start == store.Auto || len(after) > 0 {
+				t.State = store.Backlog
 			}
 			k, err := open()
 			if err != nil {
@@ -103,10 +119,29 @@ func newAddCmd() *cobra.Command {
 			if t, err = k.store.Add(t); err != nil {
 				return err
 			}
+			if t.State == store.Backlog {
+				fmt.Fprintf(cmd.OutOrStdout(), "added %s to the backlog, %s\n", t.ID, startsText(t.Start, t.After))
+				return nil
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "queued %s\n", t.ID)
 			return nil
 		},
 	}
 	tf.bind(cmd)
+	cmd.Flags().BoolVar(&backlog, "backlog", false, "leave it in the backlog, for the user to start")
+	cmd.Flags().StringVar(&start, "start", "manual", "how it starts from the backlog: manual, or auto on its own")
+	cmd.Flags().StringSliceVar(&after, "after", nil, "the tasks it goes after, by id: it starts once each is in")
 	return cmd
+}
+
+// startsText says how a task of the backlog starts.
+func startsText(start store.Start, after []string) string {
+	how := "started by hand"
+	if start == store.Auto {
+		how = "starting on its own"
+	}
+	if len(after) > 0 {
+		how += " after " + strings.Join(after, ", ")
+	}
+	return how
 }

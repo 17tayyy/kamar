@@ -220,6 +220,9 @@ func newServeCmd() *cobra.Command {
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
 			apps.Update = up.Status
+			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
+				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
+			apps.Autostart = auto
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {
@@ -307,6 +310,11 @@ func newServeCmd() *cobra.Command {
 				}
 				apps.DetectMissing(ctx)
 			}()
+			alone := make(chan struct{})
+			go func() {
+				defer close(alone)
+				auto.Run(ctx)
+			}()
 			readied := make(chan struct{})
 			go func() {
 				defer close(readied)
@@ -318,6 +326,7 @@ func newServeCmd() *cobra.Command {
 			<-watched
 			<-kept
 			<-readied
+			<-alone
 			if serr := <-served; err == nil {
 				err = serr
 			}

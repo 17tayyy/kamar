@@ -28,6 +28,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/push"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 	"github.com/17tayyy/kamar/internal/upgrade"
@@ -49,6 +50,8 @@ type Server struct {
 	Sources map[string]Source
 	Config  *config.Live
 	Keys    map[string]Key
+	// Autostart, when set, is how the factory works alone, which says where the backlog stands to start.
+	Autostart *queue.Autostart
 
 	PushKeys   *push.Keys
 	PushClient *http.Client
@@ -222,6 +225,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/tasks/{id}/messages", s.taskMessages)
 	paired("POST /api/tasks/{id}/cancel", s.asUser(s.tool("cancel_task", pathAndMaybe("id"))))
 	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
+	paired("POST /api/tasks/{id}/start-mode", s.tool("set_start", pathAnd("id")))
+	paired("GET /api/autostart", s.autostartNow)
 	paired("POST /api/tasks/{id}/publish", s.doing(busy.Publish, s.tool("publish_task", path("id"))))
 	paired("POST /api/tasks/{id}/answer", s.asUser(s.tool("answer_task", pathAnd("id"))))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))

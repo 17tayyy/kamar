@@ -336,3 +336,17 @@ func TestADiffFoldsPastSixHundredLinesUnlessSaidOtherwise(t *testing.T) {
 		t.Errorf("by default the lockfiles are not closed: %v", (Diff{}).Closed())
 	}
 }
+
+func TestAutostart(t *testing.T) {
+	c, err := LoadFile(write(t, "repos:\n  - source: /code/api\n"))
+	if err != nil || c.Autostart != (Autostart{}) {
+		t.Fatalf("by default nothing starts on its own: %+v, %v", c.Autostart, err)
+	}
+	c, err = LoadFile(write(t, "autostart:\n  on: true\n  manual: true\n  linear: true\n  fallback: server\n"))
+	if err != nil || c.Autostart != (Autostart{On: true, Manual: true, Linear: true, Fallback: FallbackServer}) {
+		t.Fatalf("autostart = %+v, %v", c.Autostart, err)
+	}
+	if _, err := LoadFile(write(t, "autostart:\n  fallback: \"no/such\"\n")); err == nil || !strings.Contains(err.Error(), "autostart.fallback") {
+		t.Fatalf("a fallback that is no computer: %v", err)
+	}
+}

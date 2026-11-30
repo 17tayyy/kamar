@@ -316,6 +316,99 @@ func newStartCmd() *cobra.Command {
 	return cmd
 }
 
+func newStartModeCmd() *cobra.Command {
+	var auto, manual, none, local bool
+	var after []string
+	var position int
+	cmd := &cobra.Command{
+		Use:   "start-mode <id>",
+		Short: "Say how a task of the backlog starts: by hand or on its own, after which tasks, and its place",
+		Long: `Say how a task of the backlog starts. --auto has it start on its own once the factory works alone, which
+autostart.on of kamar.yaml turns on, the tasks it goes after are in and its computer has room; --manual leaves it to
+you. --after names the tasks it goes after, which replace the ones it had, and --no-after drops them; --position puts
+it at that place of the backlog, from 1. With no flag, it says how the task starts.
+
+On a computer connected to a kamar server with kamar worker connect, it changes that server's task; --local this
+computer's own kamar's.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if auto && manual {
+				return errors.New("say --auto or --manual, not both")
+			}
+			var mode *string
+			if auto || manual {
+				m := map[bool]string{true: string(store.Auto), false: string(store.Manual)}[auto]
+				mode = &m
+			}
+			var list *[]string
+			if none {
+				list = &[]string{}
+			} else if cmd.Flags().Changed("after") {
+				list = &after
+			}
+			var place *int
+			if cmd.Flags().Changed("position") {
+				place = &position
+			}
+			out := cmd.OutOrStdout()
+			if c, ok := connected(local); ok {
+				if mode == nil && list == nil && place == nil {
+					t, err := c.Task(cmd.Context(), args[0])
+					if err != nil {
+						return err
+					}
+					fmt.Fprintf(out, "%s: %s, %s\n", t.ID, strings.ReplaceAll(t.State, "_", " "), startsText(store.Start(t.Start), t.After))
+					return nil
+				}
+				t, err := c.SetStart(cmd.Context(), args[0], mode, list, place)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "%s: %s\n", t.ID, startsText(store.Start(t.Start), t.After))
+				return nil
+			}
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			t, err := k.store.Get(args[0])
+			if err != nil {
+				return err
+			}
+			if mode != nil || list != nil {
+				start, deps := t.Start, t.After
+				if mode != nil {
+					start = store.Start(*mode)
+				}
+				if list != nil {
+					deps = *list
+				}
+				if err := k.store.SetStart(t.ID, start, deps); err != nil {
+					return err
+				}
+			}
+			if place != nil {
+				if err := k.store.Move(t.ID, *place-1); err != nil {
+					return err
+				}
+			}
+			if t, err = k.store.Get(t.ID); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%s: %s, %s\n", t.ID, strings.ReplaceAll(string(t.State), "_", " "), startsText(t.Start, t.After))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&auto, "auto", false, "start it on its own")
+	cmd.Flags().BoolVar(&manual, "manual", false, "leave it for you to start")
+	cmd.Flags().StringSliceVar(&after, "after", nil, "the tasks it goes after, by id, instead of the ones it had")
+	cmd.Flags().BoolVar(&none, "no-after", false, "have it go after no task")
+	cmd.Flags().IntVar(&position, "position", 1, "its place in the backlog, from 1 for the first")
+	cmd.Flags().BoolVar(&local, "local", false, "change a task of this computer's kamar, even when it is connected to a server")
+	return cmd
+}
+
 func describe(out io.Writer, t store.Task) {
 	state := strings.ReplaceAll(string(t.State), "_", " ")
 	if t.State == store.Running && !t.StopAsked.IsZero() {
@@ -339,6 +432,9 @@ func describe(out io.Writer, t store.Task) {
 	}
 	fmt.Fprintln(out, when)
 	fmt.Fprintln(out, "asked: "+strings.ReplaceAll(strings.TrimSpace(t.Text), "\n", "\n       "))
+	if t.State == store.Backlog {
+		fmt.Fprintln(out, "starts: "+startsText(t.Start, t.After))
+	}
 	if t.Error != "" {
 		fmt.Fprintln(out, "error: "+t.Error)
 	}
