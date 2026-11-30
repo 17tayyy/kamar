@@ -47,6 +47,12 @@ repos:
 	if _, err := LoadFile(write(t, "repos:\n  - source: x\n    gate: [y]\n")); err == nil || !strings.Contains(err.Error(), "gate") {
 		t.Errorf("a misspelt field: %v", err)
 	}
+	if _, err := LoadFile(write(t, "prompt_notes:\n  min_score: 1\n")); err == nil || !strings.Contains(err.Error(), "prompt_notes") {
+		t.Errorf("notes for a message from a score any common word reaches: %v", err)
+	}
+	if c, err := LoadFile(write(t, "prompt_notes:\n  max: 2\n")); err != nil || c.PromptNotes.Most() != 2 || c.PromptNotes.Score() != DefaultPromptScore {
+		t.Errorf("two notes for a message: %+v, %v", c.PromptNotes, err)
+	}
 	if _, err := LoadFile(write(t, "repos:\n  - gates: [y]\n")); err == nil || !strings.Contains(err.Error(), "no source") {
 		t.Errorf("a repo without a source: %v", err)
 	}

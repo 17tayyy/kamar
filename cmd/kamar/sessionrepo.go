@@ -37,6 +37,7 @@ func sessionRepo(ctx context.Context, in hook.Input, agent hook.Agent) string {
 		fmt.Fprintln(os.Stderr, "kamar: asking kamar's server about this repository:", err)
 		return ""
 	}
+	keepPromptNotes(info.PromptNotes)
 	if info.Version != "" && info.Version != "dev" && release != "dev" && info.Version != release {
 		updateInBackground(info.Version)
 	} else if release != "dev" && pluginStale() {
