@@ -41,7 +41,14 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 					c := wc.client()
 					c.HTTP = &http.Client{Timeout: 3 * time.Minute}
 					c.Session = os.Getenv("CLAUDE_CODE_SESSION_ID")
-					return bridge(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), c.MCP)
+					session := mcp.CleanSession(c.Session)
+					return bridge(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), func(ctx context.Context, line []byte) ([]byte, error) {
+						answer, err := c.MCP(ctx, line)
+						if err != nil || session == "" {
+							return answer, err
+						}
+						return mcp.RemindWatch(line, answer, func() bool { return watchRunning(session, time.Now()) }), nil
+					})
 				}
 			}
 			cfg, err := config.Open("")
@@ -59,7 +66,8 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 				return err
 			}
 			s := &mcp.Server{Decide: st.Decide, Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"),
-				Data: k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
+				Watching: func(session string) bool { return watchRunning(session, time.Now()) },
+				Data:     k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},

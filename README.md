@@ -153,7 +153,8 @@ notify:
   short or is cancelled, and nothing for the rounds in between. `--task`, `--repo`,
   `--project` and `--all` watch something else, and `--on` picks which of those lines to print.
   It remembers where it was, so that started again it prints what happened meanwhile, once.
-  Without a watch running, the plugin's hooks add the same lines to the session's context with
+  While a session has none running, what `add_task`, `start_task`, `answer_task` and `follow`
+  give back reminds it to start one with Monitor. Without a watch running, the plugin's hooks add the same lines to the session's context with
   your next message, and say how its tasks stand when it starts or resumes; neither repeats
   what the other told. If kamar does not answer within two seconds, they add nothing.
 - With each of your messages in a repository linked to the brain, the same hook adds the notes
