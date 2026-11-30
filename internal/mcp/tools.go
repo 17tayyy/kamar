@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path"
 	"regexp"
 	"slices"
@@ -118,7 +119,9 @@ var tools = []tool{
 			"ended and how, the pull requests opened, merged and closed, the releases and the pull requests each was " +
 			"the first to carry, with why each was made; and as it stands now, what runs, what is queued, the proposals " +
 			"waiting for the user, the pull requests waiting for a merge, the longest waiting first, and the plan; and the notes " +
-			"the tasks that ended learned, each kept by kamar on its own, dropped by the reviewer of the notes with its reason, or waiting for the user.",
+			"the tasks that ended learned, each kept by kamar on its own, dropped by the reviewer of the notes with its reason, or waiting for the user; " +
+			"and, in next_releases, what main has that is not deployed of each repository with releases: how many pull requests since its latest " +
+			"release and since when, their medium and high risks, what is left to do on deploying and the page of the next release.",
 		InputSchema: object([]string{"since"}, map[string]any{
 			"project": str(projArg),
 			"since":   str("From when: a time such as 2026-11-14T09:00:00+01:00, or how long ago, such as 24h or 7d."),
@@ -239,6 +242,19 @@ var tools = []tool{
 		}),
 		Annotations: idempotent,
 		run:         setStart,
+	},
+	{
+		Name:  "edit_task",
+		Title: "Change what a task of the backlog asks",
+		Description: "Rewrite what a task that waits in the backlog asks, keeping its id, its place and the rest of it. " +
+			"Only a task of the backlog: a queued, running or ended one cannot be edited. Show the user the new text " +
+			"before, and only change it once they agree.",
+		InputSchema: object([]string{"id", "task"}, map[string]any{
+			"id":   str(taskArg),
+			"task": str("What the task asks now, whole: it replaces the text it had."),
+		}),
+		Annotations: idempotent,
+		run:         editTask,
 	},
 	{
 		Name:  "cancel_task",
@@ -1234,7 +1250,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
 	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes"}, nil
+		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
 }
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1261,7 +1277,7 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err := s.Store.Begin(t.ID, machine); err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes"}, nil
+	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}, nil
 }
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1341,6 +1357,52 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	return s.taskLine(ctx, t), nil
 }
 
+// updating is what to say of a task for machine while that computer updates kamar, when it does: the task waits in its
+// queue until then.
+func (s *Server) updating(machine string) string {
+	if machine == "" {
+		return ""
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return ""
+	}
+	for _, m := range ms {
+		if m.Name == machine && m.UpdatingNow(time.Now()) {
+			return "; " + m.Name + " is updating kamar, so it takes no new tasks for now: this one waits in its queue and starts there once it is updated"
+		}
+	}
+	return ""
+}
+
+func editTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID   string `json:"id"`
+		Task string `json:"task"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	text := strings.TrimSpace(a.Task)
+	if text == "" {
+		return nil, errors.New("say what the task asks")
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	if err := s.Store.SetText(t.ID, text); err != nil {
+		return nil, err
+	}
+	if t, err = s.Store.Get(t.ID); err != nil {
+		return nil, err
+	}
+	return s.taskLine(ctx, t), nil
+}
+
 // Machine reads where a task is to run: "" or "server" for kamar's server, or the name of one of the user's
 // computers that kamar knows.
 func (s *Server) Machine(name string) (string, error) {
@@ -1355,12 +1417,12 @@ func (s *Server) Machine(name string) (string, error) {
 	var names []string
 	for _, m := range ms {
 		if strings.EqualFold(m.Name, name) {
-			if m.Slots == 0 {
+			if !m.Worker() {
 				return "", fmt.Errorf("%s takes no tasks: it is connected for Claude Code's sessions, and runs no kamar worker", m.Name)
 			}
 			return m.Name, nil
 		}
-		if m.Slots > 0 {
+		if m.Worker() {
 			names = append(names, m.Name)
 		}
 	}
@@ -2021,6 +2083,8 @@ type happenedView struct {
 	Notes   []learnedView `json:"notes_learned,omitempty"`
 	Waiting waitingView   `json:"waiting_for_merge"`
 	Plan    *planView     `json:"plan,omitempty"`
+	// NextReleases are the next releases of the repositories with releases, in short.
+	NextReleases []ReleaseDigest `json:"next_releases"`
 }
 
 type waitingView struct {
@@ -2042,7 +2106,17 @@ func whatHappened(ctx context.Context, s *Server, args json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	return s.Happened(ctx, since, a.Repo)
+	got, err := s.Happened(ctx, since, a.Repo)
+	if err != nil {
+		return nil, err
+	}
+	v := got.(happenedView)
+	// What happened does not hang on the next releases: without them, it says the rest.
+	if v.NextReleases, err = s.ReleaseDigests(ctx, a.Repo); err != nil {
+		log.Printf("what_happened: next releases: %v", err)
+		v.NextReleases = []ReleaseDigest{}
+	}
+	return v, nil
 }
 
 // Since reads a time as what_happened takes it: RFC 3339, or a duration back from now in hours, minutes or days.

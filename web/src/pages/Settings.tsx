@@ -1,6 +1,7 @@
 import {
   AppWindow,
   Bell,
+  BookOpen,
   Bug,
   Server,
   RefreshCw,
@@ -25,7 +26,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
+import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PromptNotes, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -37,7 +38,7 @@ import { RepoPage, repoPath } from "./Repo";
 import { Topbar } from "../components/Topbar";
 import { link, navigate, query } from "../router";
 import { ago } from "../format";
-import { t, tn, type Key } from "../i18n";
+import { locale, t, tn, type Key } from "../i18n";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
 import { setTheme, themes, useTheme, type Theme } from "../theme";
 import { askWorker, desktop, openOutside, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
@@ -60,6 +61,7 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
     pages: [
       { id: "computers", label: "where.computers", icon: Monitor },
       { id: "chat", label: "nav.chat", icon: MessageCircle },
+      { id: "brain", label: "nav.memory", icon: BookOpen },
       { id: "server", label: "server.title", icon: Server },
     ],
   },
@@ -242,6 +244,15 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
       case "chat":
         body = <ChatSection chat={s.chat} save={save} />;
         break;
+      case "brain":
+        body = (
+          <Section title={t("nav.memory")} desc={t("settings.brainDesc")}>
+            <div className="boxed set-fields">
+              <PromptNotesFields notes={s.prompt_notes} save={save} />
+            </div>
+          </Section>
+        );
+        break;
     }
   return (
     <>
@@ -423,7 +434,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const registered = sub ? push?.subscriptions.find((x) => x.endpoint === sub.endpoint) : undefined;
   const mode = registered ? "push" : whileOpen() ? "open" : "off";
   const blocked = "Notification" in window && Notification.permission === "denied";
-  const put = (next: Partial<SettingsData["notify"]>) => save("/settings", { notify: { off: n.off, contact: n.contact, summary: n.summary, ...next } });
+  const put = (next: Partial<SettingsData["notify"]>) => save("/settings", { notify: { off: n.off, contact: n.contact, summary: n.summary, release: n.release, ...next } });
 
   async function act(f: () => Promise<void>) {
     setBusy(true);
@@ -535,6 +546,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
             />
           </Field>
         )}
+        {!n.off.includes("releases") && <ReleaseNotifyFields n={n} zone={s.strange.zone} put={put} />}
         <Field label={t("notify.contact")} desc={t("notify.contactDesc", { fallback: n.default_contact })} wide>
           <input
             className="input mono"
@@ -547,6 +559,66 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
         </Field>
       </div>
     </Section>
+  );
+}
+
+const weekDays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+// ReleaseNotifyFields are when kamar tells about the next releases: the day and time of each week, and how many pull
+// requests or days without deploying it waits for before telling once.
+function ReleaseNotifyFields({ n, zone, put }: { n: SettingsData["notify"]; zone: string; put: (next: Partial<SettingsData["notify"]>) => void }) {
+  const r = n.release;
+  const [at, setAt] = useState(r.at);
+  const [draft, setDraft] = useState<{ pulls?: string; days?: string }>({});
+  useEffect(() => setAt(r.at), [r.at]);
+  const set = (change: Partial<typeof r>) => put({ release: { ...r, ...change } });
+  const day = (d: string) => new Date(2024, 0, 1 + weekDays.indexOf(d)).toLocaleDateString(locale, { weekday: "long" });
+  const number = (key: "pulls" | "days", label: Key, desc: Key) => (
+    <Field label={t(label)} desc={t(desc)}>
+      <input
+        className="input live-number"
+        type="number"
+        min={0}
+        max={999}
+        value={draft[key] ?? String(r[key])}
+        aria-label={t(label)}
+        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+        onBlur={() => {
+          const v = Math.min(Math.max(parseInt(draft[key] ?? "", 10) || 0, 0), 999);
+          setDraft((d) => ({ ...d, [key]: undefined }));
+          if (v !== r[key]) set({ [key]: v });
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+    </Field>
+  );
+  return (
+    <>
+      <Field label={t("notify.releaseWeekly")} desc={t("notify.releaseWeeklyDesc", { zone: zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}>
+        <span className="release-weekly">
+          <Select
+            value={r.day}
+            onChange={(d) => d !== r.day && set({ day: d })}
+            align="right"
+            label={t("notify.releaseWeekly")}
+            options={[...weekDays.map((d) => ({ value: d, label: day(d) })), { value: "off", label: t("notify.releaseNever") }]}
+          />
+          {r.day !== "off" && (
+            <input
+              type="time"
+              className="input summary-time"
+              value={at}
+              aria-label={t("notify.releaseAt")}
+              onChange={(e) => setAt(e.target.value)}
+              onBlur={() => at && at !== r.at && set({ at })}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          )}
+        </span>
+      </Field>
+      {number("pulls", "notify.releasePulls", "notify.releasePullsDesc")}
+      {number("days", "notify.releaseDays", "notify.releaseDaysDesc")}
+    </>
   );
 }
 
@@ -1139,13 +1211,64 @@ function LiveFields({ live, save }: { live: LiveChanges; save: Save }) {
   );
 }
 
+// PromptNotesFields are whether each message of the user in a Claude Code session brings the notes that have to do
+// with it, how many at most and from what score.
+function PromptNotesFields({ notes, save }: { notes: PromptNotes; save: Save }) {
+  const [most, setMost] = useState<string>();
+  const [score, setScore] = useState<string>();
+  const put = (next: PromptNotes) => save("/settings", { prompt_notes: next }, t("settings.saved"));
+  const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(Number(draft ?? "") || now, lo), hi);
+  return (
+    <>
+      <Field label={t("settings.promptNotes")} desc={t("settings.promptNotesDesc")}>
+        <input type="checkbox" className="check" checked={notes.on} onChange={(e) => put({ ...notes, on: e.target.checked })} />
+      </Field>
+      {notes.on && (
+        <>
+          <Field label={t("settings.promptNotesMax")} desc={t("settings.promptNotesMaxDesc")}>
+            <input
+              className="input live-number"
+              type="number"
+              min={1}
+              max={10}
+              value={most ?? String(notes.max)}
+              onChange={(e) => setMost(e.target.value)}
+              onBlur={() => {
+                const n = Math.round(number(most, notes.max, 1, 10));
+                setMost(undefined);
+                if (n !== notes.max) put({ ...notes, max: n });
+              }}
+            />
+          </Field>
+          <Field label={t("settings.promptNotesScore")} desc={t("settings.promptNotesScoreDesc")}>
+            <input
+              className="input live-number"
+              type="number"
+              min={2}
+              max={50}
+              step={0.5}
+              value={score ?? String(notes.min_score)}
+              onChange={(e) => setScore(e.target.value)}
+              onBlur={() => {
+                const n = number(score, notes.min_score, 2, 50);
+                setScore(undefined);
+                if (n !== notes.min_score) put({ ...notes, min_score: n });
+              }}
+            />
+          </Field>
+        </>
+      )}
+    </>
+  );
+}
+
 // AloneSection is whether the factory works alone: the switch, whether it pulls the manual tasks too, whether the
 // issues of Linear come in automatic, and where an automatic task goes while its computer is off.
 function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
   const a = s.autostart;
   const { data: machines } = useData<Machine[]>("/machines");
   const put = (next: Partial<typeof a>) => save("/settings", { autostart: { ...a, ...next } }, t("settings.saved"));
-  const others = (machines || []).filter((m) => m.slots > 0);
+  const others = (machines || []).filter((m) => m.slots > 0 || m.updating);
   return (
     <Section title={t("factory.title")} desc={t("factory.settingsDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 18 }}>
@@ -1269,11 +1392,13 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
                 <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
               </span>
               <span className="sub">
-                {m.slots === 0
-                  ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
-                  : m.online
-                    ? t("where.on", { slots: m.slots })
-                    : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
+                {m.updating
+                  ? t("where.updating")
+                  : m.slots === 0
+                    ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
+                    : m.online
+                      ? t("where.on", { slots: m.slots })
+                      : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
                 {m.running > 0 && " · " + tn("where.running", m.running)}
                 {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
               </span>
@@ -1410,6 +1535,7 @@ function ChatSection({ chat, save }: { chat: ChatSettings; save: Save }) {
 function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
   const u = s.update;
   const [hold, setHold] = useState<string>();
+  const [machineHold, setMachineHold] = useState<string>();
   if (!u) return null;
   return (
     <Section title={t("server.title")} desc={t("server.desc")}>
@@ -1480,6 +1606,20 @@ function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
             }}
           />
         </Field>
+        {u.machine_hold !== undefined && (
+          <Field label={t("server.machineHold")} desc={t("server.machineHoldDesc")}>
+            <input
+              className="input live-number"
+              value={machineHold ?? u.machine_hold}
+              onChange={(e) => setMachineHold(e.target.value)}
+              onBlur={() => {
+                const v = (machineHold ?? u.machine_hold ?? "").trim();
+                setMachineHold(undefined);
+                if (v && v !== u.machine_hold) save("/settings", { update: { machine_hold: v } }, t("settings.saved"));
+              }}
+            />
+          </Field>
+        )}
       </div>
     </Section>
   );

@@ -44,7 +44,9 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			"session-end    records the skills, commits the brain if it is a git repo and syncs it.\n" +
 			"user-prompt-submit\n" +
 			"               tells Claude Code what changed in the kamar tasks the session follows since\n" +
-			"               it was last told, here or by kamar watch, as kamar watch tells it.\n" +
+			"               it was last told, here or by kamar watch, as kamar watch tells it, and the\n" +
+			"               notes of the project whose name, tags, description or files the user's\n" +
+			"               message names, each once in the session (prompt_notes in kamar.yaml).\n" +
 			"task-notes     is pre-tool-use for the agent of a kamar task, with the notes of its --shelf\n" +
 			"               shelves in the task's --brain for the files of its worktree, --repo.\n\n" +
 			"kamar's plugin for Claude Code (plugin/ in kamar's repository) installs them.",
@@ -83,13 +85,25 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			session := cmp.Or(in.SessionID, os.Getenv("CLAUDE_CODE_SESSION_ID"))
-			if args[0] == "user-prompt-submit" {
-				if hook.Agent(agent) == hook.Claude {
-					fmt.Fprint(cmd.OutOrStdout(), promptContext(sessionTasks(cmd.Context(), session, false)))
-				}
+			if args[0] == "user-prompt-submit" && hook.Agent(agent) != hook.Claude {
 				return nil
 			}
 			env := hook.Env{Agent: hook.Agent(agent), Brain: *brain, Home: home}
+			if args[0] == "user-prompt-submit" {
+				tasks := make(chan []string, 1)
+				go func() { tasks <- sessionTasks(cmd.Context(), session, false) }()
+				var notes string
+				if env.Repos, _, err = repos.LoadDefault(); err == nil {
+					in.SessionID = session
+					notes = hook.PromptNotes(in, env, promptPick())
+				}
+				lines := <-tasks
+				if notes != "" {
+					lines = append(lines, notes)
+				}
+				fmt.Fprint(cmd.OutOrStdout(), promptContext(lines))
+				return nil
+			}
 			if env.Repos, _, err = repos.LoadDefault(); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
 				return nil

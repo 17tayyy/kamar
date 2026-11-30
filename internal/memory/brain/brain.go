@@ -1,4 +1,4 @@
-// Package brain finds, writes and moves notes in the brain, keeping each folder's MEMORY.md in step.
+// Package brain finds, writes and moves notes in the brain, writing each shelf's MEMORY.md again from its notes.
 package brain
 
 import (
@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/secrets"
+	"github.com/17tayyy/kamar/internal/memory/shelfindex"
 )
 
 const indexName = "MEMORY.md"
@@ -309,7 +311,51 @@ func linkersOf(brain string, names ...string) ([]string, error) {
 	return linkers, nil
 }
 
+// Reindex writes a shelf's MEMORY.md again from its notes, keeping what a person wrote in it on top.
+func Reindex(dir string) error {
+	path := filepath.Join(dir, indexName)
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	paths, err := notesIn(dir)
+	if err != nil {
+		return err
+	}
+	if len(paths) == 0 && data == nil {
+		return nil
+	}
+	var entries []shelfindex.Entry
+	for _, p := range paths {
+		content, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		// A note that holds what looks like a secret stays on this computer, as one kept local, and so out of the index
+		// kamar's server and the other computers have.
+		if len(secrets.Scan(content)) > 0 {
+			continue
+		}
+		if n, err := note.Parse(content); err == nil {
+			entries = append(entries, shelfindex.Entry{File: filepath.Base(p), Note: n})
+		}
+	}
+	text := shelfindex.Build(string(data), entries, 0)
+	if text == string(data) {
+		return nil
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
+}
+
+// isArchiveDir says whether a folder is a shelf's archive, whose MEMORY.md keeps a line per note as it was written.
+func isArchiveDir(dir string) bool {
+	return filepath.Base(dir) == ArchiveDir && filepath.Base(filepath.Dir(dir)) != "projects"
+}
+
 func addToIndex(dir, file string, n *note.Note) error {
+	if !isArchiveDir(dir) {
+		return Reindex(dir)
+	}
 	path := filepath.Join(dir, indexName)
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -333,8 +379,12 @@ func WithIndexEntry(index, file string, n *note.Note) string {
 	return index + fmt.Sprintf("- [%s](%s) — %s\n", n.Name, file, strings.Join(strings.Fields(n.Description), " "))
 }
 
-// removeFromIndex drops a note's link from MEMORY.md, and the whole line when no other link is left on it.
+// removeFromIndex drops a note's link from an archive's MEMORY.md, and the whole line when no other link is left on
+// it; a shelf's is written again.
 func removeFromIndex(dir, file string) error {
+	if !isArchiveDir(dir) {
+		return Reindex(dir)
+	}
 	path := filepath.Join(dir, indexName)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

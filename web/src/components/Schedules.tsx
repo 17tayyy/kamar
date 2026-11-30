@@ -352,7 +352,7 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
   }
 
   const ready = draft.name.trim() && draft.task.trim() && repo && (draft.kind !== "week" || draft.days.length > 0);
-  const takers = (machines || []).filter((m) => m.slots > 0);
+  const takers = (machines || []).filter((m) => m.slots > 0 || m.updating);
   return (
     <aside className="sch-panel" aria-label={fresh ? t("sched.new") : draft.name}>
       <div className="sch-head">

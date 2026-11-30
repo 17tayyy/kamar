@@ -211,7 +211,10 @@ function columnHint(key: string, machines?: Machine[]): string {
   switch (key) {
     case "running": {
       const busy = (machines || []).filter((m) => m.running > 0);
-      return busy.length === 1 ? t("tasks.hint.machine", { name: busy[0].name, n: busy[0].running, of: busy[0].slots }) : "";
+      if (busy.length !== 1) return "";
+      return busy[0].updating
+        ? t("tasks.hint.machineUpdating", { name: busy[0].name, n: busy[0].running })
+        : t("tasks.hint.machine", { name: busy[0].name, n: busy[0].running, of: busy[0].slots });
     }
     case "needs":
       return t("tasks.hint.needs");

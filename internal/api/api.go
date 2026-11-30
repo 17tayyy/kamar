@@ -101,6 +101,8 @@ type Server struct {
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
 	// Review, when set, prepares the review of the inbox, as the factory does.
 	Review func(ctx context.Context, in factory.ReviewInput) (factory.InboxReview, error)
+	// Now, when set, is the time, as in tests.
+	Now func() time.Time
 
 	ctx          context.Context
 	turns        sync.WaitGroup
@@ -164,7 +166,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
-	var lapsed, summed time.Time
+	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -183,6 +185,10 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 		if time.Since(summed) > 30*time.Second {
 			summed = time.Now()
 			s.summarize(ctx, summed)
+		}
+		if time.Since(released) > time.Minute {
+			released = time.Now()
+			s.releaseNews(ctx, released)
 		}
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
@@ -324,6 +330,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/brain/changes", s.brainChanges)
 	paired("GET /api/brain/upkeep", s.brainUpkeep)
 	paired("POST /api/brain/check", s.checkBrain)
+	paired("POST /api/brain/linear", s.brainLinear)
 	paired("POST /api/brain/fix", s.fixNote)
 	paired("POST /api/brain/push", s.brainPush)
 	paired("POST /api/issues/take", s.takeIssue)

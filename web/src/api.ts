@@ -174,7 +174,7 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "slot" | "ok";
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -184,7 +184,7 @@ export interface Outlook {
 export interface AutostartLook {
   settings: Autostart;
   tasks: Outlook[];
-  slots: { machine: string; slots: number; taken: number; online: boolean }[];
+  slots: { machine: string; slots: number; taken: number; online: boolean; updating?: boolean }[];
   held_until?: string;
   held_why?: string;
 }
@@ -205,6 +205,10 @@ export interface Machine {
   name: string;
   slots: number;
   online: boolean;
+  // updating says it takes no new tasks until it updates kamar; worker that it runs a kamar worker, unlike a computer
+  // connected only for Claude Code's sessions.
+  updating?: boolean;
+  worker?: boolean;
   seen?: string;
   running: number;
   waiting: number;
@@ -629,7 +633,8 @@ export interface RepoSetting {
   verify?: string;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
-  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null };
+  // release.notify, when false, keeps kamar from telling about the repository's next release on its own.
+  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null; notify?: boolean | null };
   // ships_on_merge says each merge reaches production on its own, as release.on_merge says or by default.
   ships_on_merge: boolean;
   briefs: "" | "auto" | "ask";
@@ -670,13 +675,17 @@ export interface Settings {
   ci_fix: boolean;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
+  // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.
+  prompt_notes: PromptNotes;
   autostart: Autostart;
   error_trackers: ErrorTracker[];
   tracker_kinds: string[];
   inbox_review: ReviewSettings;
   // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
-  brain: { on: boolean; fixes_per_day: number };
+  // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
+  // MEMORY.md, which kamar writes from the notes, may take.
+  brain: { on: boolean; fixes_per_day: number; index_kb: number };
   // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
   fold_lines: number;
   // generated are the globs of the files the Changes tab closes by default.
@@ -709,6 +718,12 @@ export interface ReviewSettings {
   notices: number;
 }
 
+export interface PromptNotes {
+  on: boolean;
+  max: number;
+  min_score: number;
+}
+
 export interface LiveChanges {
   on: boolean;
   every: number;
@@ -731,6 +746,8 @@ export interface ServerUpdate {
   here?: Record<string, number>;
   holding_since?: string;
   max_hold: string;
+  // machine_hold is the longest one of the user's computers with an older kamar takes no new tasks, to update first.
+  machine_hold?: string;
   problem?: string;
   problem_at?: string;
   failed?: string[];
@@ -790,6 +807,9 @@ export interface NotifySettings {
   contact: string;
   // summary is the time of day, such as 09:00, of the daily summary; off when the user turned it off, empty for 09:00.
   summary: string;
+  // release is when kamar tells about each repository's next release: each week on day (off for never) at at, and
+  // once past pulls pull requests or days days without deploying, never when 0.
+  release: { day: string; at: string; pulls: number; days: number };
   kinds: string[];
   default_contact: string;
   ready: boolean;

@@ -4033,6 +4033,20 @@ a.tl-repo:hover {
   width: auto;
 }
 
+.set-control > .release-weekly {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.release-weekly > .ks {
+  flex: none;
+}
+
+.release-weekly > .input {
+  width: auto;
+}
+
 .set-control .textarea {
   resize: vertical;
   font: inherit;

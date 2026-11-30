@@ -74,6 +74,8 @@ export function whenText(o: Outlook | undefined, start: StartMode): string {
       return t("start.when.plan", { at: o.until ? at(o.until) : "" });
     case "machine_off":
       return t("start.when.machineOff", { machine: machineName(o.machine) });
+    case "machine_updating":
+      return t("start.when.machineUpdating", { machine: machineName(o.machine) });
     case "slot":
       return t("start.when.slot", { machine: machineName(o.machine) });
     case "ok":

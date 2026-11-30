@@ -39,6 +39,8 @@ type happening struct {
 	// Guard and Outcome are, for a guard that went off, its kind and what it did.
 	Guard   string
 	Outcome string
+	// release is, in a notice of a repository's next release, the release in short; Subject says why it tells.
+	release *releaseNotice
 }
 
 // Kinds of happening.
@@ -64,6 +66,8 @@ const (
 	// hGuard is a guard that went off; guardAsk is its outcome when the task it made waits for the user's OK.
 	hGuard   = "guard"
 	guardAsk = "ask"
+	// hRelease is what the next release of a repository carries, told on its own.
+	hRelease = "release"
 )
 
 // group is the kind of notification a happening is, as the user turns them on and off.
@@ -73,6 +77,8 @@ func (h happening) group() string {
 		return config.NotifyProposals
 	case hChatAsk, hChatPermission:
 		return config.NotifyChats
+	case hRelease:
+		return config.NotifyReleases
 	case hTest, hSummary:
 		return ""
 	case hGuard:
@@ -87,6 +93,8 @@ func (h happening) urgent() bool {
 		return true
 	case hGuard:
 		return h.Outcome == store.GuardTask || h.Outcome == store.GuardBilling || h.Outcome == guardAsk
+	case hRelease:
+		return h.Subject == releaseHigh
 	}
 	return false
 }
@@ -197,6 +205,10 @@ func (h happening) notice(lang string) notice {
 		n.Title, n.Body = t[hTest], t[hTest+"body"]
 	case hSummary:
 		n.Title, n.Body = h.summaryNotice(t)
+	case hRelease:
+		if h.release != nil {
+			n.Title, n.Body = h.release.text(langOf(lang), h.Subject)
+		}
 	default:
 		n.Title = t[h.Kind]
 	}

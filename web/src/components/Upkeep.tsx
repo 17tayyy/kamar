@@ -94,6 +94,7 @@ export function UpkeepPanel() {
   const [checking, setChecking] = useState(false);
   const { fixing, fix } = useFix();
   const [perDay, setPerDay] = useState<string>();
+  const [indexKB, setIndexKB] = useState<string>();
 
   async function check() {
     setChecking(true);
@@ -106,7 +107,7 @@ export function UpkeepPanel() {
       setChecking(false);
     }
   }
-  async function save(brain: { on: boolean; fixes_per_day: number }) {
+  async function save(brain: SettingsData["brain"]) {
     try {
       await api("/settings", { brain });
       changed();
@@ -174,6 +175,22 @@ export function UpkeepPanel() {
               {t("upkeep.perDay")} · {t("upkeep.left", { n: String(u.fixes_left) })}
             </label>
           )}
+          <label className="inline" title={t("upkeep.indexKBTitle")}>
+            <input
+              className="input upkeep-per-day"
+              type="number"
+              min={2}
+              max={24}
+              value={indexKB ?? String(brain.index_kb)}
+              onChange={(e) => setIndexKB(e.target.value)}
+              onBlur={() => {
+                const n = Math.min(Math.max(parseInt(indexKB ?? "", 10) || brain.index_kb, 2), 24);
+                setIndexKB(undefined);
+                if (n !== brain.index_kb) save({ ...brain, index_kb: n });
+              }}
+            />
+            {t("upkeep.indexKB")}
+          </label>
         </div>
       )}
       {u.skipped && u.skipped.length > 0 && (
