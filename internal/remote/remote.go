@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -74,7 +75,9 @@ type ClaimedTask struct {
 	GitHub   string     `json:"github"`
 	Language string     `json:"language"`
 	Notes    string     `json:"notes"`
-	Learn    bool       `json:"learn"`
+	// NotePaths are the notes of the brain Notes names, by path.
+	NotePaths []string `json:"note_paths,omitempty"`
+	Learn     bool     `json:"learn"`
 	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
 	// and those that wait for the user, by path.
 	ReviewNotes bool              `json:"review_notes"`
@@ -274,6 +277,11 @@ func (c Client) BrainUpkeep(ctx context.Context) (Upkeep, error) {
 	var out Upkeep
 	_, err := c.do(ctx, http.MethodGet, "/api/brain/upkeep", "", nil, &out)
 	return out, err
+}
+
+// NoteReads gives the server the notes of the brain a session of the user's read, with how each reached it.
+func (c Client) NoteReads(ctx context.Context, reads []hook.Read) error {
+	return c.post(ctx, "/api/brain/reads", map[string]any{"reads": reads}, nil)
 }
 
 // ShareAccess gives the server the Access service token this computer runs with, for it to hand to the next computer

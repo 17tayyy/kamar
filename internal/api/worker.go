@@ -77,7 +77,9 @@ type ClaimedTask struct {
 	Language string `json:"language,omitempty"`
 	// Notes is what the user's brain says for the task, and Learn whether its agent says at the end what it learned.
 	Notes string `json:"notes,omitempty"`
-	Learn bool   `json:"learn,omitempty"`
+	// NotePaths are the notes of the brain Notes names, by path.
+	NotePaths []string `json:"note_paths,omitempty"`
+	Learn     bool     `json:"learn,omitempty"`
 	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
 	// and those that wait for the user, by path.
 	ReviewNotes bool              `json:"review_notes,omitempty"`
@@ -231,7 +233,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
 			if s.NotesFor != nil {
-				ct.Notes = s.NotesFor(r.Context(), t)
+				w := s.NotesFor(r.Context(), t)
+				ct.Notes, ct.NotePaths = w.Text, w.Paths
 			}
 			if s.BrainFor != nil && (ct.ReviewNotes || t.Plan) {
 				ct.Brain = s.BrainFor(r.Context(), t)

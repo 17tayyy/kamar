@@ -20,10 +20,22 @@ const workBudget = 12000
 // whole and the rest by name and description, as far as the budget goes. When none has to do with it, they go whole
 // as far as the budget goes and by name and description after. Empty when it says nothing.
 func (b Brain) ForWork(shelves []string, repo, text string) string {
-	everywhere, notes := b.workNotes(shelves, repo)
+	return b.ForTask(shelves, repo, text).Text
+}
+
+// Work is what the brain says for a task, as ForWork, and the notes it names, by path.
+type Work struct {
+	Text  string
+	Paths []string
+}
+
+// ForTask is ForWork with the paths of the notes it names, whole or in a line.
+func (b Brain) ForTask(shelves []string, repo, text string) Work {
+	everywhere, notes, paths := b.workNotes(shelves, repo)
 	if len(everywhere)+len(notes) == 0 {
-		return ""
+		return Work{}
 	}
+	var named []string
 	project := rank(text, repo, notes)
 	var prefs strings.Builder
 	if len(everywhere) > 0 {
@@ -34,6 +46,7 @@ func (b Brain) ForWork(shelves []string, repo, text string) string {
 				break
 			}
 			prefs.WriteString(line)
+			named = append(named, paths[n])
 		}
 	}
 	var out strings.Builder
@@ -53,6 +66,7 @@ func (b Brain) ForWork(shelves []string, repo, text string) string {
 			whole += clip(strings.TrimSpace(n.Body), 1500) + "\n"
 			if (!someRelevant || r.Relevant()) && short.Len() == 0 && out.Len()+len(whole) <= room*3/4 {
 				out.WriteString(whole)
+				named = append(named, paths[n])
 				continue
 			}
 			line := fmt.Sprintf("- %s (%s): %s\n", n.Name, n.Kind, n.Description)
@@ -60,23 +74,25 @@ func (b Brain) ForWork(shelves []string, repo, text string) string {
 				break
 			}
 			short.WriteString(line)
+			named = append(named, paths[n])
 		}
 		if short.Len() > 0 {
 			out.WriteString("\nAnd, in a line each:\n" + short.String())
 		}
 	}
 	out.WriteString(prefs.String())
-	return out.String()
+	return Work{Text: out.String(), Paths: named}
 }
 
 // workNotes are the user's preferences that hold everywhere, those about how code is written first, and the
 // pitfalls, preferences and decisions of these shelves: those about the repository's files first, then those about no
-// files, then those about the project's other repositories, and within each the pitfalls first.
-func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*note.Note) {
+// files, then those about the project's other repositories, and within each the pitfalls first; and the path of each.
+func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*note.Note, paths map[*note.Note]string) {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
+	paths = map[*note.Note]string{}
 	order := map[note.Kind]int{"pitfall": 0, "preference": 1, "decision": 2}
 	type found struct {
 		n     *note.Note
@@ -95,6 +111,7 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 		if _, ok := order[n.Kind]; !ok {
 			continue
 		}
+		paths[n] = f.Path
 		switch {
 		case shelf == "me" && n.Kind == "preference":
 			mine = append(mine, found{n: n})
@@ -115,7 +132,7 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 	for _, f := range theirs {
 		project = append(project, f.n)
 	}
-	return everywhere, project
+	return everywhere, project, paths
 }
 
 // forCode is 1 for a preference tagged as being about how code is written, and 0 for the rest.

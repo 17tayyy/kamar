@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,13 @@ Body.
 // that holds notes on it, and returns the state folder of its agent.
 func taskWithNotes(t *testing.T) string {
 	t.Helper()
+	state, _ := runTaskWithNotes(t)
+	return state
+}
+
+// runTaskWithNotes is taskWithNotes, with a block of notes for the agent's prompt, and the task's report.
+func runTaskWithNotes(t *testing.T) (string, factory.Report) {
+	t.Helper()
 	src := filepath.Join(t.TempDir(), "api")
 	for _, args := range [][]string{{"init", "--quiet", "--initial-branch=main", src}} {
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
@@ -123,6 +131,7 @@ func taskWithNotes(t *testing.T) string {
 	f := factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Review: true, Kamar: self,
 		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
 	r, err := f.Run(context.Background(), factory.Task{Source: src, Text: "Edit charge.go", Shelves: []string{"acme"},
+		Notes: "What the user's brain says: prefer small commits", NotePaths: []string{"me/commits-pequenos.md"},
 		Brain: map[string]string{
 			"projects/acme/cobro-redondea.md":        pitfallNote,
 			"projects/acme/cobro-en-euros.md":        sourcedNote,
@@ -132,7 +141,7 @@ func taskWithNotes(t *testing.T) string {
 	if err != nil || !r.Done() || len(r.Rounds) != 2 {
 		t.Fatalf("the task: %v\n%+v", err, r)
 	}
-	return state
+	return state, r
 }
 
 func readState(t *testing.T, state, name string) string {
@@ -190,5 +199,22 @@ func TestATasksAgentDoesNotHearOfNotesOfAnotherShelf(t *testing.T) {
 	}
 	if strings.Contains(got, "nota-de-otro-proyecto") || strings.Contains(got, "nota-que-espera") {
 		t.Errorf("the agent heard of a note that is not of its repository's shelf:\n%s", got)
+	}
+}
+
+func TestATaskKeepsTheNotesItReceived(t *testing.T) {
+	_, r := runTaskWithNotes(t)
+	if r.Received == nil {
+		t.Fatal("the task's report keeps no notes it received")
+	}
+	t.Logf("the notes the task received: block %v, files %v", r.Received.Block, r.Received.Files)
+	if !slices.Equal(r.Received.Block, []string{"me/commits-pequenos.md"}) {
+		t.Errorf("the notes of the block its prompt began with: %v", r.Received.Block)
+	}
+	if want := []string{"projects/acme/cobro-en-euros.md", "projects/acme/cobro-redondea.md"}; !slices.Equal(r.Received.Files, want) {
+		t.Errorf("the notes the hook told it on the file it edited: %v, want %v", r.Received.Files, want)
+	}
+	if want := []string{"me/commits-pequenos.md", "projects/acme/cobro-en-euros.md", "projects/acme/cobro-redondea.md"}; !slices.Equal(r.Received.All(), want) {
+		t.Errorf("all it received: %v, want %v", r.Received.All(), want)
 	}
 }

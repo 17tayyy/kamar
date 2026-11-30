@@ -242,3 +242,47 @@ func scanChange(row scanner) (BrainChange, error) {
 	c.At = parse(at)
 	return c, err
 }
+
+// NoteRead is a note of the brain a session of the user read: when, its path, how it had reached the session and
+// whether the hook of the user's messages had given it before. Nothing of what the session said is kept.
+type NoteRead struct {
+	At       time.Time
+	Path     string
+	Via      string
+	Prompted bool
+}
+
+// AddNoteReads keeps the notes a session read.
+func (s *Store) AddNoteReads(reads []NoteRead) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, r := range reads {
+		if _, err := tx.Exec(`INSERT INTO note_reads (at, path, via, prompted) VALUES (?, ?, ?, ?)`, stamp(r.At), r.Path, r.Via, r.Prompted); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// NoteReads are the notes the sessions read since a time, the oldest first.
+func (s *Store) NoteReads(since time.Time) ([]NoteRead, error) {
+	rows, err := s.db.Query(`SELECT at, path, via, prompted FROM note_reads WHERE at >= ? ORDER BY at, seq`, stamp(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NoteRead
+	for rows.Next() {
+		var r NoteRead
+		var at string
+		if err := rows.Scan(&at, &r.Path, &r.Via, &r.Prompted); err != nil {
+			return nil, err
+		}
+		r.At = parse(at)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

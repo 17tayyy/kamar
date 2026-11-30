@@ -120,6 +120,9 @@ type Task struct {
 	// Plan is what its planner made of its issue: PlanReady when it made the task at once, PlanWaited when the task
 	// waited for the user first; empty without a planner.
 	Plan string `json:"plan,omitempty"`
+	// Received are the notes of the brain its agent was given, by path: in the block its prompt began with and from
+	// the hook on files.
+	Received []string `json:"notes_received,omitempty"`
 }
 
 // What a task's planner made of its issue.
@@ -203,6 +206,8 @@ type Report struct {
 	Summaries []Summary `json:"summaries"`
 	Tasks     []Task    `json:"tasks,omitempty"`
 	Agents    []Agent   `json:"agents,omitempty"`
+	// Brain is how the notes of each shelf of the brain served the tasks and the user's sessions, when asked.
+	Brain []ShelfUse `json:"brain,omitempty"`
 }
 
 // Measure measures one task, with its week in loc.
@@ -307,6 +312,7 @@ func Measure(in Input, loc *time.Location) Task {
 			}
 		}
 	}
+	m.Received = r.Received.All()
 	m.Cost = costOf(r, m.Reasons)
 	switch {
 	case r.Plan == nil:
