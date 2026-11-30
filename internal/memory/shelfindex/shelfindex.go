@@ -145,13 +145,16 @@ func Build(index string, entries []Entry, maxBytes int) string {
 		return ""
 	}
 	fits := func(s string) bool { return len(s) <= maxBytes && strings.Count(s, "\n") <= MaxLines }
-	// What a person wrote takes up to half the index, so that the notes keep room.
-	hand = fitHand(hand, func(hand string) bool {
-		return len(hand) <= maxBytes/2 && strings.Count(hand, "\n") < MaxLines/2 && fits(render(hand, maxBytes, entries, 0, 0))
-	})
 	first := 0
 	for first < len(entries) && rank(entries[first].Note) < listed {
 		first++
+	}
+	// What a person wrote stays whole while every pitfall, decision and preference still fits beside it, by name at
+	// least; past that, it takes up to half the index, so that they keep room.
+	if !fits(render(hand, maxBytes, entries, first, 0)) {
+		hand = fitHand(hand, func(hand string) bool {
+			return len(hand) <= maxBytes/2 && strings.Count(hand, "\n") < MaxLines/2 && fits(render(hand, maxBytes, entries, 0, 0))
+		})
 	}
 	for _, w := range widths {
 		k := 0

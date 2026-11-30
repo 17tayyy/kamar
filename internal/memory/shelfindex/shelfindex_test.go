@@ -144,3 +144,19 @@ func TestWhatAPersonWroteIsCutWhenItLeavesNoRoomWithinTheSize(t *testing.T) {
 		t.Errorf("the cut is said %d times:\n%s", n, more)
 	}
 }
+
+func TestAMidSizedTextByHandStaysWholeWhileTheNotesFit(t *testing.T) {
+	var hand strings.Builder
+	hand.WriteString("# My notes\n")
+	for i := range 50 {
+		fmt.Fprintf(&hand, "Line %d written by hand, about something the agent should know before it starts.\n", i)
+	}
+	notes := []Entry{entry("retries", "Charges are not retried", note.Pitfall), entry("use-uv", "Run Python with uv", note.Preference)}
+	got := Build(hand.String(), notes, 0)
+	if !strings.HasPrefix(got, strings.TrimSpace(hand.String())+"\n\n<!-- kamar writes") || strings.Contains(got, "kamar cut") {
+		t.Errorf("a text by hand of %d bytes, over half the index, was cut though the notes fit:\n%s", hand.Len(), got)
+	}
+	if len(got) > DefaultMaxBytes || !strings.Contains(got, "\n- retries — Charges are not retried\n") || !strings.Contains(got, "\n- use-uv — Run Python with uv\n") {
+		t.Errorf("index of %d bytes =\n%s", len(got), got)
+	}
+}
