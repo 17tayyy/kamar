@@ -1,5 +1,5 @@
 import { CalendarClock, Pencil, Play, Power, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, changed, useData, type Machine, type Schedule, type ScheduleRun, type Status, type When } from "../api";
 import { at as clockAt, shortRepo } from "../format";
 import { locale, t, tn } from "../i18n";
@@ -255,6 +255,10 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
   const repo = draft.repo || repos[0] || "";
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const shown = whole || schedule;
+  // Its switch may change from the list while the panel is open.
+  useEffect(() => {
+    if (schedule) setDraft((d) => ({ ...d, on: schedule.on }));
+  }, [schedule?.on]);
 
   async function save() {
     if (busy) return;
