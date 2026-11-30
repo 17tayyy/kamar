@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,18 +29,22 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 	var agent, repoDir string
 	var detached bool
 	var shelves []string
-	kinds := []string{"session-start", "session-end", "pre-tool-use", "post-tool-use", "task-notes"}
+	kinds := []string{"session-start", "session-end", "pre-tool-use", "post-tool-use", "user-prompt-submit", "task-notes"}
 	cmd := &cobra.Command{
-		Use:   "hook session-start|session-end|pre-tool-use|post-tool-use",
+		Use:   "hook session-start|session-end|pre-tool-use|post-tool-use|user-prompt-submit",
 		Short: "Answer the hooks of Claude Code, Codex, Cursor and OpenCode with what the brain holds for them",
 		Long: "Answer the hooks of Claude Code, Codex, Cursor and OpenCode with what the brain holds for them.\n\n" +
 			"session-start  syncs the brain with kamar's server and tells the agent its memory: the\n" +
 			"               project's notes, the global preferences, the notes that leave work for a\n" +
-			"               deploy that happened and the ones kamar or its server found outdated.\n" +
+			"               deploy that happened and the ones kamar or its server found outdated;\n" +
+			"               to Claude Code, also how the kamar tasks the session follows stand.\n" +
 			"pre-tool-use   shows the notes that cite or apply to the file the agent is about to read\n" +
 			"               or change, pitfalls first.\n" +
 			"post-tool-use  says what a note the agent just wrote lacks for kamar to check and sync it.\n" +
 			"session-end    records the skills, commits the brain if it is a git repo and syncs it.\n" +
+			"user-prompt-submit\n" +
+			"               tells Claude Code what changed in the kamar tasks the session follows since\n" +
+			"               it was last told, here or by kamar watch, as kamar watch tells it.\n" +
 			"task-notes     is pre-tool-use for the agent of a kamar task, with the notes of its --shelf\n" +
 			"               shelves in the task's --brain for the files of its worktree, --repo.\n\n" +
 			"kamar's plugin for Claude Code (plugin/ in kamar's repository) installs them.",
@@ -77,10 +82,22 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				fmt.Fprint(cmd.OutOrStdout(), "{}")
 				return nil
 			}
+			session := cmp.Or(in.SessionID, os.Getenv("CLAUDE_CODE_SESSION_ID"))
+			if args[0] == "user-prompt-submit" {
+				if hook.Agent(agent) == hook.Claude {
+					fmt.Fprint(cmd.OutOrStdout(), promptContext(sessionTasks(cmd.Context(), session, false)))
+				}
+				return nil
+			}
 			env := hook.Env{Agent: hook.Agent(agent), Brain: *brain, Home: home}
 			if env.Repos, _, err = repos.LoadDefault(); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
 				return nil
+			}
+			var tasks chan []string
+			if args[0] == "session-start" && hook.Agent(agent) == hook.Claude {
+				tasks = make(chan []string, 1)
+				go func() { tasks <- sessionTasks(cmd.Context(), session, true) }()
 			}
 			switch args[0] {
 			case "pre-tool-use":
@@ -98,7 +115,16 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				env.Repo = func(ctx context.Context, in hook.Input) string { return sessionRepo(ctx, in, hook.Agent(agent)) }
 			}
 			if args[0] == "session-start" {
-				fmt.Fprint(cmd.OutOrStdout(), hook.SessionStart(cmd.Context(), in, env))
+				text := hook.SessionStart(cmd.Context(), in, env)
+				if tasks != nil {
+					if lines := <-tasks; len(lines) > 0 {
+						if text != "" {
+							text = strings.TrimRight(text, "\n") + "\n\n"
+						}
+						text += "kamar: the tasks this session follows:\n" + strings.Join(lines, "\n") + "\n"
+					}
+				}
+				fmt.Fprint(cmd.OutOrStdout(), text)
 				return nil
 			}
 			dropSecrets(in.SessionID)

@@ -73,6 +73,8 @@ This session hears only of the tasks it queued or follows, never of everything k
   while this session follows an issue, a repository, a project or all. If a task you follow goes on after it ended,
   as when you pass `answer_task` on a done task, run it again. It prints one line each time a task ends, waits or
   stops, and nothing for the rounds between.
+- Without a watch running, the same lines reach you as context with the user's next message, and when the session
+  starts or resumes, how each task it follows stands; whichever tells a line first, the other does not repeat it.
 - For a task you did not queue, `follow` it first, then make sure `kamar watch` runs; `follow` also takes an issue, a
   repository, a project or all, and `unfollow` stops any of them. `following` says what this session follows, and
   `status` and `list_tasks` with `followed` show only that.
