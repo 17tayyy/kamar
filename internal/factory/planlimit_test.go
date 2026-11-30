@@ -98,11 +98,16 @@ type planWaits struct {
 	calls   []int
 	waiting []time.Time
 	usage   []agent.Usage
+	// monotonic says a wait was for a time on the monotonic clock, which may run ahead of the plan's.
+	monotonic bool
 }
 
 // wire has f wait for the plan without a timer, keeping what it heard, and t tell of it.
 func (w *planWaits) wire(lf limitFake, f *Factory, t *Task) {
 	f.WaitPlan = func(ctx context.Context, until time.Time) error {
+		if until != until.Round(0) {
+			w.monotonic = true
+		}
 		w.until, w.calls = append(w.until, until), append(w.calls, lf.calls())
 		return nil
 	}
@@ -114,6 +119,9 @@ func (w *planWaits) wire(lf limitFake, f *Factory, t *Task) {
 // told that it waited and that it no longer did.
 func (w *planWaits) heard(t *testing.T, lf limitFake, frees time.Time) {
 	t.Helper()
+	if w.monotonic {
+		t.Error("the task waited for a time on the monotonic clock")
+	}
 	cut := lf.read("last-cut")
 	if len(w.until) != 1 || !w.until[0].Equal(frees) || strconv.Itoa(w.calls[0]) != cut {
 		t.Errorf("waits = %v after runs %v; the plan frees at %v and run %s was stopped", w.until, w.calls, frees, cut)
@@ -158,7 +166,7 @@ func TestAnAgentThePlansLimitStopsWaitsAndGoesOnInItsRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Agent.IsError || r.Rounds[0].Agent.Limited || r.Why != "" {
+	if !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Agent.IsError || r.Rounds[0].Agent.Limited || r.Rounds[0].Agent.Usage.Status == "rejected" || r.Why != "" {
 		t.Fatalf("report = %+v", r)
 	}
 	w.heard(t, lf, at)

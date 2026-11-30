@@ -1083,8 +1083,9 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	cancel()
 	// A run the plan's limit stopped is no failure: the task waits for the plan and the same run goes on in its session.
 	for t.planWait != nil && res.Limited && ctx.Err() == nil {
+		// On the wall clock, as the plan's time is: a monotonic reading would have the wait count on that clock.
 		until := res.Frees
-		if now := time.Now(); !until.After(now) {
+		if now := time.Now().Round(0); !until.After(now) {
 			until = now.Add(PlanRecheck)
 		}
 		t.planWait.limited(res, until)
@@ -1104,11 +1105,9 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
 		res.Tokens = res.Tokens.Add(prior.Tokens)
 		res.Duration += prior.Duration
+		// The stopped run's usage is not carried on: the plan took the run that went on.
 		if res.SessionID == "" {
 			res.SessionID = prior.SessionID
-		}
-		if res.Usage.Status == "" {
-			res.Usage = prior.Usage
 		}
 	}
 	return res, path, err
@@ -1150,6 +1149,7 @@ func (f Factory) waitPlan(ctx context.Context, until time.Time) error {
 		return f.WaitPlan(ctx, until)
 	}
 	// A timer counts on the monotonic clock, which may run ahead of the wall clock the plan's time is on.
+	until = until.Round(0)
 	for d := time.Until(until); d > 0; d = time.Until(until) {
 		timer := time.NewTimer(d)
 		select {
