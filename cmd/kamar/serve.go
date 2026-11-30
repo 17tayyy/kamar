@@ -173,6 +173,7 @@ func newServeCmd() *cobra.Command {
 			w.Exec.ShelvesFor = st.ShelvesFor
 			w.Exec.DecisionsFor = st.DecisionsFor
 			w.Exec.SetupFor = setupOf(cfg)
+			w.Exec.MCPFor = mcpOf(cfg)
 			w.Exec.VerifyFor = func(source string) string {
 				for _, rp := range cfg.Get().Repos {
 					if rp.Source == source {
@@ -435,6 +436,18 @@ func setupOf(cfg *config.Live) func(source string) string {
 			}
 		}
 		return ""
+	}
+}
+
+// mcpOf is the MCP servers of a repository as kamar's settings say now, which the agents of its tasks may use.
+func mcpOf(cfg *config.Live) func(source string) []config.MCPServer {
+	return func(source string) []config.MCPServer {
+		for _, rp := range cfg.Get().Repos {
+			if rp.Source == source {
+				return rp.MCP
+			}
+		}
+		return nil
 	}
 }
 

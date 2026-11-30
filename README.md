@@ -110,6 +110,28 @@ notify:
       project: "1"             # optional, as are environment, query (is:unresolved) and every (5m)
       environment: production
   ```
+- The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
+  command, on the server and on your computers alike; nothing else reaches them. Their headers
+  and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
+  you can read, outside the worktree, for as long as the task runs, and a task whose secret is
+  missing waits for it. They go in `kamar.yaml` or in the repository's settings, Agents:
+
+  ```yaml
+  repos:
+    - source: owner/name
+      mcp_servers:
+        - name: errors
+          type: http
+          url: https://errors.example.com/mcp
+          headers:
+            Authorization: Bearer ${ERRORS_TOKEN}
+        - name: docs
+          type: stdio
+          command: npx
+          args: ["-y", "some-mcp-server"]
+          env:
+            API_KEY: ${DOCS_KEY}
+  ```
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
   done with the proof of each point, what stays out and what is decided. It shows on the

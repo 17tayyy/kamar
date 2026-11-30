@@ -1060,6 +1060,10 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		c.Repos[i].Verify = strings.TrimSpace(in.Verify)
+		// The MCP servers change only when they come, as from an app older than them.
+		if in.MCP != nil {
+			c.Repos[i].MCP = mcpServers(in.MCP)
+		}
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}
 		rel := config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch), Sections: c.Repos[i].Release.Sections, Files: c.Repos[i].Release.Files,
@@ -1098,6 +1102,28 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+}
+
+// mcpServers are the MCP servers given, trimmed, nil when there are none.
+func mcpServers(in []config.MCPServer) []config.MCPServer {
+	var out []config.MCPServer
+	trimmed := func(m map[string]string) map[string]string {
+		var t map[string]string
+		for k, v := range m {
+			if k = strings.TrimSpace(k); k != "" {
+				if t == nil {
+					t = map[string]string{}
+				}
+				t[k] = strings.TrimSpace(v)
+			}
+		}
+		return t
+	}
+	for _, m := range in {
+		out = append(out, config.MCPServer{Name: strings.TrimSpace(m.Name), Type: strings.TrimSpace(m.Type), URL: strings.TrimSpace(m.URL),
+			Command: strings.TrimSpace(m.Command), Args: nonEmpty(m.Args), Headers: trimmed(m.Headers), Env: trimmed(m.Env)})
+	}
+	return out
 }
 
 // nonEmpty is the lines given, trimmed, without the empty ones.
