@@ -376,6 +376,20 @@ which is, one by one:
 go vet ./...
 go test ./...
 cd web && pnpm install --frozen-lockfile && pnpm run check
+go run ./scripts/pluginversion origin/main
+```
+
+The last one, the `plugin` job of a pull request, fails when the branch changes something
+under `plugin/` against where it left the base and `version` in
+`plugin/.claude-plugin/plugin.json` is not greater (semver) than the base's: `claude plugin
+update` compares that version, and a computer that installed the plugin from a marketplace
+would keep the old files. It lists the files that changed and the version to set. If
+`.claude-plugin/marketplace.json` gives the plugin a version, it has to be the same. It counts
+uncommitted and new files too. `make plugin-version` runs it alone, against `origin/main` or
+`BASE=<ref>`; as a kamar gate:
+
+```yaml
+- plugin= make plugin-version
 ```
 
 On a push to `main`, once those pass, the `build` job runs `make server` with the version
