@@ -14,6 +14,7 @@ import (
 // lives on in the pull request and GitHub's branch.
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
+	dropMCP(f.Data, id)
 	err := f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
 		PublicBranchOf(id, ""), publicPrefix+"*-"+branchToken(id))
 	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.

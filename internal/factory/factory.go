@@ -365,6 +365,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 		r.Question, r.Secret = question, name
 		return r, nil
 	}
+	f.SweepMCP()
 	if path, err := f.writeMCP(r.ID, t); err != nil {
 		return r, fmt.Errorf("writing the config of its MCP servers: %w", err)
 	} else if path != "" {

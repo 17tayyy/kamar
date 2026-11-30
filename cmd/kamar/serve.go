@@ -114,6 +114,7 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			f.SweepMCP()
 			if cfg, err = config.Open(""); err != nil {
 				return err
 			}

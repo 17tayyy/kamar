@@ -3,7 +3,9 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -144,5 +146,46 @@ func TestAMissingSecretOfAnMCPServerLeavesTheTaskWaitingForIt(t *testing.T) {
 	again, err := f.Run(context.Background(), task)
 	if err != nil || again.Secret != "ERRORS_TOKEN" || len(again.Rounds) != len(r.Rounds) || again.Worktree != r.Worktree {
 		t.Errorf("a task that goes on once its secret is gone: %+v, %v", again, err)
+	}
+}
+
+func TestTheConfigsOfMCPServersADeadProcessLeftGoAndATasksGoWithItsCleanup(t *testing.T) {
+	f := Factory{Data: t.TempDir()}
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.Data, "mcp")
+	os.MkdirAll(dir, 0o700)
+	write := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	left := write(fmt.Sprintf("%d-t1.json", dead.Process.Pid))
+	odd := write("t2.json")
+	mine := write(fmt.Sprintf("%d-t3.json", os.Getpid()))
+	other := write(fmt.Sprintf("%d-t4.json", os.Getppid()))
+	f.SweepMCP()
+	for _, p := range []string{left, odd} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s, of no process running, is still there", filepath.Base(p))
+		}
+	}
+	for _, p := range []string{mine, other} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s, of a process that runs, went: %v", filepath.Base(p), err)
+		}
+	}
+	if err := f.Cleanup(context.Background(), t.TempDir(), "t3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mine); !os.IsNotExist(err) {
+		t.Errorf("the task's config stays after its cleanup")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("another task's config went with t3's cleanup: %v", err)
 	}
 }
