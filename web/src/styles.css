@@ -17495,8 +17495,8 @@ a.ch-said-chip:hover {
   }
 
   .sch-end {
-    flex-direction: row;
-    gap: 10px;
+    align-items: flex-start;
+    gap: 2px;
     width: 100%;
     max-width: none;
     padding-left: 46px;
