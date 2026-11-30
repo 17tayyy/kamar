@@ -199,6 +199,40 @@ func (b Brain) Notes(shelf string, archived bool, query string) ([]Summary, erro
 	return out, nil
 }
 
+// Typed is Notes for a search box that searches as one types: those the search finds, the best first, then those
+// that hold every piece of the query inside any word, as a word being typed or the end of one does, the most recently
+// changed first.
+func (b Brain) Typed(shelf string, archived bool, query string) ([]Summary, error) {
+	found, err := b.Notes(shelf, archived, query)
+	pieces := strings.Fields(search.Fold(query))
+	if err != nil || len(pieces) == 0 {
+		return found, err
+	}
+	files, err := b.Store.BrainFiles()
+	if err != nil {
+		return nil, err
+	}
+	content := map[string]string{}
+	for _, f := range files {
+		content[f.Path] = search.Fold(string(f.Content) + " " + f.Path)
+	}
+	all, err := b.Notes(shelf, archived, "")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, n := range found {
+		seen[n.Path] = true
+	}
+	for _, n := range all {
+		text := content[n.Path]
+		if !seen[n.Path] && !slices.ContainsFunc(pieces, func(p string) bool { return !strings.Contains(text, p) }) {
+			found = append(found, n)
+		}
+	}
+	return found, nil
+}
+
 // Detail is a note as its page shows it: the file, what it says, and its versions.
 type Detail struct {
 	Summary
