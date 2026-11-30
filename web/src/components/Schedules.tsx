@@ -44,18 +44,27 @@ export function whenText(w: When): string {
   }
 }
 
-const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+// zoneOf is a time zone the browser knows, as the settings name it; none, the browser's own, when it knows no such zone.
+function zoneOf(zone?: string): string | undefined {
+  try {
+    if (zone) new Intl.DateTimeFormat(undefined, { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+}
 
-// dayAt is a moment as a day and its time: today, tomorrow, or the weekday and date.
-function dayAt(when: string): string {
+const dayOf = (d: Date, timeZone?: string) => d.toLocaleDateString("en-CA", { timeZone });
+
+// dayAt is a moment as a day and its time in the time zone of the settings: today, tomorrow, or the weekday and date.
+function dayAt(when: string, zone?: string): string {
+  const timeZone = zoneOf(zone);
   const d = new Date(when);
   const now = new Date();
-  const time = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-  if (sameDay(d, now)) return t("sched.today", { time });
-  const tomorrow = new Date(now);
-  tomorrow.setDate(now.getDate() + 1);
-  if (sameDay(d, tomorrow)) return t("sched.tomorrow", { time });
-  return d.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" }) + ", " + time;
+  const time = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZone });
+  if (dayOf(d, timeZone) === dayOf(now, timeZone)) return t("sched.today", { time });
+  if (dayOf(d, timeZone) === dayOf(new Date(now.getTime() + 24 * 3600 * 1000), timeZone)) return t("sched.tomorrow", { time });
+  return d.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short", timeZone }) + ", " + time;
 }
 
 type Tone = "green" | "yellow" | "red" | "gray";
@@ -168,9 +177,9 @@ function Row({ s, on, onEdit }: { s: Schedule; on: boolean; onEdit: () => void }
       <div className="sch-end">
         <span className="sch-last">
           <span className="ui-dot" style={{ background: last ? `var(--${last.tone === "gray" ? "text-4" : last.tone})` : "var(--text-4)" }} />
-          {s.last ? `${dayAt(s.last.at)}: ${last!.text}` : t("sched.never")}
+          {s.last ? `${dayAt(s.last.at, s.zone)}: ${last!.text}` : t("sched.never")}
         </span>
-        <span className="sch-next">{!s.on ? t("sched.off") : s.next ? t("sched.next", { at: dayAt(s.next) }) : "—"}</span>
+        <span className="sch-next">{!s.on ? t("sched.off") : s.next ? t("sched.next", { at: dayAt(s.next, s.zone) }) : "—"}</span>
       </div>
     </div>
   );
@@ -422,7 +431,7 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
                     {r.by === "hand" && <span className="sch-hint"> · {t("sched.byHand")}</span>}
                   </span>
                   <span className="sch-run-at" title={clockAt(r.at)}>
-                    {dayAt(r.at)}
+                    {dayAt(r.at, shown?.zone)}
                   </span>
                 </div>
               );
