@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Bot,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -72,6 +73,7 @@ type WaitType = "others" | "releases" | "kamar" | "questions";
 export type Wait =
   | { key: string; type: WaitType; repo?: string; kind: "pull"; at: string; pull: PullLine }
   | { key: string; type: WaitType; repo?: string; kind: "ask" | "task"; at: string; task: TaskLine }
+  | { key: string; type: WaitType; repo?: string; kind: "scheduled"; at: string; task: TaskLine }
   | { key: string; type: WaitType; repo?: string; kind: "proposal"; at: string; proposal: Proposal }
   | { key: string; type: WaitType; repo?: string; kind: "setup"; at: string; setup: SuggestionLine }
   | { key: string; type: WaitType; repo?: string; kind: "chat"; at: string; chat: ClaudeChat & { asks: NonNullable<ClaudeChat["asks"]> } }
@@ -192,6 +194,8 @@ export function useInbox(on: boolean): InboxData {
         all.push({ key: `ask:${task.id}:${task.question || task.secret || ""}`, type: "questions", repo: task.repo, kind: "ask", at: task.ended || task.created, task });
       for (const task of status.ended_last_day.filter((x) => x.state === "needs_human" && kept(x.repo)))
         all.push({ key: `task:${task.id}:${task.ended || ""}`, type: "questions", repo: task.repo, kind: "task", at: task.ended || task.created, task });
+      for (const task of (status.asking_ok || []).filter((x) => kept(x.repo)))
+        all.push({ key: `scheduled:${task.id}`, type: "questions", repo: task.repo, kind: "scheduled", at: task.created, task });
       for (const p of status.proposals_waiting || []) {
         const proposal = whole?.find((w) => w.id === p.id) || p;
         all.push({ key: `proposal:${p.id}`, type: "questions", kind: "proposal", at: p.created, proposal });
@@ -1093,6 +1097,7 @@ function openPath(i: Item): string | undefined {
     case "pull":
       return pullPath(w.pull.pull);
     case "ask":
+    case "scheduled":
       return "/tasks/" + w.task.id;
     case "chat":
       return "/chat/" + w.chat.id;
@@ -1117,6 +1122,8 @@ function titleOf(w: Wait): string {
       return w.task.secret && !w.task.question ? t("inbox.ask.secret", { name: w.task.secret }) : w.task.decision?.question || w.task.question || firstLine(w.task.task);
     case "task":
       return firstLine(w.task.task);
+    case "scheduled":
+      return t("inbox.scheduled.title", { task: firstLine(w.task.task) });
     case "proposal":
       return w.proposal.why;
     case "chat":
@@ -1283,6 +1290,23 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
         />
       );
     }
+    case "scheduled":
+      return (
+        <Row
+          id={w.key}
+          on={on}
+          icon={CalendarClock}
+          tone="accent"
+          title={titleOf(w)}
+          sub={
+            <>
+              {shortRepo(w.task.repo)} · {t("inbox.scheduled.sub", { name: w.task.scheduled?.name || w.task.scheduled?.id || "" })}
+            </>
+          }
+          at={w.at}
+          onPick={pick}
+        />
+      );
     case "proposal":
       return <Row id={w.key} on={on} icon={Sparkle} tone="accent" title={w.proposal.why} sub={tn("inbox.why.proposal", w.proposal.items.length)} at={w.at} onPick={pick} />;
     case "setup":
@@ -1469,6 +1493,8 @@ function Quick({ w, focus, onClose, onMerged, mergeRef, onHide, onAnswer }: { w:
           </div>
         </>
       );
+    case "scheduled":
+      return <ScheduledQuick task={w.task} onClose={onClose} />;
     case "release":
       return <ReleaseQuick w={w} onClose={onClose} />;
     case "decisions":
@@ -1485,6 +1511,48 @@ function Quick({ w, focus, onClose, onMerged, mergeRef, onHide, onAnswer }: { w:
         </>
       );
   }
+}
+
+// ScheduledQuick is a task a scheduled task made that waits for the user's OK: start it, or leave it cancelled.
+function ScheduledQuick({ task, onClose }: { task: TaskLine; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const name = task.scheduled?.name || task.scheduled?.id || "";
+  async function decide(start: boolean) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (start) await api(`/tasks/${task.id}/start`, {});
+      else await api(`/tasks/${task.id}/cancel`, { reason: t("inbox.scheduled.reason") });
+      changed();
+      toast(start ? t("inbox.scheduled.started") : t("inbox.scheduled.skipped"), { sub: firstLine(task.task) });
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <QuickHead icon={CalendarClock} tone="accent" crumb={shortRepo(task.repo)} strong={name} to={"/tasks/" + task.id} onClose={onClose} />
+      <div className="ib-quick-body">
+        <h2>{firstLine(task.task)}</h2>
+        <div className="ib-quick-meta">
+          <span>{t("inbox.ref.task", { id: task.id })}</span>
+          <span>{t("inbox.scheduled.sub", { name })}</span>
+        </div>
+        <p className="ib-sched-ask">{t("inbox.scheduled.ask", { name })}</p>
+        <Markdown text={task.task} />
+      </div>
+      <div className="ib-quick-foot">
+        <button className="btn ib-foot-btn" disabled={busy} onClick={() => decide(false)}>
+          {t("inbox.scheduled.skip")}
+        </button>
+        <button className="btn primary ib-foot-btn" disabled={busy} onClick={() => decide(true)}>
+          {t("inbox.scheduled.start")}
+        </button>
+      </div>
+    </>
+  );
 }
 
 // Conditions are what a pull request of one of kamar's tasks must meet to merge by itself, in the order kamar checks

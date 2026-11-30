@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
+import { CalendarClock, ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, changed, useData, usePaged, type AutostartLook, type Machine, type Metrics, type Outlook, type Status, type TaskLine, type TaskState } from "../api";
+import { api, changed, useData, usePaged, type AutostartLook, type Machine, type Metrics, type Outlook, type Schedule, type Status, type TaskLine, type TaskState } from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
@@ -17,10 +17,11 @@ import { stopTasks } from "../components/StopTask";
 import { Topbar } from "../components/Topbar";
 import { pct, short, shortRepo, stopText, whyText } from "../format";
 import { t, tn } from "../i18n";
-import { link } from "../router";
+import { link, navigate, query, usePath } from "../router";
 import { contextMenu } from "../components/ContextMenu";
 import { FactoryBar } from "../components/FactoryBar";
 import { StartChips } from "../components/StartPanel";
+import { Schedules } from "../components/Schedules";
 
 // The groups go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
 // review, done once merged, and what stopped short, last. The list shows each; the board puts the queued with the
@@ -244,6 +245,12 @@ function saved(): "list" | "board" {
 
 export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const project = useProject();
+  usePath();
+  // The tab of the scheduled tasks, and the one its panel edits, go in the address.
+  const scheduling = query("tab") === "schedules";
+  const editing = query("schedule") || undefined;
+  const { data: schedules } = useData<Schedule[]>("/schedules");
+  const edit = (id?: string) => navigate("/tasks?tab=schedules" + (id ? "&schedule=" + encodeURIComponent(id) : ""), true);
   const [q, setQ] = useState("");
   const [words, setWords] = useState("");
   const [repo, setRepo] = useState("");
@@ -355,22 +362,48 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
 
   const stoppedN = shown.filter(stopped).length;
 
+  const tabBar = (
+    <div className="wb-tabs" role="tablist">
+      {tabs.map((x) => (
+        <button
+          key={x.key}
+          role="tab"
+          aria-selected={!scheduling && tab === x.key}
+          className={!scheduling && tab === x.key ? "on" : ""}
+          onClick={() => {
+            setTab(x.key);
+            if (scheduling) navigate("/tasks", true);
+          }}
+        >
+          {x.key === "linear" && <span className="wb-linear" />}
+          {x.label()}
+          <span className="wb-n">{tasks ? count(x.key) + (paged.more ? "+" : "") : ""}</span>
+        </button>
+      ))}
+      <button role="tab" aria-selected={scheduling} className={scheduling ? "on" : ""} onClick={() => edit()}>
+        <CalendarClock size={13} />
+        {t("tasks.tab.schedules")}
+        <span className="wb-n">{schedules ? schedules.length : ""}</span>
+      </button>
+    </div>
+  );
+
+  if (scheduling)
+    return (
+      <>
+        <Topbar crumbs={[t("nav.tasks")]} after={tabBar}>
+          <button className="btn primary" onClick={() => edit("new")} aria-label={t("sched.new")}>
+            <Plus size={14} className="mobile-only" /> <span className="desktop-only">{t("sched.new")}</span>
+          </button>
+        </Topbar>
+        <FactoryBar look={look} plan={status?.plan} onChange={relook} />
+        <Schedules editing={editing} onEdit={edit} />
+      </>
+    );
+
   return (
     <>
-      <Topbar
-        crumbs={[t("nav.tasks")]}
-        after={
-          <div className="wb-tabs" role="tablist">
-            {tabs.map((x) => (
-              <button key={x.key} role="tab" aria-selected={tab === x.key} className={tab === x.key ? "on" : ""} onClick={() => setTab(x.key)}>
-                {x.key === "linear" && <span className="wb-linear" />}
-                {x.label()}
-                <span className="wb-n">{tasks ? count(x.key) + (paged.more ? "+" : "") : ""}</span>
-              </button>
-            ))}
-          </div>
-        }
-      >
+      <Topbar crumbs={[t("nav.tasks")]} after={tabBar}>
         <div className="seg inline">
           <button className={view === "list" ? "on" : ""} onClick={() => choose("list")} aria-label={t("tasks.list")} title={t("tasks.list")}>
             <List size={14} />
