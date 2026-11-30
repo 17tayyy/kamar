@@ -17,6 +17,7 @@ import { ChatFiles, page, ThreadAsk, ThreadChat, ThreadView, useSteady } from ".
 import { contextMenu } from "../components/ContextMenu";
 import { byPlace, toolsOf } from "../chatmenu";
 import { withMentions } from "../mention";
+import { hasRoom, roomMachines, roomState, serverName, type RoomMachine } from "../room";
 import { usePhone } from "./Settings";
 import { Keys } from "../components/Keys";
 import { Orbit } from "../components/Orbit";
@@ -46,10 +47,11 @@ function useChatSettings(): ChatSettings | undefined {
   return s;
 }
 
-// Room is how many conversations and tasks take the slots of each place a conversation may run.
+// Room is how many conversations and tasks take the slots of each place a conversation may run, and what kamar's server
+// is called among them.
 interface Room {
-  machines: { name: string; online: boolean; seen?: string; used: number; slots: number }[];
-  server: { used: number; slots: number };
+  machines: RoomMachine[];
+  server: { used: number; slots: number; name: string };
 }
 
 function useRoom(chats: ClaudeChat[] | undefined): Room | undefined {
@@ -60,11 +62,18 @@ function useRoom(chats: ClaudeChat[] | undefined): Room | undefined {
   if (!machines || !settings) return undefined;
   const all = [...(chats || []), ...(archived || [])];
   const running = (where: string) => all.filter((c) => c.running && c.machine === where).length;
+  const listed = roomMachines(machines, running);
   return {
-    machines: machines.map((m) => ({ name: m.name, online: m.online, seen: m.seen, used: m.running + running(m.name), slots: m.slots })),
-    server: { used: running(""), slots: settings.server_slots },
+    machines: listed,
+    server: { used: running(""), slots: settings.server_slots, name: serverName(listed, t("chat.server"), t("chat.kamarServer")) },
   };
 }
+
+const roomWords = {
+  off: t("chat.off"),
+  updating: (n: number) => t("chat.updating", { n }),
+  used: (n: number, of: number) => t("chat.slotsUsed", { n, of }),
+};
 
 const days = ["today", "yesterday", "week", "earlier"] as const;
 const dayKeys: Record<(typeof days)[number], Key> = { today: "chat.today", yesterday: "chat.yesterday", week: "chat.week", earlier: "chat.earlier" };
@@ -154,12 +163,12 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
             <div key={m.name} className="ch-room-row">
               <span className={"ch-dot" + (m.online ? " on" : "")} />
               <span className="ch-room-name">{m.name}</span>
-              <span>{m.online ? t("chat.slotsUsed", { n: m.used, of: m.slots }) : t("chat.off")}</span>
+              <span>{roomState(m, roomWords)}</span>
             </div>
           ))}
           <div className="ch-room-row">
             <span className={"ch-dot" + (room.server.slots > 0 ? " on" : "")} />
-            <span className="ch-room-name">{t("chat.server")}</span>
+            <span className="ch-room-name">{room.server.name}</span>
             <span>{t("chat.slotsUsed", { n: room.server.used, of: room.server.slots })}</span>
           </div>
         </div>
@@ -618,9 +627,10 @@ function NewChat({ waiting }: { waiting: number }) {
   const box = useBox(settings?.attach_mb || 20);
   const drop = useDrop(box);
   const permission = mode || settings?.permission || "auto";
-  const free = room?.machines.find((m) => m.online && m.used < m.slots);
+  const free = room?.machines.find(hasRoom);
   const off = room?.machines.filter((m) => !m.online) || [];
-  const full = room?.machines.filter((m) => m.online && m.used >= m.slots) || [];
+  const updating = room?.machines.filter((m) => m.online && m.updating) || [];
+  const full = room?.machines.filter((m) => m.online && !m.updating && m.used >= m.slots) || [];
   const on = where === "server" ? !!room && room.server.slots > 0 : where ? !!room?.machines.find((m) => m.name === where)?.online : !!free || (!!room && room.server.slots > 0);
   const goesToServer = !!room && room.machines.length > 0 && (where === "server" || (!where && !free));
 
@@ -649,9 +659,15 @@ function NewChat({ waiting }: { waiting: number }) {
     ...(room?.machines || []).map((m) => ({
       value: m.name,
       label: m.name,
-      hint: !m.online ? (m.seen ? t("chat.offSince", { when: at(m.seen) }) : t("chat.off")) : t("chat.slotsFree", { n: Math.max(0, m.slots - m.used), of: m.slots }),
+      hint: !m.online
+        ? m.seen
+          ? t("chat.offSince", { when: at(m.seen) })
+          : t("chat.off")
+        : m.updating
+          ? t("chat.updating", { n: m.used })
+          : t("chat.slotsFree", { n: Math.max(0, m.slots - m.used), of: m.slots }),
     })),
-    { value: "server", label: t("chat.server"), hint: room ? t("chat.slotsFree", { n: Math.max(0, room.server.slots - room.server.used), of: room.server.slots }) : "" },
+    { value: "server", label: room?.server.name || t("chat.server"), hint: room ? t("chat.slotsFree", { n: Math.max(0, room.server.slots - room.server.used), of: room.server.slots }) : "" },
   ];
   const repoOptions: Option[] = [{ value: "", label: "~", hint: t("chat.home") }, ...(status?.repos || []).map((r) => ({ value: r.source, label: shortRepo(r.repo), hint: r.repo }))];
   const modeOptions: Option[] = (settings?.modes || ["auto"]).map((m) => ({ value: m, label: t("chat.permission", { mode: modeName(m) }) }));
@@ -678,7 +694,7 @@ function NewChat({ waiting }: { waiting: number }) {
             <img className="ch-new-mark" src="/icon.svg" alt="" />
             <h1>{name ? t("chat.hello", { name }) : t("chat.helloNoName")}</h1>
             {sub.length > 0 && <p className="ch-new-sub">{sub.join(" · ")}</p>}
-            {goesToServer && (off.length > 0 || full.length > 0) && (
+            {goesToServer && (off.length > 0 || updating.length > 0 || full.length > 0) && (
               <div className="ch-warn">
                 <Server size={15} />
                 <span>
@@ -687,7 +703,9 @@ function NewChat({ waiting }: { waiting: number }) {
                       ? off[0].seen
                         ? t("chat.warnOffSince", { machine: off[0].name, when: at(off[0].seen) })
                         : t("chat.warnOff", { machine: off[0].name })
-                      : t("chat.warnFull", { machine: full[0].name })}
+                      : updating.length > 0
+                        ? t("chat.warnUpdating", { machine: updating[0].name })
+                        : t("chat.warnFull", { machine: full[0].name })}
                   </b>{" "}
                   {t("chat.warnServer")}
                 </span>

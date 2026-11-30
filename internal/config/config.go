@@ -336,7 +336,10 @@ type Update struct {
 	// MaxHold is the longest kamar keeps its server from starting tasks and conversations while it waits for those
 	// that run there to end, to update itself.
 	MaxHold string `yaml:"max_hold,omitempty" json:"max_hold"`
-	API     string `yaml:"api,omitempty" json:"api,omitempty"`
+	// MachineHold is the longest one of the user's computers that runs an older kamar than the server's takes no new
+	// tasks, while it ends those it runs to update itself.
+	MachineHold string `yaml:"machine_hold,omitempty" json:"machine_hold"`
+	API         string `yaml:"api,omitempty" json:"api,omitempty"`
 }
 
 // What kamar serve updates itself from, and how often, unless kamar.yaml says otherwise.
@@ -346,6 +349,7 @@ const (
 	DefaultUpdateEvery  = 5 * time.Minute
 	DefaultUpdateWait   = 30 * time.Minute
 	DefaultUpdateHold   = 15 * time.Minute
+	DefaultMachineHold  = time.Hour
 )
 
 // From is the repository the builds come from, as owner/name, and their branch.
@@ -383,6 +387,14 @@ func (u Update) Hold() time.Duration {
 		return d
 	}
 	return DefaultUpdateHold
+}
+
+// ComputerHold is the longest a computer that runs an older kamar than the server's takes no new tasks, to update.
+func (u Update) ComputerHold() time.Duration {
+	if d, err := time.ParseDuration(u.MachineHold); err == nil && d >= 0 {
+		return d
+	}
+	return DefaultMachineHold
 }
 
 // Learns says whether the agents of tasks say at the end what they learned.

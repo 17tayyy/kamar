@@ -191,8 +191,8 @@ function ended(when: string): string {
 
 function MachineCard({ m }: { m: Machine }) {
   const free = Math.max(m.slots - m.running, 0);
-  const state = !m.online ? "off" : m.slots === 0 ? "none" : free > 0 ? "free" : "busy";
-  const tone: Tone = state === "off" ? "gray" : state === "busy" ? "orange" : "green";
+  const state = m.updating ? "updating" : !m.online ? "off" : m.slots === 0 ? "none" : free > 0 ? "free" : "busy";
+  const tone: Tone = state === "off" ? "gray" : state === "busy" || state === "updating" ? "orange" : "green";
   return (
     <div className="ag-card card">
       <div className="ag-card-head">

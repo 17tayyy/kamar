@@ -249,6 +249,12 @@ kamar says the version expected, puts `dist/` in the data folder, renames the ne
 own program, keeping the one before as `<program>.prev`, and runs it in its stead. The new kamar
 lets the server start its own tasks again once it answers.
 
+Your computers follow it. One whose kamar is older than the server's, on a system the server has
+kamar for, takes no new tasks, also on the first time it asks after starting: it ends those it
+runs, updates and goes on. Its tasks, and those you start there, wait in its queue meanwhile, and
+the web shows it as updating. It waits so for up to `update.machine_hold` (1h by default, also
+in Settings, Server); past that it takes tasks again and updates as soon as it is free.
+
 A version that does not answer within two minutes, stops before it does, or starts a fourth
 time while on trial, as when systemd restarts it again and again, gives way to the one before,
 with its `dist/`, and is never installed again. The log says `updated itself to …` and `rolled

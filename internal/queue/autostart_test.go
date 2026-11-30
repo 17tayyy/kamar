@@ -350,3 +350,62 @@ func TestTaskWithoutAComputerGoesWhereTheSettingsSay(t *testing.T) {
 		t.Fatalf("a task with no computer, with the settings saying desk: %s on %q", got.State, got.Machine)
 	}
 }
+
+func TestTaskForAComputerThatUpdatesWaitsForIt(t *testing.T) {
+	set := config.Autostart{On: true, Fallback: config.FallbackServer}
+	s, a := autostart(t, &set)
+	a.Agents = 1
+	d, _, err := s.AddDevice("desk (worker)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMachine(d.ID, "desk", 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetUpdating(d.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	ms, _ := s.Machines()
+	seen := ms[0].Seen
+	task, err := s.Add(store.Task{Source: "/src", Text: "one", State: store.Backlog, Start: store.Auto, Machine: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// While it updates, it is neither off nor a reason to go to the server, also while its kamar restarts.
+	for _, at := range []time.Time{seen.Add(time.Second), seen.Add(store.MachineGone + time.Second)} {
+		look := pass(t, a, at)
+		if got := stateOf(t, s, task.ID); got.State != store.Backlog || look.Tasks[0].Waits != WaitsUpdate || look.Tasks[0].Machine != "desk" {
+			t.Fatalf("with the computer updating, at %s: %s, %+v", at.Sub(seen), got.State, look.Tasks)
+		}
+		if look.Slots[1].Machine != "desk" || !look.Slots[1].Updating || !look.Slots[1].Online {
+			t.Fatalf("the computer's slots: %+v", look.Slots)
+		}
+	}
+	// Gone for long, it is off, and the fallback takes its task.
+	pass(t, a, seen.Add(store.UpdateGone+time.Second))
+	if got := stateOf(t, s, task.ID); got.State != store.Queued || got.Machine != "" {
+		t.Fatalf("with the computer gone: %s on %q", got.State, got.Machine)
+	}
+	// Back and updated, it takes the next one.
+	two, _ := s.Add(store.Task{Source: "/src", Text: "two", State: store.Backlog, Start: store.Auto, Machine: "desk"})
+	s.SetUpdating(d.ID, false)
+	s.SetMachine(d.ID, "desk", 2)
+	ms, _ = s.Machines()
+	pass(t, a, ms[0].Seen.Add(time.Second))
+	if got := stateOf(t, s, two.ID); got.State != store.Queued || got.Machine != "desk" {
+		t.Errorf("once updated: %s on %q", got.State, got.Machine)
+	}
+}
+
+func TestAComputerOnlyForSessionsIsNoPlaceForATask(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	d, _, _ := s.AddDevice("laptop (worker)")
+	s.SetMachine(d.ID, "laptop", 0)
+	ms, _ := s.Machines()
+	task, _ := s.Add(store.Task{Source: "/src", Text: "one", State: store.Backlog, Start: store.Auto, Machine: "laptop"})
+	look := pass(t, a, ms[0].Seen.Add(time.Second))
+	if got := stateOf(t, s, task.ID); got.State != store.Backlog || look.Tasks[0].Waits != WaitsMachine || len(look.Slots) != 1 {
+		t.Errorf("a task for a computer only for sessions: %s, %+v, %+v", got.State, look.Tasks, look.Slots)
+	}
+}

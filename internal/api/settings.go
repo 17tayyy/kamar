@@ -407,7 +407,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Inbox   *config.InboxReview `json:"inbox_review"`
 		Alone   *config.Autostart   `json:"autostart"`
 		Update  *struct {
-			MaxHold string `json:"max_hold"`
+			MaxHold     *string `json:"max_hold"`
+			MachineHold *string `json:"machine_hold"`
 		} `json:"update"`
 	}
 	if err := read(r, &in); err != nil {
@@ -482,10 +483,15 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if u := in.Update; u != nil {
-		u.MaxHold = strings.TrimSpace(u.MaxHold)
-		if d, err := time.ParseDuration(u.MaxHold); u.MaxHold != "" && (err != nil || d < 0 || d > 24*time.Hour) {
-			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time from 0 to 24h, such as 15m", u.MaxHold))
-			return
+		for _, hold := range []*string{u.MaxHold, u.MachineHold} {
+			if hold == nil {
+				continue
+			}
+			*hold = strings.TrimSpace(*hold)
+			if d, err := time.ParseDuration(*hold); *hold != "" && (err != nil || d < 0 || d > 24*time.Hour) {
+				fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time from 0 to 24h, such as 15m", *hold))
+				return
+			}
 		}
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
@@ -548,10 +554,16 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 				c.Chat.Dictation = in.Chat.Dictation
 			}
 		}
-		if u := in.Update; u != nil {
-			c.Update.MaxHold = u.MaxHold
-			if d, err := time.ParseDuration(u.MaxHold); err == nil && d == config.DefaultUpdateHold {
+		if u := in.Update; u != nil && u.MaxHold != nil {
+			c.Update.MaxHold = *u.MaxHold
+			if d, err := time.ParseDuration(*u.MaxHold); err == nil && d == config.DefaultUpdateHold {
 				c.Update.MaxHold = ""
+			}
+		}
+		if u := in.Update; u != nil && u.MachineHold != nil {
+			c.Update.MachineHold = *u.MachineHold
+			if d, err := time.ParseDuration(*u.MachineHold); err == nil && d == config.DefaultMachineHold {
+				c.Update.MachineHold = ""
 			}
 		}
 		if in.OOM != nil {

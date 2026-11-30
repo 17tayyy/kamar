@@ -1221,7 +1221,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
 	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes"}, nil
+		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
 }
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1248,7 +1248,7 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err := s.Store.Begin(t.ID, machine); err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes"}, nil
+	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}, nil
 }
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1328,6 +1328,24 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	return s.taskLine(ctx, t), nil
 }
 
+// updating is what to say of a task for machine while that computer updates kamar, when it does: the task waits in its
+// queue until then.
+func (s *Server) updating(machine string) string {
+	if machine == "" {
+		return ""
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return ""
+	}
+	for _, m := range ms {
+		if m.Name == machine && m.UpdatingNow(time.Now()) {
+			return "; " + m.Name + " is updating kamar, so it takes no new tasks for now: this one waits in its queue and starts there once it is updated"
+		}
+	}
+	return ""
+}
+
 // Machine reads where a task is to run: "" or "server" for kamar's server, or the name of one of the user's
 // computers that kamar knows.
 func (s *Server) Machine(name string) (string, error) {
@@ -1342,12 +1360,12 @@ func (s *Server) Machine(name string) (string, error) {
 	var names []string
 	for _, m := range ms {
 		if strings.EqualFold(m.Name, name) {
-			if m.Slots == 0 {
+			if !m.Worker() {
 				return "", fmt.Errorf("%s takes no tasks: it is connected for Claude Code's sessions, and runs no kamar worker", m.Name)
 			}
 			return m.Name, nil
 		}
-		if m.Slots > 0 {
+		if m.Worker() {
 			names = append(names, m.Name)
 		}
 	}

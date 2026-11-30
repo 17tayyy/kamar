@@ -101,6 +101,8 @@ type Server struct {
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
 	// Review, when set, prepares the review of the inbox, as the factory does.
 	Review func(ctx context.Context, in factory.ReviewInput) (factory.InboxReview, error)
+	// Now, when set, is the time, as in tests.
+	Now func() time.Time
 
 	ctx          context.Context
 	turns        sync.WaitGroup
