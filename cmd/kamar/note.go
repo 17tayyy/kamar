@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/link"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/repos"
+	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func newNoteCmd(home string, brainDir *string) *cobra.Command {
@@ -55,7 +56,7 @@ func newNoteShowCmd(home string, brainDir *string) *cobra.Command {
 				fmt.Fprintln(out, "\narchived: kamar check leaves it alone; kamar note unarchive brings it back")
 				return nil
 			}
-			rep, err := checkNote(cmd, *brainDir, rel)
+			rep, err := checkNote(cmd, *brainDir, rel, nil)
 			if err != nil {
 				return err
 			}
@@ -233,7 +234,7 @@ func newNoteWriteCmd(brainDir *string) *cobra.Command {
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "wrote", rel)
 			printRelated(cmd.OutOrStdout(), g, filepath.ToSlash(rel), n)
-			rep, err := checkNote(cmd, *brainDir, rel)
+			rep, err := checkNote(cmd, *brainDir, rel, nil)
 			if err != nil {
 				return err
 			}
@@ -288,8 +289,11 @@ func newNoteVerifyCmd(brainDir *string) *cobra.Command {
 					n.Sources = append(n.Sources, s)
 				}
 			}
+			var viaServer *serverTracker
 			if slices.ContainsFunc(n.Sources, func(s string) bool { return strings.HasPrefix(s, "linear:") }) && linearTracker() == nil {
-				return errors.New("the note cites Linear issues and this machine cannot read Linear: set LINEAR_API_KEY to a personal API key, or save one in kamar's Linear key file")
+				if viaServer = linearOfServer(cmd.Context()); viaServer == nil {
+					return errCannotReadLinear
+				}
 			}
 			n.Verified, _ = time.Parse(time.DateOnly, time.Now().Format(time.DateOnly))
 			data, err := n.Marshal()
@@ -299,7 +303,14 @@ func newNoteVerifyCmd(brainDir *string) *cobra.Command {
 			if err := os.WriteFile(path, data, 0o644); err != nil {
 				return err
 			}
-			rep, err := checkNote(cmd, *brainDir, rel)
+			var tracker check.Tracker
+			if viaServer != nil {
+				tracker = viaServer
+			}
+			rep, err := checkNote(cmd, *brainDir, rel, tracker)
+			if err == nil && viaServer != nil && viaServer.err != nil {
+				err = errCannotReadLinear
+			}
 			if err == nil && len(rep.Findings) > 0 {
 				printFindings(cmd.ErrOrStderr(), rep.Findings)
 				err = fmt.Errorf("%s still has %d findings; it was left as it was", rel, len(rep.Findings))
@@ -365,10 +376,14 @@ func newNoteRemoveCmd(brainDir *string) *cobra.Command {
 	}
 }
 
-func checkNote(cmd *cobra.Command, brainDir, rel string) (check.Report, error) {
+// checkNote checks the note at rel, reading Linear with tracker when it is not nil and as checkOptions does when it is.
+func checkNote(cmd *cobra.Command, brainDir, rel string, tracker check.Tracker) (check.Report, error) {
 	opts, err := checkOptions(cmd.Context(), brainDir, cmd.ErrOrStderr())
 	if err != nil {
 		return check.Report{}, err
+	}
+	if tracker != nil {
+		opts.Tracker = tracker
 	}
 	opts.Note = rel
 	return check.Run(cmd.Context(), opts)
@@ -399,6 +414,44 @@ func linearTracker() check.Tracker {
 		return nil
 	}
 	return issueTracker{linear.Client{Key: key}}
+}
+
+var errCannotReadLinear = errors.New("the note cites Linear issues and this machine cannot read Linear: set LINEAR_API_KEY to a personal API key, or save one in kamar's Linear key file")
+
+// linearOfServer reads Linear through the kamar server this computer is connected to, for a computer without a Linear
+// key of its own; nil when it is not connected or the server does not answer.
+func linearOfServer(ctx context.Context) *serverTracker {
+	c, ok := connected(false)
+	if !ok {
+		return nil
+	}
+	st, err := c.Linear(ctx, nil)
+	if err != nil {
+		return nil
+	}
+	return &serverTracker{c: c, teams: st.Teams}
+}
+
+// serverTracker keeps the error of the server when it did not answer, as check only skips Linear then.
+type serverTracker struct {
+	c     remote.Client
+	teams []string
+	err   error
+}
+
+func (t *serverTracker) TeamKeys(context.Context) ([]string, error) { return t.teams, nil }
+
+func (t *serverTracker) Issues(ctx context.Context, ids []string) (map[string]check.Issue, error) {
+	st, err := t.c.Linear(ctx, ids)
+	if err != nil {
+		t.err = err
+		return nil, err
+	}
+	out := map[string]check.Issue{}
+	for _, i := range st.Issues {
+		out[i.Identifier] = check.Issue{Identifier: i.Identifier, State: i.State, Type: i.Type, ClosedAt: i.ClosedAt}
+	}
+	return out, nil
 }
 
 type issueTracker struct{ c linear.Client }
