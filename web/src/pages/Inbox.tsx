@@ -39,6 +39,7 @@ import { Kbd } from "../components/Kbd";
 import { Keys } from "../components/Keys";
 import { Markdown } from "../components/Markdown";
 import { PlanRings, PlanWeek, planRead } from "../components/Plan";
+import { openStart } from "../components/StartPanel";
 import { ProposalCard } from "../components/Proposal";
 import { PullDecisions } from "../components/PullDecision";
 import type { Activity as PullActivity } from "../components/PullActivity";
@@ -307,6 +308,22 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
       },
     });
   }
+  // An automatic task whose task before it ended without getting in waits for the user again.
+  for (const task of (status.demoted || []).filter((x) => kept(x.repo) && x.demoted))
+    out.push({
+      key: `notice:demoted:${task.id}:${task.demoted!.at}`,
+      kind: "tasks",
+      group: "demoted",
+      tone: "orange",
+      icon: TriangleAlert,
+      title: t("inbox.notice.demoted", { task: quoted(task.task) }),
+      detail: t("inbox.notice.demotedWhy", { id: task.demoted!.after, state: task.demoted!.state ? t(("state." + task.demoted!.state) as "state.failed") : t("start.removed") }),
+      place: shortRepo(task.repo),
+      at: task.demoted!.at,
+      to: "/tasks/" + task.id,
+      task,
+      asks: { what: t("inbox.ask.demoted"), act: { label: t("start.open"), run: async () => openStart(task) } },
+    });
   const plan = status.plan;
   if (plan?.held_until)
     out.push({ key: "notice:held:" + plan.held_until, kind: "kamar", group: "held", tone: "orange", icon: Clock, title: t("plan.heldShort"), detail: planRead(plan), at: plan.as_of, to: "/agents" });

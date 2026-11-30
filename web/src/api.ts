@@ -47,6 +47,44 @@ export interface TaskLine {
   // round is the round it runs or last ran, and phase, while it runs, what that round does now.
   round?: number;
   phase?: "setup" | "work" | "gates" | "try" | "review";
+  // start is how it starts from the backlog, after the tasks it goes after, position its place in the backlog, and
+  // demoted why an automatic task went back to manual.
+  start?: StartMode;
+  after?: string[];
+  position?: number;
+  demoted?: { after: string; state: TaskState | ""; at: string };
+}
+
+export type StartMode = "manual" | "auto";
+
+// Autostart is whether the factory works alone, which tasks it starts on its own, and where while their computer is off.
+export interface Autostart {
+  on: boolean;
+  manual: boolean;
+  linear: boolean;
+  fallback: string;
+}
+
+// Outlook is where a task of the backlog stands to start: on which computer, "" for the server, and whether it
+// starts now or what it waits for.
+export interface Outlook {
+  task: string;
+  auto: boolean;
+  now: boolean;
+  machine: string;
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "slot";
+  after?: string[];
+  until?: string;
+}
+
+// AutostartLook is where the backlog stands to start: each task's outlook, in the backlog's order, and the slots of
+// each computer, "" for the server.
+export interface AutostartLook {
+  settings: Autostart;
+  tasks: Outlook[];
+  slots: { machine: string; slots: number; taken: number; online: boolean }[];
+  held_until?: string;
+  held_why?: string;
 }
 
 // Decision is a short question with 2 to 4 options numbered from 1, of which recommended is the one its asker would
@@ -449,6 +487,8 @@ export interface Status {
   queued: TaskLine[];
   waiting_for_user: TaskLine[];
   backlog: number;
+  // demoted are the automatic tasks of the backlog that went back to manual in the last week.
+  demoted?: TaskLine[];
   ended_last_day: TaskLine[];
   proposals_waiting?: Proposal[];
   pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };
@@ -524,6 +564,7 @@ export interface Settings {
   ci_fix: boolean;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
+  autostart: Autostart;
   inbox_review: ReviewSettings;
   // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };

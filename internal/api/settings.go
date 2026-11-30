@@ -116,6 +116,8 @@ type settingsView struct {
 	InboxReview config.InboxReview `json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
 	PullDecisions pullDecisionsView `json:"pull_decisions"`
+	// Autostart is whether the factory works alone, which tasks it starts on its own and where while their computer is off.
+	Autostart config.Autostart `json:"autostart"`
 }
 
 // pullDecisionsView is whether kamar asks about the decisions of pull requests, and of which kinds, of All.
@@ -177,8 +179,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
-		Live:          liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
-		InboxReview:   c.Review.Filled(),
+		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
+		InboxReview: c.Review.Filled(), Autostart: c.Autostart,
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
@@ -403,6 +405,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Ready   *int                `json:"ready_every"`
 		Decide  *pullDecisionsView  `json:"pull_decisions"`
 		Inbox   *config.InboxReview `json:"inbox_review"`
+		Alone   *config.Autostart   `json:"autostart"`
 		Update  *struct {
 			MaxHold string `json:"max_hold"`
 		} `json:"update"`
@@ -418,6 +421,16 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Machine = &m
+	}
+	if a := in.Alone; a != nil && a.Fallback != "" && a.Fallback != config.FallbackServer {
+		m, err := s.Tools.Machine(a.Fallback)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if a.Fallback = m; m == "" {
+			a.Fallback = config.FallbackServer
+		}
 	}
 	if in.Strange != nil {
 		in.Strange.Language = clip(strings.TrimSpace(in.Strange.Language), 40)
@@ -583,6 +596,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			if kinds := slices.Compact(slices.Sorted(slices.Values(d.Kinds))); len(kinds) > 0 && !slices.Equal(kinds, slices.Sorted(slices.Values(config.DefaultDecisionKinds))) {
 				c.PullDecisions.Kinds = kinds
 			}
+		}
+		if in.Alone != nil {
+			c.Autostart = *in.Alone
 		}
 		if in.Strange != nil {
 			c.Strange = *in.Strange

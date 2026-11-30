@@ -77,6 +77,12 @@ type Task struct {
 	// Stopped is who stopped the task, or left it short, when and why, until it goes on; nil for one stopped before
 	// kamar kept it.
 	Stopped *Stop `json:",omitempty"`
+	// Start is how a task of the backlog starts: when the user starts it, or on its own once After, the tasks it goes
+	// after, are in; Position is its place in the backlog, and Demoted why it went back to manual, when it did.
+	Start    Start     `json:",omitempty"`
+	After    []string  `json:",omitempty"`
+	Position int       `json:",omitempty"`
+	Demoted  *Demotion `json:",omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -411,7 +417,12 @@ ALTER TABLE pull_answers ADD COLUMN kind TEXT NOT NULL DEFAULT '';`, `
 ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE chats ADD COLUMN named INTEGER NOT NULL DEFAULT 0;`, `
-ALTER TABLE tasks ADD COLUMN stopped TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN stopped TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE tasks ADD COLUMN start_mode TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE tasks ADD COLUMN after_tasks TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE tasks ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN demoted TEXT NOT NULL DEFAULT '';
+UPDATE tasks SET position = rowid;`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -468,11 +479,21 @@ func (s *Store) Add(t Task) (Task, error) {
 	if t.State != Backlog {
 		t.State = Queued
 	}
+	if t.Start != Auto {
+		t.Start = Manual
+	}
+	after, err := s.checkAfter("", t.After)
+	if err != nil {
+		return t, err
+	}
+	t.After = after
 	t.Created = time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		t.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead)
+		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM tasks)) RETURNING position`,
+			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
+			t.Start, idList(t.After)).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -963,17 +984,25 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted`
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
-	var g, report, created, started, finished, stop, lease, publish, first, stopped string
+	var g, report, created, started, finished, stop, lease, publish, first, stopped, after, demoted string
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
-		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped); err != nil {
+		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
+		&t.Start, &after, &t.Position, &demoted); err != nil {
 		return t, err
+	}
+	_ = json.Unmarshal([]byte(after), &t.After)
+	if demoted != "" {
+		var d Demotion
+		if json.Unmarshal([]byte(demoted), &d) == nil {
+			t.Demoted = &d
+		}
 	}
 	if stopped != "" {
 		var st Stop

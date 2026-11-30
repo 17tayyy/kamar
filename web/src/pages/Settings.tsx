@@ -198,7 +198,12 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         body = <Repos s={s} onAdded={setLocal} />;
         break;
       case "computers":
-        body = <Machines s={s} save={save} />;
+        body = (
+          <>
+            <AloneSection s={s} save={save} />
+            <Machines s={s} save={save} />
+          </>
+        );
         break;
       case "keys":
         body = <Keys s={s} save={save} />;
@@ -1067,6 +1072,42 @@ function LiveFields({ live, save }: { live: LiveChanges; save: Save }) {
         </>
       )}
     </>
+  );
+}
+
+// AloneSection is whether the factory works alone: the switch, whether it pulls the manual tasks too, whether the
+// issues of Linear come in automatic, and where an automatic task goes while its computer is off.
+function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
+  const a = s.autostart;
+  const { data: machines } = useData<Machine[]>("/machines");
+  const put = (next: Partial<typeof a>) => save("/settings", { autostart: { ...a, ...next } }, t("settings.saved"));
+  const others = (machines || []).filter((m) => m.slots > 0);
+  return (
+    <Section title={t("factory.title")} desc={t("factory.settingsDesc")}>
+      <div className="boxed set-fields" style={{ marginBottom: 18 }}>
+        <Field label={t("factory.switch")} desc={t("factory.switchDesc")}>
+          <input type="checkbox" className="check" checked={a.on} onChange={(e) => put({ on: e.target.checked })} />
+        </Field>
+        <Field label={t("factory.manual")} desc={t("factory.manualDesc")}>
+          <input type="checkbox" className="check" checked={a.manual} onChange={(e) => put({ manual: e.target.checked })} />
+        </Field>
+        <Field label={t("factory.linear")} desc={t("factory.linearDesc")}>
+          <input type="checkbox" className="check" checked={a.linear} onChange={(e) => put({ linear: e.target.checked })} />
+        </Field>
+        <Field label={t("factory.fallback")} desc={t("factory.fallbackDesc")}>
+          <Select
+            value={a.fallback}
+            onChange={(v) => put({ fallback: v })}
+            label={t("factory.fallback")}
+            options={[
+              { value: "", label: t("factory.fallbackNone") },
+              { value: "server", label: t("start.server") },
+              ...others.map((m) => ({ value: m.name, label: m.name })),
+            ]}
+          />
+        </Field>
+      </div>
+    </Section>
   );
 }
 

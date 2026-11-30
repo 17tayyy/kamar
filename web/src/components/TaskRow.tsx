@@ -1,6 +1,6 @@
-import { Copy, ExternalLink, GitPullRequest, Link2, Monitor, Play, RotateCcw, Square, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUpToLine, Copy, ExternalLink, GitPullRequest, Link2, Monitor, Play, RotateCcw, Square, Trash2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, changed, type TaskLine } from "../api";
+import { api, changed, type Outlook, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
 import { clock, shortRepo, stopText, whyText } from "../format";
 import { t } from "../i18n";
@@ -10,6 +10,7 @@ import { contextMenu } from "./ContextMenu";
 import { copyLink } from "./Menu";
 import { Pick, type Selection } from "./Selection";
 import { PullIcon, StatusIcon, Tag } from "./Status";
+import { openStart, StartChips } from "./StartPanel";
 import { stopTask } from "./StopTask";
 import { later, toast } from "./Toast";
 
@@ -37,6 +38,19 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
         <button role="menuitem" onClick={run(() => api(`/tasks/${task.id}/start`, {}).then(() => toast(t("toast.taskQueued"), { sub: task.task })))}>
           <Play size={13} /> {t("task.start")}
         </button>
+      )}
+      {task.state === "backlog" && (
+        <>
+          <button role="menuitem" onClick={() => { close(); openStart(task); }}>
+            <Zap size={13} /> {t("start.open")}
+          </button>
+          <button role="menuitem" onClick={run(() => api(`/tasks/${task.id}/start-mode`, { move: "top" }))}>
+            <ArrowUpToLine size={13} /> {t("start.top")}
+          </button>
+          <button role="menuitem" onClick={run(() => api(`/tasks/${task.id}/start-mode`, { move: "down" }))}>
+            <ArrowDown size={13} /> {t("start.down")}
+          </button>
+        </>
       )}
       {(task.state === "queued" || task.state === "running") && (
         <button role="menuitem" className="danger" onClick={() => { close(); stopTask(task); }}>
@@ -91,7 +105,7 @@ export function useTick(on: boolean) {
 
 // TaskRow is a task in a list: where it stands, what it asked for and, while it runs, what its agent does now and
 // for how long.
-export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: boolean; verb?: string; sel?: Selection }) {
+export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; live?: boolean; verb?: string; sel?: Selection; outlook?: Outlook }) {
   const parts = useAgentParts(task.id);
   const running = task.state === "running";
   const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
@@ -133,6 +147,11 @@ export function TaskRow({ task, live, verb, sel }: { task: TaskLine; live?: bool
           >
             <Square size={11} /> {t("task.stop")}
           </button>
+        )}
+        {task.state === "backlog" && (
+          <span className="row-chips">
+            <StartChips task={task} outlook={outlook} />
+          </span>
         )}
         {task.issue && <Tag>{task.issue}</Tag>}
         <Tag>{shortRepo(task.repo)}</Tag>

@@ -239,3 +239,27 @@ func TestKamarLeavesTheIssueToLinearUnlessTold(t *testing.T) {
 		t.Error("a GitHub issue was looked for in Linear")
 	}
 }
+
+func TestIssuesComeInManualUnlessTheSettingsSayAutomatic(t *testing.T) {
+	l, f := setup(t, issue("ENG-1", "ENG", "API", "Fix the pager"))
+	if _, err := l.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if task, _, _ := l.Store.ForIssue("ENG-1"); task.Start != store.Manual {
+		t.Fatalf("by default an issue's task is %s", task.Start)
+	}
+	l, f = setup(t, issue("ENG-2", "ENG", "API", "Fix the footer"))
+	c := l.Config.Get()
+	c.Autostart.Linear = true
+	l.Config = config.Fixed(c)
+	if _, err := l.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, _, _ := l.Store.ForIssue("ENG-2")
+	if task.Start != store.Auto || task.State != store.Backlog {
+		t.Fatalf("with autostart.linear the issue's task is %s, %s", task.State, task.Start)
+	}
+	if comments := f.of("commentCreate"); len(comments) != 1 || !strings.Contains(comments[0].Variables["body"].(string), "starts on its own") {
+		t.Errorf("comments = %+v", comments)
+	}
+}
