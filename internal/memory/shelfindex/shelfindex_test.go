@@ -129,8 +129,11 @@ func TestWhatAPersonWroteIsCutWhenItLeavesNoRoomWithinTheSize(t *testing.T) {
 	if !strings.HasPrefix(got, "# My notes\nLine 0 written by hand") || !regexp.MustCompile(`\n<!-- kamar cut \d+ lines written here`).MatchString(got) {
 		t.Errorf("the start of what a person wrote is not kept, or the cut is not said:\n%s", got)
 	}
-	if !strings.Contains(got, "## More notes\n2 more notes") && !strings.Contains(got, "- retries — ") {
-		t.Errorf("the notes are neither listed nor summed up:\n%s", got)
+	if !strings.Contains(got, "\n## Pitfalls\n- retries — Charges are not retried\n") || !strings.Contains(got, "\n- deploy-flow — How it ships\n") {
+		t.Errorf("the notes have no room left:\n%s", got)
+	}
+	if hand := got[:strings.Index(got, "<!-- kamar writes")]; len(hand) > DefaultMaxBytes/2 {
+		t.Errorf("what a person wrote takes %d bytes, over half the index", len(hand))
 	}
 	if again := Build(got, notes, 0); again != got {
 		t.Errorf("written again, the cut index changed:\n%s", again)
