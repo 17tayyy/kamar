@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,8 +41,10 @@ may join.
 A task done that wants a pull request is told once it has one, waiting for it up to three minutes, and the watch
 does not end meanwhile; if none opens by then, its line says so and why, when kamar knows.
 
-It remembers in a file of its own what it printed, so that started again it prints what happened meanwhile and
-never the same line twice. Run from Claude Code with Monitor, each line wakes the session.
+It remembers in a file what it printed, so that started again it prints what happened meanwhile and never the
+same line twice. A session's watches share that file with the hooks of kamar's plugin, which tell the session the
+same lines with each message of the user: what one told, the others do not tell again. Run from Claude Code with
+Monitor, each line wakes the session.
 
 On a computer connected with kamar worker connect it watches that server's tasks, as kamar mcp does.`,
 		Args: cobra.NoArgs,
@@ -122,8 +125,8 @@ type taskWatch struct {
 
 	seen   map[string]string
 	held   map[string]heldLine
-	loaded bool
 	fresh  bool
+	looked bool
 }
 
 // heldLine is a done task whose line waits for its pull request: the change it is about, and since when.
@@ -189,7 +192,8 @@ func (w *taskWatch) scope() string {
 	case w.all:
 		s = "all"
 	default:
-		s = "session:" + w.session
+		// Every watch and hook of a session shares what it was told, whatever lines each prints.
+		return "session:" + w.session + "|on:"
 	}
 	var on []string
 	for st := range w.on {
@@ -264,24 +268,44 @@ func (w *taskWatch) fetch(ctx context.Context) (tasks []watched, endless bool, n
 // user, and says whether nothing it watches can change any more and, while a line waits for a pull request, when to
 // check again.
 func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err error) {
-	if !w.loaded {
-		w.load()
-	}
-	tasks, endless, named, err := w.fetch(ctx)
+	news, _, over, wake, err := w.look(ctx)
 	if err != nil {
 		return false, time.Time{}, err
 	}
+	for _, t := range news {
+		fmt.Fprintln(w.out, newsLine(t))
+	}
+	return over, wake, nil
+}
+
+// look compares the tasks with what the session was last told, in the file it shares with every watch and hook of
+// the same session, and records as told the changes it returns in news. It gives every task it watches too.
+func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool, wake time.Time, err error) {
+	unlock, err := lockWatchState(ctx, w.statePath)
+	if err != nil {
+		return nil, nil, false, time.Time{}, err
+	}
+	defer unlock()
+	// The tasks are read with the lock held, so that a look that read them earlier never records an older state over
+	// what another one told; a read that takes longer than the lock is held for is given up.
+	ctx, cancel := context.WithTimeout(ctx, watchLockHeld)
+	defer cancel()
+	tasks, endless, named, err := w.fetch(ctx)
+	if err != nil {
+		return nil, nil, false, time.Time{}, err
+	}
+	w.load()
 	now := w.clock()
 	wait := w.prWait
 	if wait == 0 {
 		wait = prWait
 	}
 	ids := map[string]bool{}
-	if w.fresh && len(tasks) == 0 && !endless {
+	if w.fresh && !w.looked && len(tasks) == 0 && !endless {
 		fmt.Fprintln(w.errs, "kamar watch: nothing to watch: this session has queued or followed no task yet")
 	}
+	w.looked = true
 	slices.SortStableFunc(tasks, func(a, b watched) int { return strings.Compare(a.Ended, b.Ended) })
-	var lines []string
 	pending := false
 	for _, t := range tasks {
 		st := store.State(t.State)
@@ -291,10 +315,14 @@ func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err e
 		ids[t.ID] = true
 		key := t.State + "@" + t.Ended
 		before, had := w.seen[t.ID]
-		if before == key || !slices.Contains(notable, st) || (w.on != nil && !w.on[st]) ||
-			(!had && w.fresh && !named[t.ID]) {
+		if before == key || !slices.Contains(notable, st) || (!had && w.fresh && !named[t.ID]) {
 			// The first time, what ended before is news only for what the session named one by one.
 			w.seen[t.ID] = key
+			delete(w.held, t.ID)
+			continue
+		}
+		if w.on != nil && !w.on[st] {
+			// Left untold, for the hooks and the watches of the same session that do tell it.
 			delete(w.held, t.ID)
 			continue
 		}
@@ -316,25 +344,60 @@ func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err e
 		}
 		w.seen[t.ID] = key
 		delete(w.held, t.ID)
-		lines = append(lines, newsLine(t))
+		news = append(news, t)
 	}
 	for id := range w.held {
 		if !ids[id] {
 			delete(w.held, id)
 		}
 	}
-	for _, l := range lines {
-		fmt.Fprintln(w.out, l)
+	if err := ctx.Err(); err != nil {
+		// Whoever gave up waiting tells nothing: none of it is recorded as told.
+		return nil, nil, false, time.Time{}, err
 	}
-	w.fresh = false
-	if err := w.save(); err != nil {
-		return false, time.Time{}, err
+	// A session that follows nothing leaves no file behind.
+	if !w.fresh || len(tasks) > 0 || endless {
+		if err := w.save(); err != nil {
+			return nil, nil, false, time.Time{}, err
+		}
 	}
-	return !endless && !pending && len(w.held) == 0, wake, nil
+	return news, tasks, !endless && !pending && len(w.held) == 0, wake, nil
 }
 
+// watchLockHeld is the longest a look holds the lock of a session's file; one held longer was left by a look that
+// died, and is taken.
+const watchLockHeld = 20 * time.Second
+
+// lockWatchState keeps the file of what a session was told for one look at a time, among its watches and hooks.
+func lockWatchState(ctx context.Context, path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	lock := path + ".lock"
+	for {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lock) }, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > watchLockHeld+10*time.Second {
+			os.Remove(lock)
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// load reads what the session was told, again on each look, since its other watches and hooks may have told it more.
 func (w *taskWatch) load() {
-	w.loaded, w.seen, w.held = true, map[string]string{}, map[string]heldLine{}
+	w.fresh, w.seen, w.held = false, map[string]string{}, map[string]heldLine{}
 	data, err := os.ReadFile(w.statePath)
 	if err != nil {
 		w.fresh = true
