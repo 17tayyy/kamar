@@ -177,7 +177,7 @@ func (b Brain) Notes(shelf string, archived bool, query string) ([]Summary, erro
 			if err != nil {
 				n = &note.Note{Name: x.s.Name, Body: string(f.Content)}
 			}
-			x.doc = search.NewDoc(n)
+			x.doc = search.FileDoc(n, f.Path)
 		}
 		all = append(all, x)
 	}

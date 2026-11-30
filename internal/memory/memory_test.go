@@ -111,3 +111,14 @@ func TestTheBrainRefusesSecretsAndBrokenNotes(t *testing.T) {
 		t.Error("a note was written outside the brain's shelves")
 	}
 }
+
+func TestNotesFindANoteByItsFileName(t *testing.T) {
+	b := brain(t)
+	content := "---\nname: La VM\ndescription: Where it runs\nkind: reference\nscope: project:kamar\n---\n\nBody.\n"
+	if _, err := b.Store.PutBrain("projects/kamar/servidor-de-produccion.md", []byte(content), "", "pc", "push"); err != nil {
+		t.Fatal(err)
+	}
+	if found, _ := b.Notes("kamar", false, "servidor"); len(found) != 1 || found[0].Path != "projects/kamar/servidor-de-produccion.md" {
+		t.Errorf("the search by the file's name found %+v", found)
+	}
+}

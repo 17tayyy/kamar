@@ -407,7 +407,7 @@ func find(notes []Note, query, project string) []Hit {
 			continue
 		}
 		in = append(in, n)
-		docs = append(docs, search.NewDoc(n.Note))
+		docs = append(docs, search.FileDoc(n.Note, n.Path))
 	}
 	var hits []Hit
 	for _, f := range search.New(docs).Search(search.Query{Text: query}) {

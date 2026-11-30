@@ -140,3 +140,13 @@ func TestSuperseded(t *testing.T) {
 		t.Errorf("UnknownSupersedes = %q", got)
 	}
 }
+
+func TestSearchFindsANoteByItsFileName(t *testing.T) {
+	g := New([]Note{
+		{Path: "projects/acme/servidor-de-produccion.md", Note: &note.Note{Name: "La VM", Description: "Where it runs"}},
+		{Path: "projects/acme/other.md", Note: &note.Note{Name: "other", Description: "Nothing"}},
+	})
+	if hits := g.Search("servidor", "acme"); len(hits) != 1 || hits[0].Path != "projects/acme/servidor-de-produccion.md" {
+		t.Errorf("Search by the file's name = %+v", hits)
+	}
+}

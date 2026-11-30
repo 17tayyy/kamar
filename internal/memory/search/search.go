@@ -6,6 +6,7 @@ package search
 import (
 	"cmp"
 	"math"
+	"path"
 	"slices"
 	"strings"
 
@@ -44,10 +45,18 @@ type Doc struct {
 }
 
 // NewDoc reads a note for the search.
-func NewDoc(n *note.Note) Doc {
+func NewDoc(n *note.Note) Doc { return FileDoc(n, "") }
+
+// FileDoc reads for the search a note kept in a file of this path, whose name, when it is not the note's, finds it
+// as its name does.
+func FileDoc(n *note.Note, file string) Doc {
 	var d Doc
+	name := n.Name
+	if stem := strings.TrimSuffix(path.Base(file), ".md"); file != "" && stem != n.Name {
+		name += " " + stem
+	}
 	paths := append(slices.Clone(n.Sources), n.AppliesTo...)
-	for f, text := range [fields]string{n.Name, n.Description, strings.Join(n.Tags, " "), strings.Join(n.Keys, " "),
+	for f, text := range [fields]string{name, n.Description, strings.Join(n.Tags, " "), strings.Join(n.Keys, " "),
 		strings.Join(paths, " "), n.Body} {
 		d.Terms[f] = map[string]int{}
 		for _, w := range Words(text) {

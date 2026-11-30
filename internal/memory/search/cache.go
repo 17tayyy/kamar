@@ -33,7 +33,7 @@ func (e Entry) Note() *note.Note {
 }
 
 // cacheVersion changes when what Entry keeps, or how Words reads a text, does, so that an older cache is read again.
-const cacheVersion = 1
+const cacheVersion = 2
 
 type cache struct {
 	Version int
@@ -100,7 +100,7 @@ func read(path string) Entry {
 	if n.Name == "" {
 		n.Name = strings.TrimSuffix(filepath.Base(path), ".md")
 	}
-	return Entry{Name: n.Name, Description: n.Description, Kind: n.Kind, Supersedes: n.Supersedes, Doc: NewDoc(n)}
+	return Entry{Name: n.Name, Description: n.Description, Kind: n.Kind, Supersedes: n.Supersedes, Doc: FileDoc(n, path)}
 }
 
 func save(path string, c cache) {
