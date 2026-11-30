@@ -63,7 +63,8 @@ repos:
   `--pause-5h` and `--pause-week`; the backlog's order, which you drag in Work, says which
   goes first, and if a task it goes after fails or is cancelled it goes back to manual and
   the Inbox tells you. `kamar add --start auto --after <id>` makes one, and
-  `kamar start-mode <id>` changes one already in the backlog. `kamar start <id>`
+  `kamar start-mode <id>` changes one already in the backlog, and `kamar edit <id> --task` what
+  it asks. `kamar start <id>`
   starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
   they went, and `kamar cancel <id>` drops one or stops it while it runs, with `--reason`
   saying why. Every stopped task keeps who stopped it, when and why, kamar too when it stops

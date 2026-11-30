@@ -241,6 +241,19 @@ var tools = []tool{
 		run:         setStart,
 	},
 	{
+		Name:  "edit_task",
+		Title: "Change what a task of the backlog asks",
+		Description: "Rewrite what a task that waits in the backlog asks, keeping its id, its place and the rest of it. " +
+			"Only a task of the backlog: a queued, running or ended one cannot be edited. Show the user the new text " +
+			"before, and only change it once they agree.",
+		InputSchema: object([]string{"id", "task"}, map[string]any{
+			"id":   str(taskArg),
+			"task": str("What the task asks now, whole: it replaces the text it had."),
+		}),
+		Annotations: idempotent,
+		run:         editTask,
+	},
+	{
 		Name:  "cancel_task",
 		Title: "Cancel or stop a task",
 		Description: "Take a queued task out of the queue, or stop a running one: its agent is stopped within seconds " +
@@ -1308,6 +1321,34 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		if err := s.Store.Move(t.ID, *a.Position-1); err != nil {
 			return nil, err
 		}
+	}
+	if t, err = s.Store.Get(t.ID); err != nil {
+		return nil, err
+	}
+	return s.taskLine(ctx, t), nil
+}
+
+func editTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID   string `json:"id"`
+		Task string `json:"task"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	text := strings.TrimSpace(a.Task)
+	if text == "" {
+		return nil, errors.New("say what the task asks")
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	if err := s.Store.SetText(t.ID, text); err != nil {
+		return nil, err
 	}
 	if t, err = s.Store.Get(t.ID); err != nil {
 		return nil, err
