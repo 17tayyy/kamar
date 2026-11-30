@@ -134,7 +134,7 @@ func TestTheAddressOfKamarIsOneOthersReach(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	saved := filepath.Join(k.s.Data, "address")
-	for _, host := range []string{"127.0.0.1:7473", "localhost:7473", "192.168.1.20:7473", "100.101.102.103", "pc-casa:7473", "kamar.local"} {
+	for _, host := range []string{"127.0.0.1:7473", "localhost:7473", "192.168.1.20:7473", "100.101.102.103", "workstation:7473", "kamar.local"} {
 		k.do("GET", "/api/me", "", "Host", host)
 		if _, err := os.Stat(saved); !os.IsNotExist(err) || k.s.Address() != "" {
 			t.Fatalf("opened at %s, kamar keeps %q", host, k.s.Address())
@@ -150,11 +150,11 @@ func TestTheAddressOfKamarIsOneOthersReach(t *testing.T) {
 	if after, _ := os.Stat(saved); !after.ModTime().Equal(before.ModTime()) || k.s.Address() != "http://kamar.example.com" {
 		t.Errorf("each request rewrites the address: now %q", k.s.Address())
 	}
-	k.s.Config.Update(func(c *config.Config) error { c.Address = "https://kamar.bytay.example/"; return nil })
-	if got := k.s.Address(); got != "https://kamar.bytay.example" {
+	k.s.Config.Update(func(c *config.Config) error { c.Address = "https://kamar.example.com/"; return nil })
+	if got := k.s.Address(); got != "https://kamar.example.com" {
 		t.Errorf("with kamar.yaml's address, Address = %q", got)
 	}
-	if got := PublicAddress(k.s.Config, k.s.Data); got != "https://kamar.bytay.example" {
+	if got := PublicAddress(k.s.Config, k.s.Data); got != "https://kamar.example.com" {
 		t.Errorf("PublicAddress = %q", got)
 	}
 	for _, bad := range []string{"kamar.example.com", "https://kamar.example.com/tasks", "ftp://kamar.example.com"} {

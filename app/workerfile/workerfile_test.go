@@ -17,17 +17,17 @@ func read(t *testing.T, data []byte) map[string]any {
 
 func TestConnectingAgainKeepsWhatWorkerYAMLHad(t *testing.T) {
 	old := "server: https://old.example.com\nmachine: old\nslots: 1\nmemory: 10G\ntoken: old-token\n" +
-		"access_id: old-id\naccess_secret: old-secret\nremote_control: /home/tay/code\nsomething_new: kept\n"
-	data, err := Merge([]byte(old), Connection{Server: "https://kamar.example.com", Machine: "PC-Casa", Token: "new-token", Slots: 2,
+		"access_id: old-id\naccess_secret: old-secret\nremote_control: /home/user/code\nsomething_new: kept\n"
+	data, err := Merge([]byte(old), Connection{Server: "https://kamar.example.com", Machine: "workstation", Token: "new-token", Slots: 2,
 		AccessID: "new-id", AccessSecret: "new-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := read(t, data)
 	want := map[string]any{
-		"server": "https://kamar.example.com", "machine": "PC-Casa", "slots": 2, "token": "new-token",
+		"server": "https://kamar.example.com", "machine": "workstation", "slots": 2, "token": "new-token",
 		"access_id": "new-id", "access_secret": "new-secret",
-		"memory": "10G", "remote_control": "/home/tay/code", "something_new": "kept",
+		"memory": "10G", "remote_control": "/home/user/code", "something_new": "kept",
 	}
 	if len(got) != len(want) {
 		t.Errorf("worker.yaml is\n%s", data)

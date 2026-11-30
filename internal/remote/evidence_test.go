@@ -101,7 +101,7 @@ func TestAPullRequestLinksTheTaskOnlyWhereOthersReachKamar(t *testing.T) {
 		{"", "https://kamar.example.com/", "https://kamar.example.com"},
 		{"", "http://127.0.0.1:7473", ""},
 		{"", "http://192.168.1.20:7473", ""},
-		{"", "http://pc-casa:7473", ""},
+		{"", "http://workstation:7473", ""},
 	} {
 		w := &Worker{Client: Client{Server: c.server}}
 		if got := w.address(ClaimedTask{Address: c.given}); got != c.want {

@@ -62,18 +62,18 @@ func TestConnectingAgainKeepsWhatWorkerYAMLHad(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := "server: https://old.example.com\nmachine: old\nslots: 1\n# the WSL has 20G\nmemory: 10G\ntoken: old-token\n" +
-		"access_id: old-id\naccess_secret: old-secret\nremote_control: /home/tay/code\nsomething_new: kept\n"
+		"access_id: old-id\naccess_secret: old-secret\nremote_control: /home/user/code\nsomething_new: kept\n"
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	server := pairingServer(t, "new-token")
-	if out, err := execute(t, "worker", "connect", server, "--name", "PC-Casa", "--slots", "2"); err != nil {
+	if out, err := execute(t, "worker", "connect", server, "--name", "workstation", "--slots", "2"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	raw, got := workerYAML(t)
 	want := map[string]any{
-		"server": server, "machine": "PC-Casa", "slots": 2, "token": "new-token",
-		"memory": "10G", "remote_control": "/home/tay/code", "something_new": "kept",
+		"server": server, "machine": "workstation", "slots": 2, "token": "new-token",
+		"memory": "10G", "remote_control": "/home/user/code", "something_new": "kept",
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -89,7 +89,7 @@ func TestConnectingAgainKeepsWhatWorkerYAMLHad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wc.Memory != "10G" || wc.RemoteControl != "/home/tay/code" || wc.Token != "new-token" {
+	if wc.Memory != "10G" || wc.RemoteControl != "/home/user/code" || wc.Token != "new-token" {
 		t.Errorf("kamar worker reads %+v", wc)
 	}
 }
