@@ -13441,6 +13441,10 @@ a.ag-row.on:hover {
   opacity: 1;
 }
 
+.rp-body > .boxed + .set-section {
+  margin-top: 34px;
+}
+
 .rp-mcps {
   padding: 0;
 }
