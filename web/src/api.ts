@@ -607,6 +607,8 @@ export interface Settings {
   ci_fix: boolean;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
+  // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.
+  prompt_notes: PromptNotes;
   autostart: Autostart;
   inbox_review: ReviewSettings;
   // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
@@ -642,6 +644,12 @@ export interface ReviewSettings {
   small_lines: number;
   max: number;
   notices: number;
+}
+
+export interface PromptNotes {
+  on: boolean;
+  max: number;
+  min_score: number;
 }
 
 export interface LiveChanges {

@@ -46,6 +46,8 @@ type Input struct {
 		WorkingDirectory string `json:"working_directory"`
 		Workdir          string `json:"workdir"`
 	} `json:"tool_input"`
+	// Prompt is the user's message, for UserPromptSubmit; kamar reads it and keeps nothing of it.
+	Prompt string `json:"prompt"`
 }
 
 type Env struct {

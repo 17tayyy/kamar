@@ -112,6 +112,8 @@ type settingsView struct {
 	Generated []string `json:"generated"`
 	// Live is how the Changes of a running task follow its worktree, as it runs now, defaults filled in.
 	Live liveView `json:"live_changes"`
+	// PromptNotes is how many notes each message of the user brings to a Claude Code session, defaults filled in.
+	PromptNotes promptNotesView `json:"prompt_notes"`
 	// InboxReview is how the review of the inbox puts alike things together, defaults filled in.
 	InboxReview config.InboxReview `json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
@@ -133,6 +135,14 @@ type liveView struct {
 	On    bool `json:"on"`
 	Every int  `json:"every"`
 	MaxMB int  `json:"max_mb"`
+}
+
+// promptNotesView is how many notes of the brain a message of the user brings at most, and from what score; none
+// when off.
+type promptNotesView struct {
+	On       bool    `json:"on"`
+	Max      int     `json:"max"`
+	MinScore float64 `json:"min_score"`
 }
 
 type chatView struct {
@@ -179,6 +189,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
+		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score()},
 		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart,
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
@@ -402,6 +413,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Fold    *int                `json:"fold_lines"`
 		Gen     *[]string           `json:"generated"`
 		Live    *liveView           `json:"live_changes"`
+		Prompt  *promptNotesView    `json:"prompt_notes"`
 		Ready   *int                `json:"ready_every"`
 		Decide  *pullDecisionsView  `json:"pull_decisions"`
 		Inbox   *config.InboxReview `json:"inbox_review"`
@@ -457,6 +469,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
+		return
+	}
+	if p := in.Prompt; p != nil && (p.Max < 1 || p.Max > config.MaxPromptNotes || p.MinScore < config.MinPromptScore || p.MinScore > config.MaxPromptScore) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a message brings 1 to %d notes, from a score of %d to %d",
+			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore))
 		return
 	}
 	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
@@ -589,6 +606,15 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if l.MaxMB != config.DefaultLiveMB {
 				c.Live.MaxMB = l.MaxMB
+			}
+		}
+		if p := in.Prompt; p != nil {
+			c.PromptNotes = config.PromptNotes{Off: !p.On}
+			if p.Max != config.DefaultPromptNotes {
+				c.PromptNotes.Max = p.Max
+			}
+			if p.MinScore != config.DefaultPromptScore {
+				c.PromptNotes.MinScore = p.MinScore
 			}
 		}
 		if d := in.Decide; d != nil {

@@ -118,6 +118,13 @@ repos:
   Without a watch running, the plugin's hooks add the same lines to the session's context with
   your next message, and say how its tasks stand when it starts or resumes; neither repeats
   what the other told. If kamar does not answer within two seconds, they add nothing.
+- With each of your messages in a repository linked to the brain, the same hook adds the notes
+  of its project that the message is about: those whose name, tags or description share its
+  rarer words, or that cite or apply to a file it names. It gives their name, description and
+  path, not their body, at most `prompt_notes.max` (5) and only those that score
+  `prompt_notes.min_score` (6), each once in the session, and keeps nothing of the message.
+  `prompt_notes.off: true`, or Settings, turns it off; on a computer connected to a server,
+  the server's `kamar.yaml` says, as it last told a session that started.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
   `kamar approve` and `kamar reject`. The notes a task learned for its project are the
   exception: a reviewer that only reads checks each one against the code, the repository's

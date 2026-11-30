@@ -24,7 +24,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type ReviewSettings, type PushState, type Settings as SettingsData } from "../api";
+import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PromptNotes, type ReviewSettings, type PushState, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -1075,6 +1075,57 @@ function LiveFields({ live, save }: { live: LiveChanges; save: Save }) {
   );
 }
 
+// PromptNotesFields are whether each message of the user in a Claude Code session brings the notes that have to do
+// with it, how many at most and from what score.
+function PromptNotesFields({ notes, save }: { notes: PromptNotes; save: Save }) {
+  const [most, setMost] = useState<string>();
+  const [score, setScore] = useState<string>();
+  const put = (next: PromptNotes) => save("/settings", { prompt_notes: next }, t("settings.saved"));
+  const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(Number(draft ?? "") || now, lo), hi);
+  return (
+    <>
+      <Field label={t("settings.promptNotes")} desc={t("settings.promptNotesDesc")}>
+        <input type="checkbox" className="check" checked={notes.on} onChange={(e) => put({ ...notes, on: e.target.checked })} />
+      </Field>
+      {notes.on && (
+        <>
+          <Field label={t("settings.promptNotesMax")} desc={t("settings.promptNotesMaxDesc")}>
+            <input
+              className="input live-number"
+              type="number"
+              min={1}
+              max={10}
+              value={most ?? String(notes.max)}
+              onChange={(e) => setMost(e.target.value)}
+              onBlur={() => {
+                const n = Math.round(number(most, notes.max, 1, 10));
+                setMost(undefined);
+                if (n !== notes.max) put({ ...notes, max: n });
+              }}
+            />
+          </Field>
+          <Field label={t("settings.promptNotesScore")} desc={t("settings.promptNotesScoreDesc")}>
+            <input
+              className="input live-number"
+              type="number"
+              min={2}
+              max={50}
+              step={0.5}
+              value={score ?? String(notes.min_score)}
+              onChange={(e) => setScore(e.target.value)}
+              onBlur={() => {
+                const n = number(score, notes.min_score, 2, 50);
+                setScore(undefined);
+                if (n !== notes.min_score) put({ ...notes, min_score: n });
+              }}
+            />
+          </Field>
+        </>
+      )}
+    </>
+  );
+}
+
 // AloneSection is whether the factory works alone: the switch, whether it pulls the manual tasks too, whether the
 // issues of Linear come in automatic, and where an automatic task goes while its computer is off.
 function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
@@ -1151,6 +1202,7 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
             />
           </Field>
         )}
+        <PromptNotesFields notes={s.prompt_notes} save={save} />
         <Field label={t("settings.ciFix")} desc={t("settings.ciFixDesc")}>
           <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
         </Field>
