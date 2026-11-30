@@ -112,7 +112,7 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
   const [stopping, setStopping] = useState(false);
   useTick(running && !!live);
   const stop = task.state !== "waiting" && task.state !== "done" && stopText(task);
-  const why = task.state === "waiting" ? task.question : task.state !== "done" && (stop || whyText(task.why));
+  const why = task.state === "waiting" ? whyText(task.question) : task.state !== "done" && (stop || whyText(task.why));
   const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
   const tall = !!(second || why);
   return (

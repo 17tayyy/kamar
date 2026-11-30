@@ -110,6 +110,28 @@ notify:
       project: "1"             # optional, as are environment, query (is:unresolved) and every (5m)
       environment: production
   ```
+- The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
+  command, on the server and on your computers alike; nothing else reaches them. Their headers
+  and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
+  you can read, outside the worktree, for as long as the task runs, and a task whose secret is
+  missing waits for it. They go in `kamar.yaml` or in the repository's settings, Agents:
+
+  ```yaml
+  repos:
+    - source: owner/name
+      mcp_servers:
+        - name: errors
+          type: http
+          url: https://errors.example.com/mcp
+          headers:
+            Authorization: Bearer ${ERRORS_TOKEN}
+        - name: docs
+          type: stdio
+          command: npx
+          args: ["-y", "some-mcp-server"]
+          env:
+            API_KEY: ${DOCS_KEY}
+  ```
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
   done with the proof of each point, what stays out and what is decided. It shows on the
@@ -153,13 +175,15 @@ notify:
   short or is cancelled, and nothing for the rounds in between. `--task`, `--repo`,
   `--project` and `--all` watch something else, and `--on` picks which of those lines to print.
   It remembers where it was, so that started again it prints what happened meanwhile, once.
-  Without a watch running, the plugin's hooks add the same lines to the session's context with
+  While a session has none running, what `add_task`, `start_task`, `answer_task` and `follow`
+  give back reminds it to start one with Monitor. Without a watch running, the plugin's hooks add the same lines to the session's context with
   your next message, and say how its tasks stand when it starts or resumes; neither repeats
   what the other told. If kamar does not answer within two seconds, they add nothing.
 - With each of your messages in a repository linked to the brain, the same hook adds the notes
   of its project that the message is about, as the brain's search finds them (below). It gives
   their name, description and path, not their body, at most `prompt_notes.max` (5) and only those that score
-  `prompt_notes.min_score` (6) and close to the best one, each once in the session, and keeps nothing of the message.
+  `prompt_notes.min_score` (6) and `prompt_notes.best_share` (0.8, from 0.1 to 1) of the best one's score, each once in
+  the session, and keeps nothing of the message.
   `prompt_notes.off: true`, or Settings, turns it off; on a computer connected to a server,
   the server's `kamar.yaml` says, as it last told a session that started.
 - One search finds the brain's notes for the hook of each message, the notes each task's agent

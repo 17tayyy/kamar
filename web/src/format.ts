@@ -76,6 +76,7 @@ const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^the computer running it stopped answering$/, () => t("why.computerGone")],
   [/^the computer running it, (.+), stopped answering at (\S+)$/, (m) => t("why.computerGoneSince", { name: m[1], at: at(m[2]) })],
   [/^stopped on request$/, () => t("why.stopped")],
+  [/^the MCP server (\S+) of this repository needs this secret$/, (m) => t("secret.mcp", { server: m[1] })],
   [/^kamar worker was stopped on (.+)$/, (m) => t("why.workerStopped", { name: m[1] })],
   [/^kamar stopped while it ran$/, () => t("why.restarted")],
   [/^kamar stopped while it ran: it updated itself to (\S+)$/, (m) => t("why.updated", { version: m[1] })],

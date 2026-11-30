@@ -1,4 +1,4 @@
-import { Check, KeyRound, Plus, ScanSearch, TriangleAlert, X } from "lucide-react";
+import { Check, KeyRound, Plug, Plus, ScanSearch, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type InputHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { api, changed, useData, type RepoSetting, type Settings as SettingsData } from "../api";
 import { Chip } from "../components/Chip";
@@ -12,6 +12,7 @@ import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
 import { gateSpec, parseGate, splitPaths } from "../gate";
 import { t, type Key } from "../i18n";
+import { mcpServer, retype, rowOf, secretsOf, type McpRow as McpRowData, type McpServer } from "../mcp";
 import { link, navigate } from "../router";
 
 // A repository's settings are a page of their own, in tabs, and every field keeps itself in kamar.yaml as it changes.
@@ -38,6 +39,7 @@ type RepoBody = Pick<RepoSetting, "source" | "project" | "base" | "gates" | "set
   automerge_protected: string[];
   ready: boolean;
   deps: string[];
+  mcp_servers: McpServer[];
 };
 
 function bodyOf(r: RepoSetting): RepoBody {
@@ -56,6 +58,7 @@ function bodyOf(r: RepoSetting): RepoBody {
     automerge: r.automerge || "",
     automerge_protected: r.automerge_protected || [],
     automerge_lines: r.automerge_lines || 0,
+    mcp_servers: r.mcp_servers || [],
   };
 }
 
@@ -341,7 +344,127 @@ function Agents({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
           <Text multiline rows={4} value={r.verify || ""} placeholder={t("settings.verifyHint")} onCommit={(verify) => put({ verify })} />
         </Field>
       </div>
+      <McpServers r={r} put={put} />
     </>
+  );
+}
+
+// McpServers are the MCP servers the agents of the repository's tasks may use, one row each, kept as each row is left.
+function McpServers({ r, put }: { r: RepoSetting; put: Put }) {
+  const [adding, setAdding] = useState(false);
+  const { data: secrets } = useData<{ name: string }[]>("/secrets?repo=" + encodeURIComponent(r.source));
+  const have = secrets?.map((x) => x.name);
+  const servers = r.mcp_servers || [];
+  const setServers = (change: (all: McpServer[]) => McpServer[]) => put((b) => ({ mcp_servers: change(b.mcp_servers) }));
+  // byName finds a row's server in the servers as they are with the changes still on their way.
+  const byName = (all: McpServer[], name: string, i: number) => (all[i]?.name === name ? i : all.findIndex((x) => x.name === name));
+  return (
+    <Section
+      title={t("mcp.title")}
+      desc={t("mcp.desc")}
+      action={
+        <button className="btn" onClick={() => setAdding(true)}>
+          <Plus size={14} /> {t("repo.add")}
+        </button>
+      }
+    >
+      <div className="boxed rp-mcps">
+        {servers.map((m, i) => (
+          <McpRow
+            key={i + ":" + m.name}
+            server={m}
+            have={have}
+            onChange={(next) =>
+              setServers((all) => {
+                const j = byName(all, m.name, i);
+                if (j < 0) return all;
+                return next ? all.map((x, k) => (k === j ? next : x)) : all.filter((_, k) => k !== j);
+              })
+            }
+          />
+        ))}
+        {adding && (
+          <McpRow
+            fresh
+            have={have}
+            onChange={(next) => {
+              setAdding(false);
+              if (next) setServers((all) => [...all, next]);
+            }}
+          />
+        )}
+        {servers.length === 0 && !adding && <div className="rp-gates-none faint">{t("mcp.none")}</div>}
+      </div>
+    </Section>
+  );
+}
+
+function McpRow({ server, fresh, have, onChange }: { server?: McpServer; fresh?: boolean; have?: string[]; onChange: (s: McpServer | null) => void }) {
+  const [row, setRow] = useState(() => rowOf(server));
+  const set = (change: Partial<McpRowData>) => setRow((x) => ({ ...x, ...change }));
+  const box = useRef<HTMLDivElement>(null);
+  const now = mcpServer(row);
+  const { name, type, target, args, pairs } = row;
+  function leave(e: React.FocusEvent) {
+    // A change keeps once the row is left, not when going from one of its fields to another.
+    if (box.current?.contains(e.relatedTarget as Node)) return;
+    if (fresh || JSON.stringify(now) !== JSON.stringify(mcpServer(rowOf(server)))) onChange(now);
+  }
+  const missing = have && now ? secretsOf(now).filter((s) => !have.includes(s)) : [];
+  return (
+    <div className="rp-mcp" ref={box} onBlur={leave}>
+      <div className="rp-mcp-top">
+        <Plug size={14} className="faint" />
+        <input className="rp-cell" value={name} placeholder="errors" aria-label={t("mcp.name")} spellCheck={false} autoFocus={fresh} onChange={(e) => set({ name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        <div className="seg" role="radiogroup" aria-label={t("mcp.type")}>
+          {(["http", "stdio"] as const).map((x) => (
+            <button key={x} role="radio" aria-checked={type === x} className={type === x ? "on" : ""} onClick={() => setRow((r) => retype(r, x))}>
+              {x === "http" ? "HTTP" : "stdio"}
+            </button>
+          ))}
+        </div>
+        <input
+          className="rp-cell mono"
+          value={target}
+          placeholder={type === "http" ? "https://errors.example.com/mcp" : "npx"}
+          aria-label={type === "http" ? t("mcp.url") : t("mcp.command")}
+          spellCheck={false}
+          onChange={(e) => set({ target: e.target.value })}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+        <button className="icon-btn rp-gate-x" onClick={() => onChange(null)} title={t("common.remove")} aria-label={t("common.remove")}>
+          <X size={13} />
+        </button>
+      </div>
+      <div className="rp-mcp-more">
+        {type === "stdio" && (
+          <label>
+            <span className="faint">{t("mcp.args")}</span>
+            <input className="input mono" value={args} placeholder="-y some-mcp-server --read-only" spellCheck={false} onChange={(e) => set({ args: e.target.value })} />
+          </label>
+        )}
+        <label>
+          <span className="faint">{type === "http" ? t("mcp.headers") : t("mcp.env")}</span>
+          <textarea
+            className="textarea input mono"
+            rows={2}
+            value={pairs}
+            placeholder={type === "http" ? "Authorization: Bearer ${ERRORS_TOKEN}" : "API_KEY=${DOCS_KEY}"}
+            spellCheck={false}
+            onChange={(e) => set({ pairs: e.target.value })}
+          />
+        </label>
+        <div className="faint rp-mcp-hint">
+          {missing.length > 0 ? (
+            <span className="tag warn">
+              <TriangleAlert size={12} /> {t("mcp.missing", { names: missing.join(", ") })}
+            </span>
+          ) : (
+            t("mcp.secretsHint", { ref: "${NAME}", example: "Bearer ${ERRORS_TOKEN}" })
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 

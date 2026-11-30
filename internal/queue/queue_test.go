@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
@@ -944,5 +945,45 @@ func TestTheNextReadingIsNotSaidOnceNoWorkerWillMakeIt(t *testing.T) {
 	}
 	if n := readsIn(reads); n != 0 {
 		t.Errorf("the plan's usage was read %d times", n)
+	}
+}
+
+func TestATaskWhoseMCPServerLacksItsSecretWaitsForIt(t *testing.T) {
+	st := t.TempDir()
+	s, f := setup(t, `prev=""; for a in "$@"; do if [ "$prev" = "--mcp-config" ]; then cp "$a" "`+st+`/mcp.json"; fi; prev=$a; done
+echo hi > done.txt`)
+	p := &fakePublisher{}
+	secrets := map[string]string{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
+		SecretsFor: func(string) map[string]string { return secrets },
+		MCPFor: func(string) []config.MCPServer {
+			return []config.MCPServer{{Name: "errors", Type: config.MCPHTTP, URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer ${ERRORS_TOKEN}"}}}
+		}}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Fix the error", WantsPR: true})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Waiting || !strings.Contains(string(got.Report), `"Secret":"ERRORS_TOKEN"`) {
+		t.Fatalf("a task whose MCP server lacks its secret = %+v", got)
+	}
+	secrets["ERRORS_TOKEN"] = "tok_s3cret"
+	if err := s.Answer(task.ID, "Kamar: the user stored the secret ERRORS_TOKEN."); err != nil {
+		t.Fatal(err)
+	}
+	again, ok, err := s.Claim()
+	if err != nil || !ok {
+		t.Fatalf("Claim = %v, %v", ok, err)
+	}
+	if _, err := e.Run(context.Background(), again, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Get(task.ID)
+	if got.State != store.Done || p.opened != 1 || strings.Contains(string(got.Report), "s3cret") {
+		t.Errorf("once given its secret: %+v", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(st, "mcp.json")); !strings.Contains(string(b), "Bearer tok_s3cret") {
+		t.Errorf("the agent's MCP config = %s", b)
 	}
 }

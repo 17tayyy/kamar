@@ -645,6 +645,8 @@ export interface RepoSetting {
   automerge_lines: number;
   // last is how each of its checks went, by name, the last time a task of the repository ran it.
   last?: Record<string, { ok: boolean; flaky?: boolean; at: string; task: string }>;
+  // mcp_servers are the MCP servers the agents of its tasks may use.
+  mcp_servers?: import("./mcp").McpServer[] | null;
 }
 
 export interface KeyState {
@@ -722,6 +724,7 @@ export interface PromptNotes {
   on: boolean;
   max: number;
   min_score: number;
+  best_share: number;
 }
 
 export interface LiveChanges {

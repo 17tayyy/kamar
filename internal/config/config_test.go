@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,8 +51,22 @@ repos:
 	if _, err := LoadFile(write(t, "prompt_notes:\n  min_score: 1\n")); err == nil || !strings.Contains(err.Error(), "prompt_notes") {
 		t.Errorf("notes for a message from a score any common word reaches: %v", err)
 	}
-	if c, err := LoadFile(write(t, "prompt_notes:\n  max: 2\n")); err != nil || c.PromptNotes.Most() != 2 || c.PromptNotes.Score() != DefaultPromptScore {
+	if c, err := LoadFile(write(t, "prompt_notes:\n  max: 2\n")); err != nil || c.PromptNotes.Most() != 2 || c.PromptNotes.Score() != DefaultPromptScore ||
+		c.PromptNotes.Share() != 0.8 {
 		t.Errorf("two notes for a message: %+v, %v", c.PromptNotes, err)
+	}
+	for _, share := range []string{"0.05", "1.5", "-0.2"} {
+		if _, err := LoadFile(write(t, "prompt_notes:\n  best_share: "+share+"\n")); err == nil || !strings.Contains(err.Error(), "best_share") {
+			t.Errorf("best_share %s: %v", share, err)
+		}
+	}
+	if c, err := LoadFile(write(t, "prompt_notes:\n  best_share: 0.5\n")); err != nil || c.PromptNotes.Share() != 0.5 || c.PromptNotes.Score() != DefaultPromptScore {
+		t.Errorf("half the best one's score: %+v, %v", c.PromptNotes, err)
+	}
+	for share, want := range map[float64]float64{0: 0.8, 0.01: 0.1, 3: 1, 0.6: 0.6} {
+		if got := (PromptNotes{BestShare: share}).Share(); got != want {
+			t.Errorf("best_share %g is taken as %g, not %g", share, got, want)
+		}
 	}
 	if _, err := LoadFile(write(t, "repos:\n  - gates: [y]\n")); err == nil || !strings.Contains(err.Error(), "no source") {
 		t.Errorf("a repo without a source: %v", err)
@@ -354,5 +369,58 @@ func TestAutostart(t *testing.T) {
 	}
 	if _, err := LoadFile(write(t, "autostart:\n  fallback: \"no/such\"\n")); err == nil || !strings.Contains(err.Error(), "autostart.fallback") {
 		t.Fatalf("a fallback that is no computer: %v", err)
+	}
+}
+
+func TestARepositorySaysItsMCPServers(t *testing.T) {
+	c, err := LoadFile(write(t, `
+repos:
+  - source: /code/api
+    mcp_servers:
+      - name: errors
+        type: http
+        url: https://errors.example.com/mcp
+        headers:
+          Authorization: Bearer ${ERRORS_TOKEN}
+          X-Org: ${ORG}-${ERRORS_TOKEN}
+      - name: docs
+        type: stdio
+        command: docs-mcp
+        args: ["--read-only"]
+        env:
+          DOCS_KEY: ${DOCS_KEY}
+  - source: /code/web
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := c.Repos[0]
+	if len(api.MCP) != 2 || len(c.Repos[1].MCP) != 0 {
+		t.Fatalf("mcp_servers = %+v", api.MCP)
+	}
+	if got := api.MCP[0].Secrets(); !slices.Equal(got, []string{"ERRORS_TOKEN", "ORG"}) {
+		t.Errorf("the secrets of errors = %v", got)
+	}
+	s, err := api.MCP[0].Resolved(map[string]string{"ERRORS_TOKEN": "tok", "ORG": "acme"})
+	if err != nil || s["url"] != "https://errors.example.com/mcp" || s["headers"].(map[string]string)["X-Org"] != "acme-tok" {
+		t.Errorf("errors resolved = %v, %v", s, err)
+	}
+	var miss *MissingSecret
+	if _, err := api.MCP[1].Resolved(map[string]string{"ERRORS_TOKEN": "tok"}); !errors.As(err, &miss) || miss.Name != "DOCS_KEY" || miss.Server != "docs" {
+		t.Errorf("docs without its secret = %v", err)
+	}
+	for bad, why := range map[string]string{
+		"{name: errors, type: sse, url: 'https://x'}":                            "type",
+		"{name: errors, type: http}":                                             "url",
+		"{name: errors, type: stdio}":                                            "command",
+		"{name: 'my errors', type: http, url: 'https://x'}":                      "name",
+		"{name: errors, type: http, url: 'https://x', headers: {A: '${lower}'}}": "${lower}",
+		"{name: errors, type: http, url: 'https://x', command: x}":               "not a command",
+		"{name: errors, type: stdio, command: x, headers: {A: b}}":               "not a url",
+		"{name: e, type: stdio, command: x}, {name: e, type: stdio, command: y}": "two MCP servers",
+	} {
+		if _, err := LoadFile(write(t, "repos:\n  - source: x\n    mcp_servers: ["+bad+"]\n")); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s = %v, want it to say %q", bad, err, why)
+		}
 	}
 }
