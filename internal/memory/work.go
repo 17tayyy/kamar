@@ -14,22 +14,75 @@ import (
 // workBudget is about how much of an agent's prompt the brain takes, in bytes.
 const workBudget = 12000
 
-// ForWork is what the brain says for work on the repository named repo, whose project's shelves are these: the
-// user's preferences that hold everywhere, by name and description, and the pitfalls, preferences and decisions of
-// the project's shelves, whole as far as the budget goes and by name and description after. Those about the
-// repository's files come first, then those about no files, then those about the project's other repositories, and
-// within each the pitfalls first. Empty when it says nothing.
-func (b Brain) ForWork(shelves []string, repo string) string {
+// ForWork is what the brain says for work on the repository named repo, whose project's shelves are these, on a
+// task that says text: the user's preferences that hold everywhere, by name and description, and the pitfalls,
+// preferences and decisions of the project's shelves as Rank orders them for the text, those that have to do with it
+// whole and the rest by name and description, as far as the budget goes. When none has to do with it, they go whole
+// as far as the budget goes and by name and description after. Empty when it says nothing.
+func (b Brain) ForWork(shelves []string, repo, text string) string {
+	everywhere, notes := b.workNotes(shelves, repo)
+	if len(everywhere)+len(notes) == 0 {
+		return ""
+	}
+	project := rank(text, repo, notes)
+	var prefs strings.Builder
+	if len(everywhere) > 0 {
+		prefs.WriteString("\nWhat the user prefers everywhere:\n")
+		for _, n := range everywhere {
+			line := fmt.Sprintf("- %s: %s\n", n.Name, clip(n.Description, 200))
+			if prefs.Len()+len(line) > workBudget/3 {
+				break
+			}
+			prefs.WriteString(line)
+		}
+	}
+	var out strings.Builder
+	out.WriteString("What the user's brain says for this work: notes kamar keeps on what the user prefers and what earlier work " +
+		"on this project learned. Follow them. When one disagrees with the code, the code wins: say so in your summary.\n")
+	room := workBudget - prefs.Len()
+	if len(project) > 0 {
+		out.WriteString("\nThe project's notes:\n")
+		someRelevant := project[0].Relevant()
+		var short strings.Builder
+		for _, r := range project {
+			n := r.Note
+			whole := "\n### " + n.Name + " (" + string(n.Kind) + ")\n" + n.Description + "\n"
+			if len(n.AppliesTo) > 0 {
+				whole += "It holds for " + strings.Join(n.AppliesTo, ", ") + ".\n"
+			}
+			whole += clip(strings.TrimSpace(n.Body), 1500) + "\n"
+			if (!someRelevant || r.Relevant()) && short.Len() == 0 && out.Len()+len(whole) <= room*3/4 {
+				out.WriteString(whole)
+				continue
+			}
+			line := fmt.Sprintf("- %s (%s): %s\n", n.Name, n.Kind, n.Description)
+			if out.Len()+short.Len()+len(line) > room {
+				break
+			}
+			short.WriteString(line)
+		}
+		if short.Len() > 0 {
+			out.WriteString("\nAnd, in a line each:\n" + short.String())
+		}
+	}
+	out.WriteString(prefs.String())
+	return out.String()
+}
+
+// workNotes are the user's preferences that hold everywhere, those about how code is written first, and the
+// pitfalls, preferences and decisions of these shelves: those about the repository's files first, then those about no
+// files, then those about the project's other repositories, and within each the pitfalls first.
+func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*note.Note) {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
-		return ""
+		return nil, nil
 	}
 	order := map[note.Kind]int{"pitfall": 0, "preference": 1, "decision": 2}
 	type found struct {
 		n     *note.Note
 		about int
 	}
-	var everywhere, project []found
+	var mine, theirs []found
 	for _, f := range files {
 		shelf, archived := ShelfOf(f.Path)
 		if archived || !IsNote(f.Path) {
@@ -44,61 +97,25 @@ func (b Brain) ForWork(shelves []string, repo string) string {
 		}
 		switch {
 		case shelf == "me" && n.Kind == "preference":
-			everywhere = append(everywhere, found{n: n})
+			mine = append(mine, found{n: n})
 		case slices.Contains(shelves, shelf):
-			project = append(project, found{n: n, about: aboutRepo(n, repo)})
+			theirs = append(theirs, found{n: n, about: aboutRepo(n, repo)})
 		}
 	}
-	if len(everywhere)+len(project) == 0 {
-		return ""
-	}
-	slices.SortStableFunc(project, func(a, b found) int {
+	slices.SortStableFunc(theirs, func(a, b found) int {
 		if a.about != b.about {
 			return a.about - b.about
 		}
 		return order[a.n.Kind] - order[b.n.Kind]
 	})
-	slices.SortStableFunc(everywhere, func(a, b found) int { return forCode(b.n) - forCode(a.n) })
-	var prefs strings.Builder
-	if len(everywhere) > 0 {
-		prefs.WriteString("\nWhat the user prefers everywhere:\n")
-		for _, f := range everywhere {
-			line := fmt.Sprintf("- %s: %s\n", f.n.Name, clip(f.n.Description, 200))
-			if prefs.Len()+len(line) > workBudget/3 {
-				break
-			}
-			prefs.WriteString(line)
-		}
+	slices.SortStableFunc(mine, func(a, b found) int { return forCode(b.n) - forCode(a.n) })
+	for _, f := range mine {
+		everywhere = append(everywhere, f.n)
 	}
-	var out strings.Builder
-	out.WriteString("What the user's brain says for this work: notes kamar keeps on what the user prefers and what earlier work " +
-		"on this project learned. Follow them. When one disagrees with the code, the code wins: say so in your summary.\n")
-	room := workBudget - prefs.Len()
-	if len(project) > 0 {
-		out.WriteString("\nThe project's notes:\n")
-		var short strings.Builder
-		for _, f := range project {
-			whole := "\n### " + f.n.Name + " (" + string(f.n.Kind) + ")\n" + f.n.Description + "\n"
-			if len(f.n.AppliesTo) > 0 {
-				whole += "It holds for " + strings.Join(f.n.AppliesTo, ", ") + ".\n"
-			}
-			whole += clip(strings.TrimSpace(f.n.Body), 1500) + "\n"
-			if short.Len() == 0 && out.Len()+len(whole) <= room*3/4 {
-				out.WriteString(whole)
-				continue
-			}
-			line := fmt.Sprintf("- %s (%s): %s\n", f.n.Name, f.n.Kind, f.n.Description)
-			if out.Len()+short.Len()+len(line) > room {
-				break
-			}
-			short.WriteString(line)
-		}
-		if short.Len() > 0 {
-			out.WriteString("\nAnd, in a line each:\n" + short.String())
-		}
+	for _, f := range theirs {
+		project = append(project, f.n)
 	}
-	out.WriteString(prefs.String())
-	return out.String()
+	return everywhere, project
 }
 
 // forCode is 1 for a preference tagged as being about how code is written, and 0 for the rest.
