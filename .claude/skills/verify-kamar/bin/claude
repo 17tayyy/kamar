@@ -11,7 +11,9 @@
 # double.txt for every point, and says it removes nothing. As the planner of an issue, it makes a task with two
 # points of when it is done, or, when the issue says [unclear], asks which name greet.sh greets; once the user answers,
 # going on in its session, it makes the task. As the reviewer of the inbox, it decides what the prompt lists, as
-# a person would, with the small pull requests of one author in a batch.
+# a person would, with the small pull requests of one author in a batch. Given --mcp-config, as the agent of a task whose
+# repository has MCP servers, it first calls the first tool of each HTTP one with the headers the config gives, and keeps
+# in agent/ where the config was, its mode, the --allowedTools and what the tool answered.
 RUN="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
 S="$RUN/agent"
@@ -26,6 +28,35 @@ esac
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
 pwd > "$S/dir-$n"
+mcp=; prev=; for a in "$@"; do [ "$prev" = "--mcp-config" ] && mcp="$a"; prev="$a"; done
+if [ -n "$mcp" ]; then
+	{ echo "config: $mcp"; stat -c 'mode %a' "$mcp"; stat -c 'folder mode %a' "$(dirname "$mcp")"; echo "worktree: $(pwd)"
+		echo "allowed: $(printf '%s\n' "$@" | sed -n '/^--allowedTools$/{n;p;}')"; } > "$S/mcp-file-$n" 2>&1
+	python3 -I - "$mcp" > "$S/mcp-call-$n" 2>&1 <<'PY'
+import json, sys, urllib.request
+cfg = json.load(open(sys.argv[1]))
+for name, s in cfg["mcpServers"].items():
+    if s.get("type") != "http":
+        continue
+    def rpc(method, params=None, id=None):
+        body = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            body["params"] = params
+        if id is not None:
+            body["id"] = id
+        req = urllib.request.Request(s["url"], data=json.dumps(body).encode(), method="POST",
+            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                     "User-Agent": "verify-kamar-double", **s.get("headers", {})})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = r.read()
+            return json.loads(data) if data else None
+    rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "double", "version": "1"}}, 1)
+    rpc("notifications/initialized")
+    tool = rpc("tools/list", {}, 2)["result"]["tools"][0]["name"]
+    out = rpc("tools/call", {"name": tool, "arguments": {"id": "ERR-1"}}, 3)
+    print("mcp__%s__%s -> %s" % (name, tool, out["result"]["content"][0]["text"]))
+PY
+fi
 # A conversation of the user's (--permission-prompts host) stays alive, reading stream-json a line at a time, and
 # answers each message by a word in it: LIST runs ls with Bash, SKILL loads a skill as Claude Code does, ASK asks the permission to touch chat-made.txt and does
 # what the answer says, QUESTION asks with AskUserQuestion which file to start with and says what was chosen, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,

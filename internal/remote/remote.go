@@ -86,6 +86,8 @@ type ClaimedTask struct {
 	Secrets     map[string]string `json:"secrets"`
 	Verify      string            `json:"verify"`
 	Address     string            `json:"address"`
+	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
+	MCP []config.MCPServer `json:"mcp_servers"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves"`

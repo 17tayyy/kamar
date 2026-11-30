@@ -1,6 +1,7 @@
 import { KeyRound, Lock } from "lucide-react";
 import { useState } from "react";
 import { api, changed } from "../api";
+import { whyText } from "../format";
 import { t } from "../i18n";
 import { toast } from "./Toast";
 
@@ -32,7 +33,7 @@ export function SecretForm({ name, why, path, onDone }: { name: string; why?: st
           <div>
             {t("secret.asks")} <code>{name}</code>
           </div>
-          {why && <div className="faint">{why}</div>}
+          {why && <div className="faint">{whyText(why)}</div>}
         </div>
       </div>
       <div className="secret-row">

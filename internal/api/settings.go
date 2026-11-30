@@ -146,9 +146,10 @@ type liveView struct {
 // promptNotesView is how many notes of the brain a message of the user brings at most, and from what score; none
 // when off.
 type promptNotesView struct {
-	On       bool    `json:"on"`
-	Max      int     `json:"max"`
-	MinScore float64 `json:"min_score"`
+	On        bool    `json:"on"`
+	Max       int     `json:"max"`
+	MinScore  float64 `json:"min_score"`
+	BestShare float64 `json:"best_share"`
 }
 
 type chatView struct {
@@ -224,7 +225,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
-		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score()},
+		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
+			BestShare: c.PromptNotes.Share()},
 		NoteUse:     config.NoteUse{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score()},
 		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
@@ -513,9 +515,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
 		return
 	}
-	if p := in.Prompt; p != nil && (p.Max < 1 || p.Max > config.MaxPromptNotes || p.MinScore < config.MinPromptScore || p.MinScore > config.MaxPromptScore) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a message brings 1 to %d notes, from a score of %d to %d",
-			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore))
+	if p := in.Prompt; p != nil && (p.Max < 1 || p.Max > config.MaxPromptNotes || p.MinScore < config.MinPromptScore || p.MinScore > config.MaxPromptScore ||
+		p.BestShare != 0 && (p.BestShare < config.MinPromptShare || p.BestShare > config.MaxPromptShare)) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a message brings 1 to %d notes, from a score of %d to %d and %g to %g of the best one's",
+			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore, float64(config.MinPromptShare), float64(config.MaxPromptShare)))
 		return
 	}
 	if u := in.Use; u != nil && (u.UnusedWeeks < 1 || u.UnusedWeeks > config.MaxUnusedWeeks || u.RepeatScore < config.MinRepeatScore || u.RepeatScore > config.MaxRepeatScore) {
@@ -678,6 +681,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if p.MinScore != config.DefaultPromptScore {
 				c.PromptNotes.MinScore = p.MinScore
+			}
+			if p.BestShare != 0 && p.BestShare != config.DefaultPromptShare {
+				c.PromptNotes.BestShare = p.BestShare
 			}
 		}
 		if u := in.Use; u != nil {
@@ -1078,6 +1084,10 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		c.Repos[i].Verify = strings.TrimSpace(in.Verify)
+		// The MCP servers change only when they come, as from an app older than them.
+		if in.MCP != nil {
+			c.Repos[i].MCP = mcpServers(in.MCP)
+		}
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}
 		rel := config.Release{Tags: trim(in.Release.Tags), Branch: trim(in.Release.Branch), Sections: c.Repos[i].Release.Sections, Files: c.Repos[i].Release.Files,
@@ -1116,6 +1126,28 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+}
+
+// mcpServers are the MCP servers given, trimmed, nil when there are none.
+func mcpServers(in []config.MCPServer) []config.MCPServer {
+	var out []config.MCPServer
+	trimmed := func(m map[string]string) map[string]string {
+		var t map[string]string
+		for k, v := range m {
+			if k = strings.TrimSpace(k); k != "" {
+				if t == nil {
+					t = map[string]string{}
+				}
+				t[k] = strings.TrimSpace(v)
+			}
+		}
+		return t
+	}
+	for _, m := range in {
+		out = append(out, config.MCPServer{Name: strings.TrimSpace(m.Name), Type: strings.TrimSpace(m.Type), URL: strings.TrimSpace(m.URL),
+			Command: strings.TrimSpace(m.Command), Args: nonEmpty(m.Args), Headers: trimmed(m.Headers), Env: trimmed(m.Env)})
+	}
+	return out
 }
 
 // nonEmpty is the lines given, trimmed, without the empty ones.

@@ -12,20 +12,19 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/repos"
 )
 
-// Pick is how many notes a message of the user brings at most, and the score from which one has to do with it.
+// Pick is how many notes a message of the user brings at most, the score from which one has to do with it, and how
+// close to the best note of the message, given before or not, another has to score, as a share of its score: a note
+// that shares only one of the words the best ones share is noise, though it passes MinScore.
 type Pick struct {
-	Max      int
-	MinScore float64
+	Max       int
+	MinScore  float64
+	BestShare float64
 }
-
-// bestShare is how close to the best note of a message, given before or not, another has to score: a note that shares
-// only one of the words the best ones share is noise, though it passes MinScore.
-const bestShare = 0.8
 
 // PromptNotes is what a message of the user in a session brings from the brain: the notes of the project of the
 // session's repository that have to do with its text, as memory.RankNotes scores them, by name, description and
-// path, those the session has not been shown yet and at most pick.Max of them, scoring pick.MinScore and bestShare of
-// the best. Empty when none does.
+// path, those the session has not been shown yet and at most pick.Max of them, scoring pick.MinScore and pick.BestShare
+// of the best. Empty when none does.
 // The text is read and dropped: only the paths of the notes shown are kept, as FileNotes keeps them.
 func PromptNotes(in Input, env Env, pick Pick) string {
 	if pick.Max <= 0 || strings.TrimSpace(in.Prompt) == "" {
@@ -72,7 +71,7 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 	ranked := memory.RankNotes(in.Prompt, filepath.Base(main), notes)
 	floor := pick.MinScore
 	if len(ranked) > 0 {
-		floor = max(floor, ranked[0].Score*bestShare)
+		floor = max(floor, ranked[0].Score*pick.BestShare)
 	}
 	for _, r := range ranked {
 		if len(given) == pick.Max || r.Score < floor {
