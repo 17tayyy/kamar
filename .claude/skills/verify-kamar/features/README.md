@@ -62,6 +62,9 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The utility of a note](./note-utility.md): what a task's agent says of each note it was given and the notes its
   reviewer says a finding repeats, kept as each note's utility, on the note in the app, in `read_note`, in Trust and in
   `kamar check`.
+- [The librarian](./librarian.md): what kamar's librarian does to a shelf of the brain on its own (keys, descriptions,
+  archiving what nobody used, the map) and undoes, and what it proposes on a card (merges, fixes, notes of state), on
+  the brain's Corrections page, in the Inbox and in Settings.
 - [Conversations with Claude Code](./chat-conversations.md): a conversation on the worker that uses Bash, asks a
   permission, is stopped in the middle and goes on after kamar worker restarts; and the server's slots, through the API.
 - [MCP servers of a repository](./mcp-servers.md): a repository's MCP servers set in its settings, a task that waits

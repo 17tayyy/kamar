@@ -49,6 +49,8 @@ type Config struct {
 	CIFix *bool `yaml:"ci_fix,omitempty" json:"ci_fix"`
 	// Brain is how kamar keeps the user's brain true.
 	Brain BrainUpkeep `yaml:"brain,omitempty" json:"brain"`
+	// Librarian is how kamar's librarian keeps the brain each day.
+	Librarian Librarian `yaml:"librarian,omitempty" json:"librarian"`
 	// Address is where the user opens kamar from anywhere, such as https://kamar.example.com, which pull requests
 	// link their tasks' pages with.
 	Address string `yaml:"address,omitempty" json:"address"`
@@ -665,6 +667,56 @@ func (b BrainUpkeep) Fixes() int {
 		return min(b.FixesPerDay, 50)
 	}
 	return 5
+}
+
+// Librarian is how kamar's librarian keeps each shelf of the brain, once a day at At in the user's time zone: on its own
+// it fills the notes' keys, rewrites the descriptions of the notes given often and never used, archives what nobody
+// used in IdleWeeks and writes the shelf's map; it proposes merging duplicates, fixing the notes to review and
+// rewriting the notes of state. NotesPerDay is how many notes an agent looks at each day, on each shelf.
+type Librarian struct {
+	Off         bool   `yaml:"off,omitempty" json:"off,omitempty"`
+	At          string `yaml:"at,omitempty" json:"at,omitempty"`
+	NotesPerDay int    `yaml:"notes_per_day,omitempty" json:"notes_per_day,omitempty"`
+	IdleWeeks   int    `yaml:"idle_weeks,omitempty" json:"idle_weeks,omitempty"`
+}
+
+// What Librarian is unless kamar.yaml says otherwise, and its bounds.
+const (
+	DefaultLibrarianAt    = "04:00"
+	DefaultLibrarianNotes = 20
+	MaxLibrarianNotes     = 200
+	DefaultIdleWeeks      = 8
+	MinIdleWeeks          = 2
+	MaxIdleWeeks          = 104
+)
+
+// Time is the time of day the librarian comes due, as 04:00.
+func (l Librarian) Time() string {
+	if checkAt(l.At) != nil {
+		return DefaultLibrarianAt
+	}
+	return l.At
+}
+
+// When is the librarian's time as a scheduled task's: every day at Time.
+func (l Librarian) When() When {
+	return When{Kind: WhenWeek, Days: slices.Clone(Weekdays), At: l.Time()}
+}
+
+// Notes is how many notes an agent of the librarian looks at a day, on each shelf.
+func (l Librarian) Notes() int {
+	if l.NotesPerDay <= 0 {
+		return DefaultLibrarianNotes
+	}
+	return min(l.NotesPerDay, MaxLibrarianNotes)
+}
+
+// Idle is how many weeks nobody has to use a note for the librarian to archive it.
+func (l Librarian) Idle() int {
+	if l.IdleWeeks <= 0 {
+		return DefaultIdleWeeks
+	}
+	return min(max(l.IdleWeeks, MinIdleWeeks), MaxIdleWeeks)
 }
 
 // Project is a group of repositories, such as a product with a backend and a frontend: kamar's apps show one at a

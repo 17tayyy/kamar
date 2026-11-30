@@ -26,7 +26,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PromptNotes, type NoteUseSettings, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
+import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PromptNotes, type NoteUseSettings, type LibrarianSettings, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -250,6 +250,10 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
             <div className="boxed set-fields">
               <PromptNotesFields notes={s.prompt_notes} save={save} />
               <NoteUseFields use={s.note_use} save={save} />
+            </div>
+            <div className="set-sub">{t("settings.librarian")}</div>
+            <div className="boxed set-fields">
+              <LibrarianFields lib={s.librarian} save={save} />
             </div>
           </Section>
         );
@@ -1303,6 +1307,42 @@ function NoteUseFields({ use, save }: { use: NoteUseSettings; save: Save }) {
       {!use.search_off && (
         <NumberField label={t("settings.noteUseWeight")} desc={t("settings.noteUseWeightDesc")} now={Math.round(use.search_weight * 100)} lo={1} hi={50}
           set={(n) => put({ ...use, search_weight: n / 100 })} />
+      )}
+    </>
+  );
+}
+
+// LibrarianFields are how the librarian keeps the brain each day: whether it runs, at what time, how many notes its
+// agents look at on each shelf, and after how many weeks unused it archives a note.
+function LibrarianFields({ lib, save }: { lib: LibrarianSettings; save: Save }) {
+  const put = (next: LibrarianSettings) => save("/settings", { librarian: next }, t("settings.saved"));
+  const [at, setAt] = useState<string>();
+  return (
+    <>
+      <Field label={t("settings.librarian")} desc={t("settings.librarianDesc")}>
+        <input type="checkbox" className="check" checked={lib.on} aria-label={t("settings.librarian")} onChange={(e) => put({ ...lib, on: e.target.checked })} />
+      </Field>
+      {lib.on && (
+        <>
+          <Field label={t("settings.librarianAt")} desc={t("settings.librarianAtDesc")}>
+            <input
+              className="input live-number"
+              type="time"
+              value={at ?? lib.at}
+              aria-label={t("settings.librarianAt")}
+              onChange={(e) => setAt(e.target.value)}
+              onBlur={() => {
+                const next = at;
+                setAt(undefined);
+                if (next && /^\d\d:\d\d$/.test(next) && next !== lib.at) put({ ...lib, at: next });
+              }}
+            />
+          </Field>
+          <NumberField label={t("settings.librarianNotes")} desc={t("settings.librarianNotesDesc")} now={lib.notes_per_day} lo={1} hi={200}
+            set={(n) => put({ ...lib, notes_per_day: n })} />
+          <NumberField label={t("settings.librarianIdle")} desc={t("settings.librarianIdleDesc")} now={lib.idle_weeks} lo={2} hi={104}
+            set={(n) => put({ ...lib, idle_weeks: n })} />
+        </>
       )}
     </>
   );

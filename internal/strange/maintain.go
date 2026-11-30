@@ -288,45 +288,12 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 	s.brainMu.Lock()
 	defer s.brainMu.Unlock()
 	bc := s.BrainChecked()
-	if bc.Fixes == nil {
-		bc.Fixes = map[string]BrainFix{}
-	}
-	byNote := map[string][]check.Finding{}
-	stale := map[string]bool{}
-	var order []string
-	for _, f := range bc.Findings {
-		if f.Deploy() || only != "" && f.Note != only {
-			continue
+	items, looked := s.fixNotes(ctx, &bc, max, true, func(p string, findings []check.Finding) bool {
+		if only != "" {
+			return p == only
 		}
-		if _, ok := byNote[f.Note]; !ok {
-			order = append(order, f.Note)
-		}
-		byNote[f.Note] = append(byNote[f.Note], f)
-		stale[f.Note] = stale[f.Note] || f.Severity == check.Stale
-	}
-	var items []store.Item
-	looked := 0
-	for _, p := range order {
-		if looked >= max {
-			break
-		}
-		file, err := s.Store.BrainFile(p)
-		if err != nil {
-			continue
-		}
-		key := fixKey(file.Sha, byNote[p])
-		if only == "" && (!stale[p] || bc.Fixes[p].Key == key || file.Updated.After(bc.At)) {
-			continue
-		}
-		looked++
-		s.countFix()
-		item, fix := s.fixNote(ctx, file, byNote[p])
-		fix.At, fix.Key = s.clock().UTC(), key
-		if item != nil {
-			items = append(items, *item)
-		}
-		bc.Fixes[p] = fix
-	}
+		return slices.ContainsFunc(findings, func(f check.Finding) bool { return f.Severity == check.Stale })
+	}, only == "")
 	if only != "" && looked == 0 {
 		return store.Proposal{}, 0, ErrNothingToFix
 	}
@@ -346,13 +313,69 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 		if proposal, err = s.Store.Propose(store.Proposal{Why: why, Items: items}); err != nil {
 			return proposal, looked, err
 		}
-		for _, it := range items {
-			fix := bc.Fixes[it.Path]
-			fix.Proposal = proposal.ID
+		markProposed(&bc, items, proposal.ID)
+	}
+	return proposal, looked, s.saveBrainCheck(bc)
+}
+
+// fixNotes has an agent look at up to max of the notes the last check found something in that pick takes, by path
+// and with their findings, those whose fixes carry no deploy left, and returns the items of the fixes and how many it
+// looked at, counting each towards the fixes of the day when count is set. Fresh, it skips the notes an agent already
+// looked at as they are now, and those written since the check.
+func (s *Strange) fixNotes(ctx context.Context, bc *BrainCheck, max int, count bool, pick func(string, []check.Finding) bool, fresh bool) ([]store.Item, int) {
+	if bc.Fixes == nil {
+		bc.Fixes = map[string]BrainFix{}
+	}
+	byNote := map[string][]check.Finding{}
+	var order []string
+	for _, f := range bc.Findings {
+		if f.Deploy() {
+			continue
+		}
+		if _, ok := byNote[f.Note]; !ok {
+			order = append(order, f.Note)
+		}
+		byNote[f.Note] = append(byNote[f.Note], f)
+	}
+	var items []store.Item
+	looked := 0
+	for _, p := range order {
+		if looked >= max {
+			break
+		}
+		if !pick(p, byNote[p]) {
+			continue
+		}
+		file, err := s.Store.BrainFile(p)
+		if err != nil {
+			continue
+		}
+		key := fixKey(file.Sha, byNote[p])
+		if fresh && (bc.Fixes[p].Key == key || file.Updated.After(bc.At)) {
+			continue
+		}
+		looked++
+		if count {
+			s.countFix()
+		}
+		item, fix := s.fixNote(ctx, file, byNote[p])
+		fix.At, fix.Key = s.clock().UTC(), key
+		if item != nil {
+			items = append(items, *item)
+		}
+		bc.Fixes[p] = fix
+	}
+	return items, looked
+}
+
+// markProposed keeps on each fix whose item went on a card which card it is.
+func markProposed(bc *BrainCheck, items []store.Item, proposal string) {
+	for _, it := range items {
+		if fix, ok := bc.Fixes[it.Path]; ok {
+			fix.Proposal = proposal
 			bc.Fixes[it.Path] = fix
 		}
 	}
-	return proposal, looked, s.saveBrainCheck(bc)
 }
 
 // fixKey stands for a version of a note and what the check found in it.

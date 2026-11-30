@@ -230,8 +230,8 @@ notify:
   received, as the reviewer says or scoring `note_use.repeat_score` (100) for the finding's
   file and words, a sign that a rule should block it; and how the notes your sessions read
   reached them: with your message, on touching a file, searching or from the index. A session
-  keeps only which notes it read and how, never what you said. kamar archives nothing on its
-  own: the figures are for you to decide.
+  keeps only which notes it read and how, never what you said. Only the librarian (below)
+  archives on its own.
 - Each note has a utility, kept by kamar's server: how many tasks were given it, how many times
   your sessions read it, and how many tasks said, as they ended, that it helped, went unused or
   confused them, or whose reviewer found it repeated. Each mark weighs half after
@@ -241,6 +241,20 @@ notify:
   utility, at most `note_use.search_weight` (0.2) of its score, or not at all with
   `note_use.search_off: true`; your computers keep the latest utilities at each session's end.
   A note that confused a task lately is to review in `kamar check`.
+- The librarian keeps every shelf of the brain once a day, at `librarian.at` (04:00) in your time
+  zone, once the plan lets agents start, its agents looking at up to `librarian.notes_per_day`
+  (20) notes of each shelf. On its own, each kind as one change of the brain's history, it fills
+  the `keys` of the notes with none and brings them up to date when a note changed; rewrites the
+  description of the notes given to `note_use.ignored_after` (3) tasks that nobody read or used;
+  archives the notes no task was given and no session read in `librarian.idle_weeks` (8) weeks,
+  never a preference, and only once kamar has kept that long what tasks and sessions did; and
+  writes the shelf's map, its subjects with how many notes each, between marks of its own in the
+  shelf's `MEMORY.md`. What changes what a note says it proposes on one card per shelf: merging
+  the notes on one subject (the one that stays supersedes the others, which go to the archive),
+  fixing the notes the last check found to review, and rewriting a note of state as a pitfall
+  or a decision, or archiving it. It tells what it did in the Inbox; the brain's Corrections
+  page runs it now and undoes what one of its runs wrote, as one change. `librarian.off: true`,
+  or Settings, turns it off.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
   `kamar approve` and `kamar reject`. The notes a task learned for its project are the
   exception: a reviewer that only reads checks each one against the code, the repository's

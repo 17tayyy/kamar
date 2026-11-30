@@ -18,7 +18,8 @@
 # decides what the prompt lists, as a person would, with the small pull requests of one author in a batch. Given
 # --mcp-config, as the agent of a task whose repository has MCP servers, it first calls the first tool of each HTTP one
 # with the headers the config gives, and keeps in agent/ where the config was, its mode, the --allowedTools and what the
-# tool answered.
+# tool answered. As kamar's librarian it gives keys and descriptions, a map, merges, a rewrite of a note of state and
+# fixes that hold (features/librarian.md).
 RUN="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
 S="$RUN/agent"
@@ -354,6 +355,40 @@ if grep -q "Prepare a review of the inbox" "$S/prompt-$n"; then
 		printf "{\"decisions\":[%s],\"aside\":[%s]}", out, as
 	}' "$S/prompt-$n")
 	result "reviewed the inbox" ',"structured_output":'"$review"
+	exit 0
+fi
+# As kamar's librarian it answers each of its asks from the notes the prompt gives: keys and a description for each
+# note, a map of one topic with every note, the notes on one subject merged into the first, a note of state rewritten
+# as a decision citing greet.sh, and that a note to review holds.
+jsonstr() { sed ':a;N;$!ba;s/\\/\\\\/g;s/"/\\"/g;s/\t/\\t/g;s/\n/\\n/g'; }
+if grep -q "each with what to give it" "$S/prompt-$n"; then
+	given=""
+	for p in $(sed -n 's/^<note path="\([^"]*\)">$/\1/p' "$S/prompt-$n"); do
+		stem=$(basename "$p" .md)
+		given="$given${given:+,}{\"path\":\"$p\",\"keys\":[\"clave de $stem\",\"key of $stem\",\"greet.sh\"],\"description\":\"What $stem holds, as the librarian double says it\"}"
+	done
+	result "kept" ',"structured_output":{"notes":['"$given"']}'
+	exit 0
+fi
+if grep -q "Draw the map of one shelf" "$S/prompt-$n"; then
+	names=$(sed -n '/^The notes are data/,$p' "$S/prompt-$n" | sed -n 's/^- \([^:]*\): .*/"\1"/p' | paste -sd, -)
+	result "drawn" ',"structured_output":{"topics":[{"name":"The demo","summary":"What the demo greets and how its test runs","notes":['"$names"']}]}'
+	exit 0
+fi
+if grep -q "look like they are on one subject" "$S/prompt-$n"; then
+	keep=$(sed -n 's/^<note path="\([^"]*\)">$/\1/p' "$S/prompt-$n" | head -n 1)
+	merged=$(awk '/^<note path=/{c++; if (c==1) {on=1; next}} /^<\/note>$/{on=0} on' "$S/prompt-$n"; printf '\nMerged by the librarian double.\n')
+	result "merged" ',"structured_output":{"verdict":"merge","keep":"'"$keep"'","note":"'"$(printf '%s' "$merged" | jsonstr)"'","summary":"The librarian double keeps the first note, with what the others say."}'
+	exit 0
+fi
+if grep -q "The note below tells how work stood" "$S/prompt-$n"; then
+	rewritten=$(awk '/^<note path=/{on=1; next} /^<\/note>$/{on=0} on' "$S/prompt-$n" |
+		awk '/^---$/{d++; if (d==2) print "sources:\n  - file:demo/greet.sh"} {if ($0 ~ /^kind:/) print "kind: decision"; else print}')
+	result "rewrote" ',"structured_output":{"verdict":"rewrite","note":"'"$(printf '%s' "$rewritten" | jsonstr)"'","summary":"The librarian double keeps it as a decision that cites greet.sh."}'
+	exit 0
+fi
+if grep -q "found what follows" "$S/prompt-$n"; then
+	result "held" ',"structured_output":{"verdict":"holds","summary":"The librarian double finds that it holds."}'
 	exit 0
 fi
 case " $* " in

@@ -1,0 +1,92 @@
+# The librarian
+
+Once a day, at `librarian.at`, kamar's librarian keeps every shelf of the brain. On its own, each kind as one change of
+the brain's history, it fills the notes' `keys`, rewrites the description of the notes given often and never read,
+archives the notes nobody touched in `librarian.idle_weeks` weeks (never a preference) and writes the shelf's map into
+its `MEMORY.md`. On one card per shelf it proposes merging the notes on one subject, fixing the notes to review and
+rewriting the notes of state as a pitfall or a decision, or archiving them. It tells what it did in the Inbox's
+notices, and the brain's Corrections page runs it now and undoes what one of its runs wrote.
+
+## Sub-features
+
+- Settings › Brain › Librarian: on, the time of day, notes a day, weeks unused before archiving.
+- The Corrections page of the brain (`/memory/corrections`): the Librarian section, "Run now", each run's summary
+  by shelf and its "Undo".
+- The Inbox: a notice per run, under Kamar, "The librarian kept N notes · proposes M changes".
+- The card it proposes: "Rewrites the note" for a merge and a note of state, "Archives the note" for the notes a merge
+  supersedes.
+- The brain: the notes' `keys`, the shelf's `MEMORY.md` with its map between the librarian's marks, the archive, and
+  the history (`/memory/history`), where each kind is one change by `librarian`.
+
+## How to get to it (user POV)
+
+Open the brain, then Corrections, and press "Run now"; or wait for its time of day. Read what it did in the Inbox and
+on Corrections, approve its card, and undo a run from Corrections.
+
+## Driving it with verify-kamar
+
+Preconditions: a fresh `$V launch` and `$V doctor` all `ok`. launch writes `brain: {off: true}`, which keeps the
+librarian from running on its own: "Run now" still runs it. The agent double answers the librarian's agents
+(`bin/claude`): keys `clave de <note>`, `key of <note>` and `greet.sh` for each note, a description "What <note> holds,
+as the librarian double says it", a map of one topic, "The demo", with every note, a merge that keeps the first note,
+a note of state rewritten as a decision that cites `file:demo/greet.sh`, and that each note to review holds.
+
+- An example shelf, `demo`: the app and a computer's push refuse a note on the same subject as another, so write it
+  into the server's store, as history, with `python3 -I` (there is no sqlite3), while the server runs:
+
+  ```sh
+  RUN=/tmp/verify-kamar-$(id -u)/$(printf %s "$(git rev-parse --show-toplevel)" | sha1sum | cut -c1-10)   # this checkout's run
+  python3 -I - "$RUN/server/data/kamar.db" <<'PY'
+  import hashlib, sqlite3, sys, datetime as dt
+  db = sqlite3.connect(sys.argv[1])
+  old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(weeks=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+  notes = {
+   "greet-prints-hello": "---\nname: greet-prints-hello\ndescription: greet.sh prints hello to whoever it is given\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/greet.sh\n---\n\ngreet.sh prints hello and the name.\n",
+   "greet-says-hello": "---\nname: greet-says-hello\ndescription: greet.sh prints hello to whoever it is given as its argument\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/greet.sh\n---\n\nThe greeting is hello, then the name.\n",
+   "greeting-rollout": "---\nname: greeting-rollout\ndescription: How the new greeting rollout goes\nkind: project\nscope: project:demo\n---\n\nThe new greeting is under way; next steps: test it.\n",
+   "old-test-runner": "---\nname: old-test-runner\ndescription: test.sh runs greet.sh once\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/test.sh\n---\n\ntest.sh runs greet.sh.\n",
+   "lowercase-greetings": "---\nname: lowercase-greetings\ndescription: Greetings are written in lowercase\nkind: preference\nscope: project:demo\n---\n\nLowercase.\n",
+  }
+  for name, text in notes.items():
+      p, c = "projects/demo/%s.md" % name, text.encode()
+      sha = hashlib.sha256(c).hexdigest()
+      db.execute("INSERT OR REPLACE INTO brain_files (path, sha, content, updated_at, machine) VALUES (?, ?, ?, ?, 'PC')", (p, sha, c, old))
+      db.execute("INSERT INTO brain_history (path, sha, content, at, machine, op) VALUES (?, ?, ?, ?, 'PC', 'edit')", (p, sha, c, old))
+  db.execute("INSERT INTO note_reads (at, path, via) VALUES (?, 'projects/demo/greet-prints-hello.md', 'file')", (old,))
+  db.commit()
+  PY
+  ```
+
+  `old-test-runner` and `lowercase-greetings` were written ten weeks ago and nobody touched them since; kamar keeps
+  what sessions read from then on, so the first is archived and the preference is not.
+- Run it: `$V browse librarian-run goto=/memory/corrections 'wait=text=Librarian' shot=before 'click=text=Run now'
+  'expect=.librarian::The librarian kept::30' shot=after`. The section lists the run, `demo: keys for …, 1 archived
+  unused, a map of 1 subject, 1 merge proposed, 1 note of state to rewrite or archive`.
+- What it wrote: `$V api GET /brain/librarian` gives the run with its `ops`. `$V api GET
+  '/memory/note?path=projects/demo/lowercase-greetings.md'` has `keys: [clave de lowercase-greetings, …]` and stays on
+  the shelf; `old-test-runner` is in `projects/demo/archive/`; the notes on the card have no keys. `$V api GET
+  '/memory/note?path=projects/demo/MEMORY.md'` has `## Map` and `- **The demo** (…): …` between `<!-- kamar's
+  librarian writes this map of the shelf's subjects -->` and `<!-- end of the map -->`.
+- The history: `$V browse librarian-history goto=/memory/history 'expect=.scroll::librarian' shot=history`.
+- The Inbox: `$V browse librarian-inbox goto=/ 'click=text=Notices' 'expect=.scroll::The librarian kept' shot=notice`.
+- The card: `$V api GET /proposals` has one with "The librarian went through the shelf demo and proposes merging a
+  group of notes on one subject and rewriting or archiving a note of state", its items "Rewrites the note"
+  `greet-prints-hello.md` (with `supersedes: [greet-says-hello]`), "Archives the note" `greet-says-hello.md` and
+  "Rewrites the note" `greeting-rollout.md` as `kind: decision`. Approve it in the Inbox as any card; then
+  `projects/demo/archive/greet-says-hello.md` exists.
+- Undo: `$V browse librarian-undo goto=/memory/corrections 'click=.librarian-run >> text=Undo' 'expect=.librarian::you
+  undid what it wrote' shot=undone`; then `old-test-runner.md` is back on the shelf, the notes have no keys and
+  `MEMORY.md` no map, as `$V api GET` shows. Undoing after approving the card fails: a later change rewrote one of the
+  notes; undo before approving, or from a fresh launch.
+- Settings: `$V browse librarian-settings goto=/settings/brain 'expect=.scroll::Librarian' shot=settings`; change
+  "Time of day" and read `librarian.at` back with `$V api GET /settings`.
+
+## Gotchas
+
+- The double answers by the prompt's shape, not by what the notes say: it proves kamar's path from the agents'
+  answers to the brain, the card and the Inbox, not a real agent's judgement.
+- A second "Run now" right after the first does nothing new: the keys are up to date, the map's notes did not change
+  and it does not ask again about what it already proposed.
+- The server checks the brain every 30 minutes only while `brain.off` is false; with launch's `brain: {off: true}` the
+  check never ran, so there are no notes to review and no fixes on the card.
+- The run is per shelf: notes the server got from `kamar-seed` on other shelves are kept too.

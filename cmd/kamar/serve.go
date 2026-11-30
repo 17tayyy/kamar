@@ -309,10 +309,23 @@ func newServeCmd() *cobra.Command {
 			}()
 			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
 			st.LinearKey = linearKey
+			st.Held = func() string {
+				u, _, err := k.store.Usage()
+				if err != nil {
+					return ""
+				}
+				_, why := w.Pause.Wait(u, time.Now())
+				return why
+			}
 			kept := make(chan struct{})
 			go func() {
 				defer close(kept)
 				st.KeepBrain(ctx, 30*time.Minute)
+			}()
+			shelved := make(chan struct{})
+			go func() {
+				defer close(shelved)
+				st.KeepLibrary(ctx, time.Minute)
 			}()
 			// Repositories with no setup and no gates get a proposal from an agent, a minute after kamar starts.
 			go func() {
@@ -349,6 +362,7 @@ func newServeCmd() *cobra.Command {
 			<-updated
 			<-watched
 			<-kept
+			<-shelved
 			<-readied
 			<-alone
 			<-scheduled

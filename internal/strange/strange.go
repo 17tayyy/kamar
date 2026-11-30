@@ -31,9 +31,12 @@ type Strange struct {
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
 	// LinearKey, when set, is the key to read Linear with, for checking the notes that cite its issues.
 	LinearKey func() (string, error)
+	// Held, when set, says why the plan keeps agents from starting now, or "".
+	Held func() string
 
-	now     func() time.Time
-	brainMu sync.Mutex
+	now         func() time.Time
+	brainMu     sync.Mutex
+	librarianMu sync.Mutex
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.
@@ -176,6 +179,13 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 					return "not written: the note changed since this was proposed", ""
 				}
 				base = it.Sha
+			}
+			if it.Archive {
+				to, _, err := b.ArchiveNote("Strange", it.Path, false)
+				if err != nil {
+					return "not archived: " + err.Error(), ""
+				}
+				return "archived the note " + it.Path + " as " + to, ""
 			}
 			if _, err := b.Save(it.Path, []byte(it.Note), base, "Strange"); err != nil {
 				return "not written: " + err.Error(), ""

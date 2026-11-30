@@ -4,6 +4,7 @@ import { useData } from "../../api";
 import { Markdown } from "../../components/Markdown";
 import { Skeleton } from "../../components/Skeleton";
 import { Topbar } from "../../components/Topbar";
+import { LibrarianPanel } from "../../components/Librarian";
 import { findingText, UpkeepPanel } from "../../components/Upkeep";
 import { t, tn } from "../../i18n";
 import { link } from "../../router";
@@ -21,6 +22,7 @@ export function CorrectionsPage({ lib }: { lib?: Library }) {
           <h1 className="memory-title">{t("wong.corrections")}</h1>
           <p className="memory-lead">{t("wong.correctionsDesc")}</p>
           <UpkeepPanel />
+          <LibrarianPanel />
         </div>
       </div>
     </div>

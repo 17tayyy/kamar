@@ -617,6 +617,8 @@ type statusView struct {
 	PausedWhy string         `json:"queue_paused_why,omitempty"`
 	// Update is the new version of kamar that waits for what runs on its server to end, while it does.
 	Update *updateView `json:"update,omitempty"`
+	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in.
+	Librarian []strange.LibrarianRun `json:"librarian_runs,omitempty"`
 }
 
 // updateView is a new version of kamar waiting to be installed: since when, what it waits for on kamar's server, by
@@ -822,6 +824,11 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	if v.Guarded, err = s.guardNotices(ctx, now.Add(-7*24*time.Hour)); err != nil {
 		return nil, err
+	}
+	for _, r := range strange.LibrarianRuns(s.Store, now.Add(-7*24*time.Hour)) {
+		if len(r.Shelves) > 0 {
+			v.Librarian = append(v.Librarian, r)
+		}
 	}
 	open, err := s.Store.Pulls("", true, 1000)
 	if err != nil {
