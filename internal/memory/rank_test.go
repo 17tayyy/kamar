@@ -111,11 +111,17 @@ func TestRankScoresFilesAndWords(t *testing.T) {
 		applies: []string{"services/payments/**"}}.put(t, b, "shop", "One budget.")
 	shelfNote{name: "worker-binary", kind: "pitfall", description: "The worker reads its version from the binary",
 		applies: []string{"cmd/shop/worker*.go"}}.put(t, b, "shop", "Version.")
+	shelfNote{name: "bundle-size", kind: "pitfall", description: "The bundle has a ceiling",
+		applies: []string{"web/**"}}.put(t, b, "shop", "Split it.")
+	shelfNote{name: "vendored-fonts", kind: "decision", description: "Fonts are vendored",
+		sources: []string{"file:shop/assets/fonts/inter.woff2"}}.put(t, b, "shop", "No CDN.")
 	for _, c := range []struct{ text, want string }{
 		{"Look at services/payments/ before you touch anything", "retry-budget"},
 		{"worker_update.go restarts twice", "worker-binary"},
 		{"cmd/shop/serve.go should log less", "worker-binary"},
 		{"Bump the retries of the payment client", "retry-budget"},
+		{"Everything under web/ goes through the new router", "bundle-size"},
+		{"Clean up assets/ before the release", "vendored-fonts"},
 	} {
 		if got := b.Rank(c.text, []string{"shop"}, "shop"); got[0].Note.Name != c.want || !got[0].Relevant() {
 			t.Errorf("for %q the first is %s (%.1f)", c.text, got[0].Note.Name, got[0].Score)

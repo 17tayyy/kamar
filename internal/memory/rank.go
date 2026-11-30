@@ -151,7 +151,7 @@ var lineAnchor = regexp.MustCompile(`(:\d+)+$|#.*$`)
 
 func reachPath(ref string, m mention) int {
 	switch {
-	case !strings.Contains(m.path, "/"):
+	case !m.folder && !strings.Contains(m.path, "/"):
 		if path.Base(ref) == m.path {
 			return 8
 		}
@@ -166,7 +166,7 @@ func reachPath(ref string, m mention) int {
 }
 
 func reachGlob(g, repo string, m mention) int {
-	if !strings.Contains(m.path, "/") {
+	if !m.folder && !strings.Contains(m.path, "/") {
 		if base := path.Base(g); strings.Trim(base, "*") != "" {
 			if ok, _ := path.Match(base, m.path); ok {
 				return 8
