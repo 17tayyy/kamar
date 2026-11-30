@@ -25,7 +25,15 @@ export function FactoryBar({ look, plan, onChange }: { look?: AutostartLook; pla
       setBusy(false);
     }
   }
-  const pause = plan?.five_hour_pause_percent;
+  // Each window of the plan with its use and the share at which the queue stops; the one that holds it, when one does.
+  const windows = plan
+    ? [
+        { week: false, text: t("factory.window5h", { n: plan.five_hour_used_percent }), pause: plan.five_hour_pause_percent },
+        { week: true, text: t("factory.windowWeek", { n: plan.week_used_percent }), pause: plan.week_pause_percent },
+      ]
+    : [];
+  const shown = (w: (typeof windows)[number]) => w.text + (w.pause ? t("factory.stopsAt", { n: w.pause }) : "");
+  const holding = windows.find((w) => w.week === /week/i.test(look.held_why || ""));
   return (
     <div className="fb-bar">
       <button role="switch" aria-checked={on} aria-label={t("factory.title")} className={"rp-switch" + (on ? " on" : "")} disabled={busy} onClick={toggle}>
@@ -44,11 +52,9 @@ export function FactoryBar({ look, plan, onChange }: { look?: AutostartLook; pla
         </span>
         {plan && (
           <span className="fb-plan">
-            {look.held_until
-              ? t("factory.planHeld", { n: plan.five_hour_used_percent, at: at(look.held_until) })
-              : pause
-                ? t("factory.plan", { n: plan.five_hour_used_percent, pause })
-                : t("factory.planNoPause", { n: plan.five_hour_used_percent })}
+            {look.held_until && holding
+              ? t("factory.planHeld", { window: shown(holding), at: at(look.held_until) })
+              : t("factory.plan", { windows: windows.map(shown).join(" · ") })}
           </span>
         )}
       </span>

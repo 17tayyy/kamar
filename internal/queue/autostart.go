@@ -21,10 +21,13 @@ type Autostart struct {
 	Pause    plan.Limits
 	// Agents is how many tasks kamar's server runs at once.
 	Agents int
-	Every  time.Duration
-	Say    func(string)
-	now    func() time.Time
-	wait   func(ctx context.Context, d time.Duration)
+	// Machine, when set, is where a task with no computer of its own runs, as kamar's settings say now; kamar's
+	// server when it says nothing.
+	Machine func() string
+	Every   time.Duration
+	Say     func(string)
+	now     func() time.Time
+	wait    func(ctx context.Context, d time.Duration)
 }
 
 // Why a task of the backlog does not start now.
@@ -155,7 +158,11 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			o.Waits = WaitsAfter
 		}
 		if o.Waits == "" {
-			where, ok := a.where(t.Machine, set.Fallback, online)
+			machine := t.Machine
+			if machine == "" && a.Machine != nil {
+				machine = a.Machine()
+			}
+			where, ok := a.where(machine, set.Fallback, online)
 			o.Machine = where
 			switch {
 			case !set.On:

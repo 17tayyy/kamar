@@ -328,3 +328,25 @@ func TestAfterRefusesLoops(t *testing.T) {
 		t.Fatalf("after changing how it starts: %s after %v", got.Start, got.After)
 	}
 }
+
+func TestTaskWithoutAComputerGoesWhereTheSettingsSay(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	d, _, err := s.AddDevice("desk (worker)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := s.Machines()
+	if err != nil || len(ms) != 1 {
+		t.Fatal(ms, err)
+	}
+	a.Machine = func() string { return "desk" }
+	task := backlogTask(t, s, "anywhere", store.Auto)
+	pass(t, a, ms[0].Seen.Add(time.Second))
+	if got := stateOf(t, s, task.ID); got.State != store.Queued || got.Machine != "desk" {
+		t.Fatalf("a task with no computer, with the settings saying desk: %s on %q", got.State, got.Machine)
+	}
+}

@@ -221,7 +221,7 @@ func newServeCmd() *cobra.Command {
 			apps.Vault = secrets
 			apps.Update = up.Status
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
-				Agents: max(agents, 1), Say: say}
+				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
 			apps.Autostart = auto
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
