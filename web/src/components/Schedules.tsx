@@ -182,8 +182,10 @@ export function Schedules({ editing, onEdit }: { editing?: string; onEdit: (id?:
   const { data: list, error } = useData<Schedule[]>("/schedules");
   if (error) return <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>;
   if (!list) return <Skeleton />;
+  // A schedule just made opens once the list has it, for its panel to start from what it says.
+  const picked = list.find((s) => s.id === editing);
   return (
-    <div className={"sch-page" + (editing ? " editing" : "")}>
+    <div className={"sch-page" + (editing === "new" || picked ? " editing" : "")}>
       <div className="scroll sch-list">
         {list.length === 0 && !editing ? (
           <Empty kind="tasks" title={t("sched.none")} desc={t("sched.noneHint")}>
@@ -203,7 +205,7 @@ export function Schedules({ editing, onEdit }: { editing?: string; onEdit: (id?:
           </>
         )}
       </div>
-      {editing && <Panel key={editing} id={editing} schedule={list.find((s) => s.id === editing)} onClose={() => onEdit(undefined)} onMade={(id) => onEdit(id)} />}
+      {(editing === "new" || picked) && <Panel key={editing} id={editing!} schedule={picked} onClose={() => onEdit(undefined)} onMade={(id) => onEdit(id)} />}
     </div>
   );
 }
@@ -253,7 +255,6 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
   const repo = draft.repo || repos[0] || "";
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const shown = whole || schedule;
-  if (!fresh && !schedule) return null;
 
   async function save() {
     if (busy) return;
