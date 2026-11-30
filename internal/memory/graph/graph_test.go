@@ -91,15 +91,15 @@ func TestSearch(t *testing.T) {
 	for _, h := range g.Search("MIGRACION", "acme") {
 		got = append(got, h.Path)
 	}
-	if strings.Join(got, ",") != "me/style.md,projects/acme/migracion.md,projects/acme/deploy.md" {
+	if strings.Join(got, ",") != "projects/acme/migracion.md,me/style.md,projects/acme/deploy.md" {
 		t.Errorf("Search = %v", got)
 	}
 	hits := g.Search("database migración", "")
-	if len(hits) != 1 || hits[0].Path != "projects/acme/deploy.md" || hits[0].Line != "The migración runs first." {
+	if len(hits) != 4 || hits[0].Path != "projects/acme/deploy.md" || hits[0].Line != "The migración runs first." {
 		t.Errorf("Search across fields = %+v", hits)
 	}
-	if g.Search("   ", "") != nil || len(g.Search("migracion nothing", "")) != 0 {
-		t.Error("an empty query or one no note holds found notes")
+	if g.Search("   ", "") != nil || len(g.Search("zebra quokka", "")) != 0 {
+		t.Error("an empty query or one no note has to do with found notes")
 	}
 }
 
@@ -138,5 +138,15 @@ func TestSuperseded(t *testing.T) {
 	}
 	if got := g.UnknownSupersedes(fresh.Note); !slices.Equal(got, []string{"it supersedes [[Rate limits per IP]], which reaches no note", "it supersedes [[nowhere]], which reaches no note"}) {
 		t.Errorf("UnknownSupersedes = %q", got)
+	}
+}
+
+func TestSearchFindsANoteByItsFileName(t *testing.T) {
+	g := New([]Note{
+		{Path: "projects/acme/servidor-de-produccion.md", Note: &note.Note{Name: "La VM", Description: "Where it runs"}},
+		{Path: "projects/acme/other.md", Note: &note.Note{Name: "other", Description: "Nothing"}},
+	})
+	if hits := g.Search("servidor", "acme"); len(hits) != 1 || hits[0].Path != "projects/acme/servidor-de-produccion.md" {
+		t.Errorf("Search by the file's name = %+v", hits)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/brain"
 	"github.com/17tayyy/kamar/internal/memory/note"
@@ -411,7 +413,7 @@ func (b brainSync) tooLarge(st *brainState, rel, sha string, size int, limit str
 func newBrainCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "brain",
-		Short: "Keep this computer's copy of the brain in step with kamar's server",
+		Short: "Keep this computer's copy of the brain in step with kamar's server, and measure its search",
 	}
 	var dir string
 	var quiet bool
@@ -476,6 +478,70 @@ func newBrainCmd() *cobra.Command {
 	}
 	sync.Flags().StringVar(&dir, "dir", "", "the brain folder (default: WONG_BRAIN, or ~/.wong)")
 	sync.Flags().BoolVar(&quiet, "quiet", false, "say nothing when nothing changed")
-	cmd.AddCommand(sync)
+	cmd.AddCommand(sync, newBrainEvalCmd())
 	return cmd
+}
+
+func newBrainEvalCmd() *cobra.Command {
+	var dir string
+	cmd := &cobra.Command{
+		Use:   "eval [cases]",
+		Short: "Measure whether the brain's search finds the notes it should",
+		Long: "Measure whether the brain's search finds the notes it should, for a file of cases: each a text, and\n" +
+			"if it wants the files it is about, on a shelf, with the names of the notes it should find. It prints,\n" +
+			"for each case and in total, how many of those came among the first " + strconv.Itoa(memory.EvalTop) + " notes and at what place the\n" +
+			"first of them came. It searches as the hook of each message does, on this computer's copy of the\n" +
+			"brain (~/.wong, or WONG_BRAIN, or --dir). Without a file it reads brain-eval.yaml in kamar's config\n" +
+			"folder, so that your cases, which name your notes, stay out of any repository. The README says the\n" +
+			"format.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if dir == "" {
+				var err error
+				if dir, err = brainDir(); err != nil {
+					return err
+				}
+			}
+			path := ""
+			if len(args) == 1 {
+				path = args[0]
+			} else {
+				conf, err := config.Dir()
+				if err != nil {
+					return err
+				}
+				path = filepath.Join(conf, "brain-eval.yaml")
+			}
+			cases, err := memory.ReadEvalCases(path)
+			if err != nil {
+				return err
+			}
+			results, err := memory.Eval(dir, cases)
+			if err != nil {
+				return err
+			}
+			printEval(cmd.OutOrStdout(), results)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", "", "the brain folder (default: WONG_BRAIN, or ~/.wong)")
+	return cmd
+}
+
+func printEval(out io.Writer, results []memory.EvalResult) {
+	fmt.Fprintf(out, "%-4s %-7s %-5s %s\n", "case", "top "+strconv.Itoa(memory.EvalTop), "first", "text")
+	for i, r := range results {
+		first := "-"
+		if r.First > 0 {
+			first = strconv.Itoa(r.First)
+		}
+		fmt.Fprintf(out, "%-4d %-7s %-5s %s\n", i+1, fmt.Sprintf("%d/%d", r.Found, min(len(r.Case.Want), memory.EvalTop)), first,
+			shorten(strings.Join(strings.Fields(r.Case.Text+" "+strings.Join(r.Case.Paths, " ")), " "), 90))
+		if r.Found < min(len(r.Case.Want), memory.EvalTop) {
+			fmt.Fprintf(out, "     wanted %s; came %s\n", strings.Join(r.Case.Want, ", "), strings.Join(r.Top, ", "))
+		}
+	}
+	t := memory.Total(results)
+	fmt.Fprintf(out, "\ntotal: %d/%d of the notes wanted among the first %d (%.0f%%), at least one in %d/%d cases, mean 1/first %.2f\n",
+		t.Found, t.Wanted, memory.EvalTop, 100*float64(t.Found)/float64(max(t.Wanted, 1)), t.AnyFound, t.Cases, t.MRR)
 }

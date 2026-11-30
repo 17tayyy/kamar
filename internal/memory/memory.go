@@ -17,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -150,15 +151,18 @@ func (b Brain) Shelves() ([]Shelf, error) {
 	return out, nil
 }
 
-// Notes are the notes of a shelf, or of all when shelf is empty, archived or not as asked, holding every word of
-// query when one is given, the most recently changed first.
+// Notes are the notes of a shelf, or of all when shelf is empty, archived or not as asked: the most recently changed
+// first, or with a query, those the search finds for it, the best first.
 func (b Brain) Notes(shelf string, archived bool, query string) ([]Summary, error) {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
 		return nil, err
 	}
-	words := strings.Fields(fold(query))
-	out := []Summary{}
+	type found struct {
+		s   Summary
+		doc search.Doc
+	}
+	var all []found
 	for _, f := range files {
 		if !IsNote(f.Path) {
 			continue
@@ -167,24 +171,67 @@ func (b Brain) Notes(shelf string, archived bool, query string) ([]Summary, erro
 		if (shelf != "" && id != shelf) || arch != archived {
 			continue
 		}
-		if len(words) > 0 {
-			text := fold(string(f.Content) + " " + f.Path)
-			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
-				continue
+		x := found{s: summary(f)}
+		if query != "" {
+			n, err := note.Parse(f.Content)
+			if err != nil {
+				n = &note.Note{Name: x.s.Name, Body: string(f.Content)}
 			}
+			x.doc = search.FileDoc(n, f.Path)
 		}
-		out = append(out, summary(f))
+		all = append(all, x)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
+	sort.SliceStable(all, func(i, j int) bool { return all[i].s.Updated.After(all[j].s.Updated) })
+	out := []Summary{}
+	if query == "" {
+		for _, x := range all {
+			out = append(out, x.s)
+		}
+		return out, nil
+	}
+	docs := make([]search.Doc, len(all))
+	for i, x := range all {
+		docs[i] = x.doc
+	}
+	for _, h := range search.New(docs).Search(search.Query{Text: query}) {
+		out = append(out, all[h.I].s)
+	}
 	return out, nil
 }
 
-// fold lowers text and drops its accents, so that a search finds a word however it is written.
-func fold(s string) string {
-	return accents.Replace(strings.ToLower(s))
+// Typed is Notes for a search box that searches as one types: those the search finds, the best first, then those
+// that hold every piece of the query inside any word, as a word being typed or the end of one does, the most recently
+// changed first.
+func (b Brain) Typed(shelf string, archived bool, query string) ([]Summary, error) {
+	found, err := b.Notes(shelf, archived, query)
+	pieces := strings.Fields(search.Fold(query))
+	if err != nil || len(pieces) == 0 {
+		return found, err
+	}
+	files, err := b.Store.BrainFiles()
+	if err != nil {
+		return nil, err
+	}
+	content := map[string]string{}
+	for _, f := range files {
+		content[f.Path] = search.Fold(string(f.Content) + " " + f.Path)
+	}
+	all, err := b.Notes(shelf, archived, "")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, n := range found {
+		seen[n.Path] = true
+	}
+	for _, n := range all {
+		text := content[n.Path]
+		if !seen[n.Path] && !slices.ContainsFunc(pieces, func(p string) bool { return !strings.Contains(text, p) }) {
+			found = append(found, n)
+		}
+	}
+	return found, nil
 }
-
-var accents = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n", "à", "a", "è", "e", "ò", "o", "ç", "c")
 
 // Detail is a note as its page shows it: the file, what it says, and its versions.
 type Detail struct {

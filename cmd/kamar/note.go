@@ -80,11 +80,11 @@ func newNoteSearchCmd(brainDir *string) *cobra.Command {
 	var archive bool
 	cmd := &cobra.Command{
 		Use:   "search <words>...",
-		Short: "Find the notes that hold every word, in their name, description, tags or text",
-		Long: "Find the notes that hold every word, in their name, description, tags or text, with or\n" +
-			"without accents. Notes that hold the words in their name, description or tags come\n" +
-			"first. --project searches one project and me. --archive searches the archived notes,\n" +
-			"which a plain search leaves out.",
+		Short: "Find the notes that have to do with some words, the best first",
+		Long: "Find the notes that have to do with some words, the best first: the words in their name,\n" +
+			"tags, keys, description, paths or text, with or without accents, and the files they name.\n" +
+			"It is the search of the hooks, of the agents' notes and of search_notes. --project searches\n" +
+			"one project and me. --archive searches the archived notes, which a plain search leaves out.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			g, err := graph.Load(*brainDir)
@@ -98,7 +98,7 @@ func newNoteSearchCmd(brainDir *string) *cobra.Command {
 			hits := search(strings.Join(args, " "), project)
 			out := cmd.OutOrStdout()
 			if len(hits) == 0 {
-				fmt.Fprintf(out, "no %s holds all of: %s\n", what, strings.Join(args, ", "))
+				fmt.Fprintf(out, "no %s has to do with: %s\n", what, strings.Join(args, " "))
 				return nil
 			}
 			fmt.Fprintf(out, "%d %ss match", len(hits), what)

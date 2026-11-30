@@ -39,7 +39,7 @@ func (s *Server) memoryShelves(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) memoryNotes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	notes, err := s.brain().Notes(q.Get("shelf"), q.Get("archived") == "1", q.Get("q"))
+	notes, err := s.brain().Typed(q.Get("shelf"), q.Get("archived") == "1", q.Get("q"))
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return

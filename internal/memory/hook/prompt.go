@@ -2,7 +2,6 @@ package hook
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/link"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/repos"
+	"github.com/17tayyy/kamar/internal/memory/search"
 )
 
 // Pick is how many notes a message of the user brings at most, the score from which one has to do with it, and how
@@ -22,9 +22,9 @@ type Pick struct {
 }
 
 // PromptNotes is what a message of the user in a session brings from the brain: the notes of the project of the
-// session's repository that have to do with its text, as memory.RankNotes scores them, by name, description and
-// path, those the session has not been shown yet and at most pick.Max of them, scoring pick.MinScore and pick.BestShare
-// of the best. Empty when none does.
+// session's repository that have to do with its text, as the brain's search scores them, those the session has not
+// been shown yet and at most pick.Max of them, scoring pick.MinScore and pick.BestShare of the best. Empty when none
+// does.
 // The text is read and dropped: only the paths of the notes shown are kept, as FileNotes keeps them.
 func PromptNotes(in Input, env Env, pick Pick) string {
 	if pick.Max <= 0 || strings.TrimSpace(in.Prompt) == "" {
@@ -39,36 +39,16 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 	if project == "" {
 		return ""
 	}
-	shelf := filepath.Join(env.Brain, "projects", project)
-	paths, _ := filepath.Glob(filepath.Join(shelf, "*.md"))
-	var notes []*note.Note
-	where := map[*note.Note]string{}
+	ranked, _ := memory.RankFolder(env.Brain, filepath.Join("projects", project), search.Query{Text: in.Prompt, Repo: filepath.Base(main)})
 	superseded := map[string]bool{}
-	for _, p := range paths {
-		if filepath.Base(p) == "MEMORY.md" {
-			continue
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		n, err := note.Parse(data)
-		if err != nil {
-			continue
-		}
-		if n.Name == "" {
-			n.Name = strings.TrimSuffix(filepath.Base(p), ".md")
-		}
-		for _, old := range n.Supersedes {
+	for _, r := range ranked {
+		for _, old := range r.Note.Supersedes {
 			superseded[old] = true
 		}
-		notes = append(notes, n)
-		where[n] = p
 	}
 	shown := seen(env.Brain, in.SessionID)
 	var b strings.Builder
 	var given []string
-	ranked := memory.RankNotes(in.Prompt, filepath.Base(main), notes)
 	floor := pick.MinScore
 	if len(ranked) > 0 {
 		floor = max(floor, ranked[0].Score*pick.BestShare)
@@ -77,7 +57,7 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 		if len(given) == pick.Max || r.Score < floor {
 			break
 		}
-		p := where[r.Note]
+		p := r.Path
 		if shown[p] || superseded[r.Note.Name] || superseded[strings.TrimSuffix(filepath.Base(p), ".md")] {
 			continue
 		}
