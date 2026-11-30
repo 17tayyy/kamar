@@ -31,12 +31,7 @@ func (s *Server) summarize(ctx context.Context, now time.Time) bool {
 	if !on {
 		return false
 	}
-	loc := time.Local
-	if z := c.Strange.Zone; z != "" {
-		if l, err := time.LoadLocation(z); err == nil {
-			loc = l
-		}
-	}
+	loc := zoneOf(c)
 	local := now.In(loc)
 	at := time.Date(local.Year(), local.Month(), local.Day(), hour, minute, 0, 0, loc)
 	if local.Before(at) {
