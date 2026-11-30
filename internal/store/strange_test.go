@@ -213,3 +213,20 @@ func TestATaskKeepsOneProposalWaiting(t *testing.T) {
 		t.Errorf("a decided proposal was replaced: %+v", got)
 	}
 }
+
+func TestTheVersionChangesWhenATaskOfTheBacklogIsEdited(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/code/api", Text: "x", State: Backlog})
+	before, _ := s.Version()
+	if err := s.SetText(task.ID, "y"); err != nil {
+		t.Fatal(err)
+	}
+	once, _ := s.Version()
+	if err := s.SetText(task.ID, "z"); err != nil {
+		t.Fatal(err)
+	}
+	twice, _ := s.Version()
+	if before == once || once == twice {
+		t.Errorf("versions after editing = %q %q %q", before, once, twice)
+	}
+}

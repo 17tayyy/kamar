@@ -450,7 +450,8 @@ CREATE TABLE schedule_runs (
 	skipped  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX schedule_runs_schedule ON schedule_runs(schedule, seq);
-ALTER TABLE tasks ADD COLUMN schedule TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN schedule TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE tasks ADD COLUMN edited TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -1104,7 +1105,8 @@ var ErrBusy = errors.New("the task is running or queued")
 
 // SetText rewrites what a task of the backlog asks, before it starts.
 func (s *Store) SetText(id, text string) error {
-	res, err := s.db.Exec(`UPDATE tasks SET text = ? WHERE id = ? AND state = ?`, text, id, Backlog)
+	res, err := s.db.Exec(`UPDATE tasks SET text = ?, edited = ? WHERE id = ? AND state = ?`,
+		text, time.Now().UTC().Format(time.RFC3339Nano), id, Backlog)
 	return affected(res, err, fmt.Errorf("%w: only a task of the backlog can be edited", ErrBusy))
 }
 

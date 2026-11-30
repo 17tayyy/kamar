@@ -521,7 +521,8 @@ func (s *Store) Version() (string, error) {
 	var v string
 	err := s.db.QueryRow(`SELECT
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(MAX(started_at), '') || ':' ||
-			COALESCE(MAX(finished_at), '') || ':' || COALESCE(MAX(stop_asked), '') || ':' || COALESCE(SUM(pr_number), 0) FROM tasks) || '|' ||
+			COALESCE(MAX(finished_at), '') || ':' || COALESCE(MAX(stop_asked), '') || ':' || COALESCE(SUM(pr_number), 0) || ':' ||
+			COALESCE(MAX(edited), '') FROM tasks) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM conversations) || '|' ||
 		(SELECT COUNT(*) FROM messages) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') FROM proposals) || '|' ||

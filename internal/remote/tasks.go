@@ -159,3 +159,8 @@ func (c Client) SetStart(ctx context.Context, id string, start *string, after *[
 	_, err = c.do(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(id)+"/start-mode", "application/json", body, &out)
 	return out, err
 }
+
+// Edit rewrites what a task of kamar's server's backlog asks, by its whole id.
+func (c Client) Edit(ctx context.Context, id, text string) error {
+	return c.post(ctx, "/api/tasks/"+url.PathEscape(id)+"/edit", map[string]any{"text": text}, nil)
+}
