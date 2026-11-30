@@ -73,7 +73,12 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 			b.WriteString(": " + d)
 		}
 		b.WriteString("\n")
-		for _, d := range m.doubts(p, r.Note) {
+		// The search keeps no verified date: the note's own file says it.
+		whole, err := note.Load(p)
+		if err != nil {
+			whole = r.Note
+		}
+		for _, d := range m.doubts(p, whole) {
 			b.WriteString("  - " + d + "\n")
 		}
 		given = append(given, p)
