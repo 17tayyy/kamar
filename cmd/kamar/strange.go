@@ -124,13 +124,28 @@ func outcomes(out io.Writer, p store.Proposal) {
 }
 
 func newProposalsCmd() *cobra.Command {
-	var all bool
+	var all, local bool
 	var limit int
 	cmd := &cobra.Command{
 		Use:   "proposals",
 		Short: "Show the proposals of Strange's that wait for you",
-		Args:  cobra.NoArgs,
+		Long: `Show the proposals of Strange's that wait for you.
+
+On a computer connected to a kamar server with kamar worker connect, it shows that server's proposals; --local shows
+this computer's own kamar's instead.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if c, ok := connected(local); ok {
+				ps, err := c.Proposals(cmd.Context(), all)
+				if err != nil {
+					return err
+				}
+				if len(ps) > limit {
+					ps = ps[:limit]
+				}
+				showProposals(cmd.OutOrStdout(), ps)
+				return nil
+			}
 			k, err := open()
 			if err != nil {
 				return err
@@ -140,38 +155,73 @@ func newProposalsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
-			if len(ps) == 0 {
-				fmt.Fprintln(out, "no proposals wait for you")
-				return nil
-			}
-			for _, p := range ps {
-				card(out, p)
-				if p.State == store.Pending {
-					fmt.Fprintf(out, "from conversation %s; kamar approve %s [items], or kamar reject %s\n", p.Conversation, p.ID, p.ID)
-					continue
-				}
-				fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))
-				outcomes(out, p)
-			}
+			showProposals(cmd.OutOrStdout(), ps)
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "also the decided ones, and what came of them")
 	cmd.Flags().IntVarP(&limit, "limit", "n", 20, "how many to show")
+	cmd.Flags().BoolVar(&local, "local", false, "show this computer's proposals, even when it is connected to a server")
 	return cmd
 }
 
+func showProposals(out io.Writer, ps []store.Proposal) {
+	if len(ps) == 0 {
+		fmt.Fprintln(out, "no proposals wait for you")
+		return
+	}
+	for _, p := range ps {
+		card(out, p)
+		if p.State == store.Pending {
+			fmt.Fprintf(out, "from conversation %s; kamar approve %s [items], or kamar reject %s\n", p.Conversation, p.ID, p.ID)
+			continue
+		}
+		fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))
+		outcomes(out, p)
+	}
+}
+
+// kept is the items of p that kamar approve keeps: those args number, or all of them when it names none.
+func kept(p store.Proposal, args []string) ([]int, error) {
+	line := strings.Join(args, " ")
+	if len(args) == 0 {
+		line = "all"
+	}
+	keep, ok := answer(line, len(p.Items))
+	if !ok || len(keep) == 0 {
+		return nil, fmt.Errorf("proposal %s has items 1 to %d", p.ID, len(p.Items))
+	}
+	return keep, nil
+}
+
 func newApproveCmd() *cobra.Command {
-	var start bool
+	var start, local bool
 	cmd := &cobra.Command{
 		Use:   "approve <proposal> [item...]",
 		Short: "Approve a proposal of Strange's, whole or only the items given",
 		Long: "Approve a proposal of Strange's: all of it, or only the items numbered on its card. Its tasks go to\n" +
 			"the backlog, where kamar start starts each, or are queued at once with --start; Strange hears of it in\n" +
-			"the conversation it proposed it in.",
+			"the conversation it proposed it in.\n\n" +
+			"On a computer connected to a kamar server with kamar worker connect, it approves a proposal of that server;\n" +
+			"--local approves one of this computer's own kamar instead.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if c, ok := connected(local); ok {
+				p, err := c.Proposal(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				keep, err := kept(p, args[1:])
+				if err != nil {
+					return err
+				}
+				decided, err := c.Decide(cmd.Context(), p.ID, keep, start)
+				if err != nil {
+					return err
+				}
+				outcomes(cmd.OutOrStdout(), decided)
+				return nil
+			}
 			k, s, err := openStrange("")
 			if err != nil {
 				return err
@@ -181,12 +231,9 @@ func newApproveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			keep, ok := answer(strings.Join(args[1:], " "), len(p.Items))
-			if len(args) == 1 {
-				keep, ok = answer("all", len(p.Items))
-			}
-			if !ok || len(keep) == 0 {
-				return fmt.Errorf("proposal %s has items 1 to %d", p.ID, len(p.Items))
+			keep, err := kept(p, args[1:])
+			if err != nil {
+				return err
 			}
 			decided, err := s.Decide(cliStopper(cmd.Context()), p.ID, keep, start)
 			if err != nil {
@@ -197,15 +244,29 @@ func newApproveCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&start, "start", false, "start its tasks at once instead of leaving them in the backlog")
+	cmd.Flags().BoolVar(&local, "local", false, "approve a proposal of this computer's kamar, even when it is connected to a server")
 	return cmd
 }
 
 func newRejectCmd() *cobra.Command {
-	return &cobra.Command{
+	var local bool
+	cmd := &cobra.Command{
 		Use:   "reject <proposal>",
 		Short: "Reject a proposal of Strange's: nothing of it runs",
-		Args:  cobra.ExactArgs(1),
+		Long: `Reject a proposal of Strange's: nothing of it runs.
+
+On a computer connected to a kamar server with kamar worker connect, it rejects a proposal of that server; --local
+rejects one of this computer's own kamar instead.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if c, ok := connected(local); ok {
+				decided, err := c.Decide(cmd.Context(), args[0], nil, false)
+				if err != nil {
+					return err
+				}
+				outcomes(cmd.OutOrStdout(), decided)
+				return nil
+			}
 			k, s, err := openStrange("")
 			if err != nil {
 				return err
@@ -219,6 +280,8 @@ func newRejectCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&local, "local", false, "reject a proposal of this computer's kamar, even when it is connected to a server")
+	return cmd
 }
 
 // cliStopper says that what a command decides stops tasks from kamar's command line on this computer.
