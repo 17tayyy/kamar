@@ -13,7 +13,7 @@ func TestAnotherComputerJoinsWithOneCommand(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	k.s.Version = "abc1234"
-	if code, _ := k.do("POST", "/api/machines/join", `{"name":"Mac Book"}`); code != http.StatusOK {
+	if code, _ := k.do("POST", "/api/machines/join", `{"name":"Work laptop"}`); code != http.StatusOK {
 		t.Fatalf("asking for the command = %d", code)
 	}
 	_, body := k.do("POST", "/api/machines/join", `{"name":"laptop"}`)

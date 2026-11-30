@@ -214,7 +214,7 @@ func originOf(ctx context.Context, dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// folderRepo is one of kamar's repositories in a folder of a folder a session starts in, such as ~/code/intake.
+// folderRepo is one of kamar's repositories in a folder of a folder a session starts in, such as ~/code/api.
 type folderRepo struct {
 	Folder string
 	Info   remote.SessionRepo
