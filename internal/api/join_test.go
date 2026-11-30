@@ -16,7 +16,7 @@ func TestAnotherComputerJoinsWithOneCommand(t *testing.T) {
 	if code, _ := k.do("POST", "/api/machines/join", `{"name":"Mac Book"}`); code != http.StatusOK {
 		t.Fatalf("asking for the command = %d", code)
 	}
-	_, body := k.do("POST", "/api/machines/join", `{"name":"MacBook"}`)
+	_, body := k.do("POST", "/api/machines/join", `{"name":"laptop"}`)
 	i := strings.Index(body, "/api/join/")
 	if i < 0 || !strings.Contains(body, "curl -fsSL '") || !strings.Contains(body, "| sh") {
 		t.Fatalf("the command = %s", body)
@@ -53,10 +53,10 @@ func TestAnotherComputerJoinsWithOneCommand(t *testing.T) {
 	}
 	cfg, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(cfg), `"machine":"MacBook"`) || !strings.Contains(string(cfg), `"token":"kamar_`) {
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(cfg), `"machine":"laptop"`) || !strings.Contains(string(cfg), `"token":"kamar_`) {
 		t.Fatalf("joining = %d %s", res.StatusCode, cfg)
 	}
-	if ms, _ := k.s.Store.Machines(); len(ms) != 1 || ms[0].Name != "MacBook" {
+	if ms, _ := k.s.Store.Machines(); len(ms) != 1 || ms[0].Name != "laptop" {
 		t.Errorf("the computers = %+v", ms)
 	}
 	if res, _ := http.Post(k.url+"/api/join/"+code+"/config", "", nil); res.StatusCode != http.StatusGone {

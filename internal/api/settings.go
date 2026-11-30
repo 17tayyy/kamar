@@ -1162,7 +1162,7 @@ func nonEmpty(lines []string) []string {
 }
 
 // defaultProject names the project of a new repository after the folder it lives in under the home folder, such as
-// Intake for ~/Intake/api, or after the repository itself, such as kamar for ~/kamar.
+// Acme for ~/Acme/api, or after the repository itself, such as kamar for ~/kamar.
 func defaultProject(src string) string {
 	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(src) {
 		if rel, err := filepath.Rel(home, src); err == nil && !strings.HasPrefix(rel, "..") {

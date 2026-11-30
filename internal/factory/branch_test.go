@@ -13,7 +13,7 @@ import (
 func TestBranchOf(t *testing.T) {
 	for _, c := range []struct{ issue, want string }{
 		{"", "kamar/ab12"},
-		{"INT-245", "kamar/ab12-int-245"},
+		{"ENG-245", "kamar/ab12-eng-245"},
 		{" ENG-7 ", "kamar/ab12-eng-7"},
 		{"acme/api#12", "kamar/ab12"},
 	} {
@@ -24,7 +24,7 @@ func TestBranchOf(t *testing.T) {
 			t.Errorf("TaskOfBranch(%q) = %q, %v", c.want, id, ok)
 		}
 	}
-	for _, b := range []string{"main", "INT-251-intake-errors", "kamar/", "kamar/-x"} {
+	for _, b := range []string{"main", "ENG-12-fix-errors", "kamar/", "kamar/-x"} {
 		if id, ok := TaskOfBranch(b); ok {
 			t.Errorf("TaskOfBranch(%q) = %q", b, id)
 		}
@@ -49,9 +49,9 @@ func TestATaskOfALinearIssueOpensItsPullRequestFromABranchWithTheIssue(t *testin
 	fk := newFake(t)
 	f := fk.factory(t, true)
 	src := source(t)
-	r, p := runAndPublish(t, f, Task{Source: src, Issue: "INT-245", Text: "Add work.txt",
+	r, p := runAndPublish(t, f, Task{Source: src, Issue: "ENG-245", Text: "Add work.txt",
 		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}})
-	want := "kamar/" + r.ID + "-int-245"
+	want := "kamar/" + r.ID + "-eng-245"
 	if r.Worktree.Branch != want || p.pushed != want || p.pr.Head != want {
 		t.Fatalf("branch %q, pushed %q, head %q; want %q", r.Worktree.Branch, p.pushed, p.pr.Head, want)
 	}
@@ -101,22 +101,22 @@ func TestCleanupDeletesTheBranchOfALinearIssuesTaskWhateverItsWorktreeIsOn(t *te
 	fk := newFake(t)
 	f := fk.factory(t, false)
 	src := source(t)
-	r, _ := runAndPublish(t, f, Task{Source: src, Issue: "INT-245", Text: "Add work.txt",
+	r, _ := runAndPublish(t, f, Task{Source: src, Issue: "ENG-245", Text: "Add work.txt",
 		Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}})
 	clone := repo.CloneDir(f.Data, src)
 	git(t, r.Worktree.Dir, "switch", "--quiet", "--detach")
 	git(t, clone, "branch", "kamar/"+r.ID+"x", "origin/main")
-	git(t, clone, "branch", "kamar/other-int-245", "origin/main")
+	git(t, clone, "branch", "kamar/other-eng-245", "origin/main")
 	if err := f.Cleanup(context.Background(), src, r.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := git(t, clone, "branch", "--list", "kamar/*", "--format=%(refname:short)"); got != "kamar/"+r.ID+"x\nkamar/other-int-245" {
+	if got := git(t, clone, "branch", "--list", "kamar/*", "--format=%(refname:short)"); got != "kamar/"+r.ID+"x\nkamar/other-eng-245" {
 		t.Errorf("branches left in the clone: %q", got)
 	}
 }
 
 func TestCleanupDeletesTheBranchOfATaskOnAPublicRepository(t *testing.T) {
-	for _, issue := range []string{"", "INT-245"} {
+	for _, issue := range []string{"", "ENG-245"} {
 		fk := newFake(t)
 		f := fk.factory(t, false)
 		f.Visibility = func(context.Context, string) (bool, error) { return true, nil }

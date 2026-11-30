@@ -129,7 +129,7 @@ func TestADoneTaskGetsItsPullRequest(t *testing.T) {
 }
 
 func TestThePullRequestOfALinearIssuesTaskComesFromABranchWithTheIssue(t *testing.T) {
-	for issue, suffix := range map[string]string{"INT-245": "-int-245", "": "", "acme/api#3": ""} {
+	for issue, suffix := range map[string]string{"ENG-245": "-eng-245", "": "", "acme/api#3": ""} {
 		s, f := setup(t, "echo hi > done.txt")
 		p := &fakePublisher{}
 		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}

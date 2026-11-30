@@ -41,14 +41,14 @@ func TestThePersonAccessSignedInNeedsNoCode(t *testing.T) {
 	k := setup(t)
 	who := access.Identity{Email: "me@example.com"}
 	k.behindAccess(&who)
-	code, body := k.do("POST", "/api/pair", `{"name":"MacBook"}`)
+	code, body := k.do("POST", "/api/pair", `{"name":"laptop"}`)
 	var p struct{ State, Token, Code string }
 	json.Unmarshal([]byte(body), &p)
 	if code != 200 || p.State != "paired" || p.Token == "" || p.Code != "" {
 		t.Fatalf("pairing the person Access signed in: %d %s", code, body)
 	}
 	k.token = p.Token
-	if code, body := k.do("GET", "/api/me", ""); code != 200 || !strings.Contains(body, `"name":"MacBook"`) {
+	if code, body := k.do("GET", "/api/me", ""); code != 200 || !strings.Contains(body, `"name":"laptop"`) {
 		t.Errorf("the device it paired: %d %s", code, body)
 	}
 
@@ -150,9 +150,9 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 		case r.URL.Path == "/user" && strings.HasPrefix(auth, "Bearer ghu_"):
 			w.Write([]byte(`{"login":"me"}`))
 		case r.URL.Path == "/user/installations" && strings.HasPrefix(auth, "Bearer ghu_"):
-			w.Write([]byte(`{"total_count":2,"installations":[{"id":7,"account":{"login":"me"}},{"id":8,"account":{"login":"Intake"}}]}`))
+			w.Write([]byte(`{"total_count":2,"installations":[{"id":7,"account":{"login":"me"}},{"id":8,"account":{"login":"Acme"}}]}`))
 		case r.URL.Path == "/user/installations/8/repositories" && strings.HasPrefix(auth, "Bearer ghu_"):
-			w.Write([]byte(`{"total_count":1,"repositories":[{"name":"api","owner":{"login":"Intake"},"private":true}]}`))
+			w.Write([]byte(`{"total_count":1,"repositories":[{"name":"api","owner":{"login":"Acme"},"private":true}]}`))
 		case strings.HasPrefix(r.URL.Path, "/user/installations/") && strings.HasPrefix(auth, "Bearer ghu_"):
 			w.Write([]byte(`{"total_count":0,"repositories":[]}`))
 		default:
@@ -241,7 +241,7 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 
 	k.pair()
 	if _, body := k.do("GET", "/api/github", ""); !strings.Contains(body, `"connected":true`) || !strings.Contains(body, `"login":"me"`) ||
-		!strings.Contains(body, `"accounts":["me","Intake"]`) {
+		!strings.Contains(body, `"accounts":["me","Acme"]`) {
 		t.Errorf("once connected: %s", body)
 	}
 	if next := start(); next == page {
@@ -249,11 +249,11 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 	} else if code, _ := k.do("GET", strings.TrimPrefix(next, k.url), ""); code != 303 {
 		t.Errorf("adding an organization once the app is registered: %d", code)
 	}
-	if _, body := k.do("GET", "/api/settings/found", ""); !strings.Contains(body, `"shown":"Intake/api"`) {
+	if _, body := k.do("GET", "/api/settings/found", ""); !strings.Contains(body, `"shown":"Acme/api"`) {
 		t.Errorf("the repositories the app reaches: %s", body)
 	}
 
-	task, _ := k.s.Store.Add(store.Task{Source: "https://github.com/Intake/api.git", Text: "x", Machine: "desk"})
+	task, _ := k.s.Store.Add(store.Task{Source: "https://github.com/Acme/api.git", Text: "x", Machine: "desk"})
 	page2 := k.token
 	_, body = k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
 	var desk struct{ Token string }

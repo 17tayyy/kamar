@@ -220,7 +220,7 @@ type folderRepo struct {
 	Info   remote.SessionRepo
 }
 
-// reposIn are kamar's repositories among the folders of dir and their folders, such as ~/kamar and ~/Intake/intake
+// reposIn are kamar's repositories among the folders of dir and their folders, such as ~/kamar and ~/acme/api
 // for a session that starts in the home folder, as the ones Remote Control opens do.
 func reposIn(ctx context.Context, c remote.Client, dir string) []folderRepo {
 	var folders []string

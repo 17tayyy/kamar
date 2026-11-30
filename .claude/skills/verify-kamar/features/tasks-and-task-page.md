@@ -89,7 +89,7 @@ Preconditions:
 - **Search.** The search is behind Filter: `$V browse tasks-search goto=/tasks click=.wb-filter "fill=input[type=search]::French" "expect=.scroll::Greet in French" "gone=text=Greet in Spanish" shot=search`.
 - **Board.** `$V browse tasks-board goto=/tasks "click=button[aria-label=Board]" "wait=.wb-board" "expect=.wb-board::Greet in Spanish" sleep=400 shot=board "click=.wb-folded" "wait=section[aria-label=\"Stopped short\"]" sleep=400 shot=stopped`.
   The board has Backlog, Running, Needs you, In review and Done, with Stopped short folded on the right; the choice
-  of view stays after a reload. Compare with `docs/rediseno/tablero.png`.
+  of view stays after a reload.
 - **Terminal.** `$V cli tasks -- kamar tasks` lists the five tasks with their states and `#7` on the done one;
   `$V cli task-done -- kamar task $D` shows both rounds, `FAIL test`, `review: changes asked`, `ok   test`,
   `review: approved` and the draft pull request #7.

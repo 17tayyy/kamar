@@ -19,7 +19,7 @@ V=.claude/skills/verify-kamar/bin/verify-kamar   # from the repository's root
 configured in `~/.config/kamar/`) against their real server. The isolated kamar has its own `HOME`, XDG folders,
 `KAMAR_DATA`, `WONG_BRAIN`, `TMPDIR` and ports, starts from an empty environment (`env -i`), has no GitHub token, no
 Linear key and no Claude: an agent double (`bin/claude`) stands where Claude Code would. Do not read or change
-`~/.config/kamar/`, do not run `~/.local/bin/kamar`, do not connect to the user's server or to kamar.bytay.dev, do not
+`~/.config/kamar/`, do not run `~/.local/bin/kamar`, do not connect to the user's server or its address, do not
 use the user's GitHub tokens or Claude plan, and never kill a process by name. If you need to run the isolated kamar
 by hand, go through `V cli`, never with your own environment.
 

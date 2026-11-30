@@ -11,7 +11,7 @@ func TestOneHoldsTheNextReleaseUntilANewTag(t *testing.T) {
 	s, _ := open(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	s.SaveRelease(Release{Repo: "acme/api", Name: "v1.0.0", SHA: "a", At: now.Add(-time.Hour)})
-	one := Actor{Session: "s-1", Machine: "PC-Casa"}
+	one := Actor{Session: "s-1", Machine: "workstation"}
 	two := Actor{Session: "s-2"}
 
 	h, err := s.TakeRelease("acme/api", one)
@@ -23,7 +23,7 @@ func TestOneHoldsTheNextReleaseUntilANewTag(t *testing.T) {
 	}
 	_, err = s.TakeRelease("acme/api", two)
 	var held HeldError
-	if !errors.As(err, &held) || held.Hold.By.Session != "s-1" || !strings.Contains(err.Error(), "s-1 on PC-Casa since ") {
+	if !errors.As(err, &held) || held.Hold.By.Session != "s-1" || !strings.Contains(err.Error(), "s-1 on workstation since ") {
 		t.Fatalf("another session took a held release: %v", err)
 	}
 	if _, err := s.DropRelease("acme/api", two); !errors.As(err, &held) {
