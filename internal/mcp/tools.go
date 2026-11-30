@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path"
 	"regexp"
 	"slices"
@@ -118,7 +119,9 @@ var tools = []tool{
 			"ended and how, the pull requests opened, merged and closed, the releases and the pull requests each was " +
 			"the first to carry, with why each was made; and as it stands now, what runs, what is queued, the proposals " +
 			"waiting for the user, the pull requests waiting for a merge, the longest waiting first, and the plan; and the notes " +
-			"the tasks that ended learned, each kept by kamar on its own, dropped by the reviewer of the notes with its reason, or waiting for the user.",
+			"the tasks that ended learned, each kept by kamar on its own, dropped by the reviewer of the notes with its reason, or waiting for the user; " +
+			"and, in next_releases, what main has that is not deployed of each repository with releases: how many pull requests since its latest " +
+			"release and since when, their medium and high risks, what is left to do on deploying and the page of the next release.",
 		InputSchema: object([]string{"since"}, map[string]any{
 			"project": str(projArg),
 			"since":   str("From when: a time such as 2026-11-14T09:00:00+01:00, or how long ago, such as 24h or 7d."),
@@ -2049,6 +2052,8 @@ type happenedView struct {
 	Notes   []learnedView `json:"notes_learned,omitempty"`
 	Waiting waitingView   `json:"waiting_for_merge"`
 	Plan    *planView     `json:"plan,omitempty"`
+	// NextReleases are the next releases of the repositories with releases, in short.
+	NextReleases []ReleaseDigest `json:"next_releases"`
 }
 
 type waitingView struct {
@@ -2070,7 +2075,17 @@ func whatHappened(ctx context.Context, s *Server, args json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	return s.Happened(ctx, since, a.Repo)
+	got, err := s.Happened(ctx, since, a.Repo)
+	if err != nil {
+		return nil, err
+	}
+	v := got.(happenedView)
+	// What happened does not hang on the next releases: without them, it says the rest.
+	if v.NextReleases, err = s.ReleaseDigests(ctx, a.Repo); err != nil {
+		log.Printf("what_happened: next releases: %v", err)
+		v.NextReleases = []ReleaseDigest{}
+	}
+	return v, nil
 }
 
 // Since reads a time as what_happened takes it: RFC 3339, or a duration back from now in hours, minutes or days.
