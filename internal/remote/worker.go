@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -343,7 +344,7 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	ev := &evidenceSent{sent: map[string]int64{}}
 	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
 	if ct.Notes != "" {
-		exec.NotesFor = func(context.Context, store.Task) string { return ct.Notes }
+		exec.NotesFor = func(context.Context, store.Task) memory.Work { return memory.Work{Text: ct.Notes, Paths: ct.NotePaths} }
 	}
 	exec.SetupFor = func(string) string { return ct.Setup }
 	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }

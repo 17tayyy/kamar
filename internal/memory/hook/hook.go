@@ -45,6 +45,8 @@ type Input struct {
 		PatchText        string `json:"patchText"`
 		WorkingDirectory string `json:"working_directory"`
 		Workdir          string `json:"workdir"`
+		// Note is the note kamar's read_note tool reads, by path or name.
+		Note string `json:"note"`
 	} `json:"tool_input"`
 	// Prompt is the user's message, for UserPromptSubmit; kamar reads it and keeps nothing of it.
 	Prompt string `json:"prompt"`
@@ -286,11 +288,16 @@ func index(brain, shelf, home string, budget int) string {
 // SessionEnd records the user's skills and the projects' GitHub repos, commits whatever changed in the brain and pushes it to the server;
 // OpenCode runs it at the end of every turn, so its sessions keep track of the notes they were shown.
 func SessionEnd(ctx context.Context, in Input, env Env) error {
+	reads := takeReads(env.Brain, in.SessionID)
 	if env.Agent != OpenCode {
 		forget(env.Brain, in.SessionID)
 	}
+	var readsErr error
+	if rs, ok := env.Server.(ReadsServer); ok && len(reads) > 0 {
+		readsErr = rs.NoteReads(ctx, reads)
+	}
 	_, saveErr := skills.Save(skills.Env{Brain: env.Brain, Home: env.Home, Repos: env.Repos})
-	err := errors.Join(saveErr, repos.WriteRemotes(env.Brain, env.Repos), commit(in, env))
+	err := errors.Join(saveErr, readsErr, repos.WriteRemotes(env.Brain, env.Repos), commit(in, env))
 	if env.Server != nil {
 		err = errors.Join(err, env.Server.Push(ctx))
 	}

@@ -26,7 +26,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PromptNotes, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
+import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PromptNotes, type NoteUseSettings, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -249,6 +249,7 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
           <Section title={t("nav.memory")} desc={t("settings.brainDesc")}>
             <div className="boxed set-fields">
               <PromptNotesFields notes={s.prompt_notes} save={save} />
+              <NoteUseFields use={s.note_use} save={save} />
             </div>
           </Section>
         );
@@ -1258,6 +1259,50 @@ function PromptNotesFields({ notes, save }: { notes: PromptNotes; save: Save }) 
           </Field>
         </>
       )}
+    </>
+  );
+}
+
+// NoteUseFields are how Trust measures whether the notes of the brain serve: after how many weeks without a task that
+// received it a note counts as unused, and from what score a finding of the reviewer repeats a note.
+function NoteUseFields({ use, save }: { use: NoteUseSettings; save: Save }) {
+  const [weeks, setWeeks] = useState<string>();
+  const [score, setScore] = useState<string>();
+  const put = (next: NoteUseSettings) => save("/settings", { note_use: next }, t("settings.saved"));
+  const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(Number(draft ?? "") || now, lo), hi);
+  return (
+    <>
+      <Field label={t("settings.noteUseWeeks")} desc={t("settings.noteUseWeeksDesc")}>
+        <input
+          className="input live-number"
+          type="number"
+          min={1}
+          max={52}
+          value={weeks ?? String(use.unused_weeks)}
+          onChange={(e) => setWeeks(e.target.value)}
+          onBlur={() => {
+            const n = Math.round(number(weeks, use.unused_weeks, 1, 52));
+            setWeeks(undefined);
+            if (n !== use.unused_weeks) put({ ...use, unused_weeks: n });
+          }}
+        />
+      </Field>
+      <Field label={t("settings.noteUseScore")} desc={t("settings.noteUseScoreDesc")}>
+        <input
+          className="input live-number"
+          type="number"
+          min={2}
+          max={50}
+          step={0.5}
+          value={score ?? String(use.repeat_score)}
+          onChange={(e) => setScore(e.target.value)}
+          onBlur={() => {
+            const n = number(score, use.repeat_score, 2, 50);
+            setScore(undefined);
+            if (n !== use.repeat_score) put({ ...use, repeat_score: n });
+          }}
+        />
+      </Field>
     </>
   );
 }

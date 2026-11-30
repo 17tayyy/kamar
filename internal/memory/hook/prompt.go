@@ -97,6 +97,7 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 		return ""
 	}
 	remember(env.Brain, in.SessionID, given)
+	keep(env.Brain, promptedDir, in.SessionID, given)
 	return fmt.Sprintf("kamar: notes of the brain's project %q that may bear on this message; read the ones that do before you answer:\n", project) +
 		strings.TrimRight(b.String(), "\n")
 }

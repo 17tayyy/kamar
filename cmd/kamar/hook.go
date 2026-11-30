@@ -210,6 +210,13 @@ func (h *hookServer) locked(ctx context.Context, step func(*brainState) error) e
 	return errors.Join(err, st.save(h.sync.dir))
 }
 
+// NoteReads gives kamar's server the notes a session read, with how each reached it.
+func (h *hookServer) NoteReads(ctx context.Context, reads []hook.Read) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return h.sync.client.NoteReads(ctx, reads)
+}
+
 // Findings are what kamar's server found wrong in a project's notes and in me/ when it last checked the brain, or
 // in every note without a project.
 func (h *hookServer) Findings(ctx context.Context, project string) ([]check.Finding, []string, error) {

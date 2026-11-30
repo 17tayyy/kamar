@@ -287,6 +287,9 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	if err := seedAlone(s, &got, data, source, now); err != nil {
 		return got, err
 	}
+	if err := seedNotes(s, &got, source, now); err != nil {
+		return got, err
+	}
 	if err := seedGone(s, now); err != nil {
 		return got, err
 	}

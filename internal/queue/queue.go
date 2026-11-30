@@ -12,6 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -37,8 +38,8 @@ type Exec struct {
 	IdentityFor func(source string) (repo.Identity, bool)
 	// IssueFor, when set, is the task's text as its issue reads now, for its planner to read, before it runs.
 	IssueFor func(ctx context.Context, t store.Task) string
-	// NotesFor, when set, is what the user's brain says for a task, which its agents read.
-	NotesFor func(ctx context.Context, t store.Task) string
+	// NotesFor, when set, is what the user's brain says for a task, which its agents read, and the notes it names.
+	NotesFor func(ctx context.Context, t store.Task) memory.Work
 	// BrainFor, when set, is the brain the notes a task learns are judged against: its project's notes and those that
 	// wait for the user, by path.
 	BrainFor func(ctx context.Context, t store.Task) map[string]string
@@ -151,7 +152,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 	}
 	if e.NotesFor != nil {
-		ft.Notes = e.NotesFor(ctx, t)
+		w := e.NotesFor(ctx, t)
+		ft.Notes, ft.NotePaths = w.Text, w.Paths
 	}
 	if e.BrainFor != nil {
 		ft.Brain = e.BrainFor(ctx, t)

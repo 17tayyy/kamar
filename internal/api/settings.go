@@ -115,6 +115,8 @@ type settingsView struct {
 	Live liveView `json:"live_changes"`
 	// PromptNotes is how many notes each message of the user brings to a Claude Code session, defaults filled in.
 	PromptNotes promptNotesView `json:"prompt_notes"`
+	// NoteUse is how Trust measures whether the notes of the brain serve, defaults filled in.
+	NoteUse config.NoteUse `json:"note_use"`
 	// InboxReview is how the review of the inbox puts alike things together, defaults filled in.
 	InboxReview config.InboxReview `json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
@@ -223,6 +225,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score()},
+		NoteUse:     config.NoteUse{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score()},
 		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
@@ -450,6 +453,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Gen     *[]string              `json:"generated"`
 		Live    *liveView              `json:"live_changes"`
 		Prompt  *promptNotesView       `json:"prompt_notes"`
+		Use     *config.NoteUse        `json:"note_use"`
 		Ready   *int                   `json:"ready_every"`
 		Decide  *pullDecisionsView     `json:"pull_decisions"`
 		Inbox   *config.InboxReview    `json:"inbox_review"`
@@ -512,6 +516,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if p := in.Prompt; p != nil && (p.Max < 1 || p.Max > config.MaxPromptNotes || p.MinScore < config.MinPromptScore || p.MinScore > config.MaxPromptScore) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("a message brings 1 to %d notes, from a score of %d to %d",
 			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore))
+		return
+	}
+	if u := in.Use; u != nil && (u.UnusedWeeks < 1 || u.UnusedWeeks > config.MaxUnusedWeeks || u.RepeatScore < config.MinRepeatScore || u.RepeatScore > config.MaxRepeatScore) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a note is unused after 1 to %d weeks, and a finding repeats it from a score of %d to %d",
+			config.MaxUnusedWeeks, config.MinRepeatScore, config.MaxRepeatScore))
 		return
 	}
 	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
@@ -669,6 +678,15 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if p.MinScore != config.DefaultPromptScore {
 				c.PromptNotes.MinScore = p.MinScore
+			}
+		}
+		if u := in.Use; u != nil {
+			c.NoteUse = config.NoteUse{}
+			if u.UnusedWeeks != config.DefaultUnusedWeeks {
+				c.NoteUse.UnusedWeeks = u.UnusedWeeks
+			}
+			if u.RepeatScore != config.DefaultRepeatScore {
+				c.NoteUse.RepeatScore = u.RepeatScore
 			}
 		}
 		if d := in.Decide; d != nil {

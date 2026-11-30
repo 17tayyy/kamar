@@ -485,7 +485,15 @@ CREATE TABLE guard_runs (
 );
 CREATE UNIQUE INDEX guard_runs_key ON guard_runs(guard, key);
 CREATE INDEX guard_runs_at ON guard_runs(at);
-ALTER TABLE tasks ADD COLUMN guard TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN guard TEXT NOT NULL DEFAULT '';`, `
+CREATE TABLE note_reads (
+	seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+	at       TEXT NOT NULL,
+	path     TEXT NOT NULL,
+	via      TEXT NOT NULL,
+	prompted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX note_reads_at ON note_reads(at);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

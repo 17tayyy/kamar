@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -37,8 +38,10 @@ type Task struct {
 	Text    string
 	Gates   []gates.Gate
 	OnEvent func(agent.Event)
-	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start.
-	Notes string
+	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start, and
+	// NotePaths the notes it names, by path.
+	Notes     string
+	NotePaths []string
 	// Brain is the brain the notes the task learns are judged against, by path: the notes of its project's shelf, and
 	// under waiting/ those other tasks learned that wait for the user.
 	Brain map[string]string
@@ -265,6 +268,44 @@ type Report struct {
 	// and Describe the run that asked it.
 	Description string        `json:",omitempty"`
 	Describe    *agent.Result `json:",omitempty"`
+	// Received are the notes of the user's brain its agent was given, by path.
+	Received *Received `json:",omitempty"`
+}
+
+// Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
+// and those the hook on files told it as it read or changed one.
+type Received struct {
+	Block []string `json:"block,omitempty"`
+	Files []string `json:"files,omitempty"`
+}
+
+// All are the notes it was given, each once.
+func (r *Received) All() []string {
+	if r == nil {
+		return nil
+	}
+	out := slices.Concat(r.Block, r.Files)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (r *Report) received(block, files []string) {
+	if len(block)+len(files) == 0 {
+		return
+	}
+	if r.Received == nil {
+		r.Received = &Received{}
+	}
+	for _, p := range block {
+		if !slices.Contains(r.Received.Block, p) {
+			r.Received.Block = append(r.Received.Block, p)
+		}
+	}
+	for _, p := range files {
+		if !slices.Contains(r.Received.Files, p) {
+			r.Received.Files = append(r.Received.Files, p)
+		}
+	}
 }
 
 // Last is the last round, or a zero one before any.
@@ -337,6 +378,9 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
 	r, err := f.runTask(ctx, t)
+	if r.ID != "" && f.Data != "" {
+		r.received(nil, hook.TaskShown(TaskBrainDir(f.Data, r.ID)))
+	}
 	return redactReport(r, t.Secrets), err
 }
 
@@ -502,6 +546,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			heardMu.Unlock()
 		case n+extra == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
+			if t.Notes != "" {
+				r.received(t.NotePaths, nil)
+			}
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}

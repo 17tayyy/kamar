@@ -72,6 +72,8 @@ type Config struct {
 	Errors []ErrorTracker `yaml:"error_trackers,omitempty" json:"error_trackers"`
 	// PromptNotes is how many notes of the brain each message of the user brings to a Claude Code session.
 	PromptNotes PromptNotes `yaml:"prompt_notes,omitempty" json:"prompt_notes"`
+	// NoteUse is how Trust measures whether the notes of the brain serve.
+	NoteUse NoteUse `yaml:"note_use,omitempty" json:"note_use"`
 }
 
 // ErrorTracker is where kamar reads the errors of the user's software, for a guard to act on each new one. Kind is
@@ -184,6 +186,39 @@ func (p PromptNotes) Score() float64 {
 		return DefaultPromptScore
 	}
 	return min(max(p.MinScore, MinPromptScore), MaxPromptScore)
+}
+
+// NoteUse is how Trust measures whether the notes of the brain serve: a note no task received in UnusedWeeks weeks,
+// 4 unless set, counts as unused, and a finding of the reviewer repeats a note the task received when it scores
+// RepeatScore for the finding's file and words, 6 unless set.
+type NoteUse struct {
+	UnusedWeeks int     `yaml:"unused_weeks,omitempty" json:"unused_weeks,omitempty"`
+	RepeatScore float64 `yaml:"repeat_score,omitempty" json:"repeat_score,omitempty"`
+}
+
+// What NoteUse is unless kamar.yaml says otherwise, and its bounds.
+const (
+	DefaultUnusedWeeks = 4
+	MaxUnusedWeeks     = 52
+	DefaultRepeatScore = 6
+	MinRepeatScore     = 2
+	MaxRepeatScore     = 50
+)
+
+// Weeks is how many weeks without a task that received it leave a note unused.
+func (n NoteUse) Weeks() int {
+	if n.UnusedWeeks <= 0 {
+		return DefaultUnusedWeeks
+	}
+	return min(n.UnusedWeeks, MaxUnusedWeeks)
+}
+
+// Score is the score from which a finding repeats a note.
+func (n NoteUse) Score() float64 {
+	if n.RepeatScore <= 0 {
+		return DefaultRepeatScore
+	}
+	return min(max(n.RepeatScore, MinRepeatScore), MaxRepeatScore)
 }
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
