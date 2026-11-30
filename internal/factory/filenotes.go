@@ -24,7 +24,7 @@ const fileNotesMatcher = "Read|Edit|MultiEdit|Write|NotebookEdit|Bash"
 // TaskBrainDir is where kamar keeps the notes of a task's brain for its agent's hook, and what the hook already showed.
 func TaskBrainDir(data, id string) string { return filepath.Join(data, "task-brain", id) }
 
-// fileHookFor writes the notes of the task's shelves in t.ShelfNotes, t.Brain and t.Decisions, and the user's own in
+// fileHookFor writes the notes of the task's shelves in t.ShelfNotes, t.Brain and t.Decisions, and the user's preferences in
 // t.ShelfNotes, where its agent's hook reads them and the agent searches them, keeping what the hook already showed in
 // the task, and returns the hook; none when kamar has no binary to run it or the brain no notes.
 func (f Factory) fileHookFor(t Task, id string, w repo.Worktree) fileHook {
@@ -95,7 +95,7 @@ func (f Factory) searchNote(h fileHook) string {
 		return ""
 	}
 	kamar, dir := shellQuote(f.Kamar), shellQuote(h.dir)
-	return "\nThe brain's notes for this task, those of the project and the user's own, are in " + h.dir + ". Search them when " +
+	return "\nThe brain's notes for this task, those of the project and the user's preferences, are in " + h.dir + ". Search them when " +
 		"your work needs what earlier work learned, beyond the notes above and those kamar shows you on each file: `" + kamar +
 		" note search --brain " + dir + " <words>` lists the notes that have to do with the words, the best first, and `" + kamar +
 		" note show --brain " + dir + " <note>` prints one. Only read them: kamar writes that folder anew for each task.\n"

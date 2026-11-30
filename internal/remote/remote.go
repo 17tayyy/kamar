@@ -99,7 +99,7 @@ type ClaimedTask struct {
 	Shelves []string `json:"shelves"`
 	// Decisions are the decision notes of the task's project, by path, which reach its agent and its reviewer.
 	Decisions map[string]string `json:"decisions"`
-	// ShelfNotes are the notes of its repository's shelves and the user's own, by path, which its agent hears of on
+	// ShelfNotes are the notes of its repository's shelves and the user's preferences, by path, which its agent hears of on
 	// each file it reads or changes and searches.
 	ShelfNotes map[string]memory.NoteCopy `json:"shelf_notes"`
 	// NotesRepo is the name of the folder the notes cite the files of the task's repository by.

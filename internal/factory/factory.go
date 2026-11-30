@@ -54,7 +54,7 @@ type Task struct {
 	// t.Decisions on them that cite or apply to a file reach its agent as it reads or changes it, and it can search them.
 	Shelves []string
 	// ShelfNotes are the notes of the brain the task's agent reads on its own, by path, whatever kamar.yaml says of
-	// learning: those of its repository's shelves, and the user's own.
+	// learning: those of its repository's shelves, and the user's preferences.
 	ShelfNotes map[string]memory.NoteCopy
 	// RepoName is the name of the folder the notes cite the files of the task's repository by, when it is not the
 	// name of its clone.

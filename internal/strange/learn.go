@@ -94,8 +94,8 @@ func (s *Strange) notesRepo(ctx context.Context, source string) string {
 }
 
 // ShelfNotesFor are the notes a task's agent reads on its own, by path, whatever kamar.yaml says of learning: those
-// of the shelves of its repository, which reach it on each file they cite or apply to, and the user's own, each with
-// when it was last written; nil when its repository has no shelf.
+// of the shelves of its repository, which reach it on each file they cite or apply to, and the user's preferences, the
+// only notes of me/ a task gets, each with when it was last written; nil when its repository has no shelf.
 func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]memory.NoteCopy {
 	shelves := s.ShelvesFor(ctx, t)
 	if len(shelves) == 0 {
@@ -107,9 +107,16 @@ func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]me
 	}
 	out := map[string]memory.NoteCopy{}
 	for _, f := range files {
-		if shelf, archived := memory.ShelfOf(f.Path); memory.IsNote(f.Path) && !archived && (shelf == "me" || slices.Contains(shelves, shelf)) {
-			out[f.Path] = memory.NoteCopy{Content: string(f.Content), Written: f.Updated}
+		shelf, archived := memory.ShelfOf(f.Path)
+		if !memory.IsNote(f.Path) || archived || shelf != "me" && !slices.Contains(shelves, shelf) {
+			continue
 		}
+		if shelf == "me" {
+			if n, err := note.Parse(f.Content); err != nil || n.Kind != note.Preference {
+				continue
+			}
+		}
+		out[f.Path] = memory.NoteCopy{Content: string(f.Content), Written: f.Updated}
 	}
 	return out
 }

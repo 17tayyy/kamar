@@ -72,8 +72,8 @@ func TestTheBlockSaysWhatItLeavesOutAndHowToSearchIt(t *testing.T) {
 	w := b.ForTask([]string{"api"}, "api", "")
 	t.Logf("the end of the block:\n%s", w.Text[max(0, len(w.Text)-400):])
 	left := 401 - len(w.Paths)
-	want := fmt.Sprintf("\nLeft out of this block for room: %d notes of the project. Search the brain for the ones your work needs: "+
-		"`kamar note search <words>` lists the notes that have to do with the words, the best first, and `kamar note show <note>` prints one.\n", left)
+	want := fmt.Sprintf("\nLeft out of this block for room: %d notes of the project. Search the brain's notes for the ones your work "+
+		"needs, where and as kamar tells you.\n", left)
 	if left <= 0 || !strings.HasSuffix(w.Text, want) {
 		t.Errorf("the block does not say it left out %d notes:\n%s", left, w.Text[max(0, len(w.Text)-600):])
 	}

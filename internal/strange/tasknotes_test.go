@@ -32,6 +32,7 @@ func TestATaskThatDoesNotLearnGetsTheNotesOfItsShelf(t *testing.T) {
 	s.Store.PutBrain("projects/api/archive/old.md", []byte(strings.ReplaceAll(deployNote, "deploy", "old")), "", "pc", "push")
 	s.Store.PutBrain("projects/web/other.md", []byte(strings.ReplaceAll(deployNote, "api", "web")), "", "pc", "push")
 	s.Store.PutBrain("me/prefs.md", []byte("---\nname: prefs\ndescription: p\nkind: preference\nscope: global\n---\n\nP.\n"), "", "pc", "push")
+	s.Store.PutBrain("me/private.md", []byte("---\nname: private\ndescription: p\nkind: decision\nscope: global\nsources:\n  - https://example.com\n---\n\nP.\n"), "", "pc", "push")
 	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Next"})
 
 	if brain := s.BrainFor(context.Background(), task); brain != nil {
@@ -42,9 +43,9 @@ func TestATaskThatDoesNotLearnGetsTheNotesOfItsShelf(t *testing.T) {
 		t.Errorf("the task does not get the note of its shelf, with its date: %+v", n)
 	}
 	if _, ok := got["me/prefs.md"]; !ok {
-		t.Error("the task does not get the user's own notes to search")
+		t.Error("the task does not get the user's preferences to search")
 	}
-	for _, p := range []string{"projects/api/archive/old.md", "projects/web/other.md", "remotes.yaml"} {
+	for _, p := range []string{"projects/api/archive/old.md", "projects/web/other.md", "remotes.yaml", "me/private.md"} {
 		if _, ok := got[p]; ok {
 			t.Errorf("the task gets %s", p)
 		}

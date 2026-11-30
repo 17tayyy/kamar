@@ -189,14 +189,17 @@ notify:
 - Before an agent reads or changes a file (Read, Edit, MultiEdit, Write, NotebookEdit, or the
   files a Bash command names), the plugin's hook shows the notes of its project that cite or
   apply to it, each once in the session. A task's agent gets the same, whether or not tasks
-  learn, from a copy of the notes of its repository's shelves and your own, which its prompt
+  learn, from a copy of the notes of its repository's shelves and your preferences, which its prompt
   says how to search with `kamar note search --brain <copy>` and read with `kamar note show`.
   The block of notes a task's prompt begins with says how many it left out for room.
 - A note one of whose `sources` files changed in git after its `verified` date, or after it was
   last written when it has none, comes marked "to review: <file> changed on <date>" wherever
   it reaches an agent: on a file, with a message or in a task's block. `kamar check` lists it
   for review. What git said is kept in the brain's `.kamar/changed.json`, by commit, and on
-  the server in its data folder, so a hook asks again only after a new commit.
+  the server in its data folder, so a hook asks again only after a new commit. The block is
+  marked from kamar's clone of the repository on the server: the first task of a repository,
+  which makes that clone, and a task on a repository kamar.yaml does not have, get it unmarked,
+  though the notes still come marked on each file.
 - One search finds the brain's notes for the hook of each message, the notes each task's agent
   gets, the `search_notes` tool and `kamar note search`: BM25 over a note's name, description,
   tags, `keys`, paths (`sources` and `applies_to`) and body, each weighed apart, plus how close

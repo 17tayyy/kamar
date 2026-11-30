@@ -53,7 +53,7 @@ type Exec struct {
 	// DecisionsFor, when set, are the decision notes of a task's project, by path, which reach its agent and its
 	// reviewer.
 	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
-	// ShelfNotesFor, when set, are the notes of a task's shelves and the user's own, by path, which its agent hears of
+	// ShelfNotesFor, when set, are the notes of a task's shelves and the user's preferences, by path, which its agent hears of
 	// on each file it reads or changes and searches, whatever kamar.yaml says of learning.
 	ShelfNotesFor func(ctx context.Context, t store.Task) map[string]memory.NoteCopy
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.

@@ -109,9 +109,8 @@ func (b Brain) ForTask(shelves []string, repo, text string) Work {
 	}
 	out.WriteString(prefs.String())
 	if left := leftOut(leftNotes, leftPrefs); left != "" {
-		out.WriteString("\nLeft out of this block for room: " + left + ". Search the brain for the ones your work needs: " +
-			"`kamar note search <words>` lists the notes that have to do with the words, the best first, and " +
-			"`kamar note show <note>` prints one.\n")
+		out.WriteString("\nLeft out of this block for room: " + left + ". Search the brain's notes for the ones your work needs, " +
+			"where and as kamar tells you.\n")
 	}
 	return Work{Text: out.String(), Paths: named}
 }
