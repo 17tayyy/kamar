@@ -190,6 +190,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		free = 0
 	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
+	if held && busy <= 0 {
+		// A free computer held to update does so at once, rather than once its claim stops waiting for work.
+		deadline = time.Now()
+	}
 	for {
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {

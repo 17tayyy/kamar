@@ -258,3 +258,12 @@ func TestAComputerOnlyForSessionsTakesNoTasks(t *testing.T) {
 		t.Errorf("a conversation on the laptop: %v", err)
 	}
 }
+
+func TestAFreeOutdatedComputerIsToldAtOnce(t *testing.T) {
+	k, _, token := outdatedDesk(t, "")
+	start := time.Now()
+	got := k.claim(token, strings.Replace(deskAsks("v1", 2, true), `"running"`, `"wait":25,"running"`, 1))
+	if !got.Updating || time.Since(start) > 5*time.Second {
+		t.Errorf("a free outdated computer waited %s for its answer, updating %v", time.Since(start), got.Updating)
+	}
+}
