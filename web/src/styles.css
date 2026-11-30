@@ -17563,6 +17563,11 @@ a.ch-said-chip:hover {
   color: var(--text-2);
 }
 
+.sch-facts .seg.sch-seg button {
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
 .seg.sch-seg.gd-kinds button {
   padding: 0 6px;
   white-space: nowrap;
