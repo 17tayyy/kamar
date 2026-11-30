@@ -36,6 +36,9 @@ type happening struct {
 	// Waits and Lines are, in a summary, how many things wait for the user and the pull requests that merged alone.
 	Waits int
 	Lines []string
+	// Guard and Outcome are, for a guard that went off, its kind and what it did.
+	Guard   string
+	Outcome string
 	// release is, in a notice of a repository's next release, the release in short; Subject says why it tells.
 	release *releaseNotice
 }
@@ -60,6 +63,9 @@ const (
 	hDemoted = "demoted"
 	// hScheduled is a task a scheduled task made that waits for the user's OK to start.
 	hScheduled = "scheduled"
+	// hGuard is a guard that went off; guardAsk is its outcome when the task it made waits for the user's OK.
+	hGuard   = "guard"
+	guardAsk = "ask"
 	// hRelease is what the next release of a repository carries, told on its own.
 	hRelease = "release"
 )
@@ -75,6 +81,8 @@ func (h happening) group() string {
 		return config.NotifyReleases
 	case hTest, hSummary:
 		return ""
+	case hGuard:
+		return config.NotifyGuards
 	}
 	return config.NotifyTasks
 }
@@ -83,6 +91,8 @@ func (h happening) urgent() bool {
 	switch h.Kind {
 	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission, hScheduled:
 		return true
+	case hGuard:
+		return h.Outcome == store.GuardTask || h.Outcome == store.GuardBilling || h.Outcome == guardAsk
 	case hRelease:
 		return h.Subject == releaseHigh
 	}
@@ -112,6 +122,10 @@ var noticeTitles = map[string]map[string]string{
 		hChatPermission:   "Claude asks your permission · %s", hChatPermission + "untitled": "Claude asks your permission",
 		hDemoted: "Back to manual · %s", hDemoted + "body": "%s, which it goes after, ended %s: it waits for you to start it",
 		hScheduled: "Start it? · %s", hScheduled + "body": "%s made it, and it waits for your OK in the Inbox",
+		hGuard + ":ci": "Main is red · %s", hGuard + ":ci:flaky": "Flaky CI · %s", hGuard + ":ci:billing": "GitHub did not start the CI · %s",
+		hGuard + ":errors": "New error · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
+		hGuard + ":flaky": "Green when run again", hGuard + ":task": "Kamar made the task to fix it", hGuard + ":ask": "Its task waits for your OK in the Inbox",
+		hGuard + ":capped": "No task: it made as many as it makes a day", hGuard + ":by": "by %s",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
@@ -124,6 +138,10 @@ var noticeTitles = map[string]map[string]string{
 		hChatPermission:   "Claude te pide permiso · %s", hChatPermission + "untitled": "Claude te pide permiso",
 		hDemoted: "Vuelve a manual · %s", hDemoted + "body": "%s, que iba antes, acabó %s: espera a que lo arranques",
 		hScheduled: "¿La arranco? · %s", hScheduled + "body": "La ha creado %s y espera tu OK en la Bandeja",
+		hGuard + ":ci": "CI de main en rojo · %s", hGuard + ":ci:flaky": "CI inestable · %s", hGuard + ":ci:billing": "GitHub no arrancó el CI · %s",
+		hGuard + ":errors": "Error nuevo · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
+		hGuard + ":flaky": "Verde al relanzar", hGuard + ":task": "Kamar ha creado la tarea que lo arregla", hGuard + ":ask": "Su tarea espera tu OK en la Bandeja",
+		hGuard + ":capped": "Sin tarea: ya creó las de hoy", hGuard + ":by": "de %s",
 	},
 }
 
@@ -174,6 +192,8 @@ func (h happening) notice(lang string) notice {
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Subject), fmt.Sprintf(t[hDemoted+"body"], h.Detail, endedAs(langOf(lang), h.Recommended))
 	case hScheduled:
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Subject), fmt.Sprintf(t[hScheduled+"body"], h.Detail)
+	case hGuard:
+		n.Title, n.Body = h.guardNotice(t)
 	case hPull, hDone, hNeedsHuman, hFailed:
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
 	case hProposal:
@@ -247,12 +267,25 @@ func (s *Server) lookForNews(ctx context.Context) {
 		if t.Created.Before(since.Truncate(time.Second)) {
 			continue
 		}
+		if t.Guard != "" {
+			// The guard that made it tells of it.
+			continue
+		}
 		name := t.Schedule
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
 			name = sc.Name
 		}
 		found = append(found, happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/?view=waits",
 			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: name})
+	}
+	fired, err := s.Store.GuardRunsSince(since)
+	if err != nil {
+		log.Printf("notifications: %v", err)
+	}
+	for _, r := range fired {
+		if h, ok := s.guardNews(r); ok {
+			found = append(found, h)
+		}
 	}
 	props, err := s.Store.ProposedSince(since)
 	if err != nil {
@@ -585,4 +618,66 @@ func plain(text string, n int) string {
 func firstLine(text string, n int) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	return clip(strings.TrimSpace(line), n)
+}
+
+// guardNews is what to tell of a time a guard went off: where it shows, the task it made or the Inbox's notices.
+func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
+	g, err := s.Store.GetGuard(r.Guard)
+	if err != nil {
+		return happening{}, false
+	}
+	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/?view=notices", Repo: r.Repo, Subject: r.Subject, Detail: r.Detail,
+		Guard: g.Kind, Outcome: r.Outcome, Recommended: r.Who}
+	switch {
+	case r.Task != "":
+		h.URL = "/tasks/" + r.Task
+		if g.Start == store.Ask {
+			h.Outcome = guardAsk
+		}
+	case g.Kind == store.GuardStale:
+		if p := pullPath(r.URL); p != "" {
+			h.URL = p
+		}
+	}
+	return h, true
+}
+
+// guardNotice is the title and body of a guard that went off, in the words of t.
+func (h happening) guardNotice(t map[string]string) (string, string) {
+	title := t[hGuard+":"+h.Guard+":"+h.Outcome]
+	if title == "" {
+		title = t[hGuard+":"+h.Guard]
+	}
+	where := h.Repo
+	if h.Guard == store.GuardErrors && h.Recommended != "" {
+		where = h.Recommended
+	}
+	title = fmt.Sprintf(title, where)
+	var body []string
+	switch h.Guard {
+	case store.GuardStale:
+		body = append(body, h.Subject)
+		if h.Recommended != "" {
+			body = append(body, fmt.Sprintf(t[hGuard+":by"], h.Recommended))
+		}
+		if h.Detail != "" {
+			body = append(body, h.Detail)
+		}
+		return title, strings.Join(body, " · ")
+	case store.GuardErrors:
+		body = append(body, h.Subject)
+	default:
+		if h.Outcome == store.GuardBilling {
+			return title, h.Detail
+		}
+		what := h.Detail
+		if what == "" {
+			what = h.Subject
+		}
+		body = append(body, what)
+	}
+	if what := t[hGuard+":"+h.Outcome]; what != "" {
+		body = append(body, what)
+	}
+	return title, strings.Join(body, " · ")
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/guard"
 	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -326,6 +327,12 @@ func newServeCmd() *cobra.Command {
 				defer close(scheduled)
 				(&queue.Schedules{Store: k.store, Config: cfg.Get, Say: say}).Run(ctx)
 			}()
+			guarded := make(chan struct{})
+			go func() {
+				defer close(guarded)
+				(&guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
+					Secrets: w.Exec.SecretsFor}).Run(ctx)
+			}()
 			readied := make(chan struct{})
 			go func() {
 				defer close(readied)
@@ -339,6 +346,7 @@ func newServeCmd() *cobra.Command {
 			<-readied
 			<-alone
 			<-scheduled
+			<-guarded
 			if serr := <-served; err == nil {
 				err = serr
 			}

@@ -152,7 +152,7 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 				notes[c.ID] = ns
 			}
 		}
-		if r := notStarted(c, notes[c.ID]); r != "" {
+		if r := NotStarted(c, notes[c.ID]); r != "" {
 			why = cmp.Or(why, r)
 			continue
 		}
@@ -387,10 +387,10 @@ func (w *Watcher) baseNews(ctx context.Context, r config.Repo, gr github.Repo, t
 	return tip, files, came
 }
 
-// notStarted is the line where GitHub said it did not start a check's job for the account's billing (failed payments,
+// NotStarted is the line where GitHub said it did not start a check's job for the account's billing (failed payments,
 // a spending limit or no Actions minutes left), or "" when the check ran: then its failure is the code's. Only GitHub's
 // own sentences count, not loose words a job that ran could print.
-func notStarted(c github.Check, notes []github.Annotation) string {
+func NotStarted(c github.Check, notes []github.Annotation) string {
 	texts := []string{c.Summary}
 	for _, a := range notes {
 		texts = append(texts, a.Message)

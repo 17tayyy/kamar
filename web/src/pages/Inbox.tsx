@@ -20,6 +20,7 @@ import {
   Scale,
   Search,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   ShieldQuestionMark,
   Sparkle,
@@ -34,6 +35,7 @@ import { askOf, askTool, type ClaudeChat } from "../chat";
 import { AskCard, askTitle } from "../components/ChatAsk";
 import { Chip, type Tone } from "../components/Chip";
 import { Decide } from "../components/Decision";
+import { guardNoticeText } from "../components/Guards";
 import { DoneWhen } from "../components/DoneWhen";
 import { Reply } from "../components/GoOn";
 import { Kbd } from "../components/Kbd";
@@ -312,6 +314,23 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
       },
     });
   }
+  // A guard that went off tells what it found and what it did, once.
+  for (const n of status.guard_notices || []) {
+    if (n.repo && !kept(n.repo)) continue;
+    const said = guardNoticeText(n);
+    out.push({
+      key: "notice:guard:" + n.seq,
+      kind: "kamar",
+      group: "guard",
+      tone: said.tone,
+      icon: n.kind === "stale_pulls" ? GitPullRequest : ShieldAlert,
+      title: said.title,
+      detail: said.detail,
+      place: [n.repo && shortRepo(n.repo), n.name].filter(Boolean).join(" · "),
+      at: n.at,
+      to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/tasks?tab=schedules&guard=" + n.guard,
+    });
+  }
   // An automatic task whose task before it ended without getting in waits for the user again.
   for (const task of (status.demoted || []).filter((x) => kept(x.repo) && x.demoted))
     out.push({
@@ -447,6 +466,12 @@ function firstLine(text: string): string {
 
 function pullPath(pull: string): string {
   return "/pulls/" + pull.replace("#", "/");
+}
+
+// pullURL is where the app shows a pull request GitHub's address names.
+function pullURL(url: string): string {
+  const m = url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/);
+  return m ? pullPath(m[1] + "#" + m[2]) : url;
 }
 
 // Where the inbox is: its view and its filter, as the address says.
@@ -1300,7 +1325,7 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
           title={titleOf(w)}
           sub={
             <>
-              {shortRepo(w.task.repo)} · {t("inbox.scheduled.sub", { name: w.task.scheduled?.name || w.task.scheduled?.id || "" })}
+              {shortRepo(w.task.repo)} · {madeBy(w.task)}
             </>
           }
           at={w.at}
@@ -1513,10 +1538,16 @@ function Quick({ w, focus, onClose, onMerged, mergeRef, onHide, onAnswer }: { w:
   }
 }
 
+// madeBy says which scheduled task or guard made a task that waits for the user's OK.
+function madeBy(task: TaskLine): string {
+  if (task.guard && !task.scheduled) return t("inbox.guarded.sub", { name: task.guard.name || task.guard.id });
+  return t("inbox.scheduled.sub", { name: task.scheduled?.name || task.scheduled?.id || "" });
+}
+
 // ScheduledQuick is a task a scheduled task made that waits for the user's OK: start it, or leave it cancelled.
 function ScheduledQuick({ task, onClose }: { task: TaskLine; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
-  const name = task.scheduled?.name || task.scheduled?.id || "";
+  const name = task.scheduled?.name || task.scheduled?.id || task.guard?.name || task.guard?.id || "";
   async function decide(start: boolean) {
     if (busy) return;
     setBusy(true);
@@ -1538,7 +1569,7 @@ function ScheduledQuick({ task, onClose }: { task: TaskLine; onClose: () => void
         <h2>{firstLine(task.task)}</h2>
         <div className="ib-quick-meta">
           <span>{t("inbox.ref.task", { id: task.id })}</span>
-          <span>{t("inbox.scheduled.sub", { name })}</span>
+          <span>{madeBy(task)}</span>
         </div>
         <p className="ib-sched-ask">{t("inbox.scheduled.ask", { name })}</p>
         <Markdown text={task.task} />

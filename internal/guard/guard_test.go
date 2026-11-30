@@ -1,0 +1,554 @@
+package guard
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// fakeGitHub is GitHub's Actions for one repository, o/r: its runs on main, the jobs of each, their logs and the
+// annotations of their check runs. Each rerun of a run's failed jobs counts, and then runs as after says.
+type fakeGitHub struct {
+	mu     sync.Mutex
+	runs   []map[string]any
+	jobs   map[int64][]map[string]any
+	logs   map[int64]string
+	notes  map[int64]string
+	reruns map[int64]int
+	after  map[int64]string
+	// forbid has GitHub refuse to run anything again, as with a token that may not write to Actions; asked counts the
+	// lists of runs read.
+	forbid bool
+	asked  int
+}
+
+func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var id int64
+	switch p := r.URL.Path; {
+	case p == "/user":
+		json.NewEncoder(w).Encode(map[string]string{"login": "me"})
+	case p == "/repos/o/r/actions/runs":
+		f.asked++
+		json.NewEncoder(w).Encode(map[string]any{"workflow_runs": f.runs})
+	case scan(p, "/repos/o/r/actions/runs/%d/rerun-failed-jobs", &id):
+		if f.forbid {
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"message":"Resource not accessible by personal access token"}`))
+			return
+		}
+		f.reruns[id]++
+		for _, run := range f.runs {
+			if run["id"] == id {
+				run["status"], run["conclusion"], run["run_attempt"] = "in_progress", "", 2
+			}
+		}
+		w.WriteHeader(http.StatusCreated)
+	case scan(p, "/repos/o/r/actions/runs/%d/jobs", &id):
+		json.NewEncoder(w).Encode(map[string]any{"jobs": f.jobs[id]})
+	case scan(p, "/repos/o/r/actions/runs/%d", &id):
+		for _, run := range f.runs {
+			if run["id"] == id {
+				json.NewEncoder(w).Encode(run)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	case scan(p, "/repos/o/r/actions/jobs/%d/logs", &id):
+		w.Write([]byte(f.logs[id]))
+	case scan(p, "/repos/o/r/check-runs/%d/annotations", &id):
+		if f.notes[id] == "" {
+			w.Write([]byte(`[]`))
+			return
+		}
+		json.NewEncoder(w).Encode([]map[string]any{{"path": ".github", "start_line": 1, "annotation_level": "failure", "message": f.notes[id]}})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func scan(path, format string, id *int64) bool {
+	var rest string
+	n, _ := fmt.Sscanf(path, format+"%s", id, &rest)
+	return n == 1 && fmt.Sprintf(format, *id) == path
+}
+
+// finish ends what was run again of run id, as after says it ends.
+func (f *fakeGitHub) finish(id int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, run := range f.runs {
+		if run["id"] == id {
+			run["status"], run["conclusion"] = "completed", f.after[id]
+		}
+	}
+}
+
+func pushRun(id int64, sha, conclusion string, created time.Time) map[string]any {
+	return map[string]any{"id": id, "name": "test", "head_sha": sha, "head_branch": "main", "event": "push", "status": "completed",
+		"conclusion": conclusion, "created_at": created, "updated_at": created, "html_url": fmt.Sprintf("https://github.com/o/r/actions/runs/%d", id),
+		"run_attempt": 1, "head_commit": map[string]string{"message": "commit " + sha + "\n\nits body"}}
+}
+
+type world struct {
+	t      *testing.T
+	store  *store.Store
+	gh     *fakeGitHub
+	runner *Runner
+	cfg    config.Config
+	now    time.Time
+}
+
+var start = time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	gh := &fakeGitHub{jobs: map[int64][]map[string]any{}, logs: map[int64]string{}, notes: map[int64]string{}, reruns: map[int64]int{}, after: map[int64]string{}}
+	srv := httptest.NewServer(gh)
+	t.Cleanup(srv.Close)
+	w := &world{t: t, store: s, gh: gh, now: start,
+		cfg: config.Config{Repos: []config.Repo{{Source: "/src/r", Base: "main", Gates: []string{"test=go test ./..."}}}}}
+	w.runner = &Runner{Store: s, Config: func() config.Config { return w.cfg }, Pause: plan.Limits{FiveHour: 0.9, SevenDay: 0.9},
+		GitHub: func(ctx context.Context, source string) (github.Repo, github.Client, error) {
+			return github.Repo{Owner: "o", Name: "r"}, github.Client{Token: "t", API: srv.URL}, nil
+		}}
+	return w
+}
+
+func (w *world) guard(g store.Guard) store.Guard {
+	w.t.Helper()
+	g, err := w.store.AddGuard(g)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return g
+}
+
+// pass runs the guards at the fake clock's time, which then moves on by d.
+func (w *world) pass(d time.Duration) {
+	w.t.Helper()
+	if err := w.runner.Pass(context.Background(), w.now); err != nil {
+		w.t.Fatal(err)
+	}
+	w.now = w.now.Add(d)
+}
+
+func (w *world) runs(id string) []store.GuardRun {
+	w.t.Helper()
+	runs, err := w.store.GuardRuns(id, 100)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return runs
+}
+
+func (w *world) tasks() []store.Task {
+	w.t.Helper()
+	ts, err := w.store.List(1000)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return ts
+}
+
+// redMain has o/r's main fail on c3 and c2 after c1 passed, as the watcher keeps it.
+func (w *world) redMain() {
+	w.t.Helper()
+	w.gh.runs = []map[string]any{pushRun(3, "c3c3c3c3c3", "failure", start.Add(-time.Hour)), pushRun(2, "c2c2c2c2c2", "failure", start.Add(-2*time.Hour)),
+		pushRun(1, "c1c1c1c1c1", "success", start.Add(-3*time.Hour))}
+	w.gh.jobs[3] = []map[string]any{{"id": 31, "name": "go test", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/o/r/jobs/31"},
+		{"id": 32, "name": "lint", "status": "completed", "conclusion": "success"}}
+	w.gh.logs[31] = "2030-05-06T08:00:00.0000000Z === RUN   TestPlanStillAtItsLimit\n2030-05-06T08:00:01.0000000Z --- FAIL: TestPlanStillAtItsLimit (0.01s)\n" +
+		"2030-05-06T08:00:01.0000000Z     plan_test.go:42: want 90%, got 91%\nFAIL\tgithub.com/o/r/plan\t0.2s\n"
+	ci := store.BranchCI{Branch: "main", State: "failing", Workflow: "test", URL: "https://github.com/o/r/actions/runs/2", Since: start.Add(-2 * time.Hour),
+		Read: start, Green: "c1c1c1c1c1", GreenAt: start.Add(-3 * time.Hour)}
+	if err := w.store.SetBranchCI("o/r", &ci); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func ciGuard() store.Guard {
+	g := store.NewGuard(store.GuardCI)
+	g.Name = "Red main"
+	return g
+}
+
+func TestRedMainRunsAgainOnceAndGreenAgainMakesNoTask(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.pass(time.Minute)
+	if w.gh.reruns[3] != 1 {
+		t.Fatalf("reruns of the latest failed run = %v, want one", w.gh.reruns)
+	}
+	w.pass(time.Minute)
+	if w.gh.reruns[3] != 1 || len(w.runs(g.ID)) != 0 {
+		t.Fatalf("while the jobs run again it ran them again or decided: %v, %+v", w.gh.reruns, w.runs(g.ID))
+	}
+	w.gh.after[3] = "success"
+	w.gh.finish(3)
+	w.pass(time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardFlaky || runs[0].Detail != "TestPlanStillAtItsLimit" || runs[0].Repo != "o/r" || runs[0].Task != "" {
+		t.Fatalf("runs = %+v, want one flaky naming the test", runs)
+	}
+	if ts := w.tasks(); len(ts) != 0 {
+		t.Fatalf("a flaky failure made tasks: %+v", ts)
+	}
+	w.pass(time.Minute)
+	w.pass(time.Minute)
+	if w.gh.reruns[3] != 1 || len(w.runs(g.ID)) != 1 {
+		t.Fatalf("the same red main went off again: %v, %+v", w.gh.reruns, w.runs(g.ID))
+	}
+}
+
+func TestRedMainThatStaysRedMakesATaskWithTheLogAndTheCommitThatBrokeIt(t *testing.T) {
+	w := newWorld(t)
+	w.cfg.Strange.Language = "es"
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.pass(time.Minute)
+	w.gh.after[3] = "failure"
+	w.gh.finish(3)
+	w.pass(time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardTask || runs[0].Task == "" {
+		t.Fatalf("runs = %+v, want one that made a task", runs)
+	}
+	task, err := w.store.Get(runs[0].Task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Arregla el CI de `main` en o/r", "c2c2c2c (commit c2c2c2c2c2)", "(c1c1c1c)", "--- FAIL: TestPlanStillAtItsLimit",
+		"plan_test.go:42: want 90%, got 91%", "https://github.com/o/r/jobs/31", "Tests que fallan: TestPlanStillAtItsLimit"} {
+		if !strings.Contains(task.Text, want) {
+			t.Errorf("the task does not say %q:\n%s", want, task.Text)
+		}
+	}
+	if task.Guard != g.ID || task.State != store.Backlog || task.Start != store.Auto || task.Source != "/src/r" || task.Base != "main" || len(task.Gates) != 1 {
+		t.Errorf("task = %+v", task)
+	}
+	for range 3 {
+		w.pass(time.Hour)
+	}
+	if w.gh.reruns[3] != 1 || len(w.tasks()) != 1 {
+		t.Fatalf("main still red made more: reruns %v, %d tasks", w.gh.reruns, len(w.tasks()))
+	}
+	// Green again, then red on another commit: a new failure of its own.
+	ci, _, _ := w.store.BranchCIOf("o/r")
+	ci.State = "passing"
+	w.store.SetBranchCI("o/r", &ci)
+	w.pass(time.Minute)
+	w.gh.runs = append([]map[string]any{pushRun(5, "c5c5c5c5c5", "failure", w.now)}, pushRun(4, "c4c4c4c4c4", "success", w.now.Add(-time.Minute)))
+	w.gh.jobs[5] = w.gh.jobs[3]
+	ci.State, ci.Since, ci.Green = "failing", w.now, "c4c4c4c4c4"
+	w.store.SetBranchCI("o/r", &ci)
+	w.pass(time.Minute)
+	if w.gh.reruns[5] != 1 {
+		t.Fatalf("a new red main was not run again: %v", w.gh.reruns)
+	}
+}
+
+func TestATaskOfRedMainKeepsToTheCapAndThePlan(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.store.SetUsageAt(agent.Usage{FiveHour: agent.Window{Utilization: 0.95, ResetsAt: start.Add(time.Hour)}}, start)
+	w.pass(time.Minute)
+	w.gh.after[3] = "failure"
+	w.gh.finish(3)
+	w.pass(time.Minute)
+	if len(w.tasks()) != 0 || len(w.runs(g.ID)) != 0 {
+		t.Fatalf("over the plan's threshold it made a task: %+v", w.runs(g.ID))
+	}
+	w.store.SetUsageAt(agent.Usage{}, w.now)
+	w.pass(time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Outcome != store.GuardTask {
+		t.Fatalf("once the plan allows it: %+v", runs)
+	}
+	// A second red main the same day goes over the cap of one.
+	ci, _, _ := w.store.BranchCIOf("o/r")
+	ci.State = "passing"
+	w.store.SetBranchCI("o/r", &ci)
+	w.pass(time.Minute)
+	w.gh.runs = append([]map[string]any{pushRun(5, "c5c5c5c5c5", "failure", w.now), pushRun(4, "c4c4c4c4c4", "success", w.now.Add(-time.Minute))}, w.gh.runs...)
+	w.gh.jobs[5] = w.gh.jobs[3]
+	ci.State, ci.Since, ci.Green = "failing", w.now, "c4c4c4c4c4"
+	w.store.SetBranchCI("o/r", &ci)
+	w.pass(time.Minute)
+	w.gh.after[5] = "failure"
+	w.gh.finish(5)
+	w.pass(time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 2 || runs[0].Outcome != store.GuardCapped || len(w.tasks()) != 1 {
+		t.Fatalf("over the cap: %+v", runs)
+	}
+}
+
+func TestCIGitHubDidNotStartForBillingOnlyTells(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.gh.notes[31] = "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"
+	w.gh.logs[31] = ""
+	w.pass(time.Minute)
+	w.pass(time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardBilling || !strings.Contains(runs[0].Detail, "job was not started") {
+		t.Fatalf("runs = %+v, want one that tells of the billing", runs)
+	}
+	if len(w.gh.reruns) != 0 || len(w.tasks()) != 0 {
+		t.Fatalf("billing ran jobs again or made tasks: %v, %d", w.gh.reruns, len(w.tasks()))
+	}
+}
+
+func TestACIGuardThatOnlyTellsRunsNothingAgain(t *testing.T) {
+	w := newWorld(t)
+	g := ciGuard()
+	g.Start = store.Notify
+	g = w.guard(g)
+	w.redMain()
+	w.pass(time.Minute)
+	w.pass(time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Outcome != store.GuardTold || len(w.gh.reruns) != 0 || len(w.tasks()) != 0 {
+		t.Fatalf("runs = %+v, reruns %v", runs, w.gh.reruns)
+	}
+}
+
+// fakeTracker is an error tracker compatible with Sentry, with its issues.
+type fakeTracker struct {
+	mu     sync.Mutex
+	issues []map[string]any
+	asked  []*http.Request
+}
+
+func (f *fakeTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, r)
+	if r.URL.Path != "/api/0/issues/" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Header.Get("Authorization") != "Bearer sekret" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	json.NewEncoder(w).Encode(f.issues)
+}
+
+func (f *fakeTracker) add(id string, seen time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.issues = append([]map[string]any{{"id": id, "title": "TypeError: " + id, "culprit": "app/views.py in " + id, "level": "error",
+		"count": "4", "permalink": "https://errors.example/issues/" + id, "firstSeen": seen, "lastSeen": seen}}, f.issues...)
+}
+
+func TestANewErrorMakesItsTaskOnceAndKeepsToTheCap(t *testing.T) {
+	w := newWorld(t)
+	tr := &fakeTracker{}
+	srv := httptest.NewServer(tr)
+	t.Cleanup(srv.Close)
+	w.cfg.Errors = []config.ErrorTracker{{Name: "prod", URL: srv.URL, Token: "ERRORS_TOKEN", Project: "7", Environment: "production"}}
+	w.runner.Secrets = func(source string) map[string]string {
+		if source != "/src/r" {
+			return nil
+		}
+		return map[string]string{"ERRORS_TOKEN": "sekret"}
+	}
+	g := store.NewGuard(store.GuardErrors)
+	g.Name, g.Source, g.Repos = "New error", "prod", []string{"/src/r"}
+	g = w.guard(g)
+	tr.add("old", g.Created.Add(-time.Hour))
+	for i := range 5 {
+		tr.add(fmt.Sprintf("e%d", i), g.Created.Add(time.Duration(i+1)*time.Second))
+	}
+	w.now = g.Created.Add(time.Minute)
+	w.pass(time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 5 {
+		t.Fatalf("runs = %+v, want one for each new error", runs)
+	}
+	made := 0
+	for _, r := range runs {
+		if r.Outcome == store.GuardTask {
+			made++
+			task, _ := w.store.Get(r.Task)
+			if task.Start != store.Ask || !strings.Contains(task.Text, "TypeError: "+strings.TrimPrefix(r.Key, "error:prod:")) ||
+				!strings.Contains(task.Text, "https://errors.example/issues/") {
+				t.Errorf("task = %+v", task)
+			}
+		} else if r.Outcome != store.GuardCapped {
+			t.Errorf("run = %+v", r)
+		}
+	}
+	if made != store.DefaultErrorsCap || len(w.tasks()) != store.DefaultErrorsCap {
+		t.Fatalf("made %d tasks, %d in all, want the cap of %d", made, len(w.tasks()), store.DefaultErrorsCap)
+	}
+	q := tr.asked[0].URL.Query()
+	if q.Get("sort") != "first_seen" || q.Get("query") != "is:unresolved" || q.Get("project") != "7" || q.Get("environment") != "production" {
+		t.Errorf("asked %s", tr.asked[0].URL)
+	}
+	w.pass(time.Minute)
+	if len(tr.asked) != 1 {
+		t.Fatalf("asked the tracker %d times before its interval", len(tr.asked))
+	}
+	w.now = w.now.Add(10 * time.Minute)
+	w.pass(time.Minute)
+	if len(tr.asked) != 2 || len(w.runs(g.ID)) != 5 || len(w.tasks()) != store.DefaultErrorsCap {
+		t.Fatalf("the same errors went off again: %d runs, %d tasks", len(w.runs(g.ID)), len(w.tasks()))
+	}
+	// The next day a new error makes its task again.
+	w.now = w.now.Add(Day)
+	tr.add("e9", w.now.Add(-time.Minute))
+	w.pass(time.Minute)
+	if runs := w.runs(g.ID); runs[0].Outcome != store.GuardTask || runs[0].Key != "error:prod:e9" || len(w.tasks()) != store.DefaultErrorsCap+1 {
+		t.Fatalf("a new error the next day: %+v", runs[0])
+	}
+}
+
+func TestAnErrorTrackerWithoutItsTokenSaysSo(t *testing.T) {
+	w := newWorld(t)
+	w.cfg.Errors = []config.ErrorTracker{{Name: "prod", URL: "https://errors.example", Token: "ERRORS_TOKEN"}}
+	g := store.NewGuard(store.GuardErrors)
+	g.Name, g.Source, g.Repos = "New error", "prod", []string{"/src/r"}
+	g = w.guard(g)
+	if err := w.runner.Pass(context.Background(), w.now); err == nil || !strings.Contains(err.Error(), "ERRORS_TOKEN") {
+		t.Fatalf("Pass = %v", err)
+	}
+	if why, _, _ := w.store.Flag(Problem(g.ID)); !strings.Contains(why, "no secret ERRORS_TOKEN") {
+		t.Fatalf("problem = %q", why)
+	}
+}
+
+func TestAStalePullOfSomeoneElseGoesToTheInboxOnce(t *testing.T) {
+	w := newWorld(t)
+	g := store.NewGuard(store.GuardStale)
+	g.Name = "Stale pull"
+	g = w.guard(g)
+	save := func(n int, author string, updated time.Time, task string, draft bool) {
+		p := github.Pull{Number: n, Title: fmt.Sprintf("Change %d", n), Author: author, State: "open", Draft: draft, Head: "feature", HeadSHA: "h",
+			Base: "main", URL: fmt.Sprintf("https://github.com/o/r/pull/%d", n), Created: updated, Updated: updated}
+		if err := w.store.SavePull(store.Pull{Repo: "o/r", Pull: p, TaskID: task}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(1, "someone", start.Add(-5*Day), "", false)
+	save(2, "someone", start.Add(-Day), "", false)
+	save(3, "kamar-bot", start.Add(-5*Day), "t1", false)
+	save(4, "me", start.Add(-5*Day), "", false)
+	save(5, "someone", start.Add(-5*Day), "", true)
+	brief, _ := json.Marshal(map[string]any{"summary": "Moves the exports to a queue"})
+	if err := w.store.SetBrief("o/r", 1, "h", brief); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(time.Hour)
+	w.pass(time.Hour)
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardTold || runs[0].Subject != "#1 Change 1" || runs[0].Who != "someone" ||
+		runs[0].Detail != "Moves the exports to a queue" || runs[0].URL != "https://github.com/o/r/pull/1" {
+		t.Fatalf("runs = %+v, want #1 once with its brief", runs)
+	}
+	if len(w.tasks()) != 0 {
+		t.Fatal("a stale pull request made a task")
+	}
+	// Two more days and #2 sits too; #1, still idle, is not told again.
+	w.now = w.now.Add(2 * Day)
+	w.pass(time.Hour)
+	if runs := w.runs(g.ID); len(runs) != 2 || runs[0].Subject != "#2 Change 2" {
+		t.Fatalf("runs = %+v", runs)
+	}
+}
+
+func TestFailedTestsFromTheLogsOfSeveralRunners(t *testing.T) {
+	log := strings.Join([]string{
+		"2030-05-06T08:00:01Z --- FAIL: TestPlanStillAtItsLimit (0.01s)",
+		"2030-05-06T08:00:01Z     --- FAIL: TestPlanStillAtItsLimit/at_90 (0.00s)",
+		"FAILED tests/test_exports.py::test_export_queue - AssertionError",
+		"test store::tests::keeps_order ... FAILED",
+		"   × renders the inbox (12 ms)",
+		"--- FAIL: TestPlanStillAtItsLimit (0.01s)",
+	}, "\n")
+	got := failedTests(log)
+	want := []string{"TestPlanStillAtItsLimit", "TestPlanStillAtItsLimit/at_90", "tests/test_exports.py::test_export_queue", "store::tests::keeps_order", "renders the inbox"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("failedTests = %q, want %q", got, want)
+	}
+}
+
+func TestTheCommitThatBrokeMainIsTheFirstRedAfterTheLastGreen(t *testing.T) {
+	run := func(id int64, sha, flow, conclusion string) github.Run {
+		return github.Run{ID: id, SHA: sha, Workflow: flow, Branch: "main", Event: "push", Status: "completed", Conclusion: conclusion}
+	}
+	runs := []github.Run{run(5, "c5", "test", "failure"), run(4, "c4", "lint", "success"), run(3, "c3", "test", "failure"), run(2, "c2", "test", "success"),
+		run(1, "c1", "test", "failure")}
+	if got := firstRed(runs, "main", "c2"); got.SHA != "c3" {
+		t.Errorf("after green c2: %s, want c3", got.SHA)
+	}
+	if got := firstRed(runs, "main", ""); got.SHA != "c3" {
+		t.Errorf("without a green commit: %s, want c3, where test failed after it last passed", got.SHA)
+	}
+	if got := latestFailed(runs, "main"); len(got) != 1 || got[0].ID != 5 {
+		t.Errorf("latest failed = %+v, want run 5 alone", got)
+	}
+}
+
+func TestRedMainKamarCannotRunAgainTellsOnceAndDoesNotAskAgain(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.gh.forbid = true
+	if err := w.runner.Pass(context.Background(), w.now); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("Pass = %v, want GitHub's refusal", err)
+	}
+	for range 3 {
+		w.now = w.now.Add(time.Minute)
+		w.pass(0)
+	}
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardTold || runs[0].Detail != "TestPlanStillAtItsLimit" || len(w.tasks()) != 0 {
+		t.Fatalf("runs = %+v, want one that tells", runs)
+	}
+	if w.gh.asked != 1 {
+		t.Fatalf("read the runs %d times, want once", w.gh.asked)
+	}
+}
+
+func TestRedMainFixedBeforeItsJobsRanAgainMakesNoTask(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.pass(time.Minute)
+	// Someone pushes a fix, c4, which passes, while the old run runs again and fails again.
+	ci, _, _ := w.store.BranchCIOf("o/r")
+	ci.State, ci.Green = "passing", "c4c4c4c4c4"
+	w.store.SetBranchCI("o/r", &ci)
+	w.gh.after[3] = "failure"
+	w.gh.finish(3)
+	w.pass(time.Minute)
+	w.pass(time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 0 || len(w.tasks()) != 0 {
+		t.Fatalf("main green again made %+v, %d tasks", runs, len(w.tasks()))
+	}
+	if inc, _, _ := w.store.Flag(incidentFlag(g.ID, "o/r")); inc != "" {
+		t.Fatalf("the incident stayed: %s", inc)
+	}
+}
