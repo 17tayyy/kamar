@@ -62,6 +62,8 @@ type Snapshot struct {
 	Files map[string]store.BrainFile
 	names map[string]string
 	graph *graph.Graph
+	// before, when set, is the brain before the writes the snapshot already holds, whose tags are those in use.
+	before *Snapshot
 }
 
 // Snapshot reads the brain's files as they are now.
@@ -141,6 +143,7 @@ func (b Brain) Refused(files []Pushed) (map[string]error, error) {
 		}
 	}
 	sn := snapshotOf(slices.SortedFunc(maps.Values(after), func(a, b store.BrainFile) int { return strings.Compare(a.Path, b.Path) }))
+	sn.before = snapshotOf(now)
 	for _, f := range files {
 		if !checked(f) {
 			continue
@@ -297,8 +300,17 @@ func (sn *Snapshot) guard(checks Checks, n *note.Note, target string, before *no
 				fresh = append(fresh, norm)
 			}
 		}
-		if _, err := g.CheckTags(fresh); err != nil {
-			return refuse(ErrInvalid, "%v. Tags in use: %s.", err, strings.Join(g.TagList(30), ", "))
+		// The tags in use are the brain's before the write: neither the note's own nor those of the notes written
+		// with it, as in a push, count.
+		inUse := g
+		if sn.before != nil {
+			inUse = sn.before.Graph()
+		}
+		if self := func(o graph.Note) bool { return o.Path == target }; slices.ContainsFunc(inUse.Notes, self) {
+			inUse = graph.New(slices.DeleteFunc(slices.Clone(inUse.Notes), self))
+		}
+		if _, err := inUse.CheckTags(fresh); err != nil {
+			return refuse(ErrInvalid, "%v. Tags in use: %s.", err, strings.Join(inUse.TagList(30), ", "))
 		}
 		n.Tags = kept
 	}

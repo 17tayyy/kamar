@@ -198,6 +198,8 @@ func TestAPushOfTheBrainIsCheckedAsTheBrainWillBe(t *testing.T) {
 		{Path: "projects/kamar/despliegue.md", Content: []byte(linking)},
 		{Path: "projects/kamar/backups.md", Content: []byte(backups)},
 		{Path: "projects/kamar/copia.md", Content: []byte(strings.Replace(unsourced, "servidor-de-kamar", "copia", 1))},
+		{Path: "projects/kamar/vm.md", Content: []byte("---\nname: vm\ndescription: Los discos de la máquina virtual\nkind: reference\ntags: [clouds]\nsources: [file:kamar/disk.sh]\n---\n\nDos discos.\n")},
+		{Path: "projects/kamar/red.md", Content: []byte("---\nname: red\ndescription: La red de la VM\nkind: reference\ntags: [clouds]\nsources: [file:kamar/net.sh]\n---\n\nUn puente.\n")},
 		{Path: "projects/kamar/estado.md", Content: []byte("---\nname: estado\ndescription: Dónde estamos\nkind: project\ntags: [cloud]\n---\n\nLa release está sin desplegar.\n")},
 		{Path: "projects/kamar/MEMORY.md", Content: []byte("- whatever\n")},
 		{Path: "projects/kamar/archive/viejo.md", Content: []byte("---\nname: viejo\ndescription: x\nkind: pitfall\n---\n\nx\n")},
@@ -205,7 +207,8 @@ func TestAPushOfTheBrainIsCheckedAsTheBrainWillBe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(refused) != 2 || !errors.Is(refused["projects/kamar/copia.md"], ErrInvalid) || !errors.Is(refused["projects/kamar/estado.md"], ErrState) {
+	if len(refused) != 4 || refused["projects/kamar/vm.md"] == nil || !errors.Is(refused["projects/kamar/copia.md"], ErrInvalid) || !errors.Is(refused["projects/kamar/estado.md"], ErrState) ||
+		refused["projects/kamar/red.md"] == nil || !strings.Contains(refused["projects/kamar/red.md"].Error(), `"clouds" is a spelling of "cloud"`) {
 		t.Errorf("refused = %v", refused)
 	}
 	moved, err := b.Refused([]Pushed{
