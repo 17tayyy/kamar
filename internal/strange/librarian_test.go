@@ -210,6 +210,9 @@ func TestTheLibrarianAppliesWhatIsMechanicalAndItUndoes(t *testing.T) {
 		t.Fatalf("undo = %+v, %v", undone, err)
 	}
 	for p, was := range before {
+		if strings.HasSuffix(p, "/MEMORY.md") {
+			continue
+		}
 		if f, _ := s.Store.BrainFile(p); string(f.Content) != was {
 			t.Errorf("%s after undoing:\n%s\nwas:\n%s", p, f.Content, was)
 		}
@@ -219,6 +222,9 @@ func TestTheLibrarianAppliesWhatIsMechanicalAndItUndoes(t *testing.T) {
 	}
 	if _, err := s.Store.BrainFile("projects/acme/archive/old-cron.md"); err == nil {
 		t.Error("undoing left the note in the archive too")
+	}
+	if index, _ := s.Store.BrainFile("projects/acme/MEMORY.md"); shelfindex.Map(string(index.Content)) != "" || !strings.Contains(string(index.Content), "- old-cron — ") {
+		t.Errorf("the index once undone, with the note back and no map:\n%s", index.Content)
 	}
 }
 

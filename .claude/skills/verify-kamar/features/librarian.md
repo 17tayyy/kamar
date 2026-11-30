@@ -52,19 +52,24 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
       sha = hashlib.sha256(c).hexdigest()
       db.execute("INSERT OR REPLACE INTO brain_files (path, sha, content, updated_at, machine) VALUES (?, ?, ?, ?, 'PC')", (p, sha, c, old))
       db.execute("INSERT INTO brain_history (path, sha, content, at, machine, op) VALUES (?, ?, ?, ?, 'PC', 'edit')", (p, sha, c, old))
+  now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
   db.execute("INSERT INTO note_reads (at, path, via) VALUES (?, 'projects/demo/greet-prints-hello.md', 'file')", (old,))
+  for name in ("greet-prints-hello", "greet-says-hello", "greeting-rollout"):
+      db.execute("INSERT INTO note_reads (at, path, via) VALUES (?, ?, 'file')", (now, "projects/demo/%s.md" % name))
   db.commit()
   PY
   ```
 
-  `old-test-runner` and `lowercase-greetings` were written ten weeks ago and nobody touched them since; kamar keeps
-  what sessions read from then on, so the first is archived and the preference is not.
+  All were written ten weeks ago, and kamar keeps what sessions read from then on; a session read the two notes on
+  one subject and the note of state today, so only `old-test-runner` goes unused and is archived, and the preference
+  `lowercase-greetings` stays. The seed's own notes of `demo` are new: they get keys, not the archive. The seed has a
+  decision on lowercase greetings too, which the double may merge with the preference.
 - Run it: `$V browse librarian-run goto=/memory/corrections 'wait=text=Librarian' shot=before 'click=text=Run now'
   'expect=.librarian::The librarian kept::30' shot=after`. The section lists the run, `demo: keys for …, 1 archived
   unused, a map of 1 subject, 1 merge proposed, 1 note of state to rewrite or archive`.
 - What it wrote: `$V api GET /brain/librarian` gives the run with its `ops`. `$V api GET
   '/memory/note?path=projects/demo/lowercase-greetings.md'` has `keys: [clave de lowercase-greetings, …]` and stays on
-  the shelf; `old-test-runner` is in `projects/demo/archive/`; the notes on the card have no keys. `$V api GET
+  the shelf unless the card merges it; `old-test-runner` is in `projects/demo/archive/`; the notes on the card have no keys. `$V api GET
   '/memory/note?path=projects/demo/MEMORY.md'` has `## Map` and `- **The demo** (…): …` between `<!-- kamar's
   librarian writes this map of the shelf's subjects -->` and `<!-- end of the map -->`.
 - The history: `$V browse librarian-history goto=/memory/history 'expect=.scroll::librarian' shot=history`.
@@ -77,7 +82,8 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
 - Undo: `$V browse librarian-undo goto=/memory/corrections 'click=.librarian-run >> text=Undo' 'expect=.librarian::you
   undid what it wrote' shot=undone`; then `old-test-runner.md` is back on the shelf, the notes have no keys and
   `MEMORY.md` no map, as `$V api GET` shows. Undoing after approving the card fails: a later change rewrote one of the
-  notes; undo before approving, or from a fresh launch.
+  notes; undo before approving, or from a fresh launch. Undoing also writes the shelf's index again from its notes, so
+  the notes it brings back are listed even when, as here, they were put in the store without the index.
 - Settings: `$V browse librarian-settings goto=/settings/brain 'expect=.scroll::Librarian' shot=settings`; change
   "Time of day" and read `librarian.at` back with `$V api GET /settings`.
 

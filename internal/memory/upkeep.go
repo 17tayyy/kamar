@@ -113,6 +113,53 @@ func (b Brain) SetMap(machine, kind, shelf string, topics []shelfindex.Topic, ma
 	return op, b.commit(machine, op, []store.BrainWrite{{Path: folder + "/" + Index, Base: cur.Sha, Content: []byte(text)}})
 }
 
+// indexAfter brings the index of each shelf a note of ws is on in step with its notes once ws are written, starting
+// from the index ws writes, when it writes one.
+func (b Brain) indexAfter(ws []store.BrainWrite) ([]store.BrainWrite, error) {
+	sn, err := b.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for p, f := range sn.Files {
+		files[p] = f.Content
+	}
+	var folders []string
+	for _, w := range ws {
+		if w.Content == nil {
+			delete(files, w.Path)
+		} else {
+			files[w.Path] = w.Content
+		}
+		shelf, _ := ShelfOf(w.Path)
+		if folder, err := Folder(shelf); err == nil && IsNote(w.Path) && !slices.Contains(folders, folder) {
+			folders = append(folders, folder)
+		}
+	}
+	for _, folder := range folders {
+		index := folder + "/" + Index
+		var entries []shelfindex.Entry
+		for _, p := range slices.Sorted(maps.Keys(files)) {
+			if path.Dir(p) != folder || !IsNote(p) {
+				continue
+			}
+			if n, err := note.Parse(files[p]); err == nil {
+				entries = append(entries, shelfindex.Entry{File: path.Base(p), Note: n})
+			}
+		}
+		text := shelfindex.Build(string(files[index]), entries, 0)
+		if text == string(files[index]) {
+			continue
+		}
+		if i := slices.IndexFunc(ws, func(w store.BrainWrite) bool { return w.Path == index }); i >= 0 {
+			ws[i].Content = []byte(text)
+		} else {
+			ws = append(ws, store.BrainWrite{Path: index, Base: sn.Files[index].Sha, Content: []byte(text)})
+		}
+	}
+	return ws, nil
+}
+
 // UndoOps reverts several operations as one, a new operation: each file they wrote goes back to the version before
 // the first of them, or away when they made it. A change to any of those files after them stops it.
 func (b Brain) UndoOps(machine string, ops []string) (string, error) {
@@ -148,6 +195,10 @@ func (b Brain) UndoOps(machine string, ops []string) (string, error) {
 	}
 	if len(ws) == 0 {
 		return "", nil
+	}
+	ws, err := b.indexAfter(ws)
+	if err != nil {
+		return "", err
 	}
 	op := store.NewOp("undo")
 	if err := b.commit(machine, op, ws); err != nil {
