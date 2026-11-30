@@ -211,10 +211,18 @@ func watchAliveDir(session string) (string, error) {
 }
 
 // keepWatchAlive leaves this process's sign of life for the session and renews it until stop, which takes it away.
+// It first takes away the stale signs of every session, left by watches that died without stop.
 func keepWatchAlive(session string) (stop func()) {
 	dir, err := watchAliveDir(session)
 	if err != nil {
 		return func() {}
+	}
+	if sessions, err := os.ReadDir(filepath.Dir(dir)); err == nil {
+		for _, e := range sessions {
+			if e.IsDir() {
+				freshWatchSigns(filepath.Join(filepath.Dir(dir), e.Name()), time.Now())
+			}
+		}
 	}
 	path := filepath.Join(dir, strconv.Itoa(os.Getpid()))
 	touch := func() {
@@ -241,6 +249,7 @@ func keepWatchAlive(session string) (stop func()) {
 		close(done)
 		<-ended
 		os.Remove(path)
+		os.Remove(dir)
 	}
 }
 
@@ -250,16 +259,32 @@ func watchRunning(session string, now time.Time) bool {
 	if err != nil {
 		return false
 	}
+	return freshWatchSigns(dir, now)
+}
+
+// freshWatchSigns says whether a session's folder of signs of life has a fresh one, and takes away the stale ones, and
+// the folder once it is empty.
+func freshWatchSigns(dir string, now time.Time) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false
 	}
+	fresh := false
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) < watchAliveFor {
-			return true
+		info, err := e.Info()
+		switch {
+		case err != nil:
+		case now.Sub(info.ModTime()) < watchAliveFor:
+			fresh = true
+		default:
+			os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
-	return false
+	if !fresh {
+		// Only an empty folder goes: a sign left meanwhile keeps it.
+		os.Remove(dir)
+	}
+	return fresh
 }
 
 // scope names what this watch watches, and which lines it prints, for its file.

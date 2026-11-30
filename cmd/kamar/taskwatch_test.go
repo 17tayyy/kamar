@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -738,5 +740,47 @@ func TestAStaleSignOfLifeIsNoWatch(t *testing.T) {
 	}
 	if got := toolTexts(t, "session-a", "add_task", `{"repo":"api","task":"Add a logger"}`); len(got) != 2 || got[1] != mcp.WatchReminder {
 		t.Errorf("add_task with a stale sign: %q", got)
+	}
+}
+
+func TestStaleSignsOfLifeAreTakenAway(t *testing.T) {
+	watchWorld(t)
+	old := time.Now().Add(-watchAliveFor - time.Second)
+	leave := func(session, name string, at time.Time) string {
+		dir, _ := watchAliveDir(session)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	a := leave("session-a", "1", old)
+	if watchRunning("session-a", time.Now()) {
+		t.Fatal("a stale sign counts as a watch running")
+	}
+	if _, err := os.Stat(a); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the folder of a session with only a stale sign is left: %v", err)
+	}
+
+	b := leave("session-b", "1", old)
+	c := leave("session-c", "1", old)
+	leave("session-c", "2", time.Now())
+	stop := keepWatchAlive("session-d")
+	if _, err := os.Stat(b); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a new watch leaves the stale sign of another session: %v", err)
+	}
+	if entries, _ := os.ReadDir(c); len(entries) != 1 || entries[0].Name() != "2" {
+		t.Errorf("a session with a fresh and a stale sign keeps %v", entries)
+	}
+	d, _ := watchAliveDir("session-d")
+	stop()
+	if _, err := os.Stat(d); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a watch that ended leaves its folder: %v", err)
 	}
 }
