@@ -79,7 +79,9 @@ func (r *Runner) ciOf(ctx context.Context, g store.Guard, source string, gr gith
 	failing := ok && ci.State == "failing"
 	switch {
 	case inc.Key != "" && !inc.Done:
-		return r.afterRerun(ctx, g, source, name, gr, client, &inc, now)
+		// A commit after the one that broke it passing means main is green again, whatever the old runs say.
+		fixed := ok && ci.State == "passing" && ci.Green != "" && ci.Green != inc.Green
+		return r.afterRerun(ctx, g, source, name, gr, client, &inc, fixed, now)
 	case inc.Key != "" && failing && ci.Since.Equal(inc.Since):
 		return nil
 	case !failing:
@@ -128,13 +130,29 @@ func (r *Runner) ciOf(ctx context.Context, g store.Guard, source string, gr gith
 		}
 		return r.keep(flag, inc)
 	}
+	// Only the runs GitHub ran again are waited for: none runs again twice, nor are its logs read again each pass.
+	var rerun []int64
+	var rerr error
 	for _, f := range failed {
-		if err := client.RerunFailed(ctx, gr, f.ID); err != nil {
+		if rerr = client.RerunFailed(ctx, gr, f.ID); rerr != nil {
+			break
+		}
+		rerun = append(rerun, f.ID)
+	}
+	inc.Runs = rerun
+	if len(rerun) == 0 {
+		inc.Done = true
+		if _, _, err := r.fire(g, store.GuardRun{Repo: name, Key: inc.Key, Outcome: store.GuardTold, Subject: strings.Join(inc.Workflows, ", "),
+			Detail: strings.Join(inc.Tests, ", "), URL: inc.URL}, nil, now); err != nil {
 			return err
 		}
+	} else {
+		r.say("guard %s: the CI of %s on %s failed; it runs again the jobs that failed", g.Name, ci.Branch, name)
 	}
-	r.say("guard %s: the CI of %s on %s failed; it runs again the jobs that failed", g.Name, ci.Branch, name)
-	return r.keep(flag, inc)
+	if err := r.keep(flag, inc); err != nil {
+		return err
+	}
+	return rerr
 }
 
 func (r *Runner) keep(flag string, inc incident) error {
@@ -146,7 +164,7 @@ func (r *Runner) keep(flag string, inc incident) error {
 }
 
 // afterRerun looks at the runs a guard ran again: flaky when they all passed, a task to fix when one failed again.
-func (r *Runner) afterRerun(ctx context.Context, g store.Guard, source, name string, gr github.Repo, client github.Client, inc *incident, now time.Time) error {
+func (r *Runner) afterRerun(ctx context.Context, g store.Guard, source, name string, gr github.Repo, client github.Client, inc *incident, fixed bool, now time.Time) error {
 	var again []github.Run
 	for _, id := range inc.Runs {
 		run, err := client.Run(ctx, gr, id)
@@ -172,6 +190,11 @@ func (r *Runner) afterRerun(ctx context.Context, g store.Guard, source, name str
 		if err != nil {
 			return err
 		}
+		return r.keep(flag, *inc)
+	}
+	if fixed {
+		inc.Done = true
+		r.say("guard %s: %s is green again before its failed jobs ran again: no task", g.Name, name)
 		return r.keep(flag, *inc)
 	}
 	if why := r.held(now); why != "" {

@@ -61,8 +61,9 @@ const (
 	hDemoted = "demoted"
 	// hScheduled is a task a scheduled task made that waits for the user's OK to start.
 	hScheduled = "scheduled"
-	// hGuard is a guard that went off.
-	hGuard = "guard"
+	// hGuard is a guard that went off; guardAsk is its outcome when the task it made waits for the user's OK.
+	hGuard   = "guard"
+	guardAsk = "ask"
 )
 
 // group is the kind of notification a happening is, as the user turns them on and off.
@@ -85,7 +86,7 @@ func (h happening) urgent() bool {
 	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission, hScheduled:
 		return true
 	case hGuard:
-		return h.Outcome == store.GuardTask || h.Outcome == store.GuardBilling
+		return h.Outcome == store.GuardTask || h.Outcome == store.GuardBilling || h.Outcome == guardAsk
 	}
 	return false
 }
@@ -619,7 +620,7 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 	case r.Task != "":
 		h.URL = "/tasks/" + r.Task
 		if g.Start == store.Ask {
-			h.Outcome = "ask"
+			h.Outcome = guardAsk
 		}
 	case g.Kind == store.GuardStale:
 		if p := pullPath(r.URL); p != "" {

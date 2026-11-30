@@ -29,6 +29,10 @@ type fakeGitHub struct {
 	notes  map[int64]string
 	reruns map[int64]int
 	after  map[int64]string
+	// forbid has GitHub refuse to run anything again, as with a token that may not write to Actions; asked counts the
+	// lists of runs read.
+	forbid bool
+	asked  int
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,8 +43,14 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/user":
 		json.NewEncoder(w).Encode(map[string]string{"login": "me"})
 	case p == "/repos/o/r/actions/runs":
+		f.asked++
 		json.NewEncoder(w).Encode(map[string]any{"workflow_runs": f.runs})
 	case scan(p, "/repos/o/r/actions/runs/%d/rerun-failed-jobs", &id):
+		if f.forbid {
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"message":"Resource not accessible by personal access token"}`))
+			return
+		}
 		f.reruns[id]++
 		for _, run := range f.runs {
 			if run["id"] == id {
@@ -498,5 +508,47 @@ func TestTheCommitThatBrokeMainIsTheFirstRedAfterTheLastGreen(t *testing.T) {
 	}
 	if got := latestFailed(runs, "main"); len(got) != 1 || got[0].ID != 5 {
 		t.Errorf("latest failed = %+v, want run 5 alone", got)
+	}
+}
+
+func TestRedMainKamarCannotRunAgainTellsOnceAndDoesNotAskAgain(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.gh.forbid = true
+	if err := w.runner.Pass(context.Background(), w.now); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("Pass = %v, want GitHub's refusal", err)
+	}
+	for range 3 {
+		w.now = w.now.Add(time.Minute)
+		w.pass(0)
+	}
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardTold || runs[0].Detail != "TestPlanStillAtItsLimit" || len(w.tasks()) != 0 {
+		t.Fatalf("runs = %+v, want one that tells", runs)
+	}
+	if w.gh.asked != 1 {
+		t.Fatalf("read the runs %d times, want once", w.gh.asked)
+	}
+}
+
+func TestRedMainFixedBeforeItsJobsRanAgainMakesNoTask(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	w.redMain()
+	w.pass(time.Minute)
+	// Someone pushes a fix, c4, which passes, while the old run runs again and fails again.
+	ci, _, _ := w.store.BranchCIOf("o/r")
+	ci.State, ci.Green = "passing", "c4c4c4c4c4"
+	w.store.SetBranchCI("o/r", &ci)
+	w.gh.after[3] = "failure"
+	w.gh.finish(3)
+	w.pass(time.Minute)
+	w.pass(time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 0 || len(w.tasks()) != 0 {
+		t.Fatalf("main green again made %+v, %d tasks", runs, len(w.tasks()))
+	}
+	if inc, _, _ := w.store.Flag(incidentFlag(g.ID, "o/r")); inc != "" {
+		t.Fatalf("the incident stayed: %s", inc)
 	}
 }
