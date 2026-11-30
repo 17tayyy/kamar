@@ -675,6 +675,8 @@ export interface Settings {
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;
+  // learn_notes is the most notes a task proposes from what it learned.
+  learn_notes: number;
   review_notes: boolean;
   ci_fix: boolean;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.

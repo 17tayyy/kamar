@@ -79,6 +79,8 @@ type ClaimedTask struct {
 	// NotePaths are the notes of the brain Notes names, by path.
 	NotePaths []string `json:"note_paths,omitempty"`
 	Learn     bool     `json:"learn"`
+	// LearnNotes is the most notes its agent proposes from what it learned.
+	LearnNotes int `json:"learn_notes,omitempty"`
 	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
 	// and those that wait for the user, by path.
 	ReviewNotes bool              `json:"review_notes"`

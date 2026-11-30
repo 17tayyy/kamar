@@ -14,6 +14,7 @@ export function NewNote({ lib }: { lib?: Library }) {
   const [description, setDescription] = useState("");
   const [kind, setKind] = useState<string>("reference");
   const [tags, setTags] = useState("");
+  const [sources, setSources] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [newShelf, setNewShelf] = useState(false);
@@ -28,6 +29,7 @@ export function NewNote({ lib }: { lib?: Library }) {
         description,
         kind,
         tags: tags.split(",").map((x) => x.trim()).filter(Boolean),
+        sources: sources.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
         body,
       });
       toast(t("wong.created"), { sub: name });
@@ -88,6 +90,10 @@ export function NewNote({ lib }: { lib?: Library }) {
               </datalist>
             </label>
           </div>
+          <label className="field">
+            <span className="label">{t("wong.sources")}</span>
+            <input className="input mono" value={sources} onChange={(e) => setSources(e.target.value)} placeholder={t("wong.sourcesHint")} />
+          </label>
           <label className="field">
             <span className="label">{t("wong.body")}</span>
             <textarea className="input mono" rows={12} value={body} onChange={(e) => setBody(e.target.value)} placeholder={t("wong.bodyHint")} />

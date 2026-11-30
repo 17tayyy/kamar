@@ -120,9 +120,11 @@ type Factory struct {
 	// Env is what the agents, the setup and the gates of every task get in their environment besides the clean one,
 	// before the task's secrets, such as how many processes a test runner may start.
 	Env []string
-	// Learn, when it says so, has the agent of a task that ended done or needing a person say at the end what it
-	// learned that is worth keeping, as notes for the user's brain.
-	Learn func() bool
+	// Learn, when it says so, has the agent of a task say at the end what it learned that is worth keeping, as notes
+	// for the user's brain, whether the task ended done, needing a person or failed, but not when it waits for an
+	// answer or was stopped; LearnNotes, when set and above 0, is the most notes it proposes.
+	Learn      func() bool
+	LearnNotes func() int
 	// ReviewNotes, when it says so, has a reviewer judge the notes of a project a task learned, for kamar to keep on its
 	// own those it approves.
 	ReviewNotes func() bool
@@ -407,8 +409,8 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	return redactReport(r, t.Secrets), err
 }
 
-func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
-	r := Report{ID: t.ID}
+func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
+	r = Report{ID: t.ID}
 	if r.ID == "" {
 		r.ID = newID()
 	}
@@ -439,7 +441,26 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
 	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
 	extra, minors, minorsHad := 0, false, false
-	var err error
+	// Whatever way the task ends once its agent has a session, but waiting for an answer or stopped, it says what it
+	// learned: a task that failed teaches too.
+	defer func() {
+		if f.Learn == nil || !f.Learn() || session == "" || ctx.Err() != nil || r.Learn != nil || r.Question != "" || r.Secret != "" || r.Lost != "" {
+			return
+		}
+		if lastEvidence == "" && len(r.Rounds) > 0 {
+			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
+		}
+		var received []string
+		if f.Data != "" {
+			received = hook.TaskShown(TaskBrainDir(f.Data, r.ID))
+		}
+		received = slices.Concat(r.Received.All(), received)
+		slices.Sort(received)
+		r.Learned, r.Served, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, slices.Compact(received))
+		if len(r.Learned) > 0 && f.ReviewNotes != nil && f.ReviewNotes() && ctx.Err() == nil {
+			r.NoteVerdicts, r.NoteReview = f.reviewNotes(ctx, t, r.ID, r.Learned, r.Worktree)
+		}
+	}()
 	// inFlight is the round whose implementing agent runs, for Progress to hear of the session it starts, and sent
 	// the session Progress last heard of for it.
 	var inFlight *Round
@@ -894,21 +915,6 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
 		}
 		r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree)
-	}
-	if f.Learn != nil && f.Learn() && session != "" && ctx.Err() == nil && (r.Done() || r.NeedsHuman) && r.Learn == nil {
-		if lastEvidence == "" && len(r.Rounds) > 0 {
-			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
-		}
-		var received []string
-		if f.Data != "" {
-			received = hook.TaskShown(TaskBrainDir(f.Data, r.ID))
-		}
-		received = slices.Concat(r.Received.All(), received)
-		slices.Sort(received)
-		r.Learned, r.Served, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, slices.Compact(received))
-		if len(r.Learned) > 0 && f.ReviewNotes != nil && f.ReviewNotes() && ctx.Err() == nil {
-			r.NoteVerdicts, r.NoteReview = f.reviewNotes(ctx, t, r.ID, r.Learned, r.Worktree)
-		}
 	}
 	return r, ctx.Err()
 }

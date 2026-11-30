@@ -87,8 +87,9 @@ type settingsView struct {
 	Keys     map[string]keyView `json:"keys"`
 	// Machine is where new tasks run: "" for kamar's server, or one of the user's computers.
 	Machine string `json:"machine"`
-	// Learn says whether the agents of tasks say at the end what they learned.
-	Learn bool `json:"learn"`
+	// Learn says whether the agents of tasks say at the end what they learned, and LearnNotes how many notes at most.
+	Learn      bool `json:"learn"`
+	LearnNotes int  `json:"learn_notes"`
 	// ReviewNotes says whether a reviewer judges what tasks learned, and kamar keeps on its own the notes it approves.
 	ReviewNotes bool `json:"review_notes"`
 	// CIFix says whether a task's agent fixes its pull request's failing CI on its own.
@@ -216,7 +217,7 @@ type whoSeen struct {
 
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
-	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
+	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
 		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0), IndexKB: c.Brain.IndexBytes() >> 10},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Deps: config.DefaultDeps, ReadyEvery: int(c.ReadyInterval() / time.Minute),
@@ -447,6 +448,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Notify  *notifyIn              `json:"notify"`
 		Machine *string                `json:"machine"`
 		Learn   *bool                  `json:"learn"`
+		LearnN  *int                   `json:"learn_notes"`
 		Review  *bool                  `json:"review_notes"`
 		CIFix   *bool                  `json:"ci_fix"`
 		Brain   *brainUpkeepView       `json:"brain"`
@@ -567,6 +569,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
+		return
+	}
+	if in.LearnN != nil && (*in.LearnN < 1 || *in.LearnN > config.MaxLearnNotes) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("learn_notes goes from 1 to %d", config.MaxLearnNotes))
 		return
 	}
 	if in.Fold != nil && (*in.Fold < 0 || *in.Fold > 100000) {
@@ -764,6 +770,12 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			c.Learn = nil
 			if !*in.Learn {
 				c.Learn = in.Learn
+			}
+		}
+		if in.LearnN != nil {
+			c.LearnNotes = 0
+			if *in.LearnN != config.DefaultLearnNotes {
+				c.LearnNotes = *in.LearnN
 			}
 		}
 		if in.Review != nil {

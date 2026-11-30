@@ -62,7 +62,8 @@ func decisionsKit(t *testing.T) (*kit, func() []map[string]string) {
 	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return tokenFile, nil },
 		Who: func(context.Context, string) (string, error) { return "me", nil }}}
 	k.s.GitHubAPI = gh.URL
-	if _, err := (memory.Brain{Store: k.s.Store}).Create("web", []byte(lowercaseNote), "test"); err != nil {
+	// A decision of before kamar asked decisions for their sources, as a computer's push brings it.
+	if _, err := k.s.Store.PutBrain("projects/web/greetings-in-lowercase.md", []byte(lowercaseNote), "", "test", "push"); err != nil {
 		t.Fatal(err)
 	}
 	k.s.Store.SetVisibility("acme/web", false)

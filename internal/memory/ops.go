@@ -27,6 +27,7 @@ var (
 	ErrTaken     = errors.New("path taken")
 	ErrChanged   = errors.New("changed meanwhile")
 	ErrSimilar   = errors.New("similar note exists")
+	ErrState     = errors.New("holds state")
 	ErrSecret    = errors.New("holds a secret")
 	ErrNotLatest = errors.New("a later change replaced it")
 )
@@ -46,13 +47,15 @@ func refuse(kind error, format string, args ...any) error {
 	return &NoteError{kind, fmt.Sprintf(format, args...)}
 }
 
-// Checks are what a write must pass besides a frontmatter that parses: agents get them, the user in the app does not.
+// Checks are what a write must pass besides a frontmatter that parses: the tags in use, links that reach a note, no
+// note on the same subject, no secret, sources for a note of a kind that needs them, and no state without sources.
 type Checks struct {
-	Tags, Links, Duplicates, Secrets bool
+	Tags, Links, Duplicates, Secrets, Sources, State bool
 }
 
-// Agent is every check, for writes made by agents.
-var Agent = Checks{Tags: true, Links: true, Duplicates: true, Secrets: true}
+// Agent is every check, as the lint of the notes an agent writes has them: what creates a note passes them, whoever
+// writes it.
+var Agent = Checks{Tags: true, Links: true, Duplicates: true, Secrets: true, Sources: true, State: true}
 
 // Snapshot is the brain at one moment, to find notes and change them.
 type Snapshot struct {
@@ -67,6 +70,10 @@ func (b Brain) Snapshot() (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	return snapshotOf(files), nil
+}
+
+func snapshotOf(files []store.BrainFile) *Snapshot {
 	sn := &Snapshot{Files: map[string]store.BrainFile{}, names: map[string]string{}}
 	var archived []store.BrainFile
 	for _, f := range files {
@@ -94,7 +101,69 @@ func (b Brain) Snapshot() (*Snapshot, error) {
 			}
 		}
 	}
-	return sn, nil
+	return sn
+}
+
+// Pushed is a file of the brain as a computer sends it to kamar's server: its content, or that it removed it.
+type Pushed struct {
+	Path    string
+	Content []byte
+	Removed bool
+}
+
+// Refused checks the notes a computer pushes with the checks a note an agent writes passes, against the brain as it
+// will be once they are all written, and says why each note it refuses is, by path: a new note passes them all, and an
+// edit what it adds. A note moved within the push is checked as an edit of the one it was.
+func (b Brain) Refused(files []Pushed) (map[string]error, error) {
+	checked := func(f Pushed) bool {
+		_, archived := ShelfOf(f.Path)
+		return !f.Removed && !archived && IsNote(f.Path)
+	}
+	refused := map[string]error{}
+	if !slices.ContainsFunc(files, checked) {
+		return refused, nil
+	}
+	now, err := b.Store.BrainFiles()
+	if err != nil {
+		return nil, err
+	}
+	current, after := map[string][]byte{}, map[string]store.BrainFile{}
+	for _, f := range now {
+		current[f.Path], after[f.Path] = f.Content, f
+	}
+	gone := map[string][]byte{}
+	for _, f := range files {
+		if f.Removed {
+			gone[path.Base(f.Path)] = current[f.Path]
+			delete(after, f.Path)
+		} else {
+			after[f.Path] = store.BrainFile{Path: f.Path, Content: f.Content}
+		}
+	}
+	sn := snapshotOf(slices.SortedFunc(maps.Values(after), func(a, b store.BrainFile) int { return strings.Compare(a.Path, b.Path) }))
+	for _, f := range files {
+		if !checked(f) {
+			continue
+		}
+		n, err := note.Parse(f.Content)
+		if err != nil {
+			continue
+		}
+		var before *note.Note
+		old, had := current[f.Path]
+		if !had {
+			old = gone[path.Base(f.Path)]
+		}
+		if old != nil {
+			if before, err = note.Parse(old); err != nil {
+				before = &note.Note{Body: string(old)}
+			}
+		}
+		if err := sn.guard(Checks{Tags: true, Links: true, Duplicates: true, Sources: true, State: true}, n, f.Path, before); err != nil {
+			refused[f.Path] = err
+		}
+	}
+	return refused, nil
 }
 
 // Graph sees the snapshot's notes as a graph of links, tags and sources.
@@ -246,13 +315,23 @@ func (sn *Snapshot) guard(checks Checks, n *note.Note, target string, before *no
 			return refuse(ErrInvalid, "%s. Link only to notes that exist, by their name or file name; write the missing note first if it is needed.", strings.Join(missing, "; "))
 		}
 	}
-	if checks.Duplicates {
+	if checks.Sources && note.Cited(n.Kind) && len(n.Sources) == 0 && (before == nil || len(before.Sources) > 0 || before.Kind != n.Kind) {
+		return refuse(ErrInvalid, "A %s needs `sources`, what it relies on (file:<repo>/<path>, commit:<repo>@<sha>, linear:<ID>, note:<name> or a URL), "+
+			"so kamar notices when it stops being true.", n.Kind)
+	}
+	if checks.State && (before == nil || note.State(before) == "") {
+		if says := note.State(n); says != "" {
+			return refuse(ErrState, "It reads as how work stands (%s), with no sources: that lives in the issue tracker, git and kamar, not in the brain. "+
+				"Keep only what outlasts it, as a pitfall or a decision with its sources.", says)
+		}
+	}
+	if checks.Duplicates && before == nil {
 		var same []string
 		for _, o := range g.Similar(graph.Note{Path: target, Note: n}) {
 			same = append(same, fmt.Sprintf("%s (%q: %s)", o.Path, o.Name, o.Description))
 		}
 		if len(same) > 0 {
-			return refuse(ErrSimilar, "This looks like the same subject as %s. Update that note instead, or set distinct if this one is a different subject.", strings.Join(same, "; "))
+			return refuse(ErrSimilar, "This looks like the same subject as %s. Update that note instead.", strings.Join(same, "; "))
 		}
 	}
 	return nil

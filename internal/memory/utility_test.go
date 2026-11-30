@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -19,7 +20,9 @@ func TestTheSearchMovesANoteByItsUtilityOnlyWithinItsWeight(t *testing.T) {
 		"---\nname: retry-backoff\ndescription: Retries of the workers share one budget, then back off\nkind: pitfall\n---\n\nBack off.\n",
 		"---\nname: queue-names\ndescription: The workers name their queue after the repository, for retries\nkind: pitfall\n---\n\nName it so.\n",
 	} {
-		if _, err := b.Create("demo", []byte(n), "test"); err != nil {
+		// Two of them are near alike on purpose, which Create refuses: they go in as a computer's push does.
+		parsed, _ := note.Parse([]byte(n))
+		if _, err := b.Store.PutBrain("projects/demo/"+parsed.Name+".md", []byte(n), "", "test", "push"); err != nil {
 			t.Fatal(err)
 		}
 	}

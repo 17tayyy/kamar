@@ -38,6 +38,9 @@ type Config struct {
 	// Learn says whether the agent of a task says at the end what it learned, as notes for the user's brain that the
 	// user approves; it does unless this is false.
 	Learn *bool `yaml:"learn,omitempty" json:"learn"`
+	// LearnNotes is the most notes a task proposes from what it learned: DefaultLearnNotes unless set, up to
+	// MaxLearnNotes.
+	LearnNotes int `yaml:"learn_notes,omitempty" json:"learn_notes"`
 	// ReviewNotes, when false, leaves every note a task learned waiting for the user; otherwise a reviewer checks each
 	// note of a project against the code and the brain, and kamar keeps on its own those it approves.
 	ReviewNotes *bool `yaml:"review_notes,omitempty" json:"review_notes"`
@@ -606,6 +609,20 @@ func (u Update) ComputerHold() time.Duration {
 
 // Learns says whether the agents of tasks say at the end what they learned.
 func (c Config) Learns() bool { return c.Learn == nil || *c.Learn }
+
+// How many notes a task may propose from what it learned.
+const (
+	DefaultLearnNotes = 3
+	MaxLearnNotes     = 10
+)
+
+// LearnsNotes is the most notes a task proposes from what it learned.
+func (c Config) LearnsNotes() int {
+	if c.LearnNotes <= 0 {
+		return DefaultLearnNotes
+	}
+	return min(c.LearnNotes, MaxLearnNotes)
+}
 
 // ReviewsNotes says whether a reviewer judges the notes a task learned for a project, which kamar keeps on its own
 // when it approves them, as it does unless told not to.

@@ -122,6 +122,7 @@ func newServeCmd() *cobra.Command {
 			proc.SetOOMScore(func() int { return cfg.Get().OOMScoreAdj() })
 			f.Language = func() string { return cfg.Get().Strange.Language }
 			f.Learn = func() bool { return cfg.Get().Learns() }
+			f.LearnNotes = func() int { return cfg.Get().LearnsNotes() }
 			f.ReviewNotes = func() bool { return cfg.Get().ReviewsNotes() }
 			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 			e := k.exec(f)
