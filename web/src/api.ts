@@ -722,6 +722,7 @@ export interface PromptNotes {
   on: boolean;
   max: number;
   min_score: number;
+  best_share: number;
 }
 
 export interface LiveChanges {

@@ -17,7 +17,8 @@ func promptNotesFile() (string, error) {
 	return filepath.Join(dir, "prompt-notes.json"), nil
 }
 
-// promptPick is how many notes each message of the user brings to a session, and from what score: on a computer
+// promptPick is how many notes each message of the user brings to a session, from what score and how close to the
+// best one: on a computer
 // connected to kamar's server, as the server's kamar.yaml said when a session last started; on the rest, as this
 // computer's kamar.yaml says.
 func promptPick() hook.Pick {
@@ -31,7 +32,7 @@ func promptPick() hook.Pick {
 	} else if c, err := config.Load(); err == nil {
 		p = c.PromptNotes
 	}
-	return hook.Pick{Max: p.Most(), MinScore: p.Score()}
+	return hook.Pick{Max: p.Most(), MinScore: p.Score(), BestShare: p.Share()}
 }
 
 // keepPromptNotes keeps what the server says of the notes each message brings, for the hook of each message, which
