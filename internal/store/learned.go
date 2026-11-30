@@ -23,8 +23,13 @@ const (
 const (
 	WaitsPreference = "preference"
 	WaitsChange     = "changes-note"
+	WaitsMerge      = "merges-notes"
 	WaitsUnreviewed = "not-reviewed"
 )
+
+// FailsChecks is why kamar drops a note a task learned that does not pass the checks the brain makes of a note an
+// agent writes, which Why says.
+const FailsChecks = "checks"
 
 // LearnedNote is what came of a note a task learned: kept in the brain at Path, dropped for Reason, or waiting for
 // the user on Proposal, Reason saying why; Why is the reviewer's line on it. Stale is when kamar's check of the brain

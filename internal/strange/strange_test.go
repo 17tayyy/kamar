@@ -128,7 +128,7 @@ func TestWhatATaskLearnedWaitsForTheUser(t *testing.T) {
 		t.Errorf("the task's agents would not read the project's notes: %q", notes)
 	}
 	report := `{"Learned":[` +
-		`{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."},` +
+		`{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops.","sources":["file:api/retry.go"]},` +
 		`{"name":"deploy","description":"Deploys on tags","kind":"decision","body":"Again."},` +
 		`{"name":"no-mocks","description":"The user wants no mocks","kind":"preference","body":"Real services.","everywhere":true},` +
 		`{"name":"bad","description":"x","kind":"gossip","body":"y"}]}`
@@ -168,7 +168,7 @@ func lessons(t *testing.T, ls ...string) json.RawMessage {
 	var parts []string
 	for _, l := range ls {
 		name, body, _ := strings.Cut(l, "=")
-		parts = append(parts, fmt.Sprintf(`{"name":%q,"description":"About %s","kind":"pitfall","body":%q,"everywhere":true}`, name, name, body))
+		parts = append(parts, fmt.Sprintf(`{"name":%q,"description":"About %s","kind":"pitfall","body":%q,"everywhere":true,"sources":["file:api/x.go"]}`, name, name, body))
 	}
 	return json.RawMessage(`{"Learned":[` + strings.Join(parts, ",") + `]}`)
 }
@@ -193,7 +193,7 @@ func TestATaskThatEndsTwiceLeavesOneProposal(t *testing.T) {
 		t.Fatalf("first proposals: %+v", first)
 	}
 
-	s.Store.Finish(task.ID, store.Done, lessons(t, "retry-budget=Second text.", "new-only=Only the second time."), "")
+	s.Store.Finish(task.ID, store.Done, lessons(t, "retry-budget=Second text.", "new-only=Only on the next run."), "")
 	s.Learned(ctx, task.ID)
 	ps, _ := s.Store.Proposals("", true, 10)
 	if len(ps) != 1 || ps[0].ID == first[0].ID || ps[0].Task != task.ID {
@@ -201,7 +201,7 @@ func TestATaskThatEndsTwiceLeavesOneProposal(t *testing.T) {
 	}
 	notes := noteText(ps[0])
 	if len(notes) != 3 || !strings.Contains(notes["retry-budget"], "Second text.") || strings.Contains(notes["retry-budget"], "First text.") ||
-		!strings.Contains(notes["old-only"], "Only the first time.") || !strings.Contains(notes["new-only"], "Only the second time.") {
+		!strings.Contains(notes["old-only"], "Only the first time.") || !strings.Contains(notes["new-only"], "Only on the next run.") {
 		t.Errorf("the notes of the proposal that waits: %+v", notes)
 	}
 

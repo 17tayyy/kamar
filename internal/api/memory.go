@@ -245,6 +245,15 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("the request's JSON: %v", err))
 		return
 	}
+	pushed := make([]memory.Pushed, len(in.Uploads))
+	for i, u := range in.Uploads {
+		pushed[i] = memory.Pushed{Path: u.Path, Content: u.Content, Removed: u.Removed}
+	}
+	refused, err := s.brain().Refused(pushed)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	results := []brainResult{}
 	changed := false
 	for _, u := range in.Uploads {
@@ -264,6 +273,8 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 			res.Error = fmt.Sprintf("a file of up to %d bytes", memory.MaxFileSize)
 		case len(secrets.Scan(content)) > 0:
 			res.Error = "it holds what looks like a secret: " + secrets.List(secrets.Scan(content))
+		case refused[u.Path] != nil:
+			res.Error = "it stays on this computer until it passes the brain's checks: " + refused[u.Path].Error()
 		default:
 			op := map[bool]string{true: "remove", false: "push"}[u.Removed]
 			sha, err := s.Store.PutBrain(u.Path, content, u.Base, writer(r), op)

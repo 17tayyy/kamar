@@ -41,12 +41,32 @@ func TestTheAgentsReadTheBrainAndSayWhatTheyLearned(t *testing.T) {
 		t.Error("an agent said what it learned without being asked")
 	}
 
+}
+
+func TestATaskThatFailsSaysWhatItLearnedToo(t *testing.T) {
+	src := source(t)
 	idle := newFake(t)
 	idle.set(t, "implementer", "true")
+	idle.set(t, "learned", `{"notes":[{"name":"nothing-to-commit","description":"The task needs a change","kind":"pitfall","body":"Commit it.","sources":["file:x/work.txt"]}]}`)
 	i := idle.factory(t, false)
 	i.Learn = func() bool { return true }
-	if r, _ := i.Run(context.Background(), Task{Source: src, Text: "Do nothing"}); len(r.Learned) != 0 || idle.get(t, "count") != "1\n" {
-		t.Errorf("a task that left nothing was asked what it learned: %+v", r)
+	r, err := i.Run(context.Background(), Task{Source: src, Text: "Do nothing"})
+	if err != nil || r.Done() || r.Why != "the agent left no changes" {
+		t.Fatalf("the task did not fail as it should: %v, %+v", err, r)
+	}
+	if len(r.Learned) != 1 || r.Learned[0].Name != "nothing-to-commit" || r.Learn == nil || idle.get(t, "count") != "2\n" {
+		t.Errorf("a task that failed was not asked what it learned: %+v", r)
+	}
+	if learn := idle.get(t, "prompt-2"); !strings.Contains(learn, "whether it went well or not") || !strings.Contains(idle.get(t, "args-2"), "--resume\nimpl-1\n") {
+		t.Errorf("the learn run of a failed task:\n%s", learn)
+	}
+
+	asking := newFake(t)
+	asking.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nShould work.txt keep one line or many?`)
+	a := asking.factory(t, false)
+	a.Learn = func() bool { return true }
+	if r, _ := a.Run(context.Background(), Task{Source: src, Text: "Add work.txt"}); r.Question == "" || r.Learn != nil || asking.get(t, "count") != "1\n" {
+		t.Errorf("a task that waits for an answer was asked what it learned: %+v", r)
 	}
 }
 
@@ -122,13 +142,16 @@ func TestLessonsAreReadFromTheReplysJSONBlock(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var names []string
-			for _, n := range lessonsIn(c.text) {
+			for _, n := range lessonsIn(c.text, 3) {
 				names = append(names, n.Name)
 			}
 			if !slices.Equal(names, c.names) {
 				t.Errorf("lessonsIn = %v, want %v", names, c.names)
 			}
 		})
+	}
+	if got := lessonsIn("```json\n{\"notes\":["+note("a")+","+note("b")+"]}\n```", 1); len(got) != 1 || got[0].Name != "a" {
+		t.Errorf("at most as many as kamar.yaml says: %v", got)
 	}
 }
 

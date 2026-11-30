@@ -124,7 +124,7 @@ func TestServedKeepsOneVerdictForEachNoteGiven(t *testing.T) {
 	if servedIn(reply, nil) != nil || servedIn("no json", given) != nil {
 		t.Error("a reply with nothing to judge gave verdicts")
 	}
-	if n := lessonsIn(reply); len(n) != 0 {
+	if n := lessonsIn(reply, 3); len(n) != 0 {
 		t.Errorf("the notes of a reply with verdicts: %+v", n)
 	}
 }

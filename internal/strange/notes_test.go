@@ -36,12 +36,12 @@ func reviewed(t *testing.T, s *Strange, notes, verdicts string, off bool) store.
 }
 
 const (
-	retryBudget = `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."}`
+	retryBudget = `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops.","sources":["file:api/retry.go"]}`
 	keepRetry   = `{"name":"retry-budget","keep":true,"why":"True in retry.go, said nowhere else."}`
-	i18nTrap    = `{"name":"i18n-trap","description":"The i18n test reads every locale","kind":"pitfall","body":"Add the key to all."}`
+	i18nTrap    = `{"name":"i18n-trap","description":"The i18n test reads every locale","kind":"pitfall","body":"Add the key to all.","sources":["file:api/i18n_test.go"]}`
 	dropI18n    = `{"name":"i18n-trap","keep":false,"reason":"ya-en-docs","why":"CLAUDE.md says it."}`
 	noMocks     = `{"name":"no-mocks","description":"The user wants no mocks","kind":"preference","body":"Real services.","everywhere":true}`
-	deployAgain = `{"name":"deploy","description":"Deploys on tags and on main","kind":"decision","body":"Tags, and main too."}`
+	deployAgain = `{"name":"deploy","description":"Deploys on tags and on main","kind":"decision","body":"Tags, and main too.","sources":["file:api/deploy.yml"]}`
 	keepDeploy  = `{"name":"deploy","keep":true,"why":"main deploys too since the change."}`
 )
 
@@ -204,12 +204,16 @@ func TestTheBrainANoteIsJudgedAgainst(t *testing.T) {
 	}
 	no := false
 	s.Config = config.Fixed(config.Config{ReviewNotes: &no})
+	if brain := s.BrainFor(context.Background(), task); brain["projects/api/deploy.md"] != deployNote {
+		t.Errorf("with no reviewer, the task has no brain to weigh what it learns against: %v", keys(brain))
+	}
+	s.Config = config.Fixed(config.Config{Learn: &no})
 	if brain := s.BrainFor(context.Background(), task); brain != nil {
-		t.Errorf("with the setting off, the brain still went to the task: %v", keys(brain))
+		t.Errorf("with learning off, the brain still went to the task: %v", keys(brain))
 	}
 	task.Plan = true
 	if brain := s.BrainFor(context.Background(), task); brain["projects/api/deploy.md"] != deployNote {
-		t.Errorf("with the setting off, the planner of a task from an issue has no brain of its shelf: %v", keys(brain))
+		t.Errorf("with learning off, the planner of a task from an issue has no brain of its shelf: %v", keys(brain))
 	}
 }
 
@@ -287,3 +291,141 @@ const (
 	retryBudget2 = `{"name":"retry-cap","description":"Retries stop at five","kind":"pitfall","body":"Five."}`
 	keepRetry2   = `{"name":"retry-cap","keep":true,"why":"true"}`
 )
+
+func TestALessonAlmostLikeANoteWaitsAsAChangeToItNotAsANewNote(t *testing.T) {
+	s, _ := setup(t)
+	// What learning decided: an update of the note of the brain on the subject.
+	updated := `{"name":"deploy","description":"Deploys on tags and on main","kind":"decision","body":"Tags, and main too.",` +
+		`"sources":["file:api/deploy.yml"],"action":"update","target":"projects/api/deploy.md","why":"the brain has it; main is new"}`
+	task := reviewed(t, s, updated, `{"name":"deploy","keep":true,"why":"main deploys too."}`, false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	f, _ := s.Store.BrainFile("projects/api/deploy.md")
+	if it := ps[0].Items[0]; it.Path != "projects/api/deploy.md" || it.Sha != f.Sha || !strings.Contains(it.Note, "Tags, and main too.") {
+		t.Errorf("the update: %+v", it)
+	}
+	if got := learnedOf(t, s, task.ID)["deploy"]; got.Outcome != store.NoteWaiting || got.Reason != store.WaitsChange || got.Path != "projects/api/deploy.md" {
+		t.Errorf("what came of the update = %+v", got)
+	}
+
+	// What learning did not weigh, but the brain finds on the subject of a note it has.
+	s2, _ := setup(t)
+	almost := `{"name":"tag-deploys","description":"Deploys run on tags","kind":"decision","body":"Tags deploy, and nothing else.","sources":["file:api/deploy.yml"]}`
+	task = reviewed(t, s2, almost, `{"name":"tag-deploys","keep":true,"why":"True."}`, false)
+	if _, err := s2.Store.BrainFile("projects/api/tag-deploys.md"); err == nil {
+		t.Error("a lesson almost like a note went in as a new note")
+	}
+	ps, _ = s2.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	it := ps[0].Items[0]
+	if it.Path != "projects/api/deploy.md" || !strings.Contains(it.Note, "name: deploy\n") || !strings.Contains(it.Note, "Tags.\n\nTags deploy, and nothing else.") ||
+		!strings.Contains(it.Note, "file:api/deploy.yml") {
+		t.Errorf("the lesson is not a change to the note on its subject: %+v\n%s", it, it.Note)
+	}
+	if got := learnedOf(t, s2, task.ID)["tag-deploys"]; got.Reason != store.WaitsChange || got.Path != "projects/api/deploy.md" {
+		t.Errorf("what came of the lesson = %+v", got)
+	}
+}
+
+func TestANoteKamarWouldKeepOnItsOwnPassesTheChecksOfTheBrain(t *testing.T) {
+	for _, c := range []struct{ why, lesson, says string }{
+		{"no sources", `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."}`, "A pitfall needs `sources`"},
+		{"a misspelled tag", `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops.",` +
+			`"sources":["file:api/retry.go"],"tags":["deploys"]}`, `"deploys" is a spelling of "deploy"`},
+		{"a link to no note", `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"See [[retries]].",` +
+			`"sources":["file:api/retry.go"]}`, "[[retries]] reaches no note"},
+	} {
+		t.Run(c.why, func(t *testing.T) {
+			s, _ := setup(t)
+			s.Store.PutBrain("projects/api/tagged.md", []byte("---\nname: tagged\ndescription: Something tagged\nkind: preference\ntags: [deploy]\n---\n\nX.\n"), "", "pc", "push")
+			task := reviewed(t, s, c.lesson, keepRetry, false)
+			if _, err := s.Store.BrainFile("projects/api/retry-budget.md"); err == nil {
+				t.Error("the note went into the brain")
+			}
+			if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 0 {
+				t.Errorf("the note waits for the user, who could not keep it either: %+v", ps)
+			}
+			if got := learnedOf(t, s, task.ID)["retry-budget"]; got.Outcome != store.NoteDropped || got.Reason != store.FailsChecks || !strings.Contains(got.Why, c.says) {
+				t.Errorf("what came of the note = %+v", got)
+			}
+		})
+	}
+}
+
+func TestStateIsDropped(t *testing.T) {
+	s, _ := setup(t)
+	state := `{"name":"billing-move","description":"The move to the new billing is under way","kind":"preference","body":"Half the plans are moved; the rest is not deployed yet."}`
+	dated := `{"name":"cutover","description":"Cutover of the payments","kind":"preference","body":"Planned for 2027-01-15, then the old one goes."}`
+	judged := `{"name":"queue-rewrite","description":"The queue rewrite","kind":"pitfall","body":"The new queue lands next.","sources":["file:api/queue.go"]}`
+	brainHas := `{"name":"deploy-tags","description":"Deploys on tags","kind":"decision","body":"Tags.","sources":["file:api/deploy.yml"],` +
+		`"action":"none","target":"projects/api/deploy.md","why":"deploy says it"}`
+	task := reviewed(t, s, strings.Join([]string{state, dated, judged, brainHas}, ","),
+		`{"name":"queue-rewrite","keep":false,"reason":"estado","why":"how the rewrite stands"}`, false)
+	got := learnedOf(t, s, task.ID)
+	for _, name := range []string{"billing-move", "cutover", "queue-rewrite"} {
+		if n := got[name]; n.Outcome != store.NoteDropped || n.Reason != "estado" {
+			t.Errorf("%s: %+v", name, n)
+		}
+	}
+	if n := got["deploy-tags"]; n.Outcome != store.NoteDropped || n.Reason != "ya-en-cerebro" || n.Path != "projects/api/deploy.md" {
+		t.Errorf("a lesson the brain has: %+v", n)
+	}
+	if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 0 {
+		t.Errorf("state waits for the user: %+v", ps)
+	}
+	files, _ := s.Store.BrainFiles()
+	for _, f := range files {
+		if strings.Contains(f.Path, "billing-move") || strings.Contains(f.Path, "cutover") || strings.Contains(f.Path, "queue-rewrite") {
+			t.Errorf("state went into the brain: %s", f.Path)
+		}
+	}
+}
+
+func TestAPreferenceLikeOneTheUserHasWaitsAsAChangeToIt(t *testing.T) {
+	s, _ := setup(t)
+	s.Store.PutBrain("me/no-mocks.md", []byte("---\nname: no-mocks\ndescription: The user wants no mocks\nkind: preference\nscope: global\n---\n\nReal services.\n"), "", "pc", "push")
+	update := `{"name":"no-mocks","description":"The user wants no mocks, in any project","kind":"preference","body":"Real services, sandboxes at most.",` +
+		`"everywhere":true,"action":"update","target":"me/no-mocks.md","why":"the same preference, wider"}`
+	task := reviewed(t, s, update, "", false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 || ps[0].Items[0].Path != "me/no-mocks.md" || !strings.Contains(ps[0].Items[0].Note, "scope: global") ||
+		!strings.Contains(ps[0].Items[0].Note, "sandboxes at most") {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	if got := learnedOf(t, s, task.ID)["no-mocks"]; got.Reason != store.WaitsChange || got.Path != "me/no-mocks.md" {
+		t.Errorf("what came of the preference = %+v", got)
+	}
+}
+
+func TestThePlanOfATaskFromAnIssueGetsNoneOfTheUsersOwnNotes(t *testing.T) {
+	s, _ := setup(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/deploy.md", []byte(deployNote), "", "pc", "push")
+	s.Store.PutBrain("me/prefs.md", []byte("---\nname: prefs\ndescription: p\nkind: preference\nscope: global\n---\n\nP.\n"), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "From an issue", Plan: true})
+	for _, learn := range []bool{true, false} {
+		on := learn
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}, Learn: &on})
+		brain := s.BrainFor(context.Background(), task)
+		if brain["projects/api/deploy.md"] != deployNote {
+			t.Errorf("learn %v: the plan has no brain of its shelf: %v", learn, keys(brain))
+		}
+		for p := range brain {
+			if strings.HasPrefix(p, "me/") {
+				t.Errorf("learn %v: the plan of a task from an issue gets the user's own note %s", learn, p)
+			}
+		}
+	}
+	if prefs := s.PreferencesFor(context.Background(), task); len(prefs) != 0 {
+		t.Errorf("with learning off, the task gets the user's own notes: %v", keys(prefs))
+	}
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	if prefs := s.PreferencesFor(context.Background(), task); len(prefs) != 1 || !strings.Contains(prefs["me/prefs.md"], "P.") {
+		t.Errorf("learning has not the user's own notes to weigh a preference against: %v", keys(prefs))
+	}
+}

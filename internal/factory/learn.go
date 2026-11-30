@@ -6,22 +6,24 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-const learnPrompt = `The work is over. Before kamar closes it, say what is worth keeping beyond this task, for the next agent that works on this repository or for the user: at most three notes for the user's brain, or none, which is the usual answer.
+const learnPrompt = `The work is over, whether it went well or not. Before kamar closes it, say what is worth keeping beyond this task, for the next agent that works on this repository or for the user: at most {{max}} notes for the user's brain, or none, which is the usual answer. A task that failed teaches as much as one that went well: what made it fail is often the note.
 
 Worth a note:
 - A pitfall: what you tried that failed, or what is fragile, that the next agent touching these files would hit again.
 - A convention of the repository that its code, CLAUDE.md and docs do not make plain.
 - A decision this task made, and why, when the code alone does not say it.
 
-Not worth one: what the code, its tests, git, CLAUDE.md or the task already say; what only mattered for this task; what the notes you were given already say; anything you are not sure of.
+Not worth one: what the code, its tests, git, CLAUDE.md or the task already say; what only mattered for this task; what the notes you were given already say; anything you are not sure of; and state, how work stands (what is under way, not deployed or merged yet, the next steps, a plan for a date), which lives in the issue tracker, git and kamar, never in the brain.
 
 Each note:
 - name: a short kebab-case slug.
@@ -29,12 +31,12 @@ Each note:
 - kind: pitfall, decision, preference or reference.
 - body: short, saying why, and how to apply it.
 - everywhere: true only for a preference of the user's that holds in all their projects, which this task showed; false for what holds in this project.
-- sources: the files it is about, as file:{{repo}}/<path from the repository's root>.
+- sources: the files it is about, as file:{{repo}}/<path from the repository's root>; a pitfall, a decision or a reference without them is not kept.
 - applies_to: globs from the repository's root, such as internal/billing/** or *.sql, when it holds for a folder or a kind of file.
 - tags: one to three, lowercase, words joined by -.
 
 Answer from what you already know, without using any tool: run, read and change nothing. End your reply with one JSON block, fenced as ` + "```json" + `, of this JSON schema, with an empty list of notes when there are none:
-` + learnSchema
+`
 
 // servedPrompt asks the learn run how each note of the brain the task was given served it.
 const servedPrompt = `
@@ -42,21 +44,39 @@ const servedPrompt = `
 In the same JSON block, say in notes_used how each note of the user's brain you were given served this task, every one of those listed below, by its path as listed: verdict helped when it guided what you did or kept you from a mistake, unused when you did not need it, or confused when it was wrong, out of date or misled you; and why, in one line. The notes you were given:
 `
 
-const learnSchema = `{"type":"object","properties":{"notes":{"type":"array","maxItems":3,"items":{"type":"object","properties":{` +
+// lessonSchema is a note the learn run proposes.
+const lessonSchema = `{"type":"object","properties":{` +
 	`"name":{"type":"string"},"description":{"type":"string"},"kind":{"type":"string","enum":["pitfall","decision","preference","reference"]},` +
 	`"body":{"type":"string"},"everywhere":{"type":"boolean"},"sources":{"type":"array","items":{"type":"string"}},` +
 	`"applies_to":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}}},` +
-	`"required":["name","description","kind","body"]}},"notes_used":{"type":"array","items":{"type":"object","properties":{` +
-	`"path":{"type":"string"},"verdict":{"type":"string","enum":["helped","unused","confused"]},"why":{"type":"string"}},` +
-	`"required":["path","verdict"]}}},"required":["notes"]}`
+	`"required":["name","description","kind","body"]}`
+
+// learnSchema is the learn run's answer, with at most max notes.
+func learnSchema(max int) string {
+	return `{"type":"object","properties":{"notes":{"type":"array","maxItems":` + strconv.Itoa(max) + `,"items":` + lessonSchema + `},` +
+		`"notes_used":{"type":"array","items":{"type":"object","properties":{` +
+		`"path":{"type":"string"},"verdict":{"type":"string","enum":["helped","unused","confused"]},"why":{"type":"string"}},` +
+		`"required":["path","verdict"]}}},"required":["notes"]}`
+}
 
 // learnTurns caps the learn run, whose agent keeps its tools but is told not to use them.
 const learnTurns = 3
 
+// learnNotes is the most notes a task proposes from what it learned.
+func (f Factory) learnNotes() int {
+	if f.LearnNotes != nil {
+		if n := f.LearnNotes(); n > 0 {
+			return n
+		}
+	}
+	return config.DefaultLearnNotes
+}
+
 // learn has the task's agent, in its own session, say what it learned that is worth keeping, and how each note of
 // the brain it received, by path, served it. A run that fails proposes nothing: learning is never why a task fails.
 func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree, received []string) ([]memory.Lesson, []noteuse.Served, *agent.Result) {
-	prompt := strings.ReplaceAll(learnPrompt, "{{repo}}", repo.Name(t.Source))
+	most := f.learnNotes()
+	prompt := strings.NewReplacer("{{repo}}", repo.Name(t.Source), "{{max}}", strconv.Itoa(most)).Replace(learnPrompt) + learnSchema(most)
 	if len(received) > 0 {
 		prompt += servedPrompt
 		for _, p := range received {
@@ -68,7 +88,11 @@ func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string
 	if err != nil || res.IsError {
 		return nil, nil, &res
 	}
-	return lessonsIn(res.Text), servedIn(res.Text, received), &res
+	lessons, served := lessonsIn(res.Text, most), servedIn(res.Text, received)
+	if ctx.Err() == nil {
+		lessons = f.consolidate(ctx, t, id, res.SessionID, evidence, inbox, w, lessons, &res)
+	}
+	return lessons, served, &res
 }
 
 // learnSpec is the learn run: what the session's last run had, evidence being its round's folder and inbox whether
@@ -119,8 +143,8 @@ func servedIn(text string, received []string) []noteuse.Served {
 }
 
 // lessonsIn reads the notes of a learn run's reply from its last JSON block, or from all of it when it has none: at
-// most three, without those learnSchema does not allow, and none when it cannot be read.
-func lessonsIn(text string) []memory.Lesson {
+// most max, without those learnSchema does not allow, and none when it cannot be read.
+func lessonsIn(text string, max int) []memory.Lesson {
 	var out struct {
 		Notes *[]memory.Lesson `json:"notes"`
 	}
@@ -132,7 +156,8 @@ func lessonsIn(text string) []memory.Lesson {
 		if n.Name == "" || n.Description == "" || n.Body == "" || !slices.Contains(lessonKinds, n.Kind) {
 			continue
 		}
-		if notes = append(notes, n); len(notes) == 3 {
+		n.Action, n.Target, n.Supersedes, n.Why = "", "", nil, ""
+		if notes = append(notes, n); len(notes) == max {
 			break
 		}
 	}

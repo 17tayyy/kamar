@@ -61,6 +61,11 @@ S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
 ` + takePrompt(`"$S/prompt-$n"`) + `
+if grep -q "Before kamar keeps the notes you proposed" "$S/prompt-$n"; then
+	out=$( (cat "$S/consolidated" 2>/dev/null || echo '{"decisions":[]}') | sed 's/\\/\\\\/g; s/"/\\"/g'); f=$(printf '\140\140\140')
+	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Weighed.\n\n'"$f"'json\n'"$out"'\n'"$f"'","session_id":"impl-1","num_turns":1}'
+	exit 0
+fi
 if grep -q "The work is over" "$S/prompt-$n"; then
 	out=$( (cat "$S/learned" 2>/dev/null || echo '{"notes":[]}') | sed 's/\\/\\\\/g; s/"/\\"/g'); f=$(printf '\140\140\140')
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Learned.\n\n'"$f"'json\n'"$out"'\n'"$f"'","session_id":"impl-1"}'

@@ -24,6 +24,7 @@ description: El servidor de Kamar en su Proxmox
 kind: reference
 scope: project:kamar
 tags: [cloud]
+sources: [file:kamar/x.go]
 ---
 
 La VM 110, detrás de Cloudflare Access.

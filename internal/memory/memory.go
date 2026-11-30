@@ -17,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory/graph"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
@@ -301,30 +302,92 @@ func (b Brain) Save(p string, content []byte, base, machine string) (string, err
 	return sha, err
 }
 
-// Create writes a new note on a shelf, named after its name, and adds it to the shelf's index.
+// Create writes a new note on a shelf, named after its name, and adds it to the shelf's index, once it passes every
+// check a note an agent writes passes.
 func (b Brain) Create(shelf string, content []byte, machine string) (string, error) {
-	folder, err := Folder(shelf)
+	sn, p, content, _, err := b.vet(shelf, content)
 	if err != nil {
 		return "", err
+	}
+	folder, _ := Folder(shelf)
+	ws := sn.withIndex([]store.BrainWrite{{Path: p, Content: content}}, folder)
+	return p, b.commit(machine, store.NewOp("create"), ws)
+}
+
+// Vet is what Create would make of a new note on a shelf, without writing it: the path it would take, or why it
+// refuses it, with, for ErrSimilar, the paths of the notes on its subject.
+func (b Brain) Vet(shelf string, content []byte) (string, []string, error) {
+	_, p, _, similar, err := b.vet(shelf, content)
+	return p, similar, err
+}
+
+func (b Brain) vet(shelf string, content []byte) (*Snapshot, string, []byte, []string, error) {
+	folder, err := Folder(shelf)
+	if err != nil {
+		return nil, "", nil, nil, err
 	}
 	n, err := check(content)
 	if err != nil {
-		return "", err
+		return nil, "", nil, nil, err
 	}
 	stem, err := Stem(n.Name)
 	if err != nil {
-		return "", err
+		return nil, "", nil, nil, err
 	}
 	p := folder + "/" + stem + ".md"
 	sn, err := b.Snapshot()
 	if err != nil {
-		return "", err
+		return nil, "", nil, nil, err
 	}
 	if _, taken := sn.Files[p]; taken {
-		return "", fmt.Errorf("%s already exists: edit it instead", p)
+		return nil, p, nil, nil, refuse(ErrTaken, "%s already exists: edit it instead.", p)
 	}
-	ws := sn.withIndex([]store.BrainWrite{{Path: p, Content: content}}, folder)
-	return p, b.commit(machine, store.NewOp("create"), ws)
+	if err := validSources(n.Sources); err != nil {
+		return nil, p, nil, nil, err
+	}
+	tags := slices.Clone(n.Tags)
+	if err := sn.guard(Agent, n, p, nil); err != nil {
+		var similar []string
+		if errors.Is(err, ErrSimilar) {
+			for _, o := range sn.Graph().Similar(graph.Note{Path: p, Note: n}) {
+				similar = append(similar, o.Path)
+			}
+		}
+		return nil, p, nil, similar, err
+	}
+	if !slices.Equal(tags, n.Tags) {
+		if content, err = n.Marshal(); err != nil {
+			return nil, p, nil, nil, err
+		}
+	}
+	return sn, p, content, nil, nil
+}
+
+// Fold is a note with what another one on its subject adds: its body after the note's, and its sources, tags and
+// globs besides the note's.
+func Fold(into, add []byte) ([]byte, error) {
+	n, err := note.Parse(into)
+	if err != nil {
+		return nil, err
+	}
+	o, err := note.Parse(add)
+	if err != nil {
+		return nil, err
+	}
+	if extra := strings.TrimSpace(o.Body); extra != "" && !strings.Contains(n.Body, extra) {
+		n.Body = strings.TrimRight(n.Body, "\n") + "\n\n" + extra + "\n"
+	}
+	union := func(a, b []string) []string {
+		out := slices.Clone(a)
+		for _, x := range b {
+			if !slices.Contains(out, x) {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	n.Sources, n.Tags, n.AppliesTo = union(n.Sources, o.Sources), union(n.Tags, o.Tags), union(n.AppliesTo, o.AppliesTo)
+	return n.Marshal()
 }
 
 // Archive moves a note to its shelf's archive, out of the index, or brings it back.

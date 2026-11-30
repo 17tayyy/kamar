@@ -12,7 +12,7 @@ import (
 
 func learnedNote(t *testing.T, name, desc, body string) store.Item {
 	t.Helper()
-	shelf, content, err := memory.Lesson{Name: name, Description: desc, Kind: "pitfall", Body: body, Everywhere: true}.Note("")
+	shelf, content, err := memory.Lesson{Name: name, Description: desc, Kind: "pitfall", Body: body, Everywhere: true, Sources: []string{"file:api/" + name + ".go"}}.Note("")
 	if err != nil {
 		t.Fatal(err)
 	}

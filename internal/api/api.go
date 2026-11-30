@@ -88,6 +88,9 @@ type Server struct {
 	NotesFor func(ctx context.Context, t store.Task) memory.Work
 	// BrainFor, when set, is the brain the notes a computer's task learns are judged against, as the queue's are.
 	BrainFor func(ctx context.Context, t store.Task) map[string]string
+	// PreferencesFor, when set, are the user's own notes, which only the learning of a computer's task weighs what it
+	// learned against, as the queue's does.
+	PreferencesFor func(ctx context.Context, t store.Task) map[string]string
 	// ShelvesFor, when set, are the shelves of the brain of a computer's task's repository, as the queue's are.
 	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// DecisionsFor, when set, are the decision notes of a computer's task's project, as the queue's are.

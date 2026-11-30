@@ -45,7 +45,7 @@ func TestTheHooksSyncTheBrainWithKamar(t *testing.T) {
 	os.WriteFile(filepath.Join(cfg, "repos.yaml"), []byte("acme:\n  - "+repo+"\n"), 0o644)
 	brain := filepath.Join(home, ".wong")
 	note := func(name string) string {
-		return "---\nname: " + name + "\ndescription: d\nkind: decision\nscope: project:acme\ntags: [deploy]\n---\n\nBody.\n"
+		return "---\nname: " + name + "\ndescription: d\nkind: decision\nscope: project:acme\ntags: [deploy]\nsources: [file:api/" + name + ".go]\n---\n\n" + name + "-subject.\n"
 	}
 	os.MkdirAll(filepath.Join(brain, "me"), 0o755)
 	os.MkdirAll(filepath.Join(brain, "projects", "acme"), 0o755)
@@ -71,6 +71,18 @@ func TestTheHooksSyncTheBrainWithKamar(t *testing.T) {
 	}
 	if f, err := st.BrainFile("projects/acme/d.md"); err != nil || string(f.Content) != note("d") {
 		t.Errorf("the session end did not send up what changed here: %v", err)
+	}
+
+	unsourced := strings.Replace(note("e"), "sources: [file:api/e.go]\n", "", 1)
+	os.WriteFile(filepath.Join(brain, "projects", "acme", "e.md"), []byte(unsourced), 0o644)
+	if _, err := runWithInput(t, input, "hook", "session-end"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.BrainFile("projects/acme/e.md"); err == nil {
+		t.Error("a decision without sources went up to kamar's server")
+	}
+	if got, err := os.ReadFile(filepath.Join(brain, "projects", "acme", "e.md")); err != nil || string(got) != unsourced {
+		t.Errorf("the note kamar's server refused is gone from this computer: %v", err)
 	}
 }
 
