@@ -400,10 +400,16 @@ func (s *Server) serverRoom() error {
 }
 
 // machineRoom says why the user's computer m cannot start one more conversation, if it cannot: it is off, or its
-// tasks and conversations take all its slots.
+// tasks and conversations take all its slots, it updates kamar, or it runs no kamar worker.
 func (s *Server) machineRoom(m store.Machine) error {
+	if !m.Worker() {
+		return errNoRoom{fmt.Sprintf("%s runs no conversations: it is connected for Claude Code's sessions, and runs no kamar worker", m.Name)}
+	}
 	if !m.Online(time.Now()) {
 		return errNoRoom{fmt.Sprintf("%s is not connected", m.Name)}
+	}
+	if m.Updating {
+		return errNoRoom{fmt.Sprintf("%s is updating kamar, and starts no conversation until it has", m.Name)}
 	}
 	tasks, err := s.Store.RunningOn(m.Name)
 	if err != nil {

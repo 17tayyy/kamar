@@ -38,7 +38,8 @@ type Worker struct {
 	// Wait is how long each request for work waits for some; 25 seconds when zero.
 	Wait time.Duration
 	// Version and Platform are this computer's kamar, and Update, when set, brings it to the server's version while
-	// no task runs; it returns only if that fails.
+	// no task runs; it returns only if that fails. While kamar here is older than the server's, the server hands it no
+	// new tasks, for up to the hold of its settings, for it to update first.
 	Version  string
 	Platform string
 	Update   func(ctx context.Context, version string) error
@@ -98,6 +99,8 @@ func (w *Worker) Run(ctx context.Context) error {
 	var readied time.Time
 	var preparing atomic.Bool
 	askReady := false
+	// held says the server hands no new tasks for now, for kamar here to update first.
+	held := false
 	for ctx.Err() == nil {
 		if !draining.Load() && w.Drain != nil {
 			select {
@@ -121,7 +124,9 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		// A drain does not cut short a claim that waits for work: the server may have given it a task already, which
 		// would be lost. The worker runs what it brings, and asks with no slots from then on.
-		c, err := w.Client.Claim(ctx, w.Machine, w.Version, slots, ids, claimWait, askReady)
+		updates := w.Update != nil && w.Version != "dev" && (tried.IsZero() || w.clock().Sub(tried) >= wait)
+		c, err := w.Client.Claim(ctx, Ask{Machine: w.Machine, Version: w.Version, Platform: w.Platform, Slots: slots,
+			Capacity: w.Slots, Draining: draining.Load(), Updates: updates, Running: ids, Wait: claimWait, Ready: askReady})
 		if ctx.Err() != nil {
 			break
 		}
@@ -147,6 +152,10 @@ func (w *Worker) Run(ctx context.Context) error {
 			failing = false
 		}
 		backoff = time.Second
+		if c.Updating && !held && !draining.Load() && len(ids) > 0 {
+			w.say("takes no new tasks until kamar here is updated to the server's version, " + c.Version + ": " + waitingFor(ids))
+		}
+		held = c.Updating
 		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0
 		if askReady {
 			readied = w.clock()

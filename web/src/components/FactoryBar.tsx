@@ -45,8 +45,12 @@ export function FactoryBar({ look, plan, onChange }: { look?: AutostartLook; pla
         <span className="fb-slots">
           {look.slots.map((s) => (
             <span key={s.machine} className="fb-slot">
-              <span className="ui-dot" style={{ background: s.online ? (s.taken < s.slots ? "var(--green)" : "var(--orange)") : "var(--text-4)" }} />
-              {s.online ? t("factory.slot", { name: machineName(s.machine), n: s.taken, of: s.slots }) : t("factory.slotOff", { name: machineName(s.machine) })}
+              <span className="ui-dot" style={{ background: s.online ? (s.updating || s.taken >= s.slots ? "var(--orange)" : "var(--green)") : "var(--text-4)" }} />
+              {s.updating
+                ? t("factory.slotUpdating", { name: machineName(s.machine), n: s.taken, of: s.slots })
+                : s.online
+                  ? t("factory.slot", { name: machineName(s.machine), n: s.taken, of: s.slots })
+                  : t("factory.slotOff", { name: machineName(s.machine) })}
             </span>
           ))}
         </span>

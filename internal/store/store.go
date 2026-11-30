@@ -451,7 +451,10 @@ CREATE TABLE schedule_runs (
 );
 CREATE INDEX schedule_runs_schedule ON schedule_runs(schedule, seq);
 ALTER TABLE tasks ADD COLUMN schedule TEXT NOT NULL DEFAULT '';`, `
-ALTER TABLE tasks ADD COLUMN edited TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN edited TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE devices ADD COLUMN updating INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE devices ADD COLUMN outdated_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN outdated_version TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

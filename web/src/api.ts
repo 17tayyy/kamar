@@ -113,7 +113,7 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "slot" | "ok";
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -123,7 +123,7 @@ export interface Outlook {
 export interface AutostartLook {
   settings: Autostart;
   tasks: Outlook[];
-  slots: { machine: string; slots: number; taken: number; online: boolean }[];
+  slots: { machine: string; slots: number; taken: number; online: boolean; updating?: boolean }[];
   held_until?: string;
   held_why?: string;
 }
@@ -144,6 +144,10 @@ export interface Machine {
   name: string;
   slots: number;
   online: boolean;
+  // updating says it takes no new tasks until it updates kamar; worker that it runs a kamar worker, unlike a computer
+  // connected only for Claude Code's sessions.
+  updating?: boolean;
+  worker?: boolean;
   seen?: string;
   running: number;
   waiting: number;
@@ -677,6 +681,8 @@ export interface ServerUpdate {
   here?: Record<string, number>;
   holding_since?: string;
   max_hold: string;
+  // machine_hold is the longest one of the user's computers with an older kamar takes no new tasks, to update first.
+  machine_hold?: string;
   problem?: string;
   problem_at?: string;
   failed?: string[];
