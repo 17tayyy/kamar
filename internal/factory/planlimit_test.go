@@ -316,3 +316,15 @@ func TestADetectionThePlansLimitStopsDoesNotWait(t *testing.T) {
 		t.Errorf("res = %+v, err = %v", res, err)
 	}
 }
+
+func TestWaitingForThePlanEndsOnceItsTimeComes(t *testing.T) {
+	until := time.Now().Add(300 * time.Millisecond)
+	if err := (Factory{}).waitPlan(context.Background(), until); err != nil || time.Now().Before(until) {
+		t.Errorf("err = %v, now %v, until %v", err, time.Now(), until)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(ErrCut)
+	if err := (Factory{}).waitPlan(ctx, time.Now().Add(time.Hour)); !errors.Is(err, ErrCut) {
+		t.Errorf("a wait cut short = %v", err)
+	}
+}

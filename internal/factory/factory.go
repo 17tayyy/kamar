@@ -1129,19 +1129,22 @@ type planHook struct {
 	freed   func()
 }
 
-// waitPlan waits until the plan frees, at until, or until ctx ends.
+// waitPlan waits until the plan frees, at until by the wall clock, or until ctx ends.
 func (f Factory) waitPlan(ctx context.Context, until time.Time) error {
 	if f.WaitPlan != nil {
 		return f.WaitPlan(ctx, until)
 	}
-	timer := time.NewTimer(time.Until(until))
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return context.Cause(ctx)
+	// A timer counts on the monotonic clock, which may run ahead of the wall clock the plan's time is on.
+	for d := time.Until(until); d > 0; d = time.Until(until) {
+		timer := time.NewTimer(d)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return context.Cause(ctx)
+		}
 	}
+	return nil
 }
 
 // commitLeftovers commits what the agent left uncommitted, and reports whether there was anything.
