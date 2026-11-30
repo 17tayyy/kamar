@@ -36,7 +36,11 @@ type Entry struct {
 	Note *note.Note
 }
 
+// cutMark is the line that says how many lines a person wrote were cut to keep the index within its size.
+const cutMark = "<!-- kamar cut %d lines written here, past the index's size; its history keeps them -->"
+
 var (
+	cutRE      = regexp.MustCompile(`^<!-- kamar cut (\d+) lines written here, .*-->$`)
 	markRE     = regexp.MustCompile(`(?m)^<!-- kamar writes the rest of this file from the notes, up to (\d+) bytes;.*-->[ \t]*$`)
 	noteLineRE = regexp.MustCompile(`^\s*[-*+] .*\]\(([^)/:]+/)?[^)/:]+\.md\)`)
 	headingRE  = regexp.MustCompile(`^(#{1,6})\s`)
@@ -141,6 +145,7 @@ func Build(index string, entries []Entry, maxBytes int) string {
 		return ""
 	}
 	fits := func(s string) bool { return len(s) <= maxBytes && strings.Count(s, "\n") <= MaxLines }
+	hand = fitHand(hand, func(hand string) bool { return fits(render(hand, maxBytes, entries, 0, 0)) })
 	first := 0
 	for first < len(entries) && rank(entries[first].Note) < listed {
 		first++
@@ -152,6 +157,34 @@ func Build(index string, entries []Entry, maxBytes int) string {
 		}
 		if k >= first || w == 0 {
 			return render(hand, maxBytes, entries, k, w)
+		}
+	}
+	return ""
+}
+
+// fitHand cuts what a person wrote from its end, by lines, until fits takes it, and says so in its last line: kamar's
+// history of the file keeps what was cut.
+func fitHand(hand string, fits func(string) bool) string {
+	if fits(hand) {
+		return hand
+	}
+	var lines []string
+	cut := 0
+	for _, line := range strings.Split(hand, "\n") {
+		if m := cutRE.FindStringSubmatch(line); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			cut += n
+			continue
+		}
+		lines = append(lines, line)
+	}
+	for keep := len(lines) - 1; keep >= 0; keep-- {
+		text := fmt.Sprintf(cutMark, cut+len(lines)-keep)
+		if kept := strings.TrimSpace(strings.Join(lines[:keep], "\n")); kept != "" {
+			text = kept + "\n" + text
+		}
+		if fits(text) {
+			return text
 		}
 	}
 	return ""

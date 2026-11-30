@@ -267,6 +267,9 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 	if st.TooLarge == nil {
 		st.TooLarge = map[string]string{}
 	}
+	if err := b.reindexChanged(st); err != nil {
+		return 0, err
+	}
 	var uploads []remote.BrainUpload
 	seen := map[string]bool{}
 	err = filepath.WalkDir(b.dir, func(p string, d fs.DirEntry, err error) error {
@@ -352,6 +355,48 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 		}
 	}
 	return sent, nil
+}
+
+// reindexChanged writes again the index of each shelf where a note changed here since the last sync, as one Claude
+// Code's memory wrote, or one deleted or moved by hand, before it goes up.
+func (b brainSync) reindexChanged(st *brainState) error {
+	folders, err := brain.Folders(b.dir)
+	if err != nil {
+		return err
+	}
+	shelves := map[string]bool{}
+	seen := map[string]bool{}
+	for _, folder := range folders {
+		paths, err := filepath.Glob(filepath.Join(b.dir, folder, "*.md"))
+		if err != nil {
+			return err
+		}
+		for _, p := range paths {
+			rel := filepath.ToSlash(filepath.Join(folder, filepath.Base(p)))
+			if !memory.IsNote(rel) {
+				continue
+			}
+			seen[rel] = true
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if store.Sha(data) != st.Files[rel] {
+				shelves[filepath.ToSlash(folder)] = true
+			}
+		}
+	}
+	for rel := range st.Files {
+		if _, archived := memory.ShelfOf(rel); memory.IsNote(rel) && !archived && !seen[rel] {
+			shelves[path.Dir(rel)] = true
+		}
+	}
+	for _, folder := range slices.Sorted(maps.Keys(shelves)) {
+		if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tooLarge keeps a file the server takes no copy of on this computer, and says so once for each version of it.

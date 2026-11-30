@@ -49,7 +49,7 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	write("linear.json", `{"token":"x"}`)
 
 	out, err := execute(t, "brain", "sync", "--dir", brain)
-	if err != nil || !strings.Contains(out, "0 down, 3 up") || !strings.Contains(out, "me/secret.md stays here") {
+	if err != nil || !strings.Contains(out, "0 down, 4 up") || !strings.Contains(out, "me/secret.md stays here") {
 		t.Fatalf("the first sync: %v\n%s", err, out)
 	}
 	files, _ := st.BrainFiles()
@@ -57,20 +57,21 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	for _, f := range files {
 		paths = append(paths, f.Path)
 	}
-	if strings.Join(paths, " ") != "me/MEMORY.md me/a.md projects/k/b.md" {
+	if strings.Join(paths, " ") != "me/MEMORY.md me/a.md projects/k/MEMORY.md projects/k/b.md" {
 		t.Errorf("kamar got %v", paths)
+	}
+	// The notes written here have their shelves' indexes written from them before they go up, without the one that
+	// stays here.
+	if idx, _ := st.BrainFile("me/MEMORY.md"); !strings.HasSuffix(string(idx.Content), "-->\n## Preferences\n- a — d\n") {
+		t.Errorf("the index written from the notes, on kamar =\n%s", idx.Content)
 	}
 
 	a, _ := st.BrainFile("me/a.md")
 	st.PutBrain("me/a.md", []byte(note("a", "edited on kamar")), a.Sha, "app", "edit")
 	write("projects/k/b.md", note("b", "edited here"))
-	// The note that came down has the shelf's index, written by hand, written again from the notes: it goes up too.
 	out, err = execute(t, "brain", "sync", "--dir", brain)
-	if err != nil || !strings.Contains(out, "1 down, 2 up") {
+	if err != nil || !strings.Contains(out, "1 down, 1 up") {
 		t.Fatalf("the second sync: %v\n%s", err, out)
-	}
-	if idx, _ := st.BrainFile("me/MEMORY.md"); !strings.HasSuffix(string(idx.Content), "-->\n## Preferences\n- a — d\n") {
-		t.Errorf("the index written again from the notes, on kamar =\n%s", idx.Content)
 	}
 	if got, _ := os.ReadFile(filepath.Join(brain, "me/a.md")); !strings.Contains(string(got), "edited on kamar") {
 		t.Errorf("what kamar changed did not come down: %s", got)
@@ -227,5 +228,57 @@ func TestTheBrainSyncStopsSendingWhatTheServerFindsTooLarge(t *testing.T) {
 	}
 	if len(said) != 1 || !strings.Contains(said[0], "skills/k/big.json stays only on this computer") || !strings.Contains(said[0], "up to 8 bytes") {
 		t.Errorf("said: %q", said)
+	}
+}
+
+func TestTheBrainSyncWritesTheIndexOfAShelfWhoseNotesChangedHere(t *testing.T) {
+	cfg, state := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", state)
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir()}).Handler())
+	defer srv.Close()
+	_, token, _ := st.AddDevice("desk (worker)")
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+
+	brain := t.TempDir()
+	write := func(rel, content string) {
+		os.MkdirAll(filepath.Dir(filepath.Join(brain, rel)), 0o755)
+		os.WriteFile(filepath.Join(brain, rel), []byte(content), 0o644)
+	}
+	note := func(name, kind string) string {
+		return "---\nname: " + name + "\ndescription: about " + name + "\nkind: " + kind + "\nscope: project:k\n---\n\nBody.\n"
+	}
+	write("projects/k/a.md", note("a", "pitfall"))
+	write("projects/k/b.md", note("b", "decision"))
+	if out, err := execute(t, "brain", "sync", "--dir", brain); err != nil {
+		t.Fatalf("the first sync: %v\n%s", err, out)
+	}
+	index := func() string {
+		f, _ := st.BrainFile("projects/k/MEMORY.md")
+		return string(f.Content)
+	}
+	if got := index(); !strings.HasSuffix(got, "-->\n## Pitfalls\n- a — about a\n## Decisions\n- b — about b\n") {
+		t.Fatalf("the index on kamar after the first sync =\n%s", got)
+	}
+
+	// Claude Code's memory writes a note and its line under kamar's part; another note is deleted by hand.
+	write("projects/k/c.md", note("c", "preference"))
+	data, _ := os.ReadFile(filepath.Join(brain, "projects/k/MEMORY.md"))
+	write("projects/k/MEMORY.md", string(data)+"- [c](c.md) — about c\n")
+	os.Remove(filepath.Join(brain, "projects/k/b.md"))
+	if out, err := execute(t, "brain", "sync", "--dir", brain); err != nil {
+		t.Fatalf("the second sync: %v\n%s", err, out)
+	}
+	if got := index(); !strings.HasSuffix(got, "-->\n## Pitfalls\n- a — about a\n## Preferences\n- c — about c\n") {
+		t.Errorf("the index on kamar once c is written and b deleted here =\n%s", got)
+	}
+	if out, err := execute(t, "brain", "sync", "--dir", brain); err != nil || !strings.Contains(out, "0 down, 0 up") {
+		t.Errorf("a sync once settled: %v\n%s", err, out)
 	}
 }

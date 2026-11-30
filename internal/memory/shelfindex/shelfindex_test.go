@@ -2,6 +2,7 @@ package shelfindex
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -111,5 +112,32 @@ func TestWhatAPersonWroteInTheIndexStaysOnTop(t *testing.T) {
 	edited := strings.Replace(got, "## Team\n", "## Team\n- Luis owns the deploys\n", 1) + "- [Added by hand](added.md) — under kamar's part\n"
 	if again := Build(edited, notes, 0); again != strings.Replace(got, "## Team\n", "## Team\n- Luis owns the deploys\n", 1) {
 		t.Errorf("a line added above kamar's part does not stay, or one below it does:\n%s", again)
+	}
+}
+
+func TestWhatAPersonWroteIsCutWhenItLeavesNoRoomWithinTheSize(t *testing.T) {
+	var hand strings.Builder
+	hand.WriteString("# My notes\n")
+	for i := range 300 {
+		fmt.Fprintf(&hand, "Line %d written by hand, about something the agent should know before it starts.\n", i)
+	}
+	notes := []Entry{entry("retries", "Charges are not retried", note.Pitfall, "billing"), entry("deploy-flow", "How it ships", note.Project, "deploy")}
+	got := Build(hand.String(), notes, 0)
+	if len(got) > DefaultMaxBytes || strings.Count(got, "\n") > MaxLines {
+		t.Fatalf("the index takes %d bytes and %d lines, over %d and %d:\n%s", len(got), strings.Count(got, "\n"), DefaultMaxBytes, MaxLines, got)
+	}
+	if !strings.HasPrefix(got, "# My notes\nLine 0 written by hand") || !regexp.MustCompile(`\n<!-- kamar cut \d+ lines written here`).MatchString(got) {
+		t.Errorf("the start of what a person wrote is not kept, or the cut is not said:\n%s", got)
+	}
+	if !strings.Contains(got, "## More notes\n2 more notes") && !strings.Contains(got, "- retries — ") {
+		t.Errorf("the notes are neither listed nor summed up:\n%s", got)
+	}
+	if again := Build(got, notes, 0); again != got {
+		t.Errorf("written again, the cut index changed:\n%s", again)
+	}
+	if more := Build(got, append(notes, entry("use-uv", "Run Python with uv", note.Preference, "python")), 0); len(more) > DefaultMaxBytes {
+		t.Errorf("with one more note the cut index takes %d bytes", len(more))
+	} else if n := strings.Count(more, "<!-- kamar cut "); n != 1 {
+		t.Errorf("the cut is said %d times:\n%s", n, more)
 	}
 }
