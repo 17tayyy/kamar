@@ -52,7 +52,10 @@ Look before you answer: status for what is going on and what waits for the user,
 	`list_schedules shows them. What kamar does on its own when something happens, the CI of main going red, a new error in an error tracker or someone else's pull request sitting idle, goes in a guard with add_guard, also only when the user asks; list_guards shows them. When a task waits with a question, tell the user the question as its agent put it and never answer ` +
 	`it yourself; pass their answer with answer_task. When it waits on a decision, show its question and options as ` +
 	`they are, the recommended one first and marked so, and pass the option the user picks with answer_task; never pick for them. Each session hears of the tasks it queued or follows: follow and ` +
-	`unfollow choose which, and kamar watch prints a line each time one of them ends, waits or stops. When it waits for a secret, the user gives it in kamar's app, ` +
+	`unfollow choose which, and kamar watch prints a line each time one of them ends, waits or stops. After add_task, ` +
+	`start_task, answer_task or follow, start kamar watch with the Monitor tool, unless this session has one running ` +
+	`already: with the longest timeout Monitor allows, and again whenever it times out; their result says so when the ` +
+	`session has none. When it waits for a secret, the user gives it in kamar's app, ` +
 	`never in this conversation. Before preparing a release, take it with take_release, and prepare it only once ` +
 	`taken: when another session holds it, say so to the user and leave it; get_next_release says what it carries and ` +
 	`what is left to do on deploying. ` +
@@ -102,6 +105,9 @@ type Server struct {
 	// Session is the Claude Code session this server answers, when it serves only one; WithSession names it for
 	// each request instead.
 	Session string
+	// Watching, when set, says whether a session has a kamar watch running, for the tools that hand it a task to
+	// remind it to start one when it has none.
+	Watching func(session string) bool
 	// Data is kamar's data folder, where the evidence of tasks' trials is, and Address, when set, where the user opens
 	// kamar, for the evidence's links.
 	Data    string
@@ -304,7 +310,12 @@ func (s *Server) call(ctx context.Context, p params) map[string]any {
 	if err != nil {
 		return failed(err.Error())
 	}
-	return map[string]any{"content": []map[string]string{{"type": "text", "text": string(text)}}, "isError": false}
+	result := map[string]any{"content": []map[string]string{{"type": "text", "text": string(text)}}, "isError": false}
+	if s.Watching == nil {
+		return result
+	}
+	session := s.session(ctx)
+	return withReminder(p.Name, result, func() bool { return session == "" || s.Watching(session) })
 }
 
 func failed(text string) map[string]any {
