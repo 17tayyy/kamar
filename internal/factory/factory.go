@@ -394,8 +394,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	}
 	t.planWait = &planHook{
 		limited: func(res agent.Result, until time.Time) {
-			if t.OnLimit != nil && res.Usage.Status != "" {
-				t.OnLimit(res.Usage)
+			if t.OnLimit != nil {
+				t.OnLimit(fullUntil(res.Usage, until))
 			}
 			r.PlanWait = until.UTC()
 			waiting()
@@ -1121,6 +1121,21 @@ const planFreedPrompt = "The Claude plan's usage limit stopped your last run bef
 // PlanRecheck is how long a task the plan's limit stopped waits before it tries again, when the plan did not say when
 // it frees or that time has passed and it still rejects the run.
 const PlanRecheck = time.Minute
+
+// fullUntil is the usage a run the plan's limit stopped reports to the queue: a window it says is full, with no time
+// to free or one past, is full until the task tries again.
+func fullUntil(u agent.Usage, until time.Time) agent.Usage {
+	u.Status = "rejected"
+	for _, w := range []*agent.Window{&u.FiveHour, &u.SevenDay} {
+		if w.Status == "rejected" && !w.ResetsAt.After(time.Now()) {
+			w.ResetsAt = until
+		}
+	}
+	if u.FiveHour.Status != "rejected" && u.SevenDay.Status != "rejected" {
+		u.FiveHour = agent.Window{Utilization: 1, ResetsAt: until, Status: "rejected"}
+	}
+	return u
+}
 
 // planHook is how a task's runs tell its run that the plan's limit stopped one, which waits for the plan, and that
 // the plan freed again.

@@ -73,3 +73,13 @@ func TestARunThatEndsWellIsNotLimited(t *testing.T) {
 		t.Errorf("a run out of turns = %+v", res)
 	}
 }
+
+func TestThe429WithoutATimeStillFillsItsWindowAndOnlyIt(t *testing.T) {
+	res := runStream(t, `{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"Usage limit reached","session_id":"s-1"}`+"\n")
+	if !res.Limited || !res.Frees.IsZero() || res.Usage.Status != "rejected" {
+		t.Fatalf("result = %+v", res)
+	}
+	if w := res.Usage.FiveHour; w.Utilization != 1 || w.Status != "rejected" || !w.ResetsAt.IsZero() || res.Usage.SevenDay != (Window{}) {
+		t.Errorf("usage = %+v", res.Usage)
+	}
+}

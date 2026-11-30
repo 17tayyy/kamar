@@ -328,3 +328,19 @@ func TestWaitingForThePlanEndsOnceItsTimeComes(t *testing.T) {
 		t.Errorf("a wait cut short = %v", err)
 	}
 }
+
+func TestTheQueueHearsAFullWindowUntilTheTaskTriesAgain(t *testing.T) {
+	until := time.Now().Add(time.Minute).Truncate(time.Second)
+	week := agent.Window{Utilization: 0.3, ResetsAt: time.Now().Add(48 * time.Hour)}
+	u := fullUntil(agent.Usage{Status: "rejected", FiveHour: agent.Window{Utilization: 1, Status: "rejected"}, SevenDay: week}, until)
+	if !u.FiveHour.ResetsAt.Equal(until) || u.SevenDay != week {
+		t.Errorf("usage = %+v", u)
+	}
+	if u := fullUntil(agent.Usage{}, until); u.Status != "rejected" || u.FiveHour.Utilization != 1 || !u.FiveHour.ResetsAt.Equal(until) {
+		t.Errorf("a usage that says nothing = %+v", u)
+	}
+	frees := time.Now().Add(time.Hour)
+	if u := fullUntil(agent.Usage{Status: "rejected", FiveHour: agent.Window{Utilization: 1, Status: "rejected", ResetsAt: frees}}, until); !u.FiveHour.ResetsAt.Equal(frees) {
+		t.Errorf("a time the plan said = %+v", u)
+	}
+}

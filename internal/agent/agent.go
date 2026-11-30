@@ -537,7 +537,8 @@ var limitText = regexp.MustCompile(`(?i)hit your (5-hour|weekly|session)? ?limit
 
 // limited marks a run the plan's limit stopped, now being when it ended: one whose result is the 429 of the usage
 // limit, or that ended in error, or without a result, after the plan rejected it. When no event said when the plan
-// frees, its result's text may, and its usage, when it has none, says the plan is full until then.
+// frees, its result's text may, and its usage, when no event rejected it, says the window the limit names is full
+// until then, or until a time nobody said.
 func (res *Result) limited(found bool, now time.Time) {
 	res.Limited = res.hitLimit || (res.rejected && (!found || res.IsError))
 	if !res.Limited {
@@ -551,9 +552,10 @@ func (res *Result) limited(found bool, now time.Time) {
 			res.Frees = at
 		}
 	}
-	if res.Usage.Status == "rejected" || res.Frees.IsZero() {
+	if res.Usage.Status == "rejected" {
 		return
 	}
+	// Only the window the limit names is known full; the other stays as the run said it, or unknown.
 	full := Window{Utilization: 1, ResetsAt: res.Frees, Status: "rejected"}
 	res.Usage.Status = "rejected"
 	if weekly {
