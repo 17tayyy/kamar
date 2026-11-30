@@ -8,6 +8,7 @@ import { Palette } from "./components/Palette";
 import { setPaused } from "./components/Queue";
 import { toast, Toaster } from "./components/Toast";
 import { StopTask } from "./components/StopTask";
+import { StartPanel } from "./components/StartPanel";
 import { startDesktop, updateDesktop, updateWaits } from "./desktop";
 import { catchUp } from "./version";
 import { t } from "./i18n";
@@ -216,6 +217,7 @@ function Shell() {
       <Tabbar section={section} waiting={needs} chats={inbox.chats} />
       <Toaster />
       <StopTask />
+      <StartPanel />
       <ContextMenuHost />
       {offline && (
         <div className="offline">

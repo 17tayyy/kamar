@@ -1,0 +1,330 @@
+package queue
+
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// fakeNow is the time every pass of these tests reads: never the real clock.
+var fakeNow = time.Date(2030, 3, 4, 10, 0, 0, 0, time.UTC)
+
+func autostart(t *testing.T, set *config.Autostart) (*store.Store, *Autostart) {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s, &Autostart{Store: s, Agents: 1, Pause: plan.Limits{FiveHour: 0.9, SevenDay: 0.9},
+		Settings: func() config.Autostart { return *set }}
+}
+
+func backlogTask(t *testing.T, s *store.Store, text string, start store.Start, after ...string) store.Task {
+	t.Helper()
+	task, err := s.Add(store.Task{Source: "/src", Text: text, State: store.Backlog, Start: start, After: after, WantsPR: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
+}
+
+func stateOf(t *testing.T, s *store.Store, id string) store.Task {
+	t.Helper()
+	task, err := s.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
+}
+
+func pass(t *testing.T, a *Autostart, at time.Time) Look {
+	t.Helper()
+	look, err := a.Pass(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return look
+}
+
+// end has a task run and end as state, as a run would leave it.
+func end(t *testing.T, s *store.Store, id string, state store.State) {
+	t.Helper()
+	if err := s.Begin(id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(id, state, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAutomaticTaskStartsOnlyWithTheSwitchOn(t *testing.T) {
+	set := config.Autostart{}
+	s, a := autostart(t, &set)
+	task := backlogTask(t, s, "alone", store.Auto)
+	look := pass(t, a, fakeNow)
+	if got := stateOf(t, s, task.ID).State; got != store.Backlog {
+		t.Fatalf("with the switch off the task is %s", got)
+	}
+	if look.Tasks[0].Waits != WaitsOff {
+		t.Fatalf("it waits for %q, not for the switch", look.Tasks[0].Waits)
+	}
+	set.On = true
+	pass(t, a, fakeNow.Add(5*time.Second))
+	if got := stateOf(t, s, task.ID); got.State != store.Queued || got.Machine != "" {
+		t.Fatalf("with the switch on the task is %s on %q", got.State, got.Machine)
+	}
+}
+
+func TestManualTaskStartsOnlyWhenManualOnesArePulled(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	a.Agents = 4
+	task := backlogTask(t, s, "by hand", store.Manual)
+	for i := range 3 {
+		pass(t, a, fakeNow.Add(time.Duration(i)*time.Minute))
+	}
+	if got := stateOf(t, s, task.ID).State; got != store.Backlog {
+		t.Fatalf("a manual task started on its own: %s", got)
+	}
+	set.Manual = true
+	pass(t, a, fakeNow.Add(time.Hour))
+	if got := stateOf(t, s, task.ID).State; got != store.Queued {
+		t.Fatalf("pulling the manual ones too, the task is %s", got)
+	}
+}
+
+func TestTaskAfterAnotherStartsOnceThatOneIsInMain(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	a.Agents = 2
+	first := backlogTask(t, s, "first", store.Manual)
+	second := backlogTask(t, s, "second", store.Auto, first.ID)
+	look := pass(t, a, fakeNow)
+	if got := stateOf(t, s, second.ID).State; got != store.Backlog || look.Tasks[1].Waits != WaitsAfter || !slices.Equal(look.Tasks[1].After, []string{first.ID}) {
+		t.Fatalf("before the first ran the second is %s, waiting for %q after %v", got, look.Tasks[1].Waits, look.Tasks[1].After)
+	}
+	end(t, s, first.ID, store.Done)
+	if err := s.SetPR(first.ID, 7, "https://github.com/acme/app/pull/7"); err != nil {
+		t.Fatal(err)
+	}
+	pull := github.Pull{Number: 7, State: "open", URL: "https://github.com/acme/app/pull/7"}
+	if err := s.SavePull(store.Pull{Repo: "acme/app", Pull: pull}); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, fakeNow.Add(time.Minute))
+	if got := stateOf(t, s, second.ID).State; got != store.Backlog {
+		t.Fatalf("with the first's pull request open the second is %s", got)
+	}
+	merged := fakeNow.Add(2 * time.Minute)
+	pull.State, pull.Merged = "closed", &merged
+	if err := s.SavePull(store.Pull{Repo: "acme/app", Pull: pull}); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, fakeNow.Add(3*time.Minute))
+	if got := stateOf(t, s, second.ID).State; got != store.Queued {
+		t.Fatalf("with the first in main the second is %s", got)
+	}
+}
+
+func TestTaskAfterOneDoneWithoutPullRequestStarts(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	first, err := s.Add(store.Task{Source: "/src", Text: "no pr", State: store.Backlog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := backlogTask(t, s, "second", store.Auto, first.ID)
+	end(t, s, first.ID, store.Done)
+	pass(t, a, fakeNow)
+	if got := stateOf(t, s, second.ID).State; got != store.Queued {
+		t.Fatalf("after a task done that wanted no pull request the second is %s", got)
+	}
+}
+
+func TestTaskAfterOneCancelledGoesBackToManualAndTells(t *testing.T) {
+	for _, state := range []store.State{store.Cancelled, store.Failed, store.NotDone} {
+		t.Run(string(state), func(t *testing.T) {
+			set := config.Autostart{On: true}
+			s, a := autostart(t, &set)
+			first := backlogTask(t, s, "first", store.Manual)
+			second := backlogTask(t, s, "second", store.Auto, first.ID)
+			end(t, s, first.ID, state)
+			look := pass(t, a, fakeNow)
+			got := stateOf(t, s, second.ID)
+			if got.State != store.Backlog || got.Start != store.Manual || look.Tasks[0].Waits != WaitsFailed {
+				t.Fatalf("after the first ended %s the second is %s, %s, waiting for %q", state, got.State, got.Start, look.Tasks[0].Waits)
+			}
+			if got.Demoted == nil || got.Demoted.After != first.ID || got.Demoted.State != state || !got.Demoted.At.Equal(fakeNow) {
+				t.Fatalf("the second does not say why it went back to manual: %+v", got.Demoted)
+			}
+			told, err := s.DemotedSince(fakeNow.Add(-time.Minute))
+			if err != nil || len(told) != 1 || told[0].ID != second.ID {
+				t.Fatalf("the inbox and the notifications do not hear of it: %v %v", told, err)
+			}
+			pass(t, a, fakeNow.Add(time.Minute))
+			if again := stateOf(t, s, second.ID); !again.Demoted.At.Equal(fakeNow) {
+				t.Fatalf("a second pass demoted it again: %+v", again.Demoted)
+			}
+		})
+	}
+}
+
+func TestTaskWaitsForASlotAndStartsOnceThereIsOne(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	busy, err := s.Add(store.Task{Source: "/src", Text: "running"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(busy.ID); err != nil {
+		t.Fatal(err)
+	}
+	task := backlogTask(t, s, "next", store.Auto)
+	look := pass(t, a, fakeNow)
+	if got := stateOf(t, s, task.ID).State; got != store.Backlog || look.Tasks[0].Waits != WaitsSlot {
+		t.Fatalf("with the server's one slot taken the task is %s, waiting for %q", got, look.Tasks[0].Waits)
+	}
+	if err := s.Finish(busy.ID, store.Done, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, fakeNow.Add(5*time.Second))
+	if got := stateOf(t, s, task.ID).State; got != store.Queued {
+		t.Fatalf("with the slot free the task is %s", got)
+	}
+}
+
+func TestTaskForAComputerUsesItsSlotsOrTheFallback(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	a.Agents = 0
+	d, _, err := s.AddDevice("desk (worker)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := s.Machines()
+	if err != nil || len(ms) != 1 {
+		t.Fatal(ms, err)
+	}
+	seen := ms[0].Seen
+	one, err := s.Add(store.Task{Source: "/src", Text: "one", State: store.Backlog, Start: store.Auto, Machine: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := s.Add(store.Task{Source: "/src", Text: "two", State: store.Backlog, Start: store.Auto, Machine: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := pass(t, a, seen.Add(time.Second))
+	if stateOf(t, s, one.ID).State != store.Queued || stateOf(t, s, two.ID).State != store.Backlog || look.Tasks[1].Waits != WaitsSlot {
+		t.Fatalf("with one slot on the computer: %+v", look.Tasks)
+	}
+	off := seen.Add(store.MachineGone + time.Second)
+	look = pass(t, a, off)
+	if stateOf(t, s, two.ID).State != store.Backlog || look.Tasks[0].Waits != WaitsMachine {
+		t.Fatalf("with the computer off and no fallback: %+v", look.Tasks)
+	}
+	set.Fallback = config.FallbackServer
+	a.Agents = 1
+	pass(t, a, off.Add(time.Second))
+	if got := stateOf(t, s, two.ID); got.State != store.Queued || got.Machine != "" {
+		t.Fatalf("with the computer off the task goes to the server: %s on %q", got.State, got.Machine)
+	}
+}
+
+func TestTaskWaitsForThePlanAndStartsOnceItStartsOver(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	reset := fakeNow.Add(2 * time.Hour)
+	if err := s.SetUsageAt(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.95, ResetsAt: reset}}, fakeNow); err != nil {
+		t.Fatal(err)
+	}
+	task := backlogTask(t, s, "later", store.Auto)
+	look := pass(t, a, fakeNow)
+	if stateOf(t, s, task.ID).State != store.Backlog || look.Tasks[0].Waits != WaitsPlan || !look.Tasks[0].Until.Equal(reset) {
+		t.Fatalf("with the plan above its threshold: %+v", look.Tasks[0])
+	}
+	pass(t, a, reset.Add(-time.Second))
+	if got := stateOf(t, s, task.ID).State; got != store.Backlog {
+		t.Fatalf("a second before the window starts over the task is %s", got)
+	}
+	pass(t, a, reset.Add(time.Second))
+	if got := stateOf(t, s, task.ID).State; got != store.Queued {
+		t.Fatalf("once the window started over the task is %s", got)
+	}
+}
+
+func TestBacklogOrderSaysWhichStartsFirst(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	first := backlogTask(t, s, "first", store.Auto)
+	second := backlogTask(t, s, "second", store.Auto)
+	third := backlogTask(t, s, "third", store.Auto)
+	if err := s.Move(third.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, fakeNow)
+	if stateOf(t, s, third.ID).State != store.Queued || stateOf(t, s, first.ID).State != store.Backlog {
+		t.Fatal("the task moved to the top of the backlog did not start first")
+	}
+	end(t, s, first.ID, store.Done)
+	if err := s.Start(third.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(third.ID, store.Done, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Move(second.ID, 5); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, fakeNow.Add(time.Minute))
+	if got := stateOf(t, s, second.ID).State; got != store.Queued {
+		t.Fatalf("the last of the backlog, alone in it, is %s", got)
+	}
+}
+
+func TestBacklogOrderIsCreationByDefault(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	var ids []string
+	for _, text := range []string{"a", "b", "c"} {
+		ids = append(ids, backlogTask(t, s, text, store.Auto).ID)
+	}
+	pass(t, a, fakeNow)
+	if stateOf(t, s, ids[0]).State != store.Queued || stateOf(t, s, ids[1]).State != store.Backlog || stateOf(t, s, ids[2]).State != store.Backlog {
+		t.Fatal("the oldest task of the backlog did not start first")
+	}
+}
+
+func TestAfterRefusesLoops(t *testing.T) {
+	set := config.Autostart{}
+	s, _ := autostart(t, &set)
+	a := backlogTask(t, s, "a", store.Auto)
+	b := backlogTask(t, s, "b", store.Auto, a.ID)
+	c := backlogTask(t, s, "c", store.Auto, b.ID)
+	if err := s.SetStart(a.ID, store.Auto, []string{c.ID}); err == nil {
+		t.Fatal("a task went after one that goes after it")
+	}
+	if err := s.SetStart(a.ID, store.Auto, []string{a.ID}); err == nil {
+		t.Fatal("a task went after itself")
+	}
+	if err := s.SetStart(c.ID, store.Manual, []string{a.ID[:5]}); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateOf(t, s, c.ID); got.Start != store.Manual || !slices.Equal(got.After, []string{a.ID}) {
+		t.Fatalf("after changing how it starts: %s after %v", got.Start, got.After)
+	}
+}

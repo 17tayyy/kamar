@@ -56,6 +56,10 @@ func enum(desc string, values ...string) map[string]any {
 	return map[string]any{"type": "string", "enum": values, "description": desc}
 }
 
+func list(desc string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+}
+
 func boolean(desc string) map[string]any {
 	return map[string]any{"type": "boolean", "description": desc}
 }
@@ -78,6 +82,11 @@ const (
 	projArg  = "Only the work of this project, one of the names the status lists for the repositories."
 
 	followedArg = "Only the tasks this Claude Code session queued or follows."
+
+	startArg = "How it starts from the backlog: manual, when the user starts it, as by default; or auto, on its own once " +
+		"the factory works alone, the tasks it goes after are in and there is room for it."
+	afterArg = "The tasks it goes after, by their ids or the start of them: it starts once each is done with its pull " +
+		"request merged, or done with none to open."
 )
 
 var followProps = map[string]any{
@@ -123,10 +132,11 @@ var tools = []tool{
 		Name:  "list_tasks",
 		Title: "List tasks",
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
-			"its pull request and, when it stopped short, why.",
+			"its pull request and, when it stopped short, why; and how each starts from the backlog: manual or auto, the tasks " +
+			"it goes after, and its place in the backlog.",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
-			"state":    enum("Only tasks in this state.", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
+			"state":    enum("Only tasks in this state.", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
 			"repo":     str(repoArg),
 			"limit":    integer(limitArg + " Default 20."),
 			"followed": boolean(followedArg),
@@ -168,6 +178,8 @@ var tools = []tool{
 				"and the user starts it when they want, from the app or with start_task."},
 			"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as " +
 				"owner/name#123. Its pull request names the issue, which links them."),
+			"start_mode": enum(startArg, "manual", "auto"),
+			"after":      list(afterArg),
 		}),
 		Annotations: writes,
 		run:         addTask,
@@ -210,6 +222,23 @@ var tools = []tool{
 		}),
 		Annotations: writes,
 		run:         startTask,
+	},
+	{
+		Name:  "set_start",
+		Title: "Say how a task of the backlog starts",
+		Description: "Change how a task that waits in the backlog starts, the tasks it goes after, or its place in the " +
+			"backlog. An automatic task starts on its own once the factory works alone, which the user turns on in the app, " +
+			"the tasks it goes after are in, its computer has a free slot and the plan allows it. Only when the user asks.",
+		InputSchema: object([]string{"id"}, map[string]any{
+			"id":         str(taskArg),
+			"start_mode": enum(startArg, "manual", "auto"),
+			"after":      list(afterArg + " Give it to change them; an empty list goes after none."),
+			"position":   integer("Its new place in the backlog, from 1 for the first; leave it out to keep its place."),
+			"move":       enum("Move it in the backlog: to the top, one place up, one place down, or to the bottom.", "top", "up", "down", "bottom"),
+			"before":     str("Move it in the backlog just before this other task of the backlog, by its id."),
+		}),
+		Annotations: idempotent,
+		run:         setStart,
 	},
 	{
 		Name:  "cancel_task",
@@ -408,6 +437,12 @@ type taskLine struct {
 	// work, gates, try or review.
 	Round int    `json:"round,omitempty"`
 	Phase string `json:"phase,omitempty"`
+	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position its place in
+	// the backlog, the lowest first; and Demoted why an automatic task went back to manual, when it did.
+	Start    string          `json:"start"`
+	After    []string        `json:"after,omitempty"`
+	Position int             `json:"position,omitempty"`
+	Demoted  *store.Demotion `json:"demoted,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -449,7 +484,13 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
-		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped}
+		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted}
+	if l.Start == "" {
+		l.Start = string(store.Manual)
+	}
+	if t.State == store.Backlog {
+		l.Position = t.Position
+	}
 	if t.State == store.Done {
 		l.Why = t.Error
 	} else {
@@ -515,11 +556,14 @@ func (s *Server) prState(t store.Task) string {
 }
 
 type statusView struct {
-	Now       time.Time      `json:"now"`
-	Running   []taskLine     `json:"running"`
-	Queued    []taskLine     `json:"queued"`
-	Waiting   []taskLine     `json:"waiting_for_user"`
-	Backlog   int            `json:"backlog"`
+	Now     time.Time  `json:"now"`
+	Running []taskLine `json:"running"`
+	Queued  []taskLine `json:"queued"`
+	Waiting []taskLine `json:"waiting_for_user"`
+	Backlog int        `json:"backlog"`
+	// Demoted are the automatic tasks of the backlog that went back to manual in the last week, as one they went after
+	// ended without getting in.
+	Demoted   []taskLine     `json:"demoted,omitempty"`
 	Ended     []taskLine     `json:"ended_last_day"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
@@ -718,6 +762,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 			v.Queued = append(v.Queued, s.taskLine(ctx, t))
 		case t.State == store.Backlog:
 			v.Backlog++
+			if t.Demoted != nil && now.Sub(t.Demoted.At) < 7*24*time.Hour {
+				v.Demoted = append(v.Demoted, s.taskLine(ctx, t))
+			}
 		case t.State == store.Waiting:
 			v.Waiting = append(v.Waiting, s.taskLine(ctx, t))
 		case !t.Finished.IsZero() && now.Sub(t.Finished) < 24*time.Hour:
@@ -1095,15 +1142,21 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 
 func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		Repo    string  `json:"repo"`
-		Task    string  `json:"task"`
-		Base    string  `json:"base"`
-		PR      *bool   `json:"pr"`
-		Machine *string `json:"machine"`
-		Start   bool    `json:"start"`
-		Issue   string  `json:"issue"`
+		Repo    string   `json:"repo"`
+		Task    string   `json:"task"`
+		Base    string   `json:"base"`
+		PR      *bool    `json:"pr"`
+		Machine *string  `json:"machine"`
+		Start   bool     `json:"start"`
+		Issue   string   `json:"issue"`
+		Mode    string   `json:"start_mode"`
+		After   []string `json:"after"`
 	}
 	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	mode, err := store.ParseStart(a.Mode)
+	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(a.Task) == "" {
@@ -1128,7 +1181,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		base = r.Base
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: a.PR == nil || *a.PR, Machine: machine, Issue: a.Issue,
+		WantsPR: a.PR == nil || *a.PR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
@@ -1146,8 +1199,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			}
 		}
 	}
+	if !a.Start && t.Start == store.Auto {
+		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
+			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}, nil
+	}
 	if !a.Start {
-		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source),
+		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
 			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
 	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
@@ -1179,6 +1236,83 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		return nil, err
 	}
 	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes"}, nil
+}
+
+func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID       string    `json:"id"`
+		Mode     *string   `json:"start_mode"`
+		After    *[]string `json:"after"`
+		Position *int      `json:"position"`
+		Move     string    `json:"move"`
+		Before   string    `json:"before"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	if t.State != store.Backlog {
+		return nil, fmt.Errorf("task %s is %s: only a task of the backlog says how it starts", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
+	}
+	mode, after := t.Start, t.After
+	if a.Mode != nil {
+		if mode, err = store.ParseStart(*a.Mode); err != nil {
+			return nil, err
+		}
+	}
+	if a.After != nil {
+		after = *a.After
+	}
+	if a.Mode != nil || a.After != nil {
+		if err := s.Store.SetStart(t.ID, mode, after); err != nil {
+			return nil, err
+		}
+	}
+	if a.Move != "" || a.Before != "" {
+		backlog, err := s.Store.Backlog()
+		if err != nil {
+			return nil, err
+		}
+		var others []string
+		at := 0
+		for _, b := range backlog {
+			if b.ID == t.ID {
+				at = len(others)
+			} else {
+				others = append(others, b.ID)
+			}
+		}
+		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": len(others)}
+		to, ok := place[a.Move]
+		if a.Before != "" {
+			before, err := s.Store.Get(a.Before)
+			if err != nil {
+				return nil, err
+			}
+			if to, ok = slices.Index(others, before.ID), true; to < 0 {
+				return nil, fmt.Errorf("task %s is not in the backlog", before.ID)
+			}
+		}
+		if !ok {
+			return nil, fmt.Errorf("move %q: say top, up, down or bottom", a.Move)
+		}
+		a.Position = new(to + 1)
+	}
+	if a.Position != nil {
+		if err := s.Store.Move(t.ID, *a.Position-1); err != nil {
+			return nil, err
+		}
+	}
+	if t, err = s.Store.Get(t.ID); err != nil {
+		return nil, err
+	}
+	return s.taskLine(ctx, t), nil
 }
 
 // Machine reads where a task is to run: "" or "server" for kamar's server, or the name of one of the user's

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -26,6 +27,8 @@ type Task struct {
 	Machine    string     `json:"machine"`
 	Publishing bool       `json:"publishing"`
 	Question   string     `json:"question"`
+	Start      string     `json:"start"`
+	After      []string   `json:"after"`
 }
 
 // TaskDetail is a task whole as kamar's server tells it: what it asked for and each round of its agent.
@@ -133,4 +136,26 @@ func (c Client) Decide(ctx context.Context, id string, keep []int, start bool) (
 	var out proposal
 	err := c.post(ctx, "/api/proposals/"+url.PathEscape(id)+"/decide", map[string]any{"keep": keep, "start": start}, &out)
 	return out.proposal(), err
+}
+
+// SetStart changes how a task of kamar's server's backlog starts: its start mode, the tasks it goes after, and its
+// place in the backlog from 1, each only when given.
+func (c Client) SetStart(ctx context.Context, id string, start *string, after *[]string, position *int) (Task, error) {
+	in := map[string]any{}
+	if start != nil {
+		in["start_mode"] = *start
+	}
+	if after != nil {
+		in["after"] = *after
+	}
+	if position != nil {
+		in["position"] = *position
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return Task{}, err
+	}
+	var out Task
+	_, err = c.do(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(id)+"/start-mode", "application/json", body, &out)
+	return out, err
 }

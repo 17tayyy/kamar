@@ -54,9 +54,16 @@ repos:
       on_merge: true              # optional: each merge ships once its CI passes; no next release
 ```
 
-- Nothing starts on its own. Tasks made in the app or Claude Code, or taken from Linear, wait
-  in the backlog until you start each, from its page, on the server or one of your
-  computers; the app and Claude Code can also create and start at once. `kamar start <id>`
+- Only what you mark starts on its own. Tasks made in the app or Claude Code, or taken from
+  Linear, wait in the backlog until you start each, from its page, on the server or one of
+  your computers; the app and Claude Code can also create and start at once. A task you mark
+  automatic, with the tasks it goes after, starts by itself once "the factory works alone" is
+  on (`autostart.on` in `kamar.yaml`, off by default), each task it goes after is merged into
+  main or done with no pull request, its computer has a free slot and the plan is below
+  `--pause-5h` and `--pause-week`; the backlog's order, which you drag in Work, says which
+  goes first, and if a task it goes after fails or is cancelled it goes back to manual and
+  the Inbox tells you. `kamar add --start auto --after <id>` makes one, and
+  `kamar start-mode <id>` changes one already in the backlog. `kamar start <id>`
   starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
   they went, and `kamar cancel <id>` drops one or stops it while it runs, with `--reason`
   saying why. Every stopped task keeps who stopped it, when and why, kamar too when it stops

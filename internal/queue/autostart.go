@@ -1,0 +1,282 @@
+package queue
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// Autostart has the factory work alone: it queues the automatic tasks of the backlog, in its order, as Store.Begin
+// does, once the switch of Settings is on, the tasks each goes after are in, its computer has a free slot and the
+// plan allows it. An automatic task whose task before it ended without getting in goes back to manual.
+type Autostart struct {
+	Store    *store.Store
+	Settings func() config.Autostart
+	Pause    plan.Limits
+	// Agents is how many tasks kamar's server runs at once.
+	Agents int
+	Every  time.Duration
+	Say    func(string)
+	now    func() time.Time
+	wait   func(ctx context.Context, d time.Duration)
+}
+
+// Why a task of the backlog does not start now.
+const (
+	WaitsManual  = "manual"
+	WaitsAfter   = "after"
+	WaitsFailed  = "after_failed"
+	WaitsOff     = "off"
+	WaitsPaused  = "paused"
+	WaitsPlan    = "plan"
+	WaitsMachine = "machine_off"
+	WaitsSlot    = "slot"
+)
+
+// Outlook is where a task of the backlog stands to start: on which computer it would run, "" for kamar's server, and
+// whether it starts now or what it waits for, with the tasks before it still not in and until when the plan holds.
+type Outlook struct {
+	Task    string    `json:"task"`
+	Auto    bool      `json:"auto"`
+	Now     bool      `json:"now"`
+	Machine string    `json:"machine"`
+	Waits   string    `json:"waits,omitempty"`
+	After   []string  `json:"after,omitempty"`
+	Until   time.Time `json:"until,omitzero"`
+}
+
+// Slot is how many tasks a computer runs at once and how many run or wait there now; the server is "".
+type Slot struct {
+	Machine string `json:"machine"`
+	Slots   int    `json:"slots"`
+	Taken   int    `json:"taken"`
+	Online  bool   `json:"online"`
+}
+
+// Look is where the backlog stands to start, in its order, with the slots of each computer and until when the plan
+// holds the queue, if it does.
+type Look struct {
+	Tasks []Outlook `json:"tasks"`
+	Slots []Slot    `json:"slots"`
+	Held  time.Time `json:"held_until,omitzero"`
+	Why   string    `json:"held_why,omitempty"`
+}
+
+// Look says where the backlog stands at now, without starting anything.
+func (a *Autostart) Look(now time.Time) (Look, error) { return a.pass(now, true) }
+
+// Pass starts what may start at now and demotes what has to, and says where the backlog stands after.
+func (a *Autostart) Pass(now time.Time) (Look, error) { return a.pass(now, false) }
+
+func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
+	set := config.Autostart{}
+	if a.Settings != nil {
+		set = a.Settings()
+	}
+	look := Look{Tasks: []Outlook{}}
+	backlog, err := a.Store.Backlog()
+	if err != nil {
+		return look, err
+	}
+	taken, err := a.Store.Taken()
+	if err != nil {
+		return look, err
+	}
+	machines, err := a.Store.Machines()
+	if err != nil {
+		return look, err
+	}
+	free := map[string]int{"": max(a.Agents, 1) - taken[""]}
+	online := map[string]bool{"": true}
+	look.Slots = append(look.Slots, Slot{Machine: "", Slots: max(a.Agents, 1), Taken: taken[""], Online: true})
+	if held, _, _, err := a.Store.ServerHeld(); err == nil && held {
+		free[""] = 0
+	}
+	for _, m := range machines {
+		if m.Slots == 0 {
+			continue
+		}
+		on := m.Online(now)
+		used := taken[m.Name]
+		if chats, err := a.Store.RunningChats(m.Device); err == nil {
+			used += len(chats)
+		}
+		free[m.Name], online[m.Name] = m.Slots-used, on
+		look.Slots = append(look.Slots, Slot{Machine: m.Name, Slots: m.Slots, Taken: used, Online: on})
+	}
+	if u, _, err := a.Store.Usage(); err == nil {
+		look.Held, look.Why = a.Pause.Wait(u, now)
+	}
+	paused, _, _ := a.Store.Paused()
+	known := map[string]store.Task{}
+	for _, t := range backlog {
+		o := Outlook{Task: t.ID, Auto: t.Start == store.Auto, Machine: t.Machine}
+		pulls := t.Start == store.Auto || set.Manual
+		failed := ""
+		var failedState store.State
+		for _, id := range t.After {
+			d, ok := known[id]
+			if !ok {
+				if d, err = a.Store.Get(id); err == nil {
+					known[id] = d
+				}
+			}
+			switch in, bad := a.in(d, err == nil || ok); {
+			case bad:
+				if failed == "" {
+					failed, failedState = id, d.State
+				}
+				o.After = append(o.After, id)
+			case !in:
+				o.After = append(o.After, id)
+			}
+		}
+		switch {
+		case failed != "" && t.Start == store.Auto:
+			o.Auto, o.Waits = false, WaitsFailed
+			if !dry {
+				if done, err := a.Store.Demote(t.ID, store.Demotion{After: failed, State: failedState, At: now}); err != nil {
+					return look, err
+				} else if done {
+					a.say("%s goes back to manual: %s, which it goes after, ended %s", t.ID, failed, strings.ReplaceAll(string(failedState), "_", " "))
+				}
+			}
+		case failed != "":
+			o.Waits = WaitsFailed
+		case !pulls:
+			o.Waits = WaitsManual
+		case len(o.After) > 0:
+			o.Waits = WaitsAfter
+		}
+		if o.Waits == "" {
+			where, ok := a.where(t.Machine, set.Fallback, online)
+			o.Machine = where
+			switch {
+			case !set.On:
+				o.Waits = WaitsOff
+			case paused:
+				o.Waits = WaitsPaused
+			case !look.Held.IsZero():
+				o.Waits, o.Until = WaitsPlan, look.Held
+			case !ok:
+				o.Waits = WaitsMachine
+			case free[where] <= 0:
+				o.Waits = WaitsSlot
+			default:
+				o.Now = true
+				free[where]--
+			}
+		}
+		if o.Now && !dry {
+			if err := a.Store.Begin(t.ID, o.Machine); err != nil {
+				a.say("starting %s on its own: %v", t.ID, err)
+				o.Now = false
+			} else {
+				a.say("%s starts on its own on %s: %s", t.ID, machineName(o.Machine), firstLine(t.Text))
+			}
+		}
+		look.Tasks = append(look.Tasks, o)
+	}
+	return look, nil
+}
+
+// in says whether a task another goes after is in: done, with its pull request merged or with none to open; and bad
+// whether it never will be, as one that was cancelled, failed, ended not done, was removed or whose pull request was
+// closed without merging.
+func (a *Autostart) in(t store.Task, found bool) (in, bad bool) {
+	if !found {
+		return false, true
+	}
+	switch t.State {
+	case store.Cancelled, store.Failed, store.NotDone:
+		return false, true
+	case store.Done:
+	default:
+		return false, false
+	}
+	if t.PRURL == "" {
+		return !t.WantsPR, false
+	}
+	gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
+	if !ok {
+		return false, false
+	}
+	p, err := a.Store.GetPull(gr.String(), t.PRNumber)
+	switch {
+	case err != nil:
+		return false, false
+	case p.Pull.Merged != nil:
+		return true, false
+	case p.Pull.State == "closed":
+		return false, true
+	}
+	return false, false
+}
+
+// where is the computer a task for machine runs on, and whether it is on: its own, or the fallback while it is off.
+func (a *Autostart) where(machine, fallback string, online map[string]bool) (string, bool) {
+	if online[machine] {
+		return machine, true
+	}
+	switch {
+	case fallback == config.FallbackServer:
+		return "", true
+	case fallback != "" && online[fallback]:
+		return fallback, true
+	}
+	return machine, false
+}
+
+// Run passes every Every, 5s unless set, until ctx ends.
+func (a *Autostart) Run(ctx context.Context) {
+	for ctx.Err() == nil {
+		if _, err := a.Pass(a.clock()); err != nil && ctx.Err() == nil {
+			a.say("starting tasks on their own: %v", err)
+		}
+		a.sleep(ctx, a.every())
+	}
+}
+
+func (a *Autostart) every() time.Duration {
+	if a.Every > 0 {
+		return a.Every
+	}
+	return 5 * time.Second
+}
+
+func (a *Autostart) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
+}
+
+func (a *Autostart) sleep(ctx context.Context, d time.Duration) {
+	if a.wait != nil {
+		a.wait(ctx, d)
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+func (a *Autostart) say(format string, args ...any) {
+	if a.Say != nil {
+		a.Say(fmt.Sprintf(format, args...))
+	}
+}
+
+func machineName(m string) string {
+	if m == "" {
+		return "kamar's server"
+	}
+	return m
+}

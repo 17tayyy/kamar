@@ -31,6 +31,7 @@ import {
   Upload,
   User,
   Wrench,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
@@ -54,6 +55,7 @@ import { useTick } from "../components/TaskRow";
 import { Tile } from "../components/Tile";
 import { later, toast } from "../components/Toast";
 import { stopTask } from "../components/StopTask";
+import { openStart, StartChips } from "../components/StartPanel";
 import { Topbar } from "../components/Topbar";
 import { Undo } from "../components/Undo";
 import { WorkDone } from "../components/WorkDone";
@@ -1057,7 +1059,10 @@ function StartTask({ task }: { task: TaskView }) {
   return (
     <div className="block next">
       <div className="label">{t("pull.next")}</div>
-      <div className="what">{t("task.next.backlog")}</div>
+      <div className="what">{task.start === "auto" ? t("task.next.backlogAuto") : t("task.next.backlog")}</div>
+      <div className="sp-next">
+        <StartChips task={task} />
+      </div>
       {machines && machines.length > 0 && (
         <div className="start-where">
           <MachinePicker value={machine} onChange={setWhere} />
@@ -1065,6 +1070,9 @@ function StartTask({ task }: { task: TaskView }) {
       )}
       <button className="btn primary" disabled={busy} onClick={start}>
         <Play size={13} /> {t("task.start")}
+      </button>
+      <button className="btn" disabled={busy} onClick={() => openStart(task)}>
+        <Zap size={13} /> {t("start.open")}
       </button>
       <button className="btn quiet" disabled={busy} onClick={() => stopTask(task)}>
         {t("task.drop")}

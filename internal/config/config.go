@@ -66,7 +66,24 @@ type Config struct {
 	Review InboxReview `yaml:"inbox_review,omitempty" json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks the user about.
 	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
+	// Autostart is whether the factory works alone: which tasks of the backlog start on their own, and where.
+	Autostart Autostart `yaml:"autostart,omitempty" json:"autostart"`
 }
+
+// Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
+// backlog's order, once the tasks it goes after are in, its computer has a free slot and the plan allows it; and the
+// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic. Fallback is where an
+// automatic task runs while the computer it is for is off: "server" for kamar's server, the name of another computer,
+// or, left empty, nowhere: it waits for its computer.
+type Autostart struct {
+	On       bool   `yaml:"on,omitempty" json:"on"`
+	Manual   bool   `yaml:"manual,omitempty" json:"manual"`
+	Linear   bool   `yaml:"linear,omitempty" json:"linear"`
+	Fallback string `yaml:"fallback,omitempty" json:"fallback"`
+}
+
+// FallbackServer is the fallback that runs an automatic task on kamar's server while its computer is off.
+const FallbackServer = "server"
 
 // InboxReview is how the review of the inbox puts alike things together and how much of the inbox it reads: Batch is
 // the fewest alike things that go in one decision, Small the most lines a pull request in one changes, Max the most
@@ -793,6 +810,9 @@ func (c *Config) check() error {
 			return fmt.Errorf("address %q: give where kamar is opened, such as https://kamar.example.com", a)
 		}
 	}
+	if f := c.Autostart.Fallback; f != "" && f != FallbackServer && !machineRE.MatchString(f) {
+		return fmt.Errorf("autostart.fallback %q: say %s or the name of one of your computers", f, FallbackServer)
+	}
 	if r := c.Update.Repo; r != "" && !updateRepoRE.MatchString(r) {
 		return fmt.Errorf("update.repo %q: give a repository on GitHub as owner/name, such as %s", r, DefaultUpdateRepo)
 	}
@@ -839,6 +859,8 @@ func (c *Config) check() error {
 }
 
 var updateRepoRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$`)
+
+var machineRE = regexp.MustCompile(`^[\pL\pN][\pL\pN ._-]{0,39}$`)
 
 var authorRE = regexp.MustCompile(`^[^<>]+ <[^<>@\s]+@[^<>\s]+>$`)
 

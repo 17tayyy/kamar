@@ -120,17 +120,25 @@ func (l *Linear) TakeOn(ctx context.Context, i linear.Issue, r config.Repo, star
 		state = store.Queued
 	}
 	plans := l.Config.Get().Linear.Plans()
+	mode := store.Manual
+	if l.Config.Get().Autostart.Linear {
+		mode = store.Auto
+	}
 	text, read := TaskText(i), ""
 	if plans {
 		text = l.issueText(ctx, i)
 		read = text
 	}
 	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: text, Gates: gates.Parse(r.Gates), WantsPR: true,
-		Machine: machine, State: state, Plan: plans, IssueRead: read})
+		Machine: machine, State: state, Plan: plans, IssueRead: read, Start: mode})
 	if err != nil {
 		return t, err
 	}
 	if !l.handed(i) {
+		return t, nil
+	}
+	if !start && mode == store.Auto {
+		l.tell(ctx, i.Identifier, fmt.Sprintf("kamar has this in its backlog as task `%s`: it starts on its own when there is room for it.", t.ID))
 		return t, nil
 	}
 	if !start {

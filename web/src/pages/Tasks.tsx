@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, useData, usePaged, type Machine, type Metrics, type Status, type TaskLine, type TaskState } from "../api";
+import { api, changed, useData, usePaged, type AutostartLook, type Machine, type Metrics, type Outlook, type Status, type TaskLine, type TaskState } from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
@@ -19,6 +19,8 @@ import { pct, short, shortRepo, stopText, whyText } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
 import { contextMenu } from "../components/ContextMenu";
+import { FactoryBar } from "../components/FactoryBar";
+import { StartChips } from "../components/StartPanel";
 
 // The groups go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
 // review, done once merged, and what stopped short, last. The list shows each; the board puts the queued with the
@@ -93,8 +95,9 @@ function Phase({ task }: { task: TaskLine }) {
 const prNumber = (url?: string) => /\/pull\/(\d+)/.exec(url || "")?.[1];
 
 // Labels are a card's chips: why it stopped or waits, its pull request and how it came out.
-function Labels({ task }: { task: TaskLine }) {
+function Labels({ task, outlook }: { task: TaskLine; outlook?: Outlook }) {
   const chips: React.ReactNode[] = [];
+  if (task.state === "backlog") chips.push(<StartChips key="start" task={task} outlook={outlook} />);
   const pr = prNumber(task.pr);
   const why = (tone: "red" | "orange" | "gray", text: string) =>
     text && chips.push(<Chip key="why" tone={tone} title={text}><span className="wb-clip">{text}</span></Chip>);
@@ -148,10 +151,41 @@ function RepoMark({ repo }: { repo: string }) {
   );
 }
 
-function Card({ task }: { task: TaskLine }) {
+// moveBefore puts a task of the backlog just before another, as the user drops it there.
+function moveBefore(id: string, before?: string) {
+  if (id === before) return;
+  api(`/tasks/${id}/start-mode`, before ? { before } : { move: "bottom" })
+    .then(() => changed())
+    .catch((e) => toast((e as Error).message, { kind: "error" }));
+}
+
+function Card({ task, outlook, drag }: { task: TaskLine; outlook?: Outlook; drag?: boolean }) {
   const github = task.issue?.includes("#");
+  const [over, setOver] = useState(false);
+  const dnd = drag
+    ? {
+        draggable: true,
+        onDragStart: (e: React.DragEvent) => {
+          e.dataTransfer.setData("text/kamar-task", task.id);
+          e.dataTransfer.effectAllowed = "move";
+        },
+        onDragOver: (e: React.DragEvent) => {
+          if (!e.dataTransfer.types.includes("text/kamar-task")) return;
+          e.preventDefault();
+          setOver(true);
+        },
+        onDragLeave: () => setOver(false),
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(false);
+          const id = e.dataTransfer.getData("text/kamar-task");
+          if (id) moveBefore(id, task.id);
+        },
+      }
+    : {};
   return (
-    <a className="wb-card" {...link("/tasks/" + task.id)} {...contextMenu((close) => <TaskItems task={task} close={close} />)}>
+    <a className={"wb-card" + (over ? " wb-drop" : "")} {...link("/tasks/" + task.id)} {...contextMenu((close) => <TaskItems task={task} close={close} />)} {...dnd}>
       <div className="wb-top">
         <RepoMark repo={task.repo} />
         <span className="wb-id">{task.id}</span>
@@ -165,7 +199,7 @@ function Card({ task }: { task: TaskLine }) {
       </div>
       <div className="wb-title">{task.task}</div>
       {task.state === "running" && <Phase task={task} />}
-      <Labels task={task} />
+      <Labels task={task} outlook={outlook} />
     </a>
   );
 }
@@ -230,6 +264,9 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const { data: issueData } = useData<IssuesData>(scoped("/issues", project));
   const { data: machines } = useData<Machine[]>("/machines");
   const { data: metrics } = useData<Metrics>(scoped("/metrics?weeks=1", project));
+  const { data: look, reload: relook } = useData<AutostartLook>("/autostart");
+  const outlooks = new Map((look?.tasks || []).map((o) => [o.task, o]));
+  const order = new Map((look?.tasks || []).map((o, i) => [o.task, i]));
   const week = metrics?.summaries.find((s) => !s.repo && s.week === metrics.weeks[0]);
   const [open, setOpen] = useState<IssueLine>();
   const [view, setView] = useState(saved);
@@ -243,7 +280,10 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const shown = all.filter((x) => inTab(tab, x));
   const issues = allIssues.filter((i) => issueInTab(tab, i));
   const problems = issueData ? (["linear", "github"] as const).filter((k) => issueData[k].state === "error") : [];
-  const listed = groups.flatMap((g) => shown.filter(g.has));
+  // The backlog goes in its order, the one that starts first on top; the rest, newest first.
+  const inOrder = (g: (typeof groups)[number]) =>
+    g.key === "backlog" ? shown.filter(g.has).sort((a, b) => (order.get(a.id) ?? a.position ?? 0) - (order.get(b.id) ?? b.position ?? 0)) : shown.filter(g.has);
+  const listed = groups.flatMap(inOrder);
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
   const picked = listed.filter((x) => sel.has(x.id));
   const stoppable = picked.filter((x) => x.state === "backlog" || x.state === "queued" || x.state === "running");
@@ -258,7 +298,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
       /* remembered only where storage works */
     }
   }
-  const inColumn = (key: string) => groups.filter((g) => columnOf(g.key) === key).flatMap((g) => shown.filter(g.has));
+  const inColumn = (key: string) => groups.filter((g) => columnOf(g.key) === key).flatMap(inOrder);
   const more = (key: string) => <More more={paged.more} loading={paged.loading} onMore={paged.loadMore} key={key + "-more"} />;
 
   function column(key: string) {
@@ -276,16 +316,28 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           <GroupIcon icon={g.icon} />
           <span className="wb-col-title">{key === "done" ? t("tasks.col.doneShort") : g.title()}</span>
           <span className="wb-n">{key === "done" ? week.length : total}</span>
-          <span className="wb-hint">{columnHint(key, machines)}</span>
+          <span className="wb-hint">{key === "backlog" ? t("tasks.hint.order") : columnHint(key, machines)}</span>
           {key === "stopped" && tab !== "stopped" && (
             <button className="icon-btn" onClick={() => setUnfolded(false)} aria-label={t("tasks.fold")}>
               <ChevronsRight size={14} />
             </button>
           )}
         </header>
-        <div className="wb-col-body">
+        <div
+          className="wb-col-body"
+          {...(key === "backlog"
+            ? {
+                onDragOver: (e: React.DragEvent) => e.dataTransfer.types.includes("text/kamar-task") && e.preventDefault(),
+                onDrop: (e: React.DragEvent) => {
+                  e.preventDefault();
+                  const id = e.dataTransfer.getData("text/kamar-task");
+                  if (id) moveBefore(id);
+                },
+              }
+            : {})}
+        >
           {items.slice(0, cut).map((x) => (
-            <Card key={x.id} task={x} />
+            <Card key={x.id} task={x} outlook={outlooks.get(x.id)} drag={key === "backlog" && x.state === "backlog"} />
           ))}
           {waiting.slice(0, Math.max(0, cut - items.length)).map((i) => (
             <IssueCard key={i.ref} issue={i} onOpen={() => setOpen(i)} />
@@ -331,6 +383,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           <Plus size={14} className="mobile-only" /> <span className="desktop-only">{t("task.new")}</span> <span className="desktop-only"><Keys k={["C"]} /></span>
         </button>
       </Topbar>
+      <FactoryBar look={look} plan={status?.plan} onChange={relook} />
       <div className="wb-tools">
         <button className={"btn quiet wb-filter" + (filtering || filtered ? " on" : "")} onClick={() => setFiltering(!filtering)} aria-expanded={filtering || filtered}>
           <ListFilter size={13} /> {t("tasks.filter")}
@@ -399,7 +452,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
             <div className="list">
               {shown.length === 0 && issues.length === 0 && <div className="wb-none">{t("tasks.empty")}</div>}
               {groups.map((g) => {
-                const in_ = shown.filter(g.has);
+                const in_ = inOrder(g);
                 const waiting = g.key === "backlog" ? issues : [];
                 if (in_.length === 0 && waiting.length === 0) return null;
                 return (
@@ -409,7 +462,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
                       {g.title()} <span className="n">{in_.length + waiting.length}</span>
                     </div>
                     {in_.map((x) => (
-                      <TaskRow key={x.id} task={x} live={g.key === "running"} sel={sel} />
+                      <TaskRow key={x.id} task={x} live={g.key === "running"} sel={sel} outlook={outlooks.get(x.id)} />
                     ))}
                     {waiting.map((i) => (
                       <IssueRow key={i.ref} issue={i} onOpen={() => setOpen(i)} />
