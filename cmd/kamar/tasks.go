@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -14,49 +15,124 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
 func newTasksCmd() *cobra.Command {
 	var limit int
-	var running bool
+	var running, local bool
 	cmd := &cobra.Command{
 		Use:   "tasks",
 		Short: "List the latest tasks and how they stand",
-		Args:  cobra.NoArgs,
+		Long: `List the latest tasks and how they stand.
+
+On a computer connected to a kamar server with kamar worker connect, it lists that server's tasks; --local lists this
+computer's own kamar's instead.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			out := cmd.OutOrStdout()
+			if c, ok := connected(local); ok {
+				if running {
+					tasks, err := c.Tasks(cmd.Context(), string(store.Running), 200)
+					if err != nil {
+						return err
+					}
+					for _, t := range tasks {
+						printRunning(out, t.ID, t.Machine, when(t.Started), t.Task)
+					}
+					return nil
+				}
+				tasks, err := c.Tasks(cmd.Context(), "", limit)
+				if err != nil {
+					return err
+				}
+				rows := make([]taskRow, 0, len(tasks))
+				for _, t := range tasks {
+					rows = append(rows, taskRow{t.ID, t.State, when(t.Created), t.Repo, t.Issue, t.Task, prOf(t.PR)})
+				}
+				return listTasks(out, rows)
+			}
 			k, err := open()
 			if err != nil {
 				return err
 			}
 			defer k.Close()
 			if running {
-				return listRunning(cmd.OutOrStdout(), k.store)
+				return listRunning(out, k.store)
 			}
 			tasks, err := k.store.List(limit)
 			if err != nil {
 				return err
 			}
-			if len(tasks) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no tasks yet: kamar add or kamar run makes one")
-				return nil
-			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tSTATE\tAGE\tREPO\tISSUE\tTASK\tPR")
+			rows := make([]taskRow, 0, len(tasks))
 			for _, t := range tasks {
 				pr := ""
 				if t.PRNumber > 0 {
 					pr = fmt.Sprintf("#%d", t.PRNumber)
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.State, age(t.Created), repo.Name(t.Source), t.Issue, clip(firstLine(t.Text), 50), pr)
+				rows = append(rows, taskRow{t.ID, string(t.State), t.Created, repo.Name(t.Source), t.Issue, t.Text, pr})
 			}
-			return w.Flush()
+			return listTasks(out, rows)
 		},
 	}
 	cmd.Flags().IntVarP(&limit, "limit", "n", 20, "how many tasks to list")
 	cmd.Flags().BoolVar(&running, "running", false, "list only the running tasks, one a line with where each runs, and nothing when none is")
+	cmd.Flags().BoolVar(&local, "local", false, "list this computer's tasks, even when it is connected to a server")
 	return cmd
+}
+
+// connected is the kamar server this computer is connected to with kamar worker connect, unless local asks for this
+// computer's own kamar.
+func connected(local bool) (remote.Client, bool) {
+	if local {
+		return remote.Client{}, false
+	}
+	wc, err := loadWorker()
+	if err != nil {
+		return remote.Client{}, false
+	}
+	return wc.client(), true
+}
+
+type taskRow struct {
+	id, state string
+	created   time.Time
+	repo      string
+	issue     string
+	text      string
+	pr        string
+}
+
+func listTasks(out io.Writer, rows []taskRow) error {
+	if len(rows) == 0 {
+		fmt.Fprintln(out, "no tasks yet: kamar add or kamar run makes one")
+		return nil
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tSTATE\tAGE\tREPO\tISSUE\tTASK\tPR")
+	for _, r := range rows {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.id, r.state, age(r.created), r.repo, r.issue, clip(firstLine(r.text), 50), r.pr)
+	}
+	return w.Flush()
+}
+
+// prOf is a pull request by its number, as #12, from its URL.
+func prOf(url string) string {
+	if i := strings.LastIndex(url, "/"); i >= 0 {
+		if _, err := strconv.Atoi(url[i+1:]); err == nil {
+			return "#" + url[i+1:]
+		}
+	}
+	return url
+}
+
+func when(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }
 
 // listRunning prints the running tasks, one a line, for scripts such as make deploy to read: nothing when none runs.
@@ -66,21 +142,38 @@ func listRunning(out io.Writer, s *store.Store) error {
 		return err
 	}
 	for _, t := range tasks {
-		where := "kamar's server"
-		if t.Machine != "" {
-			where = t.Machine
-		}
-		fmt.Fprintf(out, "%s on %s, since %s: %s\n", t.ID, where, age(t.Started), clip(firstLine(t.Text), 60))
+		printRunning(out, t.ID, t.Machine, t.Started, t.Text)
 	}
 	return nil
 }
 
+func printRunning(out io.Writer, id, machine string, started time.Time, text string) {
+	where := "kamar's server"
+	if machine != "" {
+		where = machine
+	}
+	fmt.Fprintf(out, "%s on %s, since %s: %s\n", id, where, age(started), clip(firstLine(text), 60))
+}
+
 func newTaskCmd() *cobra.Command {
-	return &cobra.Command{
+	var local bool
+	cmd := &cobra.Command{
 		Use:   "task <id>",
 		Short: "Show a task: what it asked for, how it went and its pull request",
-		Args:  cobra.ExactArgs(1),
+		Long: `Show a task: what it asked for, how it went and its pull request.
+
+On a computer connected to a kamar server with kamar worker connect, it shows a task of that server; --local shows
+one of this computer's own kamar instead.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if c, ok := connected(local); ok {
+				t, err := c.Task(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				describeRemote(cmd.OutOrStdout(), t)
+				return nil
+			}
 			k, err := open()
 			if err != nil {
 				return err
@@ -94,6 +187,8 @@ func newTaskCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&local, "local", false, "show a task of this computer's kamar, even when it is connected to a server")
+	return cmd
 }
 
 func newPublishCmd() *cobra.Command {
@@ -257,6 +352,103 @@ func describe(out io.Writer, t store.Task) {
 		if err := json.Unmarshal(t.Report, &r); err == nil {
 			report(out, r)
 		}
+	}
+}
+
+// describeRemote tells a task of kamar's server as describe tells one of this computer's.
+func describeRemote(out io.Writer, t remote.TaskDetail) {
+	fmt.Fprintf(out, "task %s: %s\n", t.ID, strings.ReplaceAll(t.State, "_", " "))
+	base := t.Base
+	if base == "" {
+		base = "its default branch"
+	}
+	fmt.Fprintf(out, "repo: %s, from %s\n", t.Source, base)
+	if t.Issue != "" {
+		fmt.Fprintln(out, "issue: "+t.Issue)
+	}
+	at := "queued " + when(t.Created).Local().Format("Mon 2 Jan 15:04")
+	if t.Started != nil {
+		at += ", started " + t.Started.Local().Format("15:04")
+	}
+	if t.Ended != nil {
+		at += ", ended " + t.Ended.Local().Format("15:04")
+	}
+	fmt.Fprintln(out, at)
+	fmt.Fprintln(out, "asked: "+strings.ReplaceAll(strings.TrimSpace(t.Asked), "\n", "\n       "))
+	if t.Why != "" {
+		fmt.Fprintln(out, "error: "+t.Why)
+	}
+	if t.PR != "" {
+		fmt.Fprintf(out, "draft pull request %s: %s\n", prOf(t.PR), t.PR)
+	} else if t.Publishing {
+		fmt.Fprintf(out, "pull request: %s opens it once it is on\n", t.Machine)
+	}
+	if len(t.Rounds) == 0 {
+		return
+	}
+	fmt.Fprintln(out)
+	if t.Branch != "" {
+		fmt.Fprintf(out, "task %s on %s, from %s\n", t.ID, t.Branch, base)
+	}
+	for _, rd := range t.Rounds {
+		fmt.Fprintf(out, "round %d\n", rd.Number)
+		if rd.Turns > 0 || rd.AgentSaid != "" {
+			how := fmt.Sprintf("%d turns", rd.Turns)
+			if rd.AgentStopped != "" {
+				how = rd.AgentStopped + " in " + how
+			}
+			fmt.Fprintln(out, "  agent: "+how)
+			if rd.AgentSaid != "" {
+				fmt.Fprintln(out, "    says: "+strings.ReplaceAll(rd.AgentSaid, "\n", "\n          "))
+			}
+		}
+		if rd.Committed {
+			fmt.Fprintln(out, "  kamar committed what the agent left uncommitted")
+		}
+		for _, g := range rd.Gates {
+			switch {
+			case g.Skipped != "":
+				fmt.Fprintf(out, "  skip %s: %s\n", g.Name, g.Skipped)
+			case g.Passed:
+				fmt.Fprintf(out, "  ok   %s\n", g.Name)
+			case g.TimedOut:
+				fmt.Fprintf(out, "  FAIL %s: took too long\n", g.Name)
+			default:
+				fmt.Fprintf(out, "  FAIL %s\n", g.Name)
+			}
+			if !g.Passed && g.Output != "" {
+				fmt.Fprintln(out, "       "+strings.ReplaceAll(lastLines(g.Output, 15), "\n", "\n       "))
+			}
+		}
+		if v := rd.Review; v != nil {
+			switch {
+			case v.Problem != "":
+				fmt.Fprintln(out, "  review: no verdict: "+v.Problem)
+			case v.Approved:
+				fmt.Fprintln(out, "  review: approved. "+v.Summary)
+			default:
+				fmt.Fprintln(out, "  review: changes asked. "+v.Summary)
+			}
+			for _, f := range v.Findings {
+				where := f.File
+				if f.Line > 0 {
+					where = fmt.Sprintf("%s:%d", f.File, f.Line)
+				}
+				fmt.Fprintf(out, "    [%s] %s: %s\n", f.Severity, where, f.Problem)
+			}
+		}
+	}
+	if len(t.Commits) > 0 {
+		fmt.Fprintln(out, "commits:")
+		for _, c := range t.Commits {
+			fmt.Fprintln(out, "  "+c)
+		}
+		fmt.Fprintln(out, "changes: "+t.Changes)
+	} else {
+		fmt.Fprintln(out, "commits: none")
+	}
+	if t.Question != "" {
+		fmt.Fprintln(out, "asks the user: "+t.Question)
 	}
 }
 
