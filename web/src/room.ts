@@ -40,10 +40,10 @@ export function serverName(machines: { name: string }[], plain: string, distinct
   return machines.some((m) => same(m.name)) ? distinct : plain;
 }
 
-// roomState is how a computer of the list stands, in the words given: off, updating with what runs there, or the
-// slots its tasks and conversations take.
+// roomState is how a computer of the list stands, in the words given: updating with what runs there, also while its
+// kamar restarts and it asks for no work, off, or the slots its tasks and conversations take.
 export function roomState(m: RoomMachine, words: { off: string; updating: (n: number) => string; used: (n: number, of: number) => string }): string {
-  if (!m.online) return words.off;
   if (m.updating) return words.updating(m.used);
+  if (!m.online) return words.off;
   return words.used(m.used, m.slots);
 }

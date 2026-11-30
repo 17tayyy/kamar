@@ -161,7 +161,7 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
           <div className="ch-room-title">{t("chat.where")}</div>
           {room.machines.map((m) => (
             <div key={m.name} className="ch-room-row">
-              <span className={"ch-dot" + (m.online ? " on" : "")} />
+              <span className={"ch-dot" + (m.online || m.updating ? " on" : "")} />
               <span className="ch-room-name">{m.name}</span>
               <span>{roomState(m, roomWords)}</span>
             </div>
@@ -628,8 +628,8 @@ function NewChat({ waiting }: { waiting: number }) {
   const drop = useDrop(box);
   const permission = mode || settings?.permission || "auto";
   const free = room?.machines.find(hasRoom);
-  const off = room?.machines.filter((m) => !m.online) || [];
-  const updating = room?.machines.filter((m) => m.online && m.updating) || [];
+  const off = room?.machines.filter((m) => !m.online && !m.updating) || [];
+  const updating = room?.machines.filter((m) => m.updating) || [];
   const full = room?.machines.filter((m) => m.online && !m.updating && m.used >= m.slots) || [];
   const on = where === "server" ? !!room && room.server.slots > 0 : where ? !!room?.machines.find((m) => m.name === where)?.online : !!free || (!!room && room.server.slots > 0);
   const goesToServer = !!room && room.machines.length > 0 && (where === "server" || (!where && !free));
@@ -659,12 +659,12 @@ function NewChat({ waiting }: { waiting: number }) {
     ...(room?.machines || []).map((m) => ({
       value: m.name,
       label: m.name,
-      hint: !m.online
-        ? m.seen
-          ? t("chat.offSince", { when: at(m.seen) })
-          : t("chat.off")
-        : m.updating
-          ? t("chat.updating", { n: m.used })
+      hint: m.updating
+        ? t("chat.updating", { n: m.used })
+        : !m.online
+          ? m.seen
+            ? t("chat.offSince", { when: at(m.seen) })
+            : t("chat.off")
           : t("chat.slotsFree", { n: Math.max(0, m.slots - m.used), of: m.slots }),
     })),
     { value: "server", label: room?.server.name || t("chat.server"), hint: room ? t("chat.slotsFree", { n: Math.max(0, room.server.slots - room.server.used), of: room.server.slots }) : "" },

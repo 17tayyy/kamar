@@ -10,6 +10,12 @@ test("a computer that drains shows as updating with what runs there, not with no
   assert.equal(hasRoom(m), false);
 });
 
+test("a computer that stopped asking for work while it updates shows as updating, not off", () => {
+  const [m] = roomMachines([{ name: "desk", online: false, running: 0, slots: 2, updating: true, worker: true }], () => 0);
+  assert.equal(roomState(m, words), "updating, 0 running");
+  assert.equal(hasRoom(m), false);
+});
+
 test("a computer connected only for Claude Code's sessions is not where a conversation may run", () => {
   const ms = roomMachines(
     [
