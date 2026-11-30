@@ -326,3 +326,10 @@ func (s *Store) NoteMarks(since time.Time) ([]NoteMark, error) {
 		return m, err
 	}, stamp(since))
 }
+
+// NoteUseVersion changes whenever a task's marks or a session's reads are kept.
+func (s *Store) NoteUseVersion() (string, error) {
+	var marks, reads int64
+	err := s.db.QueryRow(`SELECT (SELECT IFNULL(MAX(seq), 0) FROM note_marks), (SELECT IFNULL(MAX(seq), 0) FROM note_reads)`).Scan(&marks, &reads)
+	return fmt.Sprintf("%d/%d", marks, reads), err
+}

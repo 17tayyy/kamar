@@ -241,9 +241,10 @@ func (n NoteUse) Weeks() int {
 	return min(n.UnusedWeeks, MaxUnusedWeeks)
 }
 
-// Score is the score from which a finding repeats a note.
+// Score is the score from which a finding repeats a note. One under MinRepeatScore was set on the scale of the search
+// before BM25, where it would make nearly every finding a repeat: it counts as unset.
 func (n NoteUse) Score() float64 {
-	if n.RepeatScore <= 0 {
+	if n.RepeatScore < MinRepeatScore {
 		return DefaultRepeatScore
 	}
 	return min(max(n.RepeatScore, MinRepeatScore), MaxRepeatScore)

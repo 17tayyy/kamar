@@ -124,10 +124,45 @@ func Since(now time.Time, halfLife int) time.Time {
 
 // Load is the utility of the notes of the brain kept in st, as of now, once the tasks that ended since it last looked
 // left their marks.
+// What Load gives again is shared: read it, never change it.
 func Load(st *store.Store, use config.NoteUse, now time.Time) (map[string]*Utility, error) {
 	if err := Refresh(st, use.Score()); err != nil {
 		return nil, err
 	}
+	version, err := st.NoteUseVersion()
+	if err != nil {
+		return nil, err
+	}
+	// The marks weigh less by the hour: what was made in the same hour, of the same marks and reads, serves again.
+	key := fmt.Sprintf("%s|%d|%s", version, use.HalfLife(), now.UTC().Truncate(time.Hour).Format(time.RFC3339))
+	loadedMu.Lock()
+	if c, ok := loaded[st]; ok && c.key == key {
+		loadedMu.Unlock()
+		return c.of, nil
+	}
+	loadedMu.Unlock()
+	of, err := load(st, use, now)
+	if err != nil {
+		return nil, err
+	}
+	loadedMu.Lock()
+	loaded[st] = loadedUtility{key: key, of: of}
+	loadedMu.Unlock()
+	return of, nil
+}
+
+// loaded is the latest utility Load made for each store, and of which marks and reads.
+var (
+	loadedMu sync.Mutex
+	loaded   = map[*store.Store]loadedUtility{}
+)
+
+type loadedUtility struct {
+	key string
+	of  map[string]*Utility
+}
+
+func load(st *store.Store, use config.NoteUse, now time.Time) (map[string]*Utility, error) {
 	since := Since(now, use.HalfLife())
 	marks, err := st.NoteMarks(since)
 	if err != nil {

@@ -144,3 +144,50 @@ func TestUtilitiesNameTheNotesThatConfuse(t *testing.T) {
 		t.Error("the search moves notes though it was turned off")
 	}
 }
+
+func TestOldRepeatScoresCountAsUnset(t *testing.T) {
+	for _, score := range []float64{0, 6, 9.5} {
+		if got := (config.NoteUse{RepeatScore: score}).Score(); got != config.DefaultRepeatScore {
+			t.Errorf("repeat_score %v reads as %v, want the default %v", score, got, config.DefaultRepeatScore)
+		}
+	}
+	if got := (config.NoteUse{RepeatScore: 600}).Score(); got != config.MaxRepeatScore {
+		t.Errorf("repeat_score 600 reads as %v", got)
+	}
+}
+
+func TestLoadMakesTheUtilityAgainOnlyWhenMarksOrReadsChange(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	if err := st.SetNoteMarks("t1", []store.NoteMark{{At: now, Path: "a.md", Kind: Helped}}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := Load(st, config.NoteUse{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _ := Load(st, config.NoteUse{}, now)
+	if again["a.md"] != first["a.md"] {
+		t.Error("the same marks and reads made the utility again")
+	}
+	if err := st.AddNoteReads([]store.NoteRead{{At: now, Path: "a.md", Via: "search"}}); err != nil {
+		t.Fatal(err)
+	}
+	read, _ := Load(st, config.NoteUse{}, now)
+	if read["a.md"].Read < 0.99 {
+		t.Errorf("a new read did not reach the utility: %+v", read["a.md"])
+	}
+	if err := st.SetNoteMarks("t2", []store.NoteMark{{At: now, Path: "a.md", Kind: Confused}}); err != nil {
+		t.Fatal(err)
+	}
+	if marked, _ := Load(st, config.NoteUse{}, now); marked["a.md"].Confused < 0.99 {
+		t.Errorf("a new mark did not reach the utility: %+v", marked["a.md"])
+	}
+	if later, _ := Load(st, config.NoteUse{}, now.Add(2*time.Hour)); later["a.md"] == read["a.md"] {
+		t.Error("an hour later the marks weigh as before")
+	}
+}

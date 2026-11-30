@@ -15,13 +15,13 @@ func TestTheUtilityOfTheNotesIsSetInSettings(t *testing.T) {
 		!strings.Contains(body, `"note_use":{"unused_weeks":4,"repeat_score":100,"half_life_weeks":8,"search_weight":0.2,"ignored_after":3}`) {
 		t.Fatalf("the defaults: %d %s", code, body)
 	}
-	for _, bad := range []string{`"search_weight":0.9`, `"half_life_weeks":200`, `"repeat_score":5`, `"ignored_after":-1`} {
-		if code, body := k.do("POST", "/api/settings", `{"note_use":{"unused_weeks":4,"repeat_score":100,`+bad+`}}`); code != http.StatusBadRequest {
+	for _, bad := range []string{`"search_weight":0.9`, `"half_life_weeks":200`, `"repeat_score":600`, `"ignored_after":-1`} {
+		if code, body := k.do("POST", "/api/settings", `{"note_use":{"unused_weeks":4,`+bad+`}}`); code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s", bad, code, body)
 		}
 	}
-	if code, body := k.do("POST", "/api/settings", `{"note_use":{"unused_weeks":4,"repeat_score":100}}`); code != http.StatusOK {
-		t.Fatalf("the fields of before alone: %d %s", code, body)
+	if code, body := k.do("POST", "/api/settings", `{"note_use":{"unused_weeks":4,"repeat_score":8}}`); code != http.StatusOK {
+		t.Fatalf("the fields of before alone, with a score of the search before BM25: %d %s", code, body)
 	}
 	if u := k.s.Config.Get().NoteUse; u != (config.NoteUse{}) {
 		t.Errorf("the defaults reached kamar.yaml: %+v", u)

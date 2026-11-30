@@ -522,7 +522,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore, float64(config.MinPromptShare), float64(config.MaxPromptShare)))
 		return
 	}
-	if u := in.Use; u != nil && (u.UnusedWeeks < 1 || u.UnusedWeeks > config.MaxUnusedWeeks || u.RepeatScore < config.MinRepeatScore || u.RepeatScore > config.MaxRepeatScore ||
+	if u := in.Use; u != nil && (u.UnusedWeeks < 1 || u.UnusedWeeks > config.MaxUnusedWeeks || u.RepeatScore < 0 || u.RepeatScore > config.MaxRepeatScore ||
 		u.HalfLifeWeeks < 0 || u.HalfLifeWeeks > config.MaxHalfLifeWeeks || u.IgnoredAfter < 0 || u.IgnoredAfter > config.MaxIgnoredAfter ||
 		u.SearchWeight != 0 && (u.SearchWeight < config.MinSearchWeight || u.SearchWeight > config.MaxSearchWeight)) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("a note is unused after 1 to %d weeks, a finding repeats it from a score of %d to %d, "+
@@ -696,7 +696,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			if u.UnusedWeeks != config.DefaultUnusedWeeks {
 				c.NoteUse.UnusedWeeks = u.UnusedWeeks
 			}
-			if u.RepeatScore != config.DefaultRepeatScore {
+			if u.RepeatScore >= config.MinRepeatScore && u.RepeatScore != config.DefaultRepeatScore {
 				c.NoteUse.RepeatScore = u.RepeatScore
 			}
 			if u.HalfLifeWeeks != config.DefaultHalfLifeWeeks {
