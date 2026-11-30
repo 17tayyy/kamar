@@ -461,6 +461,8 @@ type taskLine struct {
 	Demoted  *store.Demotion `json:"demoted,omitempty"`
 	// Scheduled is the scheduled task that made it, when one did.
 	Scheduled *scheduledRef `json:"scheduled,omitempty"`
+	// Guarded is the guard that made it, when one did.
+	Guarded *scheduledRef `json:"guard,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -510,6 +512,12 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Scheduled = &scheduledRef{ID: t.Schedule}
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
 			l.Scheduled.Name = sc.Name
+		}
+	}
+	if t.Guard != "" {
+		l.Guarded = &scheduledRef{ID: t.Guard}
+		if g, err := s.Store.GetGuard(t.Guard); err == nil {
+			l.Guarded.Name = g.Name
 		}
 	}
 	if t.State == store.Backlog {
@@ -588,8 +596,10 @@ type statusView struct {
 	// Demoted are the automatic tasks of the backlog that went back to manual in the last week, as one they went after
 	// ended without getting in.
 	Demoted []taskLine `json:"demoted,omitempty"`
-	// Asking are the tasks scheduled tasks made that wait for the user's OK to start.
-	Asking    []taskLine     `json:"asking_ok,omitempty"`
+	// Asking are the tasks scheduled tasks and guards made that wait for the user's OK to start.
+	Asking []taskLine `json:"asking_ok,omitempty"`
+	// Guarded are the times the guards went off in the last week, newest first.
+	Guarded   []guardNotice  `json:"guard_notices,omitempty"`
 	Ended     []taskLine     `json:"ended_last_day"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
@@ -802,6 +812,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	slices.Reverse(v.Queued)
 	if v.Proposals, err = s.waiting(ctx); err != nil {
+		return nil, err
+	}
+	if v.Guarded, err = s.guardNotices(ctx, now.Add(-7*24*time.Hour)); err != nil {
 		return nil, err
 	}
 	open, err := s.Store.Pulls("", true, 1000)

@@ -1,0 +1,116 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func TestAGuardThatWentOffReachesTheInboxAndThePhone(t *testing.T) {
+	k, ps := summaryKit(t)
+	k.s.lookForNews(context.Background())
+	code, body := k.do("POST", "/api/guards", `{"name":"Stale pull","kind":"stale_pulls","repos":["api"],"days":4,"start":"auto"}`)
+	if code != 200 {
+		t.Fatalf("making it: %d %s", code, body)
+	}
+	var g struct {
+		ID    string   `json:"id"`
+		Start string   `json:"start"`
+		Days  int      `json:"days"`
+		Repos []string `json:"repos"`
+	}
+	json.Unmarshal([]byte(body), &g)
+	if g.Start != "notify" || g.Days != 4 || len(g.Repos) != 1 || g.Repos[0] != "api" {
+		t.Fatalf("a guard of stale pull requests only tells: %s", body)
+	}
+	guard, err := k.s.Store.GetGuard(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := store.GuardRun{At: time.Now(), Repo: "api", Key: "stale:api#7@x", Outcome: store.GuardTold, Subject: "#7 Moves the exports",
+		Detail: "Moves the exports to a queue", Who: "someone", URL: "https://github.com/o/api/pull/7"}
+	if _, fresh, err := k.s.Store.FireGuard(guard, run, nil, time.Now().Add(-24*time.Hour)); err != nil || !fresh {
+		t.Fatal(fresh, err)
+	}
+	if code, body = k.do("GET", "/api/status", ""); code != 200 || !strings.Contains(body, `"guard_notices":[{`) || !strings.Contains(body, `"name":"Stale pull"`) {
+		t.Fatalf("the inbox does not see it: %d %s", code, body)
+	}
+	k.s.lookForNews(context.Background())
+	got := ps.take()
+	if len(got) != 1 || got[0].Title != "PR sin actividad · api" || got[0].Body != "#7 Moves the exports · de someone · Moves the exports to a queue" || got[0].URL != "/pulls/o/api/7" {
+		t.Fatalf("the phone got %+v", got)
+	}
+	k.s.lookForNews(context.Background())
+	if again := ps.take(); len(again) != 0 {
+		t.Fatalf("told twice: %+v", again)
+	}
+	if code, body = k.do("GET", "/api/guards/"+g.ID, ""); code != 200 || !strings.Contains(body, `"runs":[{`) {
+		t.Fatalf("its history: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/guards/"+g.ID+"/switch", `{"on":false}`); code != 200 || !strings.Contains(body, `"on":false`) {
+		t.Fatalf("switching it off: %d %s", code, body)
+	}
+	if code, _ = k.do("POST", "/api/guards/"+g.ID+"/delete", "{}"); code != 200 {
+		t.Fatalf("removing it: %d", code)
+	}
+	if code, _ = k.do("GET", "/api/guards/"+g.ID, ""); code != 404 {
+		t.Fatalf("once removed: %d", code)
+	}
+}
+
+func TestAGuardOfErrorsNeedsATrackerOfKamarYAML(t *testing.T) {
+	k, ps := summaryKit(t)
+	k.s.lookForNews(context.Background())
+	if code, body := k.do("POST", "/api/guards", `{"name":"New error","kind":"errors","repos":["api"],"source":"prod"}`); code != 400 || !strings.Contains(body, "no error trackers") {
+		t.Fatalf("without trackers: %d %s", code, body)
+	}
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Errors = []config.ErrorTracker{{Name: "prod", URL: "https://errors.example", Token: "ERRORS_TOKEN"}}
+		return nil
+	})
+	code, body := k.do("POST", "/api/guards", `{"name":"New error","kind":"errors","repos":["api"],"source":"prod"}`)
+	if code != 200 || !strings.Contains(body, `"start":"ask"`) || !strings.Contains(body, `"cap":3`) {
+		t.Fatalf("with one: %d %s", code, body)
+	}
+	var g struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal([]byte(body), &g)
+	guard, _ := k.s.Store.GetGuard(g.ID)
+	task := &store.Task{Source: "/code/api", Text: "Look into the error «KeyError» from prod and propose the fix"}
+	run := store.GuardRun{At: time.Now(), Repo: "api", Key: "error:prod:1", Subject: "KeyError: 'id'", Who: "prod"}
+	made, _, err := k.s.Store.FireGuard(guard, run, task, time.Now().Add(-24*time.Hour))
+	if err != nil || made.Task == "" {
+		t.Fatal(made, err)
+	}
+	if code, body = k.do("GET", "/api/status", ""); !strings.Contains(body, `"asking_ok":[{"id":"`+made.Task+`"`) || !strings.Contains(body, `"guard":{"id":"`+g.ID+`","name":"New error"}`) {
+		t.Fatalf("its task does not wait for the OK: %d %s", code, body)
+	}
+	k.s.lookForNews(context.Background())
+	got := ps.take()
+	if len(got) != 1 || got[0].Title != "Error nuevo · prod" || got[0].Body != "KeyError: 'id' · Su tarea espera tu OK en la Bandeja" || got[0].URL != "/tasks/"+made.Task {
+		t.Fatalf("the phone got %+v", got)
+	}
+}
+
+func TestSettingsKeepTheErrorTrackers(t *testing.T) {
+	k, _ := summaryKit(t)
+	code, body := k.do("POST", "/api/settings", `{"error_trackers":[{"name":"prod","kind":"sentry","url":"https://errors.example/ ","token":"ERRORS_TOKEN","environment":"production"}]}`)
+	if code != 200 || !strings.Contains(body, `"error_trackers":[{"name":"prod","url":"https://errors.example","token":"ERRORS_TOKEN","environment":"production"}]`) {
+		t.Fatalf("saving one: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/settings", `{"error_trackers":[{"name":"prod","url":"errors.example","token":"ERRORS_TOKEN"}]}`); code != 400 || !strings.Contains(body, "https://") {
+		t.Fatalf("one without its address: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/settings", `{"error_trackers":[{"name":"prod","url":"https://errors.example","token":"the token itself"}]}`); code != 400 || !strings.Contains(body, "name of the secret") {
+		t.Fatalf("a token instead of its secret's name: %d %s", code, body)
+	}
+	if got := k.s.Config.Get().Errors; len(got) != 1 || got[0].Environment != "production" {
+		t.Fatalf("kamar.yaml has %+v", got)
+	}
+}

@@ -23,6 +23,10 @@ type Run struct {
 	Created    time.Time `json:"created_at"`
 	Updated    time.Time `json:"updated_at"`
 	URL        string    `json:"html_url"`
+	Attempt    int       `json:"run_attempt"`
+	HeadCommit struct {
+		Message string `json:"message"`
+	} `json:"head_commit"`
 }
 
 // Green says whether the run ended and all of it passed.
@@ -42,6 +46,85 @@ func (c Client) Runs(ctx context.Context, r Repo, branch string) ([]Run, error) 
 		return nil, fmt.Errorf("github: listing the runs of %s on %s: %d %s", branch, r, status, strings.TrimSpace(body))
 	}
 	return out.Runs, nil
+}
+
+// Run reads a run of r's workflows as it is now, with its latest attempt.
+func (c Client) Run(ctx context.Context, r Repo, id int64) (Run, error) {
+	var out Run
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/actions/runs/%d", r, id), nil, &out)
+	switch {
+	case err != nil:
+		return out, err
+	case status != http.StatusOK:
+		return out, fmt.Errorf("github: reading run %d of %s: %d %s", id, r, status, strings.TrimSpace(body))
+	}
+	return out, nil
+}
+
+// RerunFailed runs again the jobs of a run that failed, and those that depend on them.
+func (c Client) RerunFailed(ctx context.Context, r Repo, id int64) error {
+	status, body, err := c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/actions/runs/%d/rerun-failed-jobs", r, id), map[string]any{}, nil)
+	switch {
+	case err != nil:
+		return err
+	case status/100 != 2:
+		return fmt.Errorf("github: running again the failed jobs of run %d of %s: %d %s", id, r, status, strings.TrimSpace(body))
+	}
+	return nil
+}
+
+// Job is a job of a run of GitHub Actions; its id is also its check run's.
+type Job struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	URL        string `json:"html_url"`
+}
+
+// Failed says whether the job ended and did not pass.
+func (j Job) Failed() bool { return j.Status == "completed" && !passed(j.Conclusion) }
+
+func passed(conclusion string) bool {
+	return conclusion == "success" || conclusion == "skipped" || conclusion == "neutral"
+}
+
+// Jobs lists the jobs of an attempt of a run, from 1; the latest attempt with 0.
+func (c Client) Jobs(ctx context.Context, r Repo, id int64, attempt int) ([]Job, error) {
+	var out struct {
+		Jobs []Job `json:"jobs"`
+	}
+	path := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?per_page=100", r, id)
+	if attempt > 0 {
+		path = fmt.Sprintf("/repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", r, id, attempt)
+	}
+	status, body, err := c.call(ctx, http.MethodGet, path, nil, &out)
+	switch {
+	case err != nil:
+		return nil, err
+	case status != http.StatusOK:
+		return nil, fmt.Errorf("github: listing the jobs of run %d of %s: %d %s", id, r, status, strings.TrimSpace(body))
+	}
+	return out.Jobs, nil
+}
+
+// JobLog is the end of what a job wrote, its last limit bytes at most. GitHub sends the log from another address, which
+// the token does not go to.
+func (c Client) JobLog(ctx context.Context, r Repo, id int64, limit int) (string, error) {
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/actions/jobs/%d/logs", r, id), nil, nil)
+	switch {
+	case err != nil:
+		return "", err
+	case status != http.StatusOK:
+		return "", fmt.Errorf("github: reading the log of job %d of %s: %d %s", id, r, status, strings.TrimSpace(body))
+	}
+	if len(body) > limit {
+		body = body[len(body)-limit:]
+		if i := strings.IndexByte(body, '\n'); i >= 0 {
+			body = body[i+1:]
+		}
+	}
+	return body, nil
 }
 
 // Artifact is a file a run of GitHub Actions kept, zipped.

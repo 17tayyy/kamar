@@ -1,6 +1,6 @@
 import { CalendarClock, ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, changed, useData, usePaged, type AutostartLook, type Machine, type Metrics, type Outlook, type Schedule, type Status, type TaskLine, type TaskState } from "../api";
+import { api, changed, useData, usePaged, type AutostartLook, type Machine, type Metrics, type Outlook, type Guard, type Schedule, type Status, type TaskLine, type TaskState } from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
@@ -21,7 +21,7 @@ import { link, navigate, query, usePath } from "../router";
 import { contextMenu } from "../components/ContextMenu";
 import { FactoryBar } from "../components/FactoryBar";
 import { StartChips } from "../components/StartPanel";
-import { Schedules } from "../components/Schedules";
+import { NewMenu, Schedules } from "../components/Schedules";
 
 // The groups go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
 // review, done once merged, and what stopped short, last. The list shows each; the board puts the queued with the
@@ -252,8 +252,11 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   // The tab of the scheduled tasks, and the one its panel edits, go in the address.
   const scheduling = query("tab") === "schedules";
   const editing = query("schedule") || undefined;
+  const guarding = query("guard") || undefined;
   const { data: schedules } = useData<Schedule[]>("/schedules");
+  const { data: guards } = useData<Guard[]>("/guards");
   const edit = (id?: string) => navigate("/tasks?tab=schedules" + (id ? "&schedule=" + encodeURIComponent(id) : ""), true);
+  const guard = (id?: string) => navigate("/tasks?tab=schedules" + (id ? "&guard=" + encodeURIComponent(id) : ""), true);
   const [q, setQ] = useState("");
   const [words, setWords] = useState("");
   const [repo, setRepo] = useState("");
@@ -386,7 +389,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
       <button role="tab" aria-selected={scheduling} className={scheduling ? "on" : ""} onClick={() => edit()}>
         <CalendarClock size={13} />
         {t("tasks.tab.schedules")}
-        <span className="wb-n">{schedules ? schedules.length : ""}</span>
+        <span className="wb-n">{schedules && guards ? schedules.length + guards.length : ""}</span>
       </button>
     </div>
   );
@@ -395,12 +398,10 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
     return (
       <>
         <Topbar crumbs={[t("nav.tasks")]} after={tabBar}>
-          <button className="btn primary" onClick={() => edit("new")} aria-label={t("sched.new")}>
-            <Plus size={14} className="mobile-only" /> <span className="desktop-only">{t("sched.new")}</span>
-          </button>
+          <NewMenu onSchedule={() => edit("new")} onGuard={() => guard("new")} icon={<Plus size={14} className="mobile-only" />} />
         </Topbar>
         <FactoryBar look={look} plan={status?.plan} onChange={relook} />
-        <Schedules editing={editing} onEdit={edit} />
+        <Schedules editing={editing} onEdit={edit} guarding={guarding} onGuard={guard} />
       </>
     );
 

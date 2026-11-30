@@ -1,0 +1,417 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/guard"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+const guardArg = "The guard: its id, the start of it, or its name."
+
+var guardProps = map[string]any{
+	"name": str("A short name for it, such as Red main."),
+	"kind": enum("What sets it off: ci, the CI of a repository's main branch going red; errors, a new error in an error tracker of "+
+		"kamar.yaml; stale_pulls, an open pull request of someone else's, not of a task of kamar's, without activity for some days.",
+		store.GuardKinds...),
+	"repos": list("The repositories it looks at, as owner/name; none for every repository of kamar's. An errors guard takes one, " +
+		"the repository the tasks of its errors work on, whose secrets hold the tracker's token."),
+	"start": enum("What it does: auto makes a task that starts as an automatic task of the backlog does; ask makes one that waits for the "+
+		"user's OK in the Inbox; notify only tells, in the Inbox and by push. A ci guard runs the failed jobs again once before it makes a task, "+
+		"unless it only tells. A stale_pulls guard only tells.", "auto", "ask", "notify"),
+	"cap":     integer(fmt.Sprintf("The most tasks it makes a day in each repository, from 1 to %d; past it, it tells with no task. Default 1 for ci and 3 for errors.", store.MaxGuardCap)),
+	"machine": str("Where its tasks run: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
+	"source":  str("With errors, the name of the error tracker of kamar.yaml it reads."),
+	"days":    integer(fmt.Sprintf("With stale_pulls, how many days without activity a pull request sits before it tells, from 1 to %d; default %d.", store.MaxStaleDays, store.DefaultStaleDays)),
+	"on":      boolean("Whether it acts. Default true."),
+}
+
+func init() {
+	edit := map[string]any{"id": str(guardArg)}
+	for k, v := range guardProps {
+		if k != "kind" {
+			edit[k] = v
+		}
+	}
+	tools = append(tools,
+		tool{
+			Name:  "list_guards",
+			Title: "List the guards",
+			Description: "The guards: what kamar does on its own when something happens, the CI of main going red, a new error in an " +
+				"error tracker, or someone else's pull request sitting idle. Each with what sets it off, on which repositories, what it does, " +
+				"its cap of tasks a day, whether it is on, what keeps it from looking if anything does, and the last time it went off.",
+			InputSchema: object(nil, map[string]any{}),
+			Annotations: readOnly,
+			run:         listGuards,
+		},
+		tool{
+			Name:        "get_guard",
+			Title:       "Read a guard",
+			Description: "A guard whole, with its history: each time it went off, on which repository, about what, and what it did: the task it made, a flaky CI, a CI GitHub did not start for billing, a notice, or no task past its cap.",
+			InputSchema: object([]string{"id"}, map[string]any{"id": str(guardArg)}),
+			Annotations: readOnly,
+			run:         getGuard,
+		},
+		tool{
+			Name:  "add_guard",
+			Title: "Add a guard",
+			Description: "Have kamar act on its own when something happens: the CI of main going red (it runs the failed jobs again once, " +
+				"and makes the task to fix it if they fail again), a new error in an error tracker (a task that looks into it and proposes the fix), " +
+				"or someone else's pull request sitting idle (a notice in the Inbox with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
+			InputSchema: object([]string{"name", "kind"}, guardProps),
+			Annotations: writes,
+			run:         addGuard,
+		},
+		tool{
+			Name:        "edit_guard",
+			Title:       "Change a guard",
+			Description: "Change what a guard says: only what is given changes; its kind stays. Only when the user asks.",
+			InputSchema: object([]string{"id"}, edit),
+			Annotations: idempotent,
+			run:         editGuard,
+		},
+		tool{
+			Name:        "switch_guard",
+			Title:       "Turn a guard on or off",
+			Description: "Turn a guard on or off. Only when the user asks.",
+			InputSchema: object([]string{"id", "on"}, map[string]any{"id": str(guardArg), "on": boolean("On or off.")}),
+			Annotations: idempotent,
+			run:         switchGuard,
+		},
+		tool{
+			Name:        "delete_guard",
+			Title:       "Remove a guard",
+			Description: "Remove a guard and its history; the tasks it made stay. Only when the user asks.",
+			InputSchema: object([]string{"id"}, map[string]any{"id": str(guardArg)}),
+			Annotations: stops,
+			run:         deleteGuard,
+		},
+	)
+}
+
+// guardView is a guard as the user reads it: its repositories as owner/name, and the plan's threshold its tasks never
+// pass.
+type guardView struct {
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	Kind    string         `json:"kind"`
+	Repos   []string       `json:"repos"`
+	Start   string         `json:"start"`
+	Cap     int            `json:"cap,omitempty"`
+	Machine string         `json:"machine"`
+	On      bool           `json:"on"`
+	Source  string         `json:"source,omitempty"`
+	Days    int            `json:"days,omitempty"`
+	Plan    int            `json:"plan_percent,omitempty"`
+	Problem string         `json:"problem,omitempty"`
+	Last    *guardRunView  `json:"last,omitempty"`
+	Runs    []guardRunView `json:"runs,omitempty"`
+	Created time.Time      `json:"created"`
+}
+
+// guardRunView is one time a guard went off: what about, and what it did, with where its task stands.
+type guardRunView struct {
+	Seq     int64     `json:"seq"`
+	At      time.Time `json:"at"`
+	Repo    string    `json:"repo,omitempty"`
+	Outcome string    `json:"outcome"`
+	Subject string    `json:"subject,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
+	Who     string    `json:"who,omitempty"`
+	URL     string    `json:"url,omitempty"`
+	Task    string    `json:"task,omitempty"`
+	State   string    `json:"state,omitempty"`
+	PR      string    `json:"pr,omitempty"`
+	PRState string    `json:"pr_state,omitempty"`
+}
+
+func (s *Server) guardRunView(r store.GuardRun) guardRunView {
+	v := guardRunView{Seq: r.Seq, At: r.At, Repo: r.Repo, Outcome: r.Outcome, Subject: r.Subject, Detail: r.Detail, Who: r.Who, URL: r.URL, Task: r.Task}
+	if r.Task != "" {
+		if t, err := s.Store.Get(r.Task); err == nil {
+			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
+		} else {
+			v.State = "removed"
+		}
+	}
+	return v
+}
+
+// planPercent is the share of the plan at which kamar starts no new task, the lower of its two windows'.
+func (s *Server) planPercent() int {
+	p := s.Pause.FiveHour
+	if w := s.Pause.SevenDay; w > 0 && (p == 0 || w < p) {
+		p = w
+	}
+	return int(p*100 + 0.5)
+}
+
+func (s *Server) guardView(ctx context.Context, g store.Guard, runs int) (guardView, error) {
+	v := guardView{ID: g.ID, Name: g.Name, Kind: g.Kind, Repos: []string{}, Start: string(g.Start), Cap: g.Cap, Machine: g.Machine, On: g.On,
+		Source: g.Source, Days: g.Days, Created: g.Created}
+	if g.Start != store.Notify {
+		v.Plan = s.planPercent()
+	}
+	for _, src := range g.Repos {
+		v.Repos = append(v.Repos, s.repoOf(ctx, src))
+	}
+	if g.On {
+		v.Problem, _, _ = s.Store.Flag(guard.Problem(g.ID))
+	}
+	list, err := s.Store.GuardRuns(g.ID, max(runs, 1))
+	if err != nil {
+		return v, err
+	}
+	if len(list) > 0 {
+		last := s.guardRunView(list[0])
+		v.Last = &last
+	}
+	if runs > 1 {
+		v.Runs = []guardRunView{}
+		for _, r := range list {
+			v.Runs = append(v.Runs, s.guardRunView(r))
+		}
+	}
+	return v, nil
+}
+
+// guardInScope says whether a guard looks at a repository of the server's project.
+func (s *Server) guardInScope(ctx context.Context, g store.Guard) bool {
+	if len(g.Repos) == 0 {
+		return true
+	}
+	for _, src := range g.Repos {
+		if s.inScope(ctx, src, "") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) guard(ctx context.Context, ref string) (store.Guard, error) {
+	g, err := s.Store.GetGuard(ref)
+	if err != nil {
+		return g, err
+	}
+	if !s.guardInScope(ctx, g) {
+		return g, fmt.Errorf("%w: %s", store.ErrNoGuard, ref)
+	}
+	return g, nil
+}
+
+func listGuards(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	all, err := s.Store.Guards()
+	if err != nil {
+		return nil, err
+	}
+	out := []guardView{}
+	for _, g := range all {
+		if !s.guardInScope(ctx, g) {
+			continue
+		}
+		v, err := s.guardView(ctx, g, 1)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func getGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	g, err := s.guard(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.guardView(ctx, g, 30)
+}
+
+type guardArgs struct {
+	ID      string    `json:"id"`
+	Name    *string   `json:"name"`
+	Kind    string    `json:"kind"`
+	Repos   *[]string `json:"repos"`
+	Start   *string   `json:"start"`
+	Cap     *int      `json:"cap"`
+	Machine *string   `json:"machine"`
+	Source  *string   `json:"source"`
+	Days    *int      `json:"days"`
+	On      *bool     `json:"on"`
+}
+
+// applyGuard puts what a says on g.
+func (s *Server) applyGuard(ctx context.Context, g *store.Guard, a guardArgs) error {
+	if a.Name != nil {
+		g.Name = *a.Name
+	}
+	if a.Repos != nil {
+		g.Repos = []string{}
+		for _, ref := range *a.Repos {
+			if strings.TrimSpace(ref) == "" {
+				continue
+			}
+			r, err := s.configured(ctx, ref)
+			if err != nil {
+				return err
+			}
+			g.Repos = append(g.Repos, r.Source)
+		}
+	}
+	if a.Start != nil {
+		start, err := store.ParseGuardStart(*a.Start)
+		if err != nil {
+			return err
+		}
+		g.Start = start
+	}
+	if a.Cap != nil {
+		g.Cap = *a.Cap
+	}
+	if a.Machine != nil {
+		m := strings.TrimSpace(*a.Machine)
+		if m != "" && !strings.EqualFold(m, "server") {
+			name, err := s.Machine(m)
+			if err != nil {
+				return err
+			}
+			m = name
+		} else if m != "" {
+			m = "server"
+		}
+		g.Machine = m
+	}
+	if a.Source != nil {
+		g.Source = strings.TrimSpace(*a.Source)
+		if _, ok := s.Config.Get().Tracker(g.Source); g.Source != "" && !ok {
+			var names []string
+			for _, t := range s.Config.Get().Errors {
+				names = append(names, t.Name)
+			}
+			if len(names) == 0 {
+				return errors.New("kamar.yaml has no error trackers yet: add one under error_trackers, or in Settings")
+			}
+			return fmt.Errorf("%q is not an error tracker of kamar.yaml, which are %s", g.Source, strings.Join(names, ", "))
+		}
+	}
+	if a.Days != nil {
+		g.Days = *a.Days
+	}
+	if a.On != nil {
+		g.On = *a.On
+	}
+	return nil
+}
+
+func addGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a guardArgs
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	g := store.NewGuard(strings.ToLower(strings.TrimSpace(a.Kind)))
+	if g.Start == "" {
+		return nil, fmt.Errorf("kind %q: say %s", a.Kind, strings.Join(store.GuardKinds, ", "))
+	}
+	if err := s.applyGuard(ctx, &g, a); err != nil {
+		return nil, err
+	}
+	g, err := s.Store.AddGuard(g)
+	if err != nil {
+		return nil, err
+	}
+	return s.guardView(ctx, g, 1)
+}
+
+func editGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a guardArgs
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	g, err := s.guard(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.applyGuard(ctx, &g, a); err != nil {
+		return nil, err
+	}
+	if err := s.Store.UpdateGuard(g); err != nil {
+		return nil, err
+	}
+	return s.guardView(ctx, g, 1)
+}
+
+func switchGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+		On *bool  `json:"on"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if a.On == nil {
+		return nil, errors.New("say on true or false")
+	}
+	return editGuard(ctx, s, mustJSON(map[string]any{"id": a.ID, "on": *a.On}))
+}
+
+func deleteGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	g, err := s.guard(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Store.DeleteGuard(g.ID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": g.ID, "removed": true}, nil
+}
+
+// guardNotice is a time a guard went off in the last week, as the Inbox tells it.
+type guardNotice struct {
+	guardRunView
+	Guard string `json:"guard"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Days  int    `json:"days,omitempty"`
+}
+
+// guardNotices are the times the guards went off since since, newest first, of the repositories of the server's
+// project that are still kamar's.
+func (s *Server) guardNotices(ctx context.Context, since time.Time) ([]guardNotice, error) {
+	runs, err := s.Store.GuardRunsSince(since)
+	if err != nil {
+		return nil, err
+	}
+	guards := map[string]store.Guard{}
+	var out []guardNotice
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		g, ok := guards[r.Guard]
+		if !ok {
+			if g, err = s.Store.GetGuard(r.Guard); err != nil {
+				continue
+			}
+			guards[r.Guard] = g
+		}
+		if r.Repo != "" && (!s.inScope(ctx, "", r.Repo) || !s.isConfigured(ctx, r.Repo)) {
+			continue
+		}
+		out = append(out, guardNotice{guardRunView: s.guardRunView(r), Guard: g.ID, Name: g.Name, Kind: g.Kind, Days: g.Days})
+	}
+	return out, nil
+}
