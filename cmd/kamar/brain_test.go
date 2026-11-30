@@ -64,9 +64,13 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	a, _ := st.BrainFile("me/a.md")
 	st.PutBrain("me/a.md", []byte(note("a", "edited on kamar")), a.Sha, "app", "edit")
 	write("projects/k/b.md", note("b", "edited here"))
+	// The note that came down has the shelf's index, written by hand, written again from the notes: it goes up too.
 	out, err = execute(t, "brain", "sync", "--dir", brain)
-	if err != nil || !strings.Contains(out, "1 down, 1 up") {
+	if err != nil || !strings.Contains(out, "1 down, 2 up") {
 		t.Fatalf("the second sync: %v\n%s", err, out)
+	}
+	if idx, _ := st.BrainFile("me/MEMORY.md"); !strings.HasSuffix(string(idx.Content), "-->\n## Preferences\n- a — d\n") {
+		t.Errorf("the index written again from the notes, on kamar =\n%s", idx.Content)
 	}
 	if got, _ := os.ReadFile(filepath.Join(brain, "me/a.md")); !strings.Contains(string(got), "edited on kamar") {
 		t.Errorf("what kamar changed did not come down: %s", got)
@@ -100,18 +104,20 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 		t.Errorf("a note removed here is still on kamar: %v", err)
 	}
 
-	// A note approved in the app and one written here change the shelf's index on both sides: both lines stay.
+	// A note approved in the app and one written here change the shelf's index on both sides: it is written again
+	// from the notes, which has both.
 	idx, _ := st.BrainFile("me/MEMORY.md")
 	st.PutBrain("me/approved.md", []byte(note("approved", "from the app")), "", "app", "approve")
 	st.PutBrain("me/MEMORY.md", []byte(string(idx.Content)+"- [approved](approved.md) — d\n"), idx.Sha, "app", "approve")
 	write("me/c.md", note("c", "written here"))
 	write("me/MEMORY.md", "- [a](a.md) — d\n- [c](c.md) — d\n")
 	out, err = execute(t, "brain", "sync", "--dir", brain)
-	if err != nil || !strings.Contains(out, "both lists are joined") {
+	if err != nil || !strings.Contains(out, "written again from the notes") {
 		t.Fatalf("a sync where the index changed on both sides: %v\n%s", err, out)
 	}
-	want := "- [a](a.md) — d\n- [c](c.md) — d\n- [approved](approved.md) — d\n"
-	if got, _ := os.ReadFile(filepath.Join(brain, "me/MEMORY.md")); string(got) != want {
+	got, _ := os.ReadFile(filepath.Join(brain, "me/MEMORY.md"))
+	want := string(got)
+	if !strings.HasSuffix(want, "-->\n## Preferences\n- a — d\n- approved — d\n- c — d\n") {
 		t.Errorf("the joined index here =\n%s", got)
 	}
 	if idx, _ := st.BrainFile("me/MEMORY.md"); string(idx.Content) != want {

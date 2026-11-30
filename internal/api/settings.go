@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -147,6 +148,7 @@ type chatView struct {
 type brainUpkeepView struct {
 	On          bool `json:"on"`
 	FixesPerDay int  `json:"fixes_per_day"`
+	IndexKB     int  `json:"index_kb"`
 }
 
 type notifyView struct {
@@ -172,7 +174,7 @@ type whoSeen struct {
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
-		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0)},
+		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0), IndexKB: c.Brain.IndexBytes() >> 10},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Deps: config.DefaultDeps, ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil},
@@ -511,6 +513,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			gen = nil
 		}
 	}
+	if b := in.Brain; b != nil && b.IndexKB != 0 && (b.IndexKB < config.MinIndexKB || b.IndexKB > config.MaxIndexKB) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("each shelf's index takes %d to %d KB", config.MinIndexKB, config.MaxIndexKB))
+		return
+	}
+	indexWas := s.Config.Get().Brain.IndexBytes()
 	s.changeSettings(w, r, func(c *config.Config) error {
 		if in.Gen != nil {
 			c.Diff.Generated = gen
@@ -631,10 +638,22 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if in.Brain != nil {
-			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: min(max(in.Brain.FixesPerDay, 0), 50)}
+			kb := c.Brain.IndexKB
+			switch {
+			case in.Brain.IndexKB == config.DefaultIndexKB:
+				kb = 0
+			case in.Brain.IndexKB > 0:
+				kb = in.Brain.IndexKB
+			}
+			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: min(max(in.Brain.FixesPerDay, 0), 50), IndexKB: kb}
 		}
 		return nil
 	})
+	if size := s.Config.Get().Brain.IndexBytes(); size != indexWas {
+		if _, err := s.brain().Reindex(writer(r), size); err != nil {
+			log.Printf("writing the shelves' indexes again: %v", err)
+		}
+	}
 }
 
 type foundView struct {

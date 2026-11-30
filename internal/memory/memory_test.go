@@ -45,7 +45,7 @@ func TestNotesKeepTheirShelfsIndexInStep(t *testing.T) {
 	if err != nil || p != "projects/kamar/servidor-de-kamar.md" {
 		t.Fatalf("Create = %q, %v", p, err)
 	}
-	if got := index(t, b, "kamar"); got != "- [servidor-de-kamar](servidor-de-kamar.md) — El servidor de Kamar en su Proxmox\n" {
+	if got := index(t, b, "kamar"); !strings.HasSuffix(got, "-->\n## References\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n") {
 		t.Errorf("the index once the note was written: %q", got)
 	}
 	if _, err := b.Create("kamar", []byte(servidor), "app"); err == nil {
@@ -62,7 +62,7 @@ func TestNotesKeepTheirShelfsIndexInStep(t *testing.T) {
 	if _, err := b.Save(p, []byte(edited), d.Sha, "app"); err != nil {
 		t.Fatal(err)
 	}
-	if got := index(t, b, "kamar"); !strings.Contains(got, "— El servidor de Kamar en su Proxmox, tras Access") || strings.Count(got, "\n") != 1 {
+	if got := index(t, b, "kamar"); !strings.Contains(got, "— El servidor de Kamar en su Proxmox, tras Access") || strings.Count(got, "\n- ") != 1 {
 		t.Errorf("the index once the description changed: %q", got)
 	}
 	if found, _ := b.Notes("", false, "detras de cloudflare"); len(found) != 1 {
@@ -77,7 +77,7 @@ func TestNotesKeepTheirShelfsIndexInStep(t *testing.T) {
 	if len(shelves) != 2 || shelves[1].ID != "kamar" || shelves[1].Archived != 1 || shelves[1].Notes != 0 {
 		t.Errorf("shelves: %+v", shelves)
 	}
-	if back, err := b.Archive(archived, false, "app"); err != nil || back != p || !strings.Contains(index(t, b, "kamar"), "servidor-de-kamar.md") {
+	if back, err := b.Archive(archived, false, "app"); err != nil || back != p || !strings.Contains(index(t, b, "kamar"), "- servidor-de-kamar — ") {
 		t.Fatalf("bringing it back: %q %v", back, err)
 	}
 	if err := b.Remove(p, "app"); err != nil || index(t, b, "kamar") != "" {

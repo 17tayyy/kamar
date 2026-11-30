@@ -568,7 +568,9 @@ export interface Settings {
   inbox_review: ReviewSettings;
   // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
-  brain: { on: boolean; fixes_per_day: number };
+  // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
+  // MEMORY.md, which kamar writes from the notes, may take.
+  brain: { on: boolean; fixes_per_day: number; index_kb: number };
   // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
   fold_lines: number;
   // generated are the globs of the files the Changes tab closes by default.
