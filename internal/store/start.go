@@ -16,6 +16,8 @@ type Start string
 const (
 	Manual Start = "manual"
 	Auto   Start = "auto"
+	// Ask is a task a scheduled task made that waits for the user's OK in the Inbox: only they start it.
+	Ask Start = "ask"
 )
 
 // ParseStart reads a start mode as the apps and tools give it; empty is manual.

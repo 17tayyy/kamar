@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -83,6 +84,8 @@ type Task struct {
 	After    []string  `json:",omitempty"`
 	Position int       `json:",omitempty"`
 	Demoted  *Demotion `json:",omitempty"`
+	// Schedule is the scheduled task that made it, if one did; it goes ahead of the rest in the backlog and the queue.
+	Schedule string `json:",omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -91,6 +94,8 @@ var ErrNotFound = errors.New("no such task")
 // Store is the database.
 type Store struct {
 	db *sql.DB
+	// firing keeps two runs of a scheduled task from making a task each at once.
+	firing sync.Mutex
 }
 
 // DB is the database itself, for what keeps tables of its own in it, such as the vault of secrets.
@@ -422,7 +427,30 @@ ALTER TABLE tasks ADD COLUMN start_mode TEXT NOT NULL DEFAULT 'manual';
 ALTER TABLE tasks ADD COLUMN after_tasks TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE tasks ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN demoted TEXT NOT NULL DEFAULT '';
-UPDATE tasks SET position = rowid;`}
+UPDATE tasks SET position = rowid;`, `
+CREATE TABLE schedules (
+	id         TEXT PRIMARY KEY,
+	name       TEXT NOT NULL,
+	source     TEXT NOT NULL,
+	text       TEXT NOT NULL,
+	timing     TEXT NOT NULL,
+	start_mode TEXT NOT NULL,
+	machine    TEXT NOT NULL DEFAULT '',
+	enabled    INTEGER NOT NULL DEFAULT 1,
+	next_at    TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE TABLE schedule_runs (
+	seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+	schedule TEXT NOT NULL,
+	at       TEXT NOT NULL,
+	by       TEXT NOT NULL,
+	task     TEXT NOT NULL DEFAULT '',
+	skipped  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX schedule_runs_schedule ON schedule_runs(schedule, seq);
+ALTER TABLE tasks ADD COLUMN schedule TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -479,7 +507,7 @@ func (s *Store) Add(t Task) (Task, error) {
 	if t.State != Backlog {
 		t.State = Queued
 	}
-	if t.Start != Auto {
+	if t.Start != Auto && t.Start != Ask {
 		t.Start = Manual
 	}
 	after, err := s.checkAfter("", t.After)
@@ -488,12 +516,16 @@ func (s *Store) Add(t Task) (Task, error) {
 	}
 	t.After = after
 	t.Created = time.Now().UTC().Truncate(time.Second)
+	place := `(SELECT coalesce(max(position), 0) + 1 FROM tasks)`
+	if t.Schedule != "" {
+		place = `(SELECT coalesce(min(position), 1) - 1 FROM tasks)`
+	}
 	for range 5 {
 		t.ID = newID()
-		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM tasks)) RETURNING position`,
+		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After)).Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -506,7 +538,7 @@ func (s *Store) Add(t Task) (Task, error) {
 func (s *Store) Claim() (Task, bool, error) {
 	now := stamp(time.Now())
 	row := s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = ?, `+firstStart+` WHERE id =
-		(SELECT id FROM tasks WHERE state = ? AND machine = '' ORDER BY created_at, rowid LIMIT 1) RETURNING `+columns,
+		(SELECT id FROM tasks WHERE state = ? AND machine = '' ORDER BY schedule = '', created_at, rowid LIMIT 1) RETURNING `+columns,
 		Running, now, os.Getpid(), now, Queued)
 	t, err := scan(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -520,7 +552,7 @@ func (s *Store) Claim() (Task, bool, error) {
 func (s *Store) ClaimFor(machine, worker string) (Task, bool, error) {
 	now := stamp(time.Now())
 	row := s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = 0, worker = ?, lease = ?, `+firstStart+` WHERE id =
-		(SELECT id FROM tasks WHERE state = ? AND machine = ? AND machine != '' ORDER BY created_at, rowid LIMIT 1) RETURNING `+columns,
+		(SELECT id FROM tasks WHERE state = ? AND machine = ? AND machine != '' ORDER BY schedule = '', created_at, rowid LIMIT 1) RETURNING `+columns,
 		Running, now, worker, now, now, Queued, machine)
 	t, err := scan(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -716,7 +748,7 @@ func (s *Store) TakeBack(id, reply string, finished time.Time) (bool, error) {
 
 // Next is the queued task that runs next on the computer called machine, kamar's server when empty, without taking it.
 func (s *Store) Next(machine string) (Task, bool, error) {
-	t, err := scan(s.db.QueryRow(`SELECT `+columns+` FROM tasks WHERE state = ? AND machine = ? ORDER BY created_at, rowid LIMIT 1`, Queued, machine))
+	t, err := scan(s.db.QueryRow(`SELECT `+columns+` FROM tasks WHERE state = ? AND machine = ? ORDER BY schedule = '', created_at, rowid LIMIT 1`, Queued, machine))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
 	}
@@ -984,7 +1016,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule`
 
 type scanner interface{ Scan(...any) error }
 
@@ -994,7 +1026,7 @@ func scan(row scanner) (Task, error) {
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule); err != nil {
 		return t, err
 	}
 	_ = json.Unmarshal([]byte(after), &t.After)

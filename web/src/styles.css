@@ -17126,3 +17126,384 @@ a.ch-said-chip:hover {
     display: none;
   }
 }
+
+/* Scheduled tasks: the tab of Work, with the list on the left and the panel that edits one on the right. */
+.sch-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.sch-page.editing {
+  grid-template-columns: minmax(0, 1fr) 420px;
+}
+
+.sch-list {
+  padding: 6px 8px 24px;
+}
+
+.sch-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 14px 14px 8px;
+  font-size: 13px;
+  font-weight: var(--w-semi);
+}
+
+.sch-group-hint {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+}
+
+.sch-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background var(--d2) var(--ease);
+}
+
+.sch-row:hover {
+  background: var(--hover);
+  transition-duration: 0s;
+}
+
+.sch-row.on,
+.sch-row.ctx-on {
+  background: var(--active);
+}
+
+.sch-row:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+
+.sch-switch.on {
+  background: var(--green);
+}
+
+.sch-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.sch-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+
+.sch-name {
+  overflow: hidden;
+  font-weight: var(--w-semi);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sch-repo {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 var(--hair) var(--line-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.sch-sub {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sch-sub b {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.sch-end {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  max-width: 44%;
+  font-size: 12px;
+  text-align: right;
+}
+
+.sch-last {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sch-last .ui-dot {
+  flex: none;
+}
+
+.sch-next {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.sch-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: var(--hair) solid var(--line);
+  background: var(--panel);
+}
+
+.sch-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 14px 16px 10px;
+}
+
+.sch-head-icon {
+  color: var(--accent);
+}
+
+.sch-head-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: var(--w-semi);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sch-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 24px;
+  overflow: auto;
+}
+
+.sch-label {
+  margin: 12px 0 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: var(--w-semi);
+}
+
+.sch-input {
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 var(--hair) var(--line);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sch-input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--accent-line);
+}
+
+.sch-text {
+  min-height: 84px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sch-body .select {
+  width: 100%;
+}
+
+.seg.sch-seg {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  width: 100%;
+}
+
+.seg.sch-seg button {
+  justify-content: center;
+}
+
+.sch-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.sch-days button {
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: var(--hover);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.sch-days button.on {
+  background: var(--text);
+  color: var(--panel);
+  font-weight: var(--w-semi);
+}
+
+.sch-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 8px;
+}
+
+.sch-when label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.sch-when .sch-num {
+  width: 70px;
+}
+
+.sch-when .sch-time {
+  width: 136px;
+}
+
+.sch-when .select {
+  width: auto;
+}
+
+.sch-zone,
+.sch-hint {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sch-zone {
+  margin-top: 6px;
+}
+
+.sch-hint {
+  margin-top: 5px;
+}
+
+.sch-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 16px;
+  margin: 18px 0 4px;
+  font-size: 12.5px;
+}
+
+.sch-facts dt {
+  align-self: start;
+  padding-top: 5px;
+  color: var(--text-2);
+}
+
+.sch-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.sch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: var(--hair) solid var(--line);
+}
+
+.sch-save {
+  margin-left: auto;
+}
+
+.sch-runs-title {
+  margin-top: 22px;
+}
+
+.sch-run {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12.5px;
+}
+
+.sch-run .ui-dot {
+  flex: none;
+  transform: translateY(-1px);
+}
+
+.sch-run-what {
+  flex: 1;
+  min-width: 0;
+}
+
+.sch-run-at {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ib-sched-ask {
+  margin: 12px 0;
+  color: var(--text-2);
+}
+
+@media (max-width: 820px) {
+  .sch-page.editing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sch-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    border-left: none;
+  }
+
+  .sch-row {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  .sch-end {
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    max-width: none;
+    padding-left: 46px;
+    text-align: left;
+  }
+
+  .sch-title .ui-chip {
+    display: none;
+  }
+}

@@ -137,8 +137,11 @@ func newAddCmd() *cobra.Command {
 // startsText says how a task of the backlog starts.
 func startsText(start store.Start, after []string) string {
 	how := "started by hand"
-	if start == store.Auto {
+	switch start {
+	case store.Auto:
 		how = "starting on its own"
+	case store.Ask:
+		how = "waiting for your OK in the Inbox"
 	}
 	if len(after) > 0 {
 		how += " after " + strings.Join(after, ", ")

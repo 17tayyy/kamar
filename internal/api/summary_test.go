@@ -173,10 +173,14 @@ func TestSummaryCountsAsTheInbox(t *testing.T) {
 	at := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	raw, _ := json.Marshal(suggestion{State: "ready", Setup: "make", At: at})
 	st.SetFlag(suggestKey("/code/api"), string(raw))
-	if n := k.s.waitingCount(ctx); n != 3 {
-		t.Fatalf("%d wait, not the task that needs the user, the proposal and the setup", n)
+	asks, err := st.Add(store.Task{Source: "/code/api", Text: "Weekly review", State: store.Backlog, Start: store.Ask, Schedule: "s1"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code, body := k.do("POST", "/api/inbox/marks", `{"gone":["proposal:`+p.ID+`","setup:/code/api:2026-11-25T10:00:00Z"]}`); code != 200 {
+	if n := k.s.waitingCount(ctx); n != 4 {
+		t.Fatalf("%d wait, not the task that needs the user, the proposal, the setup and the task that waits for the OK", n)
+	}
+	if code, body := k.do("POST", "/api/inbox/marks", `{"gone":["proposal:`+p.ID+`","setup:/code/api:2026-11-25T10:00:00Z","scheduled:`+asks.ID+`"]}`); code != 200 {
 		t.Fatalf("taking them off the inbox: %d %s", code, body)
 	}
 	if n := k.s.waitingCount(ctx); n != 1 {

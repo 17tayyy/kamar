@@ -53,9 +53,50 @@ export interface TaskLine {
   after?: string[];
   position?: number;
   demoted?: { after: string; state: TaskState | ""; at: string };
+  // scheduled is the scheduled task that made it, when one did.
+  scheduled?: { id: string; name?: string };
 }
 
-export type StartMode = "manual" | "auto";
+// StartMode is how a task of the backlog starts; ask is one a scheduled task made that waits for the user's OK.
+export type StartMode = "manual" | "auto" | "ask";
+
+// When is how often a scheduled task comes due, in the time zone of the settings.
+export interface When {
+  kind: "week" | "month" | "every";
+  days?: string[];
+  day?: number;
+  at?: string;
+  every?: string;
+}
+
+// ScheduleRun is one time a scheduled task ran: the task it made and where it stands, or why it made none.
+export interface ScheduleRun {
+  at: string;
+  by: "time" | "hand";
+  task?: string;
+  state?: TaskState | "removed";
+  pr?: string;
+  pr_state?: "open" | "draft" | "merged" | "closed";
+  skipped?: string;
+}
+
+// Schedule is work kamar makes a task of on its own each time it comes due; machine "" is the one of the settings.
+export interface Schedule {
+  id: string;
+  name: string;
+  repo: string;
+  task: string;
+  when: When;
+  when_text: string;
+  zone: string;
+  start: "auto" | "ask";
+  machine: string;
+  on: boolean;
+  next?: string;
+  last?: ScheduleRun;
+  runs?: ScheduleRun[];
+  created: string;
+}
 
 // Autostart is whether the factory works alone, which tasks it starts on its own, and where while their computer is off.
 export interface Autostart {
@@ -72,7 +113,7 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "slot";
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -489,6 +530,8 @@ export interface Status {
   backlog: number;
   // demoted are the automatic tasks of the backlog that went back to manual in the last week.
   demoted?: TaskLine[];
+  // asking_ok are the tasks scheduled tasks made that wait for the user's OK to start.
+  asking_ok?: TaskLine[];
   ended_last_day: TaskLine[];
   proposals_waiting?: Proposal[];
   pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };
