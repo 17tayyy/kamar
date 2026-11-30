@@ -154,7 +154,14 @@ func pendingReads(lines []string) []Read {
 // takes them: those a send that failed left are sent again at a later end. The session that ended forgets its reads
 // once all of them are kept, unless stays, as OpenCode's, which end at every turn: its file keeps the notes counted and
 // whether it searched, for the next turns, until the two days the state of a session lasts.
+// Only one end sends at a time, so that two ending together do not send the same reads twice; one that cannot have
+// its turn in time leaves its reads for a later end.
 func sendReads(ctx context.Context, brain, ended string, stays bool, to ReadsServer) error {
+	unlock, ok := lockReads(brain)
+	if !ok {
+		return nil
+	}
+	defer unlock()
 	entries, _ := os.ReadDir(filepath.Join(brain, ".kamar", readsDir))
 	var errs []error
 	for _, e := range entries {
@@ -190,6 +197,36 @@ func sendReads(ctx context.Context, brain, ended string, stays bool, to ReadsSer
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// How long an end waits for another to send, and how old a lock is when the end that took it died holding it.
+const (
+	readsWait  = 5 * time.Second
+	readsStale = time.Minute
+)
+
+// lockReads takes the lock of the brain's reads, a file under brain/.kamar/reads that one end at a time makes.
+func lockReads(brain string) (unlock func(), ok bool) {
+	dir := filepath.Join(brain, ".kamar", readsDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, false
+	}
+	lock := filepath.Join(dir, ".lock")
+	for deadline := time.Now().Add(readsWait); ; {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lock) }, true
+		}
+		if info, serr := os.Stat(lock); serr == nil && time.Since(info.ModTime()) > readsStale {
+			os.Remove(lock)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return nil, false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func isNote(rel string) bool {

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 )
 
 type readsSink struct {
@@ -121,5 +123,59 @@ func TestANoteTheIndexListsCountsAsReachedByTheIndex(t *testing.T) {
 	SessionEnd(context.Background(), Input{SessionID: "s1"}, Env{Agent: Claude, Brain: brain, Reads: sink})
 	if len(sink.got) != 1 || sink.got[0].Via != ViaIndex {
 		t.Errorf("a note of the index kamar writes: %+v", sink.got)
+	}
+}
+
+// slowSink keeps what it is sent, taking its time, as a server far away does.
+type slowSink struct {
+	mu  sync.Mutex
+	got []Read
+}
+
+func (s *slowSink) NoteReads(_ context.Context, reads []Read) error {
+	time.Sleep(30 * time.Millisecond)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.got = append(s.got, reads...)
+	return nil
+}
+
+func TestTwoEndsAtOnceSendEachReadOnce(t *testing.T) {
+	brain := readsBrain(t)
+	sink := &slowSink{}
+	read(brain, "a", "alpha", Claude)
+	read(brain, "b", "beta", OpenCode)
+	var wg sync.WaitGroup
+	for _, end := range []struct {
+		session string
+		agent   Agent
+	}{{"a", Claude}, {"b", OpenCode}, {"c", Claude}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			SessionEnd(context.Background(), Input{SessionID: end.session}, Env{Agent: end.agent, Brain: brain, Reads: sink})
+		}()
+	}
+	wg.Wait()
+	if len(sink.got) != 2 {
+		t.Errorf("three ends at once sent %d reads, want the two once each: %+v", len(sink.got), sink.got)
+	}
+	if _, err := os.Stat(filepath.Join(brain, ".kamar", "reads", ".lock")); err == nil {
+		t.Error("the lock stays after the ends")
+	}
+}
+
+func TestAnEndTakesTheLockADeadEndLeft(t *testing.T) {
+	brain := readsBrain(t)
+	lock := filepath.Join(brain, ".kamar", "reads", ".lock")
+	os.MkdirAll(filepath.Dir(lock), 0o755)
+	os.WriteFile(lock, nil, 0o644)
+	old := time.Now().Add(-2 * readsStale)
+	os.Chtimes(lock, old, old)
+	sink := &readsSink{}
+	read(brain, "s1", "alpha", Claude)
+	SessionEnd(context.Background(), Input{SessionID: "s1"}, Env{Agent: Claude, Brain: brain, Reads: sink})
+	if len(sink.got) != 1 {
+		t.Errorf("the read did not go past a stale lock: %+v", sink.got)
 	}
 }
