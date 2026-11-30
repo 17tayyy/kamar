@@ -16,13 +16,15 @@ type proposalView struct {
 	Conversation string       `json:"conversation"`
 	Why          string       `json:"why"`
 	State        string       `json:"state"`
+	ReplacedBy   string       `json:"replaced_by,omitempty"`
 	Items        []store.Item `json:"items"`
 	Created      time.Time    `json:"created"`
 	Decided      *time.Time   `json:"decided,omitempty"`
 }
 
 func proposalOf(p store.Proposal) proposalView {
-	v := proposalView{ID: p.ID, Conversation: p.Conversation, Why: p.Why, State: string(p.State), Items: p.Items, Created: p.Created}
+	v := proposalView{ID: p.ID, Conversation: p.Conversation, Why: p.Why, State: string(p.State), ReplacedBy: p.ReplacedBy,
+		Items: p.Items, Created: p.Created}
 	if v.Items == nil {
 		v.Items = []store.Item{}
 	}
@@ -43,6 +45,15 @@ func (s *Server) proposals(w http.ResponseWriter, r *http.Request) {
 		out = append(out, proposalOf(p))
 	}
 	reply(w, http.StatusOK, out)
+}
+
+func (s *Server) proposal(w http.ResponseWriter, r *http.Request) {
+	p, err := s.Store.GetProposal(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	reply(w, http.StatusOK, proposalOf(p))
 }
 
 func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
