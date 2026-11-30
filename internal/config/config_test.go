@@ -50,8 +50,22 @@ repos:
 	if _, err := LoadFile(write(t, "prompt_notes:\n  min_score: 1\n")); err == nil || !strings.Contains(err.Error(), "prompt_notes") {
 		t.Errorf("notes for a message from a score any common word reaches: %v", err)
 	}
-	if c, err := LoadFile(write(t, "prompt_notes:\n  max: 2\n")); err != nil || c.PromptNotes.Most() != 2 || c.PromptNotes.Score() != DefaultPromptScore {
+	if c, err := LoadFile(write(t, "prompt_notes:\n  max: 2\n")); err != nil || c.PromptNotes.Most() != 2 || c.PromptNotes.Score() != DefaultPromptScore ||
+		c.PromptNotes.Share() != 0.8 {
 		t.Errorf("two notes for a message: %+v, %v", c.PromptNotes, err)
+	}
+	for _, share := range []string{"0.05", "1.5", "-0.2"} {
+		if _, err := LoadFile(write(t, "prompt_notes:\n  best_share: "+share+"\n")); err == nil || !strings.Contains(err.Error(), "best_share") {
+			t.Errorf("best_share %s: %v", share, err)
+		}
+	}
+	if c, err := LoadFile(write(t, "prompt_notes:\n  best_share: 0.5\n")); err != nil || c.PromptNotes.Share() != 0.5 || c.PromptNotes.Score() != DefaultPromptScore {
+		t.Errorf("half the best one's score: %+v, %v", c.PromptNotes, err)
+	}
+	for share, want := range map[float64]float64{0: 0.8, 0.01: 0.1, 3: 1, 0.6: 0.6} {
+		if got := (PromptNotes{BestShare: share}).Share(); got != want {
+			t.Errorf("best_share %g is taken as %g, not %g", share, got, want)
+		}
 	}
 	if _, err := LoadFile(write(t, "repos:\n  - gates: [y]\n")); err == nil || !strings.Contains(err.Error(), "no source") {
 		t.Errorf("a repo without a source: %v", err)

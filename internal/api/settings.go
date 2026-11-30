@@ -144,9 +144,10 @@ type liveView struct {
 // promptNotesView is how many notes of the brain a message of the user brings at most, and from what score; none
 // when off.
 type promptNotesView struct {
-	On       bool    `json:"on"`
-	Max      int     `json:"max"`
-	MinScore float64 `json:"min_score"`
+	On        bool    `json:"on"`
+	Max       int     `json:"max"`
+	MinScore  float64 `json:"min_score"`
+	BestShare float64 `json:"best_share"`
 }
 
 type chatView struct {
@@ -222,7 +223,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
-		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score()},
+		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
+			BestShare: c.PromptNotes.Share()},
 		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
@@ -509,9 +511,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
 		return
 	}
-	if p := in.Prompt; p != nil && (p.Max < 1 || p.Max > config.MaxPromptNotes || p.MinScore < config.MinPromptScore || p.MinScore > config.MaxPromptScore) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a message brings 1 to %d notes, from a score of %d to %d",
-			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore))
+	if p := in.Prompt; p != nil && (p.Max < 1 || p.Max > config.MaxPromptNotes || p.MinScore < config.MinPromptScore || p.MinScore > config.MaxPromptScore ||
+		p.BestShare != 0 && (p.BestShare < config.MinPromptShare || p.BestShare > config.MaxPromptShare)) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a message brings 1 to %d notes, from a score of %d to %d and %g to %g of the best one's",
+			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore, float64(config.MinPromptShare), float64(config.MaxPromptShare)))
 		return
 	}
 	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
@@ -669,6 +672,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if p.MinScore != config.DefaultPromptScore {
 				c.PromptNotes.MinScore = p.MinScore
+			}
+			if p.BestShare != 0 && p.BestShare != config.DefaultPromptShare {
+				c.PromptNotes.BestShare = p.BestShare
 			}
 		}
 		if d := in.Decide; d != nil {
