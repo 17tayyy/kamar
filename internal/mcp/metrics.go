@@ -3,8 +3,11 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -28,13 +31,20 @@ func init() {
 			"estimates at API prices (cost_note): with a subscription plan nobody pays them, they serve to compare. With " +
 			"tasks, each task's own figures. With agents, what each of the agents a task goes through did in the current " +
 			"week (planner, agent of the task, its trial end to end, reviewer, what it learned, reviewer of the notes): " +
-			"what it cost, which adds up to the week's cost_usd, its runs, what it counts and its latest results.",
+			"what it cost, which adds up to the week's cost_usd, its runs, what it counts and its latest results. With " +
+			"brain, whether the notes of the user's brain serve, by shelf: the notes most tasks of the weeks received " +
+			"(in the block their prompt began with or from the hook on files), those no task received in the last " +
+			"unused_weeks weeks, the findings of the reviewer that repeat a note their task had received (a sign the note " +
+			"does not do and a rule should), and of the notes the user's sessions read, how each had reached the session: " +
+			"the hook of the user's messages (prompt), the hook on files (file), a search (search), the shelf's index " +
+			"(index) or none of these (other). It archives nothing: it is for deciding.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
 			"weeks":   integer("How many weeks, the current one and those before it. Default 4, at most 52."),
 			"tasks":   boolean("Also each task's own figures."),
 			"agents":  boolean("Also what each agent did in the current week."),
+			"brain":   boolean("Also how the notes of the brain served, by shelf."),
 		}),
 		Annotations: readOnly,
 		scoped:      true,
@@ -48,6 +58,7 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		Weeks  int    `json:"weeks"`
 		Tasks  bool   `json:"tasks"`
 		Agents bool   `json:"agents"`
+		Brain  bool   `json:"brain"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -60,6 +71,11 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	}
 	now := s.clock()
 	since := metrics.WeekOf(now, time.Local).AddDate(0, 0, -7*(a.Weeks-1))
+	use := s.Config.Get().NoteUse
+	from := since
+	if unused := now.AddDate(0, 0, -7*use.Weeks()); a.Brain && unused.Before(from) {
+		from = unused
+	}
 	tasks, err := s.Store.List(50000)
 	if err != nil {
 		return nil, err
@@ -86,7 +102,7 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	}
 	var ins []metrics.Input
 	for _, t := range tasks {
-		if t.Created.Before(since) {
+		if t.Created.Before(from) {
 			break
 		}
 		name := s.repoOf(ctx, t.Source)
@@ -111,8 +127,48 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if a.Agents {
 		rep.Agents = metrics.AgentsOf(ins, rep.Weeks[0], time.Local)
 	}
+	if a.Brain {
+		if rep.Brain, err = s.brainUse(ctx, ins, a.Repo, since, now, use); err != nil {
+			return nil, err
+		}
+	}
 	if !a.Tasks {
 		rep.Tasks = nil
 	}
 	return rep, nil
+}
+
+// brainUse is how the notes of the brain served the tasks of ins and the user's sessions: of every shelf, or, for a
+// repository or a project, of the shelves of their projects and those the tasks received notes from.
+func (s *Server) brainUse(ctx context.Context, ins []metrics.Input, repo string, since, now time.Time, use config.NoteUse) ([]metrics.ShelfUse, error) {
+	files, err := s.Store.BrainFiles()
+	if err != nil {
+		return nil, err
+	}
+	reads, err := s.Store.NoteReads(since)
+	if err != nil {
+		return nil, err
+	}
+	var shelves []string
+	if repo != "" || s.Project != "" {
+		var names []string
+		for _, in := range ins {
+			names = append(names, in.Repo)
+		}
+		if repo == "" {
+			for _, r := range s.repos() {
+				names = append(names, s.repoOf(ctx, r.Source))
+			}
+		}
+		shelves = append([]string{"me"}, memory.Brain{Store: s.Store}.ShelvesOf(names)...)
+		for _, in := range ins {
+			for _, p := range metrics.Measure(in, time.Local).Received {
+				if shelf, _ := memory.ShelfOf(p); shelf != "" && !slices.Contains(shelves, shelf) {
+					shelves = append(shelves, shelf)
+				}
+			}
+		}
+	}
+	return metrics.BrainUse(ins, metrics.BrainIn{Files: files, Reads: reads, Shelves: shelves, Since: since, Now: now,
+		UnusedWeeks: use.Weeks(), RepeatScore: use.Score()}), nil
 }
