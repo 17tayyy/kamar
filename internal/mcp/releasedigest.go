@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"log"
 	"strings"
 	"time"
 
@@ -42,7 +43,8 @@ type DigestRisk struct {
 func (r DigestRisk) High() bool { return strings.EqualFold(r.Level, "high") }
 
 // ReleaseDigests are the digests of the next releases of kamar's repositories that have releases and do not ship on
-// each merge, of the one repo names, or of all when it is empty.
+// each merge, of the one repo names, or of all when it is empty. A repository kamar cannot read goes in the log and
+// is left out, with the others still there.
 func (s *Server) ReleaseDigests(ctx context.Context, repoRef string) ([]ReleaseDigest, error) {
 	out := []ReleaseDigest{}
 	c := s.Config.Get()
@@ -53,7 +55,8 @@ func (s *Server) ReleaseDigests(ctx context.Context, repoRef string) ([]ReleaseD
 		}
 		v, err := s.nextRelease(ctx, r.Source)
 		if err != nil {
-			return nil, err
+			log.Printf("next release of %s: %v", name, err)
+			continue
 		}
 		if v.After == "" || v.OnMerge {
 			continue

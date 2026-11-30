@@ -223,11 +223,43 @@ func TestTheNextReleaseTurnedOff(t *testing.T) {
 	if code != 200 || strings.Contains(body, `"notify":false`) {
 		t.Fatalf("turning it on: %d %s", code, body)
 	}
+	if k.s.releaseNews(ctx, inMadrid(30, 10, 30)) != 0 || len(ps.take()) != 0 {
+		t.Fatal("turned on again, it told of what came in while it was off")
+	}
+	merge(t, k, 4, inMadrid(30, 10, 40), "", []factory.BriefRisk{{Level: "high", What: "Logins may fail"}})
+	if k.s.releaseNews(ctx, inMadrid(30, 10, 41)) != 1 || len(ps.take()) != 1 {
+		t.Fatal("turned on again, a new high risk is not told")
+	}
 	if code, body := k.do("POST", "/api/settings", `{"notify":{"off":["releases"]}}`); code != 200 {
 		t.Fatalf("turning the notices of releases off: %d %s", code, body)
 	}
+	merge(t, k, 5, inMadrid(30, 10, 50), "", []factory.BriefRisk{{Level: "high", What: "Sessions may end"}})
 	if k.s.releaseNews(ctx, inMadrid(30, 11, 0)); len(ps.take()) != 0 {
 		t.Fatal("a notice reached the phone though the user turned them off")
+	}
+}
+
+func TestARepositoryKamarCannotReadLeavesTheOthers(t *testing.T) {
+	k, ps := releaseKit(t, func(c *config.Config) {
+		c.Notify.Release.Day = config.ReleaseWeeklyOff
+		c.Repos = append(c.Repos, config.Repo{Source: "https://github.com/acme/web", Base: "main"})
+	})
+	ctx := context.Background()
+	old := inMadrid(1, 9, 0)
+	k.s.Store.SaveRelease(store.Release{Repo: "acme/web", Name: "v2.0.0", At: old})
+	k.s.Store.SavePull(store.Pull{Repo: "acme/web", Pull: github.Pull{Number: 1, Title: "Broken", Base: "main", State: "closed", Merged: &old, Updated: old}})
+	if _, err := k.s.Store.DB().Exec(`UPDATE pulls SET files = 'not json' WHERE repo = 'acme/web'`); err != nil {
+		t.Fatal(err)
+	}
+	merge(t, k, 2, inMadrid(20, 9, 0), "", []factory.BriefRisk{{Level: "high", What: "Prices may go wrong"}})
+	if k.s.releaseNews(ctx, inMadrid(20, 10, 0)) != 1 || len(ps.take()) != 1 {
+		t.Fatal("a repository kamar cannot read left the others without notices")
+	}
+	var v struct {
+		Next []mcp.ReleaseDigest `json:"next_releases"`
+	}
+	if err := k.s.callInto(ctx, "what_happened", `{"since":"7d"}`, &v); err != nil || len(v.Next) != 1 || v.Next[0].Repo != "acme/api" {
+		t.Errorf("what_happened with a repository kamar cannot read: %+v %v", v.Next, err)
 	}
 }
 

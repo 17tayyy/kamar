@@ -57,11 +57,10 @@ func (s *Server) releaseNews(ctx context.Context, now time.Time) int {
 	weekly := s.weeklyDue(now, rn, loc)
 	sent := 0
 	for _, d := range digests {
-		if !d.Notify {
-			continue
-		}
+		// What a repository with its notices off would have told is kept as told all the same, so that turning them on
+		// again does not tell of old pull requests as if they had just come in.
 		reason, ok := s.releaseReason(d, rn, now, weekly)
-		if !ok {
+		if !ok || !d.Notify {
 			continue
 		}
 		h := happening{Kind: hRelease, Key: "release:" + d.Repo + "@" + now.UTC().Format(time.RFC3339), URL: d.Page, Repo: d.Repo,

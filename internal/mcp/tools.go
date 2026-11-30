@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path"
 	"regexp"
 	"slices"
@@ -2038,8 +2039,10 @@ func whatHappened(ctx context.Context, s *Server, args json.RawMessage) (any, er
 		return nil, err
 	}
 	v := got.(happenedView)
+	// What happened does not hang on the next releases: without them, it says the rest.
 	if v.NextReleases, err = s.ReleaseDigests(ctx, a.Repo); err != nil {
-		return nil, err
+		log.Printf("what_happened: next releases: %v", err)
+		v.NextReleases = []ReleaseDigest{}
 	}
 	return v, nil
 }
