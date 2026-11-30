@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, X } from "lucide-react";
 import { useState } from "react";
-import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type RoundReason, type Settings, type TaskState } from "../api";
+import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type NoteReadVia, type RoundReason, type Settings, type ShelfUse, type TaskState } from "../api";
 import type { Tone } from "../components/Chip";
 import { tokensTitle } from "../components/Cost";
 import { Empty } from "../components/Empty";
@@ -203,7 +203,7 @@ function listOf(items: string[]): string {
   return items.slice(0, -1).join(", ") + " " + and + " " + last;
 }
 
-type Tab = "summary" | "weeks" | "tasks";
+type Tab = "summary" | "weeks" | "tasks" | "notes";
 
 // Metrics is how far kamar's work goes without a person: the five goals of the week and what keeps it from them, by
 // repository and in cost; week by week; and the week's tasks.
@@ -217,9 +217,10 @@ export function Metrics() {
   const { data, error } = useData<Data>(scoped(`/metrics?tasks=true&weeks=${weeks}&repo=${encodeURIComponent(repo)}`, project));
   const { data: all } = useData<Data>(scoped(`/metrics?weeks=${weeks}`, project));
   const { data: settings } = useData<Settings>("/settings");
-  const repos = [...new Set((all?.summaries || []).map((s) => s.repo).filter(Boolean) as string[])].sort();
   const q = query("tab");
-  const tab: Tab = q === "weeks" || q === "tasks" ? q : "summary";
+  const tab: Tab = q === "weeks" || q === "tasks" || q === "notes" ? q : "summary";
+  const { data: brain, error: brainError } = useData<Data>(tab === "notes" ? scoped(`/metrics?brain=true&weeks=${weeks}&repo=${encodeURIComponent(repo)}`, project) : null);
+  const repos = [...new Set((all?.summaries || []).map((s) => s.repo).filter(Boolean) as string[])].sort();
   const go = (to: Tab) => navigate("/metrics" + (to === "summary" ? "" : "?tab=" + to), true);
   const week = picked && data?.weeks.includes(picked) ? picked : data?.weeks[0] || "";
   const at = data ? data.weeks.indexOf(week) : -1;
@@ -237,7 +238,7 @@ export function Metrics() {
 
   const tabs = (
     <div className="seg" role="tablist">
-      {(["summary", "weeks", "tasks"] as const).map((x) => (
+      {(["summary", "weeks", "tasks", "notes"] as const).map((x) => (
         <button key={x} role="tab" aria-selected={tab === x} className={tab === x ? "on" : ""} onClick={() => go(x)}>
           {t(("metrics.tab." + x) as Key)}
           {x === "tasks" && data && <span className="n">{tasks.length}</span>}
@@ -267,7 +268,10 @@ export function Metrics() {
       <div className="scroll">
         {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
         {!data && !error && <Skeleton />}
-        {empty && <Empty kind="tasks" title={t("metrics.empty")} desc={t("metrics.emptyDesc")} />}
+        {empty && tab !== "notes" && <Empty kind="tasks" title={t("metrics.empty")} desc={t("metrics.emptyDesc")} />}
+        {tab === "notes" && brainError && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: brainError })}</div>}
+        {tab === "notes" && data && !brain && !brainError && <Skeleton />}
+        {tab === "notes" && brain && <BrainSection shelves={brain.brain || []} weeks={brain.weeks.length} />}
         {data && now && !empty && tab === "summary" && (
           <Summary
             now={now}
@@ -620,5 +624,132 @@ function TaskRow({ x }: { x: MetricsTask }) {
         </span>
       )}
     </a>
+  );
+}
+
+const vias: NoteReadVia[] = ["prompt", "file", "search", "index", "other"];
+
+// How many notes of a list a shelf shows before «more».
+const listed = 8;
+
+// BrainSection is whether the notes of the brain serve, by shelf: those most tasks received, those none received in
+// the last weeks, the findings that repeat a note their task had received, and how the notes the user's sessions read
+// had reached them. It archives nothing: it is for deciding.
+function BrainSection({ shelves, weeks }: { shelves: ShelfUse[]; weeks: number }) {
+  if (shelves.length === 0) return <Empty kind="tasks" title={t("metrics.notes.empty")} desc={t("metrics.notes.emptyDesc")} />;
+  return (
+    <div className="cf">
+      <div className="cf-head">
+        <h2>{t("metrics.notes.title")}</h2>
+        <span className="faint">{tn("metrics.notes.sub", weeks)}</span>
+      </div>
+      {shelves.map((s) => (
+        <ShelfCard key={s.shelf} s={s} />
+      ))}
+    </div>
+  );
+}
+
+function ShelfCard({ s }: { s: ShelfUse }) {
+  const [more, setMore] = useState(false);
+  const top = s.received[0]?.tasks || 0;
+  const unused = more ? s.unused : s.unused.slice(0, listed);
+  const share = (n: number) => (s.reads.total ? Math.round((n / s.reads.total) * 100) + " %" : "–");
+  return (
+    <div className="card nu-shelf">
+      <div className="nu-shelf-head">
+        <span className="cf-repo">
+          <RepoMark name={s.shelf} />
+          {s.shelf === "me" ? t("metrics.notes.me") : s.shelf}
+        </span>
+        <span className="faint">
+          {tn("metrics.notes.count", s.notes)} · {t("metrics.notes.receivedBy", { notes: s.received_notes, tasks: s.tasks })}
+        </span>
+      </div>
+      <div className="nu-grid">
+        <div>
+          <div className="cf-sub-head">{t("metrics.notes.most")}</div>
+          {s.received.length === 0 ? (
+            <div className="faint">{t("metrics.notes.noneReceived")}</div>
+          ) : (
+            <div className="cf-parts">
+              {s.received.map((n) => (
+                <div className="cf-part" key={n.path} title={t("metrics.notes.how", { block: n.block, files: n.files })}>
+                  <span className="cf-part-name">{n.name}</span>
+                  <span className="cf-bar">
+                    <span style={{ width: Math.max(2, (n.tasks / top) * 100) + "%" }} />
+                  </span>
+                  <span className="num">{tn("metrics.tasksN", n.tasks)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="cf-sub-head">
+            {tn("metrics.notes.unused", s.unused_weeks)} <span className="n">{s.unused.length}</span>
+          </div>
+          {s.unused.length === 0 ? (
+            <div className="faint">{t("metrics.notes.allUsed")}</div>
+          ) : (
+            <div className="nu-names">
+              {unused.map((n) => (
+                <span className="tag tint" key={n.path} title={n.path}>
+                  {n.name}
+                </span>
+              ))}
+              {s.unused.length > listed && (
+                <button className="cf-more" onClick={() => setMore(!more)}>
+                  {more ? t("metrics.causesLess") : t("metrics.causesMore", { n: s.unused.length - listed })}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="cf-sub-head">
+            {t("metrics.notes.repeated")} <span className="n">{s.repeated.length}</span>
+          </div>
+          {s.repeated.length === 0 ? (
+            <div className="faint">{t("metrics.notes.noRepeats")}</div>
+          ) : (
+            <div className="nu-repeats">
+              {s.repeated.map((r) => (
+                <a className="cf-costly" key={r.task + r.round + r.path + r.problem} {...link("/tasks/" + r.task)}>
+                  <span className="tag tint orange">{r.name}</span>
+                  <span className="m-why">{r.problem}</span>
+                  <span className="faint mono">{r.task}</span>
+                </a>
+              ))}
+              <div className="faint nu-hint">{t("metrics.notes.repeatedHint")}</div>
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="cf-sub-head">
+            {t("metrics.notes.reads")} <span className="n">{s.reads.total}</span>
+          </div>
+          {s.reads.total === 0 ? (
+            <div className="faint">{t("metrics.notes.noReads")}</div>
+          ) : (
+            <>
+              <div className="cf-parts">
+                {vias.map((v) => (
+                  <div className="cf-part" key={v}>
+                    <span className="cf-part-name">{t(("metrics.notes.via." + v) as Key)}</span>
+                    <span className="cf-bar">
+                      <span style={{ width: Math.max(0.5, ((s.reads.via[v] || 0) / s.reads.total) * 100) + "%" }} />
+                    </span>
+                    <span className="num">{s.reads.via[v] || 0}</span>
+                    <span className="num faint">{share(s.reads.via[v] || 0)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="faint nu-hint">{t("metrics.notes.prompted", { n: s.reads.prompted, of: s.reads.total })}</div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

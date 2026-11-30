@@ -29,7 +29,7 @@ func (r Ranked) Relevant() bool { return r.Score >= relevantScore }
 // for the files and folders the text names against its sources and applies_to, and for the words of the text in its
 // name and tags, which count three times as much, and in its description, those few notes use counting more.
 func (b Brain) Rank(text string, shelves []string, repo string) []Ranked {
-	_, project := b.workNotes(shelves, repo)
+	_, project, _ := b.workNotes(shelves, repo)
 	return rank(text, repo, project)
 }
 

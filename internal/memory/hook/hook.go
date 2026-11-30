@@ -45,6 +45,8 @@ type Input struct {
 		PatchText        string `json:"patchText"`
 		WorkingDirectory string `json:"working_directory"`
 		Workdir          string `json:"workdir"`
+		// Note is the note kamar's read_note tool reads, by path or name.
+		Note string `json:"note"`
 	} `json:"tool_input"`
 	// Prompt is the user's message, for UserPromptSubmit; kamar reads it and keeps nothing of it.
 	Prompt string `json:"prompt"`
@@ -58,6 +60,8 @@ type Env struct {
 	Tracker check.Tracker
 	// Server is kamar's server this machine syncs the brain with, or nil when it has none.
 	Server Server
+	// Reads, when set, keeps the notes the sessions read; without it, the Server does, when it can.
+	Reads ReadsServer
 	// Repo, when set, is what kamar knows of the repository the session opens in, for its start.
 	Repo func(ctx context.Context, in Input) string
 }
@@ -289,8 +293,13 @@ func SessionEnd(ctx context.Context, in Input, env Env) error {
 	if env.Agent != OpenCode {
 		forget(env.Brain, in.SessionID)
 	}
+	to := env.Reads
+	if rs, ok := env.Server.(ReadsServer); ok && to == nil {
+		to = rs
+	}
+	readsErr := sendReads(ctx, env.Brain, in.SessionID, env.Agent == OpenCode, to)
 	_, saveErr := skills.Save(skills.Env{Brain: env.Brain, Home: env.Home, Repos: env.Repos})
-	err := errors.Join(saveErr, repos.WriteRemotes(env.Brain, env.Repos), commit(in, env))
+	err := errors.Join(saveErr, readsErr, repos.WriteRemotes(env.Brain, env.Repos), commit(in, env))
 	if env.Server != nil {
 		err = errors.Join(err, env.Server.Push(ctx))
 	}

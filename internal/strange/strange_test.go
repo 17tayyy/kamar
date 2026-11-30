@@ -124,7 +124,7 @@ func TestWhatATaskLearnedWaitsForTheUser(t *testing.T) {
 	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
 	s.Store.PutBrain("projects/api/deploy.md", []byte("---\nname: deploy\ndescription: Deploys on tags\nkind: decision\nscope: project:api\n---\n\nTags.\n"), "", "pc", "push")
 	task, _ := s.Store.Add(store.Task{Source: "https://github.com/acme/api.git", Text: "Retry webhooks"})
-	if notes := s.NotesFor(context.Background(), task); !strings.Contains(notes, "Deploys on tags") {
+	if notes := s.NotesFor(context.Background(), task).Text; !strings.Contains(notes, "Deploys on tags") {
 		t.Errorf("the task's agents would not read the project's notes: %q", notes)
 	}
 	report := `{"Learned":[` +

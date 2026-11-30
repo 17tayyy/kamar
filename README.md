@@ -187,6 +187,13 @@ notify:
   the session, and keeps nothing of the message.
   `prompt_notes.off: true`, or Settings, turns it off; on a computer connected to a server,
   the server's `kamar.yaml` says, as it last told a session that started.
+- Trust, under Notes, says whether the notes serve, by shelf: those most tasks received, in the
+  block their prompt began with or as they touched a file; those no task received in
+  `note_use.unused_weeks` (4) weeks; the reviewer's findings that repeat a note their task had
+  received, scoring `note_use.repeat_score` (6), a sign that a rule should block it; and how the
+  notes your sessions read reached them: with your message, on touching a file, searching or
+  from the index. A session keeps only which notes it read and how, never what you said. kamar
+  archives nothing on its own: the figures are for you to decide.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
   `kamar approve` and `kamar reject`. The notes a task learned for its project are the
   exception: a reviewer that only reads checks each one against the code, the repository's

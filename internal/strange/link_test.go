@@ -62,7 +62,7 @@ func TestARepositoryWithoutProjectIsTiedToTheShelfOfWhatItLearned(t *testing.T) 
 		t.Fatal(err)
 	}
 	next, _ := s.Store.Add(store.Task{Source: errorsSource, Text: "Next"})
-	if notes := s.NotesFor(ctx, next); !strings.Contains(notes, "Retries share one budget") {
+	if notes := s.NotesFor(ctx, next).Text; !strings.Contains(notes, "Retries share one budget") {
 		t.Errorf("the next task of acme/errors does not read the shelf acme: %q", notes)
 	}
 }

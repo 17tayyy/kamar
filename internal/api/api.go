@@ -27,6 +27,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
@@ -84,7 +85,7 @@ type Server struct {
 	// IssueFor, when set, is a task's text as its issue reads now, which a computer's planner reads as the queue's does.
 	IssueFor func(ctx context.Context, t store.Task) string
 	// NotesFor, when set, is what the user's brain says for a task, which a computer's agents read as the queue's do.
-	NotesFor func(ctx context.Context, t store.Task) string
+	NotesFor func(ctx context.Context, t store.Task) memory.Work
 	// BrainFor, when set, is the brain the notes a computer's task learns are judged against, as the queue's are.
 	BrainFor func(ctx context.Context, t store.Task) map[string]string
 	// ShelvesFor, when set, are the shelves of the brain of a computer's task's repository, as the queue's are.
@@ -217,7 +218,7 @@ func (s *Server) Handler() http.Handler {
 
 	paired("GET /api/status", s.tool("status", query("project")))
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project")))
-	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks", "agents")))
+	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks", "agents", "brain")))
 	paired("GET /api/tasks", s.tool("list_tasks", query("state", "repo", "limit", "project", "q", "after")))
 	paired("POST /api/tasks", s.tool("add_task", body))
 	paired("GET /api/tasks/{id}", s.tool("get_task", path("id")))
@@ -333,6 +334,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/brain/linear", s.brainLinear)
 	paired("POST /api/brain/fix", s.fixNote)
 	paired("POST /api/brain/push", s.brainPush)
+	paired("POST /api/brain/reads", s.noteReads)
 	paired("POST /api/issues/take", s.takeIssue)
 
 	paired("POST /api/mcp", s.userMCP)
@@ -696,7 +698,7 @@ func query(names ...string) func(*http.Request) (map[string]any, error) {
 			if v == "" {
 				continue
 			}
-			if n == "tasks" || n == "agents" {
+			if n == "tasks" || n == "agents" || n == "brain" {
 				in[n] = v == "true" || v == "1"
 				continue
 			}

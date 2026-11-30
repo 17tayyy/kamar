@@ -107,7 +107,11 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 		t.Errorf("the scripts of #9 = %+v", files)
 	}
 	notes, err := memory.Brain{Store: s}.Notes("demo", false, "")
-	if err != nil || len(notes) != 2 || notes[0].Pending != "release" || notes[0].Path != got.Note || notes[1].Path != got.Decision || notes[1].Kind != "decision" {
+	byPath := map[string]memory.Summary{}
+	for _, n := range notes {
+		byPath[n.Path] = n
+	}
+	if err != nil || len(notes) != 6 || byPath[got.Note].Pending != "release" || byPath[got.Decision].Kind != "decision" {
 		t.Errorf("the brain's notes = %+v, %v", notes, err)
 	}
 	eight, _ := s.GetPull(got.Repo, 8)
@@ -324,5 +328,35 @@ func TestTheTaskThatMergesByItselfLeavesPhotosAndAVideoToPassThrough(t *testing.
 	}
 	if files := r.Rounds[0].Proofs[0].Files; !slices.Contains(files, "greeting-3-run.webm") {
 		t.Errorf("the first point gives %v as its proof, without the video", files)
+	}
+}
+
+func TestTheSeededNotesServeAsTrustMeasuresThem(t *testing.T) {
+	data := t.TempDir()
+	var out bytes.Buffer
+	if err := run([]string{"--data", data, "--repo", "/src/demo"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var got Seeded
+	json.Unmarshal(out.Bytes(), &got)
+	s, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	srv := &mcp.Server{Store: s, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: "/src/demo"}}})}
+	raw, err := srv.Call(context.Background(), "get_metrics", json.RawMessage(`{"weeks":2,"brain":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := raw.(metrics.Report)
+	if len(rep.Brain) != 2 || rep.Brain[0].Shelf != "demo" || rep.Brain[1].Shelf != "me" {
+		t.Fatalf("the shelves = %+v", rep.Brain)
+	}
+	demo := rep.Brain[0]
+	if demo.Tasks != 5 || len(demo.Received) != 3 || demo.Received[0].Path != got.Decision || demo.Received[0].Tasks != 5 ||
+		len(demo.Unused) != 3 || len(demo.Repeated) != 1 || demo.Repeated[0].Task != got.Tasks["minors"] ||
+		demo.Reads.Total != 8 || demo.Reads.Prompted != 3 {
+		t.Errorf("the shelf demo = %+v", demo)
 	}
 }
