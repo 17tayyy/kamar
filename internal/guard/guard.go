@@ -1,0 +1,197 @@
+// Package guard runs the guards: what kamar does on its own when something happens in the user's repositories, the CI
+// of a main branch going red, a new error in an error tracker, or someone else's pull request sitting idle.
+package guard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// GitHub is how a guard reaches a repository's GitHub, as the watcher does.
+type GitHub func(ctx context.Context, source string) (github.Repo, github.Client, error)
+
+// Runner looks at each guard that is on every Every, a minute unless set, and acts on what it finds. Secrets are the
+// secrets of a repository, by its source, where an error tracker's token is. Pause is the plan's threshold: while
+// the plan is over it, no guard makes a task, and what would make one waits.
+type Runner struct {
+	Store   *store.Store
+	Config  func() config.Config
+	GitHub  GitHub
+	Secrets func(source string) map[string]string
+	Pause   plan.Limits
+	Every   time.Duration
+	HTTP    *http.Client
+	Say     func(string)
+	now     func() time.Time
+	mu      sync.Mutex
+	polled  map[string]time.Time
+	logins  map[string]string
+}
+
+// Day is how long a guard's cap of tasks counts back.
+const Day = 24 * time.Hour
+
+// Problem is the flag that keeps why a guard cannot look now, such as an error tracker with no token.
+func Problem(id string) string { return "guard-problem:" + id }
+
+// Pass looks at each guard that is on, at now.
+func (r *Runner) Pass(ctx context.Context, now time.Time) error {
+	guards, err := r.Store.Guards()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, g := range guards {
+		if !g.On || ctx.Err() != nil {
+			continue
+		}
+		var err error
+		switch g.Kind {
+		case store.GuardCI:
+			err = r.ci(ctx, g, now)
+		case store.GuardErrors:
+			err = r.newErrors(ctx, g, now)
+		case store.GuardStale:
+			err = r.stale(ctx, g, now)
+		}
+		why := ""
+		if err != nil {
+			why = err.Error()
+			errs = append(errs, fmt.Errorf("guard %s: %w", g.Name, err))
+		}
+		if was, _, _ := r.Store.Flag(Problem(g.ID)); was != why {
+			if err := r.Store.SetFlag(Problem(g.ID), why); err != nil {
+				return err
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Run passes every Every until ctx ends.
+func (r *Runner) Run(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := r.Pass(ctx, r.clock()); err != nil && ctx.Err() == nil {
+			r.say("guards: %v", err)
+		}
+		d := r.Every
+		if d <= 0 {
+			d = time.Minute
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(d):
+		}
+	}
+}
+
+// held says why the plan keeps guards from making tasks now, or "".
+func (r *Runner) held(now time.Time) string {
+	u, _, err := r.Store.Usage()
+	if err != nil {
+		return ""
+	}
+	_, why := r.Pause.Wait(u, now)
+	return why
+}
+
+// repos are the repositories of kamar's that a guard looks at.
+func (r *Runner) repos(g store.Guard) []config.Repo {
+	var out []config.Repo
+	for _, rp := range r.config().Repos {
+		if g.Watches(rp.Source) {
+			out = append(out, rp)
+		}
+	}
+	return out
+}
+
+// task is the task a guard makes in a repository, from its base with its gates, where the guard says it runs.
+func (r *Runner) task(g store.Guard, source, text string) (*store.Task, error) {
+	cfg := r.config()
+	for _, rp := range cfg.Repos {
+		if rp.Source == source {
+			return &store.Task{Source: rp.Source, Base: rp.Base, Text: text, Gates: gates.Parse(rp.Gates), WantsPR: true,
+				Machine: queue.MachineOf(cfg, g.Machine)}, nil
+		}
+	}
+	return nil, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(source))
+}
+
+// fire keeps that g went off, and says so.
+func (r *Runner) fire(g store.Guard, run store.GuardRun, task *store.Task, now time.Time) (store.GuardRun, bool, error) {
+	if run.At.IsZero() {
+		run.At = now
+	}
+	got, fresh, err := r.Store.FireGuard(g, run, task, now.Add(-Day))
+	if err != nil || !fresh {
+		return got, fresh, err
+	}
+	switch got.Outcome {
+	case store.GuardTask:
+		r.say("guard %s on %s made task %s: %s", g.Name, got.Repo, got.Task, got.Subject)
+	case store.GuardCapped:
+		r.say("guard %s on %s made no task, as it made %d today: %s", g.Name, got.Repo, g.Cap, got.Subject)
+	default:
+		r.say("guard %s on %s went off (%s): %s", g.Name, got.Repo, got.Outcome, got.Subject)
+	}
+	return got, fresh, nil
+}
+
+// spanish says whether kamar writes to the user in Spanish, as Strange does.
+func (r *Runner) spanish() bool {
+	l := strings.ToLower(strings.TrimSpace(r.config().Strange.Language))
+	return strings.HasPrefix(l, "es") || strings.HasPrefix(l, "spa")
+}
+
+func (r *Runner) config() config.Config {
+	if r.Config != nil {
+		return r.Config()
+	}
+	return config.Config{}
+}
+
+func (r *Runner) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
+
+func (r *Runner) say(format string, args ...any) {
+	if r.Say != nil {
+		r.Say(fmt.Sprintf(format, args...))
+	}
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(s)
+}

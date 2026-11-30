@@ -118,6 +118,9 @@ type settingsView struct {
 	PullDecisions pullDecisionsView `json:"pull_decisions"`
 	// Autostart is whether the factory works alone, which tasks it starts on its own and where while their computer is off.
 	Autostart config.Autostart `json:"autostart"`
+	// ErrorTrackers are where the guards of new errors read them, with the kinds of tracker kamar reads.
+	ErrorTrackers []config.ErrorTracker `json:"error_trackers"`
+	TrackerKinds  []string              `json:"tracker_kinds"`
 }
 
 // pullDecisionsView is whether kamar asks about the decisions of pull requests, and of which kinds, of All.
@@ -180,10 +183,13 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
-		InboxReview: c.Review.Filled(), Autostart: c.Autostart,
+		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
+	}
+	if v.ErrorTrackers == nil {
+		v.ErrorTrackers = []config.ErrorTracker{}
 	}
 	v.Projects = []projectView{}
 	for _, name := range c.ProjectNames() {
@@ -389,23 +395,24 @@ func (s *Server) changeSettings(w http.ResponseWriter, r *http.Request, change f
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Strange *config.Strange     `json:"strange"`
-		Linear  *config.Linear      `json:"linear"`
-		Notify  *config.Notify      `json:"notify"`
-		Machine *string             `json:"machine"`
-		Learn   *bool               `json:"learn"`
-		Review  *bool               `json:"review_notes"`
-		CIFix   *bool               `json:"ci_fix"`
-		Brain   *brainUpkeepView    `json:"brain"`
-		Chat    *chatView           `json:"chat"`
-		OOM     *int                `json:"oom_score_adj"`
-		Fold    *int                `json:"fold_lines"`
-		Gen     *[]string           `json:"generated"`
-		Live    *liveView           `json:"live_changes"`
-		Ready   *int                `json:"ready_every"`
-		Decide  *pullDecisionsView  `json:"pull_decisions"`
-		Inbox   *config.InboxReview `json:"inbox_review"`
-		Alone   *config.Autostart   `json:"autostart"`
+		Strange *config.Strange        `json:"strange"`
+		Linear  *config.Linear         `json:"linear"`
+		Notify  *config.Notify         `json:"notify"`
+		Machine *string                `json:"machine"`
+		Learn   *bool                  `json:"learn"`
+		Review  *bool                  `json:"review_notes"`
+		CIFix   *bool                  `json:"ci_fix"`
+		Brain   *brainUpkeepView       `json:"brain"`
+		Chat    *chatView              `json:"chat"`
+		OOM     *int                   `json:"oom_score_adj"`
+		Fold    *int                   `json:"fold_lines"`
+		Gen     *[]string              `json:"generated"`
+		Live    *liveView              `json:"live_changes"`
+		Ready   *int                   `json:"ready_every"`
+		Decide  *pullDecisionsView     `json:"pull_decisions"`
+		Inbox   *config.InboxReview    `json:"inbox_review"`
+		Alone   *config.Autostart      `json:"autostart"`
+		Errors  *[]config.ErrorTracker `json:"error_trackers"`
 		Update  *struct {
 			MaxHold string `json:"max_hold"`
 		} `json:"update"`
@@ -599,6 +606,17 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Alone != nil {
 			c.Autostart = *in.Alone
+		}
+		if in.Errors != nil {
+			c.Errors = nil
+			for _, e := range *in.Errors {
+				e.Name, e.URL, e.Token = strings.TrimSpace(e.Name), strings.TrimRight(strings.TrimSpace(e.URL), "/"), strings.TrimSpace(e.Token)
+				e.Project, e.Environment, e.Query, e.Every = strings.TrimSpace(e.Project), strings.TrimSpace(e.Environment), strings.TrimSpace(e.Query), strings.TrimSpace(e.Every)
+				if e.Kind == config.TrackerSentry {
+					e.Kind = ""
+				}
+				c.Errors = append(c.Errors, e)
+			}
 		}
 		if in.Strange != nil {
 			c.Strange = *in.Strange

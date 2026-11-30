@@ -55,6 +55,8 @@ export interface TaskLine {
   demoted?: { after: string; state: TaskState | ""; at: string };
   // scheduled is the scheduled task that made it, when one did.
   scheduled?: { id: string; name?: string };
+  // guard is the guard that made it, when one did.
+  guard?: { id: string; name?: string };
 }
 
 // StartMode is how a task of the backlog starts; ask is one a scheduled task made that waits for the user's OK.
@@ -96,6 +98,65 @@ export interface Schedule {
   last?: ScheduleRun;
   runs?: ScheduleRun[];
   created: string;
+}
+
+// GuardKind is what sets a guard off: the CI of main going red, a new error in an error tracker, or someone else's pull
+// request sitting idle.
+export type GuardKind = "ci" | "errors" | "stale_pulls";
+
+// GuardRun is one time a guard went off: about what, in which repository, and what it did.
+export interface GuardRun {
+  seq: number;
+  at: string;
+  repo?: string;
+  outcome: "task" | "flaky" | "billing" | "told" | "capped";
+  subject?: string;
+  detail?: string;
+  who?: string;
+  url?: string;
+  task?: string;
+  state?: TaskState | "removed";
+  pr?: string;
+  pr_state?: "open" | "draft" | "merged" | "closed";
+}
+
+// Guard is what kamar does on its own when something happens; no repos is every repository of kamar's.
+export interface Guard {
+  id: string;
+  name: string;
+  kind: GuardKind;
+  repos: string[];
+  start: "auto" | "ask" | "notify";
+  cap?: number;
+  machine: string;
+  on: boolean;
+  source?: string;
+  days?: number;
+  plan_percent?: number;
+  problem?: string;
+  last?: GuardRun;
+  runs?: GuardRun[];
+  created: string;
+}
+
+// GuardNotice is a time a guard went off in the last week, as the Inbox tells it.
+export interface GuardNotice extends GuardRun {
+  guard: string;
+  name: string;
+  kind: GuardKind;
+  days?: number;
+}
+
+// ErrorTracker is where the guards of new errors read them; token is the name of a secret of the repository.
+export interface ErrorTracker {
+  name: string;
+  kind?: string;
+  url: string;
+  token: string;
+  project?: string;
+  environment?: string;
+  query?: string;
+  every?: string;
 }
 
 // Autostart is whether the factory works alone, which tasks it starts on its own, and where while their computer is off.
@@ -530,8 +591,10 @@ export interface Status {
   backlog: number;
   // demoted are the automatic tasks of the backlog that went back to manual in the last week.
   demoted?: TaskLine[];
-  // asking_ok are the tasks scheduled tasks made that wait for the user's OK to start.
+  // asking_ok are the tasks scheduled tasks and guards made that wait for the user's OK to start.
   asking_ok?: TaskLine[];
+  // guard_notices are the times the guards went off in the last week, newest first.
+  guard_notices?: GuardNotice[];
   ended_last_day: TaskLine[];
   proposals_waiting?: Proposal[];
   pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };
@@ -608,6 +671,8 @@ export interface Settings {
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
   autostart: Autostart;
+  error_trackers: ErrorTracker[];
+  tracker_kinds: string[];
   inbox_review: ReviewSettings;
   // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };

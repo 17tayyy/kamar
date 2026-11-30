@@ -79,6 +79,29 @@ repos:
   kamar's database: Work, Scheduled, in the app; `kamar schedules` and
   `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of
   `kamar mcp`.
+- Guards have kamar act when something happens. When the CI of a main branch goes red it runs
+  the failed jobs again once: green again, its history keeps it as flaky, with the test the log
+  names; still red, it makes the task to fix it, with the log and the commit that broke it, the
+  first red one after the last green. When GitHub did not start the CI for billing, it only
+  tells. A new error in an error tracker makes a task that looks into it and proposes the fix,
+  waiting for your OK by default; and an open pull request of someone else's that sits idle
+  for some days reaches the Inbox with kamar's brief. Each goes off once for the same thing,
+  makes as many tasks a day in each repository as its cap at most and none while the plan is
+  over kamar's threshold, and tells you in the Inbox and by push. They live with the
+  scheduled tasks: Work, Scheduled and watches, in the app; `kamar guards` and
+  `kamar guard add|edit|on|off|show|rm`; and the `*_guard` tools of `kamar mcp`. Error
+  trackers go in `kamar.yaml`, or in Settings, Error trackers; kamar asks them every few
+  minutes, as their webhooks may not reach a server behind a login, with the issues API of
+  trackers compatible with Sentry, and reads their token from a secret of the repository:
+
+  ```yaml
+  error_trackers:
+    - name: production
+      url: https://errors.example.com
+      token: ERRORS_TOKEN      # a secret of the repository the guard's tasks work on
+      project: "1"             # optional, as are environment, query (is:unresolved) and every (5m)
+      environment: production
+  ```
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
   done with the proof of each point, what stays out and what is decided. It shows on the

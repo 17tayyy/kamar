@@ -1,12 +1,13 @@
-import { CalendarClock, Pencil, Play, Power, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { api, changed, useData, type Machine, type Schedule, type ScheduleRun, type Status, type When } from "../api";
+import { CalendarClock, ChevronDown, Pencil, Play, Power, ShieldAlert, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, changed, useData, type Guard, type Machine, type Schedule, type ScheduleRun, type Status, type When } from "../api";
 import { at as clockAt, shortRepo } from "../format";
 import { locale, t, tn } from "../i18n";
 import { link } from "../router";
 import { Chip } from "./Chip";
 import { contextMenu } from "./ContextMenu";
 import { Empty } from "./Empty";
+import { GuardPanel, GuardRows } from "./Guards";
 import { Select } from "./Select";
 import { Skeleton } from "./Skeleton";
 import { later, toast } from "./Toast";
@@ -57,7 +58,7 @@ function zoneOf(zone?: string): string | undefined {
 const dayOf = (d: Date, timeZone?: string) => d.toLocaleDateString("en-CA", { timeZone });
 
 // dayAt is a moment as a day and its time in the time zone of the settings: today, tomorrow, or the weekday and date.
-function dayAt(when: string, zone?: string): string {
+export function dayAt(when: string, zone?: string): string {
   const timeZone = zoneOf(zone);
   const d = new Date(when);
   const now = new Date();
@@ -130,7 +131,7 @@ function ScheduleItems({ s, close, onEdit }: { s: Schedule; close: () => void; o
   );
 }
 
-function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+export function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
     <button
       role="switch"
@@ -185,21 +186,28 @@ function Row({ s, on, onEdit }: { s: Schedule; on: boolean; onEdit: () => void }
   );
 }
 
-// Schedules is the tab of the scheduled tasks in Work: each with its switch, its last run and its next, and the panel
-// that edits the one picked, or makes a new one.
-export function Schedules({ editing, onEdit }: { editing?: string; onEdit: (id?: string) => void }) {
+// Schedules is the tab of the scheduled tasks and the guards in Work: each with its switch, its last run and its next,
+// and the panel that edits the one picked, or makes a new one.
+export function Schedules({ editing, onEdit, guarding, onGuard }: { editing?: string; onEdit: (id?: string) => void; guarding?: string; onGuard: (id?: string) => void }) {
   const { data: list, error } = useData<Schedule[]>("/schedules");
-  if (error) return <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>;
-  if (!list) return <Skeleton />;
-  // A schedule just made opens once the list has it, for its panel to start from what it says.
+  const { data: guards, error: guardsError } = useData<Guard[]>("/guards");
+  if (error || guardsError) return <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error || guardsError || "" })}</div>;
+  if (!list || !guards) return <Skeleton />;
+  // A schedule or a guard just made opens once the list has it, for its panel to start from what it says.
   const picked = list.find((s) => s.id === editing);
+  const guarded = guards.find((g) => g.id === guarding);
+  const zone = list[0]?.zone;
+  const open = editing === "new" || !!picked || guarding === "new" || !!guarded;
   return (
-    <div className={"sch-page" + (editing === "new" || picked ? " editing" : "")}>
+    <div className={"sch-page" + (open ? " editing" : "")}>
       <div className="scroll sch-list">
-        {list.length === 0 && !editing ? (
+        {list.length === 0 && guards.length === 0 && !open ? (
           <Empty kind="tasks" title={t("sched.none")} desc={t("sched.noneHint")}>
             <button className="btn primary" onClick={() => onEdit("new")}>
               <CalendarClock size={14} /> {t("sched.new")}
+            </button>
+            <button className="btn" onClick={() => onGuard("new")}>
+              <ShieldAlert size={14} /> {t("guard.new")}
             </button>
           </Empty>
         ) : (
@@ -211,10 +219,64 @@ export function Schedules({ editing, onEdit }: { editing?: string; onEdit: (id?:
             {list.map((s) => (
               <Row key={s.id} s={s} on={editing === s.id} onEdit={() => onEdit(s.id)} />
             ))}
+            <GuardRows list={guards} editing={guarding} onEdit={onGuard} zone={zone} />
           </>
         )}
       </div>
       {(editing === "new" || picked) && <Panel key={editing} id={editing!} schedule={picked} onClose={() => onEdit(undefined)} onMade={(id) => onEdit(id)} />}
+      {!(editing === "new" || picked) && (guarding === "new" || guarded) && (
+        <GuardPanel key={guarding} id={guarding!} guard={guarded} zone={zone} onClose={() => onGuard(undefined)} onMade={(id) => onGuard(id)} />
+      )}
+    </div>
+  );
+}
+
+// NewMenu is the button that makes a scheduled task or a guard.
+export function NewMenu({ onSchedule, onGuard, icon }: { onSchedule: () => void; onGuard: () => void; icon?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const pick = (f: () => void) => {
+    setOpen(false);
+    f();
+  };
+  return (
+    <div className="wong-menu" ref={ref}>
+      <button className="btn primary" aria-label={t("sched.newAny")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {icon}
+        <span className="desktop-only">{t("sched.newAny")}</span>
+        <ChevronDown size={13} className="desktop-only" />
+      </button>
+      {open && (
+        <div className="wong-menu-pop right sch-new-menu" role="menu">
+          <button role="menuitem" onClick={() => pick(onSchedule)}>
+            <CalendarClock size={14} />
+            <span>
+              {t("sched.newSchedule")}
+              <small>{t("sched.newScheduleHint")}</small>
+            </span>
+          </button>
+          <button role="menuitem" onClick={() => pick(onGuard)}>
+            <ShieldAlert size={14} />
+            <span>
+              {t("sched.newGuard")}
+              <small>{t("sched.newGuardHint")}</small>
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

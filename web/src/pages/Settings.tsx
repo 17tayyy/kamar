@@ -1,6 +1,7 @@
 import {
   AppWindow,
   Bell,
+  Bug,
   Server,
   RefreshCw,
   BellOff,
@@ -24,7 +25,7 @@ import {
   Copy,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type ReviewSettings, type PushState, type Settings as SettingsData } from "../api";
+import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -67,6 +68,7 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
     pages: [
       { id: "keys", label: "settings.keys", icon: KeyRound },
       { id: "linear", label: "Linear", icon: CircleDot },
+      { id: "errors", label: "trackers.title", icon: Bug },
     ],
   },
   {
@@ -210,6 +212,9 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         break;
       case "linear":
         body = <LinearSection s={s} save={save} />;
+        break;
+      case "errors":
+        body = <TrackersSection s={s} save={save} />;
         break;
       case "notifications":
         body = <NotifySection s={s} save={save} />;
@@ -571,6 +576,65 @@ function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
           />
         </Field>
       </div>
+    </Section>
+  );
+}
+
+const trackerFields: { key: keyof ErrorTracker; label: Key; hint?: string }[] = [
+  { key: "name", label: "trackers.f.name" },
+  { key: "url", label: "trackers.f.url", hint: "https://errors.example.com" },
+  { key: "token", label: "trackers.f.token", hint: "ERRORS_TOKEN" },
+  { key: "project", label: "trackers.f.project" },
+  { key: "environment", label: "trackers.f.environment", hint: "production" },
+  { key: "query", label: "trackers.f.query", hint: "is:unresolved" },
+  { key: "every", label: "trackers.f.every", hint: "5m" },
+];
+
+// TrackersSection is where the guards of new errors read them: each error tracker's address, the secret with its token,
+// and what it reads.
+function TrackersSection({ s, save }: { s: SettingsData; save: Save }) {
+  const [list, setList] = useState<ErrorTracker[]>(s.error_trackers);
+  useEffect(() => setList(s.error_trackers), [s.error_trackers]);
+  const dirty = JSON.stringify(list) !== JSON.stringify(s.error_trackers);
+  const put = (i: number, change: Partial<ErrorTracker>) => setList((l) => l.map((x, j) => (j === i ? { ...x, ...change } : x)));
+  return (
+    <Section
+      title={t("trackers.title")}
+      desc={t("trackers.desc")}
+      action={
+        <button className="btn" onClick={() => setList((l) => [...l, { name: "", url: "", token: "" }])}>
+          <Plus size={14} /> {t("trackers.add")}
+        </button>
+      }
+    >
+      {list.length === 0 && <div className="boxed tracker-none">{t("trackers.none")}</div>}
+      {list.map((tr, i) => (
+        <div className="boxed set-fields tracker-box" key={i}>
+          {trackerFields.map((f) => (
+            <Field key={f.key} label={t(f.label)}>
+              <input
+                className="input"
+                value={tr[f.key] || ""}
+                placeholder={f.key === "name" ? t("trackers.f.nameHint") : f.hint}
+                aria-label={t(f.label)}
+                onChange={(e) => put(i, { [f.key]: e.target.value })}
+              />
+            </Field>
+          ))}
+          <div className="tracker-foot">
+            <button className="btn quiet danger" onClick={() => setList((l) => l.filter((_, j) => j !== i))}>
+              <X size={13} /> {t("trackers.remove")}
+            </button>
+          </div>
+        </div>
+      ))}
+      {dirty && (
+        <div className="tracker-save">
+          <button className="btn primary" onClick={() => save("/settings", { error_trackers: list }, t("settings.saved"))}>
+            {t("trackers.save")}
+          </button>
+        </div>
+      )}
     </Section>
   );
 }

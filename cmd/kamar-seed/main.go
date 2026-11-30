@@ -48,6 +48,8 @@ type Seeded struct {
 	Proposal string `json:"proposal"`
 	// Decision is the brain's decision note that someone else's pull request, #8, goes against.
 	Decision string `json:"decision"`
+	// Guards are the guards, by kind: the CI of main in red, a new error, and someone else's pull request sitting idle.
+	Guards map[string]string `json:"guards"`
 }
 
 func main() {
@@ -292,6 +294,9 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 	if err := seedReview(s, &got, now); err != nil {
+		return got, err
+	}
+	if err := seedGuards(s, &got, source, now); err != nil {
 		return got, err
 	}
 	if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.12, ResetsAt: now.Add(3 * time.Hour)},
@@ -778,4 +783,63 @@ func leave(dir string, files []named) ([]factory.EvidenceFile, error) {
 func firstLine(text string) string {
 	line, _, _ := strings.Cut(text, "\n")
 	return line
+}
+
+// seedGuards keeps one guard of each kind with the times it went off: main's CI flaky once and red after, with the
+// task that fixes it; a new error of the error tracker "production" whose task waits for the OK, and one past its cap;
+// and #8, someone else's, sitting idle. kamar.yaml needs an error tracker called production for its guard to look.
+func seedGuards(s *store.Store, got *Seeded, source string, now time.Time) error {
+	got.Guards = map[string]string{}
+	name := got.Repo
+	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
+	runs := fmt.Sprintf("https://github.com/%s/actions/runs/", name)
+	test := gates.Gate{Name: "test", Command: "sh test.sh"}
+	task := func(text string) *store.Task {
+		return &store.Task{Source: source, Base: "main", Text: text, Gates: []gates.Gate{test}, WantsPR: true}
+	}
+	day := 24 * time.Hour
+	for _, k := range []struct {
+		g    store.Guard
+		runs []store.GuardRun
+		task []*store.Task
+	}{
+		{store.Guard{Name: "Main's CI in red", Kind: store.GuardCI, Repos: []string{source}, Start: store.Auto, Cap: 1, On: true},
+			[]store.GuardRun{
+				{At: now.Add(-2*day - 3*time.Hour), Repo: name, Key: "ci:" + name + ":c1", Outcome: store.GuardBilling, Subject: "test",
+					Detail: "The job was not started because recent account payments have failed or your spending limit needs to be increased.", URL: runs + "101"},
+				{At: now.Add(-day - 5*time.Hour), Repo: name, Key: "ci:" + name + ":c2", Subject: "test", Detail: "test.sh: greets twice", URL: runs + "102"},
+				{At: now.Add(-2 * time.Hour), Repo: name, Key: "ci:" + name + ":c3", Outcome: store.GuardFlaky, Subject: "test", Detail: "TestGreetsInTime",
+					URL: runs + "103"},
+			},
+			[]*store.Task{nil, task("Fix the CI of `main` in " + name + "\n\nThe CI of `main` fails since commit c2c2c2c, the first red one after the last green. " +
+				"Kamar ran the failed jobs again once and they still fail.\n\nFailing tests: test.sh: greets twice\n"), nil}},
+		{store.Guard{Name: "New error in production", Kind: store.GuardErrors, Repos: []string{source}, Start: store.Ask, Cap: 1, Source: "production", On: true},
+			[]store.GuardRun{
+				{At: now.Add(-50 * time.Minute), Repo: name, Key: "error:production:41", Subject: "TypeError: greeting is undefined", Detail: "greet.sh in say",
+					Who: "production", URL: "https://errors.example.com/issues/41"},
+				{At: now.Add(-40 * time.Minute), Repo: name, Key: "error:production:42", Subject: "RangeError: too many greetings", Detail: "greet.sh in loop",
+					Who: "production", URL: "https://errors.example.com/issues/42"},
+			},
+			[]*store.Task{task("Look into the error «TypeError: greeting is undefined» from production and propose the fix\n\nproduction saw a new error:\n" +
+				"- Error: TypeError: greeting is undefined\n- Where: greet.sh in say\n"), task("Look into the error «RangeError: too many greetings» from production")}},
+		{store.Guard{Name: "Idle pull request", Kind: store.GuardStale, Days: 2, On: true},
+			[]store.GuardRun{{At: now.Add(-3 * time.Hour), Repo: name, Key: "stale:" + name + "#8", Outcome: store.GuardTold, Subject: "#8 Greet in uppercase",
+				Who: "teammate", Detail: "Says the greeting in uppercase.", URL: pr(8)}},
+			[]*store.Task{nil}},
+	} {
+		g, err := s.AddGuard(k.g)
+		if err != nil {
+			return err
+		}
+		got.Guards[g.Kind] = g.ID
+		for i, r := range k.runs {
+			if k.task[i] == nil && r.Outcome == "" {
+				r.Outcome = store.GuardTold
+			}
+			if _, _, err := s.FireGuard(g, r, k.task[i], r.At.Add(-day)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

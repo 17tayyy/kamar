@@ -68,6 +68,83 @@ type Config struct {
 	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
 	// Autostart is whether the factory works alone: which tasks of the backlog start on their own, and where.
 	Autostart Autostart `yaml:"autostart,omitempty" json:"autostart"`
+	// Errors are the error trackers the guards of new errors read.
+	Errors []ErrorTracker `yaml:"error_trackers,omitempty" json:"error_trackers"`
+}
+
+// ErrorTracker is where kamar reads the errors of the user's software, for a guard to act on each new one. Kind is
+// its API: TrackerSentry, the issues API trackers compatible with Sentry have, unless set. Token is the name of a
+// secret of kamar's, of the repository a guard's tasks work on, that holds its token. Project and Environment narrow
+// what it reads, and Query is the search, "is:unresolved" unless set. Every is how often kamar asks, DefaultTrackerEvery
+// unless set: a tracker's webhooks may not reach a server behind a login.
+type ErrorTracker struct {
+	Name        string `yaml:"name" json:"name"`
+	Kind        string `yaml:"kind,omitempty" json:"kind,omitempty"`
+	URL         string `yaml:"url" json:"url"`
+	Token       string `yaml:"token" json:"token"`
+	Project     string `yaml:"project,omitempty" json:"project,omitempty"`
+	Environment string `yaml:"environment,omitempty" json:"environment,omitempty"`
+	Query       string `yaml:"query,omitempty" json:"query,omitempty"`
+	Every       string `yaml:"every,omitempty" json:"every,omitempty"`
+}
+
+// The kinds of error tracker kamar reads.
+const TrackerSentry = "sentry"
+
+// TrackerKinds are the kinds of error tracker kamar reads.
+var TrackerKinds = []string{TrackerSentry}
+
+// How often kamar asks an error tracker for new errors unless kamar.yaml says, and how often at most.
+const (
+	DefaultTrackerEvery = 5 * time.Minute
+	MinTrackerEvery     = time.Minute
+)
+
+// Interval is how often kamar asks the tracker for new errors.
+func (e ErrorTracker) Interval() time.Duration {
+	if d, err := time.ParseDuration(e.Every); err == nil && d >= MinTrackerEvery {
+		return d
+	}
+	return DefaultTrackerEvery
+}
+
+// Search is what kamar asks the tracker for.
+func (e ErrorTracker) Search() string {
+	if q := strings.TrimSpace(e.Query); q != "" {
+		return q
+	}
+	return "is:unresolved"
+}
+
+var secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+
+func (e ErrorTracker) check() error {
+	switch {
+	case strings.TrimSpace(e.Name) == "":
+		return errors.New("give it a name")
+	case e.Kind != "" && !slices.Contains(TrackerKinds, e.Kind):
+		return fmt.Errorf("kind %q: kamar reads %s", e.Kind, strings.Join(TrackerKinds, ", "))
+	case !strings.HasPrefix(e.URL, "https://") && !strings.HasPrefix(e.URL, "http://"):
+		return fmt.Errorf("url %q: give its address, starting with https://", e.URL)
+	case !secretNameRE.MatchString(e.Token):
+		return fmt.Errorf("token %q: give the name of the secret that holds it, such as ERRORS_TOKEN", e.Token)
+	}
+	if e.Every != "" {
+		if d, err := time.ParseDuration(e.Every); err != nil || d < MinTrackerEvery {
+			return fmt.Errorf("every %q: give a duration of at least 1m, such as 5m", e.Every)
+		}
+	}
+	return nil
+}
+
+// Tracker is the error tracker called name, and whether there is one.
+func (c Config) Tracker(name string) (ErrorTracker, bool) {
+	for _, e := range c.Errors {
+		if e.Name == name {
+			return e, true
+		}
+	}
+	return ErrorTracker{}, false
 }
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
@@ -522,8 +599,9 @@ func (n Notify) SummaryAt() (hour, minute int, on bool) {
 }
 
 // What kamar can notify about: tasks that finish, work Strange proposes, conversations that ask the user something,
-// digests, and Strange's answers.
+// guards that went off, digests, and Strange's answers.
 const (
+	NotifyGuards    = "guards"
 	NotifyTasks     = "tasks"
 	NotifyProposals = "proposals"
 	NotifyChats     = "chats"
@@ -533,7 +611,7 @@ const (
 
 // NotifyKinds are the kinds of notifications, in the order the apps show them. Digests and Strange's answers were
 // kinds too, before kamar's chat moved to Claude Code: a kamar.yaml that turns them off still loads.
-var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats}
+var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats, NotifyGuards}
 
 // Wants says whether the user wants notifications of a kind.
 func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }
@@ -845,6 +923,16 @@ func (c *Config) check() error {
 			return fmt.Errorf("notify.summary %q: give a time of day such as %s, or %s", at, DefaultSummary, SummaryOff)
 		}
 	}
+	trackers := map[string]bool{}
+	for i, e := range c.Errors {
+		if err := e.check(); err != nil {
+			return fmt.Errorf("error_trackers %d: %w", i+1, err)
+		}
+		if trackers[e.Name] {
+			return fmt.Errorf("two error trackers are named %q", e.Name)
+		}
+		trackers[e.Name] = true
+	}
 	names := map[string]bool{}
 	for i, d := range c.Digests {
 		if err := d.check(); err != nil {
@@ -872,6 +960,7 @@ func (c Config) clone() Config {
 	}
 	c.Projects = slices.Clone(c.Projects)
 	c.Notify.Off = slices.Clone(c.Notify.Off)
+	c.Errors = slices.Clone(c.Errors)
 	c.Digests = slices.Clone(c.Digests)
 	for i := range c.Digests {
 		c.Digests[i].Days = slices.Clone(c.Digests[i].Days)
