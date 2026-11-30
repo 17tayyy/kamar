@@ -232,23 +232,35 @@ func prefixed(prefix string, ids []string) []string {
 	return out
 }
 
-// indexed says whether the index of the shelf of the note at rel lists it.
+// indexed says whether the index of the shelf of the note at rel lists it: by a link to its file, or, as kamar
+// writes the index, as an item that starts with its name.
 func indexed(brain, rel string) bool {
 	data, err := os.ReadFile(filepath.Join(brain, filepath.FromSlash(filepath.Dir(rel)), "MEMORY.md"))
 	if err != nil {
 		return false
 	}
 	file := filepath.Base(rel)
-	for text := string(data); ; {
-		i := strings.Index(text, file)
-		if i < 0 {
-			return false
+	stem := strings.TrimSuffix(file, ".md")
+	for _, line := range strings.Split(string(data), "\n") {
+		for rest := line; ; {
+			i := strings.Index(rest, file)
+			if i < 0 {
+				break
+			}
+			if i == 0 || strings.ContainsRune("(/[ \t", rune(rest[i-1])) {
+				return true
+			}
+			rest = rest[i+len(file):]
 		}
-		if i == 0 || strings.ContainsRune("(/[ \t\n", rune(text[i-1])) {
+		item, ok := strings.CutPrefix(strings.TrimSpace(line), "- ")
+		if !ok {
+			item, ok = strings.CutPrefix(strings.TrimSpace(line), "* ")
+		}
+		if after, found := strings.CutPrefix(item, stem); ok && found && (after == "" || strings.ContainsRune(" \t:,", rune(after[0])) || strings.HasPrefix(after, "—")) {
 			return true
 		}
-		text = text[i+len(file):]
 	}
+	return false
 }
 
 func within(dir, file string) bool {

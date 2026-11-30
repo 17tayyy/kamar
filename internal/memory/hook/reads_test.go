@@ -102,3 +102,24 @@ func TestOpenCodeKeepsWhatItCountedAcrossTurns(t *testing.T) {
 		t.Errorf("a read after a search of an earlier turn: %+v", b)
 	}
 }
+
+func TestANoteTheIndexListsCountsAsReachedByTheIndex(t *testing.T) {
+	brain := readsBrain(t)
+	for index, want := range map[string]bool{
+		"## Pitfalls\n- alpha — d\n- beta-two — d\n": true,
+		"- [Alpha](alpha.md) — d\n":                  true,
+		"- alphabet — d\n- see alpha later\n":        false,
+	} {
+		os.WriteFile(filepath.Join(brain, "projects", "shop", "MEMORY.md"), []byte(index), 0o644)
+		if got := indexed(brain, "projects/shop/alpha.md"); got != want {
+			t.Errorf("index %q lists alpha: %v, want %v", index, got, want)
+		}
+	}
+	os.WriteFile(filepath.Join(brain, "projects", "shop", "MEMORY.md"), []byte("## Pitfalls\n- alpha — d\n"), 0o644)
+	sink := &readsSink{}
+	read(brain, "s1", "alpha", Claude)
+	SessionEnd(context.Background(), Input{SessionID: "s1"}, Env{Agent: Claude, Brain: brain, Reads: sink})
+	if len(sink.got) != 1 || sink.got[0].Via != ViaIndex {
+		t.Errorf("a note of the index kamar writes: %+v", sink.got)
+	}
+}
