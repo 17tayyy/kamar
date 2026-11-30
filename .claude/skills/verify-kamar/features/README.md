@@ -61,3 +61,5 @@ labeled bullets pairing each action with its exact command and what proves it) a
   reviewer of the notes approves them, or dropped with their reason, on the task's page, in the MCP tools and in Trust.
 - [Conversations with Claude Code](./chat-conversations.md): a conversation on the worker that uses Bash, asks a
   permission, is stopped in the middle and goes on after kamar worker restarts; and the server's slots, through the API.
+- [MCP servers of a repository](./mcp-servers.md): a repository's MCP servers set in its settings, a task that waits
+  for the secret one names, and its agent calling a tool of a local test server, on the server and on the worker.

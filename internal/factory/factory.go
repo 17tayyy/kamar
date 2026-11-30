@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -62,6 +63,8 @@ type Task struct {
 	// Secrets are the repository's secrets, name to value, which the setup, the agent and the gates get in their
 	// environment and every log and report of the run hides.
 	Secrets map[string]string
+	// MCP are the MCP servers of the task's repository, which its agent may use with the secrets they name put in.
+	MCP []config.MCPServer
 	// Progress, when set, hears the report so far as soon as the task has its worktree and as each implementing run
 	// starts its session, with the round in flight marked cut, so that a run that dies leaves what to go on with.
 	Progress func(Report)
@@ -78,6 +81,8 @@ type Task struct {
 	planWait *planHook
 	// public says the task's repository is for anyone to read, as Report.Public does.
 	public bool
+	// mcp is the --mcp-config of the task's agent, written for this run of the task.
+	mcp string
 }
 
 // Limits bound the work: time for each agent run and, when set, its turns; time for each gate; and the rounds of
@@ -336,6 +341,9 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}
+	if t.mcp != "" {
+		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(implementTools, mcpAllowed(t.MCP))
+	}
 	return s
 }
 
@@ -356,6 +364,25 @@ func (f Factory) runTask(ctx context.Context, t Task) (Report, error) {
 	r := Report{ID: t.ID}
 	if r.ID == "" {
 		r.ID = newID()
+	}
+	if p := t.Prior; p != nil && p.Secret != "" && len(p.Rounds) == 0 && p.Worktree.Dir == "" && p.Plan == nil {
+		// It waited for a secret of its MCP servers before anything ran: it starts now as a new task.
+		t.Prior, t.Reply = nil, ""
+	}
+	if name, question := mcpMissing(t); name != "" {
+		if t.Prior != nil {
+			r = *t.Prior
+			r.NeedsHuman, r.Why, r.Decision = false, "", nil
+		}
+		r.Question, r.Secret = question, name
+		return r, nil
+	}
+	f.SweepMCP()
+	if path, err := f.writeMCP(r.ID, t); err != nil {
+		return r, fmt.Errorf("writing the config of its MCP servers: %w", err)
+	} else if path != "" {
+		t.mcp = path
+		defer os.Remove(path)
 	}
 	var session, feedback, reviewedAt, lastEvidence string
 	// lastInbox says the session's last run took its prompt as stream-json, as an agent the user may talk to does.

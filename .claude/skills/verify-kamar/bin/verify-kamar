@@ -150,6 +150,7 @@ cmd_launch() {
 		&& go build -o "$RUN/bin/kamar-seed" ./cmd/kamar-seed) || die "go build failed"
 	cp "$SKILL/bin/claude" "$RUN/bin/claude"
 	cp "$SKILL/bin/linear.py" "$RUN/bin/linear.py"
+	cp "$SKILL/bin/mcp-server.py" "$RUN/bin/mcp-server.py"
 
 	local src="$RUN/src/demo"
 	mkdir -p "$src"
@@ -279,6 +280,45 @@ cmd_doctor() {
 	check "the user's own kamar is as it was at launch" "guard_snapshot | diff -q '$RUN/guard-before.txt' - >/dev/null"
 	echo "evidence: $EVID"
 	return $bad
+}
+
+cmd_mcp_server() { # mcp-server | mcp-server check
+	load
+	EVID="${EVID:-$(evidence_dir)}"
+	local token="$RUN/mcp/token"
+	case "${1:-start}" in
+	start)
+		alive "${MCP_PID:-}" && { echo "the test MCP server runs already at http://127.0.0.1:$MCP_PORT/mcp"; return; }
+		mkdir -p "$RUN/mcp"
+		(umask 077 && python3 -c 'import secrets; print("vk_" + secrets.token_hex(16))' > "$token")
+		MCP_PORT="$(free_port)"
+		VERIFY_KAMAR_RUN="$RUN" setsid python3 -I "$RUN/bin/mcp-server.py" "$MCP_PORT" "$token" "$EVID/mcp-server.log" \
+			> "$RUN/logs/mcp-server.log" 2>&1 < /dev/null &
+		set_state MCP_PID "$!"
+		set_state MCP_PORT "$MCP_PORT"
+		for _ in $(seq 1 50); do
+			[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{}' "http://127.0.0.1:$MCP_PORT/mcp")" = 401 ] && break
+			sleep 0.1
+		done
+		echo "test MCP server at http://127.0.0.1:$MCP_PORT/mcp; its token, for the secret, is in $token"
+		echo "it logs each request, without the token, in $EVID/mcp-server.log" ;;
+	check)
+		[ -f "$token" ] || die "no test MCP server in this run: verify-kamar mcp-server"
+		local tok n f
+		tok="$(cat "$token")"
+		for d in server/data/runs server/data/evidence server/data/worktrees worker/data/runs worker/data/evidence worker/data/worktrees \
+			server/home/.config/kamar logs; do
+			n=$( (grep -rlF -- "$tok" "$RUN/$d" 2>/dev/null || true) | wc -l)
+			echo "files of $d with the token: $n"
+		done
+		echo "configs left in server/data/mcp: $(ls "$RUN/server/data/mcp" 2>/dev/null | wc -l), in worker/data/mcp: $(ls "$RUN/worker/data/mcp" 2>/dev/null | wc -l)"
+		# browse keeps what fill typed: the token given in the web leaves the evidence here.
+		for f in "$EVID"/*; do
+			[ -f "$f" ] && grep -qF -- "$tok" "$f" && sed -i "s/$tok/[the test token]/g" "$f" && echo "took the token out of $(basename "$f")"
+		done
+		true ;;
+	*) die "verify-kamar mcp-server, or mcp-server check" ;;
+	esac
 }
 
 cmd_linear() { # linear issue ID TITLE DESCRIPTION | linear comment ID BODY | linear comments
@@ -416,7 +456,7 @@ cmd_cleanup() {
 		echo "nothing to clean up in $RUN"
 		return 0
 	fi
-	PORT="" CDP_PORT="" LINEAR_PORT="" SERVER_PID="" CHROME_PID="" WORKER_PID="" LINEAR_PID="" EVID=""
+	PORT="" CDP_PORT="" LINEAR_PORT="" SERVER_PID="" CHROME_PID="" WORKER_PID="" LINEAR_PID="" MCP_PID="" MCP_PORT="" EVID=""
 	# shellcheck disable=SC1090
 	[ -f "$STATE" ] && . "$STATE"
 	[ -n "$EVID" ] || EVID="$(evidence_dir)"
@@ -426,12 +466,13 @@ cmd_cleanup() {
 	stop_group "${SERVER_PID:-}"
 	stop_group "${CHROME_PID:-}"
 	stop_group "${LINEAR_PID:-}"
+	stop_group "${MCP_PID:-}"
 	# What kamar or Chromium started in process groups of their own still carries this run's marker.
 	local p left ports="" port guard=same
 	for p in $(ours_left); do kill -KILL "$p" 2>/dev/null || true; done
 	sleep 0.5
 	left="$(ours_left | tr '\n' ' ')"
-	for port in $PORT $CDP_PORT $LINEAR_PORT; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
+	for port in $PORT $CDP_PORT $LINEAR_PORT $MCP_PORT; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
 	guard_snapshot > "$RUN/guard-after.txt"
 	[ -f "$RUN/guard-before.txt" ] || cp "$RUN/guard-after.txt" "$RUN/guard-before.txt"
 	diff -u "$RUN/guard-before.txt" "$RUN/guard-after.txt" > "$RUN/guard.diff" || guard=changed
@@ -463,5 +504,6 @@ cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d';
 
 case "${1:-help}" in
 launch | worker | doctor | cli | mcp | browse | log | seed | api | linear | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
+mcp-server) shift; cmd_mcp_server "$@" ;;
 *) die "unknown command $1: verify-kamar help" ;;
 esac

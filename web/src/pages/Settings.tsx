@@ -1212,10 +1212,12 @@ function LiveFields({ live, save }: { live: LiveChanges; save: Save }) {
 }
 
 // PromptNotesFields are whether each message of the user in a Claude Code session brings the notes that have to do
-// with it, how many at most and from what score.
+// with it, how many at most, from what score and how close to the best one.
 function PromptNotesFields({ notes, save }: { notes: PromptNotes; save: Save }) {
   const [most, setMost] = useState<string>();
   const [score, setScore] = useState<string>();
+  const [share, setShare] = useState<string>();
+  const percent = Math.round(notes.best_share * 100);
   const put = (next: PromptNotes) => save("/settings", { prompt_notes: next }, t("settings.saved"));
   const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(Number(draft ?? "") || now, lo), hi);
   return (
@@ -1253,6 +1255,22 @@ function PromptNotesFields({ notes, save }: { notes: PromptNotes; save: Save }) 
                 const n = number(score, notes.min_score, 2, 50);
                 setScore(undefined);
                 if (n !== notes.min_score) put({ ...notes, min_score: n });
+              }}
+            />
+          </Field>
+          <Field label={t("settings.promptNotesShare")} desc={t("settings.promptNotesShareDesc")}>
+            <input
+              className="input live-number"
+              type="number"
+              min={10}
+              max={100}
+              step={5}
+              value={share ?? String(percent)}
+              onChange={(e) => setShare(e.target.value)}
+              onBlur={() => {
+                const n = Math.round(number(share, percent, 10, 100));
+                setShare(undefined);
+                if (n !== percent) put({ ...notes, best_share: n / 100 });
               }}
             />
           </Field>

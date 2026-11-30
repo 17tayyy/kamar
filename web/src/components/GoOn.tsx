@@ -1,7 +1,7 @@
 import { CornerDownRight, MessageCircleQuestionMark } from "lucide-react";
 import { useState } from "react";
 import { api, changed, type TaskLine } from "../api";
-import { ago } from "../format";
+import { ago, whyText } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
 import { Decide } from "./Decision";
@@ -83,7 +83,7 @@ export function AskCard({ task }: { task: TaskLine }) {
         </div>
       ) : (
         <>
-          <div className="ask-question">{task.question}</div>
+          <div className="ask-question">{whyText(task.question)}</div>
           <div className="proposal-foot">
             <Reply task={task} placeholder={t("ask.placeholder")} label={t("ask.send")} />
           </div>
@@ -117,7 +117,7 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
     <div className={"block next" + (done ? " go-on-done" : "")}>
       <div className="label">{asks ? t("ask.question") : done ? t("goOn.doneLabel") : t("pull.next")}</div>
       {why && <div className="go-on-why">{why}</div>}
-      {asks ? <div className="what ask-question">{task.question}</div> : <div className="what">{done ? t("goOn.doneWhat") : t("goOn.what")}</div>}
+      {asks ? <div className="what ask-question">{whyText(task.question)}</div> : <div className="what">{done ? t("goOn.doneWhat") : t("goOn.what")}</div>}
       <Reply
         task={task}
         placeholder={asks ? t("ask.placeholder") : done ? t("goOn.donePlaceholder") : t("goOn.placeholder")}

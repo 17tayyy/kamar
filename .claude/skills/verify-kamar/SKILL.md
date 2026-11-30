@@ -202,6 +202,9 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   for the project, `greet-says-hello-twice` and `test-runs-greet`, in the JSON block `learn` reads; as the reviewer of
   those notes it keeps the first and drops the second as `ya-en-docs`.
 
+- given `--mcp-config`, as the agent of a task whose repository has MCP servers, it first calls the first tool of each
+  HTTP one with the config's headers, and keeps where the config was, its mode, the `--allowedTools` and the answer in
+  `$RUN/agent/mcp-file-<n>` and `mcp-call-<n>` (features/mcp-servers.md).
 - run as a conversation of the user's (`--permission-prompts host`), it stays alive and answers each message by a word
   in it: `LIST` runs `ls` with Bash, `ASK` asks the permission to `touch chat-made.txt`, `QUESTION` asks with AskUserQuestion which
   file to start with, `SLOW` waits for an interrupt
@@ -272,10 +275,14 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 - `verify-kamar linear issue <ID> <title> <description>` puts an issue labeled `kamar` in the local Linear,
   `verify-kamar linear comment <ID> <body>` comments on it, and `verify-kamar linear comments` prints what kamar wrote
   on its issues.
+- `verify-kamar mcp-server` starts a local MCP server over HTTP, `mcp-server.py`, whose token is in `$RUN/mcp/token`
+  and whose log of requests, without it, goes to the evidence; `verify-kamar mcp-server check` says where the token
+  shows in the run's data and takes it out of the evidence (features/mcp-servers.md).
 - `verify-kamar seed` prints what kamar-seed made: the token, the task ids by kind, the repository, pulls and release.
 - `verify-kamar log "<line>"` adds a line to log.md.
 - `verify-kamar cleanup` stops everything the run started and keeps the evidence.
-- `browse.mjs` is what `browse` runs, `claude` is the agent double and `linear.py` the local Linear. None is run by hand.
+- `browse.mjs` is what `browse` runs, `claude` is the agent double, `linear.py` the local Linear and `mcp-server.py` the
+  test MCP server. None is run by hand.
 
 ## Gotchas
 

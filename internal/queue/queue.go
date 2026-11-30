@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
@@ -56,6 +57,8 @@ type Exec struct {
 	SecretsFor func(source string) map[string]string
 	// VerifyFor, when set, is how to try a change end to end in a task's repository.
 	VerifyFor func(source string) string
+	// MCPFor, when set, is the MCP servers of a task's repository, which its agent may use.
+	MCPFor func(source string) []config.MCPServer
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -143,6 +146,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if e.SecretsFor != nil {
 		ft.Secrets = e.SecretsFor(t.Source)
+	}
+	if e.MCPFor != nil {
+		ft.MCP = e.MCPFor(t.Source)
 	}
 	if e.Steer {
 		ft.Inbox = func() []string {
