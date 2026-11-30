@@ -31,7 +31,7 @@ func brainFlag(cmd *cobra.Command, dir *string) {
 }
 
 func newHookCmd(home string, brain *string) *cobra.Command {
-	var agent, repoDir string
+	var agent, repoDir, repoName string
 	var detached bool
 	var shelves []string
 	kinds := []string{"session-start", "session-end", "pre-tool-use", "post-tool-use", "user-prompt-submit", "task-notes"}
@@ -53,7 +53,8 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			"               notes of the project whose name, tags, description or files the user's\n" +
 			"               message names, each once in the session (prompt_notes in kamar.yaml).\n" +
 			"task-notes     is pre-tool-use for the agent of a kamar task, with the notes of its --shelf\n" +
-			"               shelves in the task's --brain for the files of its worktree, --repo.\n\n" +
+			"               shelves in the task's --brain for the files of its worktree, --repo, whose\n" +
+			"               files the notes cite by --repo-name.\n\n" +
 			"kamar's plugin for Claude Code (plugin/ in kamar's repository) installs them.",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: kinds,
@@ -82,7 +83,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			if args[0] == "task-notes" {
-				fmt.Fprint(cmd.OutOrStdout(), hook.TaskNotes(in, *brain, repoDir, shelves))
+				fmt.Fprint(cmd.OutOrStdout(), hook.TaskNotes(in, *brain, repoDir, repoName, shelves))
 				return nil
 			}
 			if in.CursorVersion != "" && hook.Agent(agent) == hook.Claude {
@@ -159,6 +160,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 	cmd.Flags().BoolVar(&detached, "detached", false, "")
 	cmd.Flags().MarkHidden("detached")
 	cmd.Flags().StringVar(&repoDir, "repo", "", "for task-notes, the task's worktree")
+	cmd.Flags().StringVar(&repoName, "repo-name", "", "for task-notes, the name the notes cite the repository's files by (default: its folder's)")
 	cmd.Flags().StringArrayVar(&shelves, "shelf", nil, "for task-notes, a shelf of the task's repository")
 	brainFlag(cmd, brain)
 	return cmd

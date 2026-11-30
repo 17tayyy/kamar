@@ -279,3 +279,26 @@ func TestAMessageOnAShelfOf300NotesTakesLessThan300ms(t *testing.T) {
 		t.Errorf("the message lacks the note on the webhook:\n%s", got)
 	}
 }
+
+func TestAMessageBringsANoteWhoseSourceChangedMarked(t *testing.T) {
+	repo, brain := shelfWorld(t, "")
+	if err := os.MkdirAll(filepath.Join(repo, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(repo, "app", "refunds.py"), []byte("pass\n"), 0o644)
+	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "refunds"}} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_COMMITTER_DATE=2026-10-20T12:00:00Z", "GIT_AUTHOR_DATE=2026-10-20T12:00:00Z")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	os.WriteFile(filepath.Join(brain, "projects", "shop", "refunds-are-partial.md"), []byte("---\nname: refunds-are-partial\n"+
+		"description: Refunds of the shop are partial, never whole\nkind: pitfall\nscope: project:shop\nsources:\n"+
+		"  - file:shop/app/refunds.py\nverified: 2026-10-01\n---\n\nA refund takes back what was not shipped.\n"), 0o644)
+
+	got := say(t, repo, "s1", "why are the refunds of the shop partial")
+	if want := "  - to review: shop/app/refunds.py changed on 2026-10-20"; !strings.Contains(got, want) {
+		t.Errorf("the note whose source changed since it was verified is not marked, %q:\n%s", want, got)
+	}
+}

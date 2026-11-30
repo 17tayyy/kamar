@@ -524,3 +524,62 @@ func TestAComputerStoppedWithTasksRecordsThemCancelled(t *testing.T) {
 		t.Errorf("the worker did not say it cancelled its task:\n%s", all)
 	}
 }
+
+func TestAComputerGivesATaskThatDoesNotLearnTheNotesOfItsShelf(t *testing.T) {
+	s, st, url, token := server(t)
+	src := t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	bin := filepath.Join(t.TempDir(), "claude")
+	said := t.TempDir()
+	os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "`+said+`/prompt-$$" ;; *) cat > /dev/null ;; esac
+printf '%s\n' "$@" > "`+said+`/args-$$"
+echo made > made.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
+`), 0o755)
+	no := false
+	s.Config = config.Fixed(config.Config{Learn: &no})
+	s.NotesFor = func(context.Context, store.Task) memory.Work {
+		return memory.Work{Text: "BRAIN NOTES", Repo: "desk-app"}
+	}
+	s.ShelvesFor = func(context.Context, store.Task) []string { return []string{"desk"} }
+	s.ShelfNotesFor = func(context.Context, store.Task) map[string]memory.NoteCopy {
+		return map[string]memory.NoteCopy{"projects/desk/a.md": {Content: "---\nname: a\ndescription: the desk's note\nkind: pitfall\n---\nA.\n"}}
+	}
+	task, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk"})
+	data := t.TempDir()
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
+		Exec: queue.Exec{Factory: factory.Factory{Data: data, Runner: agent.Runner{Binary: bin}, Kamar: "/kamar",
+			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+		LogEvery: 50 * time.Millisecond, Wait: time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	var got store.Task
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if got, _ = st.Get(task.ID); got.State != store.Queued && got.State != store.Running {
+			break
+		}
+	}
+	cancel()
+	<-done
+	if got.State != store.Done {
+		t.Fatalf("the task = %+v", got)
+	}
+	var all []string
+	files, _ := os.ReadDir(said)
+	for _, f := range files {
+		b, _ := os.ReadFile(filepath.Join(said, f.Name()))
+		all = append(all, string(b))
+	}
+	text := strings.Join(all, "\n")
+	for _, want := range []string{"'task-notes'", "'--repo-name' 'desk-app'", "'--shelf' 'desk'", " note search --brain "} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the desk's agent did not get %q:\n%s", want, text)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(factory.TaskBrainDir(data, task.ID), "projects", "desk", "a.md")); err != nil || !strings.Contains(string(b), "the desk's note") {
+		t.Errorf("the note of the shelf is not where the hook and the search read it: %v", err)
+	}
+}

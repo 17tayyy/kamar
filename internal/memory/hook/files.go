@@ -3,7 +3,6 @@ package hook
 import (
 	"bufio"
 	"cmp"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,14 +46,19 @@ func FileNotes(in Input, env Env) string {
 const taskSession = "task"
 
 // TaskNotes answers PreToolUse for the agent of a kamar task, working in the worktree dir, with the notes of shelves in
-// brain, the task's own, that cite or apply to the files it is about to read or change, each once in the task.
-func TaskNotes(in Input, brain, dir string, shelves []string) string {
+// brain, the task's own, that cite or apply to the files it is about to read or change, each once in the task. name,
+// when set, is the name of the folder the notes cite the repository's files by, as the brain's remotes.yaml says it.
+func TaskNotes(in Input, brain, dir, name string, shelves []string) string {
 	home, _ := os.UserHomeDir()
 	env := Env{Agent: Claude, Brain: brain, Home: home}
+	main := repos.InMain(filepath.Clean(dir))
+	if name != "" {
+		env.RepoNames = map[string]string{main: name}
+	}
 	files, _ := touched(in, env, true)
 	var blocks []string
 	for _, shelf := range shelves {
-		env.Repos = repos.Registry{shelf: {repos.InMain(filepath.Clean(dir))}}
+		env.Repos = repos.Registry{shelf: {main}}
 		for _, file := range files {
 			if block := fileNotes(file, taskSession, env); block != "" {
 				blocks = append(blocks, block)
@@ -71,6 +75,7 @@ type Hit struct {
 	// SupersededBy names the notes of the project that replace this one.
 	SupersededBy []string
 	score        int
+	note         *note.Note
 }
 
 // Citing returns the project of a file in a linked repo, the file's path in its repo, and the notes of that project that
@@ -89,7 +94,7 @@ func Citing(file string, env Env) (project, rel string, hits []Hit) {
 	if err != nil {
 		return "", "", nil
 	}
-	rel, repo := filepath.ToSlash(rel), filepath.Base(dir)
+	rel, repo := filepath.ToSlash(rel), env.repoName(dir)
 	supersededBy := map[string][]string{}
 	notes, _ := filepath.Glob(filepath.Join(env.Brain, "projects", project, "*.md"))
 	for _, p := range notes {
@@ -112,7 +117,7 @@ func Citing(file string, env Env) (project, rel string, hits []Hit) {
 		}
 		h := Hit{Path: p, Name: strings.TrimSuffix(filepath.Base(p), ".md"), score: best}
 		if err == nil {
-			h.Name, h.Description, h.Pitfall = n.Name, n.Description, n.Kind == note.Pitfall
+			h.Name, h.Description, h.Pitfall, h.note = n.Name, n.Description, n.Kind == note.Pitfall, n
 		}
 		hits = append(hits, h)
 	}
@@ -139,6 +144,88 @@ func Citing(file string, env Env) (project, rel string, hits []Hit) {
 	return project, rel, hits
 }
 
+// marker marks the notes of a project whose sources changed in git since they were last confirmed, with what it
+// learned of the project's repositories kept in the brain from one hook to the next.
+type marker struct {
+	brain string
+	cache *check.Cache
+	dirs  map[string]string
+	names map[string]bool
+}
+
+// changedState is the file in the brain's .kamar folder where the hooks keep when each cited file last changed.
+const changedState = "changed.json"
+
+// newMarker marks the notes of project, the files of whose repositories are read where they are, or, for the
+// repository of the path here, in the checkout here is in, such as a worktree of it.
+func newMarker(env Env, project, here string) *marker {
+	m := &marker{brain: env.Brain, dirs: map[string]string{}}
+	top := ""
+	if here != "" {
+		dir := here
+		if info, err := os.Stat(here); err != nil || !info.IsDir() {
+			dir = filepath.Dir(here)
+		}
+		top, _ = toplevel(dir)
+	}
+	for _, d := range env.Repos[project] {
+		where := d
+		if top != "" && repos.InMain(top) == d {
+			where = top
+		}
+		m.dirs[env.repoName(d)] = where
+	}
+	path := ""
+	if brainfs.IgnoreState(env.Brain, changedState) == nil {
+		path = filepath.Join(env.Brain, ".kamar", changedState)
+	}
+	m.cache = check.OpenCache(path)
+	return m
+}
+
+// doubts are what makes the note at path, n parsed, to review: the notes it links to that do not exist, and the
+// sources that changed in git since it was last confirmed.
+func (m *marker) doubts(path string, n *note.Note) []string {
+	if n == nil {
+		return nil
+	}
+	var out []string
+	for _, l := range check.Links(n) {
+		if !m.exists(l) {
+			out = append(out, "it contradicts its sources: [["+l+"]] "+check.BrokenLink)
+		}
+	}
+	if len(m.dirs) > 0 {
+		var written time.Time
+		if info, err := os.Stat(path); err == nil {
+			written = info.ModTime()
+		}
+		if mark := check.Mark(m.cache.Changes(n.Sources, m.dirs, "", check.Since(n, written))); mark != "" {
+			out = append(out, mark)
+		}
+	}
+	return out
+}
+
+// exists says whether the brain has a note of that name or file name, archived or not.
+func (m *marker) exists(name string) bool {
+	if m.names == nil {
+		m.names = map[string]bool{}
+		for _, pattern := range []string{"me/*.md", "me/*/*.md", "projects/*/*.md", "projects/*/*/*.md"} {
+			paths, _ := filepath.Glob(filepath.Join(m.brain, pattern))
+			for _, p := range paths {
+				m.names[strings.TrimSuffix(filepath.Base(p), ".md")] = true
+				if n, err := note.Load(p); err == nil {
+					m.names[n.Name] = true
+				}
+			}
+		}
+	}
+	return m.names[name]
+}
+
+func (m *marker) save() { _ = m.cache.Save() }
+
 // fileNotes lists the notes that cite a file or its folder and that the session has not seen yet, and remembers them as seen.
 func fileNotes(file, session string, env Env) string {
 	project, rel, hits := Citing(file, env)
@@ -150,30 +237,20 @@ func fileNotes(file, session string, env Env) string {
 	if len(hits) > maxFileNotes {
 		hits = hits[:maxFileNotes]
 	}
-	findings := map[string][]check.Finding{}
-	if rep, err := check.Run(context.Background(), check.Options{Brain: env.Brain, Repos: env.Repos, Project: project}); err == nil {
-		for _, f := range rep.Findings {
-			findings[f.Note] = append(findings[f.Note], f)
-		}
-	}
+	m := newMarker(env, project, file)
+	defer m.save()
 	var b strings.Builder
 	fmt.Fprintf(&b, "kamar: notes of the brain's project %q cite %s or its folder, or apply to it. Read the ones that bear on what you are about to do:\n", project, rel)
 	var paths []string
 	doubts := false
 	for _, h := range hits {
-		rel, _ := filepath.Rel(env.Brain, h.Path)
-		rel = filepath.ToSlash(rel)
 		b.WriteString(Line(h, env))
-		for i, f := range findings[rel] {
+		for i, d := range m.doubts(h.Path, h.note) {
 			if i == maxNoteFindings {
-				fmt.Fprintf(&b, "  - and %d more (`kamar note show %s`)\n", len(findings[rel])-maxNoteFindings, h.Name)
+				fmt.Fprintf(&b, "  - and more (`kamar note show %s`)\n", h.Name)
 				break
 			}
-			says := "it may be outdated"
-			if f.Severity == check.Stale {
-				says = "it contradicts its sources"
-			}
-			fmt.Fprintf(&b, "  - %s: %s %s\n", says, f.Ref, f.Message)
+			fmt.Fprintf(&b, "  - %s\n", d)
 			doubts = true
 		}
 		paths = append(paths, h.Path)

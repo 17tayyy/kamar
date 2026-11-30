@@ -41,6 +41,8 @@ type Brain struct {
 	Store *store.Store
 	// Use, when set, has the search move each note by its utility, as much as it says; nil leaves the search alone.
 	Use *config.NoteUse
+	// Doubts, when set, says why a note last written then is to review as it reaches a task: empty when it is not.
+	Doubts func(n *note.Note, written time.Time) string
 }
 
 // Shelf is where notes live: the user's own, me, or a project's, with how many notes it has and has archived.

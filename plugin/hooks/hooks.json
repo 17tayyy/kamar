@@ -35,7 +35,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|Write|Grep|Glob|mcp__.*kamar.*__(read_note|search_notes)",
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|Grep|Glob|mcp__.*kamar.*__(read_note|search_notes)",
         "hooks": [
           {
             "type": "command",

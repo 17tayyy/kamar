@@ -53,6 +53,9 @@ type Exec struct {
 	// DecisionsFor, when set, are the decision notes of a task's project, by path, which reach its agent and its
 	// reviewer.
 	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
+	// ShelfNotesFor, when set, are the notes of a task's shelves and the user's preferences, by path, which its agent hears of
+	// on each file it reads or changes and searches, whatever kamar.yaml says of learning.
+	ShelfNotesFor func(ctx context.Context, t store.Task) map[string]memory.NoteCopy
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
 	Steer bool
 	// SetupFor, when set, is the setup command of a task's repository, which readies its new worktree.
@@ -162,7 +165,10 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if e.NotesFor != nil {
 		w := e.NotesFor(ctx, t)
-		ft.Notes, ft.NotePaths = w.Text, w.Paths
+		ft.Notes, ft.NotePaths, ft.RepoName = w.Text, w.Paths, w.Repo
+	}
+	if e.ShelfNotesFor != nil {
+		ft.ShelfNotes = e.ShelfNotesFor(ctx, t)
 	}
 	if e.BrainFor != nil {
 		ft.Brain = e.BrainFor(ctx, t)
