@@ -345,10 +345,15 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	if ct.Decisions != nil {
 		exec.DecisionsFor = func(context.Context, store.Task) map[string]string { return ct.Decisions }
 	}
+	if ct.ShelfNotes != nil {
+		exec.ShelfNotesFor = func(context.Context, store.Task) map[string]memory.NoteCopy { return ct.ShelfNotes }
+	}
 	ev := &evidenceSent{sent: map[string]int64{}}
 	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
-	if ct.Notes != "" {
-		exec.NotesFor = func(context.Context, store.Task) memory.Work { return memory.Work{Text: ct.Notes, Paths: ct.NotePaths} }
+	if ct.Notes != "" || ct.NotesRepo != "" {
+		exec.NotesFor = func(context.Context, store.Task) memory.Work {
+			return memory.Work{Text: ct.Notes, Paths: ct.NotePaths, Repo: ct.NotesRepo}
+		}
 	}
 	exec.SetupFor = func(string) string { return ct.Setup }
 	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }

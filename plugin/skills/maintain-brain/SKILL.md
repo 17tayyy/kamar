@@ -233,8 +233,8 @@ verified: 2026-10-27
   line in `MEMORY.md`.
 - `verified`: the date you last checked the note against its sources; set it with `kamar
   note verify`. `kamar check` reads `sources` and measures from `verified`: when a source
-  changes after that date (an issue closes, a file is deleted), the note comes back for
-  review.
+  changes after that date (an issue closes, a file is deleted or changes in git), the note
+  comes back for review, and kamar marks it "to review" wherever it shows it to an agent.
 - Link the notes it builds on or that build on it with `[[name]]`, using the exact name
   or file name of a note that exists. Never link a note you have not seen: `kamar check`
   reports links that reach no note. `kamar note show` lists related notes that share

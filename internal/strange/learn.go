@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -42,14 +45,80 @@ func upstream(ctx context.Context, source string) (github.Repo, bool) {
 }
 
 // NotesFor is what the user's brain says for a task: their preferences, and what its project's shelves say, those
-// that have to do with its text first, with the paths of the notes it names.
+// that have to do with its text first, with the paths of the notes it names and the name the notes cite its
+// repository's files by. A note one of whose sources changed in kamar's clone since it was last confirmed is marked
+// to review.
 func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
 	b := memory.Brain{Store: s.Store}
+	name := s.notesRepo(ctx, t.Source)
 	if s.Config != nil {
 		use := s.Config.Get().NoteUse
 		b.Use = &use
+		cache := check.OpenCache(s.statePath(changedState))
+		defer cache.Save()
+		dirs := map[string]string{}
+		for _, ds := range s.brainRepos(ctx) {
+			for _, d := range ds {
+				dirs[filepath.Base(d)] = d
+			}
+		}
+		b.Doubts = func(n *note.Note, written time.Time) string {
+			return check.Mark(cache.Changes(n.Sources, dirs, "origin/HEAD", check.Since(n, written)))
+		}
 	}
-	return b.ForTask(s.shelvesOf(ctx, t.Source), repo.Name(t.Source), t.Text)
+	w := b.ForTask(s.shelvesOf(ctx, t.Source), name, t.Text)
+	w.Repo = name
+	return w
+}
+
+// changedState is where kamar keeps when each file its notes cite last changed in its clones.
+const changedState = "notes-changed.json"
+
+// statePath is the path of a file of kamar's state in its data folder; empty when it has none.
+func (s *Strange) statePath(name string) string {
+	if s.Data == "" {
+		return ""
+	}
+	return filepath.Join(s.Data, name)
+}
+
+// notesRepo is the name the notes of the brain cite the files of the repository at source by, as kamar check reads
+// them: the folder the brain's remotes.yaml says the user keeps it in, or else the name of its clone.
+func (s *Strange) notesRepo(ctx context.Context, source string) string {
+	if gr := s.remoteName(ctx, source); gr != "" {
+		if rm, ok := (memory.Brain{Store: s.Store}).RemoteOf(gr); ok && rm.Dir != "" && filepath.IsLocal(rm.Dir) && !strings.ContainsAny(rm.Dir, `/\`) {
+			return rm.Dir
+		}
+	}
+	return repo.Name(source)
+}
+
+// ShelfNotesFor are the notes a task's agent reads on its own, by path, whatever kamar.yaml says of learning: those
+// of the shelves of its repository, which reach it on each file they cite or apply to, and the user's preferences, the
+// only notes of me/ a task gets, each with when it was last written; nil when its repository has no shelf.
+func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]memory.NoteCopy {
+	shelves := s.ShelvesFor(ctx, t)
+	if len(shelves) == 0 {
+		return nil
+	}
+	files, err := s.Store.BrainFiles()
+	if err != nil {
+		return nil
+	}
+	out := map[string]memory.NoteCopy{}
+	for _, f := range files {
+		shelf, archived := memory.ShelfOf(f.Path)
+		if !memory.IsNote(f.Path) || archived || shelf != "me" && !slices.Contains(shelves, shelf) {
+			continue
+		}
+		if shelf == "me" {
+			if n, err := note.Parse(f.Content); err != nil || n.Kind != note.Preference {
+				continue
+			}
+		}
+		out[f.Path] = memory.NoteCopy{Content: string(f.Content), Written: f.Updated}
+	}
+	return out
 }
 
 // shelfFor is the shelf where what a task on a repository learned goes: its project's in the brain, or one named

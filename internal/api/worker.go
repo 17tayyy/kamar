@@ -23,6 +23,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -93,6 +94,11 @@ type ClaimedTask struct {
 	Shelves []string `json:"shelves,omitempty"`
 	// Decisions are the decision notes of the task's project, by path, which reach its agent and its reviewer.
 	Decisions map[string]string `json:"decisions,omitempty"`
+	// ShelfNotes are the notes of its repository's shelves and the user's preferences, by path, which its agent hears of on
+	// each file it reads or changes and searches, whatever kamar.yaml says of learning.
+	ShelfNotes map[string]memory.NoteCopy `json:"shelf_notes,omitempty"`
+	// NotesRepo is the name of the folder the notes cite the files of the task's repository by.
+	NotesRepo string `json:"notes_repo,omitempty"`
 	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
 	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
@@ -238,7 +244,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
 			if s.NotesFor != nil {
 				w := s.NotesFor(r.Context(), t)
-				ct.Notes, ct.NotePaths = w.Text, w.Paths
+				ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo
 			}
 			if s.BrainFor != nil && (ct.Learn || t.Plan) {
 				ct.Brain = s.BrainFor(r.Context(), t)
@@ -249,7 +255,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if s.DecisionsFor != nil {
 				ct.Decisions = s.DecisionsFor(r.Context(), t)
 			}
-			if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil) {
+			if s.ShelfNotesFor != nil {
+				ct.ShelfNotes = s.ShelfNotesFor(r.Context(), t)
+			}
+			if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil || ct.ShelfNotes != nil) {
 				ct.Shelves = s.ShelvesFor(r.Context(), t)
 			}
 			out.Tasks = append(out.Tasks, ct)

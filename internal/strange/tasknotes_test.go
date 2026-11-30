@@ -1,0 +1,89 @@
+package strange
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_AUTHOR_DATE=2026-10-20T12:00:00Z", "GIT_COMMITTER_DATE=2026-10-20T12:00:00Z")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func TestATaskThatDoesNotLearnGetsTheNotesOfItsShelf(t *testing.T) {
+	s, _ := setup(t)
+	no := false
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}, Learn: &no})
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/deploy.md", []byte(deployNote), "", "pc", "push")
+	s.Store.PutBrain("projects/api/archive/old.md", []byte(strings.ReplaceAll(deployNote, "deploy", "old")), "", "pc", "push")
+	s.Store.PutBrain("projects/web/other.md", []byte(strings.ReplaceAll(deployNote, "api", "web")), "", "pc", "push")
+	s.Store.PutBrain("me/prefs.md", []byte("---\nname: prefs\ndescription: p\nkind: preference\nscope: global\n---\n\nP.\n"), "", "pc", "push")
+	s.Store.PutBrain("me/private.md", []byte("---\nname: private\ndescription: p\nkind: decision\nscope: global\nsources:\n  - https://example.com\n---\n\nP.\n"), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Next"})
+
+	if brain := s.BrainFor(context.Background(), task); brain != nil {
+		t.Fatalf("with learning off, the brain learning weighs against went to the task: %v", keys(brain))
+	}
+	got := s.ShelfNotesFor(context.Background(), task)
+	if n := got["projects/api/deploy.md"]; n.Content != deployNote || n.Written.IsZero() {
+		t.Errorf("the task does not get the note of its shelf, with its date: %+v", n)
+	}
+	if _, ok := got["me/prefs.md"]; !ok {
+		t.Error("the task does not get the user's preferences to search")
+	}
+	for _, p := range []string{"projects/api/archive/old.md", "projects/web/other.md", "remotes.yaml", "me/private.md"} {
+		if _, ok := got[p]; ok {
+			t.Errorf("the task gets %s", p)
+		}
+	}
+	if len(got) != 2 {
+		t.Errorf("the task gets %d notes", len(got))
+	}
+}
+
+func TestTheNotesOfATaskNameItsRepositoryAsRemotesYamlDoes(t *testing.T) {
+	s, _ := setup(t)
+	origin := filepath.Join(t.TempDir(), "origin")
+	gitIn(t, t.TempDir(), "init", "-q", "-b", "main", origin)
+	os.WriteFile(filepath.Join(origin, "retry.go"), []byte("package api\n"), 0o644)
+	gitIn(t, origin, "add", ".")
+	gitIn(t, origin, "commit", "-q", "-m", "retry")
+	clone := repo.CloneDir(s.Data, apiSource)
+	gitIn(t, t.TempDir(), "clone", "-q", origin, clone)
+
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}})
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n  dir: acme-api\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/deploy.md", []byte(deployNote), "", "pc", "push")
+	s.Store.PutBrain("projects/api/retries.md", []byte("---\nname: retries\ndescription: Retries share one budget\nkind: decision\n"+
+		"scope: project:api\nsources:\n  - file:acme-api/retry.go\nverified: 2026-10-01\n---\n\nOne budget.\n"), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Next"})
+
+	w := s.NotesFor(context.Background(), task)
+	t.Logf("the block:\n%s", w.Text)
+	if w.Repo != "acme-api" {
+		t.Errorf("the notes cite the repository as %q, want acme-api", w.Repo)
+	}
+	if strings.Index(w.Text, "### retries") < 0 || strings.Index(w.Text, "### retries") > strings.Index(w.Text, "### deploy") {
+		t.Errorf("the note on the repository's files, cited by the folder remotes.yaml gives, does not come first:\n%s", w.Text)
+	}
+	if !strings.Contains(w.Text, "(to review: acme-api/retry.go changed on 2026-10-20: check it against its sources before relying on it)") {
+		t.Errorf("the note whose source changed since it was verified is not marked:\n%s", w.Text)
+	}
+	if strings.Count(w.Text, "to review") != 1 {
+		t.Errorf("another note is marked:\n%s", w.Text)
+	}
+}

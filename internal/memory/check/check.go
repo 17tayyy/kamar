@@ -48,6 +48,8 @@ type Options struct {
 	// Confused are the notes a task of kamar's said lately confused it, by path in the brain, with why; nil reads
 	// them from what this computer last had from kamar, in the brain's own state.
 	Confused map[string]string
+	// Cache, when set, keeps when each cited file last changed in git, from one check to the next.
+	Cache *Cache
 }
 
 type Report struct {
@@ -66,6 +68,8 @@ type loaded struct {
 	verified time.Time
 	asOf     time.Time
 	refs     refs
+	// sources are the files the note declares in its sources, as file:<repo>/<path> cites them.
+	sources []string
 }
 
 type checker struct {
@@ -78,6 +82,8 @@ type checker struct {
 	commits map[*repo]map[string]string
 	teams   map[string]bool
 	issues  map[string]Issue
+	cache   *Cache
+	ref     string
 	// broken are the notes that do not parse, which the rest of the check leaves out.
 	broken []Finding
 }
@@ -86,7 +92,11 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	var rep Report
 	c := &checker{names: map[string]bool{}, tags: map[string]int{}, own: map[string][]*repo{}, commits: map[*repo]map[string]string{}}
 	c.home, _ = os.UserHomeDir()
-	c.brain = opts.Brain
+	c.brain, c.cache, c.ref = opts.Brain, opts.Cache, opts.Ref
+	if c.cache == nil {
+		c.cache = OpenCache("")
+	}
+	defer c.cache.Save()
 	notes, err := c.load(opts.Brain, opts.Project, opts.Note)
 	if err != nil {
 		return rep, err
@@ -245,7 +255,14 @@ func newLoaded(rel string, n *note.Note, written time.Time) loaded {
 			r.links = append(r.links, s)
 		}
 	}
+	var sources []string
+	for _, s := range n.Sources {
+		if f, ok := strings.CutPrefix(s, "file:"); ok && strings.Contains(f, "/") && !filepath.IsAbs(f) && !strings.HasPrefix(f, "~/") {
+			sources = append(sources, f)
+		}
+	}
 	return loaded{
+		sources:  sources,
 		rel:      rel,
 		dir:      filepath.Dir(rel),
 		tags:     n.Tags,
@@ -298,7 +315,7 @@ func (c *checker) check(l loaded) []Finding {
 	}
 	for _, link := range l.refs.links {
 		if !c.names[link] {
-			add(Stale, "[["+link+"]]", "links to a note that does not exist")
+			add(Stale, "[["+link+"]]", BrokenLink)
 		}
 	}
 	for _, t := range l.tags {
@@ -335,6 +352,11 @@ func (c *checker) check(l loaded) []Finding {
 		for _, f := range l.refs.files {
 			if sev, msg, found := c.file(f, own, l.asOf); found {
 				add(sev, f, msg)
+			}
+		}
+		for _, f := range l.sources {
+			if when, ok := c.changed(f, own, l.asOf); ok {
+				add(Review, f, l.changedMessage(when))
 			}
 		}
 		for _, sha := range l.refs.commits {
@@ -418,6 +440,28 @@ func (c *checker) file(path string, own []*repo, asOf time.Time) (Severity, stri
 		return "", "", false
 	}
 	return Review, "not found in the project's repos", true
+}
+
+// changed is when a file a note cites in its sources, of one of its project's repositories, last changed in git, when
+// that was after asOf; the deletion of one is not, the file check says it.
+func (c *checker) changed(path string, own []*repo, asOf time.Time) (time.Time, bool) {
+	for _, r := range own {
+		rel, ok := strings.CutPrefix(path, filepath.Base(r.dir)+"/")
+		if !ok || !r.has(path) {
+			continue
+		}
+		when := c.cache.LastChange(r.dir, c.ref, rel)
+		return when, when.After(asOf)
+	}
+	return time.Time{}, false
+}
+
+// changedMessage says a file the note cites changed on when, after the note was last verified or written.
+func (l loaded) changedMessage(when time.Time) string {
+	if !l.verified.IsZero() {
+		return fmt.Sprintf("%s%s, after the note was last verified on %s", changedLead, day(when), day(l.verified.AddDate(0, 0, -1)))
+	}
+	return fmt.Sprintf("%s%s, after the note was last updated on %s", changedLead, day(when), day(l.asOf))
 }
 
 func (c *checker) unpushed(sha string, own []*repo) bool {

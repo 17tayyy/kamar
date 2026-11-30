@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
 )
@@ -23,26 +24,43 @@ func (b Brain) ForWork(shelves []string, repo, text string) string {
 	return b.ForTask(shelves, repo, text).Text
 }
 
-// Work is what the brain says for a task, as ForWork, and the notes it names, by path.
+// Work is what the brain says for a task, as ForWork, and the notes it names, by path. Repo, when set, is the name of
+// the folder the notes cite the files of the task's repository by.
 type Work struct {
 	Text  string
 	Paths []string
+	Repo  string
 }
 
-// ForTask is ForWork with the paths of the notes it names, whole or in a line.
+// NoteCopy is a note of the brain as a task gets it to read on its own: its text, and when it was last written.
+type NoteCopy struct {
+	Content string    `json:"content"`
+	Written time.Time `json:"written"`
+}
+
+// ForTask is ForWork with the paths of the notes it names, whole or in a line. A note b.Doubts finds to review says
+// so, and the block ends saying how many notes it left out and how to search for them.
 func (b Brain) ForTask(shelves []string, repo, text string) Work {
-	everywhere, notes, paths := b.workNotes(shelves, repo)
+	everywhere, notes, paths, written := b.workNotes(shelves, repo)
 	if len(everywhere)+len(notes) == 0 {
 		return Work{}
+	}
+	doubt := func(n *note.Note) string {
+		if b.Doubts == nil {
+			return ""
+		}
+		return b.Doubts(n, written[n])
 	}
 	var named []string
 	project := b.rank(text, repo, notes, paths)
 	var prefs strings.Builder
+	leftPrefs, leftNotes := 0, 0
 	if len(everywhere) > 0 {
 		prefs.WriteString("\nWhat the user prefers everywhere:\n")
-		for _, n := range everywhere {
+		for i, n := range everywhere {
 			line := fmt.Sprintf("- %s: %s\n", n.Name, clip(n.Description, 200))
 			if prefs.Len()+len(line) > workBudget/3 {
+				leftPrefs = len(everywhere) - i
 				break
 			}
 			prefs.WriteString(line)
@@ -52,14 +70,18 @@ func (b Brain) ForTask(shelves []string, repo, text string) Work {
 	var out strings.Builder
 	out.WriteString("What the user's brain says for this work: notes kamar keeps on what the user prefers and what earlier work " +
 		"on this project learned. Follow them. When one disagrees with the code, the code wins: say so in your summary.\n")
-	room := workBudget - prefs.Len()
+	room := workBudget - prefs.Len() - 300
 	if len(project) > 0 {
 		out.WriteString("\nThe project's notes:\n")
 		someRelevant := project[0].Relevant()
 		var short strings.Builder
-		for _, r := range project {
+		for i, r := range project {
 			n := r.Note
+			mark := doubt(n)
 			whole := "\n### " + n.Name + " (" + string(n.Kind) + ")\n" + n.Description + "\n"
+			if mark != "" {
+				whole += "(" + mark + ": check it against its sources before relying on it)\n"
+			}
 			if len(n.AppliesTo) > 0 {
 				whole += "It holds for " + strings.Join(n.AppliesTo, ", ") + ".\n"
 			}
@@ -69,8 +91,13 @@ func (b Brain) ForTask(shelves []string, repo, text string) Work {
 				named = append(named, paths[n])
 				continue
 			}
-			line := fmt.Sprintf("- %s (%s): %s\n", n.Name, n.Kind, n.Description)
+			line := fmt.Sprintf("- %s (%s): %s", n.Name, n.Kind, n.Description)
+			if mark != "" {
+				line += " (" + mark + ")"
+			}
+			line += "\n"
 			if out.Len()+short.Len()+len(line) > room {
+				leftNotes = len(project) - i
 				break
 			}
 			short.WriteString(line)
@@ -81,18 +108,41 @@ func (b Brain) ForTask(shelves []string, repo, text string) Work {
 		}
 	}
 	out.WriteString(prefs.String())
+	if left := leftOut(leftNotes, leftPrefs); left != "" {
+		out.WriteString("\nLeft out of this block for room: " + left + ". Search the brain's notes for the ones your work needs, " +
+			"where and as kamar tells you.\n")
+	}
 	return Work{Text: out.String(), Paths: named}
+}
+
+// leftOut says how many notes of the project and preferences of the user a block left out; empty when none.
+func leftOut(notes, prefs int) string {
+	count := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	var parts []string
+	if notes > 0 {
+		parts = append(parts, count(notes, "note of the project", "notes of the project"))
+	}
+	if prefs > 0 {
+		parts = append(parts, count(prefs, "preference of the user", "preferences of the user"))
+	}
+	return strings.Join(parts, " and ")
 }
 
 // workNotes are the user's preferences that hold everywhere, those about how code is written first, and the
 // pitfalls, preferences and decisions of these shelves: those about the repository's files first, then those about no
-// files, then those about the project's other repositories, and within each the pitfalls first; and the path of each.
-func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*note.Note, paths map[*note.Note]string) {
+// files, then those about the project's other repositories, and within each the pitfalls first; and the path of each,
+// and when it was last written.
+func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*note.Note, paths map[*note.Note]string, written map[*note.Note]time.Time) {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
-	paths = map[*note.Note]string{}
+	paths, written = map[*note.Note]string{}, map[*note.Note]time.Time{}
 	order := map[note.Kind]int{"pitfall": 0, "preference": 1, "decision": 2}
 	type found struct {
 		n     *note.Note
@@ -111,7 +161,7 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 		if _, ok := order[n.Kind]; !ok {
 			continue
 		}
-		paths[n] = f.Path
+		paths[n], written[n] = f.Path, f.Updated
 		switch {
 		case shelf == "me" && n.Kind == "preference":
 			mine = append(mine, found{n: n})
@@ -132,7 +182,7 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 	for _, f := range theirs {
 		project = append(project, f.n)
 	}
-	return everywhere, project, paths
+	return everywhere, project, paths, written
 }
 
 // forCode is 1 for a preference tagged as being about how code is written, and 0 for the rest.
