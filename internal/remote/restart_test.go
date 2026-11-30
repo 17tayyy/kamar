@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,12 +55,26 @@ func TestAComputersTaskGoesOnWhileTheServerRestarts(t *testing.T) {
 
 	src, w, release := slowWorker(t, "http://"+addr, token)
 	task, _ := st.Add(store.Task{Source: src, Text: "Take long", Machine: "desk"})
+	// The server marks the task running as it hands it over: kamar serve stops only once the desk has it, or the
+	// answer that hands it over could be cut short with the server.
+	started := make(chan struct{}, 1)
+	w.Say = func(l string) {
+		if strings.HasPrefix(l, task.ID+" started") {
+			started <- struct{}{}
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
-	if got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State == store.Running }); got.State != store.Running {
-		t.Fatalf("the desk did not take its task: %s", got.State)
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		got, _ := st.Get(task.ID)
+		t.Fatalf("the desk did not start its task: %s", got.State)
+	}
+	if got, _ := st.Get(task.ID); got.State != store.Running {
+		t.Fatalf("the desk's task is %s while it runs", got.State)
 	}
 	if n, _ := st.RunningHere(); n != 0 {
 		t.Errorf("the desk's task counts as one of the server's: %d", n)
