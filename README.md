@@ -157,12 +157,35 @@ notify:
   your next message, and say how its tasks stand when it starts or resumes; neither repeats
   what the other told. If kamar does not answer within two seconds, they add nothing.
 - With each of your messages in a repository linked to the brain, the same hook adds the notes
-  of its project that the message is about: those whose name, tags or description share its
-  rarer words, or that cite or apply to a file it names. It gives their name, description and
-  path, not their body, at most `prompt_notes.max` (5) and only those that score
+  of its project that the message is about, as the brain's search finds them (below). It gives
+  their name, description and path, not their body, at most `prompt_notes.max` (5) and only those that score
   `prompt_notes.min_score` (6) and close to the best one, each once in the session, and keeps nothing of the message.
   `prompt_notes.off: true`, or Settings, turns it off; on a computer connected to a server,
   the server's `kamar.yaml` says, as it last told a session that started.
+- One search finds the brain's notes for the hook of each message, the notes each task's agent
+  gets, the `search_notes` tool and `kamar note search`: BM25 over a note's name, description,
+  tags, `keys`, paths (`sources` and `applies_to`) and body, each weighed apart, plus how close
+  its paths come to the files the text names. Accents do not count, words of two letters such
+  as `ci` or `db` do, and Spanish and English forms of a word share a stem. `keys` in a note's
+  frontmatter, a list such as `[migration, alembic, "relation does not exist"]`, are more words
+  to find it by. On each computer, the brain's `.kamar/search/` keeps what the search read of
+  each note and reads again only the notes that changed.
+- `kamar brain eval [cases]` measures that search against your brain: for each case, how many of
+  the notes it should find come among the first 5, and at what place the first of them comes,
+  and the same in total. Without a file it reads `brain-eval.yaml` in kamar's config folder
+  (`~/.config/kamar/` on Linux), so that your cases, which name your notes, stay out of any
+  repository. A file of cases is YAML:
+
+  ```yaml
+  shelf: shop          # the shelf to search, me or a project's id, unless a case says its own
+  repo: shop           # the repository the text is on, for the sources that cite file:shop/...; the shelf unless set
+  cases:
+    - text: the migration fails in production    # what a message or a task says
+      paths: [backend/migrations/0042.py]        # optional: the files it is about
+      want: [manual-migrations]                  # the names of the notes it should find
+  ```
+
+  `internal/memory/testdata/eval/` has an invented brain and cases in this format.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
   `kamar approve` and `kamar reject`. The notes a task learned for its project are the
   exception: a reviewer that only reads checks each one against the code, the repository's

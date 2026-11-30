@@ -91,15 +91,15 @@ func TestSearch(t *testing.T) {
 	for _, h := range g.Search("MIGRACION", "acme") {
 		got = append(got, h.Path)
 	}
-	if strings.Join(got, ",") != "me/style.md,projects/acme/migracion.md,projects/acme/deploy.md" {
+	if strings.Join(got, ",") != "projects/acme/migracion.md,me/style.md,projects/acme/deploy.md" {
 		t.Errorf("Search = %v", got)
 	}
 	hits := g.Search("database migración", "")
-	if len(hits) != 1 || hits[0].Path != "projects/acme/deploy.md" || hits[0].Line != "The migración runs first." {
+	if len(hits) != 4 || hits[0].Path != "projects/acme/deploy.md" || hits[0].Line != "The migración runs first." {
 		t.Errorf("Search across fields = %+v", hits)
 	}
-	if g.Search("   ", "") != nil || len(g.Search("migracion nothing", "")) != 0 {
-		t.Error("an empty query or one no note holds found notes")
+	if g.Search("   ", "") != nil || len(g.Search("zebra quokka", "")) != 0 {
+		t.Error("an empty query or one no note has to do with found notes")
 	}
 }
 

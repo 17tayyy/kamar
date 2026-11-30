@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/brain"
 	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/search"
 )
 
 // Note is one note of the brain and where it lives.
@@ -384,63 +385,40 @@ func Load(dir string) (*Graph, error) {
 type Hit struct {
 	Note
 	Line  string
-	score int
+	Score float64
 }
 
-var folder = strings.NewReplacer("á", "a", "à", "a", "ä", "a", "â", "a", "é", "e", "è", "e", "ë", "e", "ê", "e",
-	"í", "i", "ì", "i", "ï", "i", "î", "i", "ó", "o", "ò", "o", "ö", "o", "ô", "o", "ú", "u", "ù", "u", "ü", "u", "û", "u", "ñ", "n", "ç", "c")
-
-// fold lowers a text and drops its accents, so a search matches however the words were written.
-func fold(s string) string { return folder.Replace(strings.ToLower(s)) }
-
-// Search finds the notes of a project and me, or of the whole brain, that hold every word of the query, best first.
+// Search finds the notes of a project and me, or of the whole brain, that have to do with the query, as the brain's
+// search finds them, best first.
 func (g *Graph) Search(query, project string) []Hit {
-	return search(g.Notes, query, project)
+	return find(g.Notes, query, project)
 }
 
 // SearchArchive is Search on the archived notes.
 func (g *Graph) SearchArchive(query, project string) []Hit {
-	return search(g.Archived, query, project)
+	return find(g.Archived, query, project)
 }
 
-func search(notes []Note, query, project string) []Hit {
-	words := strings.Fields(fold(query))
-	if len(words) == 0 {
-		return nil
-	}
-	var hits []Hit
+func find(notes []Note, query, project string) []Hit {
+	var in []Note
+	var docs []search.Doc
 	for _, n := range notes {
 		if project != "" && n.Shelf() != project && n.Shelf() != "me" {
 			continue
 		}
-		head := fold(n.Name + " " + n.Description + " " + strings.Join(n.Tags, " ") + " " + n.stem())
-		body := fold(n.Body)
-		h := Hit{Note: n}
-		for _, w := range words {
-			switch {
-			case strings.Contains(head, w):
-				h.score += 3
-			case strings.Contains(body, w):
-				h.score++
-			default:
-				h.score = -1
-			}
-			if h.score < 0 {
-				break
-			}
-		}
-		if h.score < 0 {
-			continue
-		}
-		for _, line := range strings.Split(n.Body, "\n") {
-			folded := fold(line)
-			if slices.ContainsFunc(words, func(w string) bool { return strings.Contains(folded, w) }) {
+		in = append(in, n)
+		docs = append(docs, search.NewDoc(n.Note))
+	}
+	var hits []Hit
+	for _, f := range search.New(docs).Search(search.Query{Text: query}) {
+		h := Hit{Note: in[f.I], Score: f.Score}
+		for _, line := range strings.Split(h.Body, "\n") {
+			if search.Matches(line, query) {
 				h.Line = strings.TrimSpace(line)
 				break
 			}
 		}
 		hits = append(hits, h)
 	}
-	slices.SortFunc(hits, func(a, b Hit) int { return cmp.Or(cmp.Compare(b.score, a.score), strings.Compare(a.Path, b.Path)) })
 	return hits
 }

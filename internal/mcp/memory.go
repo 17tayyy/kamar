@@ -26,10 +26,11 @@ func init() {
 			Name:  "search_notes",
 			Title: "Search the user's brain",
 			Description: "Search the user's brain, their notes on what they prefer, what they decided and what each project taught, for " +
-				"those that hold every word of the query, accents aside. Each comes with its path, shelf (me for what holds everywhere, " +
+				"those that have to do with the query, the best first: its words in their name, tags, keys, description, paths or text, " +
+				"accents aside, and the files it names. Each comes with its path, shelf (me for what holds everywhere, " +
 				"or a project's id), name, kind and description; read_note gives one whole.",
 			InputSchema: object([]string{"query"}, map[string]any{
-				"query": str("Words the notes must hold."),
+				"query": str("What to look for: words, a question, an error, or the files it is about."),
 				"shelf": str("Only this shelf: me, or a project's id."),
 			}),
 			Annotations: readOnly,
@@ -87,7 +88,7 @@ func findNote(s *Server, ref string) (string, error) {
 	b := memory.Brain{Store: s.Store}
 	var hits []string
 	for _, archived := range []bool{false, true} {
-		notes, err := b.Notes("", archived, ref)
+		notes, err := b.Notes("", archived, "")
 		if err != nil {
 			return "", err
 		}

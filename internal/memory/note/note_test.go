@@ -322,3 +322,20 @@ func TestSupersedes(t *testing.T) {
 		t.Error("a map was taken for supersedes")
 	}
 }
+
+func TestKeys(t *testing.T) {
+	src := "---\nname: a\ndescription: d\nkeys: [migration, alembic, \"relation does not exist\"]\n---\n\nBody.\n"
+	n, err := Parse([]byte(src))
+	if err != nil || !slices.Equal(n.Keys, []string{"migration", "alembic", "relation does not exist"}) {
+		t.Fatalf("Keys = %q, %v", n.Keys, err)
+	}
+	if out, err := n.Marshal(); err != nil || string(out) != strings.Replace(src, `"relation does not exist"`, "relation does not exist", 1) {
+		t.Errorf("Marshal = %q, %v", out, err)
+	}
+	if n, err := Parse([]byte("---\nname: a\ndescription: d\nkeys: alembic\n---\n")); err != nil || !slices.Equal(n.Keys, []string{"alembic"}) {
+		t.Errorf("one key alone = %q, %v", n.Keys, err)
+	}
+	if _, err := Parse([]byte("---\nname: a\ndescription: d\nkeys: [[a, b]]\n---\n")); err == nil {
+		t.Error("a list inside keys parsed")
+	}
+}
