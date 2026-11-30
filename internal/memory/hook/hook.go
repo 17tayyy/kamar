@@ -60,6 +60,8 @@ type Env struct {
 	Tracker check.Tracker
 	// Server is kamar's server this machine syncs the brain with, or nil when it has none.
 	Server Server
+	// Reads, when set, keeps the notes the sessions read; without it, the Server does, when it can.
+	Reads ReadsServer
 	// Repo, when set, is what kamar knows of the repository the session opens in, for its start.
 	Repo func(ctx context.Context, in Input) string
 }
@@ -288,14 +290,14 @@ func index(brain, shelf, home string, budget int) string {
 // SessionEnd records the user's skills and the projects' GitHub repos, commits whatever changed in the brain and pushes it to the server;
 // OpenCode runs it at the end of every turn, so its sessions keep track of the notes they were shown.
 func SessionEnd(ctx context.Context, in Input, env Env) error {
-	reads := takeReads(env.Brain, in.SessionID)
 	if env.Agent != OpenCode {
 		forget(env.Brain, in.SessionID)
 	}
-	var readsErr error
-	if rs, ok := env.Server.(ReadsServer); ok && len(reads) > 0 {
-		readsErr = rs.NoteReads(ctx, reads)
+	to := env.Reads
+	if rs, ok := env.Server.(ReadsServer); ok && to == nil {
+		to = rs
 	}
+	readsErr := sendReads(ctx, env.Brain, in.SessionID, env.Agent == OpenCode, to)
 	_, saveErr := skills.Save(skills.Env{Brain: env.Brain, Home: env.Home, Repos: env.Repos})
 	err := errors.Join(saveErr, readsErr, repos.WriteRemotes(env.Brain, env.Repos), commit(in, env))
 	if env.Server != nil {

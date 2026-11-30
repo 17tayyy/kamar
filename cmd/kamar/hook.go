@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/memory/repos"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // brainFlag gives a command of the brain, and the ones under it, the folder it works on.
@@ -127,6 +129,8 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			if srv := serverOf(*brain); srv != nil {
 				env.Server = srv
 				env.Repo = func(ctx context.Context, in hook.Input) string { return sessionRepo(ctx, in, hook.Agent(agent)) }
+			} else if db, ok := localStore(); ok {
+				env.Reads = localReads{db: db}
 			}
 			if args[0] == "session-start" {
 				text := hook.SessionStart(cmd.Context(), in, env)
@@ -215,6 +219,35 @@ func (h *hookServer) NoteReads(ctx context.Context, reads []hook.Read) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return h.sync.client.NoteReads(ctx, reads)
+}
+
+// localStore is the database of this computer's own kamar, when it has one and no server.
+func localStore() (string, bool) {
+	data, err := dataDir()
+	if err != nil {
+		return "", false
+	}
+	db := filepath.Join(data, "kamar.db")
+	_, err = os.Stat(db)
+	return db, err == nil
+}
+
+// localReads keeps the notes the sessions read in this computer's own kamar, which has no server.
+type localReads struct{ db string }
+
+func (l localReads) NoteReads(_ context.Context, reads []hook.Read) error {
+	st, err := store.Open(l.db)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	var kept []store.NoteRead
+	for _, r := range reads {
+		if r.Valid() {
+			kept = append(kept, store.NoteRead{At: r.At, Path: r.Path, Via: r.Via, Prompted: r.Prompted})
+		}
+	}
+	return st.AddNoteReads(kept)
 }
 
 // Findings are what kamar's server found wrong in a project's notes and in me/ when it last checked the brain, or

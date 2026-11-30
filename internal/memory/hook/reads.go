@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,7 +35,12 @@ type Read struct {
 	Prompted bool      `json:"prompted"`
 }
 
-// ReadsServer is a Server that keeps the notes the sessions read.
+// Valid says whether a read is of a note of the brain, by one of the ways a note reaches a session.
+func (r Read) Valid() bool {
+	return isNote(r.Path) && slices.Contains([]string{ViaPrompt, ViaFile, ViaSearch, ViaIndex, ViaOther}, r.Via)
+}
+
+// ReadsServer keeps the notes the sessions read: kamar's server, or this computer's kamar without one.
 type ReadsServer interface {
 	NoteReads(ctx context.Context, reads []Read) error
 }
@@ -120,19 +126,70 @@ func TaskShown(brain string) []string {
 	return out
 }
 
-// takeReads are the notes the session read, and forgets them.
-func takeReads(brain, session string) []Read {
+// endedMark is the line of a session's reads that says it ended before all of them were kept.
+const endedMark = "ended"
+
+// sentMark starts the line of a session's reads that says kamar's store kept the read of the note that follows it.
+const sentMark = "sent "
+
+// pendingReads are the notes a session read that no store kept yet.
+func pendingReads(lines []string) []Read {
+	sent := map[string]bool{}
+	for _, l := range lines {
+		if p, ok := strings.CutPrefix(l, sentMark); ok {
+			sent[p] = true
+		}
+	}
 	var out []Read
-	for _, l := range readState(brain, readsDir, session) {
+	for _, l := range lines {
 		var r Read
-		if l != searched && json.Unmarshal([]byte(l), &r) == nil && r.Path != "" {
+		if l != searched && l != endedMark && !strings.HasPrefix(l, sentMark) && json.Unmarshal([]byte(l), &r) == nil && r.Path != "" && !sent[r.Path] {
 			out = append(out, r)
 		}
 	}
-	if sessionRE.MatchString(session) {
-		os.Remove(statePath(brain, readsDir, session))
-	}
 	return out
+}
+
+// sendReads hands to to the reads of every session of the brain that no store kept yet, and marks them kept once to
+// takes them: those a send that failed left are sent again at a later end. The session that ended forgets its reads
+// once all of them are kept, unless stays, as OpenCode's, which end at every turn: its file keeps the notes counted and
+// whether it searched, for the next turns, until the two days the state of a session lasts.
+func sendReads(ctx context.Context, brain, ended string, stays bool, to ReadsServer) error {
+	entries, _ := os.ReadDir(filepath.Join(brain, ".kamar", readsDir))
+	var errs []error
+	for _, e := range entries {
+		session := e.Name()
+		if !sessionRE.MatchString(session) {
+			continue
+		}
+		lines := readState(brain, readsDir, session)
+		done := slices.Contains(lines, endedMark) || (session == ended && !stays)
+		pending := pendingReads(lines)
+		if len(pending) > 0 {
+			err := errors.New("nowhere to keep them")
+			if to != nil {
+				err = to.NoteReads(ctx, pending)
+			}
+			if err != nil {
+				if to != nil {
+					errs = append(errs, err)
+				}
+				if done && !slices.Contains(lines, endedMark) {
+					keep(brain, readsDir, session, []string{endedMark})
+				}
+				continue
+			}
+			marks := make([]string, len(pending))
+			for i, r := range pending {
+				marks[i] = sentMark + r.Path
+			}
+			keep(brain, readsDir, session, marks)
+		}
+		if done {
+			os.Remove(statePath(brain, readsDir, session))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func isNote(rel string) bool {

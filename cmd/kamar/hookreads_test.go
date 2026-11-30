@@ -106,3 +106,46 @@ func TestASessionKeepsTheNotesItReadAndWhetherTheMessagesHookGaveThem(t *testing
 		t.Errorf("the session's reads stay on the computer after it ended: %v", left)
 	}
 }
+
+func TestASessionOnAComputerWithoutAServerKeepsItsReadsInItsOwnKamar(t *testing.T) {
+	repo, brain := shelfWorld(t, "")
+	note := filepath.Join(brain, "projects", "shop", "weekly-review.md")
+	end := func(session string) {
+		t.Helper()
+		if out, err := executeIn(t, `{"session_id": "`+session+`", "cwd": "`+repo+`"}`, "hook", "session-end"); err != nil {
+			t.Fatalf("session end: %v\n%s", err, out)
+		}
+	}
+	toolUse(t, repo, "s1", "Read", map[string]string{"file_path": note})
+	end("s1")
+	if left, _ := os.ReadDir(filepath.Join(brain, ".kamar", "reads")); len(left) != 1 {
+		t.Fatalf("without a kamar here, the read is not kept for later: %v", left)
+	}
+
+	st, err := store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	toolUse(t, repo, "s2", "mcp__plugin_kamar_kamar__read_note", map[string]string{"note": "billing-migrations"})
+	end("s2")
+
+	st, err = store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reads, err := st.NoteReads(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range reads {
+		t.Logf("kept in this computer's kamar: %s, via %s", r.Path, r.Via)
+	}
+	if len(reads) != 2 {
+		t.Errorf("this computer's kamar keeps %d reads, want the two sessions'", len(reads))
+	}
+	if left, _ := os.ReadDir(filepath.Join(brain, ".kamar", "reads")); len(left) != 0 {
+		t.Errorf("reads left once kept: %v", left)
+	}
+}

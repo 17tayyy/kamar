@@ -4,10 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -22,10 +20,9 @@ func (s *Server) noteReads(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("the request's JSON: %v", err))
 		return
 	}
-	ways := []string{hook.ViaPrompt, hook.ViaFile, hook.ViaSearch, hook.ViaIndex, hook.ViaOther}
 	var keep []store.NoteRead
 	for _, rd := range in.Reads {
-		if !memory.IsNote(rd.Path) || !slices.Contains(ways, rd.Via) {
+		if !rd.Valid() {
 			continue
 		}
 		at := rd.At
