@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, X } from "lucide-react";
 import { useState } from "react";
+import { uses } from "./wong/shared";
 import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type NoteReadVia, type RoundReason, type Settings, type ShelfUse, type TaskState } from "../api";
 import type { Tone } from "../components/Chip";
 import { tokensTitle } from "../components/Cost";
@@ -738,13 +739,12 @@ function ShelfCard({ s }: { s: ShelfUse }) {
           ) : (
             <div className="cf-parts">
               {serving.map((n) => (
-                <div className="cf-part" key={n.path} title={n.path}>
+                <div className="cf-part" key={n.path} title={uses(n)}>
                   <span className="cf-part-name">{n.name}</span>
                   <span className="cf-bar">
                     <span style={{ width: Math.max(2, n.score * 100) + "%" }} />
                   </span>
                   <span className="num">{Math.round(n.score * 100)}</span>
-                  <span className="num faint">{tn("metrics.notes.helpedN", Math.round(n.helped))}</span>
                 </div>
               ))}
             </div>
