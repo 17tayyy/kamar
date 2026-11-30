@@ -19,7 +19,7 @@ import (
 )
 
 // linearOnTheServer has this computer, without a Linear key, connected to a kamar server that reads a Linear where
-// ENG-1 is in progress and ENG-2 was done just now; with keyed false, the server has no Linear key either.
+// ENG-1 is in progress, ENG-2 was done just now and asking for ENG-3 fails; with keyed false, the server has no Linear key either.
 func linearOnTheServer(t *testing.T, keyed bool) {
 	t.Helper()
 	closed := time.Now().Add(14 * time.Hour).UTC().Format(time.RFC3339)
@@ -31,6 +31,10 @@ func linearOnTheServer(t *testing.T, keyed bool) {
 		_ = json.NewDecoder(r.Body).Decode(&q)
 		if strings.Contains(q.Query, "teams(") {
 			w.Write([]byte(`{"data":{"teams":{"nodes":[{"key":"ENG"}]}}}`))
+			return
+		}
+		if slices.Contains(q.Variables.Numbers, 3) {
+			http.Error(w, "down", http.StatusInternalServerError)
 			return
 		}
 		var nodes []string
@@ -78,7 +82,8 @@ func linearNotes(t *testing.T) string {
 	for rel, content := range map[string]string{
 		"projects/acme/pager.md":  "---\nname: pager\ndescription: the pager pages twice\nkind: project\nscope: project:acme\n---\nENG-1 fixes the pager.\n",
 		"projects/acme/logger.md": "---\nname: logger\ndescription: the logger bump\nkind: project\nscope: project:acme\n---\nThe logger bump in ENG-2 is still pending.\n",
-		"projects/acme/MEMORY.md": "- [Pager](pager.md) · [Logger](logger.md) — two notes\n",
+		"projects/acme/queue.md":  "---\nname: queue\ndescription: the queue\nkind: project\nscope: project:acme\n---\nENG-3 drains the queue.\n",
+		"projects/acme/MEMORY.md": "- [Pager](pager.md) · [Logger](logger.md) · [Queue](queue.md) — three notes\n",
 	} {
 		path := filepath.Join(brain, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -138,5 +143,20 @@ func TestNoteVerifyWithoutLinearRefusesAsBefore(t *testing.T) {
 				t.Errorf("note changed after a refused verify:\n%s", after)
 			}
 		})
+	}
+}
+
+func TestNoteVerifySaysWhenTheServerCouldNotReadLinear(t *testing.T) {
+	linearOnTheServer(t, true)
+	brain := linearNotes(t)
+	path := filepath.Join(brain, "projects/acme/queue.md")
+	before, _ := os.ReadFile(path)
+
+	_, err := run(t, "--brain", brain, "note", "verify", "queue", "--source", "linear:ENG-3")
+	if err == nil || !strings.HasPrefix(err.Error(), "kamar's server could not read the note's Linear issues: the server:") || strings.Contains(err.Error(), "LINEAR_API_KEY") {
+		t.Errorf("verify = %v", err)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Errorf("note changed after a refused verify:\n%s", after)
 	}
 }

@@ -309,7 +309,7 @@ func newNoteVerifyCmd(brainDir *string) *cobra.Command {
 			}
 			rep, err := checkNote(cmd, *brainDir, rel, tracker)
 			if err == nil && viaServer != nil && viaServer.err != nil {
-				err = errCannotReadLinear
+				err = fmt.Errorf("kamar's server could not read the note's Linear issues: %w", viaServer.err)
 			}
 			if err == nil && len(rep.Findings) > 0 {
 				printFindings(cmd.ErrOrStderr(), rep.Findings)
