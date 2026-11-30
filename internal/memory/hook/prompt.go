@@ -18,9 +18,14 @@ type Pick struct {
 	MinScore float64
 }
 
+// bestShare is how close to the best note of a message, given before or not, another has to score: a note that shares
+// only one of the words the best ones share is noise, though it passes MinScore.
+const bestShare = 0.8
+
 // PromptNotes is what a message of the user in a session brings from the brain: the notes of the project of the
 // session's repository that have to do with its text, as memory.RankNotes scores them, by name, description and
-// path, those the session has not been shown yet and at most pick.Max of them. Empty when none scores pick.MinScore.
+// path, those the session has not been shown yet and at most pick.Max of them, scoring pick.MinScore and bestShare of
+// the best. Empty when none does.
 // The text is read and dropped: only the paths of the notes shown are kept, as FileNotes keeps them.
 func PromptNotes(in Input, env Env, pick Pick) string {
 	if pick.Max <= 0 || strings.TrimSpace(in.Prompt) == "" {
@@ -64,8 +69,13 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 	shown := seen(env.Brain, in.SessionID)
 	var b strings.Builder
 	var given []string
-	for _, r := range memory.RankNotes(in.Prompt, filepath.Base(main), notes) {
-		if len(given) == pick.Max || r.Score < pick.MinScore {
+	ranked := memory.RankNotes(in.Prompt, filepath.Base(main), notes)
+	floor := pick.MinScore
+	if len(ranked) > 0 {
+		floor = max(floor, ranked[0].Score*bestShare)
+	}
+	for _, r := range ranked {
+		if len(given) == pick.Max || r.Score < floor {
 			break
 		}
 		p := where[r.Note]

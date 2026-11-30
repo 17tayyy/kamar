@@ -1,6 +1,7 @@
 import {
   AppWindow,
   Bell,
+  BookOpen,
   Server,
   RefreshCw,
   BellOff,
@@ -59,6 +60,7 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
     pages: [
       { id: "computers", label: "where.computers", icon: Monitor },
       { id: "chat", label: "nav.chat", icon: MessageCircle },
+      { id: "brain", label: "nav.memory", icon: BookOpen },
       { id: "server", label: "server.title", icon: Server },
     ],
   },
@@ -236,6 +238,15 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         break;
       case "chat":
         body = <ChatSection chat={s.chat} save={save} />;
+        break;
+      case "brain":
+        body = (
+          <Section title={t("nav.memory")} desc={t("settings.brainDesc")}>
+            <div className="boxed set-fields">
+              <PromptNotesFields notes={s.prompt_notes} save={save} />
+            </div>
+          </Section>
+        );
         break;
     }
   return (
@@ -1202,7 +1213,6 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
             />
           </Field>
         )}
-        <PromptNotesFields notes={s.prompt_notes} save={save} />
         <Field label={t("settings.ciFix")} desc={t("settings.ciFixDesc")}>
           <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
         </Field>

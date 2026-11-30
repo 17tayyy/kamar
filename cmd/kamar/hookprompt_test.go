@@ -142,6 +142,23 @@ func TestANoteComesOnceInASession(t *testing.T) {
 	}
 }
 
+func TestARepeatedMessageDoesNotBringNotesThatShareOneOfItsWords(t *testing.T) {
+	repo, brain := shelfWorld(t, "prompt_notes:\n  max: 1\n")
+	for name, tag := range map[string]string{"production-logs": "production", "code-review-rules": "review"} {
+		if err := os.WriteFile(filepath.Join(brain, "projects", "shop", name+".md"), []byte("---\nname: "+name+"\ndescription: About "+tag+
+			"\nkind: decision\nscope: project:shop\ntags: ["+tag+"]\n---\n\nBody.\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := say(t, repo, "s1", "start the weekly review of production"); !strings.Contains(got, "- weekly-review (") {
+		t.Fatalf("the first message lacks the note on the review:\n%s", got)
+	}
+	if got := say(t, repo, "s1", "start the weekly review of production again"); got != "" {
+		t.Errorf("the same message again brought the notes that share only one of its words:\n%s", got)
+	}
+}
+
 func TestTheMessageIsKeptNowhere(t *testing.T) {
 	repo, _ := shelfWorld(t, "")
 	secret := fmt.Sprintf("zanzibar-%d-quokka", os.Getpid())
