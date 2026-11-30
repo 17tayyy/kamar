@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +57,8 @@ type Claimed struct {
 	Ready []factory.ReadyRepo `json:"ready"`
 	// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, as kamar's settings say.
 	ReadyEvery time.Duration `json:"ready_every,omitempty"`
+	// Updating says the computer gets no new tasks for now: it is to end those it runs and update kamar there.
+	Updating bool `json:"updating,omitempty"`
 }
 
 // Cleanup is a task whose worktree and branch a computer can remove, with the repository they are of.
@@ -100,13 +103,19 @@ type ClaimedTask struct {
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
+	// Slots are those the computer offers now, none while it drains; Capacity those it has, when it says them.
+	// Updates says it would update kamar to the server's version once free, as it does unless an update just failed.
 	var in struct {
-		Machine string   `json:"machine"`
-		Version string   `json:"version"`
-		Slots   int      `json:"slots"`
-		Running []string `json:"running"`
-		Wait    int      `json:"wait"`
-		Ready   bool     `json:"ready"`
+		Machine  string   `json:"machine"`
+		Version  string   `json:"version"`
+		Platform string   `json:"platform"`
+		Slots    int      `json:"slots"`
+		Capacity int      `json:"capacity"`
+		Draining bool     `json:"draining"`
+		Updates  bool     `json:"updates"`
+		Running  []string `json:"running"`
+		Wait     int      `json:"wait"`
+		Ready    bool     `json:"ready"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -117,7 +126,11 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Slots = min(max(in.Slots, 0), 32)
-	if err := s.Store.SetMachine(d.ID, in.Machine, in.Slots); err != nil {
+	capacity := in.Slots
+	if in.Capacity > 0 {
+		capacity = min(in.Capacity, 32)
+	}
+	if err := s.Store.SetMachine(d.ID, in.Machine, capacity); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -157,8 +170,30 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	free := in.Slots - (len(in.Running) - len(stop)) - len(chats)
+	busy := len(in.Running) - len(stop) + len(chats)
+	free := in.Slots - busy
+	held, err := s.holdOutdated(d.ID, in.Version, in.Platform, in.Updates, busy)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out.Updating = held || in.Draining
+	changed, err := s.Store.SetUpdating(d.ID, out.Updating)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
+	if held {
+		free = 0
+	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
+	if held && busy <= 0 {
+		// A free computer held to update does so at once, rather than once its claim stops waiting for work.
+		deadline = time.Now()
+	}
 	for {
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {
@@ -264,6 +299,41 @@ func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 }
 
 // holding says whether no task may start now: the queue is paused, or the Claude plan nears its limits.
+// holdOutdated says whether a computer that runs version of kamar, older than the server's, gets no new tasks, to end
+// those it runs and update: for up to the hold of the settings since it began to run it outdated, and past that each
+// time it is free, as long as it would update.
+func (s *Server) holdOutdated(device, version, platform string, updates bool, busy int) (bool, error) {
+	if !s.outdated(version, platform) {
+		return false, s.Store.Current(device)
+	}
+	now := s.now()
+	since, err := s.Store.Outdated(device, version, now)
+	if err != nil || !updates {
+		return false, err
+	}
+	hold := config.DefaultMachineHold
+	if s.Config != nil {
+		hold = s.Config.Get().Update.ComputerHold()
+	}
+	return now.Sub(since) < hold || busy <= 0, nil
+}
+
+// outdated says whether a computer that runs version of kamar on platform could run the server's instead.
+func (s *Server) outdated(version, platform string) bool {
+	version = strings.TrimSpace(version)
+	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version {
+		return false
+	}
+	return slices.Contains(s.platforms(), platform)
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
 func (s *Server) holding() bool {
 	if p, _, err := s.Store.Paused(); err == nil && p {
 		return true
@@ -554,13 +624,17 @@ func (s *Server) workInbox(w http.ResponseWriter, r *http.Request) {
 }
 
 type machineView struct {
-	Name    string     `json:"name"`
-	Slots   int        `json:"slots"`
-	Online  bool       `json:"online"`
-	Seen    *time.Time `json:"seen,omitempty"`
-	Running int        `json:"running"`
-	Waiting int        `json:"waiting"`
-	This    bool       `json:"this,omitempty"`
+	Name   string `json:"name"`
+	Slots  int    `json:"slots"`
+	Online bool   `json:"online"`
+	// Updating says it takes no new tasks until it updates kamar; Worker that it runs a kamar worker, unlike a computer
+	// connected only for Claude Code's sessions.
+	Updating bool       `json:"updating,omitempty"`
+	Worker   bool       `json:"worker"`
+	Seen     *time.Time `json:"seen,omitempty"`
+	Running  int        `json:"running"`
+	Waiting  int        `json:"waiting"`
+	This     bool       `json:"this,omitempty"`
 	// Last is the task it ended last.
 	Last *machineTask `json:"last,omitempty"`
 }
@@ -589,7 +663,7 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 	out := []machineView{}
 	now := time.Now()
 	for _, m := range ms {
-		v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), This: m.Device == d.ID}
+		v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), Updating: m.UpdatingNow(now), Worker: m.Worker(), This: m.Device == d.ID}
 		if !m.Seen.IsZero() {
 			seen := m.Seen
 			v.Seen = &seen

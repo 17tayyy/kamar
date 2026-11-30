@@ -39,8 +39,10 @@ const (
 	WaitsPaused  = "paused"
 	WaitsPlan    = "plan"
 	WaitsMachine = "machine_off"
-	WaitsSlot    = "slot"
-	WaitsOK      = "ok"
+	// WaitsUpdate is a computer that updates kamar, and takes no new tasks until it has.
+	WaitsUpdate = "machine_updating"
+	WaitsSlot   = "slot"
+	WaitsOK     = "ok"
 )
 
 // Outlook is where a task of the backlog stands to start: on which computer it would run, "" for kamar's server, and
@@ -61,6 +63,8 @@ type Slot struct {
 	Slots   int    `json:"slots"`
 	Taken   int    `json:"taken"`
 	Online  bool   `json:"online"`
+	// Updating says the computer takes no new tasks until it updates kamar.
+	Updating bool `json:"updating,omitempty"`
 }
 
 // Look is where the backlog stands to start, in its order, with the slots of each computer and until when the plan
@@ -98,21 +102,23 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 	}
 	free := map[string]int{"": max(a.Agents, 1) - taken[""]}
 	online := map[string]bool{"": true}
+	updating := map[string]bool{}
 	look.Slots = append(look.Slots, Slot{Machine: "", Slots: max(a.Agents, 1), Taken: taken[""], Online: true})
 	if held, _, _, err := a.Store.ServerHeld(); err == nil && held {
 		free[""] = 0
 	}
 	for _, m := range machines {
-		if m.Slots == 0 {
+		if !m.Worker() {
 			continue
 		}
-		on := m.Online(now)
+		updating[m.Name] = m.UpdatingNow(now)
+		on := m.Online(now) || updating[m.Name]
 		used := taken[m.Name]
 		if chats, err := a.Store.RunningChats(m.Device); err == nil {
 			used += len(chats)
 		}
 		free[m.Name], online[m.Name] = m.Slots-used, on
-		look.Slots = append(look.Slots, Slot{Machine: m.Name, Slots: m.Slots, Taken: used, Online: on})
+		look.Slots = append(look.Slots, Slot{Machine: m.Name, Slots: m.Slots, Taken: used, Online: on, Updating: updating[m.Name]})
 	}
 	if u, _, err := a.Store.Usage(); err == nil {
 		look.Held, look.Why = a.Pause.Wait(u, now)
@@ -176,6 +182,8 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 				o.Waits, o.Until = WaitsPlan, look.Held
 			case !ok:
 				o.Waits = WaitsMachine
+			case updating[where]:
+				o.Waits = WaitsUpdate
 			case free[where] <= 0:
 				o.Waits = WaitsSlot
 			default:

@@ -61,6 +61,8 @@ type Claimed struct {
 	Ready []factory.ReadyRepo `json:"ready"`
 	// ReadyEvery is how often kamar's settings say a free computer brings up to date the worktrees it keeps ready.
 	ReadyEvery time.Duration `json:"ready_every"`
+	// Updating says the server hands this computer no new tasks for now, for it to end those it runs and update.
+	Updating bool `json:"updating"`
 }
 
 // ClaimedTask is a task the server hands this computer, with who its commits are by when its project says, the
@@ -169,15 +171,31 @@ func (c Client) postStatus(ctx context.Context, path string, in, out any) (int, 
 	return c.do(ctx, http.MethodPost, path, "application/json", body, out)
 }
 
-// Claim asks for work as the computer called machine, which runs up to slots tasks and is running those of running,
-// waiting up to wait for some; with ready, it also asks for the repositories it keeps a worktree ready for.
-func (c Client) Claim(ctx context.Context, machine, version string, slots int, running []string, wait time.Duration, ready bool) (Claimed, error) {
+// Ask is how the computer called Machine asks for work: it offers Slots now, none while it drains, of the Capacity it
+// has, runs the tasks of Running, and waits up to Wait for some; with Ready, it also asks for the repositories it keeps a
+// worktree ready for. Updates says it would update kamar to the server's version once free, as Platform's kamar.
+type Ask struct {
+	Machine  string
+	Version  string
+	Platform string
+	Slots    int
+	Capacity int
+	Draining bool
+	Updates  bool
+	Running  []string
+	Wait     time.Duration
+	Ready    bool
+}
+
+// Claim asks for work as a says.
+func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	var out Claimed
-	if running == nil {
-		running = []string{}
+	if a.Running == nil {
+		a.Running = []string{}
 	}
-	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": machine, "version": version, "slots": slots, "running": running,
-		"wait": int(wait.Seconds()), "ready": ready}, &out)
+	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": a.Machine, "version": a.Version, "platform": a.Platform,
+		"slots": a.Slots, "capacity": a.Capacity, "draining": a.Draining, "updates": a.Updates, "running": a.Running,
+		"wait": int(a.Wait.Seconds()), "ready": a.Ready}, &out)
 	return out, err
 }
 

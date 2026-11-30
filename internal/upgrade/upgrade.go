@@ -754,16 +754,19 @@ type Status struct {
 	// does, as the settings say.
 	HoldingSince *time.Time `json:"holding_since,omitempty"`
 	MaxHold      string     `json:"max_hold"`
-	Problem      string     `json:"problem,omitempty"`
-	ProblemAt    *time.Time `json:"problem_at,omitempty"`
-	Failed       []string   `json:"failed,omitempty"`
+	// MachineHold is the longest one of the user's computers with an older kamar takes no new tasks, to update.
+	MachineHold string     `json:"machine_hold"`
+	Problem     string     `json:"problem,omitempty"`
+	ProblemAt   *time.Time `json:"problem_at,omitempty"`
+	Failed      []string   `json:"failed,omitempty"`
 }
 
 // Status says what version runs and how its updates went.
 func (u *Updater) Status() Status {
 	s := u.Settings()
 	repo, branch := s.From()
-	out := Status{Version: u.Version, On: s.On, Repo: repo, Branch: branch, MaxHold: short(s.Hold())}
+	out := Status{Version: u.Version, On: s.On, Repo: repo, Branch: branch, MaxHold: short(s.Hold()),
+		MachineHold: short(s.ComputerHold())}
 	u.mu.Lock()
 	out.Waiting = u.waiting
 	if u.waiting != "" {

@@ -210,16 +210,30 @@ func hash(token string) string {
 
 // Machine is one of the user's computers that runs tasks for kamar: its name, the paired device that is kamar there,
 // how many tasks it runs at once, when it last asked for work, and the version of kamar it said it runs, if it did.
+// Updating says its kamar worker takes no new tasks for now, to update kamar there once those it runs end; one with no
+// slots that is not updating is connected only for Claude Code's sessions.
 type Machine struct {
-	Name    string
-	Device  string
-	Slots   int
-	Seen    time.Time
-	Version string
+	Name     string
+	Device   string
+	Slots    int
+	Seen     time.Time
+	Version  string
+	Updating bool
 }
+
+// Worker says whether a kamar worker runs on the machine, as one updating does though it takes no tasks for now.
+func (m Machine) Worker() bool { return m.Slots > 0 || m.Updating }
 
 // Online reports whether the machine asked for work lately, as one that is on does every few seconds.
 func (m Machine) Online(now time.Time) bool { return now.Sub(m.Seen) < MachineGone }
+
+// UpdatingNow says whether the machine updates kamar at now: it said so when it last asked for work, lately enough
+// for it to be stopped only to swap its kamar.
+func (m Machine) UpdatingNow(now time.Time) bool { return m.Updating && now.Sub(m.Seen) < UpdateGone }
+
+// UpdateGone is how long a machine that said it updates kamar may go without asking for work before kamar takes it
+// for off.
+const UpdateGone = 10 * time.Minute
 
 // MachineGone is how long a machine may go without asking for work before kamar takes it for off.
 const MachineGone = time.Minute
@@ -232,7 +246,7 @@ func (s *Store) SetMachine(device, name string, slots int) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE devices SET machine = '', slots = 0 WHERE machine = ? AND id != ?`, name, device); err != nil {
+	if _, err := tx.Exec(`UPDATE devices SET machine = '', slots = 0, updating = 0 WHERE machine = ? AND id != ?`, name, device); err != nil {
 		return err
 	}
 	res, err := tx.Exec(`UPDATE devices SET machine = ?, slots = ?, worked_at = ? WHERE id = ?`, name, slots, stamp(time.Now()), device)
@@ -248,6 +262,37 @@ func (s *Store) SetMachineVersion(device, version string) error {
 	return err
 }
 
+// SetUpdating records whether the paired device's kamar worker takes no new tasks for now, to update kamar there; it
+// reports whether that changed.
+func (s *Store) SetUpdating(device string, updating bool) (bool, error) {
+	res, err := s.db.Exec(`UPDATE devices SET updating = ? WHERE id = ? AND updating != ?`, updating, device, updating)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Outdated records that the paired device runs version, older than the server's kamar, and returns since when it has
+// run that version while outdated, now if it just began to.
+func (s *Store) Outdated(device, version string, now time.Time) (time.Time, error) {
+	if _, err := s.db.Exec(`UPDATE devices SET outdated_at = ?, outdated_version = ? WHERE id = ? AND (outdated_at = '' OR outdated_version != ?)`,
+		stamp(now), version, device, version); err != nil {
+		return time.Time{}, err
+	}
+	var at string
+	if err := s.db.QueryRow(`SELECT outdated_at FROM devices WHERE id = ?`, device).Scan(&at); err != nil {
+		return time.Time{}, err
+	}
+	return parse(at), nil
+}
+
+// Current records that the paired device runs the server's kamar, or one it cannot update to.
+func (s *Store) Current(device string) error {
+	_, err := s.db.Exec(`UPDATE devices SET outdated_at = '', outdated_version = '' WHERE id = ? AND outdated_at != ''`, device)
+	return err
+}
+
 // TouchMachine records that kamar on one of the user's computers used kamar's server just now, as a Claude Code session
 // on it does, though it asked for no work.
 func (s *Store) TouchMachine(device string) error {
@@ -257,10 +302,10 @@ func (s *Store) TouchMachine(device string) error {
 
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
-	return many(s.db, `SELECT machine, id, slots, worked_at, version FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
+	return many(s.db, `SELECT machine, id, slots, worked_at, version, updating FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
 		var m Machine
 		var seen string
-		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version)
+		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version, &m.Updating)
 		m.Seen = parse(seen)
 		return m, err
 	})

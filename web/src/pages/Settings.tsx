@@ -1204,7 +1204,7 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
   const a = s.autostart;
   const { data: machines } = useData<Machine[]>("/machines");
   const put = (next: Partial<typeof a>) => save("/settings", { autostart: { ...a, ...next } }, t("settings.saved"));
-  const others = (machines || []).filter((m) => m.slots > 0);
+  const others = (machines || []).filter((m) => m.slots > 0 || m.updating);
   return (
     <Section title={t("factory.title")} desc={t("factory.settingsDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 18 }}>
@@ -1328,11 +1328,13 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
                 <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
               </span>
               <span className="sub">
-                {m.slots === 0
-                  ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
-                  : m.online
-                    ? t("where.on", { slots: m.slots })
-                    : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
+                {m.updating
+                  ? t("where.updating")
+                  : m.slots === 0
+                    ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
+                    : m.online
+                      ? t("where.on", { slots: m.slots })
+                      : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
                 {m.running > 0 && " · " + tn("where.running", m.running)}
                 {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
               </span>
@@ -1469,6 +1471,7 @@ function ChatSection({ chat, save }: { chat: ChatSettings; save: Save }) {
 function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
   const u = s.update;
   const [hold, setHold] = useState<string>();
+  const [machineHold, setMachineHold] = useState<string>();
   if (!u) return null;
   return (
     <Section title={t("server.title")} desc={t("server.desc")}>
@@ -1539,6 +1542,20 @@ function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
             }}
           />
         </Field>
+        {u.machine_hold !== undefined && (
+          <Field label={t("server.machineHold")} desc={t("server.machineHoldDesc")}>
+            <input
+              className="input live-number"
+              value={machineHold ?? u.machine_hold}
+              onChange={(e) => setMachineHold(e.target.value)}
+              onBlur={() => {
+                const v = (machineHold ?? u.machine_hold ?? "").trim();
+                setMachineHold(undefined);
+                if (v && v !== u.machine_hold) save("/settings", { update: { machine_hold: v } }, t("settings.saved"));
+              }}
+            />
+          </Field>
+        )}
       </div>
     </Section>
   );
