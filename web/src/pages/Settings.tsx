@@ -1282,46 +1282,53 @@ function PromptNotesFields({ notes, save }: { notes: PromptNotes; save: Save }) 
 }
 
 // NoteUseFields are how Trust measures whether the notes of the brain serve: after how many weeks without a task that
-// received it a note counts as unused, and from what score a finding of the reviewer repeats a note.
+// received it a note counts as unused, from what score a finding of the reviewer repeats a note, after how many weeks a
+// note's marks weigh half, whether and how much the search moves a note by its utility, and after how many tasks a note
+// nobody used counts as ignored.
 function NoteUseFields({ use, save }: { use: NoteUseSettings; save: Save }) {
-  const [weeks, setWeeks] = useState<string>();
-  const [score, setScore] = useState<string>();
   const put = (next: NoteUseSettings) => save("/settings", { note_use: next }, t("settings.saved"));
-  const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(Number(draft ?? "") || now, lo), hi);
   return (
     <>
-      <Field label={t("settings.noteUseWeeks")} desc={t("settings.noteUseWeeksDesc")}>
-        <input
-          className="input live-number"
-          type="number"
-          min={1}
-          max={52}
-          value={weeks ?? String(use.unused_weeks)}
-          onChange={(e) => setWeeks(e.target.value)}
-          onBlur={() => {
-            const n = Math.round(number(weeks, use.unused_weeks, 1, 52));
-            setWeeks(undefined);
-            if (n !== use.unused_weeks) put({ ...use, unused_weeks: n });
-          }}
-        />
+      <NumberField label={t("settings.noteUseWeeks")} desc={t("settings.noteUseWeeksDesc")} now={use.unused_weeks} lo={1} hi={52}
+        set={(n) => put({ ...use, unused_weeks: n })} />
+      <NumberField label={t("settings.noteUseScore")} desc={t("settings.noteUseScoreDesc")} now={use.repeat_score} lo={10} hi={500} step={5}
+        set={(n) => put({ ...use, repeat_score: n })} />
+      <NumberField label={t("settings.noteUseHalfLife")} desc={t("settings.noteUseHalfLifeDesc")} now={use.half_life_weeks} lo={1} hi={104}
+        set={(n) => put({ ...use, half_life_weeks: n })} />
+      <NumberField label={t("settings.noteUseIgnored")} desc={t("settings.noteUseIgnoredDesc")} now={use.ignored_after} lo={1} hi={100}
+        set={(n) => put({ ...use, ignored_after: n })} />
+      <Field label={t("settings.noteUseSearch")} desc={t("settings.noteUseSearchDesc")}>
+        <input type="checkbox" className="check" checked={!use.search_off} onChange={(e) => put({ ...use, search_off: !e.target.checked })} />
       </Field>
-      <Field label={t("settings.noteUseScore")} desc={t("settings.noteUseScoreDesc")}>
-        <input
-          className="input live-number"
-          type="number"
-          min={2}
-          max={50}
-          step={0.5}
-          value={score ?? String(use.repeat_score)}
-          onChange={(e) => setScore(e.target.value)}
-          onBlur={() => {
-            const n = number(score, use.repeat_score, 2, 50);
-            setScore(undefined);
-            if (n !== use.repeat_score) put({ ...use, repeat_score: n });
-          }}
-        />
-      </Field>
+      {!use.search_off && (
+        <NumberField label={t("settings.noteUseWeight")} desc={t("settings.noteUseWeightDesc")} now={Math.round(use.search_weight * 100)} lo={1} hi={50}
+          set={(n) => put({ ...use, search_weight: n / 100 })} />
+      )}
     </>
+  );
+}
+
+// NumberField is a number the user types, kept between lo and hi, whole unless step says otherwise, saved once they
+// leave the field.
+function NumberField(p: { label: string; desc: string; now: number; lo: number; hi: number; step?: number; set: (n: number) => void }) {
+  const [draft, setDraft] = useState<string>();
+  return (
+    <Field label={p.label} desc={p.desc}>
+      <input
+        className="input live-number"
+        type="number"
+        min={p.lo}
+        max={p.hi}
+        step={p.step}
+        value={draft ?? String(p.now)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const n = Math.round(Math.min(Math.max(Number(draft ?? "") || p.now, p.lo), p.hi));
+          setDraft(undefined);
+          if (n !== p.now) p.set(n);
+        }}
+      />
+    </Field>
   );
 }
 

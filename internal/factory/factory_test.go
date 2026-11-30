@@ -45,7 +45,8 @@ func source(t *testing.T) string {
 // arguments in its state folder. The implementer commits a change to work.txt, unless state/implementer says to do
 // something else, and says what state/says-<n> holds, as JSON string content, for the n-th call, which ends in error
 // with the subtype in state/error-<n> when there is one. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
-// "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict.
+// "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict, or the verdict
+// itself as JSON.
 type fake struct {
 	bin   string
 	state string
@@ -85,6 +86,7 @@ case " $* " in
 	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;
 	tamper) echo x > tampered.txt; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
 	none) out='"x":0' ;;
+	"{"*) out='"structured_output":'"$v" ;;
 	esac
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"reviewed","session_id":"rev-'$n'",'"$out"'}' ;;
 *)

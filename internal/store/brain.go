@@ -286,3 +286,43 @@ func (s *Store) NoteReads(since time.Time) ([]NoteRead, error) {
 	}
 	return out, rows.Err()
 }
+
+// NoteMark is something a task said or showed of a note of the brain, by path: that its agent was given it (shown),
+// that it helped, went unused or confused the agent, as the agent said when it ended, or that a finding of its
+// reviewer repeated it (repeated); with why, when it was said.
+type NoteMark struct {
+	Task string
+	At   time.Time
+	Path string
+	Kind string
+	Why  string
+}
+
+// SetNoteMarks keeps the marks of a task, in place of those it had.
+func (s *Store) SetNoteMarks(task string, marks []NoteMark) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM note_marks WHERE task = ?`, task); err != nil {
+		return err
+	}
+	for _, m := range marks {
+		if _, err := tx.Exec(`INSERT INTO note_marks (task, at, path, kind, why) VALUES (?, ?, ?, ?, ?)`, task, stamp(m.At), m.Path, m.Kind, m.Why); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// NoteMarks are the marks of every task since a time, the oldest first.
+func (s *Store) NoteMarks(since time.Time) ([]NoteMark, error) {
+	return many(s.db, `SELECT task, at, path, kind, why FROM note_marks WHERE at >= ? ORDER BY at, seq`, func(row scanner) (NoteMark, error) {
+		var m NoteMark
+		var at string
+		err := row.Scan(&m.Task, &at, &m.Path, &m.Kind, &m.Why)
+		m.At = parse(at)
+		return m, err
+	}, stamp(since))
+}

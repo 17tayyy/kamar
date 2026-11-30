@@ -3,7 +3,9 @@
 # verify-kamar launch copies it into the run's bin/, and it keeps each call's prompt and arguments in the run's agent/.
 # As the implementer it leaves the output of test.sh in KAMAR_EVIDENCE and commits a line to double.txt, or, when the task says [ask] and it has not asked in that
 # worktree yet, asks the user instead. As the reviewer (a call with --json-schema) it approves; told "The work is
-# over", it learned nothing, or, when the task said [learn], two notes for the project, in the JSON block learn reads;
+# over", it learned nothing, or, when the task said [learn], two notes for the project, in the JSON block learn reads,
+# and when it said [notes-used], that the first note it was given helped, the second confused it and the rest went
+# unused; told [repeat-note], its first review finds what the first note it was given already said, and names it;
 # asked for the description of a public repository's pull request, it writes one between its markers; as
 # the reviewer of those notes it keeps the first and drops the second as ya-en-docs. Trying the change, it leaves
 # log.md and a screenshot there. Asked for an evidence map, it cites what it left for every point, but the last one in
@@ -238,11 +240,28 @@ if grep -q "usage limit stopped your last run" "$S/prompt-$n" && [ -f "$S/limite
 fi
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"double-%s","num_turns":1%s}\n' "$1" "$(basename "$PWD")" "$2"; }
 grep -q '\[learn\]' "$S/prompt-$n" && touch "$S/learn-$wt"
+grep -q '\[notes-used\]' "$S/prompt-$n" && touch "$S/notes-used-$wt"
 if grep -q "The work is over" "$S/prompt-$n"; then
-	notes='{\"notes\":[]}'
+	learned='[]'
 	if [ -f "$S/learn-$wt" ]; then
-		notes='{\"notes\":[{\"name\":\"greet-says-hello-twice\",\"description\":\"greet.sh says hello twice, with a blank line between\",\"kind\":\"pitfall\",\"body\":\"A test that counts the lines of greet.sh must expect three.\",\"sources\":[\"file:demo/greet.sh\"]},'
-		notes="$notes"'{\"name\":\"test-runs-greet\",\"description\":\"test.sh runs greet.sh\",\"kind\":\"reference\",\"body\":\"The gate is sh test.sh.\",\"sources\":[\"file:demo/test.sh\"]}]}'
+		learned='[{\"name\":\"greet-says-hello-twice\",\"description\":\"greet.sh says hello twice, with a blank line between\",\"kind\":\"pitfall\",\"body\":\"A test that counts the lines of greet.sh must expect three.\",\"sources\":[\"file:demo/greet.sh\"]},'
+		learned="$learned"'{\"name\":\"test-runs-greet\",\"description\":\"test.sh runs greet.sh\",\"kind\":\"reference\",\"body\":\"The gate is sh test.sh.\",\"sources\":[\"file:demo/test.sh\"]}]'
+	fi
+	notes='{\"notes\":'"$learned"'}'
+	if [ -f "$S/notes-used-$wt" ]; then
+		# Of the notes the prompt lists as given, the first helped, the second confused it and the rest went unused.
+		used=$(awk '
+		/^The notes you were given:/ { on = 1; next }
+		on && /^- .* \(.*\)$/ {
+			p = $0; sub(/^- [^(]* \(/, "", p); sub(/\)$/, "", p); i++
+			v = i == 1 ? "helped" : i == 2 ? "confused" : "unused"
+			w = i == 1 ? "it said where greet.sh greets, which the change touched" : i == 2 ? "it says test.sh is in scripts/, but it is at the root" : "the change did not need it"
+			out = out (out ? "," : "") "{\\\"path\\\":\\\"" p "\\\",\\\"verdict\\\":\\\"" v "\\\",\\\"why\\\":\\\"" w "\\\"}"
+			next
+		}
+		on { on = 0 }
+		END { printf "%s", out }' "$S/prompt-$n")
+		notes='{\"notes\":'"$learned"',\"notes_used\":['"$used"']}'
 	fi
 	result "Here is what I learned.\n\n\`\`\`json\n$notes\n\`\`\`"
 	exit 0
@@ -338,7 +357,15 @@ fi
 case " $* " in
 *" --json-schema "*)
 	case "$*" in
-	*'"findings"'*) result "reviewed" ',"structured_output":{"summary":"The agent double approves.","findings":[]}' ;;
+	*'"findings"'*)
+		# Told [repeat-note], its first review of a worktree finds what the first note it was given already said.
+		first=$(sed -n 's/^### \(.*\) ([a-z]*)$/\1/p' "$S/prompt-$n" | head -1)
+		if grep -q '\[repeat-note\]' "$S/prompt-$n" && [ -n "$first" ] && [ ! -f "$S/repeated-$wt" ]; then
+			touch "$S/repeated-$wt"
+			result "reviewed" ',"structured_output":{"summary":"One thing a note already said.","findings":[{"file":"double.txt","severity":"minor","problem":"The change does what the note '"$first"' warns against.","fix":"Follow the note.","note":"'"$first"'"}]}'
+		else
+			result "reviewed" ',"structured_output":{"summary":"The agent double approves.","findings":[]}'
+		fi ;;
 	*) result "nothing to say" ',"structured_output":{}' ;;
 	esac
 	exit 0 ;;

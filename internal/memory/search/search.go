@@ -182,9 +182,12 @@ type Hit struct {
 
 // Search is the notes of the index that have to do with the query, the best first, and in the index's order when
 // they score alike.
-func (ix *Index) Search(q Query) []Hit {
+func (ix *Index) Search(q Query) []Hit { return Hits(ix.Scores(q)) }
+
+// Hits are the notes of these scores above 0, the best first, and in their order when they score alike.
+func Hits(scores []float64) []Hit {
 	var hits []Hit
-	for i, s := range ix.Scores(q) {
+	for i, s := range scores {
 		if s > 0 {
 			hits = append(hits, Hit{I: i, Score: s})
 		}

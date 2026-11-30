@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/graph"
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -35,6 +36,8 @@ type libraryNote struct {
 	Findings []wongFinding `json:"findings,omitempty"`
 	Changed  *changeView   `json:"changed,omitempty"`
 	Learned  *learnedBy    `json:"learned,omitempty"`
+	// Utility is what tasks and sessions did with the note, when they did anything.
+	Utility *noteuse.Utility `json:"utility,omitempty"`
 }
 
 // learnedBy is the task that learned a note, and who let it into the brain: kamar's reviewer of the notes (kept) or
@@ -305,9 +308,10 @@ func (s *Server) wongLibrary(w http.ResponseWriter, r *http.Request) {
 	found := s.findings()
 	recent := s.recent(names)
 	learned := s.learnedBy()
+	utility := s.utility()
 	notes := make([]libraryNote, 0, len(lib))
 	for _, e := range lib {
-		n := libraryNote{Entry: e, Findings: found[e.Path], Status: status(found[e.Path], e.Verified), Learned: learned[e.Path]}
+		n := libraryNote{Entry: e, Findings: found[e.Path], Status: status(found[e.Path], e.Verified), Learned: learned[e.Path], Utility: utility[e.Path]}
 		if c, ok := recent[e.Path]; ok && !e.Archived {
 			n.Changed = c
 		}
@@ -431,7 +435,7 @@ func (s *Server) wongNote(w http.ResponseWriter, r *http.Request) {
 		return out
 	}
 	view := map[string]any{
-		"note":          libraryNote{Entry: e, Findings: found[p], Status: status(found[p], e.Verified), Learned: s.learnedBy()[p]},
+		"note":          libraryNote{Entry: e, Findings: found[p], Status: status(found[p], e.Verified), Learned: s.learnedBy()[p], Utility: s.utility()[p]},
 		"sha":           f.Sha,
 		"content":       string(f.Content),
 		"links":         ref(e.Links),

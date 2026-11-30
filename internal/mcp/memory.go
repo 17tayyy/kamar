@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -39,7 +40,7 @@ func init() {
 		tool{
 			Name:        "read_note",
 			Title:       "Read a note of the user's brain",
-			Description: "Read a note of the user's brain whole, by its path, or by its name: what it says, its kind, tags, sources and when it was last checked against them.",
+			Description: "Read a note of the user's brain whole, by its path, or by its name: what it says, its kind, tags, sources and when it was last checked against them, and its utility when tasks or sessions used it: how many tasks were given it, sessions read it, it helped, went unused in, confused, or whose reviewer repeated it, the older the less, and a score from -1 to 1.",
 			InputSchema: object([]string{"note"}, map[string]any{"note": str("The note's path, such as projects/kamar/servidor-de-kamar.md, or its name.")}),
 			Annotations: readOnly,
 			run:         readNote,
@@ -58,7 +59,8 @@ func searchNotes(_ context.Context, s *Server, args json.RawMessage) (any, error
 	if strings.TrimSpace(a.Query) == "" {
 		return nil, errors.New("say what to look for in query")
 	}
-	found, err := memory.Brain{Store: s.Store}.Notes(a.Shelf, false, a.Query)
+	use := s.Config.Get().NoteUse
+	found, err := memory.Brain{Store: s.Store, Use: &use}.Notes(a.Shelf, false, a.Query)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +133,9 @@ func readNote(_ context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	if d.Archived {
 		out["archived"] = true
+	}
+	if of, err := noteuse.Load(s.Store, s.Config.Get().NoteUse, s.clock()); err == nil && of[p] != nil {
+		out["utility"] = of[p]
 	}
 	return out, nil
 }

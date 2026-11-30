@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory/hook"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -36,4 +38,19 @@ func (s *Server) noteReads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]int{"kept": len(keep)})
+}
+
+// noteUtility is the utility of the notes of the brain, for a computer's search to move them by and its check to name
+// those that confuse: only paths and figures, and why a note confused a task.
+func (s *Server) noteUtility(w http.ResponseWriter, r *http.Request) {
+	var use config.NoteUse
+	if s.Config != nil {
+		use = s.Config.Get().NoteUse
+	}
+	of, err := noteuse.Load(s.Store, use, time.Now())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, noteuse.Utilities(of, use))
 }

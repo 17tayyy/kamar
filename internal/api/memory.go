@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -18,7 +20,27 @@ import (
 // The brain's routes: its shelves and notes for the app, and its files for the user's computers, which keep a copy
 // that Claude Code reads, and sync it.
 
-func (s *Server) brain() memory.Brain { return memory.Brain{Store: s.Store} }
+func (s *Server) brain() memory.Brain {
+	b := memory.Brain{Store: s.Store}
+	if s.Config != nil {
+		use := s.Config.Get().NoteUse
+		b.Use = &use
+	}
+	return b
+}
+
+// utility is the utility of each note of the brain, by path, or none when it cannot be read.
+func (s *Server) utility() map[string]*noteuse.Utility {
+	var use config.NoteUse
+	if s.Config != nil {
+		use = s.Config.Get().NoteUse
+	}
+	of, err := noteuse.Load(s.Store, use, time.Now())
+	if err != nil {
+		return nil
+	}
+	return of
+}
 
 // writer is who writes to the brain: the name of the device that asks.
 func writer(r *http.Request) string {

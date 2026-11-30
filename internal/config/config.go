@@ -202,21 +202,35 @@ func (p PromptNotes) Share() float64 {
 	return min(max(p.BestShare, MinPromptShare), MaxPromptShare)
 }
 
-// NoteUse is how Trust measures whether the notes of the brain serve: a note no task received in UnusedWeeks weeks,
-// 4 unless set, counts as unused, and a finding of the reviewer repeats a note the task received when it scores
-// RepeatScore for the finding's file and words, 6 unless set.
+// NoteUse is how Trust measures whether the notes of the brain serve, and how much that moves the search: a note no
+// task received in UnusedWeeks weeks, 4 unless set, counts as unused, and a finding of the reviewer repeats a note the
+// task received when it scores RepeatScore for the finding's file and words, 100 unless set. A note's utility counts what
+// tasks and sessions did with it, each mark weighing half every HalfLifeWeeks weeks, 8 unless set; the search moves a
+// note's score by its utility, at most SearchWeight of it, 0.2 unless set, or not at all when SearchOff. A note given
+// to IgnoredAfter tasks or more, 3 unless set, that none of them nor any session used counts as ignored.
 type NoteUse struct {
-	UnusedWeeks int     `yaml:"unused_weeks,omitempty" json:"unused_weeks,omitempty"`
-	RepeatScore float64 `yaml:"repeat_score,omitempty" json:"repeat_score,omitempty"`
+	UnusedWeeks   int     `yaml:"unused_weeks,omitempty" json:"unused_weeks,omitempty"`
+	RepeatScore   float64 `yaml:"repeat_score,omitempty" json:"repeat_score,omitempty"`
+	HalfLifeWeeks int     `yaml:"half_life_weeks,omitempty" json:"half_life_weeks,omitempty"`
+	SearchWeight  float64 `yaml:"search_weight,omitempty" json:"search_weight,omitempty"`
+	SearchOff     bool    `yaml:"search_off,omitempty" json:"search_off,omitempty"`
+	IgnoredAfter  int     `yaml:"ignored_after,omitempty" json:"ignored_after,omitempty"`
 }
 
 // What NoteUse is unless kamar.yaml says otherwise, and its bounds.
 const (
-	DefaultUnusedWeeks = 4
-	MaxUnusedWeeks     = 52
-	DefaultRepeatScore = 6
-	MinRepeatScore     = 2
-	MaxRepeatScore     = 50
+	DefaultUnusedWeeks   = 4
+	MaxUnusedWeeks       = 52
+	DefaultRepeatScore   = 100
+	MinRepeatScore       = 10
+	MaxRepeatScore       = 500
+	DefaultHalfLifeWeeks = 8
+	MaxHalfLifeWeeks     = 104
+	DefaultSearchWeight  = 0.2
+	MinSearchWeight      = 0.01
+	MaxSearchWeight      = 0.5
+	DefaultIgnoredAfter  = 3
+	MaxIgnoredAfter      = 100
 )
 
 // Weeks is how many weeks without a task that received it leave a note unused.
@@ -233,6 +247,33 @@ func (n NoteUse) Score() float64 {
 		return DefaultRepeatScore
 	}
 	return min(max(n.RepeatScore, MinRepeatScore), MaxRepeatScore)
+}
+
+// HalfLife is how many weeks a mark of a note takes to weigh half.
+func (n NoteUse) HalfLife() int {
+	if n.HalfLifeWeeks <= 0 {
+		return DefaultHalfLifeWeeks
+	}
+	return min(n.HalfLifeWeeks, MaxHalfLifeWeeks)
+}
+
+// Weight is the most share of its score the search moves a note by for its utility: 0 when SearchOff.
+func (n NoteUse) Weight() float64 {
+	switch {
+	case n.SearchOff:
+		return 0
+	case n.SearchWeight <= 0:
+		return DefaultSearchWeight
+	}
+	return min(max(n.SearchWeight, MinSearchWeight), MaxSearchWeight)
+}
+
+// Ignored is how many tasks a note has to be given to, none using it, to count as ignored.
+func (n NoteUse) Ignored() int {
+	if n.IgnoredAfter <= 0 {
+		return DefaultIgnoredAfter
+	}
+	return min(n.IgnoredAfter, MaxIgnoredAfter)
 }
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the

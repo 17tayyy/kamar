@@ -15,9 +15,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/memory/hook"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/memory/repos"
+	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -221,6 +224,13 @@ func (h *hookServer) NoteReads(ctx context.Context, reads []hook.Read) error {
 	return h.sync.client.NoteReads(ctx, reads)
 }
 
+// NoteUtility is the utility of the notes of the brain, as kamar's server keeps it.
+func (h *hookServer) NoteUtility(ctx context.Context) (search.Utilities, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return h.sync.client.NoteUtility(ctx)
+}
+
 // localStore is the database of this computer's own kamar, when it has one and no server.
 func localStore() (string, bool) {
 	data, err := dataDir()
@@ -248,6 +258,24 @@ func (l localReads) NoteReads(_ context.Context, reads []hook.Read) error {
 		}
 	}
 	return st.AddNoteReads(kept)
+}
+
+// NoteUtility is the utility of the notes of the brain, as this computer's own kamar keeps it, by its kamar.yaml.
+func (l localReads) NoteUtility(_ context.Context) (search.Utilities, error) {
+	st, err := store.Open(l.db)
+	if err != nil {
+		return search.Utilities{}, err
+	}
+	defer st.Close()
+	var use config.NoteUse
+	if c, err := config.Load(); err == nil {
+		use = c.NoteUse
+	}
+	of, err := noteuse.Load(st, use, time.Now())
+	if err != nil {
+		return search.Utilities{}, err
+	}
+	return noteuse.Utilities(of, use), nil
 }
 
 // Findings are what kamar's server found wrong in a project's notes and in me/ when it last checked the brain, or
