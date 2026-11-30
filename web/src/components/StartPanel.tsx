@@ -41,6 +41,11 @@ export function machineName(m: string): string {
   return m ? m : t("start.server");
 }
 
+// sentence starts with a capital a text that starts with the server's name, and leaves a computer's name as it is.
+function sentence(text: string): string {
+  return text.startsWith(t("start.server")) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
 // whereText says where a task starts: its computer, and the fallback while it is off when there is one.
 export function whereText(o: Outlook | undefined, look: AutostartLook | undefined): string {
   if (!o) return "";
@@ -173,7 +178,7 @@ function Panel({ id }: { id: string }) {
         {backlog && (
           <dl className="sp-facts">
             <dt>{t("start.where")}</dt>
-            <dd>{whereText(outlook, look)}</dd>
+            <dd>{sentence(whereText(outlook, look))}</dd>
             <dt>{t("start.when")}</dt>
             <dd>{whenText(outlook, start)}</dd>
           </dl>

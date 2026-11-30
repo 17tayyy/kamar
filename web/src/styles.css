@@ -17095,10 +17095,6 @@ a.ch-said-chip:hover {
   margin: 0;
 }
 
-.sp-facts dd::first-letter {
-  text-transform: uppercase;
-}
-
 .seg.sp-seg button {
   justify-content: center;
   text-align: center;
