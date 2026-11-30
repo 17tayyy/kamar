@@ -93,6 +93,8 @@ type ClaimedTask struct {
 	Secrets map[string]string `json:"secrets,omitempty"`
 	// Verify is how to try a change end to end in the repository.
 	Verify string `json:"verify,omitempty"`
+	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
+	MCP []config.MCPServer `json:"mcp_servers,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
 	Address string `json:"address,omitempty"`
 	// LiveEvery is how often the computer sends what the task's worktree changes while it runs, when that changed, and
@@ -227,7 +229,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				ct.Learn = c.Learns()
 				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
 			}
-			ct.Setup, ct.Secrets, ct.Verify = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source)
+			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
 			if s.NotesFor != nil {
 				ct.Notes = s.NotesFor(r.Context(), t)
 			}

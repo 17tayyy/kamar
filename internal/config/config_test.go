@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -368,5 +369,58 @@ func TestAutostart(t *testing.T) {
 	}
 	if _, err := LoadFile(write(t, "autostart:\n  fallback: \"no/such\"\n")); err == nil || !strings.Contains(err.Error(), "autostart.fallback") {
 		t.Fatalf("a fallback that is no computer: %v", err)
+	}
+}
+
+func TestARepositorySaysItsMCPServers(t *testing.T) {
+	c, err := LoadFile(write(t, `
+repos:
+  - source: /code/api
+    mcp_servers:
+      - name: errors
+        type: http
+        url: https://errors.example.com/mcp
+        headers:
+          Authorization: Bearer ${ERRORS_TOKEN}
+          X-Org: ${ORG}-${ERRORS_TOKEN}
+      - name: docs
+        type: stdio
+        command: docs-mcp
+        args: ["--read-only"]
+        env:
+          DOCS_KEY: ${DOCS_KEY}
+  - source: /code/web
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := c.Repos[0]
+	if len(api.MCP) != 2 || len(c.Repos[1].MCP) != 0 {
+		t.Fatalf("mcp_servers = %+v", api.MCP)
+	}
+	if got := api.MCP[0].Secrets(); !slices.Equal(got, []string{"ERRORS_TOKEN", "ORG"}) {
+		t.Errorf("the secrets of errors = %v", got)
+	}
+	s, err := api.MCP[0].Resolved(map[string]string{"ERRORS_TOKEN": "tok", "ORG": "acme"})
+	if err != nil || s["url"] != "https://errors.example.com/mcp" || s["headers"].(map[string]string)["X-Org"] != "acme-tok" {
+		t.Errorf("errors resolved = %v, %v", s, err)
+	}
+	var miss *MissingSecret
+	if _, err := api.MCP[1].Resolved(map[string]string{"ERRORS_TOKEN": "tok"}); !errors.As(err, &miss) || miss.Name != "DOCS_KEY" || miss.Server != "docs" {
+		t.Errorf("docs without its secret = %v", err)
+	}
+	for bad, why := range map[string]string{
+		"{name: errors, type: sse, url: 'https://x'}":                            "type",
+		"{name: errors, type: http}":                                             "url",
+		"{name: errors, type: stdio}":                                            "command",
+		"{name: 'my errors', type: http, url: 'https://x'}":                      "name",
+		"{name: errors, type: http, url: 'https://x', headers: {A: '${lower}'}}": "${lower}",
+		"{name: errors, type: http, url: 'https://x', command: x}":               "not a command",
+		"{name: errors, type: stdio, command: x, headers: {A: b}}":               "not a url",
+		"{name: e, type: stdio, command: x}, {name: e, type: stdio, command: y}": "two MCP servers",
+	} {
+		if _, err := LoadFile(write(t, "repos:\n  - source: x\n    mcp_servers: ["+bad+"]\n")); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s = %v, want it to say %q", bad, err, why)
+		}
 	}
 }
