@@ -192,6 +192,29 @@ type Lesson struct {
 	Tags        []string `json:"tags,omitempty"`
 	Sources     []string `json:"sources,omitempty"`
 	AppliesTo   []string `json:"applies_to,omitempty"`
+	// Action is what learning made of the lesson against the notes of the brain closest to it: Add it as a new note,
+	// which is what an empty one means, Update the note at Target with it, Merge it into Target with the notes it
+	// Supersedes, or None when the brain already has it; Why says it in a line.
+	Action     string   `json:"action,omitempty"`
+	Target     string   `json:"target,omitempty"`
+	Supersedes []string `json:"supersedes,omitempty"`
+	Why        string   `json:"why,omitempty"`
+}
+
+// What learning makes of a lesson against the notes of the brain closest to it.
+const (
+	Add    = "add"
+	Update = "update"
+	Merge  = "merge"
+	None   = "none"
+)
+
+// Actions are the ones learning may give a lesson.
+var Actions = []string{Add, Update, Merge, None}
+
+// Rewrites says whether the lesson is a new version of the note of the brain at Target.
+func (l Lesson) Rewrites() bool {
+	return (l.Action == Update || l.Action == Merge) && l.Target != ""
 }
 
 // NoteVerdict is what the reviewer of a task's notes made of one, by its name: keep it, or drop it for Reason, one of
@@ -205,8 +228,11 @@ type NoteVerdict struct {
 
 // DropReasons are why the reviewer of a task's notes drops one: it no longer holds once the change merges, the code
 // says otherwise, the brain, the repository's docs or another note of the task or waiting for the user already says
-// it, or it is not worth keeping.
-var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida"}
+// it, it is not worth keeping, or it tells how work stands.
+var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida", Stated}
+
+// Stated is why a note that tells how work stands is dropped: that lives in the issue tracker, git and kamar.
+const Stated = "estado"
 
 // Note is a lesson as a note of the brain on a shelf, checked as the brain checks a note before it keeps it: on me
 // when it holds everywhere, else on project's shelf.
@@ -236,6 +262,9 @@ func (l Lesson) Note(project string) (shelf string, content []byte, err error) {
 		}
 	}
 	n.Sources, n.AppliesTo = l.Sources, l.AppliesTo
+	if l.Rewrites() {
+		n.Supersedes = l.Supersedes
+	}
 	if content, err = n.Marshal(); err != nil {
 		return "", nil, err
 	}

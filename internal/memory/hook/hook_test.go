@@ -286,6 +286,14 @@ func TestNoteWrittenAsksForWhatTheBrainNeeds(t *testing.T) {
 		"tags: [deploy, billing]\nsources:\n  - linear:ENG-15\n  - file:acme-api/app/billing.py\n---\nSee `app/billing.py`, ENG-15 and [[deploy-flow]].\n"); got != "" {
 		t.Errorf("a note in the brain's format: %s", got)
 	}
+	if got := written("Edit", "projects/acme/billing.md", "---\nname: billing\ndescription: Billing runs on Stripe\nkind: pitfall\nscope: project:acme\n"+
+		"tags: [deploy, billing]\n---\nStripe retries a webhook it did not get a 200 for.\n"); !strings.Contains(got, "add `sources`: a pitfall needs what it relies on") {
+		t.Errorf("a pitfall without sources: %s", got)
+	}
+	if got := written("Edit", "projects/acme/billing.md", "---\nname: billing\ndescription: The move to Stripe is under way\nkind: project\nscope: project:acme\n"+
+		"tags: [deploy, billing]\n---\nThe new checkout is not deployed yet.\n"); !strings.Contains(got, "it reads as how work stands (under way), with no sources") {
+		t.Errorf("a note of state: %s", got)
+	}
 	if got := written("Write", "me/no-frontmatter.md", "Just text.\n"); !strings.Contains(got, "frontmatter does not parse") {
 		t.Errorf("a note without frontmatter: %s", got)
 	}
@@ -314,15 +322,15 @@ func TestNoteWrittenKeepsSecretsOut(t *testing.T) {
 		return NoteWritten(in, env)
 	}
 	note := func(extra string) string {
-		return "---\nname: ci-user\ndescription: Who CI runs as\nkind: reference\nscope: project:acme\ntags: [deploy]\n" + extra +
+		return "---\nname: ci-user\ndescription: Who CI runs as\nkind: reference\nscope: project:acme\ntags: [deploy]\nsources: [https://example.com/ci]\n" + extra +
 			"---\nThe ci user.\naws_access_key_id = " + awsKey + "\n"
 	}
 	for _, tt := range []struct{ why, rel, content, want string }{
 		{"a note", "projects/acme/ci-user.md", note(""),
-			"kamar will not send this file to its server while it holds what looks like a secret, at line 9 (AWS access key ID): take it out, or set visibility: local"},
+			"kamar will not send this file to its server while it holds what looks like a secret, at line 10 (AWS access key ID): take it out, or set visibility: local"},
 		{"a note with a visibility kamar does not know", "projects/acme/ci-user.md", note("visibility: private\n"), `unknown visibility "private"`},
 		{"an index", "projects/acme/MEMORY.md", "- [CI user](ci-user.md) — runs as " + awsKey + "\n", "at line 1 (AWS access key ID): take it out"},
-		{"an archived note", "projects/acme/archive/ci-user.md", note(""), "at line 9 (AWS access key ID)"},
+		{"an archived note", "projects/acme/archive/ci-user.md", note(""), "at line 10 (AWS access key ID)"},
 	} {
 		var out struct{ Decision, Reason string }
 		got := written(tt.rel, tt.content)

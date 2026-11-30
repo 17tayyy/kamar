@@ -94,6 +94,14 @@ func lint(n *note.Note, rel, scope, project string, created bool, env Env) []str
 	if err := note.CheckPending(n.Pending); err != nil {
 		fixes = append(fixes, err.Error())
 	}
+	if note.Cited(n.Kind) && len(n.Sources) == 0 {
+		fixes = append(fixes, fmt.Sprintf("add `sources`: a %s needs what it relies on, so kamar notices when it stops being true; kamar's server "+
+			"does not take a new one without them", n.Kind))
+	}
+	if says := note.State(n); says != "" {
+		fixes = append(fixes, fmt.Sprintf("it reads as how work stands (%s), with no sources: that lives in the issue tracker, git and kamar, not in "+
+			"the brain. Keep only what outlasts it, as a pitfall or a decision with its sources, or delete the note", says))
+	}
 	g, err := graph.Load(env.Brain)
 	if err != nil {
 		return fixes

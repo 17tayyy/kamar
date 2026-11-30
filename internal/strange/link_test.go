@@ -15,7 +15,7 @@ import (
 
 const errorsSource = "https://github.com/acme/errors.git"
 
-const projectLesson = `{"Learned":[{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."}]}`
+const projectLesson = `{"Learned":[{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops.","sources":["file:api/retry.go"]}]}`
 
 func learnIn(t *testing.T, s *Strange, source string) store.Proposal {
 	t.Helper()

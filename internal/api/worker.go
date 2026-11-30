@@ -80,10 +80,14 @@ type ClaimedTask struct {
 	// NotePaths are the notes of the brain Notes names, by path.
 	NotePaths []string `json:"note_paths,omitempty"`
 	Learn     bool     `json:"learn,omitempty"`
-	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
-	// and those that wait for the user, by path.
+	// LearnNotes is the most notes its agent proposes from what it learned.
+	LearnNotes int `json:"learn_notes,omitempty"`
+	// ReviewNotes says whether a reviewer judges the notes its agent learns against Brain: the notes of its project
+	// and those that wait for the user, by path, which its agent also weighs what it learned against.
 	ReviewNotes bool              `json:"review_notes,omitempty"`
 	Brain       map[string]string `json:"brain,omitempty"`
+	// Preferences are the user's own notes, by path, which only its learning weighs a preference against.
+	Preferences map[string]string `json:"preferences,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves,omitempty"`
@@ -228,7 +232,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if s.Config != nil {
 				c := s.Config.Get()
 				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
-				ct.Learn = c.Learns()
+				ct.Learn, ct.LearnNotes = c.Learns(), c.LearnsNotes()
 				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
 			}
 			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
@@ -236,8 +240,11 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				w := s.NotesFor(r.Context(), t)
 				ct.Notes, ct.NotePaths = w.Text, w.Paths
 			}
-			if s.BrainFor != nil && (ct.ReviewNotes || t.Plan) {
+			if s.BrainFor != nil && (ct.Learn || t.Plan) {
 				ct.Brain = s.BrainFor(r.Context(), t)
+			}
+			if s.PreferencesFor != nil && ct.Learn {
+				ct.Preferences = s.PreferencesFor(r.Context(), t)
 			}
 			if s.DecisionsFor != nil {
 				ct.Decisions = s.DecisionsFor(r.Context(), t)

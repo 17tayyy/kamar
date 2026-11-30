@@ -1368,6 +1368,29 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
   );
 }
 
+// LearnNotes is the most notes a task proposes from what it learned.
+function LearnNotes({ most, save }: { most: number; save: Save }) {
+  const [draft, setDraft] = useState<string>();
+  return (
+    <Field label={t("settings.learnNotes")} desc={t("settings.learnNotesDesc")}>
+      <input
+        className="input live-number"
+        type="number"
+        min={1}
+        max={10}
+        value={draft ?? String(most)}
+        aria-label={t("settings.learnNotes")}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const n = Math.min(Math.max(parseInt(draft ?? "", 10) || most, 1), 10);
+          setDraft(undefined);
+          if (n !== most) save("/settings", { learn_notes: n }, t("settings.saved"));
+        }}
+      />
+    </Field>
+  );
+}
+
 // ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, in minutes.
 function ReadyEvery({ minutes, save }: { minutes: number; save: Save }) {
   const [draft, setDraft] = useState<string>();
@@ -1398,6 +1421,7 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         <Field label={t("settings.learn")} desc={t("settings.learnDesc")}>
           <input type="checkbox" className="check" checked={s.learn} onChange={(e) => save("/settings", { learn: e.target.checked }, t("settings.saved"))} />
         </Field>
+        {s.learn && <LearnNotes most={s.learn_notes} save={save} />}
         {s.learn && (
           <Field label={t("settings.reviewNotes")} desc={t("settings.reviewNotesDesc")}>
             <input

@@ -233,6 +233,13 @@ notify:
   docs and the brain, and kamar keeps those it approves and shows on the task why it dropped
   the rest. Your preferences for all your projects and changes to notes you have still wait
   for you; `review_notes: false` in kamar.yaml has every note wait.
+- A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
+  keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
+  closest to it: a new note, a change to one of them, those merged into one, or nothing. Every
+  way a note is written (kept on its own, a computer's push, a new note in the app) passes the
+  checks your agents' notes get: tags in use, links that reach a note, no note on the same
+  subject, `sources` for a pitfall, a decision or a reference, and no state (what is under way,
+  not deployed yet, a plan for a date), which lives in the tracker, git and kamar.
 - Repositories group into projects, such as a product with its backend and its frontend; a new
   one goes to the project named after the folder it lives in. Pick a project at the top of the
   sidebar to see only its work.

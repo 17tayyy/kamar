@@ -248,7 +248,7 @@ func TestNoteWrittenForCursor(t *testing.T) {
 	run(t, env.Home, "init", "-q", env.Brain)
 	write(t, filepath.Join(env.Brain, "projects/acme/deploy-flow.md"), "---\nname: deploy-flow\ndescription: How Acme ships billing\nkind: reference\nscope: project:acme\ntags: [deploy]\n---\nMerge, then promote.\n")
 	note := filepath.Join(env.Brain, "projects/acme/billing.md")
-	write(t, note, "---\nname: billing\ndescription: How Acme ships billing\nkind: reference\nscope: project:acme\ntags: [deploy]\n---\nShip it.\n")
+	write(t, note, "---\nname: billing\ndescription: How Acme ships billing\nkind: reference\nscope: project:acme\ntags: [deploy]\nsources: [https://example.com/billing]\n---\nShip it.\n")
 	payload := `{"session_id":"c1","cwd":"` + repo + `","tool_name":"Write","tool_input":{"file_path":"` + note + `","content":"x"}}`
 
 	got := cursorContext(t, NoteWritten(cursorInput(t, payload), env))

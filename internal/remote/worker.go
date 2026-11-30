@@ -331,9 +331,13 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	w.say(t.ID + " started: " + firstLine(t.Text))
 	exec := w.exec(ctx, ct)
 	exec.Factory.Learn = func() bool { return ct.Learn }
+	exec.Factory.LearnNotes = func() int { return ct.LearnNotes }
 	exec.Factory.ReviewNotes = func() bool { return ct.ReviewNotes }
 	if ct.Brain != nil {
 		exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
+	}
+	if ct.Preferences != nil {
+		exec.PreferencesFor = func(context.Context, store.Task) map[string]string { return ct.Preferences }
 	}
 	if ct.Shelves != nil {
 		exec.ShelvesFor = func(context.Context, store.Task) []string { return ct.Shelves }

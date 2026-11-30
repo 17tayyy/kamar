@@ -139,3 +139,86 @@ func TestArchivingANoteTakesItOutOfTheIndexKamarWrites(t *testing.T) {
 		t.Errorf("a second Reindex = %d, %v", n, err)
 	}
 }
+
+func TestEveryWayANoteIsCreatedPassesTheChecksOfTheLint(t *testing.T) {
+	b := brain(t)
+	if _, err := b.Create("kamar", []byte(servidor), "app"); err != nil {
+		t.Fatal(err)
+	}
+	pitfall := func(name, description, tags, sources, body string) []byte {
+		return []byte("---\nname: " + name + "\ndescription: " + description + "\nkind: pitfall\ntags: [" + tags + "]\n" + sources + "---\n\n" + body + "\n")
+	}
+	for _, c := range []struct {
+		why  string
+		note []byte
+		kind error
+		says string
+	}{
+		{"a pitfall without sources", pitfall("webhooks", "Stripe retries webhooks", "cloud", "", "Answer 200 at once."), ErrInvalid, "A pitfall needs `sources`"},
+		{"a misspelled tag", pitfall("webhooks", "Stripe retries webhooks", "clouds", "sources: [file:kamar/pay.go]\n", "Answer 200 at once."), ErrInvalid, `"clouds" is a spelling of "cloud"`},
+		{"a link to no note", pitfall("webhooks", "Stripe retries webhooks", "cloud", "sources: [file:kamar/pay.go]\n", "See [[pagos]]."), ErrInvalid, "[[pagos]] reaches no note"},
+		{"the same subject", pitfall("servidor", "El servidor de Kamar en su Proxmox", "cloud", "sources: [file:kamar/x.go]\n", "La VM 110."), ErrSimilar, "servidor-de-kamar"},
+		{"state", []byte("---\nname: pagos\ndescription: La migración de pagos\nkind: project\ntags: [cloud]\n---\n\nEstá en marcha y sin desplegar.\n"), ErrState, "(en marcha)"},
+	} {
+		_, err := b.Create("kamar", c.note, "app")
+		if !errors.Is(err, c.kind) || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: Create = %v", c.why, err)
+		}
+		_, _, err = b.CreateNote("app", "kamar", mustParse(t, c.note), Agent)
+		if !errors.Is(err, c.kind) {
+			t.Errorf("%s: CreateNote = %v", c.why, err)
+		}
+	}
+	if _, err := b.Create("kamar", pitfall("webhooks", "Stripe retries webhooks", "cloud", "sources: [file:kamar/pay.go]\n", "Answer 200 at once."), "app"); err != nil {
+		t.Errorf("a note that passes them all: %v", err)
+	}
+}
+
+func mustParse(t *testing.T, data []byte) *note.Note {
+	t.Helper()
+	n, err := note.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestAPushOfTheBrainIsCheckedAsTheBrainWillBe(t *testing.T) {
+	b := brain(t)
+	p, err := b.Create("kamar", []byte(servidor), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := b.Store.BrainFile(p)
+	unsourced := strings.Replace(servidor, "sources: [file:kamar/x.go]\n", "", 1)
+	linking := "---\nname: despliegue\ndescription: Cómo se despliega kamar\nkind: reference\ntags: [cloud]\nsources: [file:kamar/deploy.sh]\n---\n\nSegún [[backups]].\n"
+	backups := "---\nname: backups\ndescription: Las copias de la base de datos\nkind: reference\ntags: [cloud]\nsources: [file:kamar/backup.sh]\n---\n\nCada noche.\n"
+	refused, err := b.Refused([]Pushed{
+		{Path: "projects/kamar/servidor-de-kamar.md", Content: []byte(strings.Replace(servidor, "detrás de", "tras", 1))},
+		{Path: "projects/kamar/despliegue.md", Content: []byte(linking)},
+		{Path: "projects/kamar/backups.md", Content: []byte(backups)},
+		{Path: "projects/kamar/copia.md", Content: []byte(strings.Replace(unsourced, "servidor-de-kamar", "copia", 1))},
+		{Path: "projects/kamar/vm.md", Content: []byte("---\nname: vm\ndescription: Los discos de la máquina virtual\nkind: reference\ntags: [clouds]\nsources: [file:kamar/disk.sh]\n---\n\nDos discos.\n")},
+		{Path: "projects/kamar/red.md", Content: []byte("---\nname: red\ndescription: La red de la VM\nkind: reference\ntags: [clouds]\nsources: [file:kamar/net.sh]\n---\n\nUn puente.\n")},
+		{Path: "projects/kamar/estado.md", Content: []byte("---\nname: estado\ndescription: Dónde estamos\nkind: project\ntags: [cloud]\n---\n\nLa release está sin desplegar.\n")},
+		{Path: "projects/kamar/MEMORY.md", Content: []byte("- whatever\n")},
+		{Path: "projects/kamar/archive/viejo.md", Content: []byte("---\nname: viejo\ndescription: x\nkind: pitfall\n---\n\nx\n")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refused) != 4 || refused["projects/kamar/vm.md"] == nil || !errors.Is(refused["projects/kamar/copia.md"], ErrInvalid) || !errors.Is(refused["projects/kamar/estado.md"], ErrState) ||
+		refused["projects/kamar/red.md"] == nil || !strings.Contains(refused["projects/kamar/red.md"].Error(), `"clouds" is a spelling of "cloud"`) {
+		t.Errorf("refused = %v", refused)
+	}
+	moved, err := b.Refused([]Pushed{
+		{Path: "projects/kamar/servidor-de-kamar.md", Removed: true},
+		{Path: "me/servidor-de-kamar.md", Content: f.Content},
+	})
+	if err != nil || len(moved) != 0 {
+		t.Errorf("a note moved to another shelf: %v, %v", moved, err)
+	}
+	if out, err := b.Refused([]Pushed{{Path: p, Content: []byte(unsourced)}}); err != nil || !errors.Is(out[p], ErrInvalid) {
+		t.Errorf("an edit that takes the sources out of a reference: %v, %v", out, err)
+	}
+}

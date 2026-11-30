@@ -17,6 +17,7 @@ description: The pager lives in api/pager.go
 kind: pitfall
 scope: project:acme
 tags: [billing]
+sources: [file:api/pager.go]
 ---
 
 Retrying a page without the key pages twice. See [[deploy]].
@@ -29,6 +30,7 @@ name: deploy
 description: How acme deploys
 kind: reference
 scope: project:acme
+sources: [file:api/deploy.sh]
 ---
 
 Through the pipeline.
@@ -120,6 +122,19 @@ func TestWongsLibraryNotesAndHistoryThroughTheAPI(t *testing.T) {
 	if code, body := k.do("POST", "/api/wong/notes/new", `{"shelf":"me","name":"use uv","description":"Use uv for Python","kind":"preference","tags":["Tooling"],"body":"Never pip."}`); code != http.StatusOK || !strings.Contains(body, `"path":"me/use-uv.md"`) {
 		t.Errorf("a new note = %d %s", code, body)
 	}
+	for _, c := range []struct{ why, req, says string }{
+		{"a reference without sources", `{"shelf":"acme","name":"queues","description":"Billing runs on two queues","kind":"reference","tags":["billing"],"body":"Two."}`, "A reference needs `sources`"},
+		{"a misspelled tag", `{"shelf":"acme","name":"queues","description":"Billing runs on two queues","kind":"reference","tags":["Billings"],"sources":["file:api/queue.go"],"body":"Two."}`, `\"billings\" is a spelling of \"billing\"`},
+		{"state", `{"shelf":"acme","name":"queues","description":"The new queues are not deployed yet","kind":"project","tags":["billing"],"body":"Soon."}`, "how work stands (not deployed)"},
+	} {
+		if code, body := k.do("POST", "/api/wong/notes/new", c.req); code != http.StatusUnprocessableEntity || !strings.Contains(body, c.says) {
+			t.Errorf("%s from the app = %d %s", c.why, code, body)
+		}
+	}
+	if code, body := k.do("POST", "/api/wong/notes/new", `{"shelf":"acme","name":"queues","description":"Billing runs on two queues","kind":"reference","tags":["billing"],`+
+		`"sources":["file:api/queue.go"," "],"body":"Two."}`); code != http.StatusOK || !strings.Contains(body, `"path":"projects/acme/queues.md"`) {
+		t.Errorf("a reference with its sources from the app = %d %s", code, body)
+	}
 	if code, body := k.do("GET", "/api/wong/graph", ""); code != http.StatusOK || !strings.Contains(body, `"edges":[[`) {
 		t.Errorf("the graph = %d %s", code, body)
 	}
@@ -139,8 +154,8 @@ func itoa(n int64) string {
 func TestWongsLibrarySaysWhichTaskLearnedANoteAndHowManyWait(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	b := memory.Brain{Store: k.s.Store}
-	if _, err := b.Create("acme", []byte(pager), "PC"); err != nil {
+	// Pager links to a note this brain lacks, as a computer's push may bring it.
+	if _, err := k.s.Store.PutBrain("projects/acme/pager.md", []byte(pager), "", "PC", "push"); err != nil {
 		t.Fatal(err)
 	}
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Fix the pager", Issue: "ENG-4"})

@@ -666,6 +666,7 @@ type noteOp struct {
 	Shelf       string   `json:"shelf"`
 	Kind        string   `json:"kind"`
 	Tags        []string `json:"tags"`
+	Sources     []string `json:"sources"`
 	Body        string   `json:"body"`
 }
 
@@ -706,8 +707,13 @@ func (s *Server) noteOp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n := note.New(in.Name, in.Description, kind, "", strings.TrimRight(in.Body, "\n")+"\n")
+		for _, src := range in.Sources {
+			if src = strings.TrimSpace(src); src != "" && !slices.Contains(n.Sources, src) {
+				n.Sources = append(n.Sources, src)
+			}
+		}
 		if n.Tags, err = normalTags(in.Tags); err == nil {
-			out["path"], out["op"], err = b.CreateNote(who, in.Shelf, n, memory.Checks{Tags: true, Secrets: true})
+			out["path"], out["op"], err = b.CreateNote(who, in.Shelf, n, memory.Agent)
 		}
 	default:
 		fail(w, http.StatusNotFound, errors.New("no such operation on a note"))
