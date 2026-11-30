@@ -283,6 +283,66 @@ func newCancelCmd() *cobra.Command {
 	return cmd
 }
 
+func newEditCmd() *cobra.Command {
+	var text, file string
+	var local bool
+	cmd := &cobra.Command{
+		Use:   "edit <id> --task <text>",
+		Short: "Change what a task of the backlog asks, keeping its id",
+		Long: `Change what a task of the backlog asks: --task, or --task-file, replaces its text whole, and the task keeps
+its id. A task that is queued, runs or ended cannot be edited.
+
+On a computer connected to a kamar server with kamar worker connect, it changes that server's task; --local this
+computer's own kamar's.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if file != "" {
+				data, err := os.ReadFile(file)
+				if err != nil {
+					return err
+				}
+				text = string(data)
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return errors.New("say what the task asks with --task or --task-file")
+			}
+			id := args[0]
+			if c, ok := connected(local); ok {
+				t, err := c.Task(cmd.Context(), id)
+				if err != nil {
+					return err
+				}
+				if err := c.Edit(cmd.Context(), t.ID, text); err != nil {
+					return err
+				}
+				id = t.ID
+			} else {
+				k, err := open()
+				if err != nil {
+					return err
+				}
+				defer k.Close()
+				t, err := k.store.Get(id)
+				if err != nil {
+					return err
+				}
+				if err := k.store.SetText(t.ID, text); err != nil {
+					return err
+				}
+				id = t.ID
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "edited %s\n", id)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&text, "task", "", "what the task asks now")
+	cmd.Flags().StringVar(&file, "task-file", "", "read what the task asks now from this file")
+	cmd.MarkFlagsMutuallyExclusive("task", "task-file")
+	cmd.Flags().BoolVar(&local, "local", false, "edit a task of this computer's kamar, even when it is connected to a server")
+	return cmd
+}
+
 func newStartCmd() *cobra.Command {
 	var on string
 	cmd := &cobra.Command{

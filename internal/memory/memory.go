@@ -264,10 +264,7 @@ func (b Brain) Create(shelf string, content []byte, machine string) (string, err
 	if _, taken := sn.Files[p]; taken {
 		return "", fmt.Errorf("%s already exists: edit it instead", p)
 	}
-	ws := []store.BrainWrite{{Path: p, Content: content}}
-	if w, ok := sn.index(folder, func(index string) string { return withIndexEntry(index, path.Base(p), n) }); ok {
-		ws = append(ws, w)
-	}
+	ws := sn.withIndex([]store.BrainWrite{{Path: p, Content: content}}, folder)
 	return p, b.commit(machine, store.NewOp("create"), ws)
 }
 

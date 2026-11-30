@@ -68,6 +68,45 @@ type Config struct {
 	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
 	// Autostart is whether the factory works alone: which tasks of the backlog start on their own, and where.
 	Autostart Autostart `yaml:"autostart,omitempty" json:"autostart"`
+	// PromptNotes is how many notes of the brain each message of the user brings to a Claude Code session.
+	PromptNotes PromptNotes `yaml:"prompt_notes,omitempty" json:"prompt_notes"`
+}
+
+// PromptNotes is how many notes of its project's shelf a message of the user brings to a Claude Code session, Max
+// at most, 5 unless set, those that score MinScore for the message, 6 unless set; none when Off.
+type PromptNotes struct {
+	Off      bool    `yaml:"off,omitempty" json:"off,omitempty"`
+	Max      int     `yaml:"max,omitempty" json:"max,omitempty"`
+	MinScore float64 `yaml:"min_score,omitempty" json:"min_score,omitempty"`
+}
+
+// What a message of the user brings unless kamar.yaml says otherwise, and the bounds. Below MinPromptScore a note
+// scores for a single common word.
+const (
+	DefaultPromptNotes = 5
+	MaxPromptNotes     = 10
+	DefaultPromptScore = 6
+	MinPromptScore     = 2
+	MaxPromptScore     = 50
+)
+
+// Most is how many notes a message brings at most, 0 when off.
+func (p PromptNotes) Most() int {
+	switch {
+	case p.Off:
+		return 0
+	case p.Max > 0:
+		return min(p.Max, MaxPromptNotes)
+	}
+	return DefaultPromptNotes
+}
+
+// Score is the score from which a note has to do with a message.
+func (p PromptNotes) Score() float64 {
+	if p.MinScore <= 0 {
+		return DefaultPromptScore
+	}
+	return min(max(p.MinScore, MinPromptScore), MaxPromptScore)
 }
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
@@ -409,11 +448,27 @@ func (c Config) ReviewsNotes() bool { return c.ReviewNotes == nil || *c.ReviewNo
 func (c Config) FixesCI() bool { return c.CIFix == nil || *c.CIFix }
 
 // BrainUpkeep is how kamar keeps the user's brain true: whether it checks each note against what it cites on its
-// own and has an agent draft the fix of one that no longer holds, which the user approves; and how many fixes a day
-// at most, 5 unless set.
+// own and has an agent draft the fix of one that no longer holds, which the user approves; how many fixes a day at
+// most, 5 unless set; and how many KB each shelf's MEMORY.md, which kamar writes from the notes, may take.
 type BrainUpkeep struct {
 	Off         bool `yaml:"off,omitempty" json:"off,omitempty"`
 	FixesPerDay int  `yaml:"fixes_per_day,omitempty" json:"fixes_per_day,omitempty"`
+	IndexKB     int  `yaml:"index_kb,omitempty" json:"index_kb,omitempty"`
+}
+
+// The size a shelf's MEMORY.md takes unless kamar.yaml says otherwise, and its bounds: Claude Code reads about 25 KB.
+const (
+	DefaultIndexKB = 6
+	MinIndexKB     = 2
+	MaxIndexKB     = 24
+)
+
+// IndexBytes is how many bytes each shelf's MEMORY.md may take.
+func (b BrainUpkeep) IndexBytes() int {
+	if b.IndexKB <= 0 {
+		return DefaultIndexKB << 10
+	}
+	return min(max(b.IndexKB, MinIndexKB), MaxIndexKB) << 10
 }
 
 // Fixes is how many fixes of notes an agent drafts a day at most; 0 when kamar keeps no watch on the brain.
@@ -508,11 +563,80 @@ type Voice struct {
 // Notify is what kamar tells the user about with a notification, on the devices that take them: everything but
 // the kinds in Off. Contact is who the push services may write to about kamar's notifications; they ask every server
 // for one. Summary is the time of day, such as 09:00 where the user is, of the summary of what merged by itself and
-// what waits for the user; SummaryOff with "off", and at DefaultSummary when empty.
+// what waits for the user; SummaryOff with "off", and at DefaultSummary when empty. Release is when kamar tells
+// about each repository's next release.
 type Notify struct {
-	Off     []string `yaml:"off,omitempty" json:"off"`
-	Contact string   `yaml:"contact,omitempty" json:"contact"`
-	Summary string   `yaml:"summary,omitempty" json:"summary"`
+	Off     []string      `yaml:"off,omitempty" json:"off"`
+	Contact string        `yaml:"contact,omitempty" json:"contact"`
+	Summary string        `yaml:"summary,omitempty" json:"summary"`
+	Release ReleaseNotify `yaml:"release,omitempty" json:"release"`
+}
+
+// ReleaseNotify is when kamar tells the user what the next release of each repository carries: each week on Day at
+// At, in the user's time zone, DefaultReleaseDay and DefaultReleaseAt when empty and none with Day off; and once, until
+// the next release, when it carries more than Pulls pull requests or its oldest has waited more than Days days,
+// DefaultReleasePulls and DefaultReleaseDays when left out and never when 0.
+type ReleaseNotify struct {
+	Day   string `yaml:"day,omitempty" json:"day"`
+	At    string `yaml:"at,omitempty" json:"at"`
+	Pulls *int   `yaml:"pulls,omitempty" json:"pulls"`
+	Days  *int   `yaml:"days,omitempty" json:"days"`
+}
+
+// What kamar tells about the next release when kamar.yaml says nothing else.
+const (
+	DefaultReleaseDay   = "mon"
+	DefaultReleaseAt    = "09:00"
+	DefaultReleasePulls = 10
+	DefaultReleaseDays  = 7
+	ReleaseWeeklyOff    = "off"
+)
+
+// Weekly is when the weekly notice of the next releases comes due, and false when the user turned it off.
+func (r ReleaseNotify) Weekly() (When, bool) {
+	day, at := strings.ToLower(strings.TrimSpace(r.Day)), strings.TrimSpace(r.At)
+	if day == ReleaseWeeklyOff {
+		return When{}, false
+	}
+	if day == "" {
+		day = DefaultReleaseDay
+	}
+	if at == "" {
+		at = DefaultReleaseAt
+	}
+	w := When{Kind: WhenWeek, Days: []string{day}, At: at}
+	return w, w.Check() == nil
+}
+
+// PullsOver is how many pull requests the next release may carry before kamar tells, 0 for never.
+func (r ReleaseNotify) PullsOver() int {
+	if r.Pulls == nil {
+		return DefaultReleasePulls
+	}
+	return max(*r.Pulls, 0)
+}
+
+// DaysOver is how many days the oldest pull request of the next release may wait before kamar tells, 0 for never.
+func (r ReleaseNotify) DaysOver() int {
+	if r.Days == nil {
+		return DefaultReleaseDays
+	}
+	return max(*r.Days, 0)
+}
+
+func (r ReleaseNotify) check() error {
+	if d := strings.ToLower(strings.TrimSpace(r.Day)); d != "" && d != ReleaseWeeklyOff && !slices.Contains(Weekdays, d) {
+		return fmt.Errorf("notify.release.day %q: say a day of the week, as %s, or %s", r.Day, strings.Join(Weekdays, ", "), ReleaseWeeklyOff)
+	}
+	if r.At != "" {
+		if err := checkAt(r.At); err != nil {
+			return fmt.Errorf("notify.release.%w", err)
+		}
+	}
+	if (r.Pulls != nil && *r.Pulls < 0) || (r.Days != nil && *r.Days < 0) {
+		return errors.New("notify.release: pulls and days are a number, 0 for never")
+	}
+	return nil
 }
 
 const (
@@ -539,13 +663,14 @@ const (
 	NotifyTasks     = "tasks"
 	NotifyProposals = "proposals"
 	NotifyChats     = "chats"
+	NotifyReleases  = "releases"
 	NotifyDigests   = "digests"
 	NotifyReplies   = "replies"
 )
 
 // NotifyKinds are the kinds of notifications, in the order the apps show them. Digests and Strange's answers were
 // kinds too, before kamar's chat moved to Claude Code: a kamar.yaml that turns them off still loads.
-var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats}
+var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats, NotifyReleases}
 
 // Wants says whether the user wants notifications of a kind.
 func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }
@@ -690,7 +815,12 @@ type Release struct {
 	// OnMerge says each merge into the main branch reaches production on its own once its CI passes, so the repository
 	// has no next release; left out, it is on only for the repository kamar updates itself from.
 	OnMerge *bool `yaml:"on_merge,omitempty" json:"on_merge,omitempty"`
+	// Notify, when false, keeps kamar from telling the user on its own about the repository's next release.
+	Notify *bool `yaml:"notify,omitempty" json:"notify,omitempty"`
 }
+
+// Notifies says whether kamar tells the user on its own about the repository's next release, as it does unless off.
+func (r Release) Notifies() bool { return r.Notify == nil || *r.Notify }
 
 // ShipsOnMerge says whether the repository r, named owner/name, reaches production with each merge, as its
 // release.on_merge says or, left out, when it is the repository kamar updates itself from.
@@ -773,6 +903,9 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if p := c.PromptNotes; p.Max < 0 || p.Max > MaxPromptNotes || p.MinScore != 0 && (p.MinScore < MinPromptScore || p.MinScore > MaxPromptScore) {
+		return fmt.Errorf("prompt_notes: max goes from 1 to %d and min_score from %d to %d", MaxPromptNotes, MinPromptScore, MaxPromptScore)
+	}
 	if d, err := time.ParseDuration(c.ReadyEvery); c.ReadyEvery != "" && (err != nil || d < MinReadyEvery || d > MaxReadyEvery) {
 		return fmt.Errorf("ready_every %q: say a time from 1m to 24h, such as 10m", c.ReadyEvery)
 	}
@@ -856,6 +989,9 @@ func (c *Config) check() error {
 		if _, err := time.Parse("15:04", at); err != nil {
 			return fmt.Errorf("notify.summary %q: give a time of day such as %s, or %s", at, DefaultSummary, SummaryOff)
 		}
+	}
+	if err := c.Notify.Release.check(); err != nil {
+		return err
 	}
 	names := map[string]bool{}
 	for i, d := range c.Digests {

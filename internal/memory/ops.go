@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/graph"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
+	"github.com/17tayyy/kamar/internal/memory/shelfindex"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -145,14 +146,50 @@ func (sn *Snapshot) Note(ref string) (store.BrainFile, *note.Note, error) {
 	return f, n, nil
 }
 
-// index is the write edit makes to a folder's index, or false when it makes none.
-func (sn *Snapshot) index(folder string, edit func(string) string) (store.BrainWrite, bool) {
-	cur := sn.Files[folder+"/"+Index]
-	text := edit(string(cur.Content))
-	if text == string(cur.Content) {
+// reindex is the write that brings a shelf's index in step with its notes once ws are written, or false when it
+// stays as it is.
+func (sn *Snapshot) reindex(folder string, ws []store.BrainWrite, maxBytes int) (store.BrainWrite, bool) {
+	notes := map[string][]byte{}
+	for p, f := range sn.Files {
+		if path.Dir(p) == folder && IsNote(p) {
+			notes[p] = f.Content
+		}
+	}
+	for _, w := range ws {
+		switch {
+		case path.Dir(w.Path) != folder || !IsNote(w.Path):
+		case w.Content == nil:
+			delete(notes, w.Path)
+		default:
+			notes[w.Path] = w.Content
+		}
+	}
+	cur, had := sn.Files[folder+"/"+Index]
+	if !had && len(notes) == 0 {
+		return store.BrainWrite{}, false
+	}
+	var entries []shelfindex.Entry
+	for _, p := range slices.Sorted(maps.Keys(notes)) {
+		if n, err := note.Parse(notes[p]); err == nil {
+			entries = append(entries, shelfindex.Entry{File: path.Base(p), Note: n})
+		}
+	}
+	text := shelfindex.Build(string(cur.Content), entries, maxBytes)
+	if had && text == string(cur.Content) {
 		return store.BrainWrite{}, false
 	}
 	return store.BrainWrite{Path: folder + "/" + Index, Base: cur.Sha, Content: []byte(text)}, true
+}
+
+// withIndex adds to ws the writes that bring the indexes of these shelves in step with their notes.
+func (sn *Snapshot) withIndex(ws []store.BrainWrite, folders ...string) []store.BrainWrite {
+	notes := ws
+	for _, folder := range folders {
+		if w, ok := sn.reindex(folder, notes, 0); ok {
+			ws = append(ws, w)
+		}
+	}
+	return ws
 }
 
 // guard applies the checks to a note about to be written over before, which is nil for a new note.
@@ -320,10 +357,7 @@ func (b Brain) CreateNote(machine, to string, n *note.Note, checks Checks) (stri
 	if data, err = n.Marshal(); err != nil {
 		return "", "", err
 	}
-	ws := []store.BrainWrite{{Path: target, Content: data}}
-	if w, ok := sn.index(folder, func(s string) string { return withIndexEntry(s, stem+".md", n) }); ok {
-		ws = append(ws, w)
-	}
+	ws := sn.withIndex([]store.BrainWrite{{Path: target, Content: data}}, folder)
 	op := store.NewOp("create")
 	return target, op, b.commit(machine, op, ws)
 }
@@ -360,10 +394,7 @@ func (b Brain) EditNote(machine, ref, base string, data []byte, checks Checks) (
 	}
 	ws := []store.BrainWrite{{Path: p, Base: base, Content: data}}
 	if _, arch := ShelfOf(p); !arch {
-		file := path.Base(p)
-		if w, ok := sn.index(path.Dir(p), func(s string) string { return withIndexLine(s, file, file, n) }); ok {
-			ws = append(ws, w)
-		}
+		ws = sn.withIndex(ws, path.Dir(p))
 	}
 	return store.Sha(data), b.commit(machine, store.NewOp("edit"), ws)
 }
@@ -463,11 +494,6 @@ func (b Brain) RenameNote(machine, ref, name string) (string, string, error) {
 	} else {
 		ws = append(ws, store.BrainWrite{Path: f.Path, Base: f.Sha})
 	}
-	if _, arch := ShelfOf(f.Path); !arch {
-		if w, ok := sn.index(folder, func(s string) string { return withIndexLine(s, file, stem+".md", n) }); ok {
-			ws = append(ws, w)
-		}
-	}
 	for _, p := range slices.Sorted(maps.Keys(sn.Files)) {
 		o := sn.Files[p]
 		if !IsNote(p) || p == f.Path {
@@ -476,6 +502,9 @@ func (b Brain) RenameNote(machine, ref, name string) (string, string, error) {
 		if text := relink(string(o.Content)); text != string(o.Content) {
 			ws = append(ws, store.BrainWrite{Path: p, Base: o.Sha, Content: []byte(text)})
 		}
+	}
+	if _, arch := ShelfOf(f.Path); !arch {
+		ws = sn.withIndex(ws, folder)
 	}
 	op := store.NewOp("rename")
 	return target, op, b.commit(machine, op, ws)
@@ -511,13 +540,7 @@ func (b Brain) MoveNote(machine, ref, to string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	ws := []store.BrainWrite{{Path: target, Content: data}, {Path: f.Path, Base: f.Sha}}
-	if w, ok := sn.index(from, func(s string) string { return withoutIndexEntry(s, file) }); ok {
-		ws = append(ws, w)
-	}
-	if w, ok := sn.index(folder, func(s string) string { return withIndexEntry(s, file, n) }); ok {
-		ws = append(ws, w)
-	}
+	ws := sn.withIndex([]store.BrainWrite{{Path: target, Content: data}, {Path: f.Path, Base: f.Sha}}, from, folder)
 	op := store.NewOp("move")
 	return target, op, b.commit(machine, op, ws)
 }
@@ -548,16 +571,11 @@ func (b Brain) ArchiveNote(machine, ref string, back bool) (string, string, erro
 	if _, taken := sn.Files[target]; taken {
 		return "", "", refuse(ErrTaken, "There is already a note at %s. Rename one of them first.", target)
 	}
-	ws := []store.BrainWrite{{Path: target, Content: f.Content}, {Path: f.Path, Base: f.Sha}}
+	shelf := from
 	if back {
-		if n, err := note.Parse(f.Content); err == nil {
-			if w, ok := sn.index(to, func(s string) string { return withIndexEntry(s, file, n) }); ok {
-				ws = append(ws, w)
-			}
-		}
-	} else if w, ok := sn.index(from, func(s string) string { return withoutIndexEntry(s, file) }); ok {
-		ws = append(ws, w)
+		shelf = to
 	}
+	ws := sn.withIndex([]store.BrainWrite{{Path: target, Content: f.Content}, {Path: f.Path, Base: f.Sha}}, shelf)
 	op := store.NewOp(kind)
 	return target, op, b.commit(machine, op, ws)
 }
@@ -574,11 +592,8 @@ func (b Brain) DeleteNote(machine, ref string) (string, error) {
 	}
 	f := sn.Files[p]
 	ws := []store.BrainWrite{{Path: p, Base: f.Sha}}
-	file := path.Base(p)
 	if _, arch := ShelfOf(p); !arch {
-		if w, ok := sn.index(path.Dir(p), func(s string) string { return withoutIndexEntry(s, file) }); ok {
-			ws = append(ws, w)
-		}
+		ws = sn.withIndex(ws, path.Dir(p))
 	}
 	op := store.NewOp("delete")
 	return op, b.commit(machine, op, ws)
@@ -688,16 +703,7 @@ func (b Brain) RestoreVersion(seq int64, base, machine string) (string, error) {
 	}
 	ws := []store.BrainWrite{w}
 	if _, arch := ShelfOf(v.Path); IsNote(v.Path) && !arch {
-		file := path.Base(v.Path)
-		if w.Content == nil {
-			if iw, ok := sn.index(path.Dir(v.Path), func(s string) string { return withoutIndexEntry(s, file) }); ok {
-				ws = append(ws, iw)
-			}
-		} else if n, err := note.Parse(w.Content); err == nil {
-			if iw, ok := sn.index(path.Dir(v.Path), func(s string) string { return withIndexLine(s, file, file, n) }); ok {
-				ws = append(ws, iw)
-			}
-		}
+		ws = sn.withIndex(ws, path.Dir(v.Path))
 	}
 	op := store.NewOp("restore")
 	if err := b.commit(machine, op, ws); err != nil {

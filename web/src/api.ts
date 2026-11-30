@@ -570,7 +570,8 @@ export interface RepoSetting {
   verify?: string;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
-  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null };
+  // release.notify, when false, keeps kamar from telling about the repository's next release on its own.
+  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null; notify?: boolean | null };
   // ships_on_merge says each merge reaches production on its own, as release.on_merge says or by default.
   ships_on_merge: boolean;
   briefs: "" | "auto" | "ask";
@@ -611,11 +612,15 @@ export interface Settings {
   ci_fix: boolean;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
+  // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.
+  prompt_notes: PromptNotes;
   autostart: Autostart;
   inbox_review: ReviewSettings;
   // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
-  brain: { on: boolean; fixes_per_day: number };
+  // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
+  // MEMORY.md, which kamar writes from the notes, may take.
+  brain: { on: boolean; fixes_per_day: number; index_kb: number };
   // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
   fold_lines: number;
   // generated are the globs of the files the Changes tab closes by default.
@@ -646,6 +651,12 @@ export interface ReviewSettings {
   small_lines: number;
   max: number;
   notices: number;
+}
+
+export interface PromptNotes {
+  on: boolean;
+  max: number;
+  min_score: number;
 }
 
 export interface LiveChanges {
@@ -731,6 +742,9 @@ export interface NotifySettings {
   contact: string;
   // summary is the time of day, such as 09:00, of the daily summary; off when the user turned it off, empty for 09:00.
   summary: string;
+  // release is when kamar tells about each repository's next release: each week on day (off for never) at at, and
+  // once past pulls pull requests or days days without deploying, never when 0.
+  release: { day: string; at: string; pulls: number; days: number };
   kinds: string[];
   default_contact: string;
   ready: boolean;

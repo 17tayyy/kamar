@@ -52,6 +52,13 @@ repos:
       sections: ["Steps to deploy"]   # optional: sections of each PR's description to show
       files: ["scripts/**"]           # optional: files each PR touches to show
       on_merge: true              # optional: each merge ships once its CI passes; no next release
+      notify: false               # optional: no notices of its next release
+notify:
+  release:                        # notices of what main has not deployed; these are the defaults
+    day: mon                      # each week on this day, or off
+    at: "09:00"                   # at this time, in strange.zone
+    pulls: 10                     # once past this many pull requests, until the next release; 0 for never
+    days: 7                       # once its oldest pull request waited longer; 0 for never
 ```
 
 - Only what you mark starts on its own. Tasks made in the app or Claude Code, or taken from
@@ -63,7 +70,8 @@ repos:
   `--pause-5h` and `--pause-week`; the backlog's order, which you drag in Work, says which
   goes first, and if a task it goes after fails or is cancelled it goes back to manual and
   the Inbox tells you. `kamar add --start auto --after <id>` makes one, and
-  `kamar start-mode <id>` changes one already in the backlog. `kamar start <id>`
+  `kamar start-mode <id>` changes one already in the backlog, and `kamar edit <id> --task` what
+  it asks. `kamar start <id>`
   starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
   they went, and `kamar cancel <id>` drops one or stops it while it runs, with `--reason`
   saying why. Every stopped task keeps who stopped it, when and why, kamar too when it stops
@@ -103,6 +111,13 @@ repos:
   the new tag appears. Kamar never tags nor deploys. A repository with `release.on_merge`,
   on by default for the one kamar updates itself from, ships on each merge and has no next
   release: Releases shows the commit that runs instead, and since when.
+  Kamar tells you on its own, with a notification that opens that page, what the next release
+  of each repository with releases carries: how many pull requests since its latest tag and
+  since when, their medium and high risks, and what is left to do on deploying. It does each
+  week on the day and time of `notify.release`, once when the release passes its pull requests
+  or its days without deploying, and as soon as a pull request with a high risk comes into
+  main; each of those once until the next release. `release.notify: false` turns it off for a
+  repository, and `what_happened` carries the same in `next_releases`.
 - Kamar's plugin for Claude Code (`claude plugin marketplace add <this repository>`, then
   `claude plugin install kamar@kamar`) gives every session the same: what is going on, the
   tasks, the pull requests and their briefs, the releases, and work to queue, answer, stop
@@ -118,6 +133,13 @@ repos:
   Without a watch running, the plugin's hooks add the same lines to the session's context with
   your next message, and say how its tasks stand when it starts or resumes; neither repeats
   what the other told. If kamar does not answer within two seconds, they add nothing.
+- With each of your messages in a repository linked to the brain, the same hook adds the notes
+  of its project that the message is about: those whose name, tags or description share its
+  rarer words, or that cite or apply to a file it names. It gives their name, description and
+  path, not their body, at most `prompt_notes.max` (5) and only those that score
+  `prompt_notes.min_score` (6) and close to the best one, each once in the session, and keeps nothing of the message.
+  `prompt_notes.off: true`, or Settings, turns it off; on a computer connected to a server,
+  the server's `kamar.yaml` says, as it last told a session that started.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
   `kamar approve` and `kamar reject`. The notes a task learned for its project are the
   exception: a reviewer that only reads checks each one against the code, the repository's

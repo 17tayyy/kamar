@@ -16,7 +16,8 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
 - `status` for what is going on: what waits for the user first (a merge, a question, a task stuck), then the rest.
 - `list_issues` for the open issues of the user's repositories, from Linear and GitHub, with the task kamar already
   has for each; `without_task` leaves out the ones kamar is on.
-- `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production.
+- `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production;
+  its `next_releases` say in short what main has not deployed of each repository, with its risks and what is pending.
 - `get_metrics` for how far kamar's work goes without the user, week by week: the part of its tasks that reached an
   approved pull request with nobody stepping in, rounds and why, and how they ended.
 - `get_next_release` for what the next release of a repository carries and what is left to do on deploying. Before
@@ -102,6 +103,8 @@ This session hears only of the tasks it queued or follows, never of everything k
 - A task may wait for a secret, such as an API key: the user pastes it in kamar's app, on the task, where it is kept
   sealed and reaches the agent without entering any conversation. Never ask for a secret here.
 - `publish_task` opens the pull request of a task that has none; it pushes to GitHub, so only when the user asks.
+- `edit_task` changes what a task of the backlog asks and keeps its id: show the user the new text and edit it once
+  they agree, instead of cancelling it and adding another.
 - `cancel_task` stops a task, when the user asks; pass their reason in `reason` when they gave one.
 
 ## How you answer

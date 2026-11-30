@@ -166,7 +166,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
-	var lapsed, summed time.Time
+	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -185,6 +185,10 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 		if time.Since(summed) > 30*time.Second {
 			summed = time.Now()
 			s.summarize(ctx, summed)
+		}
+		if time.Since(released) > time.Minute {
+			released = time.Now()
+			s.releaseNews(ctx, released)
 		}
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v

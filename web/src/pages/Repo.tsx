@@ -300,6 +300,11 @@ function General({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
         <Field label={t("settings.onMerge")} desc={t("settings.onMergeDesc")}>
           <input type="checkbox" className="check" checked={r.ships_on_merge} onChange={(e) => setRelease({ on_merge: e.target.checked })} />
         </Field>
+        {!r.ships_on_merge && (
+          <Field label={t("settings.releaseNotify")} desc={t("settings.releaseNotifyDesc")}>
+            <input type="checkbox" className="check" checked={r.release.notify !== false} onChange={(e) => setRelease({ notify: e.target.checked })} />
+          </Field>
+        )}
       </div>
       <div className="boxed set-fields rp-remove">
         <Field label={t("settings.removeRepo")} desc={t("repo.removeDesc")}>

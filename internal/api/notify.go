@@ -36,6 +36,8 @@ type happening struct {
 	// Waits and Lines are, in a summary, how many things wait for the user and the pull requests that merged alone.
 	Waits int
 	Lines []string
+	// release is, in a notice of a repository's next release, the release in short; Subject says why it tells.
+	release *releaseNotice
 }
 
 // Kinds of happening.
@@ -58,6 +60,8 @@ const (
 	hDemoted = "demoted"
 	// hScheduled is a task a scheduled task made that waits for the user's OK to start.
 	hScheduled = "scheduled"
+	// hRelease is what the next release of a repository carries, told on its own.
+	hRelease = "release"
 )
 
 // group is the kind of notification a happening is, as the user turns them on and off.
@@ -67,6 +71,8 @@ func (h happening) group() string {
 		return config.NotifyProposals
 	case hChatAsk, hChatPermission:
 		return config.NotifyChats
+	case hRelease:
+		return config.NotifyReleases
 	case hTest, hSummary:
 		return ""
 	}
@@ -77,6 +83,8 @@ func (h happening) urgent() bool {
 	switch h.Kind {
 	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission, hScheduled:
 		return true
+	case hRelease:
+		return h.Subject == releaseHigh
 	}
 	return false
 }
@@ -177,6 +185,10 @@ func (h happening) notice(lang string) notice {
 		n.Title, n.Body = t[hTest], t[hTest+"body"]
 	case hSummary:
 		n.Title, n.Body = h.summaryNotice(t)
+	case hRelease:
+		if h.release != nil {
+			n.Title, n.Body = h.release.text(langOf(lang), h.Subject)
+		}
 	default:
 		n.Title = t[h.Kind]
 	}

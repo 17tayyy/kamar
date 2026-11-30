@@ -29,7 +29,7 @@ func TestRenamingANoteRewritesTheLinksToItAndUndoesAsOne(t *testing.T) {
 	if !strings.Contains(string(f.Content), "En [[servidor]], con `[[servidor-de-kamar]]`") {
 		t.Errorf("the link to the renamed note: %s", f.Content)
 	}
-	if got := index(t, b, "kamar"); !strings.Contains(got, "[servidor](servidor.md)") || strings.Contains(got, "servidor-de-kamar.md") {
+	if got := index(t, b, "kamar"); !strings.Contains(got, "\n- servidor — ") || strings.Contains(got, "servidor-de-kamar") {
 		t.Errorf("the index once renamed: %q", got)
 	}
 	vs, _ := b.Store.BrainOp(op)
@@ -59,7 +59,7 @@ func TestMovingAndVerifyingANote(t *testing.T) {
 		t.Fatal(err)
 	}
 	target, _, err := b.MoveNote("app", "servidor-de-kamar", "me")
-	if err != nil || target != "me/servidor-de-kamar.md" || index(t, b, "kamar") != "" || !strings.Contains(index(t, b, "me"), "servidor-de-kamar.md") {
+	if err != nil || target != "me/servidor-de-kamar.md" || index(t, b, "kamar") != "" || !strings.Contains(index(t, b, "me"), "- servidor-de-kamar — ") {
 		t.Fatalf("MoveNote = %q, %v; indexes %q and %q", target, err, index(t, b, "kamar"), index(t, b, "me"))
 	}
 	f, _ := b.Store.BrainFile(target)
@@ -107,5 +107,35 @@ func TestEditingInPlace(t *testing.T) {
 	n.Tags = []string{"clouds"}
 	if _, _, err := b.CreateNote("app", "kamar", n, Agent); err == nil || !strings.Contains(err.Error(), "cloud") {
 		t.Errorf("an agent's new spelling of a tag in use = %v", err)
+	}
+}
+
+func TestArchivingANoteTakesItOutOfTheIndexKamarWrites(t *testing.T) {
+	b := brain(t)
+	if _, err := b.Store.PutBrain("projects/kamar/MEMORY.md", []byte("# Kamar\n\nLos despliegues, con el OK del usuario.\n\n- [servidor](servidor-de-kamar.md) — a mano\n"), "", "app", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Create("kamar", []byte(servidor), "app"); err != nil {
+		t.Fatal(err)
+	}
+	keep := note.New("despliegue", "Cómo se despliega", note.Decision, "", "Cuerpo.\n")
+	if _, _, err := b.CreateNote("app", "kamar", keep, Checks{}); err != nil {
+		t.Fatal(err)
+	}
+	head := "# Kamar\n\nLos despliegues, con el OK del usuario.\n\n<!-- kamar writes the rest of this file from the notes, up to 6144 bytes; your own lines go above -->\n"
+	if got, want := index(t, b, "kamar"), head+"## Decisions\n- despliegue — Cómo se despliega\n## References\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n"; got != want {
+		t.Errorf("index =\n%s\nwant\n%s", got, want)
+	}
+	if _, _, err := b.ArchiveNote("app", "servidor-de-kamar", false); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := index(t, b, "kamar"), head+"## Decisions\n- despliegue — Cómo se despliega\n"; got != want {
+		t.Errorf("index once archived =\n%s\nwant\n%s", got, want)
+	}
+	if n, err := b.Reindex("app", 3<<10); err != nil || n != 1 || !strings.Contains(index(t, b, "kamar"), "up to 3072 bytes") {
+		t.Errorf("Reindex = %d, %v:\n%s", n, err, index(t, b, "kamar"))
+	}
+	if n, err := b.Reindex("app", 3<<10); err != nil || n != 0 {
+		t.Errorf("a second Reindex = %d, %v", n, err)
 	}
 }
