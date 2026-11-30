@@ -10,10 +10,12 @@
 # its first round in a worktree when the task says [skip-proof]; asked for a work map, it cites the line it added to
 # double.txt for every point, and says it removes nothing. As the planner of an issue, it makes a task with two
 # points of when it is done, or, when the issue says [unclear], asks which name greet.sh greets; once the user answers,
-# going on in its session, it makes the task. As the reviewer of the inbox, it decides what the prompt lists, as
-# a person would, with the small pull requests of one author in a batch. Given --mcp-config, as the agent of a task whose
-# repository has MCP servers, it first calls the first tool of each HTTP one with the headers the config gives, and keeps
-# in agent/ where the config was, its mode, the --allowedTools and what the tool answered.
+# going on in its session, it makes the task. When the task says [plan-limit], the plan's limit stops its first
+# implementing run in a worktree halfway, and the run told the plan freed finishes it. As the reviewer of the inbox, it
+# decides what the prompt lists, as a person would, with the small pull requests of one author in a batch. Given
+# --mcp-config, as the agent of a task whose repository has MCP servers, it first calls the first tool of each HTTP one
+# with the headers the config gives, and keeps in agent/ where the config was, its mode, the --allowedTools and what the
+# tool answered.
 RUN="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
 S="$RUN/agent"
@@ -228,6 +230,12 @@ work() {
 }
 wt="$(basename "$PWD")"
 skip=""
+# A run told that the plan freed goes on with what the run the plan's limit stopped was asked: its prompt stands for
+# this one's, which is kept beside it as prompt-<n>.told.
+if grep -q "usage limit stopped your last run" "$S/prompt-$n" && [ -f "$S/limited-$wt" ]; then
+	mv "$S/prompt-$n" "$S/prompt-$n.told"
+	cp "$S/prompt-$(cat "$S/limited-$wt")" "$S/prompt-$n"
+fi
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"double-%s","num_turns":1%s}\n' "$1" "$(basename "$PWD")" "$2"; }
 grep -q '\[learn\]' "$S/prompt-$n" && touch "$S/learn-$wt"
 if grep -q "The work is over" "$S/prompt-$n"; then
@@ -355,6 +363,18 @@ rm -f "$S/skipping-$wt"
 if grep -q '\[skip-proof\]' "$S/prompt-$n" && [ ! -f "$S/skipped-$wt" ]; then
 	touch "$S/skipped-$wt" "$S/skipping-$wt"
 	skip=skip
+fi
+# When the task says [plan-limit], the plan's limit stops its first implementing run in a worktree halfway, as Claude
+# Code says so: the plan rejects it, freeing in the seconds the run's plan-frees-in holds, 45 unless it says.
+if grep -q '\[plan-limit\]' "$S/prompt-$n" && [ ! -f "$S/limited-$wt" ]; then
+	echo $n > "$S/limited-$wt"
+	echo "half of round $n of the agent double, before the plan's limit" >> double.txt
+	at=$(( $(date +%s) + $(cat "$RUN/plan-frees-in" 2>/dev/null || echo 45) ))
+	session="double-$wt"
+	printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
+	printf '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%s,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":1,"resetsAt":%s,"status":"rejected","surpassedThreshold":1},"seven_day":{"utilization":0.2,"resetsAt":%s,"status":"allowed"}}},"session_id":"%s"}\n' $at $at $at "$session"
+	printf '{"type":"result","subtype":"success","is_error":true,"num_turns":1,"total_cost_usd":0,"terminal_reason":"api_error","api_error_status":429,"api_error_type":"rate_limit_error","api_error":"usage_limit_reached","result":"You have hit your 5-hour limit","session_id":"%s"}\n' "$session"
+	exit 0
 fi
 echo "round $n of the agent double" >> double.txt
 git add double.txt && git commit --quiet -m "double: round $n"

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,6 +77,13 @@ type Result struct {
 	Duration   time.Duration
 	Usage      Usage
 	Structured json.RawMessage
+	// Limited says the run stopped because the plan's usage limit was reached, and Frees when the plan takes runs
+	// again, as Claude Code said; zero when it did not say.
+	Limited bool      `json:",omitempty"`
+	Frees   time.Time `json:",omitzero"`
+	// hitLimit says the result was the 429 of the plan's usage limit, and rejected that a rate limit event of the run
+	// said the plan rejects it.
+	hitLimit, rejected bool
 }
 
 // Tokens are the tokens a run used, as its last event says: what it read anew, what it wrote, and what it wrote to
@@ -210,6 +218,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	waitErr := cmd.Wait()
 	close(stopped)
 	res.Duration = time.Since(start)
+	res.limited(found, time.Now())
 	switch {
 	case found && early.Load():
 		return res, nil
@@ -444,12 +453,16 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 		var e rateLimitEvent
 		if json.Unmarshal(line, &e) == nil {
 			res.Usage = e.usage()
+			if e.Info.Status == "rejected" {
+				res.rejected, res.Frees = true, e.frees()
+			}
 		}
 	case "result":
 		var e resultEvent
 		if json.Unmarshal(line, &e) == nil {
 			*found = true
 			res.SessionID, res.Subtype, res.IsError, res.Text = e.SessionID, e.Subtype, e.IsError, e.Result
+			res.hitLimit = e.APIErrorStatus == 429 && e.APIError == "usage_limit_reached"
 			res.Turns, res.CostUSD, res.Denials = e.NumTurns, e.TotalCostUSD, len(e.PermissionDenials)
 			res.Tokens = Tokens{Input: e.Usage.Input, Output: e.Usage.Output, CacheWrite: e.Usage.CacheWrite, CacheRead: e.Usage.CacheRead}
 			if len(e.Structured) > 0 && string(e.Structured) != "null" {
@@ -474,12 +487,15 @@ type resultEvent struct {
 	} `json:"usage"`
 	PermissionDenials []json.RawMessage `json:"permission_denials"`
 	Structured        json.RawMessage   `json:"structured_output"`
+	APIErrorStatus    int               `json:"api_error_status"`
+	APIError          string            `json:"api_error"`
 }
 
 type rateLimitEvent struct {
 	Info struct {
-		Status  string `json:"status"`
-		Windows map[string]struct {
+		Status   string `json:"status"`
+		ResetsAt int64  `json:"resetsAt"`
+		Windows  map[string]struct {
 			Utilization float64 `json:"utilization"`
 			ResetsAt    int64   `json:"resetsAt"`
 			Status      string  `json:"status"`
@@ -498,6 +514,55 @@ func (e rateLimitEvent) usage() Usage {
 	}
 	u.FiveHour, u.SevenDay = window("five_hour"), window("seven_day")
 	return u
+}
+
+// frees is when a rejected event says the plan takes runs again: its own resetsAt, or that of the latest window it
+// rejects.
+func (e rateLimitEvent) frees() time.Time {
+	at := e.Info.ResetsAt
+	for _, w := range e.Info.Windows {
+		if w.Status == "rejected" && w.ResetsAt > at {
+			at = w.ResetsAt
+		}
+	}
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(at, 0)
+}
+
+// limitText is what Claude Code says when the plan's limit stops a run, such as "You've hit your 5-hour limit · resets
+// 3pm (Europe/Madrid)".
+var limitText = regexp.MustCompile(`(?i)hit your (5-hour|weekly|session)? ?limit\s*·\s*resets\s+([^(\n]+?)\s*(?:\(([^)\n]+)\))?\s*$`)
+
+// limited marks a run the plan's limit stopped, now being when it ended: one whose result is the 429 of the usage
+// limit, or that ended in error, or without a result, after the plan rejected it. When no event said when the plan
+// frees, its result's text may, and its usage, when no event rejected it, says the window the limit names is full
+// until then, or until a time nobody said.
+func (res *Result) limited(found bool, now time.Time) {
+	res.Limited = res.hitLimit || (res.rejected && (!found || res.IsError))
+	if !res.Limited {
+		res.Frees = time.Time{}
+		return
+	}
+	var weekly bool
+	if m := limitText.FindStringSubmatch(strings.TrimSpace(res.Text)); m != nil {
+		weekly = strings.EqualFold(m[1], "weekly")
+		if at, ok := resetTime(m[2], m[3], now); ok && res.Frees.IsZero() {
+			res.Frees = at
+		}
+	}
+	if res.Usage.Status == "rejected" {
+		return
+	}
+	// Only the window the limit names is known full; the other stays as the run said it, or unknown.
+	full := Window{Utilization: 1, ResetsAt: res.Frees, Status: "rejected"}
+	res.Usage.Status = "rejected"
+	if weekly {
+		res.Usage.SevenDay = full
+	} else {
+		res.Usage.FiveHour = full
+	}
 }
 
 // tail keeps the last few KB written to it, enough to say why a process failed.

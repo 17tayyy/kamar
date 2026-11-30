@@ -55,6 +55,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
   and its checklist, in the web and the MCP tools.
 - [A task on the worker, end to end](./worker-end-to-end.md): a task that runs on the user's computer, asks, is
   answered, goes on and ends done, with the agent double.
+- [The plan's limit in the middle of a round](./plan-limit.md): a task whose run the plan's limit stops waits for the
+  plan, says so, and goes on in the same round once it frees.
 - [What a task learned](./learned-notes.md): the notes a task learned, kept in the brain by kamar on its own once the
   reviewer of the notes approves them, or dropped with their reason, on the task's page, in the MCP tools and in Trust.
 - [Conversations with Claude Code](./chat-conversations.md): a conversation on the worker that uses Bash, asks a

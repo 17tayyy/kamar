@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUpToLine, Copy, ExternalLink, GitPullRequest, Link2, Mo
 import { useEffect, useState } from "react";
 import { api, changed, type Outlook, type TaskLine } from "../api";
 import { useAgentParts } from "../agents";
-import { clock, shortRepo, stopText, whyText } from "../format";
+import { at, clock, shortRepo, stopText, whyText } from "../format";
 import { t } from "../i18n";
 import { link, navigate } from "../router";
 import { Ago } from "./Ago";
@@ -113,8 +113,9 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
   useTick(running && !!live);
   const stop = task.state !== "waiting" && task.state !== "done" && stopText(task);
   const why = task.state === "waiting" ? whyText(task.question) : task.state !== "done" && (stop || whyText(task.why));
-  const second = last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
-  const tall = !!(second || why);
+  const plan = running && task.plan_until ? t("tasks.planWait", { at: at(task.plan_until) }) : "";
+  const second = plan ? "" : last ? `${last.tool || ""} ${last.kind === "tool" ? last.detail || "" : last.text || ""}`.trim() : "";
+  const tall = !!(plan || second || why);
   return (
     <a
       className={"row" + (tall ? " tall" : "") + (sel?.has(task.id) ? " selected" : "")}
@@ -133,7 +134,8 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
             <span>{second}</span>
           </div>
         )}
-        {!second && why && <div className={"sub" + (stop ? " stop-why" : "")}>{why}</div>}
+        {plan && <div className="sub">{plan}</div>}
+        {!plan && !second && why && <div className={"sub" + (stop ? " stop-why" : "")}>{why}</div>}
       </div>
       <div className="end">
         {running && (

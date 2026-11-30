@@ -15,7 +15,7 @@ import { Chip } from "../components/Chip";
 import { TaskItems, TaskRow } from "../components/TaskRow";
 import { stopTasks } from "../components/StopTask";
 import { Topbar } from "../components/Topbar";
-import { pct, short, shortRepo, stopText, whyText } from "../format";
+import { at, pct, short, shortRepo, stopText, whyText } from "../format";
 import { t, tn } from "../i18n";
 import { link, navigate, query, usePath } from "../router";
 import { contextMenu } from "../components/ContextMenu";
@@ -86,7 +86,7 @@ function Phase({ task }: { task: TaskLine }) {
         ))}
       </div>
       <div className="wb-phase-text">
-        {t(("tasks.phase." + phases[now]) as any)}
+        {task.plan_until ? t("tasks.planWait", { at: at(task.plan_until) }) : t(("tasks.phase." + phases[now]) as any)}
         {task.round ? " · " + t("tasks.round", { n: task.round }) : ""}
       </div>
     </div>

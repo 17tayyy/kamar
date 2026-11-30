@@ -991,8 +991,19 @@ func (s *Store) SetUsage(u agent.Usage) error {
 	return s.SetUsageAt(u, time.Now())
 }
 
-// SetUsageAt is SetUsage with the usage read at at.
+// SetUsageAt is SetUsage with the usage read at at. A usage the plan's limit reported, which may know only the window
+// that is full, keeps what the store had of the other.
 func (s *Store) SetUsageAt(u agent.Usage, at time.Time) error {
+	if u.Status == "rejected" && (u.FiveHour == (agent.Window{}) || u.SevenDay == (agent.Window{})) {
+		if had, _, err := s.Usage(); err == nil {
+			if u.FiveHour == (agent.Window{}) {
+				u.FiveHour = had.FiveHour
+			}
+			if u.SevenDay == (agent.Window{}) {
+				u.SevenDay = had.SevenDay
+			}
+		}
+	}
 	data, err := json.Marshal(u)
 	if err != nil {
 		return err
