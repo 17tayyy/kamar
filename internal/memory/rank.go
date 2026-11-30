@@ -33,6 +33,9 @@ func (b Brain) Rank(text string, shelves []string, repo string) []Ranked {
 	return rank(text, repo, project)
 }
 
+// RankNotes is Rank over any notes, such as those of a shelf on disk.
+func RankNotes(text, repo string, notes []*note.Note) []Ranked { return rank(text, repo, notes) }
+
 func rank(text, repo string, notes []*note.Note) []Ranked {
 	out := make([]Ranked, len(notes))
 	mentions := mentioned(text)

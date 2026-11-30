@@ -68,6 +68,45 @@ type Config struct {
 	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
 	// Autostart is whether the factory works alone: which tasks of the backlog start on their own, and where.
 	Autostart Autostart `yaml:"autostart,omitempty" json:"autostart"`
+	// PromptNotes is how many notes of the brain each message of the user brings to a Claude Code session.
+	PromptNotes PromptNotes `yaml:"prompt_notes,omitempty" json:"prompt_notes"`
+}
+
+// PromptNotes is how many notes of its project's shelf a message of the user brings to a Claude Code session, Max
+// at most, 5 unless set, those that score MinScore for the message, 6 unless set; none when Off.
+type PromptNotes struct {
+	Off      bool    `yaml:"off,omitempty" json:"off,omitempty"`
+	Max      int     `yaml:"max,omitempty" json:"max,omitempty"`
+	MinScore float64 `yaml:"min_score,omitempty" json:"min_score,omitempty"`
+}
+
+// What a message of the user brings unless kamar.yaml says otherwise, and the bounds. Below MinPromptScore a note
+// scores for a single common word.
+const (
+	DefaultPromptNotes = 5
+	MaxPromptNotes     = 10
+	DefaultPromptScore = 6
+	MinPromptScore     = 2
+	MaxPromptScore     = 50
+)
+
+// Most is how many notes a message brings at most, 0 when off.
+func (p PromptNotes) Most() int {
+	switch {
+	case p.Off:
+		return 0
+	case p.Max > 0:
+		return min(p.Max, MaxPromptNotes)
+	}
+	return DefaultPromptNotes
+}
+
+// Score is the score from which a note has to do with a message.
+func (p PromptNotes) Score() float64 {
+	if p.MinScore <= 0 {
+		return DefaultPromptScore
+	}
+	return min(max(p.MinScore, MinPromptScore), MaxPromptScore)
 }
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
@@ -761,6 +800,9 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if p := c.PromptNotes; p.Max < 0 || p.Max > MaxPromptNotes || p.MinScore != 0 && (p.MinScore < MinPromptScore || p.MinScore > MaxPromptScore) {
+		return fmt.Errorf("prompt_notes: max goes from 1 to %d and min_score from %d to %d", MaxPromptNotes, MinPromptScore, MaxPromptScore)
+	}
 	if d, err := time.ParseDuration(c.ReadyEvery); c.ReadyEvery != "" && (err != nil || d < MinReadyEvery || d > MaxReadyEvery) {
 		return fmt.Errorf("ready_every %q: say a time from 1m to 24h, such as 10m", c.ReadyEvery)
 	}

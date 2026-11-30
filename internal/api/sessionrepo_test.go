@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,5 +33,43 @@ func TestASessionHearsOfItsRepositoryAndOnlyAComputerGetsItsSecrets(t *testing.T
 	}
 	if _, body := k.do("GET", "/api/session/repo?remote=https://github.com/someone/else", ""); !strings.Contains(body, `"repo":""`) {
 		t.Errorf("a repository that is not kamar's: %s", body)
+	}
+}
+
+func TestASessionHearsHowManyNotesEachMessageBrings(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Config.Update(func(c *config.Config) error {
+		c.PromptNotes = config.PromptNotes{Max: 3, MinScore: 8}
+		return nil
+	})
+	for _, remote := range []string{"", "https://github.com/someone/else"} {
+		if _, body := k.do("GET", "/api/session/repo?remote="+remote, ""); !strings.Contains(body, `"prompt_notes":{"max":3,"min_score":8}`) {
+			t.Errorf("remote %q: %s", remote, body)
+		}
+	}
+}
+
+func TestHowManyNotesAMessageBringsIsASetting(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	if code, body := k.do("GET", "/api/settings", ""); code != http.StatusOK || !strings.Contains(body, `"prompt_notes":{"on":true,"max":5,"min_score":6}`) {
+		t.Errorf("the settings = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"prompt_notes":{"on":true,"max":5,"min_score":1}}`); code != http.StatusBadRequest {
+		t.Errorf("a score any common word reaches = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"prompt_notes":{"on":false,"max":3,"min_score":9}}`); code != http.StatusOK ||
+		!strings.Contains(body, `"prompt_notes":{"on":false,"max":3,"min_score":9}`) {
+		t.Errorf("changing it = %d %s", code, body)
+	}
+	if p := k.s.Config.Get().PromptNotes; !p.Off || p.Most() != 0 || p.Max != 3 || p.Score() != 9 {
+		t.Errorf("kamar.yaml has %+v", p)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"prompt_notes":{"on":true,"max":5,"min_score":6}}`); code != http.StatusOK {
+		t.Errorf("back to the defaults = %d %s", code, body)
+	}
+	if p := k.s.Config.Get().PromptNotes; p != (config.PromptNotes{}) {
+		t.Errorf("the defaults are written in kamar.yaml: %+v", p)
 	}
 }

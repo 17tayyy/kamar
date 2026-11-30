@@ -5,18 +5,22 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
 // SessionRepo is what kamar knows of the repository a Claude Code session of the user's opens in: its name, the
-// command that readies a new worktree of it, its gates, and its secrets, which only the user's computers get.
+// command that readies a new worktree of it, its gates, and its secrets, which only the user's computers get; and, for
+// any repository, how many notes each message of the user brings.
 type SessionRepo struct {
 	Version string            `json:"version"`
 	Repo    string            `json:"repo"`
 	Setup   string            `json:"setup,omitempty"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// PromptNotes is how many notes each message of the user brings to the session, as kamar.yaml says.
+	PromptNotes config.PromptNotes `json:"prompt_notes"`
 }
 
 // sessionRepo answers for the repository whose git remote a session's folder has, when it is one of kamar's; an
@@ -25,17 +29,18 @@ type SessionRepo struct {
 func (s *Server) sessionRepo(w http.ResponseWriter, r *http.Request) {
 	d := r.Context().Value(deviceKey{}).(store.Device)
 	_ = s.Store.TouchMachine(d.ID)
+	notes := s.Config.Get().PromptNotes
 	gr, ok := github.ParseRemote(strings.TrimSpace(r.URL.Query().Get("remote")))
 	if !ok || s.Tools == nil {
-		reply(w, http.StatusOK, SessionRepo{Version: s.Version, Gates: []string{}})
+		reply(w, http.StatusOK, SessionRepo{Version: s.Version, Gates: []string{}, PromptNotes: notes})
 		return
 	}
 	rp, err := s.Tools.Configured(r.Context(), gr.String())
 	if err != nil {
-		reply(w, http.StatusOK, SessionRepo{Version: s.Version, Gates: []string{}})
+		reply(w, http.StatusOK, SessionRepo{Version: s.Version, Gates: []string{}, PromptNotes: notes})
 		return
 	}
-	out := SessionRepo{Version: s.Version, Repo: gr.String(), Setup: rp.Setup, Gates: rp.Gates}
+	out := SessionRepo{Version: s.Version, Repo: gr.String(), Setup: rp.Setup, Gates: rp.Gates, PromptNotes: notes}
 	if out.Gates == nil {
 		out.Gates = []string{}
 	}

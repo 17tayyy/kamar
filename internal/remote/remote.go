@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
@@ -540,6 +541,8 @@ type SessionRepo struct {
 	Setup   string            `json:"setup"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets"`
+	// PromptNotes is how many notes each message of the user brings to a session, as the server's kamar.yaml says.
+	PromptNotes config.PromptNotes `json:"prompt_notes"`
 }
 
 // SessionRepo asks kamar's server what it knows of the repository with the git remote remote.
