@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,6 +180,61 @@ func TestTheHookTellsNothingAtOnceWhenTheServerDoesNotAnswer(t *testing.T) {
 		got := prompt(t, "s")
 		if took := time.Since(start); got != nil || took > hookTaskWait+time.Second {
 			t.Errorf("with the server %s: %q after %s", name, got, took)
+		}
+	}
+}
+
+// Two looks at once at the same session, as a watch and a hook: the one that read the task earlier never records its
+// older state over what the other told, so the line is told once.
+func TestLooksAtOnceNeverRecordAnOlderStateOverWhatWasTold(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "w.json")
+	task := map[string]any{"id": "t1", "state": "running", "repo": "api", "task": "Fix the pager"}
+	var mu sync.Mutex
+	reading, release := make(chan struct{}, 1), make(chan struct{})
+	look := func(block bool) func(context.Context, string, map[string]any) (json.RawMessage, error) {
+		return func(ctx context.Context, tool string, _ map[string]any) (json.RawMessage, error) {
+			if tool == "following" {
+				return json.RawMessage(`{"tasks":["t1"]}`), nil
+			}
+			mu.Lock()
+			list, _ := json.Marshal([]map[string]any{task})
+			mu.Unlock()
+			if block {
+				reading <- struct{}{}
+				<-release
+			}
+			return list, nil
+		}
+	}
+	watch := &taskWatch{session: "s", statePath: state, out: io.Discard, errs: io.Discard, call: look(true)}
+	hook := &taskWatch{session: "s", statePath: state, out: io.Discard, errs: io.Discard, call: look(false)}
+	byWatch := make(chan []watched, 1)
+	go func() { news, _, _, _, _ := watch.look(context.Background()); byWatch <- news }()
+	within(t, "the watch to read the task running", reading)
+	mu.Lock()
+	task["state"], task["ended"] = "cancelled", time.Now().UTC().Format(time.RFC3339Nano)
+	mu.Unlock()
+	told := make(chan []watched, 1)
+	go func() { news, _, _, _, _ := hook.look(context.Background()); told <- news }()
+	// The hook either waits for the watch's look to end or would have told the task meanwhile, before the watch
+	// records what it read.
+	var hookNews []watched
+	select {
+	case hookNews = <-told:
+		told <- hookNews
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if news := within(t, "the watch's look", byWatch); len(news) != 0 {
+		t.Errorf("the watch told %v", news)
+	}
+	if news := within(t, "the hook's look", told); len(news) != 1 || news[0].State != "cancelled" {
+		t.Errorf("the hook told %v", news)
+	}
+	for _, w := range []*taskWatch{watch, hook} {
+		w.call = look(false)
+		if news, _, _, _, err := w.look(context.Background()); err != nil || len(news) != 0 {
+			t.Errorf("told again: %v, %v", news, err)
 		}
 	}
 }

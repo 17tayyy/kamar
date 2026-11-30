@@ -281,15 +281,19 @@ func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err e
 // look compares the tasks with what the session was last told, in the file it shares with every watch and hook of
 // the same session, and records as told the changes it returns in news. It gives every task it watches too.
 func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool, wake time.Time, err error) {
-	tasks, endless, named, err := w.fetch(ctx)
-	if err != nil {
-		return nil, nil, false, time.Time{}, err
-	}
 	unlock, err := lockWatchState(ctx, w.statePath)
 	if err != nil {
 		return nil, nil, false, time.Time{}, err
 	}
 	defer unlock()
+	// The tasks are read with the lock held, so that a look that read them earlier never records an older state over
+	// what another one told; a read that takes longer than the lock is held for is given up.
+	ctx, cancel := context.WithTimeout(ctx, watchLockHeld)
+	defer cancel()
+	tasks, endless, named, err := w.fetch(ctx)
+	if err != nil {
+		return nil, nil, false, time.Time{}, err
+	}
 	w.load()
 	now := w.clock()
 	wait := w.prWait
@@ -360,8 +364,11 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 	return news, tasks, !endless && !pending && len(w.held) == 0, wake, nil
 }
 
-// lockWatchState keeps the file of what a session was told for one look at a time, among its watches and hooks. A
-// lock left behind by a look that died is taken after a few seconds.
+// watchLockHeld is the longest a look holds the lock of a session's file; one held longer was left by a look that
+// died, and is taken.
+const watchLockHeld = 20 * time.Second
+
+// lockWatchState keeps the file of what a session was told for one look at a time, among its watches and hooks.
 func lockWatchState(ctx context.Context, path string) (unlock func(), err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -376,7 +383,7 @@ func lockWatchState(ctx context.Context, path string) (unlock func(), err error)
 		if !errors.Is(err, fs.ErrExist) {
 			return nil, err
 		}
-		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > 10*time.Second {
+		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > watchLockHeld+10*time.Second {
 			os.Remove(lock)
 			continue
 		}
