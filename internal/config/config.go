@@ -889,14 +889,12 @@ func (d Digest) check() error {
 		return errors.New(`"days" goes with "at", not with "every"`)
 	}
 	if d.At != "" {
-		if _, err := time.Parse("15:04", d.At); err != nil {
-			return fmt.Errorf("at %q: write a time of day as 09:00", d.At)
+		if err := checkAt(d.At); err != nil {
+			return err
 		}
 	}
-	for _, day := range d.Days {
-		if !slices.Contains(Weekdays, strings.ToLower(day)) {
-			return fmt.Errorf("day %q: write days as %s", day, strings.Join(Weekdays, ", "))
-		}
+	if err := checkDays(d.Days); err != nil {
+		return err
 	}
 	if d.Every != "" {
 		every, err := time.ParseDuration(d.Every)

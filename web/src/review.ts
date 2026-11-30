@@ -146,6 +146,8 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
         secret: !!task.secret && !task.decision,
       };
     }
+    case "scheduled":
+      return { ...base, title: firstLine(w.task.task), task: w.task.id, why: "a scheduled task made it, and it waits for the user's OK to start, in the Inbox" };
     case "proposal":
       return {
         ...base,
@@ -277,6 +279,7 @@ export function pathOf(w: Target): string {
       return pullPath(w.pull.pull);
     case "ask":
     case "task":
+    case "scheduled":
       return "/tasks/" + w.task.id;
     case "proposal":
       return "/?type=questions";
@@ -416,6 +419,8 @@ export function titleOf(w: Target): string {
     case "ask":
     case "task":
       return w.task.decision?.question || w.task.question || firstLine(w.task.task);
+    case "scheduled":
+      return firstLine(w.task.task);
     case "proposal":
       return w.proposal.why;
     case "setup":

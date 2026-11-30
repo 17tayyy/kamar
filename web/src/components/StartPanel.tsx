@@ -76,6 +76,8 @@ export function whenText(o: Outlook | undefined, start: StartMode): string {
       return t("start.when.machineOff", { machine: machineName(o.machine) });
     case "slot":
       return t("start.when.slot", { machine: machineName(o.machine) });
+    case "ok":
+      return t("start.when.ok");
   }
   return "";
 }
@@ -197,7 +199,15 @@ export function StartChips({ task, outlook }: { task: TaskLine; outlook?: Outloo
   const after = task.after || [];
   return (
     <>
-      <Chip key="mode" tone={auto ? "green" : "gray"}>{auto ? t("start.auto") : t("start.manual")}</Chip>
+      {task.start === "ask" ? (
+        <Chip key="mode" tone="orange">
+          {t("sched.start.ask")}
+        </Chip>
+      ) : (
+        <Chip key="mode" tone={auto ? "green" : "gray"}>
+          {auto ? t("start.auto") : t("start.manual")}
+        </Chip>
+      )}
       {after.length > 0 && (
         <Chip key="after" tone={outlook?.waits === "after_failed" ? "red" : "yellow"} title={after.join(", ")}>
           <span className="wb-clip">{t("start.afterChip", { ids: after.length > 2 ? after.slice(0, 2).join(", ") + "…" : after.join(t("start.and")) })}</span>

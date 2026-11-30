@@ -70,6 +70,15 @@ repos:
   one on its own. `kamar pause`
   keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
   same from the sidebar.
+- Work that repeats can be scheduled: each week on some days at a time, each month on a day
+  at a time, or every so many hours or days, in the time zone of Settings. Each time it
+  comes due kamar makes its task first in the backlog, and first in the queue once started;
+  it starts on its own as an automatic task does, or waits for your OK in the Inbox. While
+  the task it made last has not ended it makes none and its history says so, and after the
+  server was off it runs once, not once for each time it missed. Scheduled tasks live in
+  kamar's database: Work, Scheduled, in the app; `kamar schedules` and
+  `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of
+  `kamar mcp`.
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
   done with the proof of each point, what stays out and what is decided. It shows on the
