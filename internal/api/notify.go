@@ -56,6 +56,8 @@ const (
 	// hDemoted is an automatic task of the backlog that went back to manual, as a task it went after ended without
 	// getting in.
 	hDemoted = "demoted"
+	// hScheduled is a task a scheduled task made that waits for the user's OK to start.
+	hScheduled = "scheduled"
 )
 
 // group is the kind of notification a happening is, as the user turns them on and off.
@@ -73,7 +75,7 @@ func (h happening) group() string {
 
 func (h happening) urgent() bool {
 	switch h.Kind {
-	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission:
+	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission, hScheduled:
 		return true
 	}
 	return false
@@ -101,6 +103,7 @@ var noticeTitles = map[string]map[string]string{
 		hSummary + "more": "and %d more",
 		hChatPermission:   "Claude asks your permission · %s", hChatPermission + "untitled": "Claude asks your permission",
 		hDemoted: "Back to manual · %s", hDemoted + "body": "%s, which it goes after, ended %s: it waits for you to start it",
+		hScheduled: "Start it? · %s", hScheduled + "body": "%s made it, and it waits for your OK in the Inbox",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
@@ -112,6 +115,7 @@ var noticeTitles = map[string]map[string]string{
 		hSummary + "more": "y %d más",
 		hChatPermission:   "Claude te pide permiso · %s", hChatPermission + "untitled": "Claude te pide permiso",
 		hDemoted: "Vuelve a manual · %s", hDemoted + "body": "%s, que iba antes, acabó %s: espera a que lo arranques",
+		hScheduled: "¿La arranco? · %s", hScheduled + "body": "La ha creado %s y espera tu OK en la Bandeja",
 	},
 }
 
@@ -160,6 +164,8 @@ func (h happening) notice(lang string) notice {
 		n.Body = h.Subject
 	case hDemoted:
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Subject), fmt.Sprintf(t[hDemoted+"body"], h.Detail, endedAs(langOf(lang), h.Recommended))
+	case hScheduled:
+		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Subject), fmt.Sprintf(t[hScheduled+"body"], h.Detail)
 	case hPull, hDone, hNeedsHuman, hFailed:
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
 	case hProposal:
@@ -220,6 +226,21 @@ func (s *Server) lookForNews(ctx context.Context) {
 		// Recommended carries how the task it went after ended, which the notice says in the device's language.
 		found = append(found, happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID,
 			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: t.Demoted.After, Recommended: string(t.Demoted.State)})
+	}
+	asking, err := s.Store.Asking()
+	if err != nil {
+		log.Printf("notifications: %v", err)
+	}
+	for _, t := range asking {
+		if t.Created.Before(since.Truncate(time.Second)) {
+			continue
+		}
+		name := t.Schedule
+		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
+			name = sc.Name
+		}
+		found = append(found, happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/?view=waits",
+			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: name})
 	}
 	props, err := s.Store.ProposedSince(since)
 	if err != nil {

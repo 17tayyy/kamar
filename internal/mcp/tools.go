@@ -456,6 +456,8 @@ type taskLine struct {
 	After    []string        `json:"after,omitempty"`
 	Position int             `json:"position,omitempty"`
 	Demoted  *store.Demotion `json:"demoted,omitempty"`
+	// Scheduled is the scheduled task that made it, when one did.
+	Scheduled *scheduledRef `json:"scheduled,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -500,6 +502,12 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted}
 	if l.Start == "" {
 		l.Start = string(store.Manual)
+	}
+	if t.Schedule != "" {
+		l.Scheduled = &scheduledRef{ID: t.Schedule}
+		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
+			l.Scheduled.Name = sc.Name
+		}
 	}
 	if t.State == store.Backlog {
 		l.Position = t.Position
@@ -576,7 +584,9 @@ type statusView struct {
 	Backlog int        `json:"backlog"`
 	// Demoted are the automatic tasks of the backlog that went back to manual in the last week, as one they went after
 	// ended without getting in.
-	Demoted   []taskLine     `json:"demoted,omitempty"`
+	Demoted []taskLine `json:"demoted,omitempty"`
+	// Asking are the tasks scheduled tasks made that wait for the user's OK to start.
+	Asking    []taskLine     `json:"asking_ok,omitempty"`
 	Ended     []taskLine     `json:"ended_last_day"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
@@ -777,6 +787,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 			v.Backlog++
 			if t.Demoted != nil && now.Sub(t.Demoted.At) < 7*24*time.Hour {
 				v.Demoted = append(v.Demoted, s.taskLine(ctx, t))
+			}
+			if t.Start == store.Ask {
+				v.Asking = append(v.Asking, s.taskLine(ctx, t))
 			}
 		case t.State == store.Waiting:
 			v.Waiting = append(v.Waiting, s.taskLine(ctx, t))

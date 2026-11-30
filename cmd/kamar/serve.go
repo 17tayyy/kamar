@@ -315,6 +315,11 @@ func newServeCmd() *cobra.Command {
 				defer close(alone)
 				auto.Run(ctx)
 			}()
+			scheduled := make(chan struct{})
+			go func() {
+				defer close(scheduled)
+				(&queue.Schedules{Store: k.store, Config: cfg.Get, Say: say}).Run(ctx)
+			}()
 			readied := make(chan struct{})
 			go func() {
 				defer close(readied)
@@ -327,6 +332,7 @@ func newServeCmd() *cobra.Command {
 			<-kept
 			<-readied
 			<-alone
+			<-scheduled
 			if serr := <-served; err == nil {
 				err = serr
 			}

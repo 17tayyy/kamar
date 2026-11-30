@@ -40,6 +40,7 @@ const (
 	WaitsPlan    = "plan"
 	WaitsMachine = "machine_off"
 	WaitsSlot    = "slot"
+	WaitsOK      = "ok"
 )
 
 // Outlook is where a task of the backlog stands to start: on which computer it would run, "" for kamar's server, and
@@ -120,7 +121,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 	known := map[string]store.Task{}
 	for _, t := range backlog {
 		o := Outlook{Task: t.ID, Auto: t.Start == store.Auto, Machine: t.Machine}
-		pulls := t.Start == store.Auto || set.Manual
+		pulls := t.Start == store.Auto || (set.Manual && t.Start != store.Ask)
 		failed := ""
 		var failedState store.State
 		for _, id := range t.After {
@@ -152,6 +153,8 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			}
 		case failed != "":
 			o.Waits = WaitsFailed
+		case t.Start == store.Ask:
+			o.Waits = WaitsOK
 		case !pulls:
 			o.Waits = WaitsManual
 		case len(o.After) > 0:

@@ -94,7 +94,7 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 }
 
 // waitingCount is how many things wait for the user in the inbox, counted as the inbox counts them: tasks that ask
-// them something or need them, Strange's proposals, the decisions of pull requests to settle, the setups ready to apply,
+// them something or need them, or wait for their OK to start, Strange's proposals, the decisions of pull requests to settle, the setups ready to apply,
 // the conversations that ask them something, the open pull requests and the releases to ship, of the repositories in
 // kamar's configuration, less those the user took off it.
 func (s *Server) waitingCount(ctx context.Context) int {
@@ -117,6 +117,10 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		Proposals []struct {
 			ID string `json:"id"`
 		} `json:"proposals_waiting"`
+		Asking []struct {
+			ID   string `json:"id"`
+			Repo string `json:"repo"`
+		} `json:"asking_ok"`
 		Repos []struct {
 			Repo string `json:"repo"`
 		} `json:"repos"`
@@ -166,6 +170,11 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	}
 	for _, p := range v.Proposals {
 		keys = append(keys, "proposal:"+p.ID)
+	}
+	for _, t := range v.Asking {
+		if kept(t.Repo) {
+			keys = append(keys, "scheduled:"+t.ID)
+		}
 	}
 	if s.Config != nil {
 		for _, rp := range s.Config.Get().Repos {
