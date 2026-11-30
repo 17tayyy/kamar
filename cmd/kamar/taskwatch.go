@@ -11,10 +11,12 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -65,6 +67,10 @@ On a computer connected with kamar worker connect it watches that server's tasks
 			w.out, w.errs = cmd.OutOrStdout(), cmd.ErrOrStderr()
 			ctx := cmd.Context()
 			if w.followsSession() {
+				// Stopped, as Monitor does once its timeout is over, it takes its sign of life away before it ends.
+				var stop context.CancelFunc
+				ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+				defer stop()
 				defer keepWatchAlive(w.session)()
 			}
 			if checked, ok := ctx.Value(watchChecked{}).(func(over bool)); ok {
