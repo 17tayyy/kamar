@@ -213,10 +213,20 @@ notify:
 - Trust, under Notes, says whether the notes serve, by shelf: those most tasks received, in the
   block their prompt began with or as they touched a file; those no task received in
   `note_use.unused_weeks` (4) weeks; the reviewer's findings that repeat a note their task had
-  received, scoring `note_use.repeat_score` (6), a sign that a rule should block it; and how the
-  notes your sessions read reached them: with your message, on touching a file, searching or
-  from the index. A session keeps only which notes it read and how, never what you said. kamar
-  archives nothing on its own: the figures are for you to decide.
+  received, as the reviewer says or scoring `note_use.repeat_score` (100) for the finding's
+  file and words, a sign that a rule should block it; and how the notes your sessions read
+  reached them: with your message, on touching a file, searching or from the index. A session
+  keeps only which notes it read and how, never what you said. kamar archives nothing on its
+  own: the figures are for you to decide.
+- Each note has a utility, kept by kamar's server: how many tasks were given it, how many times
+  your sessions read it, and how many tasks said, as they ended, that it helped, went unused or
+  confused them, or whose reviewer found it repeated. Each mark weighs half after
+  `note_use.half_life_weeks` (8) weeks. The app shows it on each note and `read_note` gives it;
+  Trust lists the notes that serve best, those that confused a task, and those given to
+  `note_use.ignored_after` (3) tasks that nobody read or used. The search moves each note by its
+  utility, at most `note_use.search_weight` (0.2) of its score, or not at all with
+  `note_use.search_off: true`; your computers keep the latest utilities at each session's end.
+  A note that confused a task lately is to review in `kamar check`.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
   `kamar approve` and `kamar reject`. The notes a task learned for its project are the
   exception: a reviewer that only reads checks each one against the code, the repository's

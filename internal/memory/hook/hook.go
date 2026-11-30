@@ -298,6 +298,9 @@ func SessionEnd(ctx context.Context, in Input, env Env) error {
 		to = rs
 	}
 	readsErr := sendReads(ctx, env.Brain, in.SessionID, env.Agent == OpenCode, to)
+	if us, ok := to.(UtilityServer); ok {
+		readsErr = errors.Join(readsErr, keepUtility(ctx, env.Brain, us))
+	}
 	_, saveErr := skills.Save(skills.Env{Brain: env.Brain, Home: env.Home, Repos: env.Repos})
 	err := errors.Join(saveErr, readsErr, repos.WriteRemotes(env.Brain, env.Repos), commit(in, env))
 	if env.Server != nil {

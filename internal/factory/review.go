@@ -20,6 +20,8 @@ type Finding struct {
 	Severity string `json:"severity"`
 	Problem  string `json:"problem"`
 	Fix      string `json:"fix,omitempty"`
+	// Note is the note of the user's brain the task was given that already said this, by name, when the reviewer saw one.
+	Note string `json:"note,omitempty"`
 }
 
 // Blocks reports whether the finding must be fixed before the change merges.
@@ -86,7 +88,8 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["file","severity","problem"],"properties":{` +
 	`"file":{"type":"string"},"line":{"type":"integer"},` +
 	`"severity":{"type":"string","enum":["blocker","major","minor"]},` +
-	`"problem":{"type":"string"},"fix":{"type":"string"}}}}}}`
+	`"problem":{"type":"string"},"fix":{"type":"string"},` +
+	`"note":{"type":"string","description":"The name of a note of the user's brain you were given that already said this, if one did."}}}}}}`
 
 var (
 	reviewTools = []string{"Read", "Bash"}
@@ -119,7 +122,8 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		}
 	}
 	if t.Notes != "" {
-		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's:\n" + strings.TrimSpace(t.Notes) + "\n"
+		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's. The agent was given them " +
+			"too: when a finding says again what one of them already said, put that note's name in the finding's note.\n" + strings.TrimSpace(t.Notes) + "\n"
 	}
 	decided := touchedDecisions(ctx, t, w)
 	prompt += decisionsPrompt(decided)

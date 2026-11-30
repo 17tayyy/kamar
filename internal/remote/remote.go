@@ -25,6 +25,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory/hook"
+	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -276,6 +277,13 @@ type Upkeep struct {
 func (c Client) BrainUpkeep(ctx context.Context) (Upkeep, error) {
 	var out Upkeep
 	_, err := c.do(ctx, http.MethodGet, "/api/brain/upkeep", "", nil, &out)
+	return out, err
+}
+
+// NoteUtility is the utility of the notes of the brain, as the server keeps it.
+func (c Client) NoteUtility(ctx context.Context) (search.Utilities, error) {
+	var out search.Utilities
+	_, err := c.do(ctx, http.MethodGet, "/api/brain/utility", "", nil, &out)
 	return out, err
 }
 

@@ -212,3 +212,34 @@ func TestTheNotesCiteAClonesFilesByTheUsersFolderName(t *testing.T) {
 		t.Errorf("on its own, an agent looked at %d notes, not only the one that contradicts what it cites", looked)
 	}
 }
+
+func TestTheServersCheckPutsANoteThatConfusedATaskToReview(t *testing.T) {
+	s, _ := keeper(t)
+	if _, err := s.Store.PutBrain("projects/acme/pager.md", []byte("---\nname: pager\ndescription: The pager pages once\nkind: pitfall\n---\n\nOnce.\n"), "", "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.Store.Add(store.Task{Source: "acme/api", Text: "Page", State: store.Queued})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.Finish(task.ID, store.Done, []byte(`{"Received":{"block":["projects/acme/pager.md"]},`+
+		`"Served":[{"path":"projects/acme/pager.md","verdict":"confused","why":"it pages twice now"}]}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	bc, err := s.CheckBrain(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, f := range bc.Findings {
+		if f.Note == "projects/acme/pager.md" {
+			found = f.Severity == "review" && f.Ref == "confused" && strings.HasSuffix(f.Message, ": it pages twice now")
+		}
+	}
+	if !found {
+		t.Errorf("the check found %+v", bc.Findings)
+	}
+}

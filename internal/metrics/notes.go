@@ -11,6 +11,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -32,6 +33,18 @@ type ShelfUse struct {
 	Unused        []NoteRef `json:"unused"`
 	Repeated      []Repeat  `json:"repeated"`
 	Reads         Reads     `json:"reads"`
+	// Serving are the notes whose utility is best, Confusing those a task said confused it lately, and Ignored those
+	// given to IgnoredAfter tasks or more that nobody used, by their utility.
+	Serving      []NoteUtility `json:"serving"`
+	Confusing    []NoteUtility `json:"confusing"`
+	IgnoredAfter int           `json:"ignored_after"`
+	Ignored      []NoteUtility `json:"ignored"`
+}
+
+// NoteUtility is a note and its utility.
+type NoteUtility struct {
+	NoteRef
+	noteuse.Utility
 }
 
 // NoteRef is a note of the brain, by path and name.
@@ -60,6 +73,8 @@ type Repeat struct {
 	File     string  `json:"file,omitempty"`
 	Problem  string  `json:"problem"`
 	Score    float64 `json:"score"`
+	// Named says the reviewer named the note itself, rather than kamar finding it by Score.
+	Named bool `json:"named,omitempty"`
 }
 
 // Reads are the notes of a shelf the user's sessions read, in all and by how each had reached the session (prompt,
@@ -79,6 +94,10 @@ type BrainIn struct {
 	Since, Now  time.Time
 	UnusedWeeks int
 	RepeatScore float64
+	// Utility is each note's utility, by path, and IgnoredAfter how many tasks a note is given to, nobody using it, to
+	// count as ignored.
+	Utility      map[string]*noteuse.Utility
+	IgnoredAfter int
 }
 
 type brainNote struct {
@@ -114,7 +133,8 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 	shelfOf := func(s string) *ShelfUse {
 		if use[s] == nil {
 			use[s] = &ShelfUse{Shelf: s, Notes: len(byShelf[s]), UnusedWeeks: b.UnusedWeeks, Received: []NoteUse{}, Unused: []NoteRef{},
-				Repeated: []Repeat{}, Reads: Reads{Via: map[string]int{}}}
+				Repeated: []Repeat{}, Reads: Reads{Via: map[string]int{}}, Serving: []NoteUtility{}, Confusing: []NoteUtility{},
+				IgnoredAfter: b.IgnoredAfter, Ignored: []NoteUtility{}}
 		}
 		return use[s]
 	}
@@ -122,6 +142,7 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 		shelfOf(s)
 	}
 	unusedSince := b.Now.AddDate(0, 0, -7*max(b.UnusedWeeks, 1))
+	brain := noteuse.NewBrain(b.Files)
 	got := map[string]*NoteUse{}
 	lately := map[string]bool{}
 	for _, in := range ins {
@@ -168,7 +189,7 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 		for s := range shelves {
 			shelfOf(s).Tasks++
 		}
-		for _, rp := range repeats(in, r, all, notes, byShelf, b.RepeatScore) {
+		for _, rp := range repeats(in, r, all, notes, brain, b.RepeatScore) {
 			s := shelfOf(notes[rp.Path].shelf)
 			s.Repeated = append(s.Repeated, rp)
 		}
@@ -183,6 +204,21 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 			if !lately[bn.ref.Path] {
 				use[s].Unused = append(use[s].Unused, bn.ref)
 			}
+		}
+	}
+	for p, u := range b.Utility {
+		bn := notes[p]
+		if bn == nil {
+			continue
+		}
+		s, nu := shelfOf(bn.shelf), NoteUtility{NoteRef: bn.ref, Utility: *u}
+		switch {
+		case u.Confuses():
+			s.Confusing = append(s.Confusing, nu)
+		case u.Ignored(b.IgnoredAfter):
+			s.Ignored = append(s.Ignored, nu)
+		case u.Score > 0:
+			s.Serving = append(s.Serving, nu)
 		}
 	}
 	for _, rd := range b.Reads {
@@ -208,6 +244,18 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 		}
 		slices.SortFunc(s.Unused, func(a, b NoteRef) int { return strings.Compare(a.Path, b.Path) })
 		slices.SortFunc(s.Repeated, func(a, b Repeat) int { return cmp.Or(strings.Compare(a.Task, b.Task), a.Round-b.Round) })
+		byScore := func(a, b NoteUtility) int {
+			return cmp.Or(cmp.Compare(b.Score, a.Score), strings.Compare(a.Path, b.Path))
+		}
+		slices.SortFunc(s.Serving, byScore)
+		s.Serving = s.Serving[:min(len(s.Serving), mostReceived)]
+		slices.SortFunc(s.Confusing, func(a, b NoteUtility) int {
+			return cmp.Or(cmp.Compare(b.Confused, a.Confused), strings.Compare(a.Path, b.Path))
+		})
+		slices.SortFunc(s.Ignored, func(a, b NoteUtility) int {
+			return cmp.Or(cmp.Compare(b.Shown, a.Shown), strings.Compare(a.Path, b.Path))
+		})
+		s.Ignored = s.Ignored[:min(len(s.Ignored), mostReceived)]
 		out = append(out, *s)
 	}
 	slices.SortFunc(out, func(a, b ShelfUse) int {
@@ -222,10 +270,9 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 	return out
 }
 
-// repeats are the findings of the reviewer of a task that repeat a note it had received: ranked against the notes of
-// that note's shelf, by the finding's file and words, the received note scores at least score, and some of it for
-// the words alone, not only for the file.
-func repeats(in Input, r factory.Report, received []string, notes map[string]*brainNote, byShelf map[string][]*brainNote, score float64) []Repeat {
+// repeats are the findings of the reviewer of a task that repeat a note it had received: the note the reviewer named,
+// or, when it named none, the one brain finds the finding repeats from score on.
+func repeats(in Input, r factory.Report, received []string, notes map[string]*brainNote, brain *noteuse.Brain, score float64) []Repeat {
 	repo := path.Base(in.Repo)
 	var out []Repeat
 	for _, rd := range r.Rounds {
@@ -233,48 +280,18 @@ func repeats(in Input, r factory.Report, received []string, notes map[string]*br
 			continue
 		}
 		for _, f := range rd.Review.Findings {
-			words := strings.TrimSpace(f.Problem + " " + f.Fix)
-			if words == "" {
+			nf := noteuse.Finding{File: f.File, Problem: f.Problem, Fix: f.Fix, Note: f.Note}
+			p, sc, named := noteuse.Named(nf.Note, received, brain), 0.0, true
+			if p == "" && nf.Note == "" {
+				p, sc = brain.Repeats(nf, repo, received, score)
+				named = false
+			}
+			if p == "" || notes[p] == nil {
 				continue
 			}
-			var best *Repeat
-			for _, shelf := range shelvesOf(received, notes) {
-				set := make([]*note.Note, 0, len(byShelf[shelf]))
-				where := map[*note.Note]string{}
-				for _, bn := range byShelf[shelf] {
-					if bn.n != nil {
-						set = append(set, bn.n)
-						where[bn.n] = bn.ref.Path
-					}
-				}
-				alone := map[string]float64{}
-				for _, rk := range memory.RankNotes(words, repo, set) {
-					alone[where[rk.Note]] = rk.Score
-				}
-				for _, rk := range memory.RankNotes(f.File+" "+words, repo, set) {
-					p := where[rk.Note]
-					if rk.Score < score || alone[p] <= 0 || !slices.Contains(received, p) || (best != nil && best.Score >= rk.Score) {
-						continue
-					}
-					best = &Repeat{NoteRef: notes[p].ref, Task: in.Task.ID, Repo: in.Repo, Round: rd.Number, Severity: f.Severity,
-						File: f.File, Problem: firstLine(f.Problem), Score: rk.Score}
-				}
-			}
-			if best != nil {
-				out = append(out, *best)
-			}
+			out = append(out, Repeat{NoteRef: notes[p].ref, Task: in.Task.ID, Repo: in.Repo, Round: rd.Number, Severity: f.Severity,
+				File: f.File, Problem: firstLine(f.Problem), Score: sc, Named: named})
 		}
 	}
-	return out
-}
-
-func shelvesOf(paths []string, notes map[string]*brainNote) []string {
-	var out []string
-	for _, p := range paths {
-		if bn := notes[p]; bn != nil && !slices.Contains(out, bn.shelf) {
-			out = append(out, bn.shelf)
-		}
-	}
-	slices.Sort(out)
 	return out
 }

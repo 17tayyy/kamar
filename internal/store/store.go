@@ -493,7 +493,16 @@ CREATE TABLE note_reads (
 	via      TEXT NOT NULL,
 	prompted INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX note_reads_at ON note_reads(at);`}
+CREATE INDEX note_reads_at ON note_reads(at);`, `
+CREATE TABLE note_marks (
+	seq  INTEGER PRIMARY KEY AUTOINCREMENT,
+	task TEXT NOT NULL,
+	at   TEXT NOT NULL,
+	path TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	why  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX note_marks_task ON note_marks(task);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

@@ -200,7 +200,10 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   make the task;
 - as the reviewer it approves; asked what it learned, nothing, unless the task's text says `[learn]`: then two notes
   for the project, `greet-says-hello-twice` and `test-runs-greet`, in the JSON block `learn` reads; as the reviewer of
-  those notes it keeps the first and drops the second as `ya-en-docs`.
+  those notes it keeps the first and drops the second as `ya-en-docs`. If the task's text says `[notes-used]`, it also
+  says a note it was given whose name has `useful` helped, one with `misleading` confused it and the rest went unused;
+  with `[repeat-note]`, its first review gives a minor finding that names the `useful` note, or else the first it was
+  given (features/note-utility.md).
 
 - given `--mcp-config`, as the agent of a task whose repository has MCP servers, it first calls the first tool of each
   HTTP one with the config's headers, and keeps where the config was, its mode, the `--allowedTools` and the answer in

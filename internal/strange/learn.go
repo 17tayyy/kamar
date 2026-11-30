@@ -43,7 +43,12 @@ func upstream(ctx context.Context, source string) (github.Repo, bool) {
 // NotesFor is what the user's brain says for a task: their preferences, and what its project's shelves say, those
 // that have to do with its text first, with the paths of the notes it names.
 func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
-	return memory.Brain{Store: s.Store}.ForTask(s.shelvesOf(ctx, t.Source), repo.Name(t.Source), t.Text)
+	b := memory.Brain{Store: s.Store}
+	if s.Config != nil {
+		use := s.Config.Get().NoteUse
+		b.Use = &use
+	}
+	return b.ForTask(s.shelvesOf(ctx, t.Source), repo.Name(t.Source), t.Text)
 }
 
 // shelfFor is the shelf where what a task on a repository learned goes: its project's in the brain, or one named

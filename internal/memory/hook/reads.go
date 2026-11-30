@@ -13,6 +13,7 @@ import (
 	"time"
 
 	brainfs "github.com/17tayyy/kamar/internal/memory/brain"
+	"github.com/17tayyy/kamar/internal/memory/search"
 )
 
 // How a note a session read had reached it, the first that holds: the hook of the user's messages gave it, the hook
@@ -38,6 +39,20 @@ type Read struct {
 // Valid says whether a read is of a note of the brain, by one of the ways a note reaches a session.
 func (r Read) Valid() bool {
 	return isNote(r.Path) && slices.Contains([]string{ViaPrompt, ViaFile, ViaSearch, ViaIndex, ViaOther}, r.Via)
+}
+
+// UtilityServer says how the notes of the brain serve, for this computer's search and check.
+type UtilityServer interface {
+	NoteUtility(ctx context.Context) (search.Utilities, error)
+}
+
+// keepUtility keeps in the brain's own state the utilities of its notes as kamar has them now.
+func keepUtility(ctx context.Context, brain string, from UtilityServer) error {
+	u, err := from.NoteUtility(ctx)
+	if err != nil {
+		return err
+	}
+	return search.SaveUtilities(brain, u)
 }
 
 // ReadsServer keeps the notes the sessions read: kamar's server, or this computer's kamar without one.
