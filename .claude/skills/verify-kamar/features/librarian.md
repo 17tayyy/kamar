@@ -52,11 +52,15 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
       sha = hashlib.sha256(c).hexdigest()
       db.execute("INSERT OR REPLACE INTO brain_files (path, sha, content, updated_at, machine) VALUES (?, ?, ?, ?, 'PC')", (p, sha, c, old))
       db.execute("INSERT INTO brain_history (path, sha, content, at, machine, op) VALUES (?, ?, ?, ?, 'PC', 'edit')", (p, sha, c, old))
+      print("seeded", p, "written", old)
   now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
   db.execute("INSERT INTO note_reads (at, path, via) VALUES (?, 'projects/demo/greet-prints-hello.md', 'file')", (old,))
   for name in ("greet-prints-hello", "greet-says-hello", "greeting-rollout"):
       db.execute("INSERT INTO note_reads (at, path, via) VALUES (?, ?, 'file')", (now, "projects/demo/%s.md" % name))
+      print("read today", name)
   db.commit()
+  for (p,) in db.execute("SELECT path FROM brain_files WHERE path LIKE 'projects/demo/%' ORDER BY path"):
+      print("on the shelf:", p)
   PY
   ```
 
@@ -73,12 +77,17 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   '/memory/note?path=projects/demo/MEMORY.md'` has `## Map` and `- **The demo** (…): …` between `<!-- kamar's
   librarian writes this map of the shelf's subjects -->` and `<!-- end of the map -->`.
 - The history: `$V browse librarian-history goto=/memory/history 'expect=.scroll::librarian' shot=history`.
-- The Inbox: `$V browse librarian-inbox goto=/ 'click=text=Notices' 'expect=.scroll::The librarian kept' shot=notice`.
+- The Inbox: `$V browse librarian-inbox goto=/ 'click=text=Notices' 'click=text=/The librarian kept \d+ notes/'
+  shot=notice`: the number is the notes it touched on every shelf, keys, descriptions and archived; read it from the run
+  of `GET /brain/librarian` rather than writing it into the step.
 - The card: `$V api GET /proposals` has one with "The librarian went through the shelf demo and proposes merging a
   group of notes on one subject and rewriting or archiving a note of state", its items "Rewrites the note"
   `greet-prints-hello.md` (with `supersedes: [greet-says-hello]`), "Archives the note" `greet-says-hello.md` and
-  "Rewrites the note" `greeting-rollout.md` as `kind: decision`. Approve it in the Inbox as any card; then
-  `projects/demo/archive/greet-says-hello.md` exists.
+  "Rewrites the note" `greeting-rollout.md` as `kind: decision`. Approve it in the Inbox as any card:
+  `$V browse librarian-approve goto=/ 'click=text=/The librarian went through the shelf demo/' 'scroll=.proposal-foot'
+  'click=.proposal-foot .btn.primary' 'gone=text=/The librarian went through the shelf demo/' shot=approved`: an
+  approved card leaves the Inbox, so it never shows "approved" there. Then
+  `projects/demo/archive/greet-says-hello.md` exists and the notes it rewrote read as the card said.
 - Undo: `$V browse librarian-undo goto=/memory/corrections 'click=.librarian-run >> text=Undo' 'expect=.librarian::you
   undid what it wrote' shot=undone`; then `old-test-runner.md` is back on the shelf, the notes have no keys and
   `MEMORY.md` no map, as `$V api GET` shows. Undoing after approving the card fails: a later change rewrote one of the
