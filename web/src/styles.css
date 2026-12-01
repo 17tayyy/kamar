@@ -12349,6 +12349,22 @@ button.ib-proof:hover {
   color: var(--text-2);
 }
 
+.tk-report-left {
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.tk-report-issues {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .tk-count {
   color: var(--orange);
   font-size: 12px;

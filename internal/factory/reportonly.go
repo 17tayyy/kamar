@@ -1,0 +1,251 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"text/template"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+// IssueDraft is an issue of Linear a report proposes, which kamar creates only once the user approves it: its title,
+// its text in Markdown, the key of its team, empty for the repository's, and the names of its labels.
+type IssueDraft struct {
+	Title  string   `json:"title"`
+	Body   string   `json:"body,omitempty"`
+	Team   string   `json:"team,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+}
+
+// issuesMarker is the line after which an agent gives, as a JSON array, the issues of Linear its report proposes.
+const issuesMarker = "ISSUES FOR LINEAR"
+
+// reportIn has an agent write its report in the user's language.
+const reportIn = "Write your report and the issues you propose in %s."
+
+var reportTemplate = template.Must(template.New("report").Parse(`You are working on a task in a git worktree of this repository, on the branch {{.Branch}}, made from {{.Base}}.
+
+Task:
+{{.Task}}
+
+This task ends with your report, not with a change: nobody merges anything from it, and kamar opens no pull request.
+
+How to work:
+- Work only inside this directory, and only read: read the code, its history and whatever the task points you to, and run the commands you need to see how things stand, as long as they change nothing.
+- Do not edit, create or delete files of the repository, do not commit and do not push. kamar publishes nothing of this worktree; whatever you leave changed in it is listed on the task as something you should not have done.
+- Write what you need to keep, such as a long output, outside the repository, in the folder of your evidence.
+- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question as one decision, in a JSON object of this form: {"question": "...", "context": "...", "options": [{"label": "...", "effect": "..."}, {"label": "...", "effect": "..."}], "recommended": 1}. One decision only. For anything smaller, make the most reasonable choice and say so in the report. If the task cannot be done, stop and say why.
+
+- Secrets: never ask for a secret's value in your reply, and never print, echo, log or write one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for.
+
+When you finish, reply with your report, in Markdown, which the user reads on the task's page: what you found, with the evidence for each point, such as the file and line or the command and what it printed, and what you recommend. No introduction and no closing remarks.
+
+When the task asks you to propose issues of Linear, or what you found calls for one, end your reply with a line that says only ` + issuesMarker + `, in these words whatever language you write in, followed by a JSON array of the issues, each of this form: {"title": "...", "body": "...", "team": "...", "labels": ["..."]}. The title says what to do in a line; the body, in Markdown, why and what is done when, with the evidence; team is the key of the Linear team the task names, or empty for the repository's own; labels are the names of labels the task names, or none. They are drafts: kamar creates each only once the user approves it. Leave the line out when you propose none.
+`))
+
+var reportFixTemplate = template.Must(template.New("report-fix").Parse(`Your report on {{.Branch}} needs another round.
+
+{{.Feedback}}
+Go on with the task, and reply with your report again, whole, as before: it takes the place of the last one. The same rules as before hold: only read, change nothing in the repository, do not commit nor push, and ask the user as before only if you must. If you changed files of the repository, put them back as they were with git, and say so. If you think a point is wrong, leave it and say why in the report.
+
+End it, as before, with the issues of Linear you propose, all of them again, after a line that says only ` + issuesMarker + `, or without that line when you propose none.
+`))
+
+// reportReminder goes after what the user says to go on with a task that ends with its report.
+const reportReminder = "\nThis task ends with your report, not with a change: change nothing in the repository, and reply with your report again, " +
+	"whole, ending as before with the issues of Linear you propose after a line that says only " + issuesMarker + ", when you propose any.\n"
+
+var reportReviewTemplate = template.Must(template.New("report-review").Parse(`You are reviewing the report another agent wrote for a task on this repository, in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
+
+The task it was given, which asks for a report and no change to the repository:
+{{.Task}}
+
+Its report:
+<report>
+{{.Report}}
+</report>
+{{if .Issues}}
+The issues of Linear it proposes, which kamar creates only once the user approves each:
+{{.Issues}}{{end}}
+{{if .Left}}
+kamar found that the agent changed the repository all the same, which it must not, and which kamar does not publish: {{.Left}}. That is a blocker on the file it names.
+{{else}}
+kamar found the repository as it was: the agent changed nothing in it.
+{{end}}
+Judge the report against the task:
+- Does it do what the task asks, all of it? A report that leaves out part of what the task asks, or does something else, is at least major.
+- Does what it says hold? Check its main claims against the code, its history or what it cites, as far as reading lets you; a claim that is wrong, or given without evidence where the task needs it, is a finding.
+- Do the issues it proposes follow from what it found, and are they written so someone can act on them?
+
+Report only real problems; for a problem with the report itself, put "report" as the file. A blocker or major finding is something the report must fix before the user reads it; a minor one is worth saying. No findings is a fine answer: do not make up problems to have something to say.
+
+How to write it: the summary in one or two sentences on the report as a whole. At most six findings, the ones that matter most first; each problem in one or two sentences, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
+`))
+
+func reportPrompt(w repo.Worktree, task, notes string, secrets []string) (string, error) {
+	p, err := execute(reportTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task),
+		"Secrets": strings.Join(secrets, ", ")})
+	if err != nil || notes == "" {
+		return p, err
+	}
+	return p + "\n" + strings.TrimSpace(notes) + "\n", nil
+}
+
+func reportFixPrompt(w repo.Worktree, feedback string) (string, error) {
+	return execute(reportFixTemplate, map[string]string{"Branch": w.Branch, "Feedback": feedback})
+}
+
+// issuesOf splits an agent's reply at the line that proposes issues of Linear: what it says besides, and the issues,
+// none when it proposes none or they are not a JSON array kamar can read.
+func issuesOf(reply string) (string, []IssueDraft) {
+	lines := strings.Split(reply, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.ToUpper(strings.Trim(lines[i], " \t*#_`>:")) != issuesMarker {
+			continue
+		}
+		rest := strings.Join(lines[i+1:], "\n")
+		start := strings.Index(rest, "[")
+		if start < 0 {
+			return reply, nil
+		}
+		dec := json.NewDecoder(strings.NewReader(rest[start:]))
+		var drafts []IssueDraft
+		if err := dec.Decode(&drafts); err != nil {
+			return reply, nil
+		}
+		after := strings.TrimSpace(rest[start+int(dec.InputOffset()):])
+		after = strings.TrimSpace(strings.TrimPrefix(after, "```"))
+		var out []IssueDraft
+		for _, d := range drafts {
+			d.Title, d.Body, d.Team = strings.TrimSpace(d.Title), strings.TrimSpace(d.Body), strings.TrimSpace(d.Team)
+			d.Labels = slices.DeleteFunc(d.Labels, func(l string) bool { return strings.TrimSpace(l) == "" })
+			if d.Title != "" {
+				out = append(out, d)
+			}
+		}
+		says := strings.TrimSpace(strings.Join(lines[:i], "\n"))
+		says = strings.TrimSpace(strings.TrimSuffix(says, "```json"))
+		if after != "" {
+			says += "\n\n" + after
+		}
+		return strings.TrimSpace(says), out
+	}
+	return reply, nil
+}
+
+// reportRound settles what a round of a task that ends with its report left: nothing is committed, and what the agent
+// changed in the repository all the same, committed or not, is listed as unpublished.
+func reportRound(ctx context.Context, r *Report) error {
+	r.ReportOnly = true
+	left, err := leftInRepo(ctx, r.Worktree)
+	if err != nil {
+		return err
+	}
+	r.Unpublished = left
+	return nil
+}
+
+// leftInRepo are the files a worktree changes over its base, committed or not, new ones too.
+func leftInRepo(ctx context.Context, w repo.Worktree) ([]string, error) {
+	changes, err := w.WorkingChanges(ctx, 64<<10)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, c := range changes {
+		paths = append(paths, c.Path)
+	}
+	return paths, nil
+}
+
+func listIssues(drafts []IssueDraft) string {
+	var b strings.Builder
+	for i, d := range drafts {
+		fmt.Fprintf(&b, "%d. %s", i+1, d.Title)
+		if d.Team != "" {
+			b.WriteString(" (team " + d.Team + ")")
+		}
+		if len(d.Labels) > 0 {
+			b.WriteString(" [" + strings.Join(d.Labels, ", ") + "]")
+		}
+		b.WriteString("\n")
+		if d.Body != "" {
+			b.WriteString("   " + strings.ReplaceAll(d.Body, "\n", "\n   ") + "\n")
+		}
+	}
+	return b.String()
+}
+
+// reviewReport has a reviewer that knows nothing of the agent's run judge its report: that it does what the task asks
+// and that the agent left the repository as it was. A reviewer that changes the worktree is caught, but what it changed
+// stays: nothing of it is published, and the agent's own changes are there too.
+func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, said []string, round Round) (Review, error) {
+	w := r.Worktree
+	before, err := w.Snapshot(ctx)
+	if err != nil {
+		return Review{}, err
+	}
+	head, err := w.Head(ctx)
+	if err != nil {
+		return Review{}, err
+	}
+	prompt, err := execute(reportReviewTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
+		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": strings.Join(r.Unpublished, ", ")})
+	if err != nil {
+		return Review{}, err
+	}
+	if len(said) > 0 {
+		prompt += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"
+		for _, s := range said {
+			prompt += "- " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") + "\n"
+		}
+	}
+	if t.Notes != "" {
+		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's. The agent was given them " +
+			"too: when a finding says again what one of them already said, put that note's name in the finding's note.\n" + strings.TrimSpace(t.Notes) + "\n"
+	}
+	var dirs []string
+	if len(round.Proofs) > 0 {
+		dir := EvidenceDir(f.Data, id, round.Number)
+		dirs = []string{dir}
+		prompt += proofsPrompt(round.Proofs, dir)
+	}
+	prompt += f.writeIn("Write the summary and the findings in %s.")
+	var v Review
+	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", round.Number), agent.Spec{
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+	}, w)
+	if after, serr := w.Snapshot(ctx); serr != nil || after != before {
+		v.Tampered = true
+	} else if now, herr := w.Head(ctx); herr != nil || now != head {
+		v.Tampered = true
+	}
+	if err != nil {
+		return v, err
+	}
+	switch {
+	case v.Agent.IsError:
+		v.Invalid = "the reviewer stopped: " + v.Agent.Subtype
+	case len(v.Agent.Structured) == 0:
+		v.Invalid = "it ended without one"
+	default:
+		var verdict struct {
+			Summary  string    `json:"summary"`
+			Findings []Finding `json:"findings"`
+		}
+		if jerr := json.Unmarshal(v.Agent.Structured, &verdict); jerr != nil {
+			v.Invalid = jerr.Error()
+		}
+		v.Summary, v.Findings = verdict.Summary, verdict.Findings
+	}
+	return v, nil
+}
+
+// reportFeedback tells the agent what the reviewer found in its report.
+func reportFeedback(v Review) string {
+	return "A reviewer who read your report found these problems:\n" + listFindings(v.Findings)
+}

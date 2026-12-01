@@ -90,3 +90,25 @@ func TestScheduledTasksAreMadeChangedAndRun(t *testing.T) {
 		t.Fatalf("the task it made went with it: %+v, %v", task, err)
 	}
 }
+
+func TestAScheduledTaskOfReportMakesTasksThatEndWithTheirReport(t *testing.T) {
+	s, _ := world(t)
+	var made scheduleView
+	callOK(t, s, "add_schedule", `{"name":"Weekly review","repo":"api","task":"Review production","when":"every","every":"1d","report":true}`, &made)
+	if !made.Report {
+		t.Fatalf("add_schedule = %+v", made)
+	}
+	var ran struct {
+		Run runView `json:"run"`
+	}
+	callOK(t, s, "run_schedule", fmt.Sprintf(`{"id":%q}`, made.ID), &ran)
+	task, err := s.Store.Get(ran.Run.Task)
+	if err != nil || !task.ReportOnly || task.WantsPR || len(task.Gates) != 0 {
+		t.Fatalf("its task = %+v, %v", task, err)
+	}
+	var edited scheduleView
+	callOK(t, s, "edit_schedule", fmt.Sprintf(`{"id":%q,"report":false}`, made.ID), &edited)
+	if edited.Report {
+		t.Fatalf("edit_schedule = %+v", edited)
+	}
+}

@@ -43,6 +43,7 @@ type scheduleLine struct {
 	Zone     string     `json:"zone"`
 	Start    string     `json:"start"`
 	Machine  string     `json:"machine"`
+	Report   bool       `json:"report"`
 	On       bool       `json:"on"`
 	Next     *time.Time `json:"next"`
 	Last     *runLine   `json:"last"`
@@ -87,6 +88,9 @@ func describeSchedule(out io.Writer, sc scheduleLine) {
 	where := sc.Machine
 	if where == "" {
 		where = "the computer of the settings"
+	}
+	if sc.Report {
+		start += ", ends with a report"
 	}
 	fmt.Fprintf(out, "%s  %s  [%s] %s, %s, in %s; %s; runs on %s\n", sc.ID, sc.Name, state, sc.Repo, sc.WhenText, sc.Zone, start, where)
 	if sc.On && sc.Next != nil {
@@ -136,7 +140,7 @@ type scheduleFlags struct {
 	name, repo, task, at, every, machine string
 	weekly                               []string
 	monthly                              int
-	ask, auto, off                       bool
+	ask, auto, off, report               bool
 }
 
 func (f *scheduleFlags) add(cmd *cobra.Command) {
@@ -150,6 +154,8 @@ func (f *scheduleFlags) add(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&f.ask, "ask", false, "leave each task it makes waiting for your OK in the Inbox")
 	cmd.Flags().BoolVar(&f.auto, "auto", false, "have each task it makes start on its own, as an automatic task of the backlog does")
 	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", or one of your computers; empty for the one of the settings`)
+	cmd.Flags().BoolVar(&f.report, "report", false, "have each task it makes end with its agent's report, without gates nor a pull request; "+
+		"the issues of Linear it proposes wait for your OK in the Inbox (--report=false undoes it)")
 	cmd.Flags().BoolVar(&f.off, "off", false, "keep it off until you turn it on")
 	cmd.MarkFlagsMutuallyExclusive("weekly", "monthly", "every")
 	cmd.MarkFlagsMutuallyExclusive("ask", "auto")
@@ -167,6 +173,7 @@ func (f *scheduleFlags) args(cmd *cobra.Command) map[string]any {
 	set("task", "task", f.task)
 	set("at", "at", f.at)
 	set("machine", "machine", f.machine)
+	set("report", "report", f.report)
 	switch {
 	case cmd.Flags().Changed("weekly"):
 		in["when"], in["days"] = config.WhenWeek, f.weekly

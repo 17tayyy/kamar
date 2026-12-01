@@ -8,6 +8,7 @@ import {
   Cloud,
   Copy,
   ExternalLink,
+  FileText,
   Flag,
   GitCompareArrows,
   GitMerge,
@@ -283,7 +284,13 @@ export function Task({ id }: { id: string }) {
             <div className="inner">
               {title}
               <div className="fd-list">
-                {fold("resumen", <Glance task={task} reviewed={reviewed} proved={proved} tried={tried} findings={findings} reveal={folds.reveal} />)}
+                {fold(
+                  "resumen",
+                  <>
+                    <Glance task={task} reviewed={reviewed} proved={proved} tried={tried} findings={findings} reveal={folds.reveal} />
+                    {task.report_only && <Written task={task} />}
+                  </>,
+                )}
                 {fold(
                   "pruebas",
                   <>
@@ -377,7 +384,7 @@ function Glance({ task, reviewed, proved, tried, findings, reveal }: { task: Tas
     {
       part: "revisor",
       icon: ShieldCheck,
-      what: r ? (findings ? tn("task.part.findingsN", findings) : r.approved ? t("review.clean") : t("activity.changesAsked")) : t("task.part.noReview"),
+      what: r ? (findings ? tn("task.part.findingsN", findings) : verdictText(task, r.approved, 0)) : t("task.part.noReview"),
     },
     { part: "actividad", icon: MessagesSquare, what: rounds.length ? tn("task.roundsN", rounds.length) : t("task.part.noActivity") },
     { part: "mas", icon: MoreHorizontal, what: more.length ? more.join(" · ") : t("task.part.noMore") },
@@ -389,13 +396,14 @@ function Glance({ task, reviewed, proved, tried, findings, reveal }: { task: Tas
         {r && (
           <span className="tk-state-review">
             {" · "}
-            <b>{t("review.reviewer")}</b> {r.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+            <b>{t("review.reviewer")}</b> {verdictText(task, r.approved, minors)}
             {rounds.length > 1 && <span className="faint"> · {t("review.round", { n: reviewed!.number })}</span>}
           </span>
         )}
       </div>
       <div className="tk-glance">
-        {rows.map((x) => (
+        {/* A task that ends with its report has proofs only when its task asked for them. */}
+        {rows.filter((x) => !(task.report_only && x.part === "pruebas" && !shown && !tried?.evidence?.length)).map((x) => (
           <a key={x.part} className="tk-glance-row" {...partLink(task.id, x.part, reveal)}>
             <x.icon size={14} className="faint" />
             <span className="tk-glance-name">{t(("task.part." + x.part) as Key)}</span>
@@ -406,6 +414,52 @@ function Glance({ task, reviewed, proved, tried, findings, reveal }: { task: Tas
       </div>
     </>
   );
+}
+
+// Written is the report a task that ends with one left: what it says, the files its agent changed all the same, which
+// kamar did not publish, and the issues of Linear it proposes, which wait in the Inbox.
+function Written({ task }: { task: TaskView }) {
+  if (!task.report && !task.unpublished?.length && !task.issues?.length) return null;
+  return (
+    <section className="tk-section tk-report">
+      <div className="block-title">{t("report.title")}</div>
+      {task.unpublished && task.unpublished.length > 0 && (
+        <div className="tk-report-left">
+          <b>{t("report.unpublished")}</b> <span className="mono">{task.unpublished.join(", ")}</span>
+        </div>
+      )}
+      {task.report ? (
+        <div className="description">
+          <Markdown text={task.report} />
+        </div>
+      ) : (
+        <p className="faint tk-none">{t("report.none")}</p>
+      )}
+      {task.issues && task.issues.length > 0 && (
+        <>
+          <div className="block-title">{tn("report.issuesN", task.issues.length)}</div>
+          <ul className="tk-report-issues">
+            {task.issues.map((d, i) => (
+              <li key={i}>
+                <span className="strong">{d.title}</span>
+                {(d.team || d.labels?.length) && <span className="faint"> · {[d.team, ...(d.labels || [])].filter(Boolean).join(" · ")}</span>}
+              </li>
+            ))}
+          </ul>
+          <a className="link" {...link("/")}>
+            {t("report.issuesWait")}
+          </a>
+        </>
+      )}
+    </section>
+  );
+}
+
+// verdictText is what the reviewer made of the task's change, or of its report when it ends with one.
+function verdictText(task: TaskView, approved: boolean, minors: number): string {
+  if (!approved) return t("activity.changesAsked");
+  if (task.report_only) return minors ? tn("review.reportMinors", minors) : t("review.reportClean");
+  return minors ? tn("review.minors", minors) : t("review.clean");
 }
 
 function partLink(id: string, part: Part, reveal: (p: Part) => void) {
@@ -630,7 +684,7 @@ function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; 
         <Tile icon={ShieldCheck} tone={r.approved ? "green" : "orange"} size={26} />
         <div className="tk-verdict-body">
           <div className="tk-verdict-who">
-            <b>{t("review.reviewer")}</b> {r.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+            <b>{t("review.reviewer")}</b> {verdictText(task, r.approved, minors)}
             {rounds.length > 1 && <span className="faint"> · {t("review.round", { n: round.number })}</span>}
             {r.at && <span className="faint num"> · {at(r.at)}</span>}
           </div>
@@ -936,6 +990,13 @@ function Next({ task, pull, activity, pr }: { task: TaskView; pull?: Pull; activ
     case "waiting":
       return <GoOn task={task} canGoOn={!!task.can_go_on} />;
     case "done": {
+      if (task.report_only)
+        return (
+          <Card icon={FileText} tone="green" title={t("task.next.report")}>
+            <div className="tk-next-what">{task.issues ? tn("task.next.reportIssues", task.issues.length) : t("task.next.reportWhat")}</div>
+            <div className="tk-acts">{askChanges}</div>
+          </Card>
+        );
       if (!pull)
         return (
           <Card icon={Upload} title={task.publishing ? t("task.next.publishing", { machine: task.machine || "" }) : t("task.next.publish")}>

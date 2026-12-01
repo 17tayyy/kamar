@@ -133,7 +133,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if e.IssueFor != nil && t.Plan {
 		t.Text = e.IssueFor(ctx, t)
 	}
-	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan}
+	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan,
+		ReportOnly: t.ReportOnly}
 	ft.Planned = func(text string) {
 		t.Text = text
 		if err := e.record().SetPlanned(t.ID, text); err != nil {

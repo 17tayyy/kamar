@@ -48,3 +48,21 @@ func TestScheduledTasksFromTheCommandLine(t *testing.T) {
 		t.Fatalf("rm = %q, %v", out, err)
 	}
 }
+
+func TestAScheduledTaskOfReportFromTheCommandLine(t *testing.T) {
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	yaml := "repos:\n  - source: https://github.com/acme/api\nstrange:\n  zone: UTC\n"
+	if err := os.WriteFile(filepath.Join(cfg, "kamar", "kamar.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := execute(t, "schedule", "add", "--local", "--name", "Review", "--repo", "api", "--task", "Review production", "--every", "1d", "--report")
+	if err != nil || !strings.Contains(out, "ends with a report") {
+		t.Fatalf("add = %q, %v", out, err)
+	}
+	if out, err = execute(t, "schedule", "edit", "--local", "Review", "--report=false"); err != nil || strings.Contains(out, "ends with a report") {
+		t.Fatalf("edit = %q, %v", out, err)
+	}
+}

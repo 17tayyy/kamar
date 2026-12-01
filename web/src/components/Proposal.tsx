@@ -1,4 +1,4 @@
-import { Brain, ArrowRight, Check, GitPullRequest, Square } from "lucide-react";
+import { Brain, ArrowRight, Check, CircleDot, ExternalLink, GitPullRequest, Square } from "lucide-react";
 import { useState } from "react";
 import { api, useData, type Proposal, type TaskLine } from "../api";
 import { ago } from "../format";
@@ -32,7 +32,14 @@ function Text({ text }: { text: string }) {
   );
 }
 
-function Receipt({ id, outcome, tasks }: { id?: string; outcome?: string; tasks?: TaskLine[] }) {
+function Receipt({ id, outcome, url, tasks }: { id?: string; outcome?: string; url?: string; tasks?: TaskLine[] }) {
+  if (url)
+    return (
+      <a className="receipt" href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
+        <span>{outcome}</span>
+        <ExternalLink size={12} className="faint" />
+      </a>
+    );
   const task = id ? tasks?.find((x) => x.id === id) : undefined;
   if (task)
     return (
@@ -131,6 +138,8 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
                   <Square size={13} />
                 ) : it.kind === "note" ? (
                   <Brain size={13} />
+                ) : it.kind === "issue" ? (
+                  <CircleDot size={13} />
                 ) : (
                   <GitPullRequest size={13} />
                 )}
@@ -147,6 +156,12 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
                   )}
                   {it.kind === "stop" && <span>{t("proposal.stop", { id: it.target || "" })}</span>}
                   {it.kind === "publish" && <span>{t("proposal.publish", { id: it.target || "" })}</span>}
+                  {it.kind === "issue" && (
+                    <>
+                      <span>{it.title}</span>
+                      <span className="meta">{[it.team ? t("proposal.issueIn", { team: it.team }) : t("proposal.issueNoTeam"), ...(it.labels || [])].join(" · ")}</span>
+                    </>
+                  )}
                   {it.kind === "note" && (
                     <>
                       <span>{it.archive ? t("proposal.noteArchive") : it.path ? t("proposal.noteRewrite") : t("proposal.noteNew")}</span>
@@ -154,13 +169,13 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
                     </>
                   )}
                 </div>
-                {it.kind === "note" ? <NoteText note={it.note || ""} summary={it.task || ""} /> : it.task && <Text text={it.task} />}
+                {it.kind === "note" ? <NoteText note={it.note || ""} summary={it.task || ""} /> : it.kind === "issue" ? it.body && <Text text={it.body} /> : it.task && <Text text={it.task} />}
                 {it.assumed && (
                   <div className="p-assumed">
                     <b>{t("proposal.assumed")}</b> {it.assumed}
                   </div>
                 )}
-                {!open && !rejecting && (it.kept ? <Receipt id={it.task_id} outcome={it.outcome} tasks={tasks} /> : <div className="receipt faint">{t("proposal.dropped")}</div>)}
+                {!open && !rejecting && (it.kept ? <Receipt id={it.task_id} outcome={it.outcome} url={it.url} tasks={tasks} /> : <div className="receipt faint">{t("proposal.dropped")}</div>)}
               </div>
             </div>
           );
