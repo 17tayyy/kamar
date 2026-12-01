@@ -348,6 +348,8 @@ export interface Item {
   task_id?: string;
   // assumed is what Strange filled in for a task that neither its issue nor the user said.
   assumed?: string;
+  // archive, on a note, moves it into its shelf's archive instead of writing it.
+  archive?: boolean;
 }
 
 export interface Proposal {
@@ -601,6 +603,8 @@ export interface Status {
   asking_ok?: TaskLine[];
   // guard_notices are the times the guards went off in the last week, newest first.
   guard_notices?: GuardNotice[];
+  // librarian_runs are the times the librarian kept the brain in the last week, newest first.
+  librarian_runs?: LibrarianRun[];
   ended_last_day: TaskLine[];
   proposals_waiting?: Proposal[];
   pending_merge: { open: number; without_fresh_brief: number; overlapping: number; newest: PullLine[] };
@@ -694,6 +698,9 @@ export interface Settings {
   // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
   // MEMORY.md, which kamar writes from the notes, may take.
   brain: { on: boolean; fixes_per_day: number; index_kb: number };
+  // librarian is how the librarian keeps the brain each day: at what time, how many notes an agent looks at on each
+  // shelf, and after how many weeks unused it archives a note.
+  librarian: LibrarianSettings;
   // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
   fold_lines: number;
   // generated are the globs of the files the Changes tab closes by default.
@@ -788,6 +795,47 @@ export interface ServerUpdate {
   problem?: string;
   problem_at?: string;
   failed?: string[];
+}
+
+export interface LibrarianSettings {
+  on: boolean;
+  at: string;
+  notes_per_day: number;
+  idle_weeks: number;
+}
+
+// ShelfKept is what the librarian did on a shelf: the notes it gave keys, rewrote the description of and archived, by
+// path, how many subjects its map has, the operations it wrote, and the card with what it proposes.
+export interface ShelfKept {
+  shelf: string;
+  keys?: string[];
+  described?: string[];
+  archived?: string[];
+  topics?: number;
+  ops?: string[];
+  proposal?: string;
+  merges?: number;
+  fixes?: number;
+  states?: number;
+  failed?: string[];
+}
+
+// LibrarianRun is one time the librarian kept the brain: by its time or by the user, why the plan held its agents,
+// and when the user undid what it wrote.
+export interface LibrarianRun {
+  at: string;
+  by: "time" | "hand";
+  held?: string;
+  shelves: ShelfKept[];
+  undone?: string;
+}
+
+export interface Librarian {
+  on: boolean;
+  at: string;
+  next?: string;
+  working: boolean;
+  runs: LibrarianRun[];
 }
 
 // Upkeep is how the brain stood when kamar last checked its notes against what they cite.

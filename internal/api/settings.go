@@ -118,6 +118,8 @@ type settingsView struct {
 	PromptNotes promptNotesView `json:"prompt_notes"`
 	// NoteUse is how Trust measures whether the notes of the brain serve, defaults filled in.
 	NoteUse config.NoteUse `json:"note_use"`
+	// Librarian is how the librarian keeps the brain each day, defaults filled in.
+	Librarian librarianSettings `json:"librarian"`
 	// InboxReview is how the review of the inbox puts alike things together, defaults filled in.
 	InboxReview config.InboxReview `json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
@@ -160,6 +162,14 @@ type chatView struct {
 	AttachMB    int      `json:"attach_mb"`
 	Dictation   *bool    `json:"dictation"`
 	Modes       []string `json:"modes"`
+}
+
+// librarianSettings is how the librarian keeps the brain each day, defaults filled in.
+type librarianSettings struct {
+	On          bool   `json:"on"`
+	At          string `json:"at"`
+	NotesPerDay int    `json:"notes_per_day"`
+	IdleWeeks   int    `json:"idle_weeks"`
 }
 
 type brainUpkeepView struct {
@@ -231,6 +241,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 		NoteUse: config.NoteUse{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),
 			SearchWeight: config.NoteUse{SearchWeight: c.NoteUse.SearchWeight}.Weight(), SearchOff: c.NoteUse.SearchOff, IgnoredAfter: c.NoteUse.Ignored()},
 		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
+		Librarian:   librarianSettings{On: !c.Librarian.Off, At: c.Librarian.Time(), NotesPerDay: c.Librarian.Notes(), IdleWeeks: c.Librarian.Idle()},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
 	if v.Notify.Off == nil {
@@ -459,6 +470,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Live    *liveView              `json:"live_changes"`
 		Prompt  *promptNotesView       `json:"prompt_notes"`
 		Use     *config.NoteUse        `json:"note_use"`
+		Library *librarianSettings     `json:"librarian"`
 		Ready   *int                   `json:"ready_every"`
 		Decide  *pullDecisionsView     `json:"pull_decisions"`
 		Inbox   *config.InboxReview    `json:"inbox_review"`
@@ -594,6 +606,21 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			gen = nil
 		}
 	}
+	if l := in.Library; l != nil {
+		l.At = strings.TrimSpace(l.At)
+		if _, err := time.Parse("15:04", l.At); l.At != "" && err != nil {
+			fail(w, http.StatusBadRequest, fmt.Errorf("the librarian's time %q: write a time of day as 04:00", l.At))
+			return
+		}
+		if l.NotesPerDay < 0 || l.NotesPerDay > config.MaxLibrarianNotes {
+			fail(w, http.StatusBadRequest, fmt.Errorf("the librarian looks at 1 to %d notes a day, or 0 for the default", config.MaxLibrarianNotes))
+			return
+		}
+		if l.IdleWeeks != 0 && (l.IdleWeeks < config.MinIdleWeeks || l.IdleWeeks > config.MaxIdleWeeks) {
+			fail(w, http.StatusBadRequest, fmt.Errorf("the librarian archives after %d to %d weeks unused, or 0 for the default", config.MinIdleWeeks, config.MaxIdleWeeks))
+			return
+		}
+	}
 	if b := in.Brain; b != nil && b.IndexKB != 0 && (b.IndexKB < config.MinIndexKB || b.IndexKB > config.MaxIndexKB) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("each shelf's index takes %d to %d KB", config.MinIndexKB, config.MaxIndexKB))
 		return
@@ -715,6 +742,18 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 				c.NoteUse.IgnoredAfter = u.IgnoredAfter
 			}
 			c.NoteUse.SearchOff = u.SearchOff
+		}
+		if l := in.Library; l != nil {
+			c.Librarian = config.Librarian{Off: !l.On}
+			if l.At != config.DefaultLibrarianAt {
+				c.Librarian.At = l.At
+			}
+			if l.NotesPerDay != config.DefaultLibrarianNotes {
+				c.Librarian.NotesPerDay = l.NotesPerDay
+			}
+			if l.IdleWeeks != config.DefaultIdleWeeks {
+				c.Librarian.IdleWeeks = l.IdleWeeks
+			}
 		}
 		if d := in.Decide; d != nil {
 			c.PullDecisions = config.PullDecisions{Off: !d.On}

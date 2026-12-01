@@ -160,3 +160,36 @@ func TestAMidSizedTextByHandStaysWholeWhileTheNotesFit(t *testing.T) {
 		t.Errorf("index of %d bytes =\n%s", len(got), got)
 	}
 }
+
+func TestTheMapOfTheShelfStaysAsTheIndexIsWrittenAgain(t *testing.T) {
+	topics := MapOf([]Topic{{Name: "Deploys", Summary: "In what   order it ships", Notes: 2}, {Name: "Billing", Summary: "Why Stripe", Notes: 1}, {Name: " "}}, 1000)
+	if topics != "## Map\n- **Deploys** (2 notes): In what order it ships\n- **Billing** (1 note): Why Stripe" {
+		t.Fatalf("map =\n%s", topics)
+	}
+	notes := []Entry{entry("retries", "Charges are not retried", note.Pitfall)}
+	index := Build(WithMap("# Mine\n\nWritten by hand.\n", topics), notes, 0)
+	if !strings.HasPrefix(index, "# Mine\n\nWritten by hand.\n\n"+mapStart+"\n"+topics+"\n"+mapEnd+"\n\n"+mark(DefaultMaxBytes)) {
+		t.Errorf("index =\n%s", index)
+	}
+	if Hand(index) != "# Mine\n\nWritten by hand." || Map(index) != topics {
+		t.Errorf("hand = %q, map = %q", Hand(index), Map(index))
+	}
+	again := Build(index, append(notes, entry("deploy-flow", "How it ships", note.Decision)), 0)
+	if Map(again) != topics || !strings.Contains(again, "- deploy-flow — How it ships") {
+		t.Errorf("written again, the index =\n%s", again)
+	}
+	if Build(again, notes, 0) != index {
+		t.Error("the index is not the same from the same notes")
+	}
+	other := WithMap(again, "## Map\n- **Billing** (1 note): Why Stripe")
+	if Map(other) != "## Map\n- **Billing** (1 note): Why Stripe" || strings.Count(other, mapStart) != 1 {
+		t.Errorf("a new map =\n%s", other)
+	}
+	if gone := Build(WithMap(again, ""), notes, 0); strings.Contains(gone, mapStart) || strings.Contains(gone, "Deploys") {
+		t.Errorf("without its map =\n%s", gone)
+	}
+	tight := Build(WithMap("", strings.Repeat("- **x** (1 note): y\n", 200)), notes, MinMaxBytes)
+	if strings.Contains(tight, mapStart) || !strings.Contains(tight, "- retries") {
+		t.Errorf("a map that leaves no room for the pitfalls stayed:\n%s", tight)
+	}
+}

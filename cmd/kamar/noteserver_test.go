@@ -22,7 +22,8 @@ import (
 // ENG-1 is in progress, ENG-2 was done just now and asking for ENG-3 fails; with keyed false, the server has no Linear key either.
 func linearOnTheServer(t *testing.T, keyed bool) {
 	t.Helper()
-	closed := time.Now().Add(14 * time.Hour).UTC().Format(time.RFC3339)
+	// Closed past the end of tomorrow in any time zone: a verify counts what closed on the day it marks as checked.
+	closed := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Query     string
