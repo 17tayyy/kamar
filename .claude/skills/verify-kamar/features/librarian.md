@@ -92,12 +92,15 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   shot=notice`: the number is the notes it touched on every shelf, keys, descriptions and archived; read it from the run
   of `GET /brain/librarian` rather than writing it into the step.
 - The card: `$V api GET /proposals` has one with "The librarian went through the shelf demo and proposes merging a
-  group of notes on one subject and rewriting or archiving a note of state", its items "Rewrites the note"
-  `greet-prints-hello.md` (with `supersedes: [greet-says-hello]`), "Archives the note" `greet-says-hello.md` and
-  "Rewrites the note" `greeting-rollout.md` as `kind: decision`. Approve it in the Inbox as any card:
+  group of notes on one subject, fixing 2 notes to review and rewriting or archiving 2 notes of state": the fixes of
+  `greeting-punctuation.md` (its link) and the seed's `tests-run-offline.md` (it confused a task), which the double
+  says hold, "Rewrites the note" `greet-prints-hello.md` (with `supersedes: [greet-says-hello]`), "Archives the note"
+  `greet-says-hello.md` (after `greet-prints-hello.md`: it goes to the archive only once that one is written in the
+  same approval) and "Rewrites the note" `greeting-rollout.md` and `greetings-on-production.md` as `kind: decision`. Approve it in the Inbox as any card:
   `$V browse librarian-approve goto=/ 'click=text=/The librarian went through the shelf demo/' 'scroll=.proposal-foot'
-  'click=.proposal-foot .btn.primary' 'gone=text=/The librarian went through the shelf demo/' shot=approved`: an
-  approved card leaves the Inbox, so it never shows "approved" there. Then
+  'click=.proposal-foot .btn.primary' 'expect=body::Proposal approved' sleep=600 shot=approved`: an approved card
+  leaves the Inbox's list, so it never shows "approved" there, and a toast with the card's text says it was approved
+  (so a `gone=` on that text waits in vain). Then
   `projects/demo/archive/greet-says-hello.md` exists and the notes it rewrote read as the card said.
 - Undo: `$V browse librarian-undo goto=/memory/corrections 'click=.librarian-run >> text=Undo' 'expect=.librarian::you
   undid what it wrote' shot=undone`; then `old-test-runner.md` is back on the shelf, the notes have no keys and
