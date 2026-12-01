@@ -5447,7 +5447,7 @@ const es: Record<Key, string> = {
   "factory.stopsAt": ", se para al {n} %",
   "factory.settingsDesc": "Qué tareas del backlog salen solas, y dónde. Apagado, nada arranca hasta que lo arranques tú.",
   "factory.fallback": "Si su máquina está apagada",
-  "factory.fallbackNone": "Esperarla",
+  "factory.fallbackNone": "Esperarlo",
   "tasks.hint.order": "por orden",
   "task.next.backlogAuto": "Saldrá sola en cuanto pueda. También puedes arrancarla ya.",
   "inbox.notice.demoted": "{task} vuelve a manual",

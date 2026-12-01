@@ -1448,7 +1448,7 @@ function TextOpt(p: { k: string; now: string; type?: string; placeholder?: strin
   return (
     <Opt k={p.k}>
       <input
-        className={"input live-number" + (p.mono ? " mono" : "")}
+        className={"input " + (p.type === "time" ? "summary-time" : "live-number") + (p.mono ? " mono" : "")}
         type={p.type}
         value={draft ?? p.now}
         placeholder={p.placeholder}
