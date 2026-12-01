@@ -295,7 +295,7 @@ func (s *Strange) keepShelf(ctx context.Context, ls *librarianState, shelf strin
 		}
 	}
 	score, read := of(func(u *noteuse.Utility) float64 { return u.Score }), of(func(u *noteuse.Utility) float64 { return u.Read })
-	if op, core, most, err := b.OrderIndex(librarianMachine, OpLibrarianIndex, shelf, score, read, cfg.Brain.IndexBytes()); err != nil {
+	if op, core, most, err := b.OrderIndex(librarianMachine, OpLibrarianIndex, shelf, score, read, cfg.Brain.MostReadNotes(), cfg.Brain.IndexBytes()); err != nil {
 		fail("ordering the index by use", err)
 	} else if op != "" {
 		kept.Core, kept.Read = core, most

@@ -243,8 +243,8 @@ notify:
   A note that confused a task lately is to review in `kamar check`.
 - Each shelf's `MEMORY.md`, which every session loads, stays small: below what you write on top
   of kamar's mark, which kamar keeps, it holds the core, the shelf's preferences that hold
-  everywhere (not only for some files), the most useful first; as many as fit of the notes the
-  sessions read most, which the librarian picks each day; the shelf's map, or its tags
+  everywhere (not only for some files), the most useful first; the notes the sessions read
+  most, which the librarian picks each day, up to `brain.most_read` (50) and as far as they fit; the shelf's map, or its tags
   until the librarian draws one; and how to search the shelf for the rest, with `search_notes`
   or `kamar note search`. The pitfalls and decisions on a file reach the agent as it reads or
   edits that file. `brain.index_kb` (6) caps it, and the hooks load no more of `me/MEMORY.md`

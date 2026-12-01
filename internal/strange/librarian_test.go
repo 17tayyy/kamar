@@ -308,6 +308,13 @@ func TestTheLibrarianOrdersTheIndexByUse(t *testing.T) {
 	if again, err := s.Librarian(context.Background(), store.ByHand); err != nil || len(again.Shelves) != 0 {
 		t.Errorf("a second run did %+v, %v", again, err)
 	}
+	s.Config = config.Fixed(config.Config{Brain: config.BrainUpkeep{MostRead: 1}, NoteUse: config.NoteUse{HalfLifeWeeks: 104}})
+	if one, err := s.Librarian(context.Background(), store.ByHand); err != nil || len(one.Shelves) != 1 || one.Shelves[0].Read != 1 {
+		t.Errorf("with brain.most_read 1 the run = %+v, %v", one, err)
+	}
+	if index, _ := s.Store.BrainFile("projects/acme/MEMORY.md"); !strings.Contains(string(index.Content), "\n## Most read\n- read-twice — What read-twice breaks\n## ") {
+		t.Errorf("with brain.most_read 1 the index lists more:\n%s", index.Content)
+	}
 	putNote(t, s.Store, "projects/acme/b-new.md", pref("b-new"))
 	if _, err := b.Reindex("PC", 0); err != nil {
 		t.Fatal(err)

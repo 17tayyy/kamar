@@ -697,7 +697,7 @@ export interface Settings {
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
   // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
   // MEMORY.md, which kamar writes from the notes, may take.
-  brain: { on: boolean; fixes_per_day: number; index_kb: number };
+  brain: { on: boolean; fixes_per_day: number; index_kb: number; most_read: number };
   // librarian is how the librarian keeps the brain each day: at what time, how many notes an agent looks at on each
   // shelf, and after how many weeks unused it archives a note.
   librarian: LibrarianSettings;
