@@ -12,7 +12,7 @@ func TestTheUtilityOfTheNotesIsSetInSettings(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	if code, body := k.do("GET", "/api/settings", ""); code != http.StatusOK ||
-		!strings.Contains(body, `"note_use":{"unused_weeks":4,"repeat_score":100,"half_life_weeks":8,"search_weight":0.2,"ignored_after":3}`) {
+		!strings.Contains(body, `"note_use":{"unused_weeks":4,"repeat_score":100,"half_life_weeks":8,"search_weight":0.2,"search_off":false,"ignored_after":3}`) {
 		t.Fatalf("the defaults: %d %s", code, body)
 	}
 	for _, bad := range []string{`"search_weight":0.9`, `"half_life_weeks":200`, `"repeat_score":600`, `"ignored_after":-1`} {

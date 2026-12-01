@@ -25,9 +25,8 @@ Turn on learning in Settings; let tasks that are given notes run; open a note in
 
 ## Driving it with verify-kamar
 
-Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V browse learn-on goto=/settings
-'click=text=Computers' 'click=.set-field:has(.set-label > div:text-is("Learn from each task")) input.check' 'wait=text=Keep
-what tasks learn on their own'` (the `input.check >> nth=0` of learned-notes.md turns on autostart instead).
+Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V browse learn-on goto=/settings/brain
+'click=#opt-learn input.check' 'wait=#opt-review_notes input.check:not([disabled])'`.
 
 - Tie the demo to its shelf: a task with `[learn]`, as in learned-notes.md, writes `remotes.yaml`; until then the
   block a task starts with has only the user's preferences, not the shelf's notes.

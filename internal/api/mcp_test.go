@@ -107,4 +107,8 @@ func TestOnlyTheToolsThatWriteTellTheAppsSomethingChanged(t *testing.T) {
 	if n := changed(500 * time.Millisecond); n != 1 {
 		t.Errorf("add_task told the apps something changed %d times, not once", n)
 	}
+	k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"learn_notes","value":4}}}`)
+	if n := changed(500 * time.Millisecond); n != 1 || k.s.Config.Get().LearnNotes != 4 {
+		t.Errorf("set_setting told the apps something changed %d times, not once, and learn_notes is %d", n, k.s.Config.Get().LearnNotes)
+	}
 }
