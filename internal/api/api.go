@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/access"
@@ -128,6 +129,8 @@ type Server struct {
 	// chatFiles are the paired devices whose kamar worker says it takes the files of a message, with the message.
 	chatFiles map[string]bool
 	drafts    drafts
+	// shelving says the librarian goes through the brain now, as the user asked.
+	shelving atomic.Bool
 }
 
 const cookie = "kamar_token"
@@ -338,6 +341,9 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/brain/check", s.checkBrain)
 	paired("POST /api/brain/linear", s.brainLinear)
 	paired("POST /api/brain/fix", s.fixNote)
+	paired("GET /api/brain/librarian", s.librarian)
+	paired("POST /api/brain/librarian", s.runLibrarian)
+	paired("POST /api/brain/librarian/undo", s.undoLibrarian)
 	paired("POST /api/brain/push", s.brainPush)
 	paired("POST /api/brain/reads", s.noteReads)
 	paired("GET /api/brain/utility", s.noteUtility)

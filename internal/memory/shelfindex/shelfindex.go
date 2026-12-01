@@ -1,5 +1,6 @@
-// Package shelfindex writes a shelf's MEMORY.md from its notes' frontmatter: what a person wrote by hand on top, then
-// a short line per note grouped by kind, and, past a size, how many notes each tag has.
+// Package shelfindex writes a shelf's MEMORY.md from its notes' frontmatter: what a person wrote by hand on top, the
+// map of the shelf's subjects kamar's librarian writes, then a short line per note grouped by kind, and, past a size,
+// how many notes each tag has.
 package shelfindex
 
 import (
@@ -46,6 +47,67 @@ var (
 	headingRE  = regexp.MustCompile(`^(#{1,6})\s`)
 )
 
+// The lines around the map of the shelf's subjects, which kamar's librarian writes and the index keeps as it is.
+const (
+	mapStart = "<!-- kamar's librarian writes this map of the shelf's subjects -->"
+	mapEnd   = "<!-- end of the map -->"
+)
+
+var mapRE = regexp.MustCompile(`(?s)` + regexp.QuoteMeta(mapStart) + `\n(.*?)\n?` + regexp.QuoteMeta(mapEnd) + `[ \t]*\n?`)
+
+// Topic is a subject of a shelf for its map: what the shelf knows of it, in a line, and how many notes say it.
+type Topic struct {
+	Name    string
+	Summary string
+	Notes   int
+}
+
+// Map is the map an index holds, as its lines, or "" for none.
+func Map(index string) string {
+	if m := mapRE.FindStringSubmatch(strings.ReplaceAll(index, "\r\n", "\n")); m != nil {
+		return strings.TrimSpace(m[1])
+	}
+	return ""
+}
+
+// MapOf writes the topics as the lines of a map, within maxBytes.
+func MapOf(topics []Topic, maxBytes int) string {
+	var b strings.Builder
+	b.WriteString("## Map\n")
+	for _, t := range topics {
+		name, summary := strings.Join(strings.Fields(t.Name), " "), strings.Join(strings.Fields(t.Summary), " ")
+		if name == "" {
+			continue
+		}
+		count := fmt.Sprintf("%d notes", t.Notes)
+		if t.Notes == 1 {
+			count = "1 note"
+		}
+		line := fmt.Sprintf("- **%s** (%s): %s\n", name, count, cut(summary, 160))
+		if b.Len()+len(line) > maxBytes {
+			break
+		}
+		b.WriteString(line)
+	}
+	if b.Len() == len("## Map\n") {
+		return ""
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// WithMap is index with lines as its map in place of the one it had; empty lines take the map out.
+func WithMap(index, lines string) string {
+	index = mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
+	if lines = strings.TrimSpace(lines); lines == "" {
+		return index
+	}
+	block := mapStart + "\n" + lines + "\n" + mapEnd + "\n"
+	if loc := markRE.FindStringIndex(index); loc != nil {
+		return index[:loc[0]] + block + index[loc[0]:]
+	}
+	return strings.TrimRight(index, "\n") + "\n\n" + block
+}
+
 func mark(maxBytes int) string {
 	return fmt.Sprintf("<!-- kamar writes the rest of this file from the notes, up to %d bytes; your own lines go above -->", maxBytes)
 }
@@ -71,6 +133,7 @@ func Clamp(maxBytes int) int {
 // Hand is what a person wrote in the index: what is above kamar's mark, without the lines of notes and the headings
 // left with nothing under them.
 func Hand(index string) string {
+	index = mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
 	if loc := markRE.FindStringIndex(index); loc != nil {
 		index = index[:loc[0]]
 	}
@@ -140,7 +203,7 @@ func Build(index string, entries []Entry, maxBytes int) string {
 	slices.SortStableFunc(entries, func(a, b Entry) int {
 		return cmp.Or(cmp.Compare(rank(a.Note), rank(b.Note)), b.Note.Verified.Compare(a.Note.Verified), cmp.Compare(a.Note.Name, b.Note.Name), cmp.Compare(a.File, b.File))
 	})
-	hand := Hand(index)
+	hand, topics := Hand(index), Map(index)
 	if len(entries) == 0 && hand == "" {
 		return ""
 	}
@@ -148,6 +211,16 @@ func Build(index string, entries []Entry, maxBytes int) string {
 	first := 0
 	for first < len(entries) && rank(entries[first].Note) < listed {
 		first++
+	}
+	// The map stays while every pitfall, decision and preference still fits beside it and what a person wrote.
+	if topics != "" {
+		top := mapStart + "\n" + topics + "\n" + mapEnd
+		if hand != "" {
+			top = hand + "\n\n" + top
+		}
+		if fits(render(top, maxBytes, entries, first, 0)) {
+			hand = top
+		}
 	}
 	// What a person wrote stays whole while every pitfall, decision and preference still fits beside it, by name at
 	// least; past that, it takes up to half the index, so that they keep room.

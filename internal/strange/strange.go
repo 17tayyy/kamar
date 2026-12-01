@@ -31,9 +31,12 @@ type Strange struct {
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
 	// LinearKey, when set, is the key to read Linear with, for checking the notes that cite its issues.
 	LinearKey func() (string, error)
+	// Held, when set, says why the plan keeps agents from starting now, or "".
+	Held func() string
 
-	now     func() time.Time
-	brainMu sync.Mutex
+	now         func() time.Time
+	brainMu     sync.Mutex
+	librarianMu sync.Mutex
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.
@@ -90,10 +93,19 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 		return p, err
 	}
 	p.State = state
+	written := map[string]bool{}
 	for i := range p.Items {
 		it := &p.Items[i]
-		if it.Kept = slices.Contains(keep, i+1); it.Kept {
-			it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
+		if it.Kept = slices.Contains(keep, i+1); !it.Kept {
+			continue
+		}
+		if it.Archive && it.After != "" && !written[it.After] {
+			it.Outcome = "not archived: " + it.After + ", which takes its place, was not written"
+			continue
+		}
+		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
+		if it.Kind == store.ItemNote && it.Path != "" && strings.HasPrefix(it.Outcome, "rewrote ") {
+			written[it.Path] = true
 		}
 	}
 	if err := s.Store.SetItems(p.ID, p.Items); err != nil {
@@ -176,6 +188,13 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 					return "not written: the note changed since this was proposed", ""
 				}
 				base = it.Sha
+			}
+			if it.Archive {
+				to, _, err := b.ArchiveNote("Strange", it.Path, false)
+				if err != nil {
+					return "not archived: " + err.Error(), ""
+				}
+				return "archived the note " + it.Path + " as " + to, ""
 			}
 			if _, err := b.Save(it.Path, []byte(it.Note), base, "Strange"); err != nil {
 				return "not written: " + err.Error(), ""

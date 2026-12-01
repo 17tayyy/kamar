@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  BookOpen,
   Bot,
   CalendarClock,
   ChevronDown,
@@ -36,6 +37,7 @@ import { AskCard, askTitle } from "../components/ChatAsk";
 import { Chip, type Tone } from "../components/Chip";
 import { Decide } from "../components/Decision";
 import { guardNoticeText } from "../components/Guards";
+import { librarianWords } from "../components/Librarian";
 import { DoneWhen } from "../components/DoneWhen";
 import { Reply } from "../components/GoOn";
 import { Kbd } from "../components/Kbd";
@@ -56,6 +58,7 @@ import { toast } from "../components/Toast";
 import { Undo } from "../components/Undo";
 import { at as clockAt, short, shortRepo, stopText, usd, whyText } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
+import { runSays } from "../librarian";
 import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
 import { nextPath } from "./NextRelease";
@@ -329,6 +332,22 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
       place: [n.repo && shortRepo(n.repo), n.name].filter(Boolean).join(" · "),
       at: n.at,
       to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/tasks?tab=schedules&guard=" + n.guard,
+    });
+  }
+  // What the librarian did with the brain, once a run.
+  for (const r of status.librarian_runs || []) {
+    const said = runSays(r, librarianWords);
+    out.push({
+      key: "notice:librarian:" + r.at,
+      kind: "kamar",
+      group: "librarian",
+      tone: r.undone ? "gray" : "blue",
+      icon: BookOpen,
+      title: said.title,
+      detail: said.detail,
+      place: t("inbox.librarian"),
+      at: r.at,
+      to: "/memory/corrections",
     });
   }
   // An automatic task whose task before it ended without getting in waits for the user again.

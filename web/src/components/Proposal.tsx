@@ -149,7 +149,7 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
                   {it.kind === "publish" && <span>{t("proposal.publish", { id: it.target || "" })}</span>}
                   {it.kind === "note" && (
                     <>
-                      <span>{it.path ? t("proposal.noteRewrite") : t("proposal.noteNew")}</span>
+                      <span>{it.archive ? t("proposal.noteArchive") : it.path ? t("proposal.noteRewrite") : t("proposal.noteNew")}</span>
                       <span className="meta">{it.path || (it.shelf === "me" ? t("memory.me") : it.shelf)}</span>
                     </>
                   )}

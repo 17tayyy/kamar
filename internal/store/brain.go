@@ -235,6 +235,40 @@ func (s *Store) BrainCursor() (int64, error) {
 	return seq.Int64, err
 }
 
+// BrainBorn is when kamar first kept each file of the brain at its path.
+func (s *Store) BrainBorn() (map[string]time.Time, error) {
+	rows, err := s.db.Query(`SELECT path, MIN(at) FROM brain_history GROUP BY path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var p, at string
+		if err := rows.Scan(&p, &at); err != nil {
+			return nil, err
+		}
+		out[p] = parse(at)
+	}
+	return out, rows.Err()
+}
+
+// NoteUseFrom is when kamar began to keep what tasks and sessions did with the notes: its oldest mark or read, zero
+// before the first.
+func (s *Store) NoteUseFrom() (time.Time, error) {
+	var marks, reads sql.NullString
+	if err := s.db.QueryRow(`SELECT (SELECT MIN(at) FROM note_marks), (SELECT MIN(at) FROM note_reads)`).Scan(&marks, &reads); err != nil {
+		return time.Time{}, err
+	}
+	var from time.Time
+	for _, v := range []sql.NullString{marks, reads} {
+		if at := parse(v.String); v.Valid && !at.IsZero() && (from.IsZero() || at.Before(from)) {
+			from = at
+		}
+	}
+	return from, nil
+}
+
 func scanChange(row scanner) (BrainChange, error) {
 	var c BrainChange
 	var at string
