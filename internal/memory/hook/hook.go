@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/link"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/repos"
+	"github.com/17tayyy/kamar/internal/memory/shelfindex"
 	"github.com/17tayyy/kamar/internal/memory/skills"
 )
 
@@ -250,9 +251,9 @@ func sessionStart(ctx context.Context, in Input, env Env) string {
 
 // globalIndex adds the index of me/, the notes that apply in every repo.
 func globalIndex(b *strings.Builder, env Env) {
-	if index, err := os.ReadFile(filepath.Join(env.Brain, "me", "MEMORY.md")); err == nil && len(strings.TrimSpace(string(index))) > 0 {
+	if data, err := os.ReadFile(filepath.Join(env.Brain, "me", "MEMORY.md")); err == nil && len(strings.TrimSpace(string(data))) > 0 {
 		fmt.Fprintf(b, "\nGlobal preferences from the brain; the notes are in %s, read one when it applies:\n%s\n",
-			link.MemoryDir(env.Brain, env.Home, "me"), strings.TrimSpace(string(index)))
+			link.MemoryDir(env.Brain, env.Home, "me"), index(env.Brain, "me", env.Home, 0))
 	}
 }
 
@@ -279,9 +280,13 @@ func saving(b *strings.Builder, env Env, shelf, scope string) {
 	}
 }
 
-// index returns a shelf's MEMORY.md, cut short past maxIndex lines or, with a budget, past that many bytes.
+// index returns a shelf's MEMORY.md, cut short past maxIndex lines or past the size kamar writes it to, or a smaller
+// budget: one written by hand, or added to since, would load whole on every turn.
 func index(brain, shelf, home string, budget int) string {
 	data, _ := os.ReadFile(filepath.Join(brain, shelf, "MEMORY.md"))
+	if most := shelfindex.MaxOf(string(data)); budget <= 0 || budget > most {
+		budget = most
+	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	if len(lines) == 1 && lines[0] == "" {
 		return "(no notes yet)"

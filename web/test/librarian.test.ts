@@ -16,6 +16,8 @@ const strings: Record<string, string> = {
   "librarian.described.one": "1 description",
   "librarian.archived": "{n} archived",
   "librarian.topics": "a map of {n} subjects",
+  "librarian.core": "a core of {n}",
+  "librarian.read": "{n} most read",
   "librarian.merges": "{n} merges",
   "librarian.merges.one": "1 merge",
   "librarian.fixes": "{n} fixes",
@@ -33,13 +35,13 @@ test("a run of the librarian says what it wrote and what it proposes, shelf by s
     at: "2026-12-01T04:00:00Z",
     by: "time",
     shelves: [
-      { shelf: "acme", keys: ["a", "b"], described: ["c"], archived: ["d", "e"], topics: 6, ops: ["x", "y"], merges: 1, states: 2 },
+      { shelf: "acme", keys: ["a", "b"], described: ["c"], archived: ["d", "e"], topics: 6, core: 4, read: 7, ops: ["x", "y"], merges: 1, states: 2 },
       { shelf: "me", keys: ["f"], ops: ["z"] },
     ],
   };
   assert.deepEqual(runSays(run, words), {
     title: "The librarian kept 6 notes · proposes 3 changes",
-    detail: "acme: keys for 2, 1 description, 2 archived, a map of 6 subjects, 1 merge, 2 notes of state · You: keys for 1",
+    detail: "acme: keys for 2, 1 description, 2 archived, a map of 6 subjects, a core of 4, 7 most read, 1 merge, 2 notes of state · You: keys for 1",
   });
   assert.equal(applied(run), true);
   assert.equal(proposed(run), 3);

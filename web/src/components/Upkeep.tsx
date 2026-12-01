@@ -96,6 +96,7 @@ export function UpkeepPanel() {
   const { fixing, fix } = useFix();
   const [perDay, setPerDay] = useState<string>();
   const [indexKB, setIndexKB] = useState<string>();
+  const [mostRead, setMostRead] = useState<string>();
 
   async function check() {
     setChecking(true);
@@ -191,6 +192,22 @@ export function UpkeepPanel() {
               }}
             />
             {t("upkeep.indexKB")}
+          </label>
+          <label className="inline" title={t("upkeep.mostReadTitle")}>
+            <input
+              className="input upkeep-per-day"
+              type="number"
+              min={1}
+              max={100}
+              value={mostRead ?? String(brain.most_read)}
+              onChange={(e) => setMostRead(e.target.value)}
+              onBlur={() => {
+                const n = Math.min(Math.max(parseInt(mostRead ?? "", 10) || brain.most_read, 1), 100);
+                setMostRead(undefined);
+                if (n !== brain.most_read) save({ ...brain, most_read: n });
+              }}
+            />
+            {t("upkeep.mostRead")}
           </label>
         </div>
       )}
