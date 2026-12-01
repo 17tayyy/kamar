@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A local Linear for the isolated kamar: it answers the GraphQL queries kamar makes from DIR/issues.json and keeps
-the comments kamar writes in DIR/comments.jsonl. Usage: linear.py DIR PORT."""
+the comments kamar writes in DIR/comments.jsonl and the issues it creates in DIR/created.jsonl. Usage: linear.py DIR PORT."""
 import json
 import os
 import sys
@@ -32,6 +32,19 @@ def node(i):
 def answer(q, v):
     if "viewer" in q:
         return {"viewer": {"name": "Verify"}}
+    if "issueLabels" in q:
+        labels = [{"id": "label-" + n, "name": n} for n in ("bug", "tests")]
+        return {"teams": {"nodes": [{"id": "team-" + v["team"], "labels": {"nodes": labels}}]}, "issueLabels": {"nodes": []}}
+    if "issueCreate" in q:
+        i = v["input"]
+        all_issues = issues()
+        team = i["teamId"].removeprefix("team-")
+        made = {"identifier": "%s-%d" % (team, 100 + len(all_issues)), "title": i["title"], "description": i.get("description", ""),
+                "labels": [l.removeprefix("label-") for l in i.get("labelIds", [])], "state": "Backlog", "type": "backlog"}
+        save(all_issues + [made])
+        with open(f"{DIR}/created.jsonl", "a") as f:
+            f.write(json.dumps(made) + "\n")
+        return {"issueCreate": {"success": True, "issue": node(made)}}
     if "teams(" in q:
         return {"teams": {"nodes": [{"key": k} for k in sorted({i["identifier"].split("-")[0] for i in issues()})]}}
     if "commentCreate" in q:
