@@ -71,6 +71,27 @@ func TestSessionStartInALinkedRepo(t *testing.T) {
 	}
 }
 
+func TestTheGlobalIndexLoadsWithinTheSizeKamarWritesItTo(t *testing.T) {
+	env, repo := newEnv(t)
+	var hand strings.Builder
+	for i := range 120 {
+		fmt.Fprintf(&hand, "- a line %03d added by hand under the index, which grows on every session that writes one\n", i)
+	}
+	write(t, filepath.Join(env.Brain, "me", "MEMORY.md"), "<!-- kamar writes the rest of this file from the notes, up to 2048 bytes; your own lines go above -->\n"+hand.String())
+
+	got := SessionStart(context.Background(), Input{Cwd: repo}, env)
+	start := strings.Index(got, "Global preferences from the brain")
+	if start < 0 || !strings.Contains(got, "- a line 000 added by hand") || strings.Contains(got, "- a line 119") {
+		t.Fatalf("the global index is not cut:\n%s", got)
+	}
+	shown := got[start:]
+	shown = shown[strings.Index(shown, "\n")+1:]
+	shown = shown[:strings.Index(shown, " more in ~/.wong/me/MEMORY.md")]
+	if len(shown) > 2048 {
+		t.Errorf("the global index takes %d bytes, over the 2048 it is written to", len(shown))
+	}
+}
+
 func TestSessionStartInAnUnlinkedRepo(t *testing.T) {
 	env, _ := newEnv(t)
 	other := filepath.Join(env.Home, "other")

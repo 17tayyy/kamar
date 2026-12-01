@@ -176,6 +176,7 @@ type brainUpkeepView struct {
 	On          bool `json:"on"`
 	FixesPerDay int  `json:"fixes_per_day"`
 	IndexKB     int  `json:"index_kb"`
+	MostRead    int  `json:"most_read"`
 }
 
 type notifyView struct {
@@ -228,7 +229,7 @@ type whoSeen struct {
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
 	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
-		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0), IndexKB: c.Brain.IndexBytes() >> 10},
+		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0), IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
 		Deps: config.DefaultDeps, ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil,
@@ -625,6 +626,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("each shelf's index takes %d to %d KB", config.MinIndexKB, config.MaxIndexKB))
 		return
 	}
+	if b := in.Brain; b != nil && (b.MostRead < 0 || b.MostRead > config.MaxMostRead) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("each shelf's index lists 1 to %d of the notes read most, or 0 for the default", config.MaxMostRead))
+		return
+	}
 	indexWas := s.Config.Get().Brain.IndexBytes()
 	s.changeSettings(w, r, func(c *config.Config) error {
 		if in.Gen != nil {
@@ -837,7 +842,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			case in.Brain.IndexKB > 0:
 				kb = in.Brain.IndexKB
 			}
-			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: min(max(in.Brain.FixesPerDay, 0), 50), IndexKB: kb}
+			most := c.Brain.MostRead
+			switch {
+			case in.Brain.MostRead == config.DefaultMostRead:
+				most = 0
+			case in.Brain.MostRead > 0:
+				most = in.Brain.MostRead
+			}
+			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: min(max(in.Brain.FixesPerDay, 0), 50), IndexKB: kb, MostRead: most}
 		}
 		return nil
 	})

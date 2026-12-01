@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"path"
@@ -111,6 +112,61 @@ func (b Brain) SetMap(machine, kind, shelf string, topics []shelfindex.Topic, ma
 	}
 	op := store.NewOp(kind)
 	return op, b.commit(machine, op, []store.BrainWrite{{Path: folder + "/" + Index, Base: cur.Sha, Content: []byte(text)}})
+}
+
+// OrderIndex writes the lists of a shelf's index as an operation of kind: its core in the order of score, the highest
+// first, and as the notes the sessions read most up to most of those out of the core that read gives more than 0, the
+// most first; between notes of the same figure, as the index had them. It returns the operation, "" when the index already had
+// them so, how many notes the core has and how many of the most read the index lists.
+func (b Brain) OrderIndex(machine, kind, shelf string, score, read func(path string) float64, most, maxBytes int) (string, int, int, error) {
+	folder, err := Folder(shelf)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		return "", 0, 0, err
+	}
+	cur, had := sn.Files[folder+"/"+Index]
+	if !had {
+		return "", 0, 0, nil
+	}
+	var entries []shelfindex.Entry
+	for _, p := range slices.Sorted(maps.Keys(sn.Files)) {
+		if path.Dir(p) != folder || !IsNote(p) {
+			continue
+		}
+		if n, err := note.Parse(sn.Files[p].Content); err == nil {
+			entries = append(entries, shelfindex.Entry{File: path.Base(p), Note: n})
+		}
+	}
+	index := string(cur.Content)
+	core := shelfindex.Core(index, entries)
+	figure := map[string]float64{}
+	for _, e := range core {
+		figure[e.File] = score(folder + "/" + e.File)
+	}
+	byFigure := func(x, y shelfindex.Entry) int { return cmp.Compare(figure[y.File], figure[x.File]) }
+	slices.SortStableFunc(core, byFigure)
+	// The notes the index lists as most read come first, as it lists them, so that a tie keeps their place.
+	picked := shelfindex.MostRead(index, entries)
+	for _, e := range entries {
+		if !shelfindex.InCore(e.Note) && e.Note.Visibility != note.Local && !slices.ContainsFunc(picked, func(m shelfindex.Entry) bool { return m.File == e.File }) {
+			picked = append(picked, e)
+		}
+	}
+	for _, e := range picked {
+		figure[e.File] = read(folder + "/" + e.File)
+	}
+	picked = slices.DeleteFunc(picked, func(e shelfindex.Entry) bool { return figure[e.File] <= 0 })
+	slices.SortStableFunc(picked, byFigure)
+	text := shelfindex.Build(shelfindex.WithCore(index, core, picked[:min(len(picked), max(most, 0))]), entries, maxBytes)
+	listed := len(shelfindex.MostRead(text, entries))
+	if text == index {
+		return "", len(core), listed, nil
+	}
+	op := store.NewOp(kind)
+	return op, len(core), listed, b.commit(machine, op, []store.BrainWrite{{Path: folder + "/" + Index, Base: cur.Sha, Content: []byte(text)}})
 }
 
 // indexAfter brings the index of each shelf a note of ws is on in step with its notes once ws are written, starting

@@ -116,7 +116,7 @@ func TestTheBrainsUpkeepAndItsSettings(t *testing.T) {
 	if code, body := k.do("POST", "/api/brain/fix", `{"path":"me/none.md"}`); code != http.StatusNotFound {
 		t.Errorf("fixing a note with nothing wrong = %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"fixes_per_day":2,"index_kb":6}`) {
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"fixes_per_day":2,"index_kb":6,"most_read":50}`) {
 		t.Errorf("turning it off = %d %s", code, body)
 	}
 	if c := k.s.Config.Get().Brain; !c.Off || c.Fixes() != 0 {
@@ -156,6 +156,19 @@ func TestTheSizeOfTheShelvesIndexesIsASetting(t *testing.T) {
 	k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5,"index_kb":6}}`)
 	if c := k.s.Config.Get().Brain; c.IndexKB != 0 || !strings.Contains(index(), "up to 6144 bytes") {
 		t.Errorf("back to the default = %+v, and the index:\n%s", c, index())
+	}
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5,"most_read":101}}`); code != http.StatusBadRequest {
+		t.Errorf("101 notes read most = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5,"most_read":8}}`); code != http.StatusOK || !strings.Contains(body, `"most_read":8`) {
+		t.Errorf("8 notes read most = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5}}`); code != http.StatusOK || k.s.Config.Get().Brain.MostReadNotes() != 8 {
+		t.Errorf("a change that does not say how many read most = %d %s", code, body)
+	}
+	k.do("POST", "/api/settings", `{"brain":{"on":true,"fixes_per_day":5,"most_read":50}}`)
+	if c := k.s.Config.Get().Brain; c.MostRead != 0 {
+		t.Errorf("back to the default = %+v", c)
 	}
 }
 
