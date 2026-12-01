@@ -403,3 +403,86 @@ func TestTheLibrarianIsDueOnceADayAtItsTime(t *testing.T) {
 		t.Error("the librarian is due while it is off")
 	}
 }
+
+func TestTheLibrarianMergesNoPreferenceNorNotesOfAnotherKind(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	putNote(t, s.Store, "projects/acme/short-answers.md", likeNote)
+	putNote(t, s.Store, "projects/acme/short-replies.md", strings.NewReplacer("short-answers", "short-replies", "Short answers.", "Short replies.").Replace(likeNote))
+	putNote(t, s.Store, "projects/acme/cache-is-redis.md", cacheNote)
+	putNote(t, s.Store, "projects/acme/cache-in-redis.md", strings.Replace(cacheAgain, "kind: pitfall", "kind: decision", 1))
+	say(t, state, "merge", map[string]string{"verdict": "merge", "keep": "projects/acme/short-answers.md", "note": likeNote, "summary": "x"})
+	if _, err := s.Librarian(context.Background(), store.ByHand); err != nil {
+		t.Fatal(err)
+	}
+	if kinds, _ := os.ReadFile(filepath.Join(state, "kinds")); strings.Contains(string(kinds), "merge") {
+		t.Errorf("the librarian asked to merge preferences or notes of two kinds: %q", kinds)
+	}
+}
+
+func TestAMergedNoteIsArchivedOnlyOnceTheNoteThatStaysIsWritten(t *testing.T) {
+	s, _ := librarianFixture(t, config.Config{})
+	putNote(t, s.Store, "projects/acme/cache-is-redis.md", cacheNote)
+	putNote(t, s.Store, "projects/acme/cache-in-redis.md", cacheAgain)
+	stays, _ := s.Store.BrainFile("projects/acme/cache-is-redis.md")
+	gone, _ := s.Store.BrainFile("projects/acme/cache-in-redis.md")
+	items := []store.Item{
+		{Kind: store.ItemNote, Path: stays.Path, Sha: stays.Sha, Note: mergedCache, Task: "merge"},
+		{Kind: store.ItemNote, Path: gone.Path, Sha: gone.Sha, Note: cacheAgain, Archive: true, After: stays.Path, Task: "gone"},
+	}
+	only, err := s.Store.Propose(store.Proposal{Why: "merge", Items: items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decided, err := s.Decide(context.Background(), only.ID, []int{2}, false)
+	if err != nil || !strings.HasPrefix(decided.Items[1].Outcome, "not archived:") {
+		t.Fatalf("the archive alone = %+v, %v", decided.Items, err)
+	}
+	if _, err := s.Store.BrainFile(gone.Path); err != nil {
+		t.Error("the note was archived though the note that takes its place was not written")
+	}
+
+	if _, err := s.Store.PutBrain(stays.Path, []byte(strings.Replace(cacheNote, "The cache lives in Redis.", "Changed meanwhile.", 1)), stays.Sha, "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	both, _ := s.Store.Propose(store.Proposal{Why: "merge", Items: items})
+	decided, _ = s.Decide(context.Background(), both.ID, []int{1, 2}, false)
+	if !strings.HasPrefix(decided.Items[0].Outcome, "not written") || !strings.HasPrefix(decided.Items[1].Outcome, "not archived:") {
+		t.Errorf("with the note that stays changed since = %+v", decided.Items)
+	}
+	if _, err := s.Store.BrainFile(gone.Path); err != nil {
+		t.Error("the note was archived though its merge failed")
+	}
+}
+
+func TestTheLibrarianArchivesNoNoteACardWaitsOn(t *testing.T) {
+	s, _ := librarianFixture(t, config.Config{})
+	acmeShelf(t, s)
+	f, _ := s.Store.BrainFile("projects/acme/old-cron.md")
+	if _, err := s.Store.Propose(store.Proposal{Why: "fix", Items: []store.Item{{Kind: store.ItemNote, Path: f.Path, Sha: f.Sha, Note: idleNote}}}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Librarian(context.Background(), store.ByHand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Shelves) > 0 && len(run.Shelves[0].Archived) > 0 {
+		t.Errorf("the librarian archived %v, which a card waits on", run.Shelves[0].Archived)
+	}
+	if _, err := s.Store.BrainFile(f.Path); err != nil {
+		t.Error("the note a card waits on left the shelf")
+	}
+}
+
+func TestTheLibrarianChecksTheBrainFirstWhenTheLastCheckIsOld(t *testing.T) {
+	s, _ := librarianFixture(t, config.Config{})
+	acmeShelf(t, s)
+	if !s.BrainChecked().At.IsZero() {
+		t.Fatal("the brain was checked before")
+	}
+	if _, err := s.Librarian(context.Background(), store.ByHand); err != nil {
+		t.Fatal(err)
+	}
+	if s.BrainChecked().At.IsZero() {
+		t.Error("the librarian wrote in the brain without checking it first")
+	}
+}

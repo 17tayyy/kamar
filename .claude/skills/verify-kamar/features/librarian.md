@@ -45,6 +45,8 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
    "greet-says-hello": "---\nname: greet-says-hello\ndescription: greet.sh prints hello to whoever it is given as its argument\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/greet.sh\n---\n\nThe greeting is hello, then the name.\n",
    "greeting-rollout": "---\nname: greeting-rollout\ndescription: How the new greeting rollout goes\nkind: project\nscope: project:demo\n---\n\nThe new greeting is under way; next steps: test it.\n",
    "old-test-runner": "---\nname: old-test-runner\ndescription: test.sh runs greet.sh once\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/test.sh\n---\n\ntest.sh runs greet.sh.\n",
+   "greeting-locale": "---\nname: greeting-locale\ndescription: Notes on locales\nkind: decision\nscope: project:demo\nsources:\n  - file:demo/greet.sh\n---\n\ngreet.sh greets in the language of LANG, and in English when it has none.\n",
+   "greeting-punctuation": "---\nname: greeting-punctuation\ndescription: The greeting ends with an exclamation mark\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/greet.sh\n---\n\nAs [[greeting-style-guide]] says, the greeting ends with an exclamation mark.\n",
    "lowercase-greetings": "---\nname: lowercase-greetings\ndescription: Greetings are written in lowercase\nkind: preference\nscope: project:demo\n---\n\nLowercase.\n",
   }
   for name, text in notes.items():
@@ -58,19 +60,28 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   for name in ("greet-prints-hello", "greet-says-hello", "greeting-rollout"):
       db.execute("INSERT INTO note_reads (at, path, via) VALUES (?, ?, 'file')", (now, "projects/demo/%s.md" % name))
       print("read today", name)
+  for i in range(3):
+      db.execute("INSERT INTO note_marks (task, at, path, kind) VALUES ('seed-shown', ?, 'projects/demo/greeting-locale.md', 'shown')", (now,))
+  print("given to 3 tasks today, never read: greeting-locale")
+  db.execute("INSERT INTO note_reads (at, path, via) VALUES (?, 'projects/demo/greeting-punctuation.md', 'file')", (now,))
+  print("read today greeting-punctuation, which links to a note that does not exist")
   db.commit()
   for (p,) in db.execute("SELECT path FROM brain_files WHERE path LIKE 'projects/demo/%' ORDER BY path"):
       print("on the shelf:", p)
   PY
   ```
 
-  All were written ten weeks ago, and kamar keeps what sessions read from then on; a session read the two notes on
-  one subject and the note of state today, so only `old-test-runner` goes unused and is archived, and the preference
-  `lowercase-greetings` stays. The seed's own notes of `demo` are new: they get keys, not the archive. The seed has a
-  decision on lowercase greetings too, which the double may merge with the preference.
+  All were written ten weeks ago, and kamar keeps what sessions read from then on. A session read the two notes on
+  one subject, the note of state and `greeting-punctuation` today, and three tasks were given `greeting-locale`, which
+  nobody read: so only `old-test-runner` goes unused and is archived, the preference `lowercase-greetings` stays and
+  is never merged, `greeting-locale` gets a new description, and `greeting-punctuation`, whose link reaches no note,
+  is to fix. The seed's own notes of `demo` are new: they get keys, not the archive. With launch's `brain: {off:
+  true}` the brain was never checked: "Run now" checks it first, as it does whenever the last check is over an hour
+  old, so that what it writes never hides a note to review.
 - Run it: `$V browse librarian-run goto=/memory/corrections 'wait=text=Librarian' shot=before 'click=text=Run now'
-  'expect=.librarian::The librarian kept::30' shot=after`. The section lists the run, `demo: keys for …, 1 archived
-  unused, a map of 1 subject, 1 merge proposed, 1 note of state to rewrite or archive`.
+  'expect=.librarian::The librarian kept::30' shot=after`. The section lists the run, `demo: keys for …, 1 description
+  rewritten, 1 archived unused, a map of 1 subject, 1 merge proposed, 1 fix proposed, 2 notes of state to rewrite or
+  archive` (the seed's `greetings-on-production` is a note of state too); the counts of keys follow the seed.
 - What it wrote: `$V api GET /brain/librarian` gives the run with its `ops`. `$V api GET
   '/memory/note?path=projects/demo/lowercase-greetings.md'` has `keys: [clave de lowercase-greetings, …]` and stays on
   the shelf unless the card merges it; `old-test-runner` is in `projects/demo/archive/`; the notes on the card have no keys. `$V api GET

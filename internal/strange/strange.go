@@ -93,10 +93,19 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 		return p, err
 	}
 	p.State = state
+	written := map[string]bool{}
 	for i := range p.Items {
 		it := &p.Items[i]
-		if it.Kept = slices.Contains(keep, i+1); it.Kept {
-			it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
+		if it.Kept = slices.Contains(keep, i+1); !it.Kept {
+			continue
+		}
+		if it.Archive && it.After != "" && !written[it.After] {
+			it.Outcome = "not archived: " + it.After + ", which takes its place, was not written"
+			continue
+		}
+		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
+		if it.Kind == store.ItemNote && it.Path != "" && strings.HasPrefix(it.Outcome, "rewrote ") {
+			written[it.Path] = true
 		}
 	}
 	if err := s.Store.SetItems(p.ID, p.Items); err != nil {

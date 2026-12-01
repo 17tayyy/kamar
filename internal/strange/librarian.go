@@ -191,6 +191,14 @@ func (s *Strange) Librarian(ctx context.Context, by string) (LibrarianRun, error
 		_, paths, _ := strings.Cut(key, "\x00")
 		return slices.ContainsFunc(strings.Split(paths, "\x00"), func(p string) bool { return !alive[p] })
 	})
+	// What the librarian writes on its own changes the date a note was last confirmed: the notes to review have to be
+	// known first, from a check of the last hour, or it would hide them.
+	if run.Held == "" && now.Sub(s.BrainChecked().At) > time.Hour {
+		if _, err := s.CheckBrain(ctx); err != nil {
+			log.Printf("the librarian, checking the brain first: %v", err)
+			run.Held = "the brain could not be checked first: " + err.Error()
+		}
+	}
 	use, _ := noteuse.Load(s.Store, cfg.NoteUse, now)
 	idle := s.idleNotes(now, time.Duration(cfg.Librarian.Idle())*7*24*time.Hour)
 	for _, shelf := range slices.Sorted(maps.Keys(shelves)) {
@@ -256,9 +264,10 @@ func (s *Strange) keepShelf(ctx context.Context, ls *librarianState, shelf strin
 	}
 	b := memory.Brain{Store: s.Store}
 
+	held := s.heldNotes()
 	var old []string
 	for _, l := range notes {
-		if l.kind() != note.Preference && idle(l.file.Path) {
+		if l.kind() != note.Preference && !held[l.file.Path] && idle(l.file.Path) {
 			old = append(old, l.file.Path)
 		}
 	}
@@ -310,7 +319,7 @@ func (s *Strange) keepShelf(ctx context.Context, ls *librarianState, shelf strin
 		}
 	}
 
-	held := s.heldNotes()
+	held = s.heldNotes()
 	free := slices.DeleteFunc(slices.Clone(notes), func(l librarianNote) bool { return held[l.file.Path] })
 	keys, described, op, err := s.rewriteHeads(ctx, ls, free, use, &left)
 	if err != nil {
@@ -701,6 +710,9 @@ func (s *Strange) mergeShelf(ctx context.Context, ls *librarianState, notes []li
 	var gs []graph.Note
 	byPath := map[string]librarianNote{}
 	for _, l := range notes {
+		if l.kind() == note.Preference {
+			continue
+		}
 		gs = append(gs, graph.Note{Path: l.file.Path, Note: l.n})
 		byPath[l.file.Path] = l
 	}
@@ -716,7 +728,7 @@ func (s *Strange) mergeShelf(ctx context.Context, ls *librarianState, notes []li
 		}
 		group := []librarianNote{byPath[n.Path]}
 		for _, o := range g.Similar(n) {
-			if l, ok := byPath[o.Path]; ok && !grouped[o.Path] && path.Dir(o.Path) == path.Dir(n.Path) {
+			if l, ok := byPath[o.Path]; ok && !grouped[o.Path] && path.Dir(o.Path) == path.Dir(n.Path) && l.kind() == byPath[n.Path].kind() {
 				group = append(group, l)
 			}
 		}
@@ -784,7 +796,7 @@ func mergeItems(group []librarianNote, keep, content, summary string) ([]store.I
 	for _, l := range group {
 		if l.file.Path != keep {
 			items = append(items, store.Item{Kind: store.ItemNote, Path: l.file.Path, Sha: l.file.Sha, Note: string(l.file.Content), Archive: true,
-				Task: l.n.Name + " → " + stays.n.Name})
+				After: keep, Task: l.n.Name + " → " + stays.n.Name})
 		}
 	}
 	return items, nil

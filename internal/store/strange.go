@@ -114,6 +114,9 @@ type Item struct {
 	Rename string `json:"rename,omitempty"`
 	// Archive, on the note at Path, moves it into its shelf's archive instead of writing it; Note is the note as it is.
 	Archive bool `json:"archive,omitempty"`
+	// After, on a note it archives, is the note an item before it in the same proposal rewrites to take its place: it
+	// is archived only once that one is written, in the same approval.
+	After string `json:"after,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task
