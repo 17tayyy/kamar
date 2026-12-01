@@ -151,3 +151,32 @@ func TestALocalLinearStandsForLinearsAPI(t *testing.T) {
 		t.Errorf("Viewer = %q, %v", who, err)
 	}
 }
+
+func TestCreate(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{
+		"teams(":      `{"data":{"teams":{"nodes":[{"id":"team-1","labels":{"nodes":[{"id":"l-bug","name":"Bug"}]}}]},"issueLabels":{"nodes":[{"id":"l-prod","name":"prod"}]}}}`,
+		"issueCreate": `{"data":{"issueCreate":{"success":true,"issue":{"id":"u9","identifier":"OPS-9","title":"Expire the cache","url":"https://linear.app/acme/issue/OPS-9","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`,
+	})
+	i, missing, err := c.Create(context.Background(), "OPS", "Expire the cache", "It grows.", []string{"bug", "Prod", "nope"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i.Identifier != "OPS-9" || i.URL != "https://linear.app/acme/issue/OPS-9" || !reflect.DeepEqual(missing, []string{"nope"}) {
+		t.Fatalf("issue %+v, missing %v", i, missing)
+	}
+	in := (*calls)[1].Variables["input"].(map[string]any)
+	if in["teamId"] != "team-1" || in["title"] != "Expire the cache" || in["description"] != "It grows." ||
+		!reflect.DeepEqual(in["labelIds"], []any{"l-bug", "l-prod"}) {
+		t.Errorf("created with %v", in)
+	}
+}
+
+func TestCreateInATeamLinearDoesNotHave(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{"teams(": `{"data":{"teams":{"nodes":[]},"issueLabels":{"nodes":[]}}}`})
+	if _, _, err := c.Create(context.Background(), "NOPE", "x", "", nil); err == nil || !strings.Contains(err.Error(), "no team NOPE") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(*calls) != 1 {
+		t.Errorf("it went on to create it: %+v", *calls)
+	}
+}

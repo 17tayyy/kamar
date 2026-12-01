@@ -466,6 +466,11 @@ type taskLine struct {
 	Scheduled *scheduledRef `json:"scheduled,omitempty"`
 	// Guarded is the guard that made it, when one did.
 	Guarded *scheduledRef `json:"guard,omitempty"`
+	// ReportOnly says it ends with its agent's report instead of a change; Proposed, once it ended, is how many issues of
+	// Linear its report proposes, and Left how many files its agent changed all the same, which kamar does not publish.
+	ReportOnly bool `json:"report_only,omitempty"`
+	Proposed   int  `json:"proposed_issues,omitempty"`
+	Left       int  `json:"left_files,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -507,7 +512,8 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
-		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted}
+		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
+		ReportOnly: t.ReportOnly}
 	if l.Start == "" {
 		l.Start = string(store.Manual)
 	}
@@ -555,6 +561,9 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if r, ok := report(t); ok {
 		l.Round = len(r.Rounds)
+		if t.ReportOnly && !t.Finished.IsZero() {
+			l.Proposed, l.Left = len(r.Issues), len(r.Unpublished)
+		}
 	}
 	if t.State == store.Running && s.Data != "" {
 		var round int
@@ -967,6 +976,13 @@ type taskView struct {
 	CostNote string        `json:"cost_note,omitempty"`
 	// Notes are the notes its agent learned for the user's brain, and what came of each.
 	Notes []learnedView `json:"notes,omitempty"`
+	// ReportOnly says the task ends with its agent's report instead of a change; Report is that report, Issues the issues
+	// of Linear it proposes, which wait for the user in the Inbox, and Unpublished the files its agent changed all the
+	// same, which kamar does not publish.
+	ReportOnly  bool                 `json:"report_only,omitempty"`
+	Report      string               `json:"report,omitempty"`
+	Issues      []factory.IssueDraft `json:"issues,omitempty"`
+	Unpublished []string             `json:"unpublished,omitempty"`
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
@@ -1142,7 +1158,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if a.Short {
 		return s.short(ctx, t), nil
 	}
-	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text}
+	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text, ReportOnly: t.ReportOnly}
 	for _, g := range t.Gates {
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
@@ -1151,6 +1167,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
+	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote

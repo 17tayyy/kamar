@@ -26,6 +26,11 @@ export interface TaskLine {
   pr_state?: "open" | "draft" | "merged" | "closed";
   // wants_pr says kamar opens a pull request for it once it is done.
   wants_pr?: boolean;
+  // report_only says it ends with its agent's report instead of a change; proposed_issues, once it ended, is how many
+  // issues of Linear the report proposes, and left_files how many files its agent changed all the same, unpublished.
+  report_only?: boolean;
+  proposed_issues?: number;
+  left_files?: number;
   created: string;
   started?: string;
   ended?: string;
@@ -95,6 +100,8 @@ export interface Schedule {
   zone: string;
   start: "auto" | "ask";
   machine: string;
+  // report says each task it makes ends with its agent's report, without gates nor a pull request.
+  report: boolean;
   on: boolean;
   next?: string;
   last?: ScheduleRun;
@@ -296,6 +303,19 @@ export interface TaskView extends TaskLine {
   cost?: Cost;
   cost_note?: string;
   notes?: LearnedNote[];
+  // report_only says the task ends with its agent's report instead of a change: report is that report, issues the
+  // issues of Linear it proposes, and unpublished the files its agent changed all the same, which kamar does not publish.
+  report_only?: boolean;
+  report?: string;
+  issues?: IssueDraft[];
+  unpublished?: string[];
+}
+
+export interface IssueDraft {
+  title: string;
+  body?: string;
+  team?: string;
+  labels?: string[];
 }
 
 // LearnedNote is a note a task learned for the brain and what came of it: kept by kamar on its own once the reviewer
@@ -334,7 +354,7 @@ export interface Cost {
 }
 
 export interface Item {
-  kind: "task" | "stop" | "publish" | "note";
+  kind: "task" | "stop" | "publish" | "note" | "issue";
   shelf?: string;
   path?: string;
   note?: string;
@@ -350,6 +370,12 @@ export interface Item {
   assumed?: string;
   // archive, on a note, moves it into its shelf's archive instead of writing it.
   archive?: boolean;
+  // title, body, team and labels are an issue of Linear's, which kamar creates at url once approved.
+  title?: string;
+  body?: string;
+  team?: string;
+  labels?: string[];
+  url?: string;
 }
 
 export interface Proposal {

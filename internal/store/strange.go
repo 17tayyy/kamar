@@ -85,6 +85,8 @@ const (
 	ItemPublish = "publish"
 	// ItemNote writes a note in the user's brain: a new one on a shelf, or over a note it names by its path.
 	ItemNote = "note"
+	// ItemIssue creates an issue of Linear the report of the task Target proposes, with Title, Body, Team and Labels.
+	ItemIssue = "issue"
 )
 
 // Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source,
@@ -117,6 +119,13 @@ type Item struct {
 	// After, on a note it archives, is the note an item before it in the same proposal rewrites to take its place: it
 	// is archived only once that one is written, in the same approval.
 	After string `json:"after,omitempty"`
+	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
+	// names of its labels. URL is the issue kamar created, once approved.
+	Title  string   `json:"title,omitempty"`
+	Body   string   `json:"body,omitempty"`
+	Team   string   `json:"team,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+	URL    string   `json:"url,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task

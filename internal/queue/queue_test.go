@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -985,5 +986,30 @@ echo hi > done.txt`)
 	}
 	if b, _ := os.ReadFile(filepath.Join(st, "mcp.json")); !strings.Contains(string(b), "Bearer tok_s3cret") {
 		t.Errorf("the agent's MCP config = %s", b)
+	}
+}
+
+func TestATaskOfReportEndsDoneWithItsReportAndPublishesNothing(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Review what reached production", ReportOnly: true,
+		Gates: []gates.Gate{{Name: "never", Command: "false"}}})
+	if err := s.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Done || got.PRNumber != 0 || got.Error != "" || p.pushed != 0 || p.opened != 0 {
+		t.Fatalf("task = %+v, pushed %d, opened %d", got, p.pushed, p.opened)
+	}
+	var r factory.Report
+	if err := json.Unmarshal(got.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	if !r.ReportOnly || r.Written == "" || !slices.Equal(r.Unpublished, []string{"done.txt"}) || len(r.Commits) != 0 || len(r.Rounds[0].Gates) != 0 {
+		t.Errorf("report = %+v", r)
 	}
 }

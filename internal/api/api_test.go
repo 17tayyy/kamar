@@ -842,3 +842,19 @@ func TestAStopApprovedInTheAppKeepsTheDevice(t *testing.T) {
 		t.Errorf("the task stopped in the proposal keeps %+v", got.Stopped)
 	}
 }
+
+func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	report, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Review production", ReportOnly: true})
+	code, body := k.do("POST", "/api/tasks/"+report.ID+"/duplicate", `{}`)
+	var out struct{ ID string }
+	json.Unmarshal([]byte(body), &out)
+	if code != http.StatusCreated || out.ID == "" {
+		t.Fatalf("duplicate = %d %s", code, body)
+	}
+	copied, err := k.s.Store.Get(out.ID)
+	if err != nil || !copied.ReportOnly || copied.WantsPR || len(copied.Gates) != 0 {
+		t.Errorf("the copy = %+v, %v", copied, err)
+	}
+}

@@ -88,6 +88,9 @@ type Task struct {
 	// OnLimit, when set, hears the plan's usage as soon as a run of the task hits the plan's limit, before the task
 	// waits for the plan.
 	OnLimit func(agent.Usage)
+	// ReportOnly has the task end with its agent's report instead of a change: no gates, no trial and nothing to
+	// publish; the reviewer judges the report, and what the agent changes in the repository stays where it is.
+	ReportOnly bool
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
 	// planWait, when set, has a run the plan's limit stopped wait for the plan and go on.
@@ -300,6 +303,13 @@ type Report struct {
 	PlanWait time.Time `json:",omitzero"`
 	// Received are the notes of the user's brain its agent was given, by path.
 	Received *Received `json:",omitempty"`
+	// ReportOnly says the task ended with its agent's report instead of a change: Written is that report, Issues the
+	// issues of Linear it proposes, for the user to approve each, and Unpublished the files the agent changed in the
+	// repository all the same, which kamar does not publish.
+	ReportOnly  bool         `json:",omitempty"`
+	Written     string       `json:",omitempty"`
+	Issues      []IssueDraft `json:",omitempty"`
+	Unpublished []string     `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
@@ -376,6 +386,10 @@ func (r Report) Usage() agent.Usage {
 // evidence map and its work map lacked nothing and the reviewer, when there is one, approved.
 func (r Report) Done() bool {
 	l := r.Last()
+	if r.ReportOnly {
+		return len(r.Rounds) > 0 && !r.NeedsHuman && r.Question == "" && !l.Agent.IsError && strings.TrimSpace(r.Written) != "" &&
+			len(l.Unproven) == 0 && (l.Review == nil || l.Review.Approved())
+	}
 	return len(r.Rounds) > 0 && !r.NeedsHuman && r.Question == "" && !l.Agent.IsError && len(r.Commits) > 0 &&
 		gates.Passed(l.Gates) && len(l.Unproven) == 0 && len(l.Undone) == 0 && (l.Review == nil || l.Review.Approved())
 }
@@ -419,7 +433,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 }
 
 func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
-	r = Report{ID: t.ID}
+	r = Report{ID: t.ID, ReportOnly: t.ReportOnly}
 	if r.ID == "" {
 		r.ID = newID()
 	}
@@ -620,6 +634,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 	}
 	points, todo := donePoints(t.Text), todoPoints(t.Text)
+	if t.ReportOnly {
+		// A report changes no line for a work map to point at.
+		todo = nil
+	}
 	for n := 1; n <= f.rounds(); n++ {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
@@ -633,16 +651,27 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			prompt, perr = minorPrompt(r.Worktree, feedback)
 		case n+extra == 1 && t.Prior != nil:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
+			if t.ReportOnly {
+				prompt += reportReminder
+			}
 			round.Told = strings.TrimSpace(t.Reply)
 			heardMu.Lock()
 			said = append(said, round.Told)
 			heardMu.Unlock()
+		case n+extra == 1 && t.ReportOnly:
+			prompt, perr = reportPrompt(r.Worktree, t.Text, t.Notes, secretNames(t.Secrets))
+			prompt += f.searchNote(t.hook)
+			if t.Notes != "" {
+				r.received(t.NotePaths, nil)
+			}
 		case n+extra == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
 			prompt += f.searchNote(t.hook)
 			if t.Notes != "" {
 				r.received(t.NotePaths, nil)
 			}
+		case t.ReportOnly:
+			prompt, perr = reportFixPrompt(r.Worktree, feedback)
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
@@ -666,7 +695,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if t.public {
 			prompt += publicNote
 		}
-		prompt += f.writeIn(summaryIn)
+		if t.ReportOnly {
+			prompt += f.writeIn(reportIn)
+		} else {
+			prompt += f.writeIn(summaryIn)
+		}
 		started, _ := r.Worktree.Head(ctx)
 		round.Agent.SessionID, inFlight, sent = session, &round, session
 		progress(round)
@@ -688,7 +721,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			session = round.Agent.SessionID
 		}
 		stopLeftovers(context.WithoutCancel(ctx), r.Worktree.Dir)
-		if round.CommittedBy, err = f.commitLeftovers(ctx, r.Worktree, t); err != nil {
+		if t.ReportOnly {
+			if err := reportRound(ctx, &r); err != nil {
+				if cutShort(ctx) {
+					return cutAt(round)
+				}
+				return r, err
+			}
+		} else if round.CommittedBy, err = f.commitLeftovers(ctx, r.Worktree, t); err != nil {
 			if cutShort(ctx) {
 				return cutAt(round)
 			}
@@ -728,6 +768,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			round.Agent.Text, work = workOf(round.Agent.Text)
 		}
 		round.Verified = verifiedOf(round.Agent.Text)
+		if t.ReportOnly && !round.Agent.IsError {
+			round.Agent.Text, r.Issues = issuesOf(round.Agent.Text)
+			r.Written = strings.TrimSpace(round.Agent.Text)
+		}
 		if minorsHad {
 			round.Left = notFixedOf(round.Agent.Text)
 		}
@@ -739,21 +783,26 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			n--
 			continue
 		}
-		if round.Agent.IsError || len(r.Commits) == 0 {
+		if round.Agent.IsError || (len(r.Commits) == 0 && !t.ReportOnly) || (t.ReportOnly && r.Written == "") {
 			end(round)
 			r.Why = "the agent left no changes"
+			if t.ReportOnly {
+				r.Why = "the agent wrote no report"
+			}
 			if round.Agent.IsError {
 				r.Why = fmt.Sprintf("the agent stopped: %s, in round %d", round.Agent.Subtype, round.Number)
 			}
 			break
 		}
-		round.Gates = f.runGates(ctx, r.Worktree, t)
+		if !t.ReportOnly {
+			round.Gates = f.runGates(ctx, r.Worktree, t)
+		}
 		if cutShort(ctx) {
 			// The gates were stopped with it: what they say is not about the change.
 			round.Gates = nil
 			return cutAt(round)
 		}
-		if gates.Passed(round.Gates) && t.Verify != "" && session != "" {
+		if gates.Passed(round.Gates) && t.Verify != "" && session != "" && !t.ReportOnly {
 			inFlight = &round
 			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points, todo)
 			lastInbox = false
@@ -871,7 +920,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		heardMu.Lock()
 		told := append([]string(nil), said...)
 		heardMu.Unlock()
-		review, rerr := f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round)
+		var review Review
+		var rerr error
+		if t.ReportOnly {
+			review, rerr = f.reviewReport(ctx, t, r.ID, r, told, round)
+		} else {
+			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round)
+		}
 		review.At = time.Now().UTC()
 		round.Review = &review
 		round.Cut = rerr != nil && cutShort(ctx)
@@ -880,6 +935,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
 		}
 		switch {
+		case review.Tampered && t.ReportOnly:
+			r.NeedsHuman, r.Why = true, "the reviewer changed files"
 		case review.Tampered:
 			r.NeedsHuman, r.Why = true, "the reviewer changed files, which kamar undid"
 		case review.Invalid != "":
@@ -895,10 +952,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				r.Why += ": " + f
 			}
 			r.Decision = ReviewerStop(n, reviewFeedback(review))
+		case !review.Approved() && t.ReportOnly:
+			feedback, reviewed, reviewedAt = reportFeedback(review), &review, head
+			continue
 		case !review.Approved():
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			continue
-		case !minorsHad && len(review.Findings) > 0:
+		case !minorsHad && len(review.Findings) > 0 && !t.ReportOnly:
 			// The minor findings go back to the agent once, in a round of their own that does not count.
 			feedback, reviewed, reviewedAt = listFindings(review.Findings), &review, head
 			minors, minorsHad = true, true

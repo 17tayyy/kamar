@@ -83,7 +83,11 @@ notify:
   comes due kamar makes its task first in the backlog, and first in the queue once started;
   it starts on its own as an automatic task does, or waits for your OK in the Inbox. While
   the task it made last has not ended it makes none and its history says so, and after the
-  server was off it runs once, not once for each time it missed. Scheduled tasks live in
+  server was off it runs once, not once for each time it missed. One of report (`--report`)
+  makes tasks that only read: no gates and no pull request, the reviewer judges the report,
+  what the agent changed in the repository stays unpublished and the task says so, and the
+  Linear issues the report proposes wait in the Inbox, each created only once you approve it,
+  in its team or else the repository's `linear.team`. Scheduled tasks live in
   kamar's database: Work, Scheduled, in the app; `kamar schedules` and
   `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of
   `kamar mcp`.
