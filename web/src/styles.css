@@ -4113,6 +4113,204 @@ a.tl-repo:hover {
   text-decoration: none;
 }
 
+/* The search of the settings, in their sidebar and on top of their list on a phone */
+
+.set-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin: 2px 0 6px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 var(--hair) var(--line-2);
+}
+
+.set-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.set-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--line-2), 0 0 0 3px var(--hover);
+}
+
+.set-found {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 2px -4px 0 0;
+  padding-right: 4px;
+}
+
+.set-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.set-hit:hover,
+.set-hit:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.set-hit-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: var(--w-medium);
+}
+
+.set-hit-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.set-found-none {
+  padding: 8px;
+  font-size: 12.5px;
+}
+
+.set-menu-search {
+  margin-bottom: 22px;
+}
+
+.set-menu-search .set-search {
+  height: 38px;
+  background: var(--panel);
+}
+
+.set-menu-search .set-found {
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-card);
+  padding: 4px;
+  margin: 8px 0 0;
+}
+
+/* What a setting is by default, under what it does */
+
+.set-label .set-default {
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.set-field.set-flash {
+  animation: set-flash 1.6s ease-out;
+}
+
+@keyframes set-flash {
+  0%,
+  40% {
+    background: var(--active);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.set-anchor {
+  display: block;
+  width: 0;
+  height: 0;
+}
+
+.set-zone {
+  margin: 8px 2px 0;
+  font-size: 12px;
+}
+
+/* Advanced: the settings few people touch, folded at the end of their page */
+
+.set-advanced {
+  margin-top: 14px;
+}
+
+.set-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 2px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12.5px;
+  user-select: none;
+}
+
+.set-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.set-advanced > summary .chev {
+  color: var(--text-3);
+  transition: transform 0.12s ease;
+}
+
+.set-advanced[open] > summary .chev {
+  transform: rotate(90deg);
+}
+
+.set-advanced-title {
+  color: var(--text-2);
+  font-weight: var(--w-medium);
+}
+
+.set-advanced > .boxed {
+  margin-top: 6px;
+}
+
+/* What each switch of the brain is for, above them */
+
+.set-how {
+  margin-bottom: 4px;
+  padding: 12px 16px;
+  background: var(--sunk);
+}
+
+.set-how-title {
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: var(--w-medium);
+}
+
+.set-how ol {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.set-how a {
+  color: var(--text);
+  font-weight: var(--w-medium);
+  text-decoration: none;
+}
+
+.set-how a:hover {
+  text-decoration: underline;
+}
+
 button.row {
   width: calc(100% - 12px);
   border: none;

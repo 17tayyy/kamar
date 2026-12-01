@@ -361,6 +361,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/inbox/review", s.reviewInbox)
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
+	paired("GET /api/settings/options", s.settingOptions)
 	paired("GET /api/settings/found", s.found)
 	paired("POST /api/settings/repos", s.addRepos)
 	paired("POST /api/settings/repos/update", s.updateRepo)

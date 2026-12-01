@@ -16,13 +16,15 @@ export function Section({ title, desc, action, children }: { title: string; desc
   );
 }
 
-// Field is one setting: its name and what it does on the left, and how to change it on the right.
-export function Field({ label, desc, children, wide }: { label: string; desc?: string; children: ReactNode; wide?: boolean }) {
+// Field is one setting: its name, what it does and, as note, its default on the left, and how to change it on the
+// right.
+export function Field({ label, desc, note, children, wide, id }: { label: string; desc?: string; note?: string; children: ReactNode; wide?: boolean; id?: string }) {
   return (
-    <div className={"set-field" + (wide ? " wide" : "")}>
+    <div className={"set-field" + (wide ? " wide" : "")} id={id}>
       <div className="set-label">
         <div>{label}</div>
         {desc && <div className="faint">{desc}</div>}
+        {note && <div className="set-default">{note}</div>}
       </div>
       <div className="set-control">{children}</div>
     </div>

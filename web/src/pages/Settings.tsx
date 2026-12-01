@@ -7,17 +7,23 @@ import {
   RefreshCw,
   BellOff,
   BellRing,
+  CalendarClock,
   ChevronRight,
   CircleDot,
   Cloud,
+  Factory,
   FolderGit2,
   FolderKanban,
+  GitMerge,
+  Globe,
   KeyRound,
   MessageCircle,
   ListChecks,
   Monitor,
   Moon,
   Plus,
+  Search,
+  ShieldAlert,
   Smartphone,
   Sun,
   SunMoon,
@@ -25,8 +31,25 @@ import {
   X,
   Copy,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { api, useData, type ChatSettings, type Device, type Machine, type KeyState, type LiveChanges, type ProjectSetting, type PromptNotes, type NoteUseSettings, type LibrarianSettings, type ReviewSettings, type PushState, type ErrorTracker, type Settings as SettingsData } from "../api";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  api,
+  useData,
+  type ChatSettings,
+  type Device,
+  type Guard,
+  type Machine,
+  type KeyState,
+  type LiveChanges,
+  type ProjectSetting,
+  type ReviewSettings,
+  type PushState,
+  type ErrorTracker,
+  type Schedule,
+  type SettingOption,
+  type Status,
+  type Settings as SettingsData,
+} from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
@@ -34,50 +57,66 @@ import { later, toast } from "../components/Toast";
 import { MachinePicker } from "../components/MachinePicker";
 import { Field, Section } from "../components/SetField";
 import { serverWork } from "../components/Queue";
+import { whenText } from "../components/Schedules";
 import { RepoPage, repoPath } from "./Repo";
 import { Topbar } from "../components/Topbar";
 import { link, navigate, query } from "../router";
 import { ago } from "../format";
 import { locale, t, tn, type Key } from "../i18n";
+import { anchor, defaultOf, search, textOf, type Lang } from "../options";
 import { disable, enable, subscription, support, whileOpen } from "../notify";
 import { setTheme, themes, useTheme, type Theme } from "../theme";
 import { askWorker, desktop, openOutside, updateDesktop, type DesktopApp, type WorkerState } from "../desktop";
 
-// Settings is everything kamar.yaml holds, changed from the app: the repositories, the computers, Linear and the
-// keys, and the devices paired with kamar.
-// The settings come in pages, grouped, which a sidebar of their own lists in place of the app's, as Linear does; on
+// Settings is everything kamar.yaml holds, changed from the app, grouped by what the user wants to do: what the
+// factory does on its own, where it works, what it knows, the repositories, the connections, and the user's own.
+// The pages have a sidebar of their own in place of the app's, as Linear does, with a search over every setting; on
 // a phone, the settings are that list, and each page opens on its own.
-export const settingsPages: { group: Key; pages: { id: string; label: Key | "Linear"; icon: typeof Bell }[] }[] = [
+type PageLabel = Key | "Linear" | "GitHub";
+
+export const settingsPages: { group: Key; pages: { id: string; label: PageLabel; icon: typeof Bell }[] }[] = [
   {
-    group: "settings.groupWorkspace",
+    group: "settings.groupFactory",
     pages: [
-      { id: "projects", label: "settings.projects", icon: FolderKanban },
-      { id: "repos", label: "settings.repos", icon: FolderGit2 },
-      { id: "review", label: "inboxReview.settings", icon: ListChecks },
+      { id: "factory", label: "settings.pageAlone", icon: Factory },
+      { id: "routines", label: "settings.pageRoutines", icon: CalendarClock },
+      { id: "automerge", label: "settings.pageAutomerge", icon: GitMerge },
     ],
   },
   {
-    group: "settings.groupAgents",
+    group: "settings.groupWhere",
     pages: [
       { id: "computers", label: "where.computers", icon: Monitor },
-      { id: "chat", label: "nav.chat", icon: MessageCircle },
-      { id: "brain", label: "nav.memory", icon: BookOpen },
       { id: "server", label: "server.title", icon: Server },
+      { id: "chat", label: "nav.chat", icon: MessageCircle },
+    ],
+  },
+  {
+    group: "settings.groupKnows",
+    pages: [{ id: "brain", label: "nav.memory", icon: BookOpen }],
+  },
+  {
+    group: "settings.groupRepos",
+    pages: [
+      { id: "repos", label: "settings.repos", icon: FolderGit2 },
+      { id: "projects", label: "settings.projects", icon: FolderKanban },
     ],
   },
   {
     group: "settings.groupConnections",
     pages: [
-      { id: "keys", label: "settings.keys", icon: KeyRound },
+      { id: "github", label: "GitHub", icon: KeyRound },
       { id: "linear", label: "Linear", icon: CircleDot },
       { id: "errors", label: "trackers.title", icon: Bug },
     ],
   },
   {
-    group: "settings.groupAccount",
+    group: "settings.groupYou",
     pages: [
-      { id: "appearance", label: "theme.title", icon: SunMoon },
       { id: "notifications", label: "notify.title", icon: Bell },
+      { id: "appearance", label: "theme.title", icon: SunMoon },
+      { id: "language", label: "settings.pageLanguage", icon: Globe },
+      { id: "inbox", label: "inboxReview.settings", icon: ListChecks },
       { id: "devices", label: "settings.devices", icon: Smartphone },
       { id: "app", label: "app.title", icon: AppWindow },
     ],
@@ -86,9 +125,15 @@ export const settingsPages: { group: Key; pages: { id: string; label: Key | "Lin
 
 const allPages = settingsPages.flatMap((g) => g.pages);
 
-export function pageLabel(label: Key | "Linear"): string {
-  return label === "Linear" ? label : t(label);
+// moved are the pages that had another name before, so that links to them still open them.
+const moved: Record<string, string> = { keys: "github", review: "inbox" };
+
+export function pageLabel(label: PageLabel): string {
+  return label === "Linear" || label === "GitHub" ? label : t(label);
 }
+
+const lang: Lang = locale.toLowerCase().startsWith("es") ? "es" : "en";
+const words = () => ({ on: t("opt.on"), off: t("opt.off"), none: t("opt.none") });
 
 // usePhone says whether the screen is a phone's, where the app shows a tab bar and no sidebar.
 export function usePhone(): boolean {
@@ -103,68 +148,194 @@ export function usePhone(): boolean {
   return phone;
 }
 
-// SettingsNav is the sidebar of the settings: their pages, by group.
-export function SettingsNav({ page }: { page?: string }) {
-  const current = allPages.some((p) => p.id === page) ? page : allPages[0].id;
+// reveal brings a setting's row into view once its page shows it, opening Advanced when it is there, and marks it a
+// moment.
+function reveal(key: string, tries = 40) {
+  const el = document.getElementById(anchor(key));
+  if (!el) {
+    if (tries > 0) requestAnimationFrame(() => reveal(key, tries - 1));
+    return;
+  }
+  const fold = el.closest("details");
+  if (fold) fold.open = true;
+  const row = el.closest(".set-field") || el;
+  row.scrollIntoView({ block: "center" });
+  row.classList.add("set-flash");
+  window.setTimeout(() => row.classList.remove("set-flash"), 1600);
+}
+
+// SettingsSearch finds settings and pages by their words; picking one opens its page at it.
+function SettingsSearch({ q, setQ, onPick }: { q: string; setQ: (q: string) => void; onPick?: () => void }) {
+  const { data: options } = useData<SettingOption[]>("/settings/options");
+  const found = search(options || [], allPages.map((p) => ({ id: p.id, label: pageLabel(p.label) })), q, lang);
+  const go = (page: string, key?: string) => {
+    navigate("/settings/" + page + (key ? "#" + anchor(key) : ""));
+    if (key) reveal(key);
+    setQ("");
+    onPick?.();
+  };
+  const pageOf = (id: string) => allPages.find((p) => p.id === id);
   return (
     <>
-      <div className="set-side-title">{t("nav.settings")}</div>
-      <div className="set-nav">
-        {settingsPages.map((g) => (
-          <div key={g.group}>
-            <div className="side-label">{t(g.group)}</div>
-            {g.pages.map((p) => (
-              <a key={p.id} className={"nav" + (current === p.id ? " on" : "")} {...link("/settings/" + p.id)}>
-                <p.icon size={15} />
-                {pageLabel(p.label)}
+      <label className="set-search">
+        <Search size={14} className="faint" />
+        <input
+          type="search"
+          value={q}
+          placeholder={t("settings.search")}
+          aria-label={t("settings.search")}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setQ("");
+            if (e.key === "Enter" && found.options[0]) go(found.options[0].page, found.options[0].key);
+            else if (e.key === "Enter" && found.pages[0]) go(found.pages[0]);
+          }}
+        />
+      </label>
+      {q.trim() && (
+        <div className="set-found" role="list">
+          {found.pages.map((id) => {
+            const p = pageOf(id)!;
+            return (
+              <a key={"page-" + id} role="listitem" className="set-hit" {...link("/settings/" + id)} onClick={(e) => (e.preventDefault(), go(id))}>
+                <span className="set-hit-title">
+                  <p.icon size={13} className="faint" /> {pageLabel(p.label)}
+                </span>
               </a>
-            ))}
-          </div>
-        ))}
-      </div>
+            );
+          })}
+          {found.options.slice(0, 40).map((o) => {
+            const p = pageOf(o.page);
+            return (
+              <a key={o.key} role="listitem" className="set-hit" href={"/settings/" + o.page + "#" + anchor(o.key)} onClick={(e) => (e.preventDefault(), go(o.page, o.key))}>
+                <span className="set-hit-title">{textOf(o, lang).label}</span>
+                <span className="set-hit-sub">
+                  {p ? pageLabel(p.label) : o.page}
+                  {o.advanced && " · " + t("settings.advanced")}
+                  {" · "}
+                  {textOf(o, lang).desc}
+                </span>
+              </a>
+            );
+          })}
+          {options && !found.options.length && !found.pages.length && <div className="set-found-none faint">{t("settings.searchNone")}</div>}
+        </div>
+      )}
     </>
   );
 }
 
-// SettingsMenu is the settings on a phone: their pages, to open one.
+// SettingsNav is the sidebar of the settings: the search, and their pages by group.
+export function SettingsNav({ page }: { page?: string }) {
+  const [q, setQ] = useState("");
+  const id = moved[page || ""] || page;
+  const current = allPages.some((p) => p.id === id) ? id : allPages[0].id;
+  return (
+    <>
+      <div className="set-side-title">{t("nav.settings")}</div>
+      <SettingsSearch q={q} setQ={setQ} />
+      {!q.trim() && (
+        <div className="set-nav">
+          {settingsPages.map((g) => (
+            <div key={g.group}>
+              <div className="side-label">{t(g.group)}</div>
+              {g.pages.map((p) => (
+                <a key={p.id} className={"nav" + (current === p.id ? " on" : "")} {...link("/settings/" + p.id)}>
+                  <p.icon size={15} />
+                  {pageLabel(p.label)}
+                </a>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+// SettingsMenu is the settings on a phone: the search, and their pages to open one.
 function SettingsMenu() {
+  const [q, setQ] = useState("");
   return (
     <div className="set-menu">
-      {settingsPages.map((g) => (
-        <section key={g.group} className="set-section">
-          <div className="set-head">
-            <div>
-              <h2>{t(g.group)}</h2>
+      <div className="set-menu-search">
+        <SettingsSearch q={q} setQ={setQ} />
+      </div>
+      {!q.trim() &&
+        settingsPages.map((g) => (
+          <section key={g.group} className="set-section">
+            <div className="set-head">
+              <div>
+                <h2>{t(g.group)}</h2>
+              </div>
             </div>
-          </div>
-          <div className="boxed">
-            {g.pages.map((p) => (
-              <a key={p.id} className="row tall" {...link("/settings/" + p.id)}>
-                <p.icon size={15} className="lead faint" />
-                <span className="lines">
-                  <span className="title">{pageLabel(p.label)}</span>
-                </span>
-                <span className="end">
-                  <ChevronRight size={15} className="faint" />
-                </span>
-              </a>
-            ))}
-          </div>
-        </section>
-      ))}
+            <div className="boxed">
+              {g.pages.map((p) => (
+                <a key={p.id} className="row tall" {...link("/settings/" + p.id)}>
+                  <p.icon size={15} className="lead faint" />
+                  <span className="lines">
+                    <span className="title">{pageLabel(p.label)}</span>
+                  </span>
+                  <span className="end">
+                    <ChevronRight size={15} className="faint" />
+                  </span>
+                </a>
+              ))}
+            </div>
+          </section>
+        ))}
     </div>
+  );
+}
+
+// Options are kamar's own settings, what each changes and its default, for the fields of the page to say so.
+const Options = createContext<SettingOption[] | undefined>(undefined);
+
+// Opt is the field of one of kamar's own settings: its name, what touching it changes and its default, from kamar,
+// in the language of the app. also are the keys of the settings the same control changes too, for the search to find.
+function Opt({ k, children, wide, also }: { k: string; children: ReactNode; wide?: boolean; also?: string[] }) {
+  const o = useContext(Options)?.find((x) => x.key === k);
+  const text = o && textOf(o, lang);
+  return (
+    <Field id={anchor(k)} label={text?.label || k} desc={text?.desc} note={o && t("opt.default", { value: defaultOf(o, lang, words()) })} wide={wide}>
+      {children}
+      {also?.map((a) => <span key={a} id={anchor(a)} className="set-anchor" />)}
+    </Field>
+  );
+}
+
+// Advanced folds the settings of a page that few people touch.
+function Advanced({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <details className="set-advanced">
+      <summary>
+        <ChevronRight size={14} className="chev" />
+        <span className="set-advanced-title">{t("settings.advanced")}</span>
+        <span className="faint">{tn("settings.advancedN", n)}</span>
+      </summary>
+      <div className="boxed set-fields">{children}</div>
+    </details>
   );
 }
 
 // Settings shows one page of the settings, or one repository's own page.
 export function Settings({ page, repo, tab }: { page?: string; repo?: string; tab?: string }) {
   const { data, error } = useData<SettingsData>("/settings");
+  const { data: options } = useData<SettingOption[]>("/settings/options");
   const [local, setLocal] = useState<SettingsData>();
   const phone = usePhone();
   useEffect(() => setLocal(undefined), [data]);
   const s = local ?? data;
-  const known = allPages.find((p) => p.id === page);
+  const id = moved[page || ""] || page;
+  const known = allPages.find((p) => p.id === id);
   const shown = known || (phone ? undefined : allPages[0]);
+  useEffect(() => {
+    if (page && moved[page]) navigate("/settings/" + moved[page] + location.hash, true);
+  }, [page]);
+  useEffect(() => {
+    const key = options?.find((o) => anchor(o.key) === location.hash.slice(1))?.key;
+    if (s && key) reveal(key);
+  }, [!!s, !!options, shown?.id]);
 
   async function save(path: string, body: unknown, done?: string): Promise<boolean> {
     try {
@@ -195,6 +366,15 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
   let body: ReactNode = null;
   if (s)
     switch (shown.id) {
+      case "factory":
+        body = <AloneSection s={s} save={save} />;
+        break;
+      case "routines":
+        body = <RoutinesSection />;
+        break;
+      case "automerge":
+        body = <AutoMergeSection s={s} />;
+        break;
       case "projects":
         body = <Projects s={s} save={save} />;
         break;
@@ -202,14 +382,9 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         body = <Repos s={s} onAdded={setLocal} />;
         break;
       case "computers":
-        body = (
-          <>
-            <AloneSection s={s} save={save} />
-            <Machines s={s} save={save} />
-          </>
-        );
+        body = <Machines s={s} save={save} />;
         break;
-      case "keys":
+      case "github":
         body = <Keys s={s} save={save} />;
         break;
       case "linear":
@@ -221,7 +396,7 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
       case "notifications":
         body = <NotifySection s={s} save={save} />;
         break;
-      case "review":
+      case "inbox":
         body = <ReviewSection review={s.inbox_review} save={save} />;
         break;
       case "appearance":
@@ -231,6 +406,9 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
             <DiffSection s={s} save={save} />
           </>
         );
+        break;
+      case "language":
+        body = <LanguageSection s={s} save={save} />;
         break;
       case "devices":
         body = <Devices />;
@@ -245,22 +423,11 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
         body = <ChatSection chat={s.chat} save={save} />;
         break;
       case "brain":
-        body = (
-          <Section title={t("nav.memory")} desc={t("settings.brainDesc")}>
-            <div className="boxed set-fields">
-              <PromptNotesFields notes={s.prompt_notes} save={save} />
-              <NoteUseFields use={s.note_use} save={save} />
-            </div>
-            <div className="set-sub">{t("settings.librarian")}</div>
-            <div className="boxed set-fields">
-              <LibrarianFields lib={s.librarian} save={save} />
-            </div>
-          </Section>
-        );
+        body = <BrainSection s={s} save={save} />;
         break;
     }
   return (
-    <>
+    <Options.Provider value={options}>
       <Topbar crumbs={[{ to: "/settings", label: t("nav.settings") }, pageLabel(shown.label)]} back="/settings" />
       <div className="scroll" key={shown.id}>
         <div className="settings page">
@@ -279,7 +446,7 @@ export function Settings({ page, repo, tab }: { page?: string; repo?: string; ta
           )}
         </div>
       </div>
-    </>
+    </Options.Provider>
   );
 }
 
@@ -523,7 +690,9 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
           {actions && <span className="end">{actions}</span>}
         </div>
       </div>
-      <h3 className="set-sub">{t("notify.what")}</h3>
+      <h3 className="set-sub" id={anchor("notify.off")}>
+        {t("notify.what")}
+      </h3>
       <div className="boxed set-fields">
         {n.kinds.map((k) => (
           <Field key={k} label={t(("notify.kind." + k) as Key)} desc={t(("notify.kind." + k + "Desc") as Key)}>
@@ -535,24 +704,26 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
             />
           </Field>
         ))}
-        <Field label={t("notify.summary")} desc={t("notify.summaryDesc")}>
-          <input type="checkbox" className="check" checked={summaryOn} onChange={(e) => put({ summary: e.target.checked ? summaryAt : "off" })} />
-        </Field>
-        {summaryOn && (
-          <Field label={t("notify.summaryAt")} desc={t("notify.summaryAtDesc", { zone: s.strange.zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}>
+        <Opt k="notify.summary">
+          <span className="release-weekly">
+            <input type="checkbox" className="check" checked={summaryOn} aria-label={t("notify.summary")} onChange={(e) => put({ summary: e.target.checked ? summaryAt : "off" })} />
             <input
               type="time"
               className="input summary-time"
               value={summaryAt}
+              disabled={!summaryOn}
               aria-label={t("notify.summaryAt")}
               onChange={(e) => setSummaryAt(e.target.value)}
               onBlur={() => summaryAt && summaryAt !== (n.summary || "09:00") && put({ summary: summaryAt })}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-          </Field>
-        )}
-        {!n.off.includes("releases") && <ReleaseNotifyFields n={n} zone={s.strange.zone} put={put} />}
-        <Field label={t("notify.contact")} desc={t("notify.contactDesc", { fallback: n.default_contact })} wide>
+          </span>
+        </Opt>
+        <ReleaseNotifyFields n={n} put={put} />
+      </div>
+      <p className="set-zone faint">{t("settings.zoneIs", { zone: s.strange.zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}</p>
+      <Advanced n={1}>
+        <Opt k="notify.contact" wide>
           <input
             className="input mono"
             value={contact}
@@ -561,8 +732,8 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
             onBlur={() => contact !== n.contact && put({ contact })}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           />
-        </Field>
-      </div>
+        </Opt>
+      </Advanced>
     </Section>
   );
 }
@@ -570,36 +741,17 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
 const weekDays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 // ReleaseNotifyFields are when kamar tells about the next releases: the day and time of each week, and how many pull
-// requests or days without deploying it waits for before telling once.
-function ReleaseNotifyFields({ n, zone, put }: { n: SettingsData["notify"]; zone: string; put: (next: Partial<SettingsData["notify"]>) => void }) {
+// requests or days without deploying it waits for before telling once; idle while the releases' notices are off.
+function ReleaseNotifyFields({ n, put }: { n: SettingsData["notify"]; put: (next: Partial<SettingsData["notify"]>) => void }) {
   const r = n.release;
+  const off = n.off.includes("releases");
   const [at, setAt] = useState(r.at);
-  const [draft, setDraft] = useState<{ pulls?: string; days?: string }>({});
   useEffect(() => setAt(r.at), [r.at]);
   const set = (change: Partial<typeof r>) => put({ release: { ...r, ...change } });
   const day = (d: string) => new Date(2024, 0, 1 + weekDays.indexOf(d)).toLocaleDateString(locale, { weekday: "long" });
-  const number = (key: "pulls" | "days", label: Key, desc: Key) => (
-    <Field label={t(label)} desc={t(desc)}>
-      <input
-        className="input live-number"
-        type="number"
-        min={0}
-        max={999}
-        value={draft[key] ?? String(r[key])}
-        aria-label={t(label)}
-        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
-        onBlur={() => {
-          const v = Math.min(Math.max(parseInt(draft[key] ?? "", 10) || 0, 0), 999);
-          setDraft((d) => ({ ...d, [key]: undefined }));
-          if (v !== r[key]) set({ [key]: v });
-        }}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      />
-    </Field>
-  );
   return (
     <>
-      <Field label={t("notify.releaseWeekly")} desc={t("notify.releaseWeeklyDesc", { zone: zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}>
+      <Opt k="notify.release.day" also={["notify.release.at"]}>
         <span className="release-weekly">
           <Select
             value={r.day}
@@ -620,9 +772,9 @@ function ReleaseNotifyFields({ n, zone, put }: { n: SettingsData["notify"]; zone
             />
           )}
         </span>
-      </Field>
-      {number("pulls", "notify.releasePulls", "notify.releasePullsDesc")}
-      {number("days", "notify.releaseDays", "notify.releaseDaysDesc")}
+      </Opt>
+      <NumberOpt k="notify.release.pulls" now={r.pulls} lo={0} hi={999} disabled={off} set={(pulls) => set({ pulls })} />
+      <NumberOpt k="notify.release.days" now={r.days} lo={0} hi={999} disabled={off} set={(days) => set({ days })} />
     </>
   );
 }
@@ -633,8 +785,11 @@ function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
   const put = (change: Partial<SettingsData["linear"]>) => save("/settings", { linear: { ...s.linear, ...change } }, t("settings.saved"));
   return (
     <Section title="Linear" desc={t("settings.linearDesc")}>
+      <div className="boxed" style={{ marginBottom: 10 }}>
+        <KeyRow name="linear" k={s.keys.linear || { state: "missing" }} save={save} />
+      </div>
       <div className="boxed set-fields">
-        <Field label={t("settings.label")} desc={t("settings.labelDesc")}>
+        <Opt k="linear.label">
           <input
             className="input"
             value={label}
@@ -643,15 +798,19 @@ function LinearSection({ s, save }: { s: SettingsData; save: Save }) {
             onBlur={() => label !== s.linear.label && put({ label })}
             onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           />
-        </Field>
-        <Field label={t("settings.lookEvery")}>
+        </Opt>
+        <Opt k="linear.every">
           <Select
             value={s.linear.every}
             onChange={(every) => put({ every })}
             align="right"
+            label={t("settings.lookEvery")}
             options={["", "1m", "5m", "15m", "30m"].map((x) => ({ value: x, label: x ? t("settings.digestEvery", { every: x }) : t("settings.everyDefault") }))}
           />
-        </Field>
+        </Opt>
+        <Opt k="linear.plan">
+          <input type="checkbox" className="check" checked={s.linear.plan} onChange={(e) => put({ plan: e.target.checked })} />
+        </Opt>
       </div>
     </Section>
   );
@@ -684,6 +843,7 @@ function TrackersSection({ s, save }: { s: SettingsData; save: Save }) {
         </button>
       }
     >
+      <span id={anchor("error_trackers")} className="set-anchor" />
       {list.length === 0 && <div className="boxed tracker-none">{t("trackers.none")}</div>}
       {list.map((tr, i) => (
         <div className="boxed set-fields tracker-box" key={i}>
@@ -817,10 +977,9 @@ function Keys({ s, save }: { s: SettingsData; save: Save }) {
   const anyToken = owners.length > 0 || (s.keys.github && s.keys.github.state !== "missing");
   const [tokens, setTokens] = useState(false);
   return (
-    <Section title={t("settings.keys")} desc={t("settings.keysDesc")}>
+    <Section title="GitHub" desc={t("settings.githubPageDesc")}>
       <div className="boxed">
         <GitHubConnect />
-        <KeyRow name="linear" k={s.keys.linear || { state: "missing" }} save={save} />
       </div>
       {!anyToken && !tokens ? (
         <div className="boxed" style={{ marginTop: 10 }}>
@@ -1135,32 +1294,24 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
 
 // ReviewSection is how the review of the inbox puts alike things together, and how much of the inbox it reads.
 function ReviewSection({ review, save }: { review: ReviewSettings; save: Save }) {
-  const [draft, setDraft] = useState<Partial<Record<keyof ReviewSettings, string>>>({});
-  const fields: { key: keyof ReviewSettings; label: Key; desc: Key; min: number; max: number }[] = [
-    { key: "batch", label: "inboxReview.batch", desc: "inboxReview.batchDesc", min: 2, max: 20 },
-    { key: "small_lines", label: "inboxReview.small", desc: "inboxReview.smallDesc", min: 1, max: 5000 },
-    { key: "max", label: "inboxReview.max", desc: "inboxReview.maxDesc", min: 1, max: 150 },
-    { key: "notices", label: "inboxReview.notices", desc: "inboxReview.noticesDesc", min: 1, max: 100 },
+  const fields: { key: keyof ReviewSettings; min: number; max: number }[] = [
+    { key: "batch", min: 2, max: 20 },
+    { key: "small_lines", min: 1, max: 5000 },
+    { key: "max", min: 1, max: 150 },
+    { key: "notices", min: 1, max: 100 },
   ];
   return (
     <Section title={t("inboxReview.settings")} desc={t("inboxReview.settingsDesc")}>
       <div className="boxed set-fields">
         {fields.map((f) => (
-          <Field key={f.key} label={t(f.label)} desc={t(f.desc)}>
-            <input
-              className="input live-number"
-              type="number"
-              min={f.min}
-              max={f.max}
-              value={draft[f.key] ?? String(review[f.key])}
-              onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-              onBlur={() => {
-                const n = Math.min(Math.max(parseInt(draft[f.key] ?? "", 10) || review[f.key], f.min), f.max);
-                setDraft((d) => ({ ...d, [f.key]: undefined }));
-                if (n !== review[f.key]) save("/settings", { inbox_review: { ...review, [f.key]: n } }, t("settings.saved"));
-              }}
-            />
-          </Field>
+          <NumberOpt
+            key={f.key}
+            k={"inbox_review." + f.key}
+            now={review[f.key]}
+            lo={f.min}
+            hi={f.max}
+            set={(n) => save("/settings", { inbox_review: { ...review, [f.key]: n } }, t("settings.saved"))}
+          />
         ))}
       </div>
     </Section>
@@ -1169,287 +1320,335 @@ function ReviewSection({ review, save }: { review: ReviewSettings; save: Save })
 
 // LiveFields are how the Changes of a running task follow it: whether they do, how often, and with how much diff.
 function LiveFields({ live, save }: { live: LiveChanges; save: Save }) {
-  const [every, setEvery] = useState<string>();
-  const [mb, setMB] = useState<string>();
   const put = (next: LiveChanges) => save("/settings", { live_changes: next }, t("settings.saved"));
-  const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(parseInt(draft ?? "", 10) || now, lo), hi);
   return (
     <>
-      <Field label={t("settings.live")} desc={t("settings.liveDesc")}>
+      <Opt k="live_changes.on">
         <input type="checkbox" className="check" checked={live.on} onChange={(e) => put({ ...live, on: e.target.checked })} />
-      </Field>
-      {live.on && (
-        <>
-          <Field label={t("settings.liveEvery")} desc={t("settings.liveEveryDesc")}>
-            <input
-              className="input live-number"
-              type="number"
-              min={2}
-              max={300}
-              value={every ?? String(live.every)}
-              onChange={(e) => setEvery(e.target.value)}
-              onBlur={() => {
-                const n = number(every, live.every, 2, 300);
-                setEvery(undefined);
-                if (n !== live.every) put({ ...live, every: n });
-              }}
-            />
-          </Field>
-          <Field label={t("settings.liveMax")} desc={t("settings.liveMaxDesc")}>
-            <input
-              className="input live-number"
-              type="number"
-              min={1}
-              max={16}
-              value={mb ?? String(live.max_mb)}
-              onChange={(e) => setMB(e.target.value)}
-              onBlur={() => {
-                const n = number(mb, live.max_mb, 1, 16);
-                setMB(undefined);
-                if (n !== live.max_mb) put({ ...live, max_mb: n });
-              }}
-            />
-          </Field>
-        </>
-      )}
+      </Opt>
+      <NumberOpt k="live_changes.every" now={live.every} lo={2} hi={300} disabled={!live.on} set={(every) => put({ ...live, every })} />
+      <NumberOpt k="live_changes.max_mb" now={live.max_mb} lo={1} hi={16} disabled={!live.on} set={(max_mb) => put({ ...live, max_mb })} />
     </>
   );
 }
 
-// PromptNotesFields are whether each message of the user in a Claude Code session brings the notes that have to do
-// with it, how many at most, from what score and how close to the best one.
-function PromptNotesFields({ notes, save }: { notes: PromptNotes; save: Save }) {
-  const [most, setMost] = useState<string>();
-  const [score, setScore] = useState<string>();
-  const [share, setShare] = useState<string>();
-  const percent = Math.round(notes.best_share * 100);
-  const put = (next: PromptNotes) => save("/settings", { prompt_notes: next }, t("settings.saved"));
-  const number = (draft: string | undefined, now: number, lo: number, hi: number) => Math.min(Math.max(Number(draft ?? "") || now, lo), hi);
+// BrainSection is what kamar learns and how it keeps the brain, first what each switch is for, since they read alike:
+// tasks propose notes, a reviewer keeps them, kamar checks the notes against what they cite, the librarian tidies
+// the shelves each day, and each message of the user brings the notes it is about.
+function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
+  const put = (body: Partial<Record<keyof SettingsData, unknown>>) => save("/settings", body, t("settings.saved"));
+  const brain = s.brain;
+  const lib = s.librarian;
+  const notes = s.prompt_notes;
+  const use = s.note_use;
+  const steps: { key: string; title: Key; desc: Key }[] = [
+    { key: "learn", title: "settings.brainLearn", desc: "settings.brainLearnDesc" },
+    { key: "review_notes", title: "settings.brainKeep", desc: "settings.brainKeepDesc" },
+    { key: "brain.on", title: "settings.brainCheck", desc: "settings.brainCheckDesc" },
+    { key: "librarian.on", title: "settings.brainLibrarian", desc: "settings.brainLibrarianDesc" },
+    { key: "prompt_notes.on", title: "settings.brainPrompt", desc: "settings.brainPromptDesc" },
+  ];
   return (
-    <>
-      <Field label={t("settings.promptNotes")} desc={t("settings.promptNotesDesc")}>
-        <input type="checkbox" className="check" checked={notes.on} onChange={(e) => put({ ...notes, on: e.target.checked })} />
-      </Field>
-      {notes.on && (
-        <>
-          <Field label={t("settings.promptNotesMax")} desc={t("settings.promptNotesMaxDesc")}>
-            <input
-              className="input live-number"
-              type="number"
-              min={1}
-              max={10}
-              value={most ?? String(notes.max)}
-              onChange={(e) => setMost(e.target.value)}
-              onBlur={() => {
-                const n = Math.round(number(most, notes.max, 1, 10));
-                setMost(undefined);
-                if (n !== notes.max) put({ ...notes, max: n });
-              }}
-            />
-          </Field>
-          <Field label={t("settings.promptNotesScore")} desc={t("settings.promptNotesScoreDesc")}>
-            <input
-              className="input live-number"
-              type="number"
-              min={2}
-              max={50}
-              step={0.5}
-              value={score ?? String(notes.min_score)}
-              onChange={(e) => setScore(e.target.value)}
-              onBlur={() => {
-                const n = number(score, notes.min_score, 2, 50);
-                setScore(undefined);
-                if (n !== notes.min_score) put({ ...notes, min_score: n });
-              }}
-            />
-          </Field>
-          <Field label={t("settings.promptNotesShare")} desc={t("settings.promptNotesShareDesc")}>
-            <input
-              className="input live-number"
-              type="number"
-              min={10}
-              max={100}
-              step={5}
-              value={share ?? String(percent)}
-              onChange={(e) => setShare(e.target.value)}
-              onBlur={() => {
-                const n = Math.round(number(share, percent, 10, 100));
-                setShare(undefined);
-                if (n !== percent) put({ ...notes, best_share: n / 100 });
-              }}
-            />
-          </Field>
-        </>
-      )}
-    </>
+    <Section title={t("nav.memory")} desc={t("settings.brainDesc")}>
+      <div className="boxed set-how">
+        <div className="set-how-title">{t("settings.brainHow")}</div>
+        <ol>
+          {steps.map((x) => (
+            <li key={x.key}>
+              <a href={"#" + anchor(x.key)} onClick={(e) => (e.preventDefault(), reveal(x.key))}>
+                {t(x.title)}
+              </a>
+              <span className="faint"> · {t(x.desc)}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <h3 className="set-sub">{t("settings.brainFromTasks")}</h3>
+      <div className="boxed set-fields">
+        <Opt k="learn">
+          <input type="checkbox" className="check" checked={s.learn} onChange={(e) => put({ learn: e.target.checked })} />
+        </Opt>
+        <NumberOpt k="learn_notes" now={s.learn_notes} lo={1} hi={10} disabled={!s.learn} set={(n) => put({ learn_notes: n })} />
+        <Opt k="review_notes">
+          <input type="checkbox" className="check" checked={s.review_notes} disabled={!s.learn} onChange={(e) => put({ review_notes: e.target.checked })} />
+        </Opt>
+      </div>
+      <h3 className="set-sub">{t("settings.brainKeeping")}</h3>
+      <div className="boxed set-fields">
+        <Opt k="brain.on">
+          <input type="checkbox" className="check" checked={brain.on} onChange={(e) => put({ brain: { ...brain, on: e.target.checked } })} />
+        </Opt>
+        <NumberOpt k="brain.fixes_per_day" now={brain.fixes_per_day} lo={1} hi={50} disabled={!brain.on} set={(n) => put({ brain: { ...brain, fixes_per_day: n } })} />
+        <Opt k="librarian.on">
+          <input type="checkbox" className="check" checked={lib.on} aria-label={t("settings.librarian")} onChange={(e) => put({ librarian: { ...lib, on: e.target.checked } })} />
+        </Opt>
+        <TextOpt k="librarian.at" type="time" now={lib.at} disabled={!lib.on} ok={(v) => /^\d\d:\d\d$/.test(v)} set={(at) => put({ librarian: { ...lib, at } })} />
+      </div>
+      <h3 className="set-sub">{t("settings.brainSessions")}</h3>
+      <div className="boxed set-fields">
+        <Opt k="prompt_notes.on">
+          <input type="checkbox" className="check" checked={notes.on} onChange={(e) => put({ prompt_notes: { ...notes, on: e.target.checked } })} />
+        </Opt>
+        <NumberOpt k="prompt_notes.max" now={notes.max} lo={1} hi={10} disabled={!notes.on} set={(n) => put({ prompt_notes: { ...notes, max: n } })} />
+      </div>
+      <Advanced n={15}>
+        <NumberOpt k="brain.index_kb" now={brain.index_kb} lo={2} hi={24} set={(n) => put({ brain: { ...brain, index_kb: n } })} />
+        <NumberOpt k="librarian.notes_per_day" now={lib.notes_per_day} lo={1} hi={200} set={(n) => put({ librarian: { ...lib, notes_per_day: n } })} />
+        <NumberOpt k="librarian.idle_weeks" now={lib.idle_weeks} lo={2} hi={104} set={(n) => put({ librarian: { ...lib, idle_weeks: n } })} />
+        <NumberOpt k="prompt_notes.min_score" now={notes.min_score} lo={2} hi={50} step={0.5} whole={false} set={(n) => put({ prompt_notes: { ...notes, min_score: n } })} />
+        <NumberOpt k="prompt_notes.best_share" now={Math.round(notes.best_share * 100)} lo={10} hi={100} step={5}
+          set={(n) => put({ prompt_notes: { ...notes, best_share: n / 100 } })} />
+        <Opt k="note_use.search_off">
+          <input type="checkbox" className="check" checked={use.search_off} onChange={(e) => put({ note_use: { ...use, search_off: e.target.checked } })} />
+        </Opt>
+        <NumberOpt k="note_use.search_weight" now={Math.round(use.search_weight * 100)} lo={1} hi={50} disabled={use.search_off}
+          set={(n) => put({ note_use: { ...use, search_weight: n / 100 } })} />
+        <NumberOpt k="note_use.unused_weeks" now={use.unused_weeks} lo={1} hi={52} set={(n) => put({ note_use: { ...use, unused_weeks: n } })} />
+        <NumberOpt k="note_use.repeat_score" now={use.repeat_score} lo={10} hi={500} step={5} set={(n) => put({ note_use: { ...use, repeat_score: n } })} />
+        <NumberOpt k="note_use.half_life_weeks" now={use.half_life_weeks} lo={1} hi={104} set={(n) => put({ note_use: { ...use, half_life_weeks: n } })} />
+        <NumberOpt k="note_use.ignored_after" now={use.ignored_after} lo={1} hi={100} set={(n) => put({ note_use: { ...use, ignored_after: n } })} />
+        <TextOpt k="strange.model" now={s.strange.model} placeholder="sonnet" set={(model) => put({ strange: { ...s.strange, model } })} />
+        <TextOpt k="strange.effort" now={s.strange.effort} set={(effort) => put({ strange: { ...s.strange, effort } })} />
+      </Advanced>
+    </Section>
   );
 }
 
-// NoteUseFields are how Trust measures whether the notes of the brain serve: after how many weeks without a task that
-// received it a note counts as unused, from what score a finding of the reviewer repeats a note, after how many weeks a
-// note's marks weigh half, whether and how much the search moves a note by its utility, and after how many tasks a note
-// nobody used counts as ignored.
-function NoteUseFields({ use, save }: { use: NoteUseSettings; save: Save }) {
-  const put = (next: NoteUseSettings) => save("/settings", { note_use: next }, t("settings.saved"));
-  return (
-    <>
-      <NumberField label={t("settings.noteUseWeeks")} desc={t("settings.noteUseWeeksDesc")} now={use.unused_weeks} lo={1} hi={52}
-        set={(n) => put({ ...use, unused_weeks: n })} />
-      <NumberField label={t("settings.noteUseScore")} desc={t("settings.noteUseScoreDesc")} now={use.repeat_score} lo={10} hi={500} step={5}
-        set={(n) => put({ ...use, repeat_score: n })} />
-      <NumberField label={t("settings.noteUseHalfLife")} desc={t("settings.noteUseHalfLifeDesc")} now={use.half_life_weeks} lo={1} hi={104}
-        set={(n) => put({ ...use, half_life_weeks: n })} />
-      <NumberField label={t("settings.noteUseIgnored")} desc={t("settings.noteUseIgnoredDesc")} now={use.ignored_after} lo={1} hi={100}
-        set={(n) => put({ ...use, ignored_after: n })} />
-      <Field label={t("settings.noteUseSearch")} desc={t("settings.noteUseSearchDesc")}>
-        <input type="checkbox" className="check" checked={!use.search_off} onChange={(e) => put({ ...use, search_off: !e.target.checked })} />
-      </Field>
-      {!use.search_off && (
-        <NumberField label={t("settings.noteUseWeight")} desc={t("settings.noteUseWeightDesc")} now={Math.round(use.search_weight * 100)} lo={1} hi={50}
-          set={(n) => put({ ...use, search_weight: n / 100 })} />
-      )}
-    </>
-  );
-}
-
-// LibrarianFields are how the librarian keeps the brain each day: whether it runs, at what time, how many notes its
-// agents look at on each shelf, and after how many weeks unused it archives a note.
-function LibrarianFields({ lib, save }: { lib: LibrarianSettings; save: Save }) {
-  const put = (next: LibrarianSettings) => save("/settings", { librarian: next }, t("settings.saved"));
-  const [at, setAt] = useState<string>();
-  return (
-    <>
-      <Field label={t("settings.librarian")} desc={t("settings.librarianDesc")}>
-        <input type="checkbox" className="check" checked={lib.on} aria-label={t("settings.librarian")} onChange={(e) => put({ ...lib, on: e.target.checked })} />
-      </Field>
-      {lib.on && (
-        <>
-          <Field label={t("settings.librarianAt")} desc={t("settings.librarianAtDesc")}>
-            <input
-              className="input live-number"
-              type="time"
-              value={at ?? lib.at}
-              aria-label={t("settings.librarianAt")}
-              onChange={(e) => setAt(e.target.value)}
-              onBlur={() => {
-                const next = at;
-                setAt(undefined);
-                if (next && /^\d\d:\d\d$/.test(next) && next !== lib.at) put({ ...lib, at: next });
-              }}
-            />
-          </Field>
-          <NumberField label={t("settings.librarianNotes")} desc={t("settings.librarianNotesDesc")} now={lib.notes_per_day} lo={1} hi={200}
-            set={(n) => put({ ...lib, notes_per_day: n })} />
-          <NumberField label={t("settings.librarianIdle")} desc={t("settings.librarianIdleDesc")} now={lib.idle_weeks} lo={2} hi={104}
-            set={(n) => put({ ...lib, idle_weeks: n })} />
-        </>
-      )}
-    </>
-  );
-}
-
-// NumberField is a number the user types, kept between lo and hi, whole unless step says otherwise, saved once they
-// leave the field.
-function NumberField(p: { label: string; desc: string; now: number; lo: number; hi: number; step?: number; set: (n: number) => void }) {
+// NumberOpt is a setting the user types a number for, kept between lo and hi, whole unless whole is false, saved
+// once they leave the field.
+function NumberOpt(p: { k: string; now: number; lo: number; hi: number; step?: number; whole?: boolean; disabled?: boolean; set: (n: number) => void }) {
   const [draft, setDraft] = useState<string>();
   return (
-    <Field label={p.label} desc={p.desc}>
+    <Opt k={p.k}>
       <input
         className="input live-number"
         type="number"
         min={p.lo}
         max={p.hi}
         step={p.step}
+        disabled={p.disabled}
         value={draft ?? String(p.now)}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
-          const n = Math.round(Math.min(Math.max(Number(draft ?? "") || p.now, p.lo), p.hi));
+          const typed = draft === undefined || draft.trim() === "" ? NaN : Number(draft);
           setDraft(undefined);
+          if (Number.isNaN(typed)) return;
+          const n = Math.min(Math.max(p.whole === false ? typed : Math.round(typed), p.lo), p.hi);
           if (n !== p.now) p.set(n);
         }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
-    </Field>
+    </Opt>
   );
 }
 
-// AloneSection is whether the factory works alone: the switch, whether it pulls the manual tasks too, whether the
-// issues of Linear come in automatic, and where an automatic task goes while its computer is off.
+// TextOpt is a setting the user writes, saved once they leave the field when ok takes it.
+function TextOpt(p: { k: string; now: string; type?: string; placeholder?: string; mono?: boolean; disabled?: boolean; ok?: (v: string) => boolean; set: (v: string) => void }) {
+  const [draft, setDraft] = useState<string>();
+  return (
+    <Opt k={p.k}>
+      <input
+        className={"input live-number" + (p.mono ? " mono" : "")}
+        type={p.type}
+        value={draft ?? p.now}
+        placeholder={p.placeholder}
+        disabled={p.disabled}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const v = (draft ?? p.now).trim();
+          setDraft(undefined);
+          if (v !== p.now && (!p.ok || p.ok(v))) p.set(v);
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+    </Opt>
+  );
+}
+
+// AloneSection is what the factory does on its own: the switch, whether it pulls the manual tasks too, whether the
+// issues of Linear come in automatic, where an automatic task goes while its computer is off, whether agents fix the
+// CI of their pull requests, which decisions it asks about, and the share of the plan past which it starts nothing.
 function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
   const a = s.autostart;
   const { data: machines } = useData<Machine[]>("/machines");
+  const { data: status } = useData<Status>("/status");
   const put = (next: Partial<typeof a>) => save("/settings", { autostart: { ...a, ...next } }, t("settings.saved"));
   const others = (machines || []).filter((m) => m.slots > 0 || m.updating);
+  const decide = s.pull_decisions;
+  const plan = status?.plan;
+  const cap = (p?: number) => (p ? p + " %" : t("settings.planNever"));
   return (
-    <Section title={t("factory.title")} desc={t("factory.settingsDesc")}>
-      <div className="boxed set-fields" style={{ marginBottom: 18 }}>
-        <Field label={t("factory.switch")} desc={t("factory.switchDesc")}>
-          <input type="checkbox" className="check" checked={a.on} onChange={(e) => put({ on: e.target.checked })} />
-        </Field>
-        <Field label={t("factory.manual")} desc={t("factory.manualDesc")}>
-          <input type="checkbox" className="check" checked={a.manual} onChange={(e) => put({ manual: e.target.checked })} />
-        </Field>
-        <Field label={t("factory.linear")} desc={t("factory.linearDesc")}>
-          <input type="checkbox" className="check" checked={a.linear} onChange={(e) => put({ linear: e.target.checked })} />
-        </Field>
-        <Field label={t("factory.fallback")} desc={t("factory.fallbackDesc")}>
-          <Select
-            value={a.fallback}
-            onChange={(v) => put({ fallback: v })}
-            label={t("factory.fallback")}
-            options={[
-              { value: "", label: t("factory.fallbackNone") },
-              { value: "server", label: t("start.server") },
-              ...others.map((m) => ({ value: m.name, label: m.name })),
-            ]}
-          />
-        </Field>
+    <>
+      <Section title={t("factory.title")} desc={t("factory.settingsDesc")}>
+        <div className="boxed set-fields">
+          <Opt k="autostart.on">
+            <input type="checkbox" className="check" checked={a.on} onChange={(e) => put({ on: e.target.checked })} />
+          </Opt>
+          <Opt k="autostart.manual">
+            <input type="checkbox" className="check" checked={a.manual} disabled={!a.on} onChange={(e) => put({ manual: e.target.checked })} />
+          </Opt>
+          <Opt k="autostart.linear">
+            <input type="checkbox" className="check" checked={a.linear} onChange={(e) => put({ linear: e.target.checked })} />
+          </Opt>
+          <Opt k="autostart.fallback">
+            <Select
+              value={a.fallback}
+              onChange={(v) => put({ fallback: v })}
+              label={t("factory.fallback")}
+              options={[
+                { value: "", label: t("factory.fallbackNone") },
+                { value: "server", label: t("start.server") },
+                ...others.map((m) => ({ value: m.name, label: m.name })),
+              ]}
+            />
+          </Opt>
+        </div>
+      </Section>
+      <Section title={t("settings.onItsOwn")} desc={t("settings.onItsOwnDesc")}>
+        <div className="boxed set-fields">
+          <Opt k="ci_fix">
+            <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
+          </Opt>
+          <Opt k="pull_decisions.on">
+            <input
+              type="checkbox"
+              className="check"
+              checked={decide.on}
+              onChange={(e) => save("/settings", { pull_decisions: { ...decide, on: e.target.checked } }, t("settings.saved"))}
+            />
+          </Opt>
+          <Opt k="pull_decisions.kinds">
+            <span className="set-kinds">
+              {(decide.all || ["product", "design", "technical"]).map((k) => {
+                const on = decide.kinds.includes(k);
+                return (
+                  <label key={k} className="set-kind">
+                    <input
+                      type="checkbox"
+                      className="check"
+                      checked={on}
+                      disabled={!decide.on || (on && decide.kinds.length === 1)}
+                      onChange={() =>
+                        save("/settings", { pull_decisions: { on: true, kinds: on ? decide.kinds.filter((x) => x !== k) : [...decide.kinds, k] } }, t("settings.saved"))
+                      }
+                    />
+                    {t(("pd.kind." + k) as Key)}
+                  </label>
+                );
+              })}
+            </span>
+          </Opt>
+        </div>
+      </Section>
+      <Section title={t("settings.planCaps")} desc={t("settings.planCapsDesc")}>
+        <div className="boxed set-fields">
+          <Field label={t("settings.planFive")}>
+            <span className="tag">{plan ? cap(plan.five_hour_pause_percent) : "…"}</span>
+          </Field>
+          <Field label={t("settings.planWeek")}>
+            <span className="tag">{plan ? cap(plan.week_pause_percent) : "…"}</span>
+          </Field>
+        </div>
+      </Section>
+    </>
+  );
+}
+
+// RoutinesSection is what the factory does on a schedule or when something happens: the scheduled tasks and the
+// guards, each with whether it is on, which Work keeps and edits.
+function RoutinesSection() {
+  const { data: list } = useData<Schedule[]>("/schedules");
+  const { data: guards } = useData<Guard[]>("/guards");
+  const open = (q: string) => link("/tasks?tab=schedules" + q);
+  const state = (on: boolean) => <span className={"tag" + (on ? "" : " faint")}>{on ? t("opt.on") : t("opt.off")}</span>;
+  return (
+    <>
+      <Section
+        title={t("sched.title")}
+        desc={t("settings.schedulesDesc")}
+        action={
+          <a className="btn" {...open("&schedule=new")}>
+            <Plus size={14} /> {t("sched.newSchedule")}
+          </a>
+        }
+      >
+        <div className="boxed">
+          {!list && <Skeleton rows={1} />}
+          {list?.length === 0 && <div className="row tall faint">{t("settings.schedulesNone")}</div>}
+          {list?.map((x) => (
+            <a key={x.id} className="row tall hoverable" {...open("&schedule=" + encodeURIComponent(x.id))}>
+              <CalendarClock size={15} className="lead faint" />
+              <span className="lines">
+                <span className="title">{x.name}</span>
+                <span className="sub">
+                  {x.repo} · {whenText(x.when)}
+                </span>
+              </span>
+              <span className="end">
+                {state(x.on)}
+                <ChevronRight size={14} className="faint" />
+              </span>
+            </a>
+          ))}
+        </div>
+      </Section>
+      <Section
+        title={t("guard.title")}
+        desc={t("settings.guardsDesc")}
+        action={
+          <a className="btn" {...open("&guard=new")}>
+            <Plus size={14} /> {t("sched.newGuard")}
+          </a>
+        }
+      >
+        <div className="boxed">
+          {!guards && <Skeleton rows={1} />}
+          {guards?.length === 0 && <div className="row tall faint">{t("settings.guardsNone")}</div>}
+          {guards?.map((g) => (
+            <a key={g.id} className="row tall hoverable" {...open("&guard=" + encodeURIComponent(g.id))}>
+              <ShieldAlert size={15} className="lead faint" />
+              <span className="lines">
+                <span className="title">{g.name}</span>
+                <span className="sub">{g.repos.length ? g.repos.join(", ") : t("guard.when.everyRepo")}</span>
+              </span>
+              <span className="end">
+                {state(g.on)}
+                <ChevronRight size={14} className="faint" />
+              </span>
+            </a>
+          ))}
+        </div>
+      </Section>
+    </>
+  );
+}
+
+// AutoMergeSection is which repositories have kamar merge the pull requests of their tasks on its own, each set on
+// its repository's page.
+function AutoMergeSection({ s }: { s: SettingsData }) {
+  return (
+    <Section title={t("settings.pageAutomerge")} desc={t("settings.automergeDesc", { lines: s.automerge.lines })}>
+      <div className="boxed">
+        {s.repos.length === 0 && <div className="row tall faint">{t("settings.automergeNone")}</div>}
+        {s.repos.map((r) => (
+          <a key={r.source} className="row tall hoverable" {...link(repoPath(r, s.repos, "quality"))}>
+            <GitMerge size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{r.name}</span>
+              <span className="sub">
+                {r.automerge === "safe"
+                  ? t("settings.automergeOn", { lines: r.automerge_lines || s.automerge.lines })
+                  : t("settings.automergeOff")}
+              </span>
+            </span>
+            <span className="end">
+              <span className={"tag" + (r.automerge === "safe" ? "" : " faint")}>{r.automerge === "safe" ? t("opt.on") : t("opt.off")}</span>
+              <ChevronRight size={14} className="faint" />
+            </span>
+          </a>
+        ))}
       </div>
     </Section>
-  );
-}
-
-// LearnNotes is the most notes a task proposes from what it learned.
-function LearnNotes({ most, save }: { most: number; save: Save }) {
-  const [draft, setDraft] = useState<string>();
-  return (
-    <Field label={t("settings.learnNotes")} desc={t("settings.learnNotesDesc")}>
-      <input
-        className="input live-number"
-        type="number"
-        min={1}
-        max={10}
-        value={draft ?? String(most)}
-        aria-label={t("settings.learnNotes")}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          const n = Math.min(Math.max(parseInt(draft ?? "", 10) || most, 1), 10);
-          setDraft(undefined);
-          if (n !== most) save("/settings", { learn_notes: n }, t("settings.saved"));
-        }}
-      />
-    </Field>
-  );
-}
-
-// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, in minutes.
-function ReadyEvery({ minutes, save }: { minutes: number; save: Save }) {
-  const [draft, setDraft] = useState<string>();
-  return (
-    <Field label={t("settings.readyEvery")} desc={t("settings.readyEveryDesc")}>
-      <input
-        className="input live-number"
-        type="number"
-        min={1}
-        max={1440}
-        value={draft ?? String(minutes)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          const n = Math.min(Math.max(parseInt(draft ?? "", 10) || minutes, 1), 1440);
-          setDraft(undefined);
-          if (n !== minutes) save("/settings", { ready_every: n }, t("settings.saved"));
-        }}
-      />
-    </Field>
   );
 }
 
@@ -1458,61 +1657,9 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 10 }}>
-        <Field label={t("settings.learn")} desc={t("settings.learnDesc")}>
-          <input type="checkbox" className="check" checked={s.learn} onChange={(e) => save("/settings", { learn: e.target.checked }, t("settings.saved"))} />
-        </Field>
-        {s.learn && <LearnNotes most={s.learn_notes} save={save} />}
-        {s.learn && (
-          <Field label={t("settings.reviewNotes")} desc={t("settings.reviewNotesDesc")}>
-            <input
-              type="checkbox"
-              className="check"
-              checked={s.review_notes}
-              onChange={(e) => save("/settings", { review_notes: e.target.checked }, t("settings.saved"))}
-            />
-          </Field>
-        )}
-        <Field label={t("settings.ciFix")} desc={t("settings.ciFixDesc")}>
-          <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
-        </Field>
-        <Field label={t("settings.pullDecisions")} desc={t("settings.pullDecisionsDesc")}>
-          <input
-            type="checkbox"
-            className="check"
-            checked={s.pull_decisions.on}
-            onChange={(e) => save("/settings", { pull_decisions: { ...s.pull_decisions, on: e.target.checked } }, t("settings.saved"))}
-          />
-        </Field>
-        {s.pull_decisions.on && (
-          <Field label={t("settings.pullDecisionsKinds")} desc={t("settings.pullDecisionsKindsDesc")}>
-            <span className="set-kinds">
-              {(s.pull_decisions.all || ["product", "design", "technical"]).map((k) => {
-                const on = s.pull_decisions.kinds.includes(k);
-                return (
-                  <label key={k} className="set-kind">
-                    <input
-                      type="checkbox"
-                      className="check"
-                      checked={on}
-                      disabled={on && s.pull_decisions.kinds.length === 1}
-                      onChange={() =>
-                        save("/settings", { pull_decisions: { on: true, kinds: on ? s.pull_decisions.kinds.filter((x) => x !== k) : [...s.pull_decisions.kinds, k] } }, t("settings.saved"))
-                      }
-                    />
-                    {t(("pd.kind." + k) as Key)}
-                  </label>
-                );
-              })}
-            </span>
-          </Field>
-        )}
-        <LiveFields live={s.live_changes} save={save} />
-        <ReadyEvery minutes={s.ready_every} save={save} />
-        {data && data.length > 0 && (
-          <Field label={t("where.default")} desc={t("where.defaultDesc")}>
-            <MachinePicker value={s.machine} align="right" onChange={(m) => save("/settings", { machine: m || "server" }, t("settings.saved"))} />
-          </Field>
-        )}
+        <Opt k="machine">
+          <MachinePicker value={s.machine} align="right" onChange={(m) => save("/settings", { machine: m || "server" }, t("settings.saved"))} />
+        </Opt>
       </div>
       {desktop && <ThisComputer machines={data} />}
       <div className="boxed">
@@ -1541,6 +1688,10 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         ))}
         <ConnectOther />
       </div>
+      <Advanced n={2}>
+        <NumberOpt k="ready_every" now={s.ready_every} lo={1} hi={1440} set={(n) => save("/settings", { ready_every: n }, t("settings.saved"))} />
+        <NumberOpt k="oom_score_adj" now={s.oom_score_adj} lo={0} hi={1000} step={50} set={(n) => save("/settings", { oom_score_adj: n }, t("settings.saved"))} />
+      </Advanced>
     </Section>
   );
 }
@@ -1612,23 +1763,7 @@ function ConnectOther() {
 
 // ChatSection is how the conversations with Claude Code run: where, how, and what a message may carry.
 function ChatSection({ chat, save }: { chat: ChatSettings; save: Save }) {
-  const [draft, setDraft] = useState<Partial<Record<"server_slots" | "idle" | "attach_mb", string>>>({});
   const put = (next: Partial<ChatSettings>) => save("/settings", { chat: { ...chat, ...next } }, t("settings.saved"));
-  const number = (k: "server_slots" | "attach_mb", lo: number, hi: number) => (
-    <input
-      className="input live-number"
-      type="number"
-      min={lo}
-      max={hi}
-      value={draft[k] ?? String(chat[k])}
-      onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
-      onBlur={() => {
-        const n = Math.min(Math.max(parseInt(draft[k] ?? "", 10), lo), hi);
-        setDraft({ ...draft, [k]: undefined });
-        if (!Number.isNaN(n) && n !== chat[k]) put(k === "server_slots" && n === 0 ? { server_slots: -1 } : { [k]: n });
-      }}
-    />
-  );
   const modeName = (m: string) => {
     const key = ("chat.mode." + m) as Key;
     return t(key) === key ? m : t(key);
@@ -1636,30 +1771,15 @@ function ChatSection({ chat, save }: { chat: ChatSettings; save: Save }) {
   return (
     <Section title={t("nav.chat")} desc={t("chat.settings.desc")}>
       <div className="boxed set-fields">
-        <Field label={t("chat.settings.slots")} desc={t("chat.settings.slotsDesc")}>
-          {number("server_slots", 0, 32)}
-        </Field>
-        <Field label={t("chat.settings.permission")} desc={t("chat.settings.permissionDesc")}>
+        <NumberOpt k="chat.server_slots" now={chat.server_slots} lo={0} hi={32} set={(n) => put({ server_slots: n === 0 ? -1 : n })} />
+        <Opt k="chat.permission">
           <Select value={chat.permission} onChange={(m) => put({ permission: m })} options={chat.modes.map((m) => ({ value: m, label: modeName(m) }))} />
-        </Field>
-        <Field label={t("chat.settings.idle")} desc={t("chat.settings.idleDesc")}>
-          <input
-            className="input live-number"
-            value={draft.idle ?? chat.idle}
-            onChange={(e) => setDraft({ ...draft, idle: e.target.value })}
-            onBlur={() => {
-              const v = (draft.idle ?? chat.idle).trim();
-              setDraft({ ...draft, idle: undefined });
-              if (v && v !== chat.idle) put({ idle: v });
-            }}
-          />
-        </Field>
-        <Field label={t("chat.settings.attach")} desc={t("chat.settings.attachDesc")}>
-          {number("attach_mb", 1, 40)}
-        </Field>
-        <Field label={t("chat.settings.dictation")} desc={t("chat.settings.dictationDesc")}>
+        </Opt>
+        <TextOpt k="chat.idle" now={chat.idle} set={(idle) => idle && put({ idle })} />
+        <NumberOpt k="chat.attach_mb" now={chat.attach_mb} lo={1} hi={40} set={(n) => put({ attach_mb: n })} />
+        <Opt k="chat.dictation">
           <input type="checkbox" className="check" checked={chat.dictation} onChange={(e) => put({ dictation: e.target.checked })} />
-        </Field>
+        </Opt>
       </div>
     </Section>
   );
@@ -1668,8 +1788,6 @@ function ChatSection({ chat, save }: { chat: ChatSettings; save: Save }) {
 // ServerSection is the version kamar's server runs and how its updates of itself went, which kamar.yaml turns on.
 function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
   const u = s.update;
-  const [hold, setHold] = useState<string>();
-  const [machineHold, setMachineHold] = useState<string>();
   if (!u) return null;
   return (
     <Section title={t("server.title")} desc={t("server.desc")}>
@@ -1728,31 +1846,9 @@ function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
         )}
       </div>
       <div className="boxed set-fields">
-        <Field label={t("server.maxHold")} desc={t("server.maxHoldDesc")}>
-          <input
-            className="input live-number"
-            value={hold ?? u.max_hold}
-            onChange={(e) => setHold(e.target.value)}
-            onBlur={() => {
-              const v = (hold ?? u.max_hold).trim();
-              setHold(undefined);
-              if (v && v !== u.max_hold) save("/settings", { update: { max_hold: v } }, t("settings.saved"));
-            }}
-          />
-        </Field>
+        <TextOpt k="update.max_hold" now={u.max_hold} set={(v) => v && save("/settings", { update: { max_hold: v } }, t("settings.saved"))} />
         {u.machine_hold !== undefined && (
-          <Field label={t("server.machineHold")} desc={t("server.machineHoldDesc")}>
-            <input
-              className="input live-number"
-              value={machineHold ?? u.machine_hold}
-              onChange={(e) => setMachineHold(e.target.value)}
-              onBlur={() => {
-                const v = (machineHold ?? u.machine_hold ?? "").trim();
-                setMachineHold(undefined);
-                if (v && v !== u.machine_hold) save("/settings", { update: { machine_hold: v } }, t("settings.saved"));
-              }}
-            />
-          </Field>
+          <TextOpt k="update.machine_hold" now={u.machine_hold} set={(v) => v && save("/settings", { update: { machine_hold: v } }, t("settings.saved"))} />
         )}
       </div>
     </Section>
@@ -1822,8 +1918,9 @@ function Appearance() {
   );
 }
 
+// DiffSection is how the changes of a task or a pull request show: which files come folded or closed, and whether a
+// running task's follow it live. Few touch them, so they come folded.
 function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
-  const [lines, setLines] = useState<string>();
   const [gen, setGen] = useState<string>();
   const commitGen = () => {
     setGen(undefined);
@@ -1831,27 +1928,11 @@ function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
     const next = gen.split("\n").map((g) => g.trim()).filter(Boolean);
     if (next.join("\n") !== s.generated.join("\n")) save("/settings", { generated: next }, t("settings.saved"));
   };
-  const commit = () => {
-    const n = Math.round(Number(lines));
-    setLines(undefined);
-    if (lines !== undefined && lines.trim() !== "" && n >= 0 && n !== s.fold_lines) save("/settings", { fold_lines: n }, t("settings.saved"));
-  };
   return (
     <Section title={t("diff.title")} desc={t("diff.desc")}>
-      <div className="boxed set-fields">
-        <Field label={t("diff.fold")} desc={t("diff.foldDesc")}>
-          <input
-            className="input set-fold-lines"
-            type="number"
-            min={0}
-            value={lines ?? String(s.fold_lines)}
-            aria-label={t("diff.fold")}
-            onChange={(e) => setLines(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === "Enter" && commit()}
-          />
-        </Field>
-        <Field label={t("diff.generated")} desc={t("diff.generatedDesc")}>
+      <Advanced n={5}>
+        <NumberOpt k="fold_lines" now={s.fold_lines} lo={0} hi={100000} set={(n) => save("/settings", { fold_lines: n }, t("settings.saved"))} />
+        <Opt k="generated" wide>
           <textarea
             className="input mono set-generated"
             rows={6}
@@ -1861,9 +1942,53 @@ function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
             onChange={(e) => setGen(e.target.value)}
             onBlur={commitGen}
           />
-        </Field>
+        </Opt>
+        <LiveFields live={s.live_changes} save={save} />
+      </Advanced>
+    </Section>
+  );
+}
+
+// LanguageSection is the language kamar writes in for the user, and the time zone of the times they set.
+function LanguageSection({ s, save }: { s: SettingsData; save: Save }) {
+  const put = (change: Partial<SettingsData["strange"]>) => save("/settings", { strange: { ...s.strange, ...change } }, t("settings.saved"));
+  const zones = (Intl as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") || [];
+  return (
+    <Section title={t("settings.pageLanguage")} desc={t("settings.languageDesc")}>
+      <div className="boxed set-fields">
+        <TextOpt k="strange.language" now={s.strange.language} placeholder="español" set={(language) => put({ language })} />
+        <Opt k="strange.zone">
+          <ZoneField now={s.strange.zone} zones={zones} set={(zone) => put({ zone })} />
+        </Opt>
       </div>
     </Section>
+  );
+}
+
+function ZoneField({ now, zones, set }: { now: string; zones: string[]; set: (zone: string) => void }) {
+  const [draft, setDraft] = useState<string>();
+  return (
+    <>
+      <input
+        className="input"
+        list="set-zones"
+        value={draft ?? now}
+        placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone}
+        aria-label={t("settings.zone")}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const v = (draft ?? now).trim();
+          setDraft(undefined);
+          if (v !== now) set(v);
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      <datalist id="set-zones">
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+    </>
   );
 }
 

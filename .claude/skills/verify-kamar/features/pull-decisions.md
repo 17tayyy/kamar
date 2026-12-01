@@ -17,7 +17,7 @@ on with a round that changes it. Each task's reviewer is then told the decision 
   and its quick view with the same questions.
 - The answer: the proposal of the note (`GET /proposals`), the draft with "Publish on GitHub" and "Drop it", or the
   task that goes on.
-- The setting: Settings, Computers, "Ask about the decisions of pull requests" and "Which decisions"
+- The setting: Settings, Working alone (`/settings/factory`), "Ask about the decisions of pull requests" and "Which decisions"
   (`pull_decisions` in kamar.yaml).
 - The reviewer: a new task's review prompt lists the decision notes its change touches, and `get_task`'s review names
   them in `Decisions`.

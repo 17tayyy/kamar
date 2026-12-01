@@ -672,10 +672,12 @@ export interface Settings {
   problem?: string;
   projects: ProjectSetting[];
   repos: RepoSetting[];
-  linear: { label: string; every: string };
+  // linear.plan says whether a planner makes the task of each issue before its first round.
+  linear: { label: string; every: string; plan: boolean };
   notify: NotifySettings;
-  // strange.zone is the user's time zone, such as Europe/Madrid; the server's when empty.
-  strange: { zone: string };
+  // strange.zone is the user's time zone, such as Europe/Madrid, the server's when empty, and language the one kamar
+  // writes in; model and effort are of the brain's agents.
+  strange: { zone: string; language: string; model: string; effort: string };
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;
@@ -714,6 +716,29 @@ export interface Settings {
   ready_every: number;
   // chat is how the conversations with Claude Code run, defaults filled in.
   chat: ChatSettings;
+  // oom_score_adj is how soon Linux kills the agents kamar starts when memory runs out, from 0 to 1000.
+  oom_score_adj: number;
+}
+
+// SettingText is a setting in one language: its name, what changes when it is touched, its unit, and its default in
+// words where its value alone says little.
+export interface SettingText {
+  label: string;
+  desc: string;
+  unit?: string;
+  default?: string;
+}
+
+// SettingOption is one of kamar's own settings: its path in Settings, such as prompt_notes.max, the page it is on,
+// whether it goes under Advanced, whether its value is a share shown in percent, its texts and its default.
+export interface SettingOption {
+  key: string;
+  page: string;
+  advanced?: boolean;
+  percent?: boolean;
+  en: SettingText;
+  es: SettingText;
+  default: unknown;
 }
 
 export interface ChatSettings {
@@ -742,7 +767,7 @@ export interface NoteUseSettings {
   repeat_score: number;
   half_life_weeks: number;
   search_weight: number;
-  search_off?: boolean;
+  search_off: boolean;
   ignored_after: number;
 }
 

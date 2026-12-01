@@ -18,8 +18,8 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
-	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/settings"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
 )
@@ -77,139 +77,18 @@ type projectView struct {
 }
 
 type settingsView struct {
+	settings.Values
 	File     string             `json:"file"`
 	Problem  string             `json:"problem,omitempty"`
 	Projects []projectView      `json:"projects"`
 	Repos    []repoSetting      `json:"repos"`
-	Strange  config.Strange     `json:"strange"`
-	Linear   config.Linear      `json:"linear"`
-	Notify   notifyView         `json:"notify"`
 	Keys     map[string]keyView `json:"keys"`
-	// Machine is where new tasks run: "" for kamar's server, or one of the user's computers.
-	Machine string `json:"machine"`
-	// Learn says whether the agents of tasks say at the end what they learned, and LearnNotes how many notes at most.
-	Learn      bool `json:"learn"`
-	LearnNotes int  `json:"learn_notes"`
-	// ReviewNotes says whether a reviewer judges what tasks learned, and kamar keeps on its own the notes it approves.
-	ReviewNotes bool `json:"review_notes"`
-	// CIFix says whether a task's agent fixes its pull request's failing CI on its own.
-	CIFix bool `json:"ci_fix"`
-	// Brain is how kamar keeps the brain true: on its own unless off, with at most so many fixes a day.
-	Brain brainUpkeepView `json:"brain"`
 	// Update is the version that runs, and how kamar's updates of itself went.
 	Update *upgrade.Status `json:"update,omitempty"`
 	// AutoMerge is what a repository's automerge keeps to when it says nothing else.
 	AutoMerge automergeDefaults `json:"automerge"`
 	// Deps are the dependency files a repository's ready worktree runs its setup again for, when it says none.
 	Deps []string `json:"deps"`
-	// ReadyEvery is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
-	ReadyEvery int `json:"ready_every"`
-	// Chat is how the conversations with Claude Code run, as they run now, defaults filled in.
-	Chat chatView `json:"chat"`
-	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
-	OOMScore int `json:"oom_score_adj"`
-	// FoldLines is how many lines a file's diff may have before the web folds it, 0 for no limit.
-	FoldLines int `json:"fold_lines"`
-	// Generated are the globs of the files the web closes by default.
-	Generated []string `json:"generated"`
-	// Live is how the Changes of a running task follow its worktree, as it runs now, defaults filled in.
-	Live liveView `json:"live_changes"`
-	// PromptNotes is how many notes each message of the user brings to a Claude Code session, defaults filled in.
-	PromptNotes promptNotesView `json:"prompt_notes"`
-	// NoteUse is how Trust measures whether the notes of the brain serve, defaults filled in.
-	NoteUse config.NoteUse `json:"note_use"`
-	// Librarian is how the librarian keeps the brain each day, defaults filled in.
-	Librarian librarianSettings `json:"librarian"`
-	// InboxReview is how the review of the inbox puts alike things together, defaults filled in.
-	InboxReview config.InboxReview `json:"inbox_review"`
-	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
-	PullDecisions pullDecisionsView `json:"pull_decisions"`
-	// Autostart is whether the factory works alone, which tasks it starts on its own and where while their computer is off.
-	Autostart config.Autostart `json:"autostart"`
-	// ErrorTrackers are where the guards of new errors read them, with the kinds of tracker kamar reads.
-	ErrorTrackers []config.ErrorTracker `json:"error_trackers"`
-	TrackerKinds  []string              `json:"tracker_kinds"`
-}
-
-// pullDecisionsView is whether kamar asks about the decisions of pull requests, and of which kinds, of All.
-type pullDecisionsView struct {
-	On    bool     `json:"on"`
-	Kinds []string `json:"kinds"`
-	All   []string `json:"all,omitempty"`
-}
-
-// liveView is how often, in seconds, the worktree of a running task is read for its Changes, and the most megabytes
-// of diffs they carry; none when off.
-type liveView struct {
-	On    bool `json:"on"`
-	Every int  `json:"every"`
-	MaxMB int  `json:"max_mb"`
-}
-
-// promptNotesView is how many notes of the brain a message of the user brings at most, and from what score; none
-// when off.
-type promptNotesView struct {
-	On        bool    `json:"on"`
-	Max       int     `json:"max"`
-	MinScore  float64 `json:"min_score"`
-	BestShare float64 `json:"best_share"`
-}
-
-type chatView struct {
-	ServerSlots int      `json:"server_slots"`
-	Permission  string   `json:"permission"`
-	Idle        string   `json:"idle"`
-	AttachMB    int      `json:"attach_mb"`
-	Dictation   *bool    `json:"dictation"`
-	Modes       []string `json:"modes"`
-}
-
-// librarianSettings is how the librarian keeps the brain each day, defaults filled in.
-type librarianSettings struct {
-	On          bool   `json:"on"`
-	At          string `json:"at"`
-	NotesPerDay int    `json:"notes_per_day"`
-	IdleWeeks   int    `json:"idle_weeks"`
-}
-
-type brainUpkeepView struct {
-	On          bool `json:"on"`
-	FixesPerDay int  `json:"fixes_per_day"`
-	IndexKB     int  `json:"index_kb"`
-}
-
-type notifyView struct {
-	config.Notify
-	Kinds          []string `json:"kinds"`
-	DefaultContact string   `json:"default_contact"`
-	Ready          bool     `json:"ready"`
-	// Release is when kamar tells about the next releases, defaults filled in.
-	Release releaseNotifyView `json:"release"`
-}
-
-// releaseNotifyView is when kamar tells about the next releases: on Day at At each week, none when Day is off, and
-// past Pulls pull requests or Days days, never when 0.
-type releaseNotifyView struct {
-	Day   string `json:"day"`
-	At    string `json:"at"`
-	Pulls int    `json:"pulls"`
-	Days  int    `json:"days"`
-}
-
-func releaseNotifyOf(r config.ReleaseNotify) releaseNotifyView {
-	v := releaseNotifyView{Day: config.ReleaseWeeklyOff, At: config.DefaultReleaseAt, Pulls: r.PullsOver(), Days: r.DaysOver()}
-	if w, on := r.Weekly(); on {
-		v.Day, v.At = w.Days[0], w.At
-	} else if r.At != "" {
-		v.At = r.At
-	}
-	return v
-}
-
-// notifyIn is what the apps send of the notifications; a release left out keeps the one kamar.yaml has.
-type notifyIn struct {
-	config.Notify
-	Release *config.ReleaseNotify `json:"release"`
 }
 
 // whoCache keeps whose each key is for a while, so that opening the settings does not ask GitHub and Linear each time.
@@ -227,29 +106,9 @@ type whoSeen struct {
 
 func (s *Server) settingsNow(ctx context.Context) settingsView {
 	c := s.Config.Get()
-	v := settingsView{File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
-		Brain:  brainUpkeepView{On: !c.Brain.Off, FixesPerDay: max(c.Brain.FixesPerDay, 0), IndexKB: c.Brain.IndexBytes() >> 10},
-		Linear: c.Linear, Keys: map[string]keyView{}, AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines},
-		Deps: config.DefaultDeps, ReadyEvery: int(c.ReadyInterval() / time.Minute),
-		Notify: notifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact, Ready: s.PushKeys != nil,
-			Release: releaseNotifyOf(c.Notify.Release)},
-		Chat: chatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: c.Chat.Quiet().String(), AttachMB: c.Chat.AttachLimit() >> 20,
-			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
-		PromptNotes: promptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
-			BestShare: c.PromptNotes.Share()},
-		NoteUse: config.NoteUse{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),
-			SearchWeight: config.NoteUse{SearchWeight: c.NoteUse.SearchWeight}.Weight(), SearchOff: c.NoteUse.SearchOff, IgnoredAfter: c.NoteUse.Ignored()},
-		Live:        liveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
-		Librarian:   librarianSettings{On: !c.Librarian.Off, At: c.Librarian.Time(), NotesPerDay: c.Librarian.Notes(), IdleWeeks: c.Librarian.Idle()},
-		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
-		PullDecisions: pullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
-	if v.Notify.Off == nil {
-		v.Notify.Off = []string{}
-	}
-	if v.ErrorTrackers == nil {
-		v.ErrorTrackers = []config.ErrorTracker{}
-	}
+	v := settingsView{Values: settings.Of(c), File: shown(s.Config.Path()), Repos: make([]repoSetting, len(c.Repos)), Keys: map[string]keyView{},
+		AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines}, Deps: config.DefaultDeps}
+	v.Notify.Ready = s.PushKeys != nil
 	v.Projects = []projectView{}
 	for _, name := range c.ProjectNames() {
 		pv := projectView{Name: name, Author: c.ProjectNamed(name).Author, Repos: []string{}}
@@ -453,399 +312,41 @@ func (s *Server) changeSettings(w http.ResponseWriter, r *http.Request, change f
 }
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Strange *config.Strange        `json:"strange"`
-		Linear  *config.Linear         `json:"linear"`
-		Notify  *notifyIn              `json:"notify"`
-		Machine *string                `json:"machine"`
-		Learn   *bool                  `json:"learn"`
-		LearnN  *int                   `json:"learn_notes"`
-		Review  *bool                  `json:"review_notes"`
-		CIFix   *bool                  `json:"ci_fix"`
-		Brain   *brainUpkeepView       `json:"brain"`
-		Chat    *chatView              `json:"chat"`
-		OOM     *int                   `json:"oom_score_adj"`
-		Fold    *int                   `json:"fold_lines"`
-		Gen     *[]string              `json:"generated"`
-		Live    *liveView              `json:"live_changes"`
-		Prompt  *promptNotesView       `json:"prompt_notes"`
-		Use     *config.NoteUse        `json:"note_use"`
-		Library *librarianSettings     `json:"librarian"`
-		Ready   *int                   `json:"ready_every"`
-		Decide  *pullDecisionsView     `json:"pull_decisions"`
-		Inbox   *config.InboxReview    `json:"inbox_review"`
-		Alone   *config.Autostart      `json:"autostart"`
-		Errors  *[]config.ErrorTracker `json:"error_trackers"`
-		Update  *struct {
-			MaxHold     *string `json:"max_hold"`
-			MachineHold *string `json:"machine_hold"`
-		} `json:"update"`
-	}
+	var in settings.Change
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if in.Machine != nil {
-		m, err := s.Tools.Machine(*in.Machine)
-		if err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
-		in.Machine = &m
-	}
-	if a := in.Alone; a != nil && a.Fallback != "" && a.Fallback != config.FallbackServer {
-		m, err := s.Tools.Machine(a.Fallback)
-		if err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
-		if a.Fallback = m; m == "" {
-			a.Fallback = config.FallbackServer
-		}
-	}
-	if in.Strange != nil {
-		in.Strange.Language = clip(strings.TrimSpace(in.Strange.Language), 40)
-		in.Strange.Zone = strings.TrimSpace(in.Strange.Zone)
-		if _, err := time.LoadLocation(in.Strange.Zone); err != nil {
-			fail(w, http.StatusBadRequest, fmt.Errorf("%q is not a time zone, such as Europe/Madrid", in.Strange.Zone))
-			return
-		}
-	}
-	if in.Chat != nil {
-		if in.Chat.Permission != "" && !slices.Contains(config.PermissionModes, in.Chat.Permission) {
-			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no permission mode: say one of %s", in.Chat.Permission, strings.Join(config.PermissionModes, ", ")))
-			return
-		}
-		if d, err := time.ParseDuration(in.Chat.Idle); in.Chat.Idle != "" && (err != nil || d < time.Minute) {
-			fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time of a minute or more, such as 30m", in.Chat.Idle))
-			return
-		}
-		if in.Chat.AttachMB < 0 || in.Chat.AttachMB > config.MaxChatAttachMB {
-			fail(w, http.StatusBadRequest, fmt.Errorf("a message carries 1 to %d MB of files", config.MaxChatAttachMB))
-			return
-		}
-	}
-	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
-			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB))
-		return
-	}
-	if p := in.Prompt; p != nil && (p.Max < 1 || p.Max > config.MaxPromptNotes || p.MinScore < config.MinPromptScore || p.MinScore > config.MaxPromptScore ||
-		p.BestShare != 0 && (p.BestShare < config.MinPromptShare || p.BestShare > config.MaxPromptShare)) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a message brings 1 to %d notes, from a score of %d to %d and %g to %g of the best one's",
-			config.MaxPromptNotes, config.MinPromptScore, config.MaxPromptScore, float64(config.MinPromptShare), float64(config.MaxPromptShare)))
-		return
-	}
-	if u := in.Use; u != nil && (u.UnusedWeeks < 1 || u.UnusedWeeks > config.MaxUnusedWeeks || u.RepeatScore < 0 || u.RepeatScore > config.MaxRepeatScore ||
-		u.HalfLifeWeeks < 0 || u.HalfLifeWeeks > config.MaxHalfLifeWeeks || u.IgnoredAfter < 0 || u.IgnoredAfter > config.MaxIgnoredAfter ||
-		u.SearchWeight != 0 && (u.SearchWeight < config.MinSearchWeight || u.SearchWeight > config.MaxSearchWeight)) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a note is unused after 1 to %d weeks, a finding repeats it from a score of %d to %d, "+
-			"its marks weigh half after 1 to %d weeks, the search moves it by %g to %g of its score, and it is ignored after 1 to %d tasks",
-			config.MaxUnusedWeeks, config.MinRepeatScore, config.MaxRepeatScore, config.MaxHalfLifeWeeks, config.MinSearchWeight,
-			config.MaxSearchWeight, config.MaxIgnoredAfter))
-		return
-	}
-	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("worktrees kept ready are looked at every %d to %d minutes",
-			int(config.MinReadyEvery/time.Minute), int(config.MaxReadyEvery/time.Minute)))
-		return
-	}
-	if rv := in.Inbox; rv != nil && (rv.Batch < 2 || rv.Batch > config.MaxReviewBatch || rv.Small < 1 || rv.Small > config.MaxReviewSmall || rv.Max < 1 || rv.Max > config.MaxReviewMax || rv.Notices < 1 || rv.Notices > config.MaxReviewNotes) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the inbox review puts 2 to %d things in a batch, of pull requests of 1 to %d lines, reads 1 to %d things and sums up 1 to %d notices",
-			config.MaxReviewBatch, config.MaxReviewSmall, config.MaxReviewMax, config.MaxReviewNotes))
-		return
-	}
-	if d := in.Decide; d != nil {
-		for _, k := range d.Kinds {
-			if !slices.Contains(config.DecisionKinds, k) {
-				fail(w, http.StatusBadRequest, fmt.Errorf("%q is no kind of decision: say %s", k, strings.Join(config.DecisionKinds, ", ")))
-				return
-			}
-		}
-		if d.On && len(d.Kinds) == 0 {
-			fail(w, http.StatusBadRequest, errors.New("say at least one kind of decision to ask about, or turn it off"))
-			return
-		}
-	}
-	if u := in.Update; u != nil {
-		for _, hold := range []*string{u.MaxHold, u.MachineHold} {
-			if hold == nil {
-				continue
-			}
-			*hold = strings.TrimSpace(*hold)
-			if d, err := time.ParseDuration(*hold); *hold != "" && (err != nil || d < 0 || d > 24*time.Hour) {
-				fail(w, http.StatusBadRequest, fmt.Errorf("%q is no time from 0 to 24h, such as 15m", *hold))
-				return
-			}
-		}
-	}
-	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
-		fail(w, http.StatusBadRequest, errors.New("oom_score_adj goes from 0, for none, to 1000"))
-		return
-	}
-	if in.LearnN != nil && (*in.LearnN < 0 || *in.LearnN > config.MaxLearnNotes) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("learn_notes goes from 1 to %d, or 0 for the default", config.MaxLearnNotes))
-		return
-	}
-	if in.Fold != nil && (*in.Fold < 0 || *in.Fold > 100000) {
-		fail(w, http.StatusBadRequest, errors.New("fold_lines goes from 0, for no limit, to 100000"))
-		return
-	}
-	var gen []string
-	if in.Gen != nil {
-		for _, g := range *in.Gen {
-			if g = strings.TrimSpace(g); g != "" {
-				gen = append(gen, clip(g, 200))
-			}
-		}
-		if len(gen) > 200 {
-			fail(w, http.StatusBadRequest, errors.New("generated takes up to 200 globs"))
-			return
-		}
-		if slices.Equal(gen, config.DefaultGenerated) {
-			gen = nil
-		}
-	}
-	if l := in.Library; l != nil {
-		l.At = strings.TrimSpace(l.At)
-		if _, err := time.Parse("15:04", l.At); l.At != "" && err != nil {
-			fail(w, http.StatusBadRequest, fmt.Errorf("the librarian's time %q: write a time of day as 04:00", l.At))
-			return
-		}
-		if l.NotesPerDay < 0 || l.NotesPerDay > config.MaxLibrarianNotes {
-			fail(w, http.StatusBadRequest, fmt.Errorf("the librarian looks at 1 to %d notes a day, or 0 for the default", config.MaxLibrarianNotes))
-			return
-		}
-		if l.IdleWeeks != 0 && (l.IdleWeeks < config.MinIdleWeeks || l.IdleWeeks > config.MaxIdleWeeks) {
-			fail(w, http.StatusBadRequest, fmt.Errorf("the librarian archives after %d to %d weeks unused, or 0 for the default", config.MinIdleWeeks, config.MaxIdleWeeks))
-			return
-		}
-	}
-	if b := in.Brain; b != nil && b.IndexKB != 0 && (b.IndexKB < config.MinIndexKB || b.IndexKB > config.MaxIndexKB) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("each shelf's index takes %d to %d KB", config.MinIndexKB, config.MaxIndexKB))
-		return
-	}
 	indexWas := s.Config.Get().Brain.IndexBytes()
-	s.changeSettings(w, r, func(c *config.Config) error {
-		if in.Gen != nil {
-			c.Diff.Generated = gen
-		}
-		if in.Fold != nil {
-			c.Diff.FoldLines = *in.Fold
-			switch *in.Fold {
-			case 0:
-				c.Diff.FoldLines = -1
-			case config.DefaultFoldLines:
-				c.Diff.FoldLines = 0
-			}
-		}
-		if in.Chat != nil {
-			was := c.Chat
-			slots := in.Chat.ServerSlots
-			if slots == 0 {
-				slots = -1
-			}
-			if slots == config.DefaultChatSlots {
-				slots = 0
-			}
-			c.Chat = config.Chat{ServerSlots: min(slots, 32), Permission: in.Chat.Permission, Idle: strings.TrimSpace(in.Chat.Idle)}
-			switch in.Chat.AttachMB {
-			case 0:
-				c.Chat.AttachMB = was.AttachMB
-			case config.DefaultChatAttachMB:
-			default:
-				c.Chat.AttachMB = in.Chat.AttachMB
-			}
-			switch {
-			case in.Chat.Dictation == nil:
-				c.Chat.Dictation = was.Dictation
-			case !*in.Chat.Dictation:
-				c.Chat.Dictation = in.Chat.Dictation
-			}
-		}
-		if u := in.Update; u != nil && u.MaxHold != nil {
-			c.Update.MaxHold = *u.MaxHold
-			if d, err := time.ParseDuration(*u.MaxHold); err == nil && d == config.DefaultUpdateHold {
-				c.Update.MaxHold = ""
-			}
-		}
-		if u := in.Update; u != nil && u.MachineHold != nil {
-			c.Update.MachineHold = *u.MachineHold
-			if d, err := time.ParseDuration(*u.MachineHold); err == nil && d == config.DefaultMachineHold {
-				c.Update.MachineHold = ""
-			}
-		}
-		if in.OOM != nil {
-			c.OOMScore = in.OOM
-			if *in.OOM == config.DefaultOOMScore {
-				c.OOMScore = nil
-			}
-		}
-		if rv := in.Inbox; rv != nil {
-			def := config.InboxReview{}.Filled()
-			c.Review = config.InboxReview{}
-			if rv.Batch != def.Batch {
-				c.Review.Batch = rv.Batch
-			}
-			if rv.Small != def.Small {
-				c.Review.Small = rv.Small
-			}
-			if rv.Max != def.Max {
-				c.Review.Max = rv.Max
-			}
-			if rv.Notices != def.Notices {
-				c.Review.Notices = rv.Notices
-			}
-		}
-		if n := in.Ready; n != nil {
-			c.ReadyEvery = ""
-			if every := time.Duration(*n) * time.Minute; every != config.DefaultReadyEvery {
-				c.ReadyEvery = fmt.Sprintf("%dm", *n)
-			}
-		}
-		if l := in.Live; l != nil {
-			c.Live = config.LiveChanges{Off: !l.On}
-			if every := time.Duration(l.Every) * time.Second; every != config.DefaultLiveEvery {
-				c.Live.Every = every.String()
-			}
-			if l.MaxMB != config.DefaultLiveMB {
-				c.Live.MaxMB = l.MaxMB
-			}
-		}
-		if p := in.Prompt; p != nil {
-			c.PromptNotes = config.PromptNotes{Off: !p.On}
-			if p.Max != config.DefaultPromptNotes {
-				c.PromptNotes.Max = p.Max
-			}
-			if p.MinScore != config.DefaultPromptScore {
-				c.PromptNotes.MinScore = p.MinScore
-			}
-			if p.BestShare != 0 && p.BestShare != config.DefaultPromptShare {
-				c.PromptNotes.BestShare = p.BestShare
-			}
-		}
-		if u := in.Use; u != nil {
-			c.NoteUse = config.NoteUse{}
-			if u.UnusedWeeks != config.DefaultUnusedWeeks {
-				c.NoteUse.UnusedWeeks = u.UnusedWeeks
-			}
-			if u.RepeatScore >= config.MinRepeatScore && u.RepeatScore != config.DefaultRepeatScore {
-				c.NoteUse.RepeatScore = u.RepeatScore
-			}
-			if u.HalfLifeWeeks != config.DefaultHalfLifeWeeks {
-				c.NoteUse.HalfLifeWeeks = u.HalfLifeWeeks
-			}
-			if u.SearchWeight != config.DefaultSearchWeight {
-				c.NoteUse.SearchWeight = u.SearchWeight
-			}
-			if u.IgnoredAfter != config.DefaultIgnoredAfter {
-				c.NoteUse.IgnoredAfter = u.IgnoredAfter
-			}
-			c.NoteUse.SearchOff = u.SearchOff
-		}
-		if l := in.Library; l != nil {
-			c.Librarian = config.Librarian{Off: !l.On}
-			if l.At != config.DefaultLibrarianAt {
-				c.Librarian.At = l.At
-			}
-			if l.NotesPerDay != config.DefaultLibrarianNotes {
-				c.Librarian.NotesPerDay = l.NotesPerDay
-			}
-			if l.IdleWeeks != config.DefaultIdleWeeks {
-				c.Librarian.IdleWeeks = l.IdleWeeks
-			}
-		}
-		if d := in.Decide; d != nil {
-			c.PullDecisions = config.PullDecisions{Off: !d.On}
-			if kinds := slices.Compact(slices.Sorted(slices.Values(d.Kinds))); len(kinds) > 0 && !slices.Equal(kinds, slices.Sorted(slices.Values(config.DefaultDecisionKinds))) {
-				c.PullDecisions.Kinds = kinds
-			}
-		}
-		if in.Alone != nil {
-			c.Autostart = *in.Alone
-		}
-		if in.Errors != nil {
-			c.Errors = nil
-			for _, e := range *in.Errors {
-				e.Name, e.URL, e.Token = strings.TrimSpace(e.Name), strings.TrimRight(strings.TrimSpace(e.URL), "/"), strings.TrimSpace(e.Token)
-				e.Project, e.Environment, e.Query, e.Every = strings.TrimSpace(e.Project), strings.TrimSpace(e.Environment), strings.TrimSpace(e.Query), strings.TrimSpace(e.Every)
-				if e.Kind == config.TrackerSentry {
-					e.Kind = ""
-				}
-				c.Errors = append(c.Errors, e)
-			}
-		}
-		if in.Strange != nil {
-			c.Strange = *in.Strange
-		}
-		if in.Linear != nil {
-			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every)}
-		}
-		if in.Notify != nil {
-			release := c.Notify.Release
-			// The next release's notices change only when they come, as from an app older than them.
-			if in.Notify.Release != nil {
-				release = config.ReleaseNotify{Day: strings.TrimSpace(in.Notify.Release.Day), At: strings.TrimSpace(in.Notify.Release.At)}
-				if p := in.Notify.Release.Pulls; p != nil && *p != config.DefaultReleasePulls {
-					release.Pulls = p
-				}
-				if d := in.Notify.Release.Days; d != nil && *d != config.DefaultReleaseDays {
-					release.Days = d
-				}
-				if release.Day == config.DefaultReleaseDay {
-					release.Day = ""
-				}
-				if release.At == config.DefaultReleaseAt {
-					release.At = ""
-				}
-			}
-			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact), Summary: strings.TrimSpace(in.Notify.Summary),
-				Release: release}
-		}
-		if in.Machine != nil {
-			c.Machine = *in.Machine
-		}
-		if in.Learn != nil {
-			c.Learn = nil
-			if !*in.Learn {
-				c.Learn = in.Learn
-			}
-		}
-		if in.LearnN != nil {
-			c.LearnNotes = 0
-			if *in.LearnN != 0 && *in.LearnN != config.DefaultLearnNotes {
-				c.LearnNotes = *in.LearnN
-			}
-		}
-		if in.Review != nil {
-			c.ReviewNotes = nil
-			if !*in.Review {
-				c.ReviewNotes = in.Review
-			}
-		}
-		if in.CIFix != nil {
-			c.CIFix = nil
-			if !*in.CIFix {
-				c.CIFix = in.CIFix
-			}
-		}
-		if in.Brain != nil {
-			kb := c.Brain.IndexKB
-			switch {
-			case in.Brain.IndexKB == config.DefaultIndexKB:
-				kb = 0
-			case in.Brain.IndexKB > 0:
-				kb = in.Brain.IndexKB
-			}
-			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: min(max(in.Brain.FixesPerDay, 0), 50), IndexKB: kb}
-		}
-		return nil
-	})
+	if err := settings.Save(s.Config, in, s.Tools.Machine); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
 	if size := s.Config.Get().Brain.IndexBytes(); size != indexWas {
 		if _, err := s.brain().Reindex(writer(r), size); err != nil {
 			log.Printf("writing the shelves' indexes again: %v", err)
 		}
 	}
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// settingOptions are kamar's own settings, what each changes in each language of the apps, and its default.
+func (s *Server) settingOptions(w http.ResponseWriter, r *http.Request) {
+	type option struct {
+		settings.Option
+		Default any `json:"default"`
+	}
+	out := make([]option, 0, len(settings.Options))
+	for _, o := range settings.Options {
+		d, err := settings.Default(o.Key)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		out = append(out, option{Option: o, Default: d})
+	}
+	reply(w, http.StatusOK, out)
 }
 
 type foundView struct {
