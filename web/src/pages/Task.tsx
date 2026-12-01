@@ -384,7 +384,7 @@ function Glance({ task, reviewed, proved, tried, findings, reveal }: { task: Tas
     {
       part: "revisor",
       icon: ShieldCheck,
-      what: r ? (findings ? tn("task.part.findingsN", findings) : r.approved ? t("review.clean") : t("activity.changesAsked")) : t("task.part.noReview"),
+      what: r ? (findings ? tn("task.part.findingsN", findings) : verdictText(task, r.approved, 0)) : t("task.part.noReview"),
     },
     { part: "actividad", icon: MessagesSquare, what: rounds.length ? tn("task.roundsN", rounds.length) : t("task.part.noActivity") },
     { part: "mas", icon: MoreHorizontal, what: more.length ? more.join(" · ") : t("task.part.noMore") },
@@ -396,13 +396,14 @@ function Glance({ task, reviewed, proved, tried, findings, reveal }: { task: Tas
         {r && (
           <span className="tk-state-review">
             {" · "}
-            <b>{t("review.reviewer")}</b> {r.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+            <b>{t("review.reviewer")}</b> {verdictText(task, r.approved, minors)}
             {rounds.length > 1 && <span className="faint"> · {t("review.round", { n: reviewed!.number })}</span>}
           </span>
         )}
       </div>
       <div className="tk-glance">
-        {rows.map((x) => (
+        {/* A task that ends with its report has proofs only when its task asked for them. */}
+        {rows.filter((x) => !(task.report_only && x.part === "pruebas" && !shown && !tried?.evidence?.length)).map((x) => (
           <a key={x.part} className="tk-glance-row" {...partLink(task.id, x.part, reveal)}>
             <x.icon size={14} className="faint" />
             <span className="tk-glance-name">{t(("task.part." + x.part) as Key)}</span>
@@ -452,6 +453,13 @@ function Written({ task }: { task: TaskView }) {
       )}
     </section>
   );
+}
+
+// verdictText is what the reviewer made of the task's change, or of its report when it ends with one.
+function verdictText(task: TaskView, approved: boolean, minors: number): string {
+  if (!approved) return t("activity.changesAsked");
+  if (task.report_only) return minors ? tn("review.reportMinors", minors) : t("review.reportClean");
+  return minors ? tn("review.minors", minors) : t("review.clean");
 }
 
 function partLink(id: string, part: Part, reveal: (p: Part) => void) {
@@ -676,7 +684,7 @@ function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; 
         <Tile icon={ShieldCheck} tone={r.approved ? "green" : "orange"} size={26} />
         <div className="tk-verdict-body">
           <div className="tk-verdict-who">
-            <b>{t("review.reviewer")}</b> {r.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+            <b>{t("review.reviewer")}</b> {verdictText(task, r.approved, minors)}
             {rounds.length > 1 && <span className="faint"> · {t("review.round", { n: round.number })}</span>}
             {r.at && <span className="faint num"> · {at(r.at)}</span>}
           </div>

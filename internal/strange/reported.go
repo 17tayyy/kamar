@@ -13,8 +13,8 @@ import (
 
 // Reported proposes, once a task that ends with its report is done, the issues of Linear its report proposes, each an
 // item the user approves or not in the Inbox: none is created before. An issue without a team goes to the team of the
-// task's repository in kamar.yaml. When the task ran again and an earlier proposal of its issues still waits, the new
-// one takes its place.
+// task's repository in kamar.yaml. When the task ran again, an earlier proposal of its issues that still waits is
+// superseded, by the new one or, when the new report proposes none, by nothing.
 func (s *Strange) Reported(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || !t.ReportOnly || t.State != store.Done || len(t.Report) == 0 {
@@ -47,6 +47,9 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 	}
 	earlier := s.issuesWaiting(t.ID)
 	if len(items) == 0 {
+		for _, e := range earlier {
+			_ = s.Store.Decide(e, store.Superseded)
+		}
 		return
 	}
 	why := fmt.Sprintf("Issues of Linear the report of task %s (%s) proposes.", t.ID, clip(firstLine(t.Text), 80))

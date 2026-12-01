@@ -143,3 +143,15 @@ func TestAReportThatRanAgainReplacesItsIssuesWaiting(t *testing.T) {
 		t.Errorf("waiting = %+v", ps)
 	}
 }
+
+func TestAReportThatRanAgainWithoutIssuesDropsThoseWaiting(t *testing.T) {
+	s, _ := setup(t)
+	task := doneReport(t, s, `{"Written":"x","Issues":[{"title":"Old","team":"OPS"}]}`)
+	s.Reported(context.Background(), task.ID)
+	s.Store.Start(task.ID)
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Written":"Nothing to do now."}`), "")
+	s.Reported(context.Background(), task.ID)
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("the issues of the old report still wait: %+v", ps)
+	}
+}
