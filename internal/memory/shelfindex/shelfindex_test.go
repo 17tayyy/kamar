@@ -3,6 +3,7 @@ package shelfindex
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestTheCoreKeepsTheOrderItsIndexGivesIt(t *testing.T) {
 	if names(Core(index, notes)) != "ask-first short-commits use-uv" {
 		t.Fatalf("a new core is not by name:\n%s", index)
 	}
-	ordered := Build(WithCore(index, []Entry{second, first}), notes, 0)
+	ordered := Build(WithCore(index, []Entry{second, first}, nil), notes, 0)
 	if names(Core(ordered, notes)) != "use-uv ask-first short-commits" || !strings.HasPrefix(ordered, "# Mine\n\nWritten by hand.\n\n"+mark(DefaultMaxBytes)+"\n"+coreLead+"- use-uv — Run Python with uv\n- ask-first") {
 		t.Errorf("the core does not take the order given, the notes it leaves out after:\n%s", ordered)
 	}
@@ -74,8 +75,43 @@ func TestTheCoreKeepsTheOrderItsIndexGivesIt(t *testing.T) {
 		t.Errorf("a new preference does not go after the ordered ones: %s", names(got))
 	}
 	mapped := Build(WithMap(ordered, "## Map\n- **Deploys** (2 notes): How it ships"), notes, 0)
-	if again := Build(WithCore(mapped, []Entry{first, second, third}), notes, 0); Map(again) != Map(mapped) || names(Core(again, notes)) != "ask-first use-uv short-commits" || Hand(again) != "# Mine\n\nWritten by hand." {
+	if again := Build(WithCore(mapped, []Entry{first, second, third}, nil), notes, 0); Map(again) != Map(mapped) || names(Core(again, notes)) != "ask-first use-uv short-commits" || Hand(again) != "# Mine\n\nWritten by hand." {
 		t.Errorf("ordering the core lost the map or what a person wrote:\n%s", again)
+	}
+}
+
+func TestTheIndexListsTheNotesTheSessionsReadMostAsFarAsTheyFit(t *testing.T) {
+	long := strings.Repeat("a description far longer than an index line should take, ", 3)
+	pref := entry("ask-first", "Ask before deploying", note.Preference)
+	var read []Entry
+	notes := []Entry{pref}
+	for i := range 400 {
+		e := entry(fmt.Sprintf("pitfall-%03d", i), long, note.Pitfall, "billing")
+		notes = append(notes, e)
+		if i%2 == 1 {
+			read = append(read, e)
+		}
+	}
+	slices.Reverse(read)
+	index := Build(WithCore("# Mine\n\nWritten by hand.\n", []Entry{pref}, append(read, pref)), notes, 0)
+	if len(index) > DefaultMaxBytes || strings.Count(index, "\n") > MaxLines {
+		t.Fatalf("the index takes %d bytes:\n%s", len(index), index)
+	}
+	// Names alone list more of them than names with a short description.
+	listed := MostRead(index, notes)
+	if len(listed) < 30 || len(listed) == len(read) || names(listed) != names(read[:len(listed)]) {
+		t.Fatalf("the most read are not listed in their order, as far as they fit (%d of %d):\n%s", len(listed), len(read), index)
+	}
+	if !strings.HasPrefix(index, "# Mine\n\nWritten by hand.\n\n"+mark(DefaultMaxBytes)+"\n## Core\n- ask-first — Ask before deploying\n## Most read\n- pitfall-399\n- pitfall-397\n") ||
+		!strings.Contains(index, search(400-len(listed))) {
+		t.Errorf("index =\n%s", index)
+	}
+	if again := Build(index, notes, 0); again != index {
+		t.Errorf("written again, the index changed:\n%s", again)
+	}
+	if gone := Build(index, slices.DeleteFunc(slices.Clone(notes), func(e Entry) bool { return e.Note.Name == "pitfall-399" }), 0); strings.Contains(gone, "pitfall-399") ||
+		!strings.Contains(gone, "## Most read\n- pitfall-397\n") {
+		t.Errorf("a note gone stays among the most read:\n%s", gone)
 	}
 }
 

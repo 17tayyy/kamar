@@ -29,8 +29,9 @@ import (
 
 // Kamar's librarian keeps each shelf of the brain once a day, in small changes. What is mechanical it writes on its
 // own, each kind as one operation of the history, to undo: the notes' keys, the descriptions of the notes given often
-// and never used, archiving what nobody used in weeks, and the shelf's map. What changes what a note says it proposes
-// on a card: merging the notes on one subject, fixing the notes to review and rewriting the notes of state.
+// and never used, archiving what nobody used in weeks, the order of the index's lists by use, and the shelf's map.
+// What changes what a note says it proposes on a card: merging the notes on one subject, fixing the notes to review and
+// rewriting the notes of state.
 
 // LibrarianRun is what the librarian did one time it ran, shelf by shelf.
 type LibrarianRun struct {
@@ -45,8 +46,8 @@ type LibrarianRun struct {
 }
 
 // ShelfKept is what the librarian did on a shelf: the notes it gave keys, those whose description it rewrote, those it
-// archived, by their path before, how many subjects its map has, how many preferences the core of its index has when it
-// ordered them by how they serve, the operations it wrote, and the card with what it
+// archived, by their path before, how many subjects its map has, how many preferences the core of its index has and how
+// many notes it lists as the ones the sessions read most, when it wrote them, the operations it wrote, and the card with what it
 // proposes, with how many merges, fixes and notes of state it holds.
 type ShelfKept struct {
 	Shelf     string   `json:"shelf"`
@@ -55,6 +56,7 @@ type ShelfKept struct {
 	Archived  []string `json:"archived,omitempty"`
 	Topics    int      `json:"topics,omitempty"`
 	Core      int      `json:"core,omitempty"`
+	Read      int      `json:"read,omitempty"`
 	Ops       []string `json:"ops,omitempty"`
 	Proposal  string   `json:"proposal,omitempty"`
 	Merges    int      `json:"merges,omitempty"`
@@ -65,7 +67,7 @@ type ShelfKept struct {
 
 // Did says whether the librarian changed or proposed anything on the shelf.
 func (k ShelfKept) Did() bool {
-	return len(k.Keys)+len(k.Described)+len(k.Archived)+k.Topics+k.Core+k.Merges+k.Fixes+k.States+len(k.Failed) > 0
+	return len(k.Keys)+len(k.Described)+len(k.Archived)+k.Topics+k.Core+k.Read+k.Merges+k.Fixes+k.States+len(k.Failed) > 0
 }
 
 // librarianState is what the librarian keeps from one run to the next: the day it last ran on its own, the version of
@@ -87,7 +89,7 @@ const (
 	OpLibrarianNotes   = "librarian"
 	OpLibrarianArchive = "librarian-archive"
 	OpLibrarianMap     = "librarian-map"
-	OpLibrarianCore    = "librarian-core"
+	OpLibrarianIndex   = "librarian-index"
 )
 
 // librarianMachine is who the history says wrote what the librarian wrote.
@@ -284,16 +286,19 @@ func (s *Strange) keepShelf(ctx context.Context, ls *librarianState, shelf strin
 			notes = slices.DeleteFunc(notes, func(l librarianNote) bool { _, gone := moved[l.file.Path]; return gone })
 		}
 	}
-	score := func(p string) float64 {
-		if u := use[p]; u != nil {
-			return u.Score
+	of := func(figure func(*noteuse.Utility) float64) func(string) float64 {
+		return func(p string) float64 {
+			if u := use[p]; u != nil {
+				return figure(u)
+			}
+			return 0
 		}
-		return 0
 	}
-	if op, n, err := b.OrderCore(librarianMachine, OpLibrarianCore, shelf, score, cfg.Brain.IndexBytes()); err != nil {
-		fail("ordering the core by use", err)
+	score, read := of(func(u *noteuse.Utility) float64 { return u.Score }), of(func(u *noteuse.Utility) float64 { return u.Read })
+	if op, core, most, err := b.OrderIndex(librarianMachine, OpLibrarianIndex, shelf, score, read, cfg.Brain.IndexBytes()); err != nil {
+		fail("ordering the index by use", err)
 	} else if op != "" {
-		kept.Core = n
+		kept.Core, kept.Read = core, most
 		kept.Ops = append(kept.Ops, op)
 	}
 	if !agents {

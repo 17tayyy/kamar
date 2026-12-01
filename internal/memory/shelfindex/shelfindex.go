@@ -180,10 +180,14 @@ func InCore(n *note.Note) bool {
 	return n != nil && n.Visibility != note.Local && kindOf(n) == note.Preference && len(n.AppliesTo) == 0
 }
 
-const coreHeading = "## Core"
+// The headings of the core and of the notes the sessions read most, which the index lists in the order it keeps.
+const (
+	coreHeading = "## Core"
+	readHeading = "## Most read"
+)
 
-// order is the core as index lists it below kamar's mark, by each note's label.
-func order(index string) []string {
+// order is the section of index under heading, below kamar's mark, by each note's label.
+func order(index, heading string) []string {
 	index = mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
 	loc := markRE.FindStringIndex(index)
 	if loc == nil {
@@ -193,7 +197,7 @@ func order(index string) []string {
 	in := false
 	for _, line := range strings.Split(index[loc[1]:], "\n") {
 		if strings.HasPrefix(line, "#") {
-			in = strings.TrimSpace(line) == coreHeading
+			in = strings.TrimSpace(line) == heading
 			continue
 		}
 		if item, ok := strings.CutPrefix(line, "- "); in && ok {
@@ -208,7 +212,7 @@ func order(index string) []string {
 // then the others, the last confirmed first.
 func Core(index string, entries []Entry) []Entry {
 	at := map[string]int{}
-	for i, l := range order(index) {
+	for i, l := range order(index, coreHeading) {
 		if _, ok := at[l]; !ok {
 			at[l] = i
 		}
@@ -227,9 +231,28 @@ func Core(index string, entries []Entry) []Entry {
 	return core
 }
 
-// WithCore is index with its core in the order of core, for Build to keep: kamar's librarian orders it by how the
-// notes serve, and the index keeps that order itself, so that every computer and kamar's server write the same.
-func WithCore(index string, core []Entry) string {
+// MostRead are the notes the index lists as the ones the sessions read most, in its order, but those of the core.
+func MostRead(index string, entries []Entry) []Entry {
+	byLabel := map[string]Entry{}
+	for _, e := range entries {
+		if e.Note != nil && e.Note.Visibility != note.Local && !InCore(e.Note) {
+			byLabel[label(e)] = e
+		}
+	}
+	var out []Entry
+	for _, l := range order(index, readHeading) {
+		if e, ok := byLabel[l]; ok {
+			out = append(out, e)
+			delete(byLabel, l)
+		}
+	}
+	return out
+}
+
+// WithCore is index with its core in the order of core and read as the notes the sessions read most, for Build to
+// keep as many as fit: kamar's librarian picks and orders them by how the notes serve, and the index keeps that order
+// itself, so that every computer and kamar's server write the same.
+func WithCore(index string, core, read []Entry) string {
 	index = strings.ReplaceAll(index, "\r\n", "\n")
 	topics, size := Map(index), MaxOf(index)
 	index = mapRE.ReplaceAllString(index, "")
@@ -244,12 +267,19 @@ func WithCore(index string, core []Entry) string {
 	for _, e := range core {
 		b.WriteString("- " + label(e) + "\n")
 	}
+	if len(read) > 0 {
+		b.WriteString(readHeading + "\n")
+		for _, e := range read {
+			b.WriteString("- " + label(e) + "\n")
+		}
+	}
 	return WithMap(b.String(), topics)
 }
 
 // Build is the index of a shelf with these notes, keeping what a person wrote in index on top and within maxBytes and
 // MaxLines; maxBytes 0 keeps the size index was written to. Below what a person wrote it has the shelf's core, the
-// preferences that hold on every turn, in the order the index had them; the map of its subjects kamar's librarian
+// preferences that hold on every turn, in the order the index had them; as many of the notes it lists as the ones the
+// sessions read most as fit, in its order; the map of its subjects kamar's librarian
 // draws, or without one its tags; and how to search the shelf for the rest. Notes kept on their computer are left out,
 // so that every computer and kamar's server write the same index. A shelf with neither notes nor lines of a person's
 // has it empty.
@@ -259,7 +289,7 @@ func Build(index string, entries []Entry, maxBytes int) string {
 	}
 	maxBytes = Clamp(maxBytes)
 	entries = slices.DeleteFunc(slices.Clone(entries), func(e Entry) bool { return e.Note == nil || e.Note.Visibility == note.Local })
-	core := Core(index, entries)
+	core, read := Core(index, entries), MostRead(index, entries)
 	hand, topics := Hand(index), Map(index)
 	if len(entries) == 0 && hand == "" {
 		return ""
@@ -275,7 +305,7 @@ func Build(index string, entries []Entry, maxBytes int) string {
 	}
 	fits := func(s string) bool { return len(s) <= maxBytes && strings.Count(s, "\n") <= MaxLines }
 	r := func(hand, about string, k, width int) string {
-		return render(hand, about, maxBytes, core, k, width, len(entries)-k)
+		return render(hand, about, maxBytes, core, k, width, nil, 0, len(entries)-k)
 	}
 	// What a person wrote stays whole while the core still fits beside it, by name at least; past that, it takes up to
 	// half the index, so that the core keeps room.
@@ -294,7 +324,19 @@ func Build(index string, entries []Entry, maxBytes int) string {
 	}
 	for _, w := range widths {
 		if fits(r(hand, about, len(core), w)) {
-			return r(hand, about, len(core), w)
+			// The room the core leaves goes to the notes the sessions read most: as many as fit, with a short
+			// description when that leaves as many.
+			best, most := r(hand, about, len(core), w), 0
+			for _, rw := range []int{min(w, readWidth), 0} {
+				j := 0
+				for j < len(read) && fits(render(hand, about, maxBytes, core, len(core), w, read[:j+1], rw, len(entries)-len(core)-j-1)) {
+					j++
+				}
+				if j > most {
+					best, most = render(hand, about, maxBytes, core, len(core), w, read[:j], rw, len(entries)-len(core)-j), j
+				}
+			}
+			return best
 		}
 	}
 	k := len(core)
@@ -332,9 +374,13 @@ func fitHand(hand string, fits func(string) bool) string {
 	return ""
 }
 
-// render writes the first k notes of the core, with descriptions of up to width characters, what the shelf is about,
-// and how to search the rest notes it does not list.
-func render(hand, about string, maxBytes int, core []Entry, k, width, rest int) string {
+// readWidth is how many characters of each description of the notes the sessions read most the index tries.
+const readWidth = 60
+
+// render writes the first k notes of the core, with descriptions of up to width characters, the notes the sessions
+// read most with descriptions of up to readW, what the shelf is about, and how to search the rest notes it does not
+// list.
+func render(hand, about string, maxBytes int, core []Entry, k, width int, read []Entry, readW, rest int) string {
 	var b strings.Builder
 	if hand != "" {
 		b.WriteString(hand + "\n\n")
@@ -344,6 +390,12 @@ func render(hand, about string, maxBytes int, core []Entry, k, width, rest int) 
 		b.WriteString(coreHeading + "\n")
 		for _, e := range core[:k] {
 			b.WriteString(line(e, width) + "\n")
+		}
+	}
+	if len(read) > 0 {
+		b.WriteString(readHeading + "\n")
+		for _, e := range read {
+			b.WriteString(line(e, readW) + "\n")
 		}
 	}
 	if about != "" {

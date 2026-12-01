@@ -151,7 +151,7 @@ func TestTheLibrarianAppliesWhatIsMechanicalAndItUndoes(t *testing.T) {
 	k := run.Shelves[0]
 	if k.Shelf != "acme" || !slices.Equal(k.Keys, []string{"projects/acme/pager-retries.md"}) ||
 		!slices.Equal(k.Described, []string{"projects/acme/deploy-order.md"}) || !slices.Equal(k.Archived, []string{"projects/acme/old-cron.md"}) ||
-		k.Topics != 2 || len(k.Ops) != 3 || k.Proposal != "" || len(k.Failed) != 0 {
+		k.Topics != 2 || k.Read != 1 || len(k.Ops) != 4 || k.Proposal != "" || len(k.Failed) != 0 {
 		t.Fatalf("the librarian did %+v", k)
 	}
 	pager := parsed(t, s.Store, "projects/acme/pager-retries.md")
@@ -191,7 +191,8 @@ func TestTheLibrarianAppliesWhatIsMechanicalAndItUndoes(t *testing.T) {
 			t.Errorf("the operation %s = %+v", op, vs)
 		}
 	}
-	if !strings.HasPrefix(k.Ops[0], OpLibrarianArchive+":") || !strings.HasPrefix(k.Ops[1], OpLibrarianNotes+":") || !strings.HasPrefix(k.Ops[2], OpLibrarianMap+":") {
+	if !strings.HasPrefix(k.Ops[0], OpLibrarianArchive+":") || !strings.HasPrefix(k.Ops[1], OpLibrarianIndex+":") ||
+		!strings.HasPrefix(k.Ops[2], OpLibrarianNotes+":") || !strings.HasPrefix(k.Ops[3], OpLibrarianMap+":") {
 		t.Errorf("the operations = %v", k.Ops)
 	}
 	if got := LibrarianRuns(s.Store, time.Time{}); len(got) != 1 || !got[0].At.Equal(run.At) {
@@ -263,7 +264,7 @@ func TestTheLibrarianKeepsWithinTheNotesOfTheDayAndThePlan(t *testing.T) {
 	}
 }
 
-func TestTheLibrarianOrdersTheCoreOfTheIndexByUse(t *testing.T) {
+func TestTheLibrarianOrdersTheIndexByUse(t *testing.T) {
 	s, _ := librarianFixture(t, config.Config{})
 	s.Held = func() string { return "the plan is at 95% of the week" }
 	pref := func(name string) string {
@@ -271,6 +272,12 @@ func TestTheLibrarianOrdersTheCoreOfTheIndexByUse(t *testing.T) {
 	}
 	for _, name := range []string{"a-confuses", "m-untouched", "z-helps"} {
 		putNote(t, s.Store, "projects/acme/"+name+".md", pref(name))
+	}
+	pitfall := func(name string) string {
+		return "---\nname: " + name + "\ndescription: What " + name + " breaks\nkind: pitfall\nscope: project:acme\nkeys: [x]\n---\n\nBody.\n"
+	}
+	for _, name := range []string{"read-once", "read-twice", "never-read"} {
+		putNote(t, s.Store, "projects/acme/"+name+".md", pitfall(name))
 	}
 	b := memory.Brain{Store: s.Store}
 	if _, err := b.Reindex("PC", 0); err != nil {
@@ -283,13 +290,20 @@ func TestTheLibrarianOrdersTheCoreOfTheIndexByUse(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Store.AddNoteReads([]store.NoteRead{{At: at, Path: "projects/acme/read-twice.md", Via: "index"},
+		{At: at, Path: "projects/acme/read-twice.md", Via: "search"}, {At: at, Path: "projects/acme/read-once.md", Via: "index"}}); err != nil {
+		t.Fatal(err)
+	}
 	run, err := s.Librarian(context.Background(), store.ByHand)
-	if err != nil || len(run.Shelves) != 1 || run.Shelves[0].Core != 3 || len(run.Shelves[0].Ops) != 1 || !strings.HasPrefix(run.Shelves[0].Ops[0], OpLibrarianCore+":") {
+	if err != nil || len(run.Shelves) != 1 || run.Shelves[0].Core != 3 || run.Shelves[0].Read != 2 || len(run.Shelves[0].Ops) != 1 || !strings.HasPrefix(run.Shelves[0].Ops[0], OpLibrarianIndex+":") {
 		t.Fatalf("the run = %+v, %v", run, err)
 	}
 	index, _ := s.Store.BrainFile("projects/acme/MEMORY.md")
 	if !strings.Contains(string(index.Content), "\n- z-helps — The user wants z-helps\n- m-untouched — The user wants m-untouched\n- a-confuses — ") {
 		t.Errorf("the core is not by use:\n%s", index.Content)
+	}
+	if !strings.Contains(string(index.Content), "\n## Most read\n- read-twice — What read-twice breaks\n- read-once — What read-once breaks\n") || strings.Contains(string(index.Content), "- never-read") {
+		t.Errorf("the notes the sessions read most are not listed, the most first, or one nobody read is:\n%s", index.Content)
 	}
 	if again, err := s.Librarian(context.Background(), store.ByHand); err != nil || len(again.Shelves) != 0 {
 		t.Errorf("a second run did %+v, %v", again, err)

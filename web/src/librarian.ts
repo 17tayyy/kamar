@@ -24,6 +24,7 @@ export function shelfSays(k: ShelfKept, w: Words): string {
   if (k.archived?.length) parts.push(w.tn("librarian.archived", k.archived.length));
   if (k.topics) parts.push(w.tn("librarian.topics", k.topics));
   if (k.core) parts.push(w.tn("librarian.core", k.core));
+  if (k.read) parts.push(w.tn("librarian.read", k.read));
   if (k.merges) parts.push(w.tn("librarian.merges", k.merges));
   if (k.fixes) parts.push(w.tn("librarian.fixes", k.fixes));
   if (k.states) parts.push(w.tn("librarian.states", k.states));
