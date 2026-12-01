@@ -683,8 +683,11 @@ func (b BrainUpkeep) Fixes() int {
 	case b.FixesPerDay > 0:
 		return min(b.FixesPerDay, 50)
 	}
-	return 5
+	return DefaultFixesPerDay
 }
+
+// DefaultFixesPerDay is how many fixes of notes an agent drafts a day unless kamar.yaml says otherwise.
+const DefaultFixesPerDay = 5
 
 // Librarian is how kamar's librarian keeps each shelf of the brain, once a day at At in the user's time zone: on its own
 // it fills the notes' keys, rewrites the descriptions of the notes given often and never used, archives what nobody

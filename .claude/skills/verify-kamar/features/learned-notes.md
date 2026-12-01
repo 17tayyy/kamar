@@ -7,7 +7,7 @@ user's preferences for all their projects and changes to notes the brain has sti
 
 ## Sub-features
 
-- The setting: Settings, "Learn from each task" and, under it, "Keep what tasks learn on their own" (`review_notes` in
+- The setting: Settings, "Learn from each task" and, under it, "Keep what tasks learn without asking you" (`review_notes` in
   kamar.yaml, on unless false).
 - The task's page: the block "What it learned", each note with "Kept in your brain" (a link to the note in Wong),
   "Dropped" with "Why: …", or "Waiting for you".
@@ -24,8 +24,8 @@ side panel; open the kept note in Wong; Trust shows how many notes kamar kept on
 
 Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V doctor` all `ok`.
 
-- Turn learning on: `$V browse learn-setting goto=/settings 'click=text=Computers' 'wait=text=Learn from each task'
-  shot=before 'click=.set-fields input.check >> nth=0' 'wait=text=Keep what tasks learn on their own' shot=after`;
+- Turn learning on: `$V browse learn-setting goto=/settings/brain 'wait=text=Learn from each task'
+  shot=before 'click=#opt-learn input.check' 'wait=#opt-review_notes input.check:not([disabled])' shot=after`;
   `$V api GET /settings` then says `"learn":true` and `"review_notes":true`.
 - Queue a task whose agent learns: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line to
   double.txt [learn]","start":true}'`, then `$V api GET /tasks/<id>` until its state is `done` (seconds).
@@ -47,4 +47,4 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.
 - `learn: false` in the launch's kamar.yaml leaves every task without notes: turn it on first.
-- The learning settings are under Settings, Computers; Trust has no route of its own to type: open it from the rail.
+- The learning settings are under Settings, What it knows, Brain; Trust has no route of its own to type: open it from the rail.
