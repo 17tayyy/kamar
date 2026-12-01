@@ -241,15 +241,22 @@ notify:
   utility, at most `note_use.search_weight` (0.2) of its score, or not at all with
   `note_use.search_off: true`; your computers keep the latest utilities at each session's end.
   A note that confused a task lately is to review in `kamar check`.
+- Each shelf's `MEMORY.md`, which every session loads, stays small: below what you write on top
+  of kamar's mark, which kamar keeps, it holds the core, the shelf's preferences that hold
+  everywhere (not only for some files), the most useful first; the shelf's map, or its tags
+  until the librarian draws one; and how to search the shelf for the rest, with `search_notes`
+  or `kamar note search`. The pitfalls and decisions on a file reach the agent as it reads or
+  edits that file. `brain.index_kb` (6) caps it, and the hooks load no more of `me/MEMORY.md`
+  than that either.
 - The librarian keeps every shelf of the brain once a day, at `librarian.at` (04:00) in your time
   zone, once the plan lets agents start, its agents looking at up to `librarian.notes_per_day`
   (20) notes of each shelf. On its own, each kind as one change of the brain's history, it fills
   the `keys` of the notes with none and brings them up to date when a note changed; rewrites the
   description of the notes given to `note_use.ignored_after` (3) tasks that nobody read or used;
   archives the notes no task was given and no session read in `librarian.idle_weeks` (8) weeks,
-  never a preference, and only once kamar has kept that long what tasks and sessions did; and
-  writes the shelf's map, its subjects with how many notes each, between marks of its own in the
-  shelf's `MEMORY.md`. What changes what a note says it proposes on one card per shelf: merging
+  never a preference, and only once kamar has kept that long what tasks and sessions did; orders
+  the core of the shelf's `MEMORY.md` by each preference's utility; and writes the shelf's map,
+  its subjects with how many notes each, between marks of its own in that `MEMORY.md`. What changes what a note says it proposes on one card per shelf: merging
   the notes on one subject (the one that stays supersedes the others, which go to the archive),
   fixing the notes the last check found to review, and rewriting a note of state as a pitfall
   or a decision, or archiving it. It tells what it did in the Inbox; the brain's Corrections

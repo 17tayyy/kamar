@@ -1,6 +1,6 @@
-// Package shelfindex writes a shelf's MEMORY.md from its notes' frontmatter: what a person wrote by hand on top, the
-// map of the shelf's subjects kamar's librarian writes, then a short line per note grouped by kind, and, past a size,
-// how many notes each tag has.
+// Package shelfindex writes a shelf's MEMORY.md, which every turn loads, from its notes' frontmatter: what a person
+// wrote by hand on top, the core of preferences that hold on every turn, the map of the shelf's subjects kamar's
+// librarian draws, and how to search the shelf for the rest, which is not listed.
 package shelfindex
 
 import (
@@ -23,13 +23,9 @@ const (
 	MaxLines        = 200
 )
 
-// widths are how many characters of each description the index tries, the most first: it takes the widest at which
-// every pitfall, decision and preference fits, and fills what is left with the other notes at that width; 0 leaves
-// descriptions out.
+// widths are how many characters of each description of the core the index tries, the most first: it takes the
+// widest at which the whole core fits; 0 leaves descriptions out.
 var widths = []int{160, 120, 100, 80, 60, 50, 40, 30, 20, 0}
-
-// listed are the groups whose notes the index lists before any other.
-const listed = 3
 
 // Entry is a note of the shelf and its file name.
 type Entry struct {
@@ -170,75 +166,136 @@ func Hand(index string) string {
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
-type group struct {
-	kind    note.Kind
-	heading string
+// kindOf is a note's kind, from the type Claude Code gives it when it has none of kamar's.
+func kindOf(n *note.Note) note.Kind {
+	if n.Kind != "" {
+		return n.Kind
+	}
+	return note.KindOf(n.ClaudeType())
 }
 
-var groups = []group{
-	{note.Pitfall, "Pitfalls"}, {note.Decision, "Decisions"}, {note.Preference, "Preferences"}, {note.Reference, "References"},
-	{note.Project, "Project"}, {note.Person, "People"}, {note.Client, "Clients"}, {"", "Other notes"},
+// InCore says whether a note goes in the core of its shelf's index, which every turn loads: a preference that holds
+// everywhere, not only for some files, whose notes reach the agent as it touches them.
+func InCore(n *note.Note) bool {
+	return n != nil && n.Visibility != note.Local && kindOf(n) == note.Preference && len(n.AppliesTo) == 0
 }
 
-func rank(n *note.Note) int {
-	k := n.Kind
-	if k == "" {
-		k = note.KindOf(n.ClaudeType())
+const coreHeading = "## Core"
+
+// order is the core as index lists it below kamar's mark, by each note's label.
+func order(index string) []string {
+	index = mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
+	loc := markRE.FindStringIndex(index)
+	if loc == nil {
+		return nil
 	}
-	if i := slices.IndexFunc(groups, func(g group) bool { return g.kind == k }); i >= 0 {
-		return i
+	var labels []string
+	in := false
+	for _, line := range strings.Split(index[loc[1]:], "\n") {
+		if strings.HasPrefix(line, "#") {
+			in = strings.TrimSpace(line) == coreHeading
+			continue
+		}
+		if item, ok := strings.CutPrefix(line, "- "); in && ok {
+			label, _, _ := strings.Cut(item, " — ")
+			labels = append(labels, label)
+		}
 	}
-	return len(groups) - 1
+	return labels
+}
+
+// Core is the core of a shelf with these notes, in the order its index has them: the notes it lists, as it lists them,
+// then the others, the last confirmed first.
+func Core(index string, entries []Entry) []Entry {
+	at := map[string]int{}
+	for i, l := range order(index) {
+		if _, ok := at[l]; !ok {
+			at[l] = i
+		}
+	}
+	place := func(e Entry) int {
+		if i, ok := at[label(e)]; ok {
+			return i
+		}
+		return len(at)
+	}
+	core := slices.DeleteFunc(slices.Clone(entries), func(e Entry) bool { return !InCore(e.Note) })
+	slices.SortStableFunc(core, func(a, b Entry) int {
+		return cmp.Or(cmp.Compare(place(a), place(b)), b.Note.Verified.Compare(a.Note.Verified),
+			cmp.Compare(strings.ToLower(a.Note.Name), strings.ToLower(b.Note.Name)), cmp.Compare(a.Note.Name, b.Note.Name), cmp.Compare(a.File, b.File))
+	})
+	return core
+}
+
+// WithCore is index with its core in the order of core, for Build to keep: kamar's librarian orders it by how the
+// notes serve, and the index keeps that order itself, so that every computer and kamar's server write the same.
+func WithCore(index string, core []Entry) string {
+	index = strings.ReplaceAll(index, "\r\n", "\n")
+	topics, size := Map(index), MaxOf(index)
+	index = mapRE.ReplaceAllString(index, "")
+	if loc := markRE.FindStringIndex(index); loc != nil {
+		index = index[:loc[0]]
+	}
+	var b strings.Builder
+	if index = strings.TrimSpace(index); index != "" {
+		b.WriteString(index + "\n\n")
+	}
+	b.WriteString(mark(size) + "\n" + coreHeading + "\n")
+	for _, e := range core {
+		b.WriteString("- " + label(e) + "\n")
+	}
+	return WithMap(b.String(), topics)
 }
 
 // Build is the index of a shelf with these notes, keeping what a person wrote in index on top and within maxBytes and
-// MaxLines; maxBytes 0 keeps the size index was written to. Notes kept on their computer are left out, so that every
-// computer and kamar's server write the same index. A shelf with neither notes nor lines of a person's has it empty.
+// MaxLines; maxBytes 0 keeps the size index was written to. Below what a person wrote it has the shelf's core, the
+// preferences that hold on every turn, in the order the index had them; the map of its subjects kamar's librarian
+// draws, or without one its tags; and how to search the shelf for the rest. Notes kept on their computer are left out,
+// so that every computer and kamar's server write the same index. A shelf with neither notes nor lines of a person's
+// has it empty.
 func Build(index string, entries []Entry, maxBytes int) string {
 	if maxBytes <= 0 {
 		maxBytes = MaxOf(index)
 	}
 	maxBytes = Clamp(maxBytes)
 	entries = slices.DeleteFunc(slices.Clone(entries), func(e Entry) bool { return e.Note == nil || e.Note.Visibility == note.Local })
-	slices.SortStableFunc(entries, func(a, b Entry) int {
-		return cmp.Or(cmp.Compare(rank(a.Note), rank(b.Note)), b.Note.Verified.Compare(a.Note.Verified), cmp.Compare(a.Note.Name, b.Note.Name), cmp.Compare(a.File, b.File))
-	})
+	core := Core(index, entries)
 	hand, topics := Hand(index), Map(index)
 	if len(entries) == 0 && hand == "" {
 		return ""
 	}
-	fits := func(s string) bool { return len(s) <= maxBytes && strings.Count(s, "\n") <= MaxLines }
-	first := 0
-	for first < len(entries) && rank(entries[first].Note) < listed {
-		first++
-	}
-	// The map stays while every pitfall, decision and preference still fits beside it and what a person wrote.
+	others := slices.DeleteFunc(slices.Clone(entries), func(e Entry) bool { return InCore(e.Note) })
+	about := ""
 	if topics != "" {
-		top := mapStart + "\n" + topics + "\n" + mapEnd
-		if hand != "" {
-			top = hand + "\n\n" + top
-		}
-		if fits(render(top, maxBytes, entries, first, 0)) {
-			hand = top
-		}
+		about = mapStart + "\n" + topics + "\n" + mapEnd
+	} else if len(others) > 0 {
+		about = "## Tags\nThe other notes, by tag: " + byTag(others)
 	}
-	// What a person wrote stays whole while every pitfall, decision and preference still fits beside it, by name at
-	// least; past that, it takes up to half the index, so that they keep room.
-	if !fits(render(hand, maxBytes, entries, first, 0)) {
+	fits := func(s string) bool { return len(s) <= maxBytes && strings.Count(s, "\n") <= MaxLines }
+	r := func(hand, about string, k, width int) string {
+		return render(hand, about, maxBytes, core, k, width, len(entries))
+	}
+	// What a person wrote stays whole while the core still fits beside it, by name at least; past that, it takes up to
+	// half the index, so that the core keeps room.
+	if !fits(r(hand, "", len(core), 0)) {
 		hand = fitHand(hand, func(hand string) bool {
-			return len(hand) <= maxBytes/2 && strings.Count(hand, "\n") < MaxLines/2 && fits(render(hand, maxBytes, entries, 0, 0))
+			return len(hand) <= maxBytes/2 && strings.Count(hand, "\n") < MaxLines/2 && fits(r(hand, "", 0, 0))
 		})
 	}
+	// The map stays while the whole core still fits beside it.
+	if about != "" && !fits(r(hand, about, len(core), 0)) {
+		about = ""
+	}
 	for _, w := range widths {
-		k := 0
-		for k < len(entries) && fits(render(hand, maxBytes, entries, k+1, w)) {
-			k++
-		}
-		if k >= first || w == 0 {
-			return render(hand, maxBytes, entries, k, w)
+		if fits(r(hand, about, len(core), w)) {
+			return r(hand, about, len(core), w)
 		}
 	}
-	return ""
+	k := len(core)
+	for k > 0 && !fits(r(hand, about, k, 0)) {
+		k--
+	}
+	return r(hand, about, k, 0)
 }
 
 // fitHand cuts what a person wrote from its end, by lines, until fits takes it, and says so in its last line: kamar's
@@ -269,42 +326,54 @@ func fitHand(hand string, fits func(string) bool) string {
 	return ""
 }
 
-// render writes the first k entries, by kind and name, with descriptions of up to width characters, and sums up the
-// rest by tag.
-func render(hand string, maxBytes int, entries []Entry, k, width int) string {
+// render writes the first k notes of the core, with descriptions of up to width characters, what the shelf is about,
+// and how to search its total notes.
+func render(hand, about string, maxBytes int, core []Entry, k, width, total int) string {
 	var b strings.Builder
 	if hand != "" {
 		b.WriteString(hand + "\n\n")
 	}
 	b.WriteString(mark(maxBytes) + "\n")
-	shown := slices.Clone(entries[:k])
-	slices.SortStableFunc(shown, func(a, b Entry) int {
-		return cmp.Or(cmp.Compare(rank(a.Note), rank(b.Note)), cmp.Compare(strings.ToLower(a.Note.Name), strings.ToLower(b.Note.Name)), cmp.Compare(a.File, b.File))
-	})
-	last := -1
-	for _, e := range shown {
-		if r := rank(e.Note); r != last {
-			fmt.Fprintf(&b, "## %s\n", groups[r].heading)
-			last = r
+	if total == 0 {
+		return b.String()
+	}
+	if len(core) > 0 {
+		b.WriteString(coreHeading + "\nWhat holds on every turn, the most useful first:\n")
+		for _, e := range core[:k] {
+			b.WriteString(line(e, width) + "\n")
 		}
-		b.WriteString(line(e, width) + "\n")
+		if rest := len(core) - k; rest > 0 {
+			fmt.Fprintf(&b, "- and %d more, which the search below finds\n", rest)
+		}
 	}
-	if rest := entries[k:]; len(rest) > 0 {
-		fmt.Fprintf(&b, "## More notes\n%d more notes, not listed here: find them with search_notes or read_note. By tag: %s\n", len(rest), byTag(rest))
+	if about != "" {
+		b.WriteString(about + "\n")
 	}
+	notes := fmt.Sprintf("%d notes", total)
+	if total == 1 {
+		notes = "1 note"
+	}
+	fmt.Fprintf(&b, "## Search\nThis shelf has %s. The pitfalls and decisions on a file come to you as you read or edit it; "+
+		"for anything else, search before you guess: the search_notes tool, or `kamar note search <words>`, and read a note "+
+		"with read_note or `kamar note show <note>`.\n", notes)
 	return b.String()
 }
 
-func line(e Entry, width int) string {
+// label is how the index names a note: by its name, and its file when the name is not the file's.
+func label(e Entry) string {
 	name := strings.Join(strings.Fields(e.Note.Name), " ")
 	if stem := strings.TrimSuffix(e.File, ".md"); stem != name {
 		name += " (" + e.File + ")"
 	}
+	return name
+}
+
+func line(e Entry, width int) string {
 	desc := strings.Join(strings.Fields(e.Note.Description), " ")
 	if desc == "" || width == 0 {
-		return "- " + name
+		return "- " + label(e)
 	}
-	return "- " + name + " — " + cut(desc, width)
+	return "- " + label(e) + " — " + cut(desc, width)
 }
 
 // cut shortens s to at most width characters, at a word when it can.

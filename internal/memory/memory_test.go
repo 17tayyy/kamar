@@ -30,6 +30,9 @@ sources: [file:kamar/x.go]
 La VM 110, detrás de Cloudflare Access.
 `
 
+// preferencia is servidor as a preference, which the index of its shelf lists in its core.
+var preferencia = strings.Replace(servidor, "kind: reference", "kind: preference", 1)
+
 func index(t *testing.T, b Brain, shelf string) string {
 	t.Helper()
 	folder, _ := Folder(shelf)
@@ -42,21 +45,21 @@ func index(t *testing.T, b Brain, shelf string) string {
 
 func TestNotesKeepTheirShelfsIndexInStep(t *testing.T) {
 	b := brain(t)
-	p, err := b.Create("kamar", []byte(servidor), "app")
+	p, err := b.Create("kamar", []byte(preferencia), "app")
 	if err != nil || p != "projects/kamar/servidor-de-kamar.md" {
 		t.Fatalf("Create = %q, %v", p, err)
 	}
-	if got := index(t, b, "kamar"); !strings.HasSuffix(got, "-->\n## References\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n") {
+	if got := index(t, b, "kamar"); !strings.Contains(got, "-->\n## Core\nWhat holds on every turn, the most useful first:\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n") {
 		t.Errorf("the index once the note was written: %q", got)
 	}
-	if _, err := b.Create("kamar", []byte(servidor), "app"); err == nil {
+	if _, err := b.Create("kamar", []byte(preferencia), "app"); err == nil {
 		t.Error("a second note of the same name was written")
 	}
 	d, _ := b.Read(p)
-	if d.Kind != "reference" || len(d.Tags) != 1 || !strings.Contains(d.Body, "VM 110") || len(d.Versions) != 1 {
+	if d.Kind != "preference" || len(d.Tags) != 1 || !strings.Contains(d.Body, "VM 110") || len(d.Versions) != 1 {
 		t.Errorf("the note as its page shows it: %+v", d)
 	}
-	edited := strings.Replace(servidor, "en su Proxmox", "en su Proxmox, tras Access", 1)
+	edited := strings.Replace(preferencia, "en su Proxmox", "en su Proxmox, tras Access", 1)
 	if _, err := b.Save(p, []byte(edited), "stale", "app"); err == nil {
 		t.Error("an edit of a version that is not the note's went through")
 	}

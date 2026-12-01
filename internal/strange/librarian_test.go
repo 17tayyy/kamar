@@ -12,6 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/shelfindex"
@@ -223,7 +224,7 @@ func TestTheLibrarianAppliesWhatIsMechanicalAndItUndoes(t *testing.T) {
 	if _, err := s.Store.BrainFile("projects/acme/archive/old-cron.md"); err == nil {
 		t.Error("undoing left the note in the archive too")
 	}
-	if index, _ := s.Store.BrainFile("projects/acme/MEMORY.md"); shelfindex.Map(string(index.Content)) != "" || !strings.Contains(string(index.Content), "- old-cron — ") {
+	if index, _ := s.Store.BrainFile("projects/acme/MEMORY.md"); shelfindex.Map(string(index.Content)) != "" || !strings.Contains(string(index.Content), "This shelf has 4 notes.") {
 		t.Errorf("the index once undone, with the note back and no map:\n%s", index.Content)
 	}
 }
@@ -259,6 +260,46 @@ func TestTheLibrarianKeepsWithinTheNotesOfTheDayAndThePlan(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(state, "count")); err == nil {
 		t.Error("an agent ran while the plan held")
+	}
+}
+
+func TestTheLibrarianOrdersTheCoreOfTheIndexByUse(t *testing.T) {
+	s, _ := librarianFixture(t, config.Config{})
+	s.Held = func() string { return "the plan is at 95% of the week" }
+	pref := func(name string) string {
+		return "---\nname: " + name + "\ndescription: The user wants " + name + "\nkind: preference\nscope: project:acme\nkeys: [x]\n---\n\nBody.\n"
+	}
+	for _, name := range []string{"a-confuses", "m-untouched", "z-helps"} {
+		putNote(t, s.Store, "projects/acme/"+name+".md", pref(name))
+	}
+	b := memory.Brain{Store: s.Store}
+	if _, err := b.Reindex("PC", 0); err != nil {
+		t.Fatal(err)
+	}
+	at := s.clock().Add(-time.Hour)
+	if err := s.Store.SetNoteMarks("t", []store.NoteMark{
+		{Task: "t", At: at, Path: "projects/acme/z-helps.md", Kind: "helped"},
+		{Task: "t", At: at, Path: "projects/acme/a-confuses.md", Kind: "confused", Why: "it said the opposite"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Librarian(context.Background(), store.ByHand)
+	if err != nil || len(run.Shelves) != 1 || run.Shelves[0].Core != 3 || len(run.Shelves[0].Ops) != 1 || !strings.HasPrefix(run.Shelves[0].Ops[0], OpLibrarianCore+":") {
+		t.Fatalf("the run = %+v, %v", run, err)
+	}
+	index, _ := s.Store.BrainFile("projects/acme/MEMORY.md")
+	if !strings.Contains(string(index.Content), "\n- z-helps — The user wants z-helps\n- m-untouched — The user wants m-untouched\n- a-confuses — ") {
+		t.Errorf("the core is not by use:\n%s", index.Content)
+	}
+	if again, err := s.Librarian(context.Background(), store.ByHand); err != nil || len(again.Shelves) != 0 {
+		t.Errorf("a second run did %+v, %v", again, err)
+	}
+	putNote(t, s.Store, "projects/acme/b-new.md", pref("b-new"))
+	if _, err := b.Reindex("PC", 0); err != nil {
+		t.Fatal(err)
+	}
+	if index, _ := s.Store.BrainFile("projects/acme/MEMORY.md"); !strings.Contains(string(index.Content), "- a-confuses — The user wants a-confuses\n- b-new — ") {
+		t.Errorf("written again from its notes, the index lost the order of its core:\n%s", index.Content)
 	}
 }
 

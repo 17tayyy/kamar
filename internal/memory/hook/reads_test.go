@@ -8,6 +8,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/shelfindex"
 )
 
 type readsSink struct {
@@ -112,6 +115,15 @@ func TestANoteTheIndexListsCountsAsReachedByTheIndex(t *testing.T) {
 		"- [Alpha](alpha.md) — d\n":                  true,
 		"- alphabet — d\n- see alpha later\n":        false,
 	} {
+		os.WriteFile(filepath.Join(brain, "projects", "shop", "MEMORY.md"), []byte(index), 0o644)
+		if got := indexed(brain, "projects/shop/alpha.md"); got != want {
+			t.Errorf("index %q lists alpha: %v, want %v", index, got, want)
+		}
+	}
+	// The index kamar writes lists its core, the preferences, and not the notes on its map.
+	pref, pit := note.New("alpha", "d", note.Preference, "project:shop", "B.\n"), note.New("alpha", "d", note.Pitfall, "project:shop", "B.\n")
+	for n, want := range map[*note.Note]bool{pref: true, pit: false} {
+		index := shelfindex.Build(shelfindex.WithMap("", "## Map\n- **alpha** (1 note): what alpha says"), []shelfindex.Entry{{File: "alpha.md", Note: n}}, 0)
 		os.WriteFile(filepath.Join(brain, "projects", "shop", "MEMORY.md"), []byte(index), 0o644)
 		if got := indexed(brain, "projects/shop/alpha.md"); got != want {
 			t.Errorf("index %q lists alpha: %v, want %v", index, got, want)

@@ -805,13 +805,15 @@ export interface LibrarianSettings {
 }
 
 // ShelfKept is what the librarian did on a shelf: the notes it gave keys, rewrote the description of and archived, by
-// path, how many subjects its map has, the operations it wrote, and the card with what it proposes.
+// path, how many subjects its map has, how many preferences the core of its index has when it ordered them by use, the
+// operations it wrote, and the card with what it proposes.
 export interface ShelfKept {
   shelf: string;
   keys?: string[];
   described?: string[];
   archived?: string[];
   topics?: number;
+  core?: number;
   ops?: string[];
   proposal?: string;
   merges?: number;
