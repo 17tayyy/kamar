@@ -89,10 +89,10 @@ func TestMoveUpdatesScopeAndBothIndexes(t *testing.T) {
 	if got := read(t, filepath.Join(brain, "me", "orca.md")); !strings.Contains(got, "scope: global\n") {
 		t.Errorf("moved note = %s", got)
 	}
-	if got, want := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")), "-->\n## Core\nWhat holds on every turn, the most useful first:\n- billing-migration (a.md) — about billing-migration\n"; !strings.Contains(got, want) || strings.Contains(got, "orca") {
+	if got, want := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")), "-->\n## Core\n- billing-migration (a.md) — about billing-migration\n"; !strings.Contains(got, want) || strings.Contains(got, "orca") {
 		t.Errorf("acme index = %q, want it to hold %q", got, want)
 	}
-	if got, want := read(t, filepath.Join(brain, "me", "MEMORY.md")), "-->\n## Core\nWhat holds on every turn, the most useful first:\n- orca — about orca\n- use-uv — about use-uv\n"; !strings.Contains(got, want) {
+	if got, want := read(t, filepath.Join(brain, "me", "MEMORY.md")), "-->\n## Core\n- orca — about orca\n- use-uv — about use-uv\n"; !strings.Contains(got, want) {
 		t.Errorf("me index = %q, want it to hold %q", got, want)
 	}
 }
@@ -126,7 +126,7 @@ func TestWrite(t *testing.T) {
 	if got := read(t, filepath.Join(brain, rel)); !strings.Contains(got, "kind: decision\n") || !strings.Contains(got, "  type: project\n") {
 		t.Errorf("note = %s", got)
 	}
-	if got := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); !strings.Contains(got, "This shelf has 3 notes.") || strings.Contains(got, "move-billing") {
+	if got := read(t, filepath.Join(brain, "projects", "acme", "MEMORY.md")); !strings.Contains(got, "## Search\n1 more note:") || strings.Contains(got, "move-billing") {
 		t.Errorf("index = %q", got)
 	}
 	if _, err := Write(brain, "projects/acme", n); err == nil || !strings.Contains(err.Error(), "already exists") {
@@ -275,9 +275,8 @@ func TestTheShelfsIndexIsWrittenFromItsNotesWithoutTheArchivedOnes(t *testing.T)
 	}
 	want := "# Acme\n\nAsk Ana about billing.\n\n" +
 		"<!-- kamar writes the rest of this file from the notes, up to 6144 bytes; your own lines go above -->\n" +
-		"## Core\nWhat holds on every turn, the most useful first:\n- use-uv — Run Python with uv\n" +
-		"## Tags\nThe other notes, by tag: no tag (2)\n" +
-		"## Search\nThis shelf has 3 notes."
+		"## Core\n- use-uv — Run Python with uv\n" +
+		"## Search\n2 more notes:"
 	if got := read(t, filepath.Join(acme, "MEMORY.md")); !strings.HasPrefix(got, want) {
 		t.Errorf("index =\n%s\nwant it to start with\n%s", got, want)
 	}
@@ -285,7 +284,7 @@ func TestTheShelfsIndexIsWrittenFromItsNotesWithoutTheArchivedOnes(t *testing.T)
 	if _, err := Archive(brain, filepath.Join("projects", "acme", "retries.md")); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := read(t, filepath.Join(acme, "MEMORY.md")), strings.NewReplacer("no tag (2)", "no tag (1)", "3 notes", "2 notes").Replace(want); !strings.HasPrefix(got, want) {
+	if got, want := read(t, filepath.Join(acme, "MEMORY.md")), strings.Replace(want, "2 more notes:", "1 more note:", 1); !strings.HasPrefix(got, want) {
 		t.Errorf("index once retries is archived =\n%s\nwant\n%s", got, want)
 	}
 }
@@ -319,7 +318,7 @@ func TestAShelfOfManyNotesKeepsItsIndexSmallWithItsCoreAndTheRestByTag(t *testin
 			t.Errorf("note-%03d, a %s, listed: %v", i, []string{"pitfall", "decision", "preference", "reference"}[i%4], listed)
 		}
 	}
-	if !strings.Contains(got, "The other notes, by tag: topic-0 (53), topic-1 (52)") || !strings.Contains(got, "This shelf has 301 notes.") {
+	if !strings.Contains(got, "The other notes, by tag: topic-0 (53), topic-1 (52)") || !strings.Contains(got, "## Search\n291 more notes:") {
 		t.Errorf("the notes that do not fit are not summed up by tag:\n%s", got)
 	}
 }

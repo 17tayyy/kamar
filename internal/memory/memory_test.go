@@ -49,7 +49,7 @@ func TestNotesKeepTheirShelfsIndexInStep(t *testing.T) {
 	if err != nil || p != "projects/kamar/servidor-de-kamar.md" {
 		t.Fatalf("Create = %q, %v", p, err)
 	}
-	if got := index(t, b, "kamar"); !strings.Contains(got, "-->\n## Core\nWhat holds on every turn, the most useful first:\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n") {
+	if got := index(t, b, "kamar"); !strings.Contains(got, "-->\n## Core\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n") {
 		t.Errorf("the index once the note was written: %q", got)
 	}
 	if _, err := b.Create("kamar", []byte(preferencia), "app"); err == nil {

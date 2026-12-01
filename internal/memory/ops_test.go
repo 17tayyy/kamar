@@ -123,13 +123,13 @@ func TestArchivingANoteTakesItOutOfTheIndexKamarWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := "# Kamar\n\nLos despliegues, con el OK del usuario.\n\n<!-- kamar writes the rest of this file from the notes, up to 6144 bytes; your own lines go above -->\n"
-	if got, want := index(t, b, "kamar"), head+"## Core\nWhat holds on every turn, the most useful first:\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n"; !strings.HasPrefix(got, want) || !strings.Contains(got, "This shelf has 2 notes.") {
+	if got, want := index(t, b, "kamar"), head+"## Core\n- servidor-de-kamar — El servidor de Kamar en su Proxmox\n"; !strings.HasPrefix(got, want) || !strings.Contains(got, "## Search\n1 more note:") {
 		t.Errorf("index =\n%s\nwant it to start with\n%s", got, want)
 	}
 	if _, _, err := b.ArchiveNote("app", "servidor-de-kamar", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := index(t, b, "kamar"); !strings.HasPrefix(got, head+"## Tags\n") || strings.Contains(got, "servidor") || !strings.Contains(got, "This shelf has 1 note.") {
+	if got := index(t, b, "kamar"); !strings.HasPrefix(got, head+"## Search\n1 more note:") || strings.Contains(got, "servidor") {
 		t.Errorf("index once archived =\n%s", got)
 	}
 	if n, err := b.Reindex("app", 3<<10); err != nil || n != 1 || !strings.Contains(index(t, b, "kamar"), "up to 3072 bytes") {

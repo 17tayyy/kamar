@@ -62,7 +62,7 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	}
 	// The notes written here have their shelves' indexes written from them before they go up, without the one that
 	// stays here.
-	if idx, _ := st.BrainFile("me/MEMORY.md"); !strings.Contains(string(idx.Content), "-->\n## Core\nWhat holds on every turn, the most useful first:\n- a — d\n## Search\n") {
+	if idx, _ := st.BrainFile("me/MEMORY.md"); !strings.HasSuffix(string(idx.Content), "-->\n## Core\n- a — d\n") {
 		t.Errorf("the index written from the notes, on kamar =\n%s", idx.Content)
 	}
 
@@ -118,7 +118,7 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	}
 	got, _ := os.ReadFile(filepath.Join(brain, "me/MEMORY.md"))
 	want := string(got)
-	if !strings.Contains(want, "-->\n## Core\nWhat holds on every turn, the most useful first:\n- a — d\n- approved — d\n- c — d\n## Search\n") {
+	if !strings.HasSuffix(want, "-->\n## Core\n- a — d\n- approved — d\n- c — d\n") {
 		t.Errorf("the joined index here =\n%s", got)
 	}
 	if idx, _ := st.BrainFile("me/MEMORY.md"); string(idx.Content) != want {
@@ -263,7 +263,7 @@ func TestTheBrainSyncWritesTheIndexOfAShelfWhoseNotesChangedHere(t *testing.T) {
 		f, _ := st.BrainFile("projects/k/MEMORY.md")
 		return string(f.Content)
 	}
-	if got := index(); !strings.Contains(got, "-->\n## Core\nWhat holds on every turn, the most useful first:\n- a — about a\n- b — about b\n## Search\n") {
+	if got := index(); !strings.HasSuffix(got, "-->\n## Core\n- a — about a\n- b — about b\n") {
 		t.Fatalf("the index on kamar after the first sync =\n%s", got)
 	}
 
@@ -275,7 +275,7 @@ func TestTheBrainSyncWritesTheIndexOfAShelfWhoseNotesChangedHere(t *testing.T) {
 	if out, err := execute(t, "brain", "sync", "--dir", brain); err != nil {
 		t.Fatalf("the second sync: %v\n%s", err, out)
 	}
-	if got := index(); !strings.Contains(got, "-->\n## Core\nWhat holds on every turn, the most useful first:\n- a — about a\n- c — about c\n## Search\n") {
+	if got := index(); !strings.HasSuffix(got, "-->\n## Core\n- a — about a\n- c — about c\n") {
 		t.Errorf("the index on kamar once c is written and b deleted here =\n%s", got)
 	}
 	if out, err := execute(t, "brain", "sync", "--dir", brain); err != nil || !strings.Contains(out, "0 down, 0 up") {

@@ -265,15 +265,17 @@ func Build(index string, entries []Entry, maxBytes int) string {
 		return ""
 	}
 	others := slices.DeleteFunc(slices.Clone(entries), func(e Entry) bool { return InCore(e.Note) })
-	about := ""
+	// What the shelf is about: its map, or, without one or past the room the core leaves, its tags.
+	var abouts []string
 	if topics != "" {
-		about = mapStart + "\n" + topics + "\n" + mapEnd
-	} else if len(others) > 0 {
-		about = "## Tags\nThe other notes, by tag: " + byTag(others)
+		abouts = append(abouts, mapStart+"\n"+topics+"\n"+mapEnd)
+	}
+	if slices.ContainsFunc(others, func(e Entry) bool { return len(e.Note.Tags) > 0 }) {
+		abouts = append(abouts, "## Tags\nThe other notes, by tag: "+byTag(others))
 	}
 	fits := func(s string) bool { return len(s) <= maxBytes && strings.Count(s, "\n") <= MaxLines }
 	r := func(hand, about string, k, width int) string {
-		return render(hand, about, maxBytes, core, k, width, len(entries))
+		return render(hand, about, maxBytes, core, k, width, len(entries)-k)
 	}
 	// What a person wrote stays whole while the core still fits beside it, by name at least; past that, it takes up to
 	// half the index, so that the core keeps room.
@@ -282,9 +284,13 @@ func Build(index string, entries []Entry, maxBytes int) string {
 			return len(hand) <= maxBytes/2 && strings.Count(hand, "\n") < MaxLines/2 && fits(r(hand, "", 0, 0))
 		})
 	}
-	// The map stays while the whole core still fits beside it.
-	if about != "" && !fits(r(hand, about, len(core), 0)) {
-		about = ""
+	// The first of the map and the tags that leaves room for the whole core, by name at least, stays.
+	about := ""
+	for _, a := range abouts {
+		if fits(r(hand, a, len(core), 0)) {
+			about = a
+			break
+		}
 	}
 	for _, w := range widths {
 		if fits(r(hand, about, len(core), w)) {
@@ -327,35 +333,29 @@ func fitHand(hand string, fits func(string) bool) string {
 }
 
 // render writes the first k notes of the core, with descriptions of up to width characters, what the shelf is about,
-// and how to search its total notes.
-func render(hand, about string, maxBytes int, core []Entry, k, width, total int) string {
+// and how to search the rest notes it does not list.
+func render(hand, about string, maxBytes int, core []Entry, k, width, rest int) string {
 	var b strings.Builder
 	if hand != "" {
 		b.WriteString(hand + "\n\n")
 	}
 	b.WriteString(mark(maxBytes) + "\n")
-	if total == 0 {
-		return b.String()
-	}
 	if len(core) > 0 {
-		b.WriteString(coreHeading + "\nWhat holds on every turn, the most useful first:\n")
+		b.WriteString(coreHeading + "\n")
 		for _, e := range core[:k] {
 			b.WriteString(line(e, width) + "\n")
-		}
-		if rest := len(core) - k; rest > 0 {
-			fmt.Fprintf(&b, "- and %d more, which the search below finds\n", rest)
 		}
 	}
 	if about != "" {
 		b.WriteString(about + "\n")
 	}
-	notes := fmt.Sprintf("%d notes", total)
-	if total == 1 {
-		notes = "1 note"
+	if rest > 0 {
+		more := fmt.Sprintf("%d more notes", rest)
+		if rest == 1 {
+			more = "1 more note"
+		}
+		fmt.Fprintf(&b, "## Search\n%s: search_notes or `kamar note search <words>`; those on a file come as you touch it.\n", more)
 	}
-	fmt.Fprintf(&b, "## Search\nThis shelf has %s. The pitfalls and decisions on a file come to you as you read or edit it; "+
-		"for anything else, search before you guess: the search_notes tool, or `kamar note search <words>`, and read a note "+
-		"with read_note or `kamar note show <note>`.\n", notes)
 	return b.String()
 }
 

@@ -224,7 +224,7 @@ func TestTheLibrarianAppliesWhatIsMechanicalAndItUndoes(t *testing.T) {
 	if _, err := s.Store.BrainFile("projects/acme/archive/old-cron.md"); err == nil {
 		t.Error("undoing left the note in the archive too")
 	}
-	if index, _ := s.Store.BrainFile("projects/acme/MEMORY.md"); shelfindex.Map(string(index.Content)) != "" || !strings.Contains(string(index.Content), "This shelf has 4 notes.") {
+	if index, _ := s.Store.BrainFile("projects/acme/MEMORY.md"); shelfindex.Map(string(index.Content)) != "" || !strings.Contains(string(index.Content), "## Search\n3 more notes:") {
 		t.Errorf("the index once undone, with the note back and no map:\n%s", index.Content)
 	}
 }

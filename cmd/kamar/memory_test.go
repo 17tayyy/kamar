@@ -128,7 +128,7 @@ func TestNoteWriteAndMove(t *testing.T) {
 		t.Fatalf("write: %v\n%s", err, out)
 	}
 	index, _ := os.ReadFile(filepath.Join(brain, "projects/acme/MEMORY.md"))
-	if !strings.Contains(string(index), "\n## Search\nThis shelf has 3 notes.") {
+	if !strings.Contains(string(index), "\n## Search\n3 more notes:") {
 		t.Errorf("index = %s", index)
 	}
 	if _, err := runWithInput(t, "", "--brain", brain, "note", "write", "--to", "acme", "--name", "x", "--description", "d", "--kind", "project"); err == nil {
@@ -163,7 +163,7 @@ func TestNoteWriteAndMove(t *testing.T) {
 		t.Fatalf("move: %v\n%s", err, out)
 	}
 	index, _ = os.ReadFile(filepath.Join(brain, "projects/acme/MEMORY.md"))
-	if strings.Contains(string(index), "orca") || !strings.Contains(string(index), "\n## Search\nThis shelf has 4 notes.") {
+	if strings.Contains(string(index), "orca") || !strings.Contains(string(index), "\n## Search\n4 more notes:") {
 		t.Errorf("index after move = %s", index)
 	}
 	if out, err := run(t, "--brain", brain, "note", "show", "move-billing"); err != nil || strings.Contains(out, "findings:") {
