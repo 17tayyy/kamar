@@ -412,6 +412,18 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
           },
         },
       });
+    } else if (task.state === "done" && task.report_only) {
+      const said = [task.proposed_issues ? tn("inbox.notice.reportIssues", task.proposed_issues) : "", task.left_files ? tn("inbox.notice.reportLeft", task.left_files) : ""];
+      out.push({
+        ...base,
+        to: taskPath(task.id),
+        key: "notice:end:" + task.id,
+        group: "report",
+        tone: task.left_files ? "orange" : "green",
+        icon: FileText,
+        title: t("inbox.notice.report", { task: name }),
+        detail: said.filter(Boolean).join(" · ") || undefined,
+      });
     } else if (task.state === "done") {
       const pr = task.pr?.match(/\/pull\/(\d+)/)?.[1];
       out.push({

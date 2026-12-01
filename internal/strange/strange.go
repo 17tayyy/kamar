@@ -103,6 +103,10 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			it.Outcome = "not archived: " + it.After + ", which takes its place, was not written"
 			continue
 		}
+		if it.Kind == store.ItemIssue {
+			it.Outcome, it.URL = s.createIssue(ctx, *it)
+			continue
+		}
 		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
 		if it.Kind == store.ItemNote && it.Path != "" && strings.HasPrefix(it.Outcome, "rewrote ") {
 			written[it.Path] = true

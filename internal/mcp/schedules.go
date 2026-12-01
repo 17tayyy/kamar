@@ -29,7 +29,9 @@ var scheduleProps = map[string]any{
 	"start": enum("How each task it makes starts: auto, as an automatic task of the backlog does once the factory works alone, "+
 		"there is room and the plan allows it; or ask, which leaves it in the backlog with a decision in the user's Inbox, to start it or not.", "auto", "ask"),
 	"machine": str("Where its tasks run: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
-	"on":      boolean("Whether it runs when it comes due. Default true."),
+	"report": boolean("Whether each task it makes ends with its agent's report instead of a change: it only reads the repository, runs no gates " +
+		"and opens no pull request, and the issues of Linear its report proposes wait for the user's approval in the Inbox. Default false."),
+	"on": boolean("Whether it runs when it comes due. Default true."),
 }
 
 func init() {
@@ -113,6 +115,7 @@ type scheduleView struct {
 	Zone     string      `json:"zone"`
 	Start    string      `json:"start"`
 	Machine  string      `json:"machine"`
+	Report   bool        `json:"report"`
 	On       bool        `json:"on"`
 	Next     *time.Time  `json:"next,omitempty"`
 	Last     *runView    `json:"last,omitempty"`
@@ -146,7 +149,7 @@ func (s *Server) runView(r store.ScheduleRun) runView {
 func (s *Server) scheduleView(ctx context.Context, sc store.Schedule, runs int) (scheduleView, error) {
 	cfg := s.Config.Get()
 	v := scheduleView{ID: sc.ID, Name: sc.Name, Repo: s.repoOf(ctx, sc.Source), Task: sc.Text, When: sc.When, WhenText: sc.When.String(),
-		Zone: cfg.Location().String(), Start: string(sc.Start), Machine: sc.Machine, On: sc.On, Created: sc.Created}
+		Zone: cfg.Location().String(), Start: string(sc.Start), Machine: sc.Machine, Report: sc.Report, On: sc.On, Created: sc.Created}
 	if sc.On {
 		v.Next = at(sc.Next)
 	}
@@ -223,6 +226,7 @@ type scheduleArgs struct {
 	Every   *string   `json:"every"`
 	Start   *string   `json:"start"`
 	Machine *string   `json:"machine"`
+	Report  *bool     `json:"report"`
 	On      *bool     `json:"on"`
 }
 
@@ -260,6 +264,9 @@ func (s *Server) apply(ctx context.Context, sc *store.Schedule, a scheduleArgs) 
 			m = "server"
 		}
 		sc.Machine = m
+	}
+	if a.Report != nil {
+		sc.Report = *a.Report
 	}
 	if a.On != nil {
 		sc.On = *a.On

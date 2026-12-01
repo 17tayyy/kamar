@@ -169,6 +169,7 @@ function Row({ s, on, onEdit }: { s: Schedule; on: boolean; onEdit: () => void }
           <span className="sch-name">{s.name}</span>
           <span className="sch-repo">{shortRepo(s.repo)}</span>
           <StartChip start={s.start} />
+          {s.report && <Chip tone="blue">{t("sched.report.chip")}</Chip>}
         </div>
         <div className="sch-sub">
           <b>{whenText(s.when)}</b>
@@ -293,6 +294,7 @@ interface Draft {
   unit: "h" | "d";
   start: Schedule["start"];
   machine: string;
+  report: boolean;
   on: boolean;
 }
 
@@ -310,6 +312,7 @@ function draftOf(s?: Schedule): Draft {
     unit: every.endsWith("h") ? "h" : "d",
     start: s?.start || "auto",
     machine: s?.machine || "",
+    report: !!s?.report,
     on: s ? s.on : true,
   };
 }
@@ -337,7 +340,7 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
     setErr(undefined);
     const when =
       draft.kind === "week" ? { days: draft.days, at: draft.at } : draft.kind === "month" ? { day: draft.day, at: draft.at } : { every: `${draft.n}${draft.unit}` };
-    const body = { name: draft.name, repo, task: draft.task, when: draft.kind, ...when, start: draft.start, machine: draft.machine, on: draft.on };
+    const body = { name: draft.name, repo, task: draft.task, when: draft.kind, ...when, start: draft.start, machine: draft.machine, report: draft.report, on: draft.on };
     try {
       const out = await api<Schedule>(fresh ? "/schedules" : `/schedules/${id}/edit`, body);
       changed();
@@ -433,6 +436,17 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
         <div className="sch-zone">{t("sched.zone", { zone: shown?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}</div>
 
         <dl className="sch-facts">
+          <dt>{t("sched.f.ends")}</dt>
+          <dd>
+            <div className="seg sch-seg" role="radiogroup" aria-label={t("sched.f.ends")}>
+              {([false, true] as const).map((r) => (
+                <button key={String(r)} role="radio" aria-checked={draft.report === r} className={draft.report === r ? "on" : ""} onClick={() => set({ report: r })}>
+                  {r ? t("sched.report.on") : t("sched.report.off")}
+                </button>
+              ))}
+            </div>
+            <div className="sch-hint">{draft.report ? t("sched.report.onHint") : t("sched.report.offHint")}</div>
+          </dd>
           <dt>{t("sched.f.start")}</dt>
           <dd>
             <div className="seg sch-seg" role="radiogroup" aria-label={t("sched.f.start")}>

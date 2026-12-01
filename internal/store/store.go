@@ -88,6 +88,9 @@ type Task struct {
 	Schedule string `json:",omitempty"`
 	// Guard is the guard that made it as something happened, if one did; it goes ahead of the rest as Schedule does.
 	Guard string `json:",omitempty"`
+	// ReportOnly says the task ends with its agent's report instead of a change: it has no gates and no pull request,
+	// and what its agent changes in the repository stays unpublished.
+	ReportOnly bool `json:",omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -502,7 +505,9 @@ CREATE TABLE note_marks (
 	kind TEXT NOT NULL,
 	why  TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX note_marks_task ON note_marks(task);`}
+CREATE INDEX note_marks_task ON note_marks(task);`, `
+ALTER TABLE tasks ADD COLUMN report_only INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE schedules ADD COLUMN report INTEGER NOT NULL DEFAULT 0;`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -574,10 +579,10 @@ func (s *Store) Add(t Task) (Task, error) {
 	}
 	for range 5 {
 		t.ID = newID()
-		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
+		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After), t.Schedule, t.Guard).Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -1079,7 +1084,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only`
 
 type scanner interface{ Scan(...any) error }
 
@@ -1089,7 +1094,7 @@ func scan(row scanner) (Task, error) {
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly); err != nil {
 		return t, err
 	}
 	_ = json.Unmarshal([]byte(after), &t.After)

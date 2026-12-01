@@ -53,12 +53,15 @@ func (s *Schedules) Pass(now time.Time) error {
 }
 
 // Fire runs a scheduled task now, as its time coming or the user does: it makes its task in the repository's base with
-// its gates, unless the task it made before has not ended.
+// its gates and a pull request, or, for one of report, without either, unless the task it made before has not ended.
 func Fire(st *store.Store, cfg config.Config, id string, at time.Time, by string) (store.ScheduleRun, error) {
 	return st.FireSchedule(id, at, by, func(sc store.Schedule) (store.Task, error) {
 		r, ok := configured(cfg, sc.Source)
 		if !ok {
 			return store.Task{}, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(sc.Source))
+		}
+		if sc.Report {
+			return store.Task{Source: r.Source, Base: r.Base, Text: sc.Text, ReportOnly: true, Machine: MachineOf(cfg, sc.Machine)}, nil
 		}
 		return store.Task{Source: r.Source, Base: r.Base, Text: sc.Text, Gates: gates.Parse(r.Gates), WantsPR: true,
 			Machine: MachineOf(cfg, sc.Machine)}, nil

@@ -14,7 +14,8 @@ import (
 // Schedule is a scheduled task: work kamar makes a task of on its own each time When comes due, in Source with Text.
 // Start says how the task starts: Auto, as an automatic task of the backlog does, or Ask, once the user gives their
 // OK in the Inbox. Machine is where it runs: "" for the one kamar's settings give, "server" for kamar's server, or one
-// of the user's computers. Next is when it comes due next, kept while it is off too.
+// of the user's computers. Report says its tasks end with their agent's report, without gates nor a pull request. Next
+// is when it comes due next, kept while it is off too.
 type Schedule struct {
 	ID      string      `json:"id"`
 	Name    string      `json:"name"`
@@ -23,6 +24,7 @@ type Schedule struct {
 	When    config.When `json:"when"`
 	Start   Start       `json:"start"`
 	Machine string      `json:"machine"`
+	Report  bool        `json:"report"`
 	On      bool        `json:"on"`
 	Next    time.Time   `json:"next,omitzero"`
 	Created time.Time   `json:"created"`
@@ -58,12 +60,12 @@ func ParseScheduleStart(s string) (Start, error) {
 	return "", fmt.Errorf("start %q: say auto or ask", s)
 }
 
-const scheduleColumns = `id, name, source, text, timing, start_mode, machine, enabled, next_at, created_at`
+const scheduleColumns = `id, name, source, text, timing, start_mode, machine, report, enabled, next_at, created_at`
 
 func scanSchedule(row scanner) (Schedule, error) {
 	var sc Schedule
 	var timing, next, created string
-	if err := row.Scan(&sc.ID, &sc.Name, &sc.Source, &sc.Text, &timing, &sc.Start, &sc.Machine, &sc.On, &next, &created); err != nil {
+	if err := row.Scan(&sc.ID, &sc.Name, &sc.Source, &sc.Text, &timing, &sc.Start, &sc.Machine, &sc.Report, &sc.On, &next, &created); err != nil {
 		return sc, err
 	}
 	_ = json.Unmarshal([]byte(timing), &sc.When)
@@ -102,8 +104,8 @@ func (s *Store) AddSchedule(sc Schedule) (Schedule, error) {
 	sc.Created = time.Now().UTC().Truncate(time.Second)
 	for range 5 {
 		sc.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO schedules (`+scheduleColumns+`, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			sc.ID, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.On, stampOrNone(sc.Next), stamp(sc.Created), stamp(sc.Created))
+		_, err = s.db.Exec(`INSERT INTO schedules (`+scheduleColumns+`, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sc.ID, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.Report, sc.On, stampOrNone(sc.Next), stamp(sc.Created), stamp(sc.Created))
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -120,8 +122,8 @@ func (s *Store) UpdateSchedule(sc Schedule) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`UPDATE schedules SET name = ?, source = ?, text = ?, timing = ?, start_mode = ?, machine = ?, enabled = ?, next_at = ?, updated_at = ?
-		WHERE id = ?`, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.On, stampOrNone(sc.Next), stamp(time.Now()), sc.ID)
+	res, err := s.db.Exec(`UPDATE schedules SET name = ?, source = ?, text = ?, timing = ?, start_mode = ?, machine = ?, report = ?, enabled = ?, next_at = ?, updated_at = ?
+		WHERE id = ?`, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.Report, sc.On, stampOrNone(sc.Next), stamp(time.Now()), sc.ID)
 	return affected(res, err, fmt.Errorf("%w: %s", ErrNoSchedule, sc.ID))
 }
 

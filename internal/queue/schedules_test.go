@@ -204,3 +204,25 @@ func TestScheduledTaskOfARepositoryGoneMakesNoTask(t *testing.T) {
 		t.Fatalf("runs = %+v", runs)
 	}
 }
+
+func TestScheduledTaskOfReportMakesATaskWithoutGatesNorPullRequest(t *testing.T) {
+	s, sch := scheduler(t)
+	due := time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC)
+	sc := schedule(t, s, store.Auto, true, due)
+	sc.Report = true
+	if err := s.UpdateSchedule(sc); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetSchedule(sc.ID); !got.Report {
+		t.Fatalf("the store forgot it is of report: %+v", got)
+	}
+	schedPass(t, sch, due)
+	runs := runsOf(t, s, sc.ID)
+	if len(runs) != 1 || runs[0].Task == "" {
+		t.Fatalf("runs = %+v", runs)
+	}
+	made := stateOf(t, s, runs[0].Task)
+	if !made.ReportOnly || made.WantsPR || len(made.Gates) != 0 || made.Schedule != sc.ID || made.Text != "Review production" {
+		t.Fatalf("the task it made: %+v", made)
+	}
+}

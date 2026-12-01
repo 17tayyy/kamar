@@ -27,8 +27,11 @@ var ErrMadePrivate = errors.New("the repository is public now, or GitHub does no
 	"commits were made for a private one, with the task in them: kamar does not push them, and a person has to take it")
 
 // Publishable reports whether a task's branch is worth a pull request: it is done, or it needs a person and has
-// commits for them to look at.
+// commits for them to look at. A task that ends with its report never is.
 func (r Report) Publishable() bool {
+	if r.ReportOnly {
+		return false
+	}
 	return r.Done() || r.NeedsHuman && len(r.Commits) > 0
 }
 

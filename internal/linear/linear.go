@@ -439,3 +439,60 @@ func (c Client) Closings(ctx context.Context, ids []string) (map[string]Closing,
 	}
 	return out, nil
 }
+
+const teamLabelsQuery = `query($team: String!) {
+  teams(filter: {key: {eq: $team}}) { nodes { id labels(first: 250) { nodes { id name } } } }
+  issueLabels(first: 250, filter: {team: {null: true}}) { nodes { id name } }
+}`
+
+const createMutation = `mutation($input: IssueCreateInput!) {
+  issueCreate(input: $input) { success issue { ` + issueFields + ` } }
+}`
+
+// Create makes an issue in the team with that key, such as ENG, with its text in Markdown and the labels of those
+// names, the team's or the workspace's, whatever their case. It returns the issue, and the labels it did not find,
+// which it leaves out.
+func (c Client) Create(ctx context.Context, team, title, body string, labels []string) (Issue, []string, error) {
+	type label struct{ ID, Name string }
+	var found struct {
+		Teams struct {
+			Nodes []struct {
+				ID     string
+				Labels struct{ Nodes []label }
+			}
+		}
+		IssueLabels struct{ Nodes []label }
+	}
+	if err := c.query(ctx, teamLabelsQuery, map[string]any{"team": team}, &found); err != nil {
+		return Issue{}, nil, err
+	}
+	if len(found.Teams.Nodes) == 0 {
+		return Issue{}, nil, fmt.Errorf("linear: there is no team %s", team)
+	}
+	known := slices.Concat(found.Teams.Nodes[0].Labels.Nodes, found.IssueLabels.Nodes)
+	ids, missing := []string{}, []string(nil)
+	for _, name := range labels {
+		i := slices.IndexFunc(known, func(l label) bool { return strings.EqualFold(l.Name, strings.TrimSpace(name)) })
+		if i < 0 {
+			missing = append(missing, name)
+			continue
+		}
+		if !slices.Contains(ids, known[i].ID) {
+			ids = append(ids, known[i].ID)
+		}
+	}
+	input := map[string]any{"teamId": found.Teams.Nodes[0].ID, "title": title, "description": body, "labelIds": ids}
+	var out struct {
+		IssueCreate struct {
+			Success bool
+			Issue   *issueNode
+		}
+	}
+	if err := c.query(ctx, createMutation, map[string]any{"input": input}, &out); err != nil {
+		return Issue{}, missing, err
+	}
+	if !out.IssueCreate.Success || out.IssueCreate.Issue == nil {
+		return Issue{}, missing, fmt.Errorf("linear: the issue %q was not created", title)
+	}
+	return out.IssueCreate.Issue.issue(), missing, nil
+}
