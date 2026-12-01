@@ -155,7 +155,7 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 // Of is kamar's own settings in c, defaults filled in.
 func Of(c config.Config) Values {
 	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
-		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: config.BrainUpkeep{FixesPerDay: c.Brain.FixesPerDay}.Fixes(), IndexKB: c.Brain.IndexBytes() >> 10},
+		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: fixesPerDay(c.Brain), IndexKB: c.Brain.IndexBytes() >> 10},
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
@@ -178,4 +178,12 @@ func Of(c config.Config) Values {
 		v.ErrorTrackers = []config.ErrorTracker{}
 	}
 	return v
+}
+
+// fixesPerDay is the most fixes a day kamar.yaml keeps, the default when it says none, whether the brain is kept or not.
+func fixesPerDay(b config.BrainUpkeep) int {
+	if b.FixesPerDay > 0 {
+		return min(b.FixesPerDay, 50)
+	}
+	return config.DefaultFixesPerDay
 }

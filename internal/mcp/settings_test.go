@@ -133,3 +133,28 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 		t.Errorf("set_setting does not say to show the user the change first: %s", d)
 	}
 }
+
+func TestTheBrainKeepsItsFixesADayWhileOff(t *testing.T) {
+	s, _ := world(t)
+	live, err := config.Open(filepath.Join(t.TempDir(), "kamar.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Update(func(c *config.Config) error {
+		c.Brain = config.BrainUpkeep{Off: true, FixesPerDay: 10}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.Config = live
+	var got struct{ Before, After any }
+	callOK(t, s, "set_setting", `{"key":"brain.index_kb","value":8}`, &got)
+	callOK(t, s, "set_setting", `{"key":"brain.on","value":true}`, &got)
+	if b := live.Get().Brain; b != (config.BrainUpkeep{FixesPerDay: 10, IndexKB: 8}) {
+		t.Errorf("turning the brain on lost its fixes a day: %+v", b)
+	}
+	callOK(t, s, "set_setting", `{"key":"brain.fixes_per_day","value":5}`, &got)
+	if got.Before != float64(10) || got.After != float64(5) || live.Get().Brain.FixesPerDay != 0 {
+		t.Errorf("back to the default: %+v, kamar.yaml has %+v", got, live.Get().Brain)
+	}
+}
