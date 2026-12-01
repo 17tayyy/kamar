@@ -180,6 +180,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 	if b := in.Brain; b != nil && b.IndexKB != 0 && (b.IndexKB < config.MinIndexKB || b.IndexKB > config.MaxIndexKB) {
 		return fmt.Errorf("each shelf's index takes %d to %d KB", config.MinIndexKB, config.MaxIndexKB)
 	}
+	if b := in.Brain; b != nil && (b.MostRead < 0 || b.MostRead > config.MaxMostRead) {
+		return fmt.Errorf("each shelf's index lists 1 to %d of the notes read most, or 0 for the default", config.MaxMostRead)
+	}
 	return live.Update(func(c *config.Config) error {
 		if in.Gen != nil {
 			c.Diff.Generated = gen
@@ -402,7 +405,14 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if fixes == config.DefaultFixesPerDay {
 				fixes = 0
 			}
-			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: fixes, IndexKB: kb}
+			most := c.Brain.MostRead
+			switch {
+			case in.Brain.MostRead == config.DefaultMostRead:
+				most = 0
+			case in.Brain.MostRead > 0:
+				most = in.Brain.MostRead
+			}
+			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: fixes, IndexKB: kb, MostRead: most}
 		}
 		return nil
 	})

@@ -699,7 +699,7 @@ export interface Settings {
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
   // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
   // MEMORY.md, which kamar writes from the notes, may take.
-  brain: { on: boolean; fixes_per_day: number; index_kb: number };
+  brain: { on: boolean; fixes_per_day: number; index_kb: number; most_read: number };
   // librarian is how the librarian keeps the brain each day: at what time, how many notes an agent looks at on each
   // shelf, and after how many weeks unused it archives a note.
   librarian: LibrarianSettings;
@@ -830,13 +830,16 @@ export interface LibrarianSettings {
 }
 
 // ShelfKept is what the librarian did on a shelf: the notes it gave keys, rewrote the description of and archived, by
-// path, how many subjects its map has, the operations it wrote, and the card with what it proposes.
+// path, how many subjects its map has, how many preferences the core of its index has and how many notes it lists as
+// the most read when it wrote them, the operations it wrote, and the card with what it proposes.
 export interface ShelfKept {
   shelf: string;
   keys?: string[];
   described?: string[];
   archived?: string[];
   topics?: number;
+  core?: number;
+  read?: number;
   ops?: string[];
   proposal?: string;
   merges?: number;

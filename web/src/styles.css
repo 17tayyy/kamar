@@ -17253,10 +17253,6 @@ a.ch-said-chip:hover {
   white-space: nowrap;
 }
 
-.fb-what {
-  color: var(--text-2);
-}
-
 .fb-facts {
   display: flex;
   flex-wrap: wrap;
@@ -17437,10 +17433,6 @@ a.ch-said-chip:hover {
 @media (max-width: 820px) {
   .fb-bar {
     padding: 8px 14px;
-  }
-
-  .fb-what {
-    display: none;
   }
 
   .fb-facts {

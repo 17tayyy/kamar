@@ -120,6 +120,7 @@ type BrainView struct {
 	On          bool `json:"on"`
 	FixesPerDay int  `json:"fixes_per_day"`
 	IndexKB     int  `json:"index_kb"`
+	MostRead    int  `json:"most_read"`
 }
 
 // NotifyView is what kamar notifies of, with the kinds there are and the contact the push services get by default;
@@ -155,7 +156,7 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 // Of is kamar's own settings in c, defaults filled in.
 func Of(c config.Config) Values {
 	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
-		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: fixesPerDay(c.Brain), IndexKB: c.Brain.IndexBytes() >> 10},
+		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: fixesPerDay(c.Brain), IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,

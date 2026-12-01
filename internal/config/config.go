@@ -636,11 +636,28 @@ func (c Config) FixesCI() bool { return c.CIFix == nil || *c.CIFix }
 
 // BrainUpkeep is how kamar keeps the user's brain true: whether it checks each note against what it cites on its
 // own and has an agent draft the fix of one that no longer holds, which the user approves; how many fixes a day at
-// most, 5 unless set; and how many KB each shelf's MEMORY.md, which kamar writes from the notes, may take.
+// most, 5 unless set; how many KB each shelf's MEMORY.md, which kamar writes from the notes, may take; and how many
+// of the notes the sessions read most it lists at most.
 type BrainUpkeep struct {
 	Off         bool `yaml:"off,omitempty" json:"off,omitempty"`
 	FixesPerDay int  `yaml:"fixes_per_day,omitempty" json:"fixes_per_day,omitempty"`
 	IndexKB     int  `yaml:"index_kb,omitempty" json:"index_kb,omitempty"`
+	MostRead    int  `yaml:"most_read,omitempty" json:"most_read,omitempty"`
+}
+
+// How many of the notes the sessions read most a shelf's MEMORY.md lists unless kamar.yaml says otherwise, and the
+// most it takes.
+const (
+	DefaultMostRead = 50
+	MaxMostRead     = 100
+)
+
+// MostReadNotes is how many of the notes the sessions read most each shelf's MEMORY.md lists at most.
+func (b BrainUpkeep) MostReadNotes() int {
+	if b.MostRead <= 0 {
+		return DefaultMostRead
+	}
+	return min(b.MostRead, MaxMostRead)
 }
 
 // The size a shelf's MEMORY.md takes unless kamar.yaml says otherwise, and its bounds: Claude Code reads about 25 KB.

@@ -36,11 +36,10 @@ export function FactoryBar({ look, plan, onChange }: { look?: AutostartLook; pla
   const holding = windows.find((w) => w.week === /week/i.test(look.held_why || ""));
   return (
     <div className="fb-bar">
-      <button role="switch" aria-checked={on} aria-label={t("factory.title")} className={"rp-switch" + (on ? " on" : "")} disabled={busy} onClick={toggle}>
+      <button role="switch" aria-checked={on} aria-label={t("factory.title")} title={on ? (look.settings.manual ? t("factory.onAll") : t("factory.on")) : t("factory.off")} className={"rp-switch" + (on ? " on" : "")} disabled={busy} onClick={toggle}>
         <span />
       </button>
       <span className="fb-title">{t("factory.title")}</span>
-      <span className="fb-what">{on ? (look.settings.manual ? t("factory.onAll") : t("factory.on")) : t("factory.off")}</span>
       <span className="fb-facts">
         <span className="fb-slots">
           {look.slots.map((s) => (

@@ -28,7 +28,7 @@ Second paragraph.
 const deploy = `---
 name: deploy
 description: How acme deploys
-kind: reference
+kind: preference
 scope: project:acme
 sources: [file:api/deploy.sh]
 ---
