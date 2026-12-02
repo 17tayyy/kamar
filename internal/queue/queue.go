@@ -81,9 +81,9 @@ type Record interface {
 	SetUsage(u agent.Usage) error
 	Finish(id string, state store.State, report json.RawMessage, failure string) error
 	SetPR(id string, number int, url string) error
-	// SetPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections, while
-	// the task is still in state.
-	SetPRText(id string, state store.State, text string) error
+	// SetPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections,
+	// unless the task runs again.
+	SetPRText(id string, text string) error
 	StopAsked(id string) (bool, error)
 	// TakeMessages is what the user said to the task's agent since it last asked.
 	TakeMessages(id string) ([]string, error)
@@ -254,7 +254,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 			}
 			return r, fmt.Errorf("updating its pull request: %w", err)
 		}
-		return e.keepPRText(t.ID, state, r, text)
+		return e.keepPRText(t.ID, r, text)
 	}
 	_, text, err := e.publish(ctx, t, r)
 	if err != nil {
@@ -263,18 +263,18 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 		return r, fmt.Errorf("publishing: %w", err)
 	}
-	return e.keepPRText(t.ID, state, r, text)
+	return e.keepPRText(t.ID, r, text)
 }
 
 // keepPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections, for the
-// next round to know whether somebody edited it since. It touches only that, and only while the task is still in the
-// state it ended in, as the user may have had it go on meanwhile.
-func (e Exec) keepPRText(id string, state store.State, r factory.Report, text string) (factory.Report, error) {
+// next round to know whether somebody edited it since. It touches only that, as the user may have had the task go on
+// meanwhile, and nothing of a task that runs again.
+func (e Exec) keepPRText(id string, r factory.Report, text string) (factory.Report, error) {
 	if text == r.PRText {
 		return r, nil
 	}
 	r.PRText = text
-	return r, e.record().SetPRText(id, state, text)
+	return r, e.record().SetPRText(id, text)
 }
 
 // progress records the report so far of a running task away from its run, the latest only, so that a slow server
@@ -373,7 +373,7 @@ func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) 
 		err = e.record().Finish(t.ID, t.State, t.Report, r.Why)
 	}
 	if err == nil {
-		_, err = e.keepPRText(t.ID, t.State, r, text)
+		_, err = e.keepPRText(t.ID, r, text)
 	}
 	return pr, err
 }

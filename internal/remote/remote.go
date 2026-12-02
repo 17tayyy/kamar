@@ -80,6 +80,9 @@ type ClaimedTask struct {
 	// NotePaths are the notes of the brain Notes names, by path.
 	NotePaths []string `json:"note_paths,omitempty"`
 	Learn     bool     `json:"learn"`
+	// Agents are the model and effort each agent of the task runs with, as the server's kamar.yaml says; nil from a
+	// server of before, whose tasks run with kamar's defaults.
+	Agents *config.Agents `json:"agents,omitempty"`
 	// LearnNotes is the most notes its agent proposes from what it learned.
 	LearnNotes int `json:"learn_notes,omitempty"`
 	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
@@ -496,10 +499,10 @@ func (r Recorder) SetPR(id string, number int, address string) error {
 }
 
 // SetPRText keeps in the report of a task this computer ran what kamar wrote in its pull request outside its own
-// sections, while the task is still in state.
-func (r Recorder) SetPRText(id string, state store.State, text string) error {
+// sections, unless the task runs again.
+func (r Recorder) SetPRText(id string, text string) error {
 	return r.retry(func(ctx context.Context) (int, error) {
-		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/prtext", map[string]any{"state": state, "text": text}, nil)
+		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/prtext", map[string]any{"text": text}, nil)
 	})
 }
 

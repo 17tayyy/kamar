@@ -224,8 +224,9 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/push/unsubscribe", s.unsubscribe)
 	paired("POST /api/push/test", s.testPush)
 
-	paired("GET /api/status", s.tool("status", query("project")))
-	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project")))
+	// The app reads the status whole: the status tool gives it in short to a Claude Code session.
+	paired("GET /api/status", s.tool("status", whole(query("project"))))
+	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project", "whole")))
 	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks", "agents", "brain")))
 	paired("GET /api/tasks", s.tool("list_tasks", query("state", "repo", "limit", "project", "q", "after")))
 	paired("POST /api/tasks", s.tool("add_task", body))
@@ -704,6 +705,17 @@ func (s *Server) tool(name string, args func(*http.Request) (map[string]any, err
 }
 
 // query takes a tool's arguments from the query string; limit, number and weeks are numbers, and tasks says yes or no.
+// whole asks a tool for its answer whole, as kamar's app reads it, besides the arguments args reads.
+func whole(args func(*http.Request) (map[string]any, error)) func(*http.Request) (map[string]any, error) {
+	return func(r *http.Request) (map[string]any, error) {
+		in, err := args(r)
+		if err == nil {
+			in["whole"] = true
+		}
+		return in, err
+	}
+}
+
 func query(names ...string) func(*http.Request) (map[string]any, error) {
 	return func(r *http.Request) (map[string]any, error) {
 		in := map[string]any{}
@@ -712,7 +724,7 @@ func query(names ...string) func(*http.Request) (map[string]any, error) {
 			if v == "" {
 				continue
 			}
-			if n == "tasks" || n == "agents" || n == "brain" {
+			if n == "tasks" || n == "agents" || n == "brain" || n == "whole" {
 				in[n] = v == "true" || v == "1"
 				continue
 			}

@@ -33,6 +33,9 @@ func init() {
 			"tasks, each task's own figures. With agents, what each of the agents a task goes through did in the current " +
 			"week (planner, agent of the task, its trial end to end, reviewer, what it learned, reviewer of the notes): " +
 			"what it cost, which adds up to the week's cost_usd, its runs, what it counts and its latest results. With " +
+			"configs, what each agent did over the weeks with each model and effort it ran with (configuration): its runs, " +
+			"what they cost, their tokens apart in input, output, cache_write and cache_read, what its runs said (verdicts), " +
+			"and of the tasks it ran in, how many ended, were approved at the first round (first_pass) and their rounds. With " +
 			"brain, whether the notes of the user's brain serve, by shelf: the notes most tasks of the weeks received " +
 			"(in the block their prompt began with or from the hook on files), those no task received in the last " +
 			"unused_weeks weeks, the findings of the reviewer that repeat a note their task had received (a sign the note " +
@@ -48,6 +51,7 @@ func init() {
 			"weeks":   integer("How many weeks, the current one and those before it. Default 4, at most 52."),
 			"tasks":   boolean("Also each task's own figures."),
 			"agents":  boolean("Also what each agent did in the current week."),
+			"configs": boolean("Also what each agent did over the weeks with each model and effort."),
 			"brain":   boolean("Also how the notes of the brain served, by shelf."),
 		}),
 		Annotations: readOnly,
@@ -58,11 +62,12 @@ func init() {
 
 func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		Repo   string `json:"repo"`
-		Weeks  int    `json:"weeks"`
-		Tasks  bool   `json:"tasks"`
-		Agents bool   `json:"agents"`
-		Brain  bool   `json:"brain"`
+		Repo    string `json:"repo"`
+		Weeks   int    `json:"weeks"`
+		Tasks   bool   `json:"tasks"`
+		Agents  bool   `json:"agents"`
+		Configs bool   `json:"configs"`
+		Brain   bool   `json:"brain"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -130,6 +135,9 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	}
 	if a.Agents {
 		rep.Agents = metrics.AgentsOf(ins, rep.Weeks[0], time.Local)
+	}
+	if a.Configs {
+		rep.Configs = metrics.ConfigsOf(ins, rep.Weeks, time.Local)
 	}
 	if a.Brain {
 		if rep.Brain, err = s.brainUse(ctx, ins, a.Repo, since, now, use); err != nil {

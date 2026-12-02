@@ -177,6 +177,12 @@ var oldValues = map[string]any{
 	"inbox_review.batch": 4.0, "inbox_review.small_lines": 300.0, "inbox_review.max": 60.0, "inbox_review.notices": 10.0,
 	"fold_lines": 900.0, "generated": []any{"**/gen/**"},
 	"live_changes.on": false, "live_changes.every": 10.0, "live_changes.max_mb": 4.0,
+	// A kamar.yaml of before has no agents block: they run as they did, the librarian and fixing notes with strange.model.
+	"agents.plan.model": "claude-opus-5-5", "agents.plan.effort": "medium", "agents.task.model": "claude-opus-5-5", "agents.task.effort": "medium",
+	"agents.trial.model": "claude-opus-5-5", "agents.trial.effort": "medium", "agents.reviewer.model": "claude-opus-5-5", "agents.reviewer.effort": "medium",
+	"agents.learn.model": "claude-opus-5-5", "agents.learn.effort": "medium", "agents.notes.model": "claude-opus-5-5", "agents.notes.effort": "xhigh",
+	"agents.librarian.model": "sonnet", "agents.librarian.effort": "low", "agents.fix_notes.model": "sonnet", "agents.fix_notes.effort": "medium",
+	"agents.briefs.model": "claude-opus-5-5", "agents.briefs.effort": "medium", "agents.strange.model": "claude-opus-5-5", "agents.strange.effort": "medium",
 }
 
 func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
@@ -233,7 +239,7 @@ func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
 	}
 	for _, block := range []string{"strange", "linear", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
 		"oom_score_adj", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
-		"inbox_review", "autostart", "error_trackers"} {
+		"inbox_review", "autostart", "error_trackers", "agents"} {
 		if view[block] == nil {
 			t.Fatalf("/api/settings has no %s", block)
 		}

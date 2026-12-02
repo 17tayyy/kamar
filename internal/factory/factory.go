@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -117,10 +118,14 @@ type Limits struct {
 // events in runs/. Identity is who the commits of its agents and its own are by; empty, git's own setting. With
 // Review, a reviewer agent reads each change that passed the gates.
 type Factory struct {
-	Data     string
-	Runner   agent.Runner
-	Model    string
-	Effort   string
+	Data   string
+	Runner agent.Runner
+	// Model and Effort, when set, are what every agent of the factory runs with, whatever Agents says, as kamar run,
+	// serve and worker take them with --model and --effort.
+	Model  string
+	Effort string
+	// Agents, when set, is the model and effort of each agent, read on each run; kamar's defaults otherwise.
+	Agents   func() config.Agents
 	Limits   Limits
 	Identity repo.Identity
 	Review   bool
@@ -1255,7 +1260,9 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if s.Untrusted {
 		s.Settings = untrustedSettings
 	}
-	s.Model, s.Effort = f.Model, f.Effort
+	who, phase, round := runOf(name)
+	ran := f.agentRun(who)
+	s.Model, s.Effort = ran.Model, ran.Effort
 	if s.MaxTurns == 0 {
 		s.MaxTurns = f.maxTurns()
 	}
@@ -1290,7 +1297,60 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			res.SessionID = prior.SessionID
 		}
 	}
+	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
 	return res, path, err
+}
+
+// agentRun is the model and effort the agent of a name runs with: the factory's own when it has them, or what
+// Agents says, defaults filled in.
+func (f Factory) agentRun(name string) config.AgentRun {
+	var a config.Agents
+	if f.Agents != nil {
+		a = f.Agents()
+	}
+	r := a.Of(name)
+	if f.Model != "" {
+		r.Model = f.Model
+	}
+	if f.Effort != "" {
+		r.Effort = f.Effort
+	}
+	return r
+}
+
+// runOf is which agent a run of a name is, as kamar.yaml's agents block names it, the phase of the task it is, and
+// the task's round it is in, 0 outside the rounds. A run's name is its log's: implement-2, implement-2-3 when the
+// agent went on in its second round, verify-2, review-2, plan-1, learn and so on.
+func runOf(name string) (who, phase string, round int) {
+	parts := strings.Split(name, "-")
+	phase = parts[0]
+	if len(parts) > 1 {
+		if n, err := strconv.Atoi(parts[1]); err == nil {
+			round = n
+		}
+	}
+	switch phase {
+	case "plan":
+		return config.AgentPlan, phase, 0
+	case "implement":
+		return config.AgentTask, phase, round
+	case "verify":
+		return config.AgentTrial, phase, round
+	case "review":
+		return config.AgentReviewer, phase, round
+	case "learn":
+		if name == "learn-consolidate" {
+			phase = name
+		}
+		return config.AgentLearn, phase, 0
+	case "describe":
+		return config.AgentLearn, phase, 0
+	case "notes":
+		return config.AgentNotes, phase, 0
+	case "brief":
+		return config.AgentBriefs, phase, 0
+	}
+	return config.AgentStrange, phase, 0
 }
 
 // planFreedPrompt is what a run the plan's limit stopped is told when it goes on, once the plan takes runs again.

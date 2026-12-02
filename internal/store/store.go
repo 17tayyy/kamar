@@ -820,14 +820,15 @@ func (s *Store) QueuedWith(prefix string) ([]Task, error) {
 
 // SetPR records the pull request a task got.
 // SetPRText keeps, in the report of task id, what kamar wrote in its pull request outside its own sections, as
-// factory.Report.PRText, while the task is still in the state it ended in: once somebody had it go on, its next run
-// owns its report.
-func (s *Store) SetPRText(id string, state State, text string) error {
-	_, err := s.db.Exec(`UPDATE tasks SET report = json_set(report, '$.PRText', ?) WHERE id = ? AND state = ? AND json_valid(report)`,
-		text, id, state)
+// factory.Report.PRText, unless the task runs: then its run owns its report. A task the user had go on while its pull
+// request was published keeps it, waiting in the queue, for its next run to start from.
+func (s *Store) SetPRText(id string, text string) error {
+	_, err := s.db.Exec(`UPDATE tasks SET report = json_set(report, '$.PRText', ?) WHERE id = ? AND state != ? AND json_valid(report)`,
+		text, id, Running)
 	return err
 }
 
+// SetPR records the pull request a task got.
 func (s *Store) SetPR(id string, number int, url string) error {
 	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ? WHERE id = ?`, number, url, id)
 	return affected(res, err, ErrNotFound)

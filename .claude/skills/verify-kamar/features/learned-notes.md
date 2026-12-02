@@ -12,7 +12,7 @@ user's preferences for all their projects and changes to notes the brain has sti
 - The task's page: the block "What it learned", each note with "Kept in your brain" (a link to the note in Wong),
   "Dropped" with "Why: …", or "Waiting for you".
 - The brain: the kept note on the project's shelf, with no proposal waiting for it.
-- The MCP tools: `get_task`'s `notes`, `what_happened`'s `notes_learned`, `get_metrics`' `notes_kept` and `notes_stale`.
+- The MCP tools: `get_task`'s `notes`, `what_happened`'s `notes_learned` (those waiting for the user, or all with `whole`) and `notes_learned_by_outcome`, `get_metrics`' `notes_kept` and `notes_stale`.
 - Trust: the figure "Notes kept by kamar".
 
 ## How to get to it (user POV)
@@ -36,7 +36,8 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - The brain and the proposals: `$V api GET '/memory/note?path=projects/demo/greet-says-hello-twice.md'` answers the
   note, the dropped one's path answers 404, and `$V api GET /proposals` has none for the task.
 - The MCP tools: `$V mcp mcp-get-task get_task '{"id":"<id>"}'` lists both notes with `outcome` `kept` and `dropped`
-  (`reason` `ya-en-docs`), `what_happened` has them in `notes_learned`, and `get_metrics '{"weeks":1}'` says
+  (`reason` `ya-en-docs`), `what_happened` counts them in `notes_learned_by_outcome` (`kept` 1, `dropped` 1) and
+  has them whole in `notes_learned` with `"whole":true`, and `get_metrics '{"weeks":1}'` says
   `notes_kept` 1.
 - Trust: `$V browse trust goto=/ 'click=text=Trust' 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 

@@ -674,16 +674,16 @@ func TestATaskThatGoesOnWhileItsPullRequestIsPublishedKeepsGoingOn(t *testing.T)
 		t.Fatal(err)
 	}
 	got, _ := s.Get(task.ID)
-	if got.State != store.Queued || got.Reply != "Make fixed.txt." || p.opened != 1 || prText(t, got) != "" {
+	if got.State != store.Queued || got.Reply != "Make fixed.txt." || p.opened != 1 || prText(t, got) != "Fix it" {
 		t.Errorf("a task the user had go on while its pull request was opened: %s, reply %q, opened %d, text %q", got.State, got.Reply, p.opened, prText(t, got))
 	}
-	// Once it ends again kamar does not know what it wrote, so what the pull request says counts as edited and stays.
+	// Its next run starts from the text kamar kept, so the pull request nobody edited is written anew.
 	p.editing = nil
 	again, _, _ := s.Claim()
 	if _, err := e.Run(context.Background(), again, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Get(task.ID); got.State != store.NeedsHuman || prText(t, got) != "" || len(p.edited) != 1 || !strings.HasPrefix(p.edited[0].Body, "Fix it\n") {
+	if got, _ := s.Get(task.ID); got.State != store.NeedsHuman || prText(t, got) != "Fix it" || len(p.edited) != 1 || !strings.HasPrefix(p.edited[0].Body, "Fix it\n") {
 		t.Errorf("once it ended again: %s, text %q, edited %+v", got.State, prText(t, got), p.edited)
 	}
 }

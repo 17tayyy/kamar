@@ -80,6 +80,8 @@ type Config struct {
 	PromptNotes PromptNotes `yaml:"prompt_notes,omitempty" json:"prompt_notes"`
 	// NoteUse is how Trust measures whether the notes of the brain serve.
 	NoteUse NoteUse `yaml:"note_use,omitempty" json:"note_use"`
+	// Agents are the model and effort of each of kamar's agents; what it leaves out, the agent's default.
+	Agents Agents `yaml:"agents,omitempty" json:"agents"`
 }
 
 // ErrorTracker is where kamar reads the errors of the user's software, for a guard to act on each new one. Kind is
@@ -1307,6 +1309,9 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if err := c.Agents.Check(); err != nil {
+		return err
+	}
 	if p := c.PromptNotes; p.Max < 0 || p.Max > MaxPromptNotes || p.MinScore != 0 && (p.MinScore < MinPromptScore || p.MinScore > MaxPromptScore) ||
 		p.BestShare != 0 && (p.BestShare < MinPromptShare || p.BestShare > MaxPromptShare) {
 		return fmt.Errorf("prompt_notes: max goes from 1 to %d, min_score from %d to %d and best_share from %g to %g",

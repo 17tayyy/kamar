@@ -126,7 +126,7 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		Additions int    `json:"additions"`
 		Deletions int    `json:"deletions"`
 	}
-	if err := s.callInto(ctx, "status", `{}`, &v); err != nil {
+	if err := s.callInto(ctx, "status", `{"whole":true}`, &v); err != nil {
 		log.Printf("summary: %v", err)
 		return 0
 	}

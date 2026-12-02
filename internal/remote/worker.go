@@ -333,6 +333,10 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	exec.Factory.Learn = func() bool { return ct.Learn }
 	exec.Factory.LearnNotes = func() int { return ct.LearnNotes }
 	exec.Factory.ReviewNotes = func() bool { return ct.ReviewNotes }
+	if ct.Agents != nil {
+		agents := *ct.Agents
+		exec.Factory.Agents = func() config.Agents { return agents }
+	}
 	if ct.Brain != nil {
 		exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
 	}

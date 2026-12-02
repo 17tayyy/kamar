@@ -115,6 +115,8 @@ type ClaimedTask struct {
 	// LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
 	LiveEvery time.Duration `json:"live_every,omitempty"`
 	LiveLimit int           `json:"live_limit,omitempty"`
+	// Agents are the model and effort each agent of the task runs with, as kamar.yaml says, defaults filled in.
+	Agents *config.Agents `json:"agents,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -322,6 +324,8 @@ func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 				ct.NoFixes = !rp.LinksFixes()
 			}
 		}
+		agents := c.AgentRuns()
+		ct.Agents = &agents
 	}
 	return ct
 }
@@ -597,21 +601,20 @@ func (s *Server) workPR(w http.ResponseWriter, r *http.Request) {
 }
 
 // workPRText keeps in the report of a task the computer ran what kamar wrote in its pull request outside its own
-// sections, while the task is still in the state the computer says it ended in.
+// sections, unless the task runs again.
 func (s *Server) workPRText(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.workTask(w, r)
 	if !ok {
 		return
 	}
 	var in struct {
-		State store.State `json:"state"`
-		Text  string      `json:"text"`
+		Text string `json:"text"`
 	}
-	if err := read(r, &in); err != nil || in.State == "" {
-		fail(w, http.StatusBadRequest, errors.New("say the state the task ended in and kamar's text of its pull request"))
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, errors.New("say kamar's text of the task's pull request"))
 		return
 	}
-	if err := s.Store.SetPRText(t.ID, in.State, clip(in.Text, 64<<10)); err != nil {
+	if err := s.Store.SetPRText(t.ID, clip(in.Text, 64<<10)); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
