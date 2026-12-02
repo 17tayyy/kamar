@@ -286,6 +286,8 @@ const en = {
   "plan.startedOver": "started over",
   "plan.startedOverTitle": "{label}: started over; kamar knows its usage at the next reading",
   "plan.stale": "Usage read {when}: it may no longer hold.",
+  "plan.staleShort": "old usage, read {when}",
+  "plan.old": "old",
   "plan.nextRead": "next {when}",
   "live.off": "Reconnecting to kamar…",
 
@@ -3135,6 +3137,8 @@ const es: Record<Key, string> = {
   "plan.startedOver": "reiniciada",
   "plan.startedOverTitle": "{label}: se ha reiniciado; Kamar sabrá cuánto lleva en la próxima lectura",
   "plan.stale": "Uso leído {when}: puede que ya no sea así.",
+  "plan.staleShort": "uso viejo, leído {when}",
+  "plan.old": "viejo",
   "plan.nextRead": "próxima lectura {when}",
   "live.off": "Reconectando con kamar…",
 

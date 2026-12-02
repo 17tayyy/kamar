@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, changed, type AutostartLook, type Plan } from "../api";
-import { at } from "../format";
+import { ago, at } from "../format";
 import { t } from "../i18n";
 import { machineName } from "./StartPanel";
 import { toast } from "./Toast";
@@ -66,6 +66,7 @@ export function FactoryBar({ look, plan, onChange }: { look?: AutostartLook; pla
             {look.held_until && holding
               ? t("factory.planHeld", { window: shown(holding), at: at(look.held_until) })
               : t("factory.plan", { windows: windows.map(shown).join(" · ") })}
+            {plan.stale && " · " + t("plan.staleShort", { when: ago(plan.as_of) })}
           </span>
         )}
       </span>
