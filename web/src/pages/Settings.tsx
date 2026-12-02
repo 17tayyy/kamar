@@ -1442,13 +1442,14 @@ function NumberOpt(p: { k: string; now: number; lo: number; hi: number; step?: n
   );
 }
 
-// TextOpt is a setting the user writes, saved once they leave the field when ok takes it.
-function TextOpt(p: { k: string; now: string; type?: string; placeholder?: string; mono?: boolean; disabled?: boolean; ok?: (v: string) => boolean; set: (v: string) => void }) {
+// TextOpt is a setting the user writes, saved once they leave the field when ok takes it; a full one takes the width
+// of its control, for values longer than a number.
+function TextOpt(p: { k: string; now: string; type?: string; placeholder?: string; mono?: boolean; full?: boolean; disabled?: boolean; ok?: (v: string) => boolean; set: (v: string) => void }) {
   const [draft, setDraft] = useState<string>();
   return (
     <Opt k={p.k}>
       <input
-        className={"input " + (p.type === "time" ? "summary-time" : "live-number") + (p.mono ? " mono" : "")}
+        className={"input" + (p.type === "time" ? " summary-time" : p.full ? "" : " live-number") + (p.mono ? " mono" : "")}
         type={p.type}
         value={draft ?? p.now}
         placeholder={p.placeholder}
@@ -1569,7 +1570,7 @@ function AgentRuns({ s, save }: { s: SettingsData; save: Save }) {
         const run = s.agents?.[name] || { model: "", effort: "" };
         return (
           <Fragment key={name}>
-            <TextOpt k={`agents.${name}.model`} now={run.model} mono ok={(v) => v !== "" && !/\s/.test(v)} set={(model) => put(name, { model })} />
+            <TextOpt k={`agents.${name}.model`} now={run.model} mono full ok={(v) => v !== "" && !/\s/.test(v)} set={(model) => put(name, { model })} />
             <Opt k={`agents.${name}.effort`}>
               <Select value={run.effort} onChange={(effort) => put(name, { effort })} label={name} options={efforts.map((e) => ({ value: e, label: e }))} />
             </Opt>

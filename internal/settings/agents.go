@@ -44,9 +44,9 @@ func agentOptions() []Option {
 					Desc: fmt.Sprintf("El modelo de Claude con el que corre %s, como opus, sonnet o %s. kamar se lo pasa a Claude Code en cada ejecución.", txt.esDoes, config.DefaultModel)}},
 			Option{Key: "agents." + name + ".effort", Page: PageFactory, Advanced: true,
 				En: Text{Label: "Effort of " + txt.en, Default: def.Effort,
-					Desc: fmt.Sprintf("How hard %s thinks, from low to max. More effort spends more of the plan on each run.", txt.enDoes)},
+					Desc: fmt.Sprintf("The effort of %s, from low to max. More effort spends more of the plan on each run.", txt.enDoes)},
 				Es: Text{Label: "Esfuerzo " + txt.es, Default: def.Effort,
-					Desc: fmt.Sprintf("Cuánto piensa %s, de low a max. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
+					Desc: fmt.Sprintf("El esfuerzo, de low a max, con el que corre %s. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
 	}
 	return out
 }
