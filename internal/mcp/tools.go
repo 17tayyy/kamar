@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -150,7 +151,7 @@ var tools = []tool{
 		Title: "List tasks",
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
 			"its pull request and, when it stopped short, why; and how each starts from the backlog: manual or auto, the tasks " +
-			"it goes after, and its place in the backlog.",
+			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone).",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
 			"state":    enum("Only tasks in this state.", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
@@ -472,10 +473,13 @@ type taskLine struct {
 	PlanUntil *time.Time `json:"plan_until,omitempty"`
 	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position its place in
 	// the backlog, the lowest first; and Demoted why an automatic task went back to manual, when it did.
-	Start    string          `json:"start"`
-	After    []string        `json:"after,omitempty"`
-	Position int             `json:"position,omitempty"`
-	Demoted  *store.Demotion `json:"demoted,omitempty"`
+	Start    string   `json:"start"`
+	After    []string `json:"after,omitempty"`
+	Position int      `json:"position,omitempty"`
+	// StartsAlone, for a task of the backlog, says the factory working alone starts it on its own once what holds it
+	// now passes, as queue.Autostart.StartsAlone decides it. Without it, only the user starts it, or it never starts.
+	StartsAlone bool            `json:"starts_alone,omitempty"`
+	Demoted     *store.Demotion `json:"demoted,omitempty"`
 	// Scheduled is the scheduled task that made it, when one did.
 	Scheduled *scheduledRef `json:"scheduled,omitempty"`
 	// Guarded is the guard that made it, when one did.
@@ -519,6 +523,16 @@ type verdictLine struct {
 	Summary  string `json:"summary,omitempty"`
 }
 
+// startsAlone says whether the factory working alone starts t, a task of the backlog, on its own, as
+// queue.Autostart.StartsAlone decides it with kamar's settings now.
+func (s *Server) startsAlone(t store.Task) bool {
+	if s.Config == nil || t.State != store.Backlog {
+		return false
+	}
+	a := queue.Autostart{Store: s.Store, Settings: func() config.Autostart { return s.Config.Get().Autostart }}
+	return a.StartsAlone(t)
+}
+
 func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	state := string(t.State)
 	if t.State == store.Running && !t.StopAsked.IsZero() {
@@ -531,6 +545,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if l.Start == "" {
 		l.Start = string(store.Manual)
 	}
+	l.StartsAlone = s.startsAlone(t)
 	if t.Schedule != "" {
 		l.Scheduled = &scheduledRef{ID: t.Schedule}
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
