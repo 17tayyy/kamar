@@ -594,6 +594,42 @@ func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
 	}
 }
 
+func TestStatusShowsNoUsageOfAWindowThatStartedOver(t *testing.T) {
+	s, _ := world(t)
+	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	// The usage of 2 December at 10:22, as kamar had it: read the day before, of a five-hour window that reset since.
+	read := time.Date(2030, 12, 1, 11, 46, 0, 0, time.UTC)
+	week := read.Add(5 * 24 * time.Hour)
+	if err := s.Store.SetUsageAt(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.95, ResetsAt: read.Add(150 * time.Minute)},
+		SevenDay: agent.Window{Utilization: 0.40, ResetsAt: week}}, read); err != nil {
+		t.Fatal(err)
+	}
+	now := read.Add(22*time.Hour + 36*time.Minute)
+	s.now = func() time.Time { return now }
+	var v struct {
+		Plan map[string]any `json:"plan"`
+	}
+	callOK(t, s, "status", `{}`, &v)
+	if v.Plan["five_hour_used_percent"] != float64(0) || v.Plan["five_hour_started_over"] != true || v.Plan["five_hour_resets"] != nil {
+		t.Errorf("a five-hour window that started over shows %v", v.Plan)
+	}
+	if v.Plan["week_used_percent"] != float64(40) || v.Plan["week_started_over"] != nil || v.Plan["week_resets"] == nil {
+		t.Errorf("the week, still on, shows %v", v.Plan)
+	}
+	if _, held := v.Plan["held_until"]; held {
+		t.Errorf("a window that started over holds the queue: %v", v.Plan)
+	}
+	if v.Plan["stale"] != true {
+		t.Errorf("a usage of 23 hours ago is not said to be old: %v", v.Plan)
+	}
+	now = read.Add(30 * time.Minute)
+	v.Plan = nil
+	callOK(t, s, "status", `{}`, &v)
+	if v.Plan["five_hour_used_percent"] != float64(95) || v.Plan["five_hour_started_over"] != nil || v.Plan["stale"] != nil || v.Plan["held_until"] == nil {
+		t.Errorf("a usage of half an hour ago, at 95%%, shows %v", v.Plan)
+	}
+}
+
 func TestStatusSaysNoNextReadingNoWorkerWillMake(t *testing.T) {
 	s, _ := world(t)
 	s.Pause = plan.Limits{SevenDay: 0.9}
