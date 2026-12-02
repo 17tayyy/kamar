@@ -106,9 +106,9 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 }
 
 // UpdatePR brings the open pull request number of a task up to date once a round of it ends: its title, as the report
-// now calls for, and, of its text, only kamar's sections, its review, its checks and its footer. The rest stays as it
-// is on GitHub, with what the task's agent or anyone else wrote there since kamar opened it. A publisher that cannot
-// read the text has it written anew; one that cannot edit leaves the pull request as it is.
+// now calls for, and, of its text, only kamar's sections, those it writes from the report, and its footer. The rest
+// stays as it is on GitHub, with what the task's agent or anyone else wrote there since kamar opened it. A publisher
+// that cannot read the text has it written anew; one that cannot edit leaves the pull request as it is.
 func (f Factory) UpdatePR(ctx context.Context, r Report, t Task, number int, public bool, p Publisher) error {
 	ed, ok := p.(interface {
 		EditPR(ctx context.Context, number int, pr github.PR) error
@@ -144,8 +144,8 @@ func keepWritten(now, fresh string) string {
 	return kept + "\n\n" + ours + "\n"
 }
 
-// kamarParts splits a pull request's text into what is not kamar's, and kamar's own sections: its review and its
-// checks, each from its heading to the next one, and the lines of its footer, in either language kamar writes in.
+// kamarParts splits a pull request's text into what is not kamar's, and kamar's own sections, each from its heading to
+// the next one, and the lines of its footer, in either language kamar writes in.
 func kamarParts(body string) (others, ours string) {
 	var kept, mine []string
 	var block []string
@@ -184,11 +184,15 @@ func kamarParts(body string) (others, ours string) {
 // blankRuns are two or more blank lines in a row, which taking kamar's sections out of a text may leave.
 var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 
-// kamarHeading says whether a line is the heading of one of the sections of a pull request kamar keeps up to date.
+// kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
+// task's report, which change from one round to the next: whether it needs a person, what its agent says and
+// verified, what it chose not to fix, its review and its checks.
 func kamarHeading(line string) bool {
 	for _, w := range []prWords{english, spanish} {
-		if line == "## "+w.review || line == "## "+w.checks {
-			return true
+		for _, h := range []string{w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks} {
+			if line == "## "+h {
+				return true
+			}
 		}
 	}
 	return false

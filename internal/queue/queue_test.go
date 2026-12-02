@@ -627,6 +627,9 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	got, _ = s.Get(task.ID)
 	if got.State != store.Done || p.opened != 1 || p.pushed != 2 || len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") {
 		t.Errorf("after going on: %+v, pushed %d, edited %+v", got, p.pushed, p.edited)
+	} // Nobody edited its text: what kamar wrote of a task that needed a person goes once it is done.
+	if body := p.edited[0].Body; strings.Contains(body, "Needs a human") || strings.Contains(body, "failed") || !strings.Contains(body, "Fix it") {
+		t.Errorf("the text of the pull request once done:\n%s", body)
 	}
 }
 
@@ -636,7 +639,7 @@ func TestATaskWhoseAgentEditsItsPullRequestKeepsTheEdit(t *testing.T) {
 	// kamar's as they were.
 	s, f := setup(t, `n=$(( $(cat "`+st+`/n" 2>/dev/null || echo 0) + 1 )); echo $n > "`+st+`/n"
 echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt
-printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Probado en la app\n\nAbrí el panel y sale bien.\n\n## Checks\n\n- fixed: failed\n\nkamar task x, branch y from main, in 2 rounds.\n' > "`+st+`/body"; fi`)
+printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Probado en la app\n\nAbrí el panel y sale bien.\n\n## Needs a human\n\nThe gates still fail.\n\n## Checks\n\n- fixed: failed\n\nkamar task x, branch y from main, in 2 rounds.\n' > "`+st+`/body"; fi`)
 	p := &fakePublisher{agentBody: filepath.Join(st, "body")}
 	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
 	task, _ := s.Add(store.Task{Source: source(t), Issue: "INT-5", Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
@@ -667,7 +670,7 @@ printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Probado en la app\n\nAbrí el pa
 			t.Errorf("the pull request lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "Fix it") || strings.Contains(body, "failed") || strings.Contains(body, "kamar task x") || strings.Count(body, "## Checks") != 1 {
+	if strings.Contains(body, "Fix it") || strings.Contains(body, "failed") || strings.Contains(body, "Needs a human") || strings.Contains(body, "kamar task x") || strings.Count(body, "## Checks") != 1 {
 		t.Errorf("the pull request lost the agent's text or kept kamar's old sections:\n%s", body)
 	}
 }

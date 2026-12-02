@@ -166,8 +166,17 @@ func TestUpdatingAPullRequestKeepsWhatItsAgentWrote(t *testing.T) {
 	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
 		t.Fatal(err)
 	}
-	if b := p.edited.Body; !strings.HasPrefix(b, "Mine.\n\n## Revisión") || strings.Contains(b, "Old.") || strings.Contains(b, "kamar task") {
+	if b := p.edited.Body; !strings.HasPrefix(b, "Mine.\n\n## Lo que dice el agente") || strings.Contains(b, "Old.") || strings.Contains(b, "kamar task") {
 		t.Errorf("over English sections:\n%s", b)
+	}
+
+	// What kamar wrote of a round that needed a person goes once the task is done, wherever it was.
+	p = &editingPublisher{body: "Mine.\n\n## Necesita a una persona\n\nLos gates siguen fallando.\n\n## Verificado\n\nnot run\n"}
+	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+		t.Fatal(err)
+	}
+	if b := p.edited.Body; !strings.HasPrefix(b, "Mine.\n\n## Lo que dice el agente") || strings.Contains(b, "Necesita a una persona") || strings.Contains(b, "not run") {
+		t.Errorf("over a round that needed a person:\n%s", b)
 	}
 	p = &editingPublisher{body: ""}
 	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil || p.edited.Body != f.PullRequest(r, task, false).Body {
