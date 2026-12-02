@@ -160,14 +160,11 @@ func kamarParts(body string) (others, ours string) {
 		trimmed := strings.TrimSpace(line)
 		fence := strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
 		switch {
-		case fenced || fence:
-			// A code block is whole where it is: what looks like a heading in it is not one.
+		case in && (fenced || fence):
+			// A code block in one of kamar's sections is whole in it: what looks like a heading in it is not one. Only
+			// those are followed, so that a block somebody else left open does not hide kamar's sections below it.
 			fenced = fenced != fence
-			if in {
-				block = append(block, line)
-			} else {
-				kept = append(kept, line)
-			}
+			block = append(block, line)
 		case kamarHeading(trimmed):
 			flush()
 			in = true

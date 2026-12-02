@@ -231,3 +231,20 @@ func TestASummaryWithHeadingsIsBroughtUpToDateWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestACodeBlockLeftOpenAboveKamarsSectionsDoesNotHideThem(t *testing.T) {
+	r := doneReport()
+	task := Task{ID: "ab12", Text: "Add x\n\n```sh\nsh greet.sh"}
+	opened := Factory{}.PullRequest(r, task, false).Body
+	r.Rounds = append(r.Rounds, Round{Number: 2, Agent: r.Rounds[0].Agent, Gates: r.Rounds[0].Gates, Review: &Review{Summary: "Done."}})
+	p := &editingPublisher{body: opened}
+	if err := (Factory{}).UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+		t.Fatal(err)
+	}
+	body := p.edited.Body
+	t.Logf("opened:\n%s\nafter the second round:\n%s", opened, body)
+	if strings.Count(body, "## Review") != 1 || strings.Count(body, "## Checks") != 1 || strings.Count(body, "kamar task ab12") != 1 ||
+		strings.Contains(body, "Does what it says.") || !strings.Contains(body, "Done.") || !strings.Contains(body, "```sh\nsh greet.sh") {
+		t.Errorf("kamar's sections below a block left open:\n%s", body)
+	}
+}
