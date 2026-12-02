@@ -314,6 +314,63 @@ func TestWatchStartedAgainSaysWhatHappenedMeanwhileOnce(t *testing.T) {
 	}
 }
 
+// backlogAs adds a task to the backlog as a session, which follows it from then on.
+func backlogAs(t *testing.T, session, repo, task string) string {
+	t.Helper()
+	var added struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, session, "add_task", fmt.Sprintf(`{"repo":%q,"task":%q,"start":false,"pr":false}`, repo, task))), &added); err != nil {
+		t.Fatal(err)
+	}
+	return added.ID
+}
+
+func TestWatchEndsWhileTheRestWaitsInTheBacklog(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	two := addAs(t, "a", "web", "Two")
+	later := backlogAs(t, "a", "api", "Later")
+	someday := backlogAs(t, "a", "web", "Someday")
+	if got, _ := st.Get(later); got.State != store.Backlog {
+		t.Fatalf("a task added without start is %s", got.State)
+	}
+	if out, ended := watchAs(t, "a"); out != "" || ended {
+		t.Errorf("while two tasks are queued: %q, ended %v", out, ended)
+	}
+	finish(t, st, one, store.Done, approved, "")
+	finish(t, st, two, store.NotDone, factory.Report{}, "the gates kept failing")
+	out, ended := watchAs(t, "a")
+	if len(lines(out)) != 2 || !ended {
+		t.Errorf("with every task ended or in the backlog: %q, ended %v", out, ended)
+	}
+	if strings.Contains(out, later) || strings.Contains(out, someday) {
+		t.Errorf("a task of the backlog is told: %q", out)
+	}
+}
+
+func TestATaskOfTheBacklogThatStartsCountsAgain(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	later := backlogAs(t, "a", "api", "Later")
+	finish(t, st, one, store.Done, approved, "")
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+one+" done") || !ended {
+		t.Fatalf("with one done and later in the backlog: %q, ended %v", out, ended)
+	}
+	// The watch ended, so starting the task of the backlog reminds the session to start one again.
+	if got := toolTexts(t, "a", "start_task", fmt.Sprintf(`{"id":%q,"machine":"server"}`, later)); len(got) != 2 || got[1] != mcp.WatchReminder {
+		t.Errorf("start_task without a watch: %q", got)
+	}
+	if got, _ := st.Get(later); got.State != store.Queued {
+		t.Fatalf("a task started from the backlog is %s", got.State)
+	}
+	if out, ended := watchAs(t, "a"); out != "" || ended {
+		t.Errorf("once later started: %q, ended %v", out, ended)
+	}
+	finish(t, st, later, store.Done, approved, "")
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+later+" done (api)") || !ended {
+		t.Errorf("once later was done: %q, ended %v", out, ended)
+	}
+}
+
 func TestWatchPrintsAsTasksChange(t *testing.T) {
 	st := watchWorld(t)
 	one := addAs(t, "a", "api", "One")
