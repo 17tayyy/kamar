@@ -407,13 +407,24 @@ function Tabs({ task, tab, proved, tried, open }: { task: TaskView; tab: TaskTab
   return (
     <div className="tk-tabs" role="tablist" aria-label={t("task.tab.label")}>
       {items.map((x) => (
-        <a key={x.id} role="tab" aria-selected={tab === x.id} className={"tk-tab" + (tab === x.id ? " on" : "")} {...tabLink(task.id, x.id)}>
+        <a key={x.id} ref={tab === x.id ? inView : undefined} role="tab" aria-selected={tab === x.id} className={"tk-tab" + (tab === x.id ? " on" : "")} {...tabLink(task.id, x.id)}>
           {x.label}
           {x.n !== undefined && <span className="tk-tab-n num">{x.n}</span>}
         </a>
       ))}
     </div>
   );
+}
+
+// inView scrolls the row of tabs sideways to bring the open one into view, when the row is wider than the page, as on
+// a phone; the page itself does not move.
+function inView(el: HTMLAnchorElement | null) {
+  const bar = el?.parentElement;
+  if (!el || !bar) return;
+  const a = el.getBoundingClientRect();
+  const b = bar.getBoundingClientRect();
+  if (a.right > b.right) bar.scrollLeft += a.right - b.right + 16;
+  else if (a.left < b.left) bar.scrollLeft -= b.left - a.left + 16;
 }
 
 // tabLink opens a tab of the task's page in place, without a new entry in the history, and still in a new browser tab
