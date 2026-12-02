@@ -38,6 +38,7 @@ export function repoPath(r: RepoSetting, repos: RepoSetting[], tab = ""): string
 type RepoBody = Pick<RepoSetting, "source" | "project" | "base" | "gates" | "setup" | "verify" | "linear" | "release" | "briefs" | "automerge" | "automerge_lines"> & {
   automerge_protected: string[];
   ready: boolean;
+  fixes: boolean;
   deps: string[];
   mcp_servers: McpServer[];
 };
@@ -50,6 +51,7 @@ function bodyOf(r: RepoSetting): RepoBody {
     gates: r.gates,
     setup: r.setup || "",
     ready: r.ready !== false,
+    fixes: r.fixes !== false,
     deps: r.deps || [],
     verify: r.verify || "",
     linear: r.linear,
@@ -280,6 +282,9 @@ function General({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
             <Text placeholder={t("settings.started")} value={r.linear.started} onCommit={(started) => setLinear({ started })} />
             <Text placeholder={t("settings.review")} value={r.linear.review} onCommit={(review) => setLinear({ review })} />
           </div>
+        </Field>
+        <Field label={t("repo.fixes")} desc={t("repo.fixesDesc")}>
+          <input type="checkbox" className="check" checked={r.fixes !== false} onChange={(e) => put({ fixes: e.target.checked })} />
         </Field>
         <Field
           label={t("settings.briefs")}

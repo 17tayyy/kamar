@@ -66,6 +66,9 @@ type Exec struct {
 	VerifyFor func(source string) string
 	// MCPFor, when set, is the MCP servers of a task's repository, which its agent may use.
 	MCPFor func(source string) []config.MCPServer
+	// FixesFor, when set, says whether the pull request of a task of a repository with an issue says "Fixes <issue>";
+	// with none, it does.
+	FixesFor func(source string) bool
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -364,15 +367,22 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 	if err != nil {
 		return github.Opened{}, err
 	}
-	pr, err := e.Factory.Publish(ctx, r, factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}, p)
+	pr, err := e.Factory.Publish(ctx, r, e.prTask(t), p)
 	if err != nil {
 		return pr, err
 	}
 	return pr, e.record().SetPR(t.ID, pr.Number, pr.URL)
 }
 
+// prTask is the task as its pull request needs it.
+func (e Exec) prTask(t store.Task) factory.Task {
+	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates,
+		NoFixes: e.FixesFor != nil && !e.FixesFor(t.Source)}
+}
+
 // update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, and
-// gives the pull request the title and text the task's report now calls for, when the publisher can.
+// gives the pull request the title and kamar's sections of its text the task's report now calls for, when the
+// publisher can, keeping what its agent or anyone else wrote in it.
 func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error {
 	if e.Publisher == nil {
 		return errors.New("kamar has no way to publish here")
@@ -385,7 +395,7 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error 
 	ed, ok := p.(interface {
 		EditPR(ctx context.Context, number int, pr github.PR) error
 	})
-	task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
+	task := e.prTask(t)
 	if public && !r.Public {
 		// The branch shows the task: its new commits stay here, but its pull request's title and text are rewritten
 		// for anyone to read.
@@ -399,10 +409,7 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error 
 	if err := p.Push(ctx, r.Worktree); err != nil {
 		return err
 	}
-	if !ok || t.PRNumber == 0 {
-		return nil
-	}
-	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, public))
+	return e.Factory.UpdatePR(ctx, r, task, t.PRNumber, public, p)
 }
 
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.

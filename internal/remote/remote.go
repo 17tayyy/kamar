@@ -94,6 +94,8 @@ type ClaimedTask struct {
 	Address     string            `json:"address"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers"`
+	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
+	NoFixes bool `json:"no_fixes,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves"`

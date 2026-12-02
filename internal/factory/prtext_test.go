@@ -1,0 +1,187 @@
+package factory
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
+)
+
+// repoTemplate is a repository's template for pull requests, as intake's asks for its sections.
+const repoTemplate = `## Qué cambia
+
+<!-- Qué hace el cambio y por qué. -->
+
+## Probado en la app
+
+<!-- Qué probaste en la app y qué viste. -->
+
+## Centro de ayuda y textos del panel
+
+<!-- Qué textos cambian, o «Ninguno». -->`
+
+func TestATaskStartsItsPullRequestFromTheRepositorysTemplate(t *testing.T) {
+	src := source(t)
+	if err := os.MkdirAll(filepath.Join(src, ".github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".github", "pull_request_template.md"), []byte(repoTemplate+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "add", ".")
+	git(t, src, "commit", "--quiet", "-m", "template")
+	fk := newFake(t)
+	filled := `## Qué cambia\n\nAñade work.txt.\n\n## Probado en la app\n\nNo aplica: no toca la app.\n\n## Centro de ayuda y textos del panel\n\nNinguno.`
+	fk.set(t, "description", filled)
+	f := fk.factory(t, false)
+	f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
+	task := Task{ID: "c0ffee12", Issue: "INT-7", Source: src, Text: "Add work.txt", Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if !r.Template || r.Describe == nil {
+		t.Fatalf("report: template %v, describe %+v", r.Template, r.Describe)
+	}
+	var asked string
+	for n := 1; ; n++ {
+		data, err := os.ReadFile(filepath.Join(fk.state, "prompt-"+itoa(n)))
+		if err != nil {
+			break
+		}
+		if p := promptText(data); strings.Contains(p, "starting from the repository's template") {
+			asked = p
+		}
+	}
+	if !strings.Contains(asked, "## Probado en la app") || strings.Contains(asked, "public repository") {
+		t.Errorf("the agent was asked:\n%s", asked)
+	}
+	p := &fakePublisher{}
+	if _, err := f.Publish(context.Background(), r, task, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the pull request's description:\n%s", p.pr.Body)
+	for _, want := range []string{"## Qué cambia\n\nAñade work.txt.", "## Probado en la app\n\nNo aplica: no toca la app.",
+		"## Centro de ayuda y textos del panel\n\nNinguno.", "Fixes INT-7", "- file: `test -f work.txt` passed", "kamar task c0ffee12"} {
+		if !strings.Contains(p.pr.Body, want) {
+			t.Errorf("the body lacks %q:\n%s", want, p.pr.Body)
+		}
+	}
+	if !strings.HasPrefix(p.pr.Body, "## Qué cambia") || strings.Contains(p.pr.Body, "<!--") {
+		t.Errorf("the body does not start from the filled template:\n%s", p.pr.Body)
+	}
+}
+
+func TestATemplateTheAgentDidNotFillStillStartsThePullRequest(t *testing.T) {
+	r := doneReport()
+	r.Template, r.Description = true, repoTemplate
+	body := Factory{}.PullRequest(r, Task{ID: "ab12", Text: "Add x"}, false).Body
+	if !strings.HasPrefix(body, repoTemplate) || strings.Contains(body, "Add x\n") {
+		t.Errorf("the body:\n%s", body)
+	}
+	if prTemplate(t.TempDir()) != "" || describePromptFor(true, "") != describePrompt {
+		t.Error("a repository without a template has one")
+	}
+	if p := describePromptFor(true, repoTemplate); !strings.Contains(p, "public repository") || !strings.Contains(p, "## Probado en la app") {
+		t.Errorf("on a public repository with a template the agent is asked:\n%s", p)
+	}
+}
+
+func TestARepositoryWithoutFixesKeepsItOutOfThePullRequest(t *testing.T) {
+	for _, issue := range []string{"INT-12", "acme/api#3"} {
+		on := Factory{}.PullRequest(doneReport(), Task{ID: "ab12", Issue: issue, Text: "Add x"}, false).Body
+		if !strings.Contains(on, "Fixes "+issue) {
+			t.Errorf("with fixes on, the body lacks it:\n%s", on)
+		}
+		off := Factory{}.PullRequest(doneReport(), Task{ID: "ab12", Issue: issue, Text: "Add x", NoFixes: true}, false).Body
+		t.Logf("with fixes off, %s:\n%s", issue, off)
+		if strings.Contains(off, "Fixes") || !strings.Contains(off, "Add x") || !strings.Contains(off, "kamar task ab12") {
+			t.Errorf("with fixes off, the body:\n%s", off)
+		}
+	}
+}
+
+// editingPublisher is a publisher of a pull request whose text someone else may have edited on GitHub.
+type editingPublisher struct {
+	fakePublisher
+	body   string
+	edited *github.PR
+	fail   bool
+}
+
+func (p *editingPublisher) PRBody(context.Context, int) (string, error) {
+	if p.fail {
+		return "", errors.New("github: 502")
+	}
+	return p.body, nil
+}
+
+func (p *editingPublisher) EditPR(_ context.Context, _ int, pr github.PR) error {
+	p.edited = &pr
+	return nil
+}
+
+func TestUpdatingAPullRequestKeepsWhatItsAgentWrote(t *testing.T) {
+	r := doneReport()
+	task := Task{ID: "ab12", Text: "Add x", Issue: "INT-9"}
+	f := Factory{Language: func() string { return "español" }, Address: func() string { return "https://kamar.example.com" }}
+	opened := f.PullRequest(r, task, false).Body
+	// The agent rewrites the text by GitHub's API, in the middle of the next round, from what kamar opened.
+	_, ours := kamarParts(opened)
+	agent := "## Qué cambia\n\nAñade x al README.\n\n## Probado en la app\n\nAbrí el panel y sale x.\n\n## Centro de ayuda y textos del panel\n\nNinguno.\n\n" + ours + "\n"
+	r.Rounds = append(r.Rounds, Round{Number: 2, Agent: r.Rounds[0].Agent,
+		Gates:  []gates.Outcome{{Gate: gates.Gate{Name: "test", Command: "go test ./..."}, OK: true}, {Gate: gates.Gate{Name: "lint", Command: "make lint"}, OK: true}},
+		Review: &Review{Summary: "Ahora sí."}})
+	p := &editingPublisher{body: agent}
+	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+		t.Fatal(err)
+	}
+	body := p.edited.Body
+	t.Logf("opened:\n%s\nedited by the agent:\n%s\nafter the round:\n%s", opened, agent, body)
+	for _, want := range []string{"## Qué cambia\n\nAñade x al README.", "## Probado en la app\n\nAbrí el panel y sale x.", "## Centro de ayuda y textos del panel\n\nNinguno.",
+		"## Revisión\n\nAhora sí.\n\nSin hallazgos.", "- lint: `make lint` pasa", "en 2 rondas.", "https://kamar.example.com/tasks/ab12"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the body lacks %q:\n%s", want, body)
+		}
+	}
+	for _, gone := range []string{"Does what it says.", "a typo", "en 1 ronda."} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the body still says %q:\n%s", gone, body)
+		}
+	}
+	if n := strings.Count(body, "## Revisión"); n != 1 || strings.Count(body, "## Comprobaciones") != 1 || strings.Count(body, "Trabajo de kamar") != 1 {
+		t.Errorf("kamar's sections are there %d times:\n%s", n, body)
+	}
+	if !strings.HasSuffix(body, "https://kamar.example.com/tasks/ab12\n") {
+		t.Errorf("kamar's sections are not at its end:\n%s", body)
+	}
+
+	// What kamar wrote in another language goes too, and a text with nothing else is written anew.
+	p = &editingPublisher{body: "Mine.\n\n## Review\n\nOld.\n\n## Checks\n\n- test: failed\n\nkamar task ab12, branch kamar/ab12 from main, in 1 round.\n"}
+	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+		t.Fatal(err)
+	}
+	if b := p.edited.Body; !strings.HasPrefix(b, "Mine.\n\n## Revisión") || strings.Contains(b, "Old.") || strings.Contains(b, "kamar task") {
+		t.Errorf("over English sections:\n%s", b)
+	}
+	p = &editingPublisher{body: ""}
+	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil || p.edited.Body != f.PullRequest(r, task, false).Body {
+		t.Errorf("an empty text: %v\n%s", err, p.edited.Body)
+	}
+	p = &editingPublisher{body: agent, fail: true}
+	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err == nil || p.edited != nil {
+		t.Errorf("a text kamar cannot read was edited: %v, %+v", err, p.edited)
+	}
+}
+
+func itoa(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return itoa(n/10) + string(rune('0'+n%10))
+}

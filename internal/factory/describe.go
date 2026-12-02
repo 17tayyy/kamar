@@ -2,6 +2,9 @@ package factory
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -17,15 +20,60 @@ const describePrompt = `Your work goes to a public repository, where anyone can 
 
 Answer from what you already know, without using any tool: run, read and change nothing. Reply with the description alone, between a line that says only ` + describeStart + ` and one that says only ` + describeEnd + `.`
 
+// templatePrompt asks the agent to fill the repository's template for pull requests, which follows it; publicOnes says
+// what it must leave out of it on a public repository.
+const templatePrompt = `Apart from your summary, write the pull request's description, starting from the repository's template for pull requests, which comes below: keep its headings and their order, and fill each section with what you did and saw, in the language the template is in. Where a section asks for something that does not apply or that you did not do, say so in one line rather than leave it empty or make it up. Leave out the template's own instructions and comments once you have filled their section. Do not add a review or a list of checks: they go below it.
+%s
+Answer from what you already know, without using any tool: run, read and change nothing. Reply with the description alone, between a line that says only ` + describeStart + ` and one that says only ` + describeEnd + `.
+
+The template:
+
+%s`
+
+const publicOnes = `
+Your work goes to a public repository, where anyone can read its pull request: write in plain, neutral terms, and name nothing internal: no people, machines, paths outside the repository, domains, tools that took part in the work, customers, issues or tasks.
+`
+
+// describePromptFor is what the agent is asked for its pull request's description: to fill the repository's template,
+// when it has one, or else, on a public repository, a few lines for anyone to read.
+func describePromptFor(public bool, template string) string {
+	if template == "" {
+		return describePrompt
+	}
+	note := ""
+	if public {
+		note = publicOnes
+	}
+	return fmt.Sprintf(templatePrompt, note, template)
+}
+
+// templatePaths are where a repository keeps its template for pull requests, as GitHub reads it.
+var templatePaths = []string{".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md"}
+
+// prTemplate is the repository's template for pull requests in the worktree at dir, or "" when it has none.
+func prTemplate(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	for _, p := range templatePaths {
+		if data, err := os.ReadFile(filepath.Join(dir, p)); err == nil && len(data) <= 64<<10 {
+			if t := strings.TrimSpace(string(data)); t != "" {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
 const (
 	describeStart = "DESCRIPTION"
 	describeEnd   = "END DESCRIPTION"
 )
 
-// describe has the task's agent, in its own session, write the description of its pull request for a public
-// repository. A run that fails writes none: the pull request then says only its checks.
-func (f Factory) describe(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree) (string, *agent.Result) {
-	res, _, err := f.run(ctx, t, id, "describe", learnSpec(t, session, evidence, describePrompt, inbox), w)
+// describe has the task's agent, in its own session, write the description of its pull request, as prompt asks: for a
+// public repository, or from the repository's template. A run that fails writes none.
+func (f Factory) describe(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree, prompt string) (string, *agent.Result) {
+	res, _, err := f.run(ctx, t, id, "describe", learnSpec(t, session, evidence, prompt, inbox), w)
 	if err != nil || res.IsError {
 		return "", &res
 	}

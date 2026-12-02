@@ -1006,6 +1006,9 @@ type Repo struct {
 	AutoMergeLines     int      `yaml:"automerge_lines,omitempty" json:"automerge_lines"`
 	// MCP are the MCP servers the agents of the repository's tasks may use.
 	MCP []MCPServer `yaml:"mcp_servers,omitempty" json:"mcp_servers"`
+	// Fixes, unless false, has the pull request of a task with an issue end its description with "Fixes <issue>", for
+	// GitHub to close it on merge. Off where the issue is linked otherwise, as Linear does by the branch's name.
+	Fixes *bool `yaml:"fixes,omitempty" json:"fixes,omitempty"`
 }
 
 // MCPServer is an MCP server the agents of a repository's tasks may use: one reached by HTTP at URL (MCPHTTP), or one
@@ -1172,6 +1175,10 @@ var DefaultDeps = []string{"uv.lock", "poetry.lock", "Pipfile.lock", "requiremen
 // KeepsReady says whether computers keep a worktree of the repository ready for its next task: it has a setup, and
 // ready is not off.
 func (r Repo) KeepsReady() bool { return r.Setup != "" && (r.Ready == nil || *r.Ready) }
+
+// LinksFixes says whether the pull request of a task of the repository with an issue says "Fixes <issue>": unless
+// fixes is off.
+func (r Repo) LinksFixes() bool { return r.Fixes == nil || *r.Fixes }
 
 // DepFiles are the files whose change makes a ready worktree of the repository run its setup again.
 func (r Repo) DepFiles() []string {
