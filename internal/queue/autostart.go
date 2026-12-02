@@ -207,9 +207,10 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 // StartsAlone says whether the factory working alone starts t, a task of the backlog, on its own once what holds it now
 // passes, as pass decides: the switch is on, the factory pulls it (automatic, or manual while it takes manual tasks
 // too, never one that waits for the user's OK), and each task it goes after is in or on its way in: queued, running,
-// waiting on the user or on its pull request, or in the backlog and started on its own in turn. One that goes after a
-// task that never gets in, or after one only the user starts, waits for the user. What only holds it for a while, as
-// the paused queue, the plan, a computer that is off or busy, does not change it.
+// waiting for the user's answer, which kamar watch waits for too, or in the backlog and started on its own in turn.
+// One that goes after a task that never gets in, that needs a person, that is done with its pull request waiting for
+// someone to merge it, or that only the user starts, waits for the user: nothing kamar does moves it. What only holds
+// it for a while, as the paused queue, the plan, a computer that is off or busy, does not change it.
 func (a *Autostart) StartsAlone(t store.Task) bool {
 	set := config.Autostart{}
 	if a.Settings != nil {
@@ -234,11 +235,17 @@ func (a *Autostart) alone(set config.Autostart, t store.Task, known map[string]b
 	}
 	for _, id := range t.After {
 		d, err := a.Store.Get(id)
-		in, bad := a.in(d, err == nil)
-		switch {
-		case bad:
-			return false
-		case !in && d.State == store.Backlog && !a.alone(set, d, known):
+		if in, _ := a.in(d, err == nil); in {
+			continue
+		}
+		switch d.State {
+		case store.Queued, store.Running, store.Waiting:
+		case store.Backlog:
+			if !a.alone(set, d, known) {
+				return false
+			}
+		default:
+			// Never in, needing a person, or done with its pull request open: it waits for someone.
 			return false
 		}
 	}

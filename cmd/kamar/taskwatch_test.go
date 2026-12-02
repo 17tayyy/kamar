@@ -436,6 +436,21 @@ func TestAnAutomaticTaskAfterAManualOneOfTheBacklogDoesNotKeepTheWatchGoing(t *t
 	}
 }
 
+func TestAnAutomaticTaskAfterOneThatNeedsAPersonDoesNotKeepTheWatchGoing(t *testing.T) {
+	st := watchWorld(t)
+	first := addAs(t, "a", "api", "First")
+	var next struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, "a", "add_task", fmt.Sprintf(`{"repo":"api","task":"Next","start":false,"pr":false,"start_mode":"auto","after":[%q]}`, first))), &next); err != nil {
+		t.Fatal(err)
+	}
+	worksAlone(t, false)
+	finish(t, st, first, store.NeedsHuman, factory.Report{}, "the reviewer and the agent disagree")
+	// Nothing kamar does moves a task that needs a person, nor the automatic one after it.
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+first+" needs a person") || !ended {
+		t.Errorf("with %s automatic after %s, which needs a person: %q, ended %v", next.ID, first, out, ended)
+	}
+}
+
 func TestAManualTaskCountsWhileTheFactoryTakesManualTasks(t *testing.T) {
 	st := watchWorld(t)
 	one := addAs(t, "a", "api", "One")

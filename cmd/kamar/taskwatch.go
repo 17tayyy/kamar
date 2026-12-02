@@ -41,7 +41,8 @@ done, not done, needing a person, failed or cancelled, and not while one waits f
 that only the user starts does not keep it going until it starts, when it counts again; start_task reminds the
 session to start a watch if none runs by then. One the factory starts on its own keeps it going: an automatic task
 while the factory works alone, and a manual one too while it takes manual tasks, unless it goes after a task that
-never gets in or that only the user starts. A task that waits for the user's
+waits for someone: one that never gets in, needs a person, has its pull request waiting to be merged or only the
+user starts. A task that waits for the user's
 OK may still start without start_task, approved in the app: no reminder comes then, and the hooks of kamar's plugin
 tell the session how it ends with the user's next message, unless a watch is started again. It never ends with
 --repo, --project or --all, nor while the session follows an issue, a repository, a project or all, which new tasks
