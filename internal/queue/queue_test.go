@@ -639,10 +639,10 @@ func TestATaskWhoseAgentEditsItsPullRequestKeepsTheEdit(t *testing.T) {
 	// kamar's as they were.
 	s, f := setup(t, `n=$(( $(cat "`+st+`/n" 2>/dev/null || echo 0) + 1 )); echo $n > "`+st+`/n"
 echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt
-printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Probado en la app\n\nAbrí el panel y sale bien.\n\n## Needs a human\n\nThe gates still fail.\n\n## Checks\n\n- fixed: failed\n\nkamar task x, branch y from main, in 2 rounds.\n' > "`+st+`/body"; fi`)
+printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Cómo se probó\n\nLo abrí y sale bien.\n\n## Needs a human\n\nThe gates still fail.\n\n## Checks\n\n- fixed: failed\n\nkamar task x, branch y from main, in 2 rounds.\n' > "`+st+`/body"; fi`)
 	p := &fakePublisher{agentBody: filepath.Join(st, "body")}
 	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
-	task, _ := s.Add(store.Task{Source: source(t), Issue: "INT-5", Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
+	task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
 	s.Start(task.ID)
 	if _, err := e.Run(context.Background(), task, nil); err != nil {
 		t.Fatal(err)
@@ -664,7 +664,7 @@ printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Probado en la app\n\nAbrí el pa
 	}
 	body := p.edited[0].Body
 	t.Logf("opened with:\n%s\nthe agent wrote:\n%s\nonce the task ended:\n%s", opened, mustRead(t, filepath.Join(st, "body")), body)
-	for _, want := range []string{"## Qué cambia\n\nCrea fixed.txt.", "## Probado en la app\n\nAbrí el panel y sale bien.",
+	for _, want := range []string{"## Qué cambia\n\nCrea fixed.txt.", "## Cómo se probó\n\nLo abrí y sale bien.",
 		"## Checks\n\n- fixed: `test -f fixed.txt` passed", "kamar task " + task.ID} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the pull request lacks %q:\n%s", want, body)
@@ -681,13 +681,13 @@ func TestARepositoryWithoutFixesOpensItsPullRequestWithoutIt(t *testing.T) {
 		p := &fakePublisher{}
 		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
 			FixesFor: func(string) bool { return links }}
-		task, _ := s.Add(store.Task{Source: source(t), Issue: "INT-5", Text: "Add done.txt", WantsPR: true})
+		task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Add done.txt", WantsPR: true})
 		s.Start(task.ID)
 		if _, err := e.Run(context.Background(), task, nil); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("fixes %v, the pull request:\n%s", links, p.body)
-		if p.opened != 1 || strings.Contains(p.body, "Fixes INT-5") != links || !strings.Contains(p.body, "Add done.txt") {
+		if p.opened != 1 || strings.Contains(p.body, "Fixes ENG-5") != links || !strings.Contains(p.body, "Add done.txt") {
 			t.Errorf("fixes %v: opened %d with\n%s", links, p.opened, p.body)
 		}
 	}

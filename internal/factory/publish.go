@@ -155,10 +155,19 @@ func kamarParts(body string) (others, ours string) {
 		}
 		block = nil
 	}
-	in := false
+	in, fenced := false, false
 	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
+		fence := strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
 		switch {
+		case fenced || fence:
+			// A code block is whole where it is: what looks like a heading in it is not one.
+			fenced = fenced != fence
+			if in {
+				block = append(block, line)
+			} else {
+				kept = append(kept, line)
+			}
 		case kamarHeading(trimmed):
 			flush()
 			in = true
@@ -179,6 +188,24 @@ func kamarParts(body string) (others, ours string) {
 	}
 	flush()
 	return strings.TrimSpace(blankRuns.ReplaceAllString(strings.Join(kept, "\n"), "\n\n")), strings.Join(mine, "\n\n")
+}
+
+// nested is text kamar puts inside one of its sections of a pull request, with its headings of the first two levels
+// taken two levels down, outside code blocks: one of them would end kamar's section there, and what is below it would
+// stay in the pull request as somebody else's text, round after round.
+func nested(text string) string {
+	lines := strings.Split(text, "\n")
+	fenced := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
+			fenced = !fenced
+		case !fenced && (strings.HasPrefix(trimmed, "# ") || strings.HasPrefix(trimmed, "## ")):
+			lines[i] = "##" + trimmed
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // blankRuns are two or more blank lines in a row, which taking kamar's sections out of a text may leave.
@@ -320,7 +347,7 @@ func prBody(r Report, t Task, language, address string) string {
 	}
 	last := r.Last()
 	if r.NeedsHuman {
-		b.WriteString("\n## " + w.needsHuman + "\n\n" + upper(r.Why) + ".\n")
+		b.WriteString("\n## " + w.needsHuman + "\n\n" + nested(upper(r.Why)) + ".\n")
 	}
 	summary := strings.TrimSpace(last.Agent.Text)
 	if last.Verified != "" {
@@ -330,21 +357,21 @@ func prBody(r Report, t Task, language, address string) string {
 		summary = withoutNotFixed(summary)
 	}
 	if summary != "" {
-		b.WriteString("\n## " + w.agentSays + "\n\n" + summary + "\n")
+		b.WriteString("\n## " + w.agentSays + "\n\n" + nested(summary) + "\n")
 	}
 	if last.Verified != "" {
-		b.WriteString("\n## " + w.verified + "\n\n" + last.Verified + "\n")
+		b.WriteString("\n## " + w.verified + "\n\n" + nested(last.Verified) + "\n")
 	}
 	if left := stillLeft(r.Rounds); len(left) > 0 {
 		b.WriteString("\n## " + w.notFixed + "\n\n")
 		for _, l := range left {
-			b.WriteString("- " + l + "\n")
+			b.WriteString("- " + nested(l) + "\n")
 		}
 	}
 	if v := last.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
 		if v.Summary != "" {
-			b.WriteString(v.Summary + "\n\n")
+			b.WriteString(nested(v.Summary) + "\n\n")
 		}
 		if len(v.Findings) > 0 {
 			b.WriteString(listFindings(v.Findings))
