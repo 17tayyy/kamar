@@ -371,6 +371,28 @@ func TestATaskOfTheBacklogThatStartsCountsAgain(t *testing.T) {
 	}
 }
 
+func TestAnAutomaticTaskOfTheBacklogKeepsTheWatchGoing(t *testing.T) {
+	st := watchWorld(t)
+	first := addAs(t, "a", "api", "First")
+	var next struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, "a", "add_task", fmt.Sprintf(`{"repo":"api","task":"Next","start":false,"pr":false,"start_mode":"auto","after":[%q]}`, first))), &next); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.Get(next.ID); got.State != store.Backlog || got.Start != store.Auto {
+		t.Fatalf("the task that goes after: %s, %s", got.State, got.Start)
+	}
+	finish(t, st, first, store.Done, approved, "")
+	// It starts on its own, with no start_task to remind the session: the watch has to stay to hear how it ends.
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+first+" done") || ended {
+		t.Errorf("with first done and an automatic task after it: %q, ended %v", out, ended)
+	}
+	_ = st.Start(next.ID)
+	finish(t, st, next.ID, store.Done, approved, "")
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+next.ID+" done") || !ended {
+		t.Errorf("once the automatic task was done: %q, ended %v", out, ended)
+	}
+}
+
 func TestWatchPrintsAsTasksChange(t *testing.T) {
 	st := watchWorld(t)
 	one := addAs(t, "a", "api", "One")
