@@ -596,6 +596,28 @@ func (s *Server) workPR(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
+// workPRText keeps in the report of a task the computer ran what kamar wrote in its pull request outside its own
+// sections, while the task is still in the state the computer says it ended in.
+func (s *Server) workPRText(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		State store.State `json:"state"`
+		Text  string      `json:"text"`
+	}
+	if err := read(r, &in); err != nil || in.State == "" {
+		fail(w, http.StatusBadRequest, errors.New("say the state the task ended in and kamar's text of its pull request"))
+		return
+	}
+	if err := s.Store.SetPRText(t.ID, in.State, clip(in.Text, 64<<10)); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{})
+}
+
 // workPublished settles the publishing of a task the computer was handed: it opened its pull request, which it said
 // already, or failed, and why.
 func (s *Server) workPublished(w http.ResponseWriter, r *http.Request) {

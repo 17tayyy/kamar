@@ -495,6 +495,14 @@ func (r Recorder) SetPR(id string, number int, address string) error {
 	})
 }
 
+// SetPRText keeps in the report of a task this computer ran what kamar wrote in its pull request outside its own
+// sections, while the task is still in state.
+func (r Recorder) SetPRText(id string, state store.State, text string) error {
+	return r.retry(func(ctx context.Context) (int, error) {
+		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/prtext", map[string]any{"state": state, "text": text}, nil)
+	})
+}
+
 // Published tells the server how publishing a task it handed went: failure says why it failed, empty when the pull
 // request is open.
 func (r Recorder) Published(id, failure string) error {

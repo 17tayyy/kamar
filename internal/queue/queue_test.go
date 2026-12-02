@@ -74,6 +74,8 @@ type fakePublisher struct {
 	// body is the text of the pull request on GitHub: the one it opened or edited last, or, once its agent edits it
 	// by GitHub's API, what agentBody holds.
 	body, agentBody string
+	// editing, when set, runs while the pull request is opened or edited, as a user who has the task go on meanwhile.
+	editing func()
 }
 
 func (p *fakePublisher) PRBody(context.Context, int) (string, error) {
@@ -108,6 +110,9 @@ func (p *fakePublisher) EditPR(_ context.Context, number int, pr github.PR) erro
 	}
 	p.edited = append(p.edited, pr)
 	p.body = pr.Body
+	if p.editing != nil {
+		p.editing()
+	}
 	return nil
 }
 
@@ -121,6 +126,9 @@ func (p *fakePublisher) OpenPR(ctx context.Context, pr github.PR) (github.Opened
 	p.opened++
 	p.prHead = pr.Head
 	p.body = pr.Body
+	if p.editing != nil {
+		p.editing()
+	}
 	return github.Opened{Number: 9, URL: "https://github.com/acme/api/pull/9"}, nil
 }
 
@@ -648,6 +656,36 @@ func prText(t *testing.T, task store.Task) string {
 		t.Fatal(err)
 	}
 	return r.PRText
+}
+
+func TestATaskThatGoesOnWhileItsPullRequestIsPublishedKeepsGoingOn(t *testing.T) {
+	s, f := setup(t, `echo x > x.txt`)
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
+	s.Start(task.ID)
+	// While kamar opens its pull request, the task needing a person, the user answers.
+	p.editing = func() {
+		if err := s.Answer(task.ID, "Make fixed.txt."); err != nil {
+			t.Errorf("answering: %v", err)
+		}
+	}
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Queued || got.Reply != "Make fixed.txt." || p.opened != 1 || prText(t, got) != "" {
+		t.Errorf("a task the user had go on while its pull request was opened: %s, reply %q, opened %d, text %q", got.State, got.Reply, p.opened, prText(t, got))
+	}
+	// Once it ends again kamar does not know what it wrote, so what the pull request says counts as edited and stays.
+	p.editing = nil
+	again, _, _ := s.Claim()
+	if _, err := e.Run(context.Background(), again, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.State != store.NeedsHuman || prText(t, got) != "" || len(p.edited) != 1 || !strings.HasPrefix(p.edited[0].Body, "Fix it\n") {
+		t.Errorf("once it ended again: %s, text %q, edited %+v", got.State, prText(t, got), p.edited)
+	}
 }
 
 func TestATaskWhoseAgentEditsItsPullRequestKeepsTheEdit(t *testing.T) {

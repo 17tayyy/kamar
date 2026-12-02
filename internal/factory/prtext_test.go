@@ -302,3 +302,41 @@ func TestATemplateNobodyEditedIsWrittenAnewWithEachRound(t *testing.T) {
 		t.Errorf("after an edit kamar keeps as its own text:\n%s\nwant what it wrote before:\n%s", kept, text)
 	}
 }
+
+func TestARoundWhoseAgentWritesNoDescriptionKeepsTheOneBefore(t *testing.T) {
+	src := source(t)
+	if err := os.MkdirAll(filepath.Join(src, ".github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".github", "pull_request_template.md"), []byte(repoTemplate+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "add", ".")
+	git(t, src, "commit", "--quiet", "-m", "template")
+	fk := newFake(t)
+	fk.set(t, "description", `## Qué cambia\n\nAñade work.txt.\n\n## Cómo se probó\n\nRonda 1.`)
+	f := fk.factory(t, false)
+	f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
+	task := Task{ID: "c0ffee12", Source: src, Text: "Add work.txt", Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || r.Description != "## Qué cambia\n\nAñade work.txt.\n\n## Cómo se probó\n\nRonda 1." {
+		t.Fatalf("the first round: %q, %v", r.Description, err)
+	}
+	// The agent of the next round writes none: the description of the first stays, not the template as it is.
+	fk.set(t, "description", "")
+	task.Prior, task.Reply = &r, "Go on"
+	again, err := f.Run(context.Background(), task)
+	if err != nil || len(again.Rounds) != 2 {
+		t.Fatalf("the second round: %+v, %v", again.Rounds, err)
+	}
+	if again.Description != r.Description || !again.Template {
+		t.Errorf("after a round with no description: %q", again.Description)
+	}
+
+	// A first round with none starts from the template as it is.
+	fk.set(t, "description", "")
+	first, err := f.Run(context.Background(), Task{ID: "c0ffee13", Source: src, Text: "Add work.txt", Gates: task.Gates})
+	if err != nil || first.Description != repoTemplate {
+		t.Errorf("a first round with no description: %q, %v", first.Description, err)
+	}
+}

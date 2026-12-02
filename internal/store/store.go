@@ -819,6 +819,15 @@ func (s *Store) QueuedWith(prefix string) ([]Task, error) {
 }
 
 // SetPR records the pull request a task got.
+// SetPRText keeps, in the report of task id, what kamar wrote in its pull request outside its own sections, as
+// factory.Report.PRText, while the task is still in the state it ended in: once somebody had it go on, its next run
+// owns its report.
+func (s *Store) SetPRText(id string, state State, text string) error {
+	_, err := s.db.Exec(`UPDATE tasks SET report = json_set(report, '$.PRText', ?) WHERE id = ? AND state = ? AND json_valid(report)`,
+		text, id, state)
+	return err
+}
+
 func (s *Store) SetPR(id string, number int, url string) error {
 	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ? WHERE id = ?`, number, url, id)
 	return affected(res, err, ErrNotFound)

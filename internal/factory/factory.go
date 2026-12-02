@@ -993,9 +993,15 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if lastEvidence == "" && len(r.Rounds) > 0 {
 				lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
 			}
+			before := r.Description
 			r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, describePromptFor(public, template))
-			if r.Template = template != ""; r.Template && r.Description == "" && !public {
-				// With no description from the agent, the pull request starts from the template as it is, for a
+			r.Template = template != ""
+			switch {
+			case r.Description == "" && before != "":
+				// A round whose agent wrote none keeps the description of the round before.
+				r.Description = before
+			case r.Description == "" && r.Template && !public:
+				// With no description from the agent yet, the pull request starts from the template as it is, for a
 				// person to fill.
 				r.Description = template
 			}
