@@ -279,8 +279,9 @@ function PlanCard({ plan }: { plan?: Plan }) {
       </div>
       {plan ? (
         <>
-          <Bar label={t("plan.week")} used={plan.week_used_percent} stop={stop} />
-          <Bar label={t("plan.fiveHour")} used={plan.five_hour_used_percent} stop={stop5} />
+          <Bar label={t("plan.week")} used={plan.week_used_percent} stop={stop} startedOver={plan.week_started_over} />
+          <Bar label={t("plan.fiveHour")} used={plan.five_hour_used_percent} stop={stop5} startedOver={plan.five_hour_started_over} />
+          {plan.stale && <p className="ag-card-sub faint">{t("plan.stale", { when: ago(plan.as_of) })}</p>}
           <p className="ag-card-sub faint">
             {stop > 0 ? t("agents.claude.stops", { n: stop }) : t("agents.claude.never")}
             {plan.week_resets && " " + t("agents.claude.resets", { when: dayName.format(new Date(plan.week_resets)) })}
@@ -298,7 +299,8 @@ function PlanCard({ plan }: { plan?: Plan }) {
   );
 }
 
-function Bar({ label, used, stop }: { label: string; used: number; stop: number }) {
+// Bar is a window of the plan, filled as far as it is used; one that started over since kamar read it says so instead.
+function Bar({ label, used, stop, startedOver }: { label: string; used: number; stop: number; startedOver?: boolean }) {
   const tone = stop && used >= stop ? "red" : stop && used >= stop - 10 ? "orange" : "";
   return (
     <div className="ag-bar">
@@ -307,7 +309,7 @@ function Bar({ label, used, stop }: { label: string; used: number; stop: number 
         <span className="ag-fill" style={{ width: Math.min(100, used) + "%" }} />
         {stop > 0 && <span className="ag-stop" style={{ left: stop + "%" }} title={t("agents.claude.stops", { n: stop })} />}
       </span>
-      <b className="num">{used} %</b>
+      <b className="num">{startedOver ? t("plan.startedOver") : used + " %"}</b>
     </div>
   );
 }

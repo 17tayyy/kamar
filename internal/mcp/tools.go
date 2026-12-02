@@ -749,6 +749,12 @@ type planView struct {
 	Week           int        `json:"week_used_percent"`
 	WeekResets     *time.Time `json:"week_resets,omitempty"`
 	AsOf           *time.Time `json:"as_of"`
+	// FiveHourStartedOver and WeekStartedOver say the window started over after AsOf: its used percent is 0 and its
+	// reset unknown until kamar reads the usage again, instead of what it had used before. Stale says AsOf is over
+	// StaleAfter old.
+	FiveHourStartedOver bool `json:"five_hour_started_over,omitempty"`
+	WeekStartedOver     bool `json:"week_started_over,omitempty"`
+	Stale               bool `json:"stale,omitempty"`
 	// FiveHourPause and WeekPause are the percent of each window at which kamar starts no new task, when it stops at one.
 	FiveHourPause int `json:"five_hour_pause_percent,omitempty"`
 	WeekPause     int `json:"week_pause_percent,omitempty"`
@@ -759,21 +765,37 @@ type planView struct {
 	NextRead  *time.Time `json:"next_read,omitempty"`
 }
 
+// StaleAfter is how old the plan's usage kamar keeps may be before status says it is old.
+const StaleAfter = time.Hour
+
 func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+	now := s.clock()
 	v := &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
 		Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read),
-		FiveHourPause: percent(s.Pause.FiveHour), WeekPause: percent(s.Pause.SevenDay)}
-	if until, why := s.Pause.Wait(u, s.clock()); !until.IsZero() {
+		FiveHourPause: percent(s.Pause.FiveHour), WeekPause: percent(s.Pause.SevenDay), Stale: now.Sub(read) > StaleAfter}
+	// A window whose reset is past no longer holds what it had used: it says it started over until the next reading.
+	if startedOver(u.FiveHour, now) {
+		v.FiveHour, v.FiveHourResets, v.FiveHourStartedOver = 0, nil, true
+	}
+	if startedOver(u.SevenDay, now) {
+		v.Week, v.WeekResets, v.WeekStartedOver = 0, nil, true
+	}
+	if until, why := s.Pause.Wait(u, now); !until.IsZero() {
 		v.HeldUntil, v.HeldWhy = at(until), why
 		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
 			// A reading long past, or while the queue is paused by hand, is one no worker will make.
 			manual, _, _ := s.Store.Paused()
-			if t, err := time.Parse(time.RFC3339, next); err == nil && !t.Before(read) && !manual && s.clock().Before(t.Add(2*time.Minute)) {
+			if t, err := time.Parse(time.RFC3339, next); err == nil && !t.Before(read) && !manual && now.Before(t.Add(2*time.Minute)) {
 				v.NextRead = at(t)
 			}
 		}
 	}
 	return v
+}
+
+// startedOver says a window's reset, which kamar knew, is past at now.
+func startedOver(w agent.Window, now time.Time) bool {
+	return !w.ResetsAt.IsZero() && !now.Before(w.ResetsAt)
 }
 
 type repoView struct {
