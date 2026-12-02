@@ -431,13 +431,36 @@ func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 
 func TestWhatHappenedSinceATime(t *testing.T) {
 	s, ids := world(t)
-	var v happenedView
+	var v happenedShort
 	callOK(t, s, "what_happened", `{"since":"2h"}`, &v)
 	if len(v.Ended) != 1 || v.Ended[0].ID != ids["done"] || len(v.Running) != 1 || v.Queued != 1 {
 		t.Errorf("tasks: ended %+v, running %+v, queued %d", v.Ended, v.Running, v.Queued)
 	}
-	if len(v.Opened) != 3 || len(v.Merged) != 1 || v.Merged[0].Pull != "acme/api#6" || len(v.Closed) != 0 {
-		t.Errorf("pulls: opened %d, merged %+v, closed %+v", len(v.Opened), v.Merged, v.Closed)
+	if e := v.Ended[0]; e.Review != "approved" || e.GatesFailed || e.Pull != "acme/api#7" {
+		t.Errorf("the task ended in a line: %+v", e)
+	}
+	states := map[string]string{}
+	for _, p := range v.Pulls {
+		if _, twice := states[p.Pull]; twice {
+			t.Errorf("%s comes twice: %+v", p.Pull, v.Pulls)
+		}
+		states[p.Pull] = p.State
+	}
+	if len(v.Pulls) != 3 || states["acme/api#6"] != "merged" || states["acme/api#7"] != "open" || states["acme/api#8"] != "draft" {
+		t.Errorf("pulls: %+v", v.Pulls)
+	}
+	for _, p := range v.Pulls {
+		if p.Pull == "acme/api#6" && (p.At == nil || p.Author != "ann") || p.Pull == "acme/api#7" && (p.HighRisks != 1 || p.Author != "") {
+			t.Errorf("a pull request in a line: %+v", p)
+		}
+	}
+	if !strings.Contains(v.More, "get_pull") {
+		t.Errorf("pulls in short: %+v, more %q", v.Pulls, v.More)
+	}
+	var whole happenedView
+	callOK(t, s, "what_happened", `{"since":"2h","whole":true}`, &whole)
+	if len(whole.Ended) != 1 || whole.Ended[0].Created == nil || len(whole.Pulls) != 3 || whole.Pulls[0].Brief == nil && whole.Pulls[1].Brief == nil {
+		t.Errorf("what happened whole: ended %+v, pulls %+v", whole.Ended, whole.Pulls)
 	}
 	if len(v.Releases) != 1 || v.Releases[0].Name != "v1.1.0" || v.Releases[0].Pulls[0].Why != "Asked in ENG-6." {
 		t.Errorf("releases = %+v", v.Releases)
@@ -445,14 +468,14 @@ func TestWhatHappenedSinceATime(t *testing.T) {
 	if v.Waiting.Open != 2 || v.Waiting.Overlapping != 2 || v.Waiting.WithoutFreshBrief != 1 || len(v.Waiting.Longest) != 2 || v.Plan == nil {
 		t.Errorf("waiting = %+v, plan = %+v", v.Waiting, v.Plan)
 	}
-	var later happenedView
+	var later happenedShort
 	callOK(t, s, "what_happened", `{"since":"`+time.Now().Add(time.Hour).Format(time.RFC3339)+`"}`, &later)
-	if len(later.Ended) != 0 || len(later.Opened) != 0 || len(later.Merged) != 0 || len(later.Releases) != 0 || later.Waiting.Open != 2 {
+	if len(later.Ended) != 0 || len(later.Pulls) != 0 || len(later.Releases) != 0 || later.Waiting.Open != 2 {
 		t.Errorf("from an hour ahead: %+v", later)
 	}
-	var other happenedView
+	var other happenedShort
 	callOK(t, s, "what_happened", `{"since":"7d","repo":"web"}`, &other)
-	if len(other.Ended) != 0 || len(other.Opened) != 0 || other.Waiting.Open != 0 || len(other.Running) != 0 {
+	if len(other.Ended) != 0 || len(other.Pulls) != 0 || other.Waiting.Open != 0 || len(other.Running) != 0 {
 		t.Errorf("another repository: %+v", other)
 	}
 	if text, failed := call(t, s, "what_happened", `{"since":"yesterday"}`); !failed || !strings.Contains(text, "24h or 7d") {

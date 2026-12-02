@@ -41,8 +41,13 @@ func TestProposalsAreShortInTheStatusAndDecidedOnlyAsTold(t *testing.T) {
 	if len(v.Proposals) != 1 || v.Proposals[0].ID != p.ID || v.Proposals[0].Task != ids["done"] || len(v.Proposals[0].Items) != 2 {
 		t.Fatalf("proposals waiting = %+v", v.Proposals)
 	}
-	if it := v.Proposals[0].Items[1]; it.N != 2 || it.Name != "no-mocks" || it.Description != "The user wants no mocks" || it.Shelf != "me" {
+	if it := v.Proposals[0].Items[1]; it.N != 2 || it.Name != "no-mocks" || it.Description != "" || it.Shelf != "me" {
 		t.Errorf("a note in short = %+v", it)
+	}
+	var all statusView
+	callOK(t, s, "status", `{"whole":true}`, &all)
+	if it := all.Proposals[0].Items[1]; it.N != 2 || it.Name != "no-mocks" || it.Description != "The user wants no mocks" || it.Shelf != "me" {
+		t.Errorf("a note in the status whole = %+v", it)
 	}
 
 	var whole proposalView
