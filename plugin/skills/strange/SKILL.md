@@ -72,7 +72,9 @@ This session hears only of the tasks it queued or follows, never of everything k
   watches has ended (done, not done, needing a person, failed or cancelled), and keeps going while one waits for the
   user, so that it hears how the task goes on when the user answers in the app or stores a secret; it never ends
   while this session follows an issue, a repository, a project or all. A task in the backlog that starts by hand does
-  not keep it going until it starts, while an automatic one does. If a task you follow goes on after it ended, as
+  not keep it going until it starts, while an automatic one does; one that starts by hand may still start without
+  `start_task`, approved in the app or by the factory when it works alone and takes manual tasks too, and then no
+  reminder comes: when the user says they started one, run `kamar watch` again unless one runs. If a task you follow goes on after it ended, as
   when you pass `answer_task` on a done task or `start_task` on a task of the backlog, run it again unless one runs. It prints one line each time a task ends, waits or
   stops, and nothing for the rounds between.
 - Without a watch running, the same lines reach you as context with the user's next message, and when the session
