@@ -481,9 +481,14 @@ function Summary({ task, pr, proved, tried, reviewed, open, asks }: { task: Task
           </section>
         )}
         {/* A task with nothing done yet shows what it asks, so that the page says what it is about. */}
-        {empty && asks}
+        {empty && (
+          <>
+            <p className="faint tk-sum-none">{t("task.sum.none")}</p>
+            {asks}
+          </>
+        )}
       </div>
-      <aside className="tk-sum-side">
+      <aside className={"tk-sum-side" + (!open && !waiting.length ? " none" : "")}>
         <h2 className="tk-sum-title">{t("task.sum.pending")}</h2>
         {open && (
           <div className="tk-pend">
