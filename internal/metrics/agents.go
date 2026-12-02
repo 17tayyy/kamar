@@ -111,14 +111,7 @@ func AgentsOf(ins []Input, week string, loc *time.Location) []Agent {
 		if p := r.Plan; p != nil {
 			a := byName[AgentPlan]
 			worked(AgentPlan, in)
-			verdict := "invalid"
-			switch {
-			case p.Invalid != "":
-			case p.Waited || (!p.Ready() && len(p.Questions) > 0):
-				verdict = PlanWaited
-			case p.Ready():
-				verdict = PlanReady
-			}
+			verdict := planVerdict(p)
 			a.Counts[verdict]++
 			said := p.Invalid
 			if said == "" && len(p.Questions) > 0 {
@@ -150,10 +143,8 @@ func AgentsOf(ins []Input, week string, loc *time.Location) []Agent {
 				a := byName[AgentTrial]
 				worked(AgentTrial, in)
 				a.Counts["tried"]++
-				said := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rd.Verified), "Verified:"))
-				verdict := "tried"
-				if said == "" || strings.HasPrefix(strings.ToLower(said), "not run") {
-					verdict = "not_run"
+				verdict, said := trialVerdict(rd)
+				if verdict == "not_run" {
 					a.Counts["not_run"]++
 				}
 				out(AgentTrial, verdict, rd.Number, len(rd.Evidence), said)
@@ -162,19 +153,7 @@ func AgentsOf(ins []Input, week string, loc *time.Location) []Agent {
 				a := byName[AgentReviewer]
 				worked(AgentReviewer, in)
 				a.Counts["reviewed"]++
-				verdict := "approved"
-				said := v.Summary
-				switch {
-				case v.Invalid != "" || v.Tampered:
-					verdict = "no_verdict"
-					if v.Invalid != "" {
-						said = v.Invalid
-					}
-				case !v.Approved():
-					verdict = "sent_back"
-				case len(v.Findings) > 0:
-					verdict = "minors"
-				}
+				verdict, said := reviewVerdict(v)
 				a.Counts[verdict]++
 				out(AgentReviewer, verdict, rd.Number, len(v.Findings), said)
 			}
@@ -237,4 +216,43 @@ func AgentsOf(ins []Input, week string, loc *time.Location) []Agent {
 		out = append(out, *a)
 	}
 	return out
+}
+
+// planVerdict is what a planner made of its issue: ready, waited or invalid.
+func planVerdict(p *factory.Plan) string {
+	switch {
+	case p.Invalid != "":
+		return "invalid"
+	case p.Waited || (!p.Ready() && len(p.Questions) > 0):
+		return PlanWaited
+	case p.Ready():
+		return PlanReady
+	}
+	return "invalid"
+}
+
+// trialVerdict is whether the agent tried a round's change end to end, tried or not_run, and what it said of it.
+func trialVerdict(rd factory.Round) (verdict, said string) {
+	said = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rd.Verified), "Verified:"))
+	if said == "" || strings.HasPrefix(strings.ToLower(said), "not run") {
+		return "not_run", said
+	}
+	return "tried", said
+}
+
+// reviewVerdict is what a review said of its change, approved, minors, sent_back or no_verdict, and its summary.
+func reviewVerdict(v *factory.Review) (verdict, said string) {
+	switch {
+	case v.Invalid != "" || v.Tampered:
+		said = v.Summary
+		if v.Invalid != "" {
+			said = v.Invalid
+		}
+		return "no_verdict", said
+	case !v.Approved():
+		return "sent_back", v.Summary
+	case len(v.Findings) > 0:
+		return "minors", v.Summary
+	}
+	return "approved", v.Summary
 }

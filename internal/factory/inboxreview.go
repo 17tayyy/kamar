@@ -224,7 +224,8 @@ func (f Factory) ReviewInbox(ctx context.Context, in ReviewInput) (InboxReview, 
 		return InboxReview{}, err
 	}
 	defer os.RemoveAll(dir)
-	res, err := f.Runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, Schema: inboxReviewSchema, Model: f.Model, Effort: f.Effort, MaxTurns: 3,
+	ran := f.agentRun(config.AgentStrange)
+	res, err := f.Runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, Schema: inboxReviewSchema, Model: ran.Model, Effort: ran.Effort, MaxTurns: 3,
 		Settings: untrustedSettings, Untrusted: true})
 	if err != nil {
 		return InboxReview{}, err

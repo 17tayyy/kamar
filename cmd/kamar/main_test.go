@@ -304,3 +304,46 @@ func TestPairingRunsOnlyAtATerminal(t *testing.T) {
 		t.Errorf("devices = %v\n%s", err, out)
 	}
 }
+
+func TestRunTakesTheModelAndEffortOfKamarYAML(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	conf := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	os.MkdirAll(filepath.Join(conf, "kamar"), 0o700)
+	if err := os.WriteFile(filepath.Join(conf, "kamar", "kamar.yaml"), []byte("agents:\n  task:\n    model: sonnet\n    effort: high\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	said := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
+printf '%s\n' "$@" > "` + said + `/args-$$"
+case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac
+echo hello > done.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done.txt.","session_id":"s-1","num_turns":1}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	files, _ := os.ReadDir(said)
+	var implement, review string
+	for _, f := range files {
+		b, _ := os.ReadFile(filepath.Join(said, f.Name()))
+		switch {
+		case strings.Contains(string(b), "--json-schema"):
+			review = string(b)
+		case strings.Contains(string(b), "--permission-prompt-tool") && !strings.Contains(string(b), "--resume"):
+			implement = string(b)
+		}
+	}
+	if !strings.Contains(implement, "--model\nsonnet\n--effort\nhigh\n") {
+		t.Errorf("the agent of the task ran with:\n%s", implement)
+	}
+	if !strings.Contains(review, "--model\nclaude-opus-5-5\n--effort\nmedium\n") {
+		t.Errorf("the reviewer ran with:\n%s", review)
+	}
+}

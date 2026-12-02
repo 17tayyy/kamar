@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -112,7 +113,8 @@ func (f Factory) ReleaseNotes(ctx context.Context, in ReleaseInput) (ReleaseNote
 		return ReleaseNotes{}, err
 	}
 	defer os.RemoveAll(dir)
-	res, err := f.Runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, Schema: releaseSchema, Model: f.Model, Effort: f.Effort, MaxTurns: 3,
+	ran := f.agentRun(config.AgentStrange)
+	res, err := f.Runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, Schema: releaseSchema, Model: ran.Model, Effort: ran.Effort, MaxTurns: 3,
 		Settings: untrustedSettings, Untrusted: true})
 	if err != nil {
 		return ReleaseNotes{}, err
