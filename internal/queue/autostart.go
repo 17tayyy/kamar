@@ -204,6 +204,48 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 	return look, nil
 }
 
+// StartsAlone says whether the factory working alone starts t, a task of the backlog, on its own once what holds it now
+// passes, as pass decides: the switch is on, the factory pulls it (automatic, or manual while it takes manual tasks
+// too, never one that waits for the user's OK), and each task it goes after is in or on its way in: queued, running,
+// waiting on the user or on its pull request, or in the backlog and started on its own in turn. One that goes after a
+// task that never gets in, or after one only the user starts, waits for the user. What only holds it for a while, as
+// the paused queue, the plan, a computer that is off or busy, does not change it.
+func (a *Autostart) StartsAlone(t store.Task) bool {
+	set := config.Autostart{}
+	if a.Settings != nil {
+		set = a.Settings()
+	}
+	if !set.On {
+		return false
+	}
+	return a.alone(set, t, map[string]bool{})
+}
+
+// alone is StartsAlone with the switch on, remembering in known what it found of each task, and false while it looks
+// at one: the store refuses tasks that go after each other in a circle, and should one slip through, none of it
+// starts on its own.
+func (a *Autostart) alone(set config.Autostart, t store.Task, known map[string]bool) bool {
+	if v, ok := known[t.ID]; ok {
+		return v
+	}
+	known[t.ID] = false
+	if t.State != store.Backlog || !(t.Start == store.Auto || (set.Manual && t.Start != store.Ask)) {
+		return false
+	}
+	for _, id := range t.After {
+		d, err := a.Store.Get(id)
+		in, bad := a.in(d, err == nil)
+		switch {
+		case bad:
+			return false
+		case !in && d.State == store.Backlog && !a.alone(set, d, known):
+			return false
+		}
+	}
+	known[t.ID] = true
+	return true
+}
+
 // in says whether a task another goes after is in: done, with its pull request merged or with none to open; and bad
 // whether it never will be, as one that was cancelled, failed, ended not done, was removed or whose pull request was
 // closed without merging.

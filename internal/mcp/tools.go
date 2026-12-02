@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -461,8 +462,8 @@ type taskLine struct {
 	Start    string   `json:"start"`
 	After    []string `json:"after,omitempty"`
 	Position int      `json:"position,omitempty"`
-	// StartsAlone, for a task of the backlog, says the factory starts it on its own once it may: it works alone and the
-	// task is automatic, or manual while the factory takes manual tasks too. Without it, only the user starts it.
+	// StartsAlone, for a task of the backlog, says the factory working alone starts it on its own once what holds it
+	// now passes, as queue.Autostart.StartsAlone decides it. Without it, only the user starts it, or it never starts.
 	StartsAlone bool            `json:"starts_alone,omitempty"`
 	Demoted     *store.Demotion `json:"demoted,omitempty"`
 	// Scheduled is the scheduled task that made it, when one did.
@@ -508,14 +509,14 @@ type verdictLine struct {
 	Summary  string `json:"summary,omitempty"`
 }
 
-// startsAlone says whether the factory starts a task of the backlog that starts so on its own, as queue.Autostart
-// decides it: automatic tasks while it works alone, and manual ones too when it takes them; never one that asks.
-func (s *Server) startsAlone(start store.Start) bool {
-	if s.Config == nil {
+// startsAlone says whether the factory working alone starts t, a task of the backlog, on its own, as
+// queue.Autostart.StartsAlone decides it with kamar's settings now.
+func (s *Server) startsAlone(t store.Task) bool {
+	if s.Config == nil || t.State != store.Backlog {
 		return false
 	}
-	set := s.Config.Get().Autostart
-	return set.On && (start == store.Auto || (set.Manual && start != store.Ask))
+	a := queue.Autostart{Store: s.Store, Settings: func() config.Autostart { return s.Config.Get().Autostart }}
+	return a.StartsAlone(t)
 }
 
 func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
@@ -530,7 +531,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if l.Start == "" {
 		l.Start = string(store.Manual)
 	}
-	l.StartsAlone = t.State == store.Backlog && s.startsAlone(t.Start)
+	l.StartsAlone = s.startsAlone(t)
 	if t.Schedule != "" {
 		l.Scheduled = &scheduledRef{ID: t.Schedule}
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {

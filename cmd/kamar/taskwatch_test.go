@@ -414,6 +414,28 @@ func TestATaskTheFactoryStartsOnItsOwnKeepsTheWatchGoing(t *testing.T) {
 	}
 }
 
+func TestAnAutomaticTaskAfterAManualOneOfTheBacklogDoesNotKeepTheWatchGoing(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	first := backlogAs(t, "a", "api", "First")
+	var next struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, "a", "add_task", fmt.Sprintf(`{"repo":"api","task":"Next","start":false,"pr":false,"start_mode":"auto","after":[%q]}`, first))), &next); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, st, one, store.Done, approved, "")
+	worksAlone(t, false)
+	// The factory never starts it while the manual one it goes after waits for the user.
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+one+" done") || !ended {
+		t.Errorf("with %s automatic after %s manual in the backlog: %q, ended %v", next.ID, first, out, ended)
+	}
+	// Once the user starts the manual one, the automatic one is on its way and counts again.
+	tool(t, "a", "start_task", fmt.Sprintf(`{"id":%q,"machine":"server"}`, first))
+	finish(t, st, first, store.Done, approved, "")
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+first+" done") || ended {
+		t.Errorf("with %s done and %s automatic after it: %q, ended %v", first, next.ID, out, ended)
+	}
+}
+
 func TestAManualTaskCountsWhileTheFactoryTakesManualTasks(t *testing.T) {
 	st := watchWorld(t)
 	one := addAs(t, "a", "api", "One")
