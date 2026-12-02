@@ -136,7 +136,7 @@ var tools = []tool{
 		Title: "List tasks",
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
 			"its pull request and, when it stopped short, why; and how each starts from the backlog: manual or auto, the tasks " +
-			"it goes after, and its place in the backlog.",
+			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone).",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
 			"state":    enum("Only tasks in this state.", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
@@ -458,10 +458,13 @@ type taskLine struct {
 	PlanUntil *time.Time `json:"plan_until,omitempty"`
 	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position its place in
 	// the backlog, the lowest first; and Demoted why an automatic task went back to manual, when it did.
-	Start    string          `json:"start"`
-	After    []string        `json:"after,omitempty"`
-	Position int             `json:"position,omitempty"`
-	Demoted  *store.Demotion `json:"demoted,omitempty"`
+	Start    string   `json:"start"`
+	After    []string `json:"after,omitempty"`
+	Position int      `json:"position,omitempty"`
+	// StartsAlone, for a task of the backlog, says the factory starts it on its own once it may: it works alone and the
+	// task is automatic, or manual while the factory takes manual tasks too. Without it, only the user starts it.
+	StartsAlone bool            `json:"starts_alone,omitempty"`
+	Demoted     *store.Demotion `json:"demoted,omitempty"`
 	// Scheduled is the scheduled task that made it, when one did.
 	Scheduled *scheduledRef `json:"scheduled,omitempty"`
 	// Guarded is the guard that made it, when one did.
@@ -505,6 +508,16 @@ type verdictLine struct {
 	Summary  string `json:"summary,omitempty"`
 }
 
+// startsAlone says whether the factory starts a task of the backlog that starts so on its own, as queue.Autostart
+// decides it: automatic tasks while it works alone, and manual ones too when it takes them; never one that asks.
+func (s *Server) startsAlone(start store.Start) bool {
+	if s.Config == nil {
+		return false
+	}
+	set := s.Config.Get().Autostart
+	return set.On && (start == store.Auto || (set.Manual && start != store.Ask))
+}
+
 func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	state := string(t.State)
 	if t.State == store.Running && !t.StopAsked.IsZero() {
@@ -517,6 +530,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if l.Start == "" {
 		l.Start = string(store.Manual)
 	}
+	l.StartsAlone = t.State == store.Backlog && s.startsAlone(t.Start)
 	if t.Schedule != "" {
 		l.Scheduled = &scheduledRef{ID: t.Schedule}
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {

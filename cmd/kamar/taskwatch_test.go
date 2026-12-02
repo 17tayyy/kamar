@@ -371,25 +371,57 @@ func TestATaskOfTheBacklogThatStartsCountsAgain(t *testing.T) {
 	}
 }
 
-func TestAnAutomaticTaskOfTheBacklogKeepsTheWatchGoing(t *testing.T) {
+// worksAlone turns the factory that works alone on in watchWorld's settings, taking manual tasks too when manual.
+func worksAlone(t *testing.T, manual bool) {
+	t.Helper()
+	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "kamar", "kamar.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, fmt.Sprintf("autostart:\n  on: true\n  manual: %v\n", manual)...)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestATaskTheFactoryStartsOnItsOwnKeepsTheWatchGoing(t *testing.T) {
 	st := watchWorld(t)
 	first := addAs(t, "a", "api", "First")
 	var next struct{ ID string }
 	if err := json.Unmarshal([]byte(tool(t, "a", "add_task", fmt.Sprintf(`{"repo":"api","task":"Next","start":false,"pr":false,"start_mode":"auto","after":[%q]}`, first))), &next); err != nil {
 		t.Fatal(err)
 	}
+	later := backlogAs(t, "a", "web", "Later")
 	if got, _ := st.Get(next.ID); got.State != store.Backlog || got.Start != store.Auto {
 		t.Fatalf("the task that goes after: %s, %s", got.State, got.Start)
 	}
 	finish(t, st, first, store.Done, approved, "")
-	// It starts on its own, with no start_task to remind the session: the watch has to stay to hear how it ends.
-	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+first+" done") || ended {
-		t.Errorf("with first done and an automatic task after it: %q, ended %v", out, ended)
+	// While the factory does not work alone, an automatic task waits for the user as a manual one does.
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+first+" done") || !ended {
+		t.Errorf("with the factory off, first done and an automatic task after it: %q, ended %v", out, ended)
+	}
+	// Working alone, the factory starts it with no start_task to remind the session: the watch stays to hear how it
+	// ends, while the manual task does not keep it going.
+	worksAlone(t, false)
+	if out, ended := watchAs(t, "a"); out != "" || ended {
+		t.Errorf("with the factory working alone and an automatic task in the backlog: %q, ended %v", out, ended)
 	}
 	_ = st.Start(next.ID)
 	finish(t, st, next.ID, store.Done, approved, "")
 	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+next.ID+" done") || !ended {
-		t.Errorf("once the automatic task was done: %q, ended %v", out, ended)
+		t.Errorf("once the automatic task was done, with %s manual in the backlog: %q, ended %v", later, out, ended)
+	}
+}
+
+func TestAManualTaskCountsWhileTheFactoryTakesManualTasks(t *testing.T) {
+	st := watchWorld(t)
+	one := addAs(t, "a", "api", "One")
+	later := backlogAs(t, "a", "api", "Later")
+	finish(t, st, one, store.Done, approved, "")
+	worksAlone(t, true)
+	if out, ended := watchAs(t, "a"); !strings.HasPrefix(out, "kamar task "+one+" done") || ended {
+		t.Errorf("with the factory taking manual tasks and %s in the backlog: %q, ended %v", later, out, ended)
 	}
 }
 

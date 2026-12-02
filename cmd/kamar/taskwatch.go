@@ -38,11 +38,11 @@ func newWatchCmd() *cobra.Command {
 short or is cancelled, and nothing for the rounds in between. The session is the one CLAUDE_CODE_SESSION_ID names;
 --task, --repo, --project and --all watch something else instead. It ends once every task it watches has ended:
 done, not done, needing a person, failed or cancelled, and not while one waits for the user. A task in the backlog
-that starts by hand does not keep it going until it starts, when it counts again; start_task reminds the session to
-start a watch if none runs by then. An automatic one, which starts on its own, keeps it going. A task that starts
-by hand may still start without start_task, approved in the app or started by the factory when it works alone and
-takes manual tasks too: no reminder comes then, and the hooks of kamar's plugin tell the session how it ends with the
-user's next message, unless a watch is started again. It never ends with
+that only the user starts does not keep it going until it starts, when it counts again; start_task reminds the
+session to start a watch if none runs by then. One the factory starts on its own keeps it going: an automatic task
+while the factory works alone, and a manual one too while it takes manual tasks. A task that waits for the user's
+OK may still start without start_task, approved in the app: no reminder comes then, and the hooks of kamar's plugin
+tell the session how it ends with the user's next message, unless a watch is started again. It never ends with
 --repo, --project or --all, nor while the session follows an issue, a repository, a project or all, which new tasks
 may join.
 
@@ -166,7 +166,7 @@ type watched struct {
 	Secret      string `json:"secret"`
 	Ended       string `json:"ended"`
 	WantsPR     bool   `json:"wants_pr"`
-	Start       string `json:"start"`
+	StartsAlone bool   `json:"starts_alone"`
 	GatesPassed *bool  `json:"gates_passed"`
 	Review      *struct {
 		Approved bool   `json:"approved"`
@@ -425,10 +425,10 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 	pending := false
 	for _, t := range tasks {
 		st := store.State(t.State)
-		// A task of the backlog that starts by hand keeps nothing waiting until someone starts it, which may be never:
-		// once started it counts again, and start_task reminds the session to start a watch if this one ended
-		// meanwhile. An automatic one starts on its own, with no start_task to remind it, so it keeps counting.
-		if (st == store.Backlog && store.Start(t.Start) == store.Auto) || st == store.Queued || st == store.Running || st == store.Waiting || t.State == "stopping" {
+		// A task of the backlog that only the user starts keeps nothing waiting until they do, which may be never: once
+		// started it counts again, and start_task reminds the session to start a watch if this one ended meanwhile. One
+		// the factory working alone starts on its own, with no start_task to remind it, keeps counting.
+		if (st == store.Backlog && t.StartsAlone) || st == store.Queued || st == store.Running || st == store.Waiting || t.State == "stopping" {
 			pending = true
 		}
 		ids[t.ID] = true
