@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/17tayyy/kamar/internal/config"
 	"os"
 	"os/signal"
 	"strings"
@@ -46,6 +47,11 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			cfg, err := config.Open("")
+			if err != nil {
+				return err
+			}
+			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
 			e := k.exec(f)
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
