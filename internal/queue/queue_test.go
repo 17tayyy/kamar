@@ -617,6 +617,9 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	if got.State != store.NeedsHuman || got.PRNumber != 9 || p.opened != 1 {
 		t.Fatalf("a task that needs a person = %+v", got)
 	}
+	if text := prText(t, got); text != "Fix it" {
+		t.Errorf("once published, the report keeps as kamar's text %q", text)
+	}
 	if err := s.Answer(task.ID, "Make fixed.txt."); err != nil {
 		t.Fatal(err)
 	}
@@ -627,10 +630,24 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	got, _ = s.Get(task.ID)
 	if got.State != store.Done || p.opened != 1 || p.pushed != 2 || len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") {
 		t.Errorf("after going on: %+v, pushed %d, edited %+v", got, p.pushed, p.edited)
-	} // Nobody edited its text: what kamar wrote of a task that needed a person goes once it is done.
+	}
+	// Nobody edited its text: what kamar wrote of a task that needed a person goes once it is done.
 	if body := p.edited[0].Body; strings.Contains(body, "Needs a human") || strings.Contains(body, "failed") || !strings.Contains(body, "Fix it") {
 		t.Errorf("the text of the pull request once done:\n%s", body)
 	}
+	if text := prText(t, got); text != "Fix it" {
+		t.Errorf("once updated, the report keeps as kamar's text %q", text)
+	}
+}
+
+// prText is what the report of task t keeps as kamar's text of its pull request.
+func prText(t *testing.T, task store.Task) string {
+	t.Helper()
+	var r factory.Report
+	if err := json.Unmarshal(task.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r.PRText
 }
 
 func TestATaskWhoseAgentEditsItsPullRequestKeepsTheEdit(t *testing.T) {
@@ -672,6 +689,10 @@ printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Cómo se probó\n\nLo abrí y sa
 	}
 	if strings.Contains(body, "Fix it") || strings.Contains(body, "failed") || strings.Contains(body, "Needs a human") || strings.Contains(body, "kamar task x") || strings.Count(body, "## Checks") != 1 {
 		t.Errorf("the pull request lost the agent's text or kept kamar's old sections:\n%s", body)
+	}
+	// What the agent wrote is not kamar's: a later round keeps it too.
+	if text := prText(t, got); text != "Fix it\n\nFixes ENG-5" {
+		t.Errorf("after the agent's edit, the report keeps as kamar's text %q", text)
 	}
 }
 

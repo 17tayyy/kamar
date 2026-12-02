@@ -302,6 +302,9 @@ type Report struct {
 	Description string        `json:",omitempty"`
 	Describe    *agent.Result `json:",omitempty"`
 	Template    bool          `json:",omitempty"`
+	// PRText is what kamar wrote last in the task's pull request outside its own sections, as kamarParts tells them
+	// apart: while the pull request still says it, nobody edited it, and kamar writes it anew with the next round.
+	PRText string `json:",omitempty"`
 	// PlanWait, while the task runs, says one of its runs hit the plan's limit and waits for the plan until then, or
 	// for a while when the plan did not say.
 	PlanWait time.Time `json:",omitzero"`

@@ -244,21 +244,37 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
 	defer cancel()
 	if t.PRURL != "" {
-		if err := e.update(ctx, t, r); err != nil {
+		text, err := e.update(ctx, t, r)
+		if err != nil {
 			if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "updating its pull request: "+err.Error())); ferr != nil {
 				return r, ferr
 			}
 			return r, fmt.Errorf("updating its pull request: %w", err)
 		}
-		return r, nil
+		return e.keepPRText(t.ID, state, failure, r, text)
 	}
-	if _, err := e.publish(ctx, t, r); err != nil {
+	_, text, err := e.publish(ctx, t, r)
+	if err != nil {
 		if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
 			return r, ferr
 		}
 		return r, fmt.Errorf("publishing: %w", err)
 	}
-	return r, nil
+	return e.keepPRText(t.ID, state, failure, r, text)
+}
+
+// keepPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections, for the
+// next round to know whether somebody edited it since.
+func (e Exec) keepPRText(id string, state store.State, failure string, r factory.Report, text string) (factory.Report, error) {
+	if text == r.PRText {
+		return r, nil
+	}
+	r.PRText = text
+	data, err := json.Marshal(r)
+	if err != nil {
+		return r, err
+	}
+	return r, e.record().Finish(id, state, data, failure)
 }
 
 // progress records the report so far of a running task away from its run, the latest only, so that a slow server
@@ -352,26 +368,31 @@ func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) 
 	if err := json.Unmarshal(t.Report, &r); err != nil {
 		return github.Opened{}, fmt.Errorf("task %s: reading its report: %w", t.ID, err)
 	}
-	pr, err := e.publish(ctx, t, r)
+	pr, text, err := e.publish(ctx, t, r)
 	if err == nil {
-		err = e.record().Finish(t.ID, t.State, t.Report, r.Why)
+		r.PRText = text
+		data, merr := json.Marshal(r)
+		if merr != nil {
+			return pr, merr
+		}
+		err = e.record().Finish(t.ID, t.State, data, r.Why)
 	}
 	return pr, err
 }
 
-func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (github.Opened, error) {
+func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (github.Opened, string, error) {
 	if e.Publisher == nil {
-		return github.Opened{}, errors.New("kamar has no way to publish here")
+		return github.Opened{}, "", errors.New("kamar has no way to publish here")
 	}
 	p, err := e.Publisher(ctx, t.Source)
 	if err != nil {
-		return github.Opened{}, err
+		return github.Opened{}, "", err
 	}
-	pr, err := e.Factory.Publish(ctx, r, e.prTask(t), p)
+	pr, text, err := e.Factory.PublishText(ctx, r, e.prTask(t), p)
 	if err != nil {
-		return pr, err
+		return pr, "", err
 	}
-	return pr, e.record().SetPR(t.ID, pr.Number, pr.URL)
+	return pr, text, e.record().SetPR(t.ID, pr.Number, pr.URL)
 }
 
 // prTask is the task as its pull request needs it.
@@ -382,14 +403,15 @@ func (e Exec) prTask(t store.Task) factory.Task {
 
 // update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, and
 // gives the pull request the title and kamar's sections of its text the task's report now calls for, when the
-// publisher can, keeping what its agent or anyone else wrote in it.
-func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error {
+// publisher can, keeping what its agent or anyone else wrote in it, and returns what kamar wrote in it outside its
+// sections.
+func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (string, error) {
 	if e.Publisher == nil {
-		return errors.New("kamar has no way to publish here")
+		return r.PRText, errors.New("kamar has no way to publish here")
 	}
 	p, err := e.Publisher(ctx, t.Source)
 	if err != nil {
-		return err
+		return r.PRText, err
 	}
 	public := factory.PublicOn(ctx, p)
 	ed, ok := p.(interface {
@@ -401,13 +423,13 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error 
 		// for anyone to read.
 		if ok && t.PRNumber != 0 {
 			if err := ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, true)); err != nil {
-				return err
+				return r.PRText, err
 			}
 		}
-		return factory.ErrMadePrivate
+		return r.PRText, factory.ErrMadePrivate
 	}
 	if err := p.Push(ctx, r.Worktree); err != nil {
-		return err
+		return r.PRText, err
 	}
 	return e.Factory.UpdatePR(ctx, r, task, t.PRNumber, public, p)
 }

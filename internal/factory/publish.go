@@ -39,19 +39,29 @@ func (r Report) Publishable() bool {
 // title is the subject of the branch's first commit, marked when a person has to take over. On a public repository,
 // as the publisher says it is now, the pull request is written for anyone to read.
 func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, error) {
+	pr, _, err := f.PublishText(ctx, r, t, p)
+	return pr, err
+}
+
+// PublishText is Publish, and says too what kamar wrote in the pull request outside its sections, for the report to
+// keep as PRText.
+func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, string, error) {
 	if !r.Publishable() {
-		return github.Opened{}, ErrNotDone
+		return github.Opened{}, "", ErrNotDone
 	}
 	public := PublicOn(ctx, p)
 	if public && !r.Public {
-		return github.Opened{}, ErrMadePrivate
+		return github.Opened{}, "", ErrMadePrivate
 	}
 	if !pushed(ctx, r, p) {
 		if err := p.Push(ctx, r.Worktree); err != nil {
-			return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+			return github.Opened{}, "", fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
 		}
 	}
-	return p.OpenPR(ctx, f.PullRequest(r, t, public))
+	pr := f.PullRequest(r, t, public)
+	opened, err := p.OpenPR(ctx, pr)
+	written, _ := kamarParts(pr.Body)
+	return opened, written, err
 }
 
 // PublicOn says whether anyone may read what kamar writes through p: when its repository is public, as GitHub says
@@ -106,42 +116,58 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 }
 
 // UpdatePR brings the open pull request number of a task up to date once a round of it ends: its title, as the report
-// now calls for, and, of its text, only kamar's sections, those it writes from the report, and its footer. The rest
-// stays as it is on GitHub, with what the task's agent or anyone else wrote there since kamar opened it. A publisher
-// that cannot read the text has it written anew; one that cannot edit leaves the pull request as it is.
-func (f Factory) UpdatePR(ctx context.Context, r Report, t Task, number int, public bool, p Publisher) error {
+// now calls for, and its text. Of the text, kamar's sections, those it writes from the report, and its footer are
+// written anew. The rest, too, when it is still what kamar wrote there last, as r.PRText says, such as the
+// repository's template as the agent filled it in the round before; but when somebody edited it since, as the task's
+// agent through GitHub's API, it stays as they left it. UpdatePR returns what kamar has written outside its sections
+// now, for the report to keep as PRText. A publisher that cannot read the text has it written anew; one that cannot
+// edit leaves the pull request as it is.
+func (f Factory) UpdatePR(ctx context.Context, r Report, t Task, number int, public bool, p Publisher) (string, error) {
 	ed, ok := p.(interface {
 		EditPR(ctx context.Context, number int, pr github.PR) error
 	})
 	if !ok || number == 0 {
-		return nil
+		return r.PRText, nil
 	}
 	pr := f.PullRequest(r, t, public)
+	written, _ := kamarParts(pr.Body)
 	if rd, ok := p.(interface {
 		PRBody(ctx context.Context, number int) (string, error)
 	}); ok {
 		now, err := rd.PRBody(ctx, number)
 		if err != nil {
-			return fmt.Errorf("reading the text of pull request #%d: %w", number, err)
+			return r.PRText, fmt.Errorf("reading the text of pull request #%d: %w", number, err)
 		}
-		pr.Body = keepWritten(now, pr.Body)
+		pr.Body, written = keepWritten(now, pr.Body, r.PRText)
 	}
-	return ed.EditPR(ctx, number, pr)
+	if err := ed.EditPR(ctx, number, pr); err != nil {
+		return r.PRText, err
+	}
+	return written, nil
 }
 
-// keepWritten is the text a pull request has now, now, with kamar's sections replaced by those of fresh, the text kamar
-// would write: they go at its end, where kamar writes them. A text with nothing besides kamar's sections, as one
-// somebody emptied, is fresh whole.
-func keepWritten(now, fresh string) string {
+// keepWritten is the text a pull request should have, from the one it has now and fresh, the one kamar would write:
+// kamar's sections are those of fresh, at its end, where kamar writes them. The rest is fresh's when nobody touched
+// what kamar wrote there last, written, and otherwise the one it has now. It returns too what kamar wrote outside its
+// sections, which stays written once somebody edited it. A text with nothing besides kamar's sections, as one somebody
+// emptied, is fresh whole. With written unknown, as for a pull request opened before kamar kept it, the text it has
+// counts as edited.
+func keepWritten(now, fresh, written string) (string, string) {
 	kept, _ := kamarParts(now)
+	others, ours := kamarParts(fresh)
+	switch {
+	case kept == "":
+		return fresh, others
+	case written != "" && kept == written:
+		kept, written = others, others
+	}
 	if kept == "" {
-		return fresh
+		return ours + "\n", written
 	}
-	_, ours := kamarParts(fresh)
 	if ours == "" {
-		return kept + "\n"
+		return kept + "\n", written
 	}
-	return kept + "\n\n" + ours + "\n"
+	return kept + "\n\n" + ours + "\n", written
 }
 
 // kamarParts splits a pull request's text into what is not kamar's, and kamar's own sections, each from its heading to

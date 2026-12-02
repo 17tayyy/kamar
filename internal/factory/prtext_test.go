@@ -139,7 +139,7 @@ func TestUpdatingAPullRequestKeepsWhatItsAgentWrote(t *testing.T) {
 		Gates:  []gates.Outcome{{Gate: gates.Gate{Name: "test", Command: "go test ./..."}, OK: true}, {Gate: gates.Gate{Name: "lint", Command: "make lint"}, OK: true}},
 		Review: &Review{Summary: "Ahora sí."}})
 	p := &editingPublisher{body: agent}
-	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+	if _, err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
 		t.Fatal(err)
 	}
 	body := p.edited.Body
@@ -164,7 +164,7 @@ func TestUpdatingAPullRequestKeepsWhatItsAgentWrote(t *testing.T) {
 
 	// What kamar wrote in another language goes too, and a text with nothing else is written anew.
 	p = &editingPublisher{body: "Mine.\n\n## Review\n\nOld.\n\n## Checks\n\n- test: failed\n\nkamar task ab12, branch kamar/ab12 from main, in 1 round.\n"}
-	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+	if _, err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
 		t.Fatal(err)
 	}
 	if b := p.edited.Body; !strings.HasPrefix(b, "Mine.\n\n## Lo que dice el agente") || strings.Contains(b, "Old.") || strings.Contains(b, "kamar task") {
@@ -173,18 +173,18 @@ func TestUpdatingAPullRequestKeepsWhatItsAgentWrote(t *testing.T) {
 
 	// What kamar wrote of a round that needed a person goes once the task is done, wherever it was.
 	p = &editingPublisher{body: "Mine.\n\n## Necesita a una persona\n\nLos gates siguen fallando.\n\n## Verificado\n\nnot run\n"}
-	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+	if _, err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
 		t.Fatal(err)
 	}
 	if b := p.edited.Body; !strings.HasPrefix(b, "Mine.\n\n## Lo que dice el agente") || strings.Contains(b, "Necesita a una persona") || strings.Contains(b, "not run") {
 		t.Errorf("over a round that needed a person:\n%s", b)
 	}
 	p = &editingPublisher{body: ""}
-	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil || p.edited.Body != f.PullRequest(r, task, false).Body {
+	if _, err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil || p.edited.Body != f.PullRequest(r, task, false).Body {
 		t.Errorf("an empty text: %v\n%s", err, p.edited.Body)
 	}
 	p = &editingPublisher{body: agent, fail: true}
-	if err := f.UpdatePR(context.Background(), r, task, 9, false, p); err == nil || p.edited != nil {
+	if _, err := f.UpdatePR(context.Background(), r, task, 9, false, p); err == nil || p.edited != nil {
 		t.Errorf("a text kamar cannot read was edited: %v, %+v", err, p.edited)
 	}
 }
@@ -215,7 +215,7 @@ func TestASummaryWithHeadingsIsBroughtUpToDateWhole(t *testing.T) {
 	r.Rounds = append(r.Rounds, Round{Number: 2, Agent: agent.Result{Text: summary("the second round")}, Gates: r.Rounds[0].Gates,
 		Review: &Review{Summary: "## Verdict\n\nDone."}})
 	p := &editingPublisher{body: "Mine.\n\n" + opened}
-	if err := (Factory{}).UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+	if _, err := (Factory{}).UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
 		t.Fatal(err)
 	}
 	body := p.edited.Body
@@ -238,7 +238,7 @@ func TestACodeBlockLeftOpenAboveKamarsSectionsDoesNotHideThem(t *testing.T) {
 	opened := Factory{}.PullRequest(r, task, false).Body
 	r.Rounds = append(r.Rounds, Round{Number: 2, Agent: r.Rounds[0].Agent, Gates: r.Rounds[0].Gates, Review: &Review{Summary: "Done."}})
 	p := &editingPublisher{body: opened}
-	if err := (Factory{}).UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+	if _, err := (Factory{}).UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
 		t.Fatal(err)
 	}
 	body := p.edited.Body
@@ -246,5 +246,59 @@ func TestACodeBlockLeftOpenAboveKamarsSectionsDoesNotHideThem(t *testing.T) {
 	if strings.Count(body, "## Review") != 1 || strings.Count(body, "## Checks") != 1 || strings.Count(body, "kamar task ab12") != 1 ||
 		strings.Contains(body, "Does what it says.") || !strings.Contains(body, "Done.") || !strings.Contains(body, "```sh\nsh greet.sh") {
 		t.Errorf("kamar's sections below a block left open:\n%s", body)
+	}
+}
+
+// templated is a report of a task whose agent filled the repository's template as described.
+func templated(described string) Report {
+	r := doneReport()
+	r.Template = true
+	r.Description = "## Qué cambia\n\nAñade x.\n\n## Cómo se probó\n\n" + described + "\n\n## Textos que cambian\n\nNinguno."
+	return r
+}
+
+func TestATemplateNobodyEditedIsWrittenAnewWithEachRound(t *testing.T) {
+	task := Task{ID: "ab12", Text: "Add x", Issue: "ENG-9"}
+	f := Factory{}
+	first := &fakePublisher{}
+	_, text, err := f.PublishText(context.Background(), templated("Ronda 1: probado A."), task, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(text, "## Qué cambia") || !strings.Contains(text, "Ronda 1: probado A.") || strings.Contains(text, "## Checks") {
+		t.Fatalf("kamar keeps as its own text:\n%s", text)
+	}
+	r := templated("Ronda 2 desde describe.")
+	r.PRText = text
+	r.Rounds = append(r.Rounds, Round{Number: 2, Agent: r.Rounds[0].Agent, Gates: r.Rounds[0].Gates, Review: &Review{Summary: "Done."}})
+
+	// Nobody touched it: the description of the new round replaces that of the first.
+	p := &editingPublisher{body: first.pr.Body}
+	again, err := f.UpdatePR(context.Background(), r, task, 9, false, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("opened:\n%s\nafter the second round, untouched:\n%s", first.pr.Body, p.edited.Body)
+	if strings.Contains(p.edited.Body, "Ronda 1") || !strings.Contains(p.edited.Body, "## Cómo se probó\n\nRonda 2 desde describe.") ||
+		strings.Count(p.edited.Body, "## Qué cambia") != 1 || !strings.Contains(p.edited.Body, "Fixes ENG-9") || !strings.Contains(p.edited.Body, "Done.") {
+		t.Errorf("an untouched description after the second round:\n%s", p.edited.Body)
+	}
+	if !strings.Contains(again, "Ronda 2 desde describe.") || strings.Contains(again, "Ronda 1") {
+		t.Errorf("kamar keeps as its own text after the second round:\n%s", again)
+	}
+
+	// Somebody edited it: what they wrote stays, and so does what kamar keeps as its own.
+	edited := strings.Replace(first.pr.Body, "Ronda 1: probado A.", "Probado a mano en el móvil.", 1)
+	p = &editingPublisher{body: edited}
+	kept, err := f.UpdatePR(context.Background(), r, task, 9, false, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("edited on GitHub:\n%s\nafter the second round:\n%s", edited, p.edited.Body)
+	if !strings.Contains(p.edited.Body, "## Cómo se probó\n\nProbado a mano en el móvil.") || strings.Contains(p.edited.Body, "Ronda 2") || !strings.Contains(p.edited.Body, "Done.") {
+		t.Errorf("an edited description after the second round:\n%s", p.edited.Body)
+	}
+	if kept != text {
+		t.Errorf("after an edit kamar keeps as its own text:\n%s\nwant what it wrote before:\n%s", kept, text)
 	}
 }
