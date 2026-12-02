@@ -608,6 +608,11 @@ export interface Plan {
   week_used_percent: number;
   week_resets?: string;
   as_of: string;
+  // A window whose reset passed after as_of started over: its percent is 0 and its reset unknown until the next reading.
+  five_hour_started_over?: boolean;
+  week_started_over?: boolean;
+  // as_of is over an hour old.
+  stale?: boolean;
   // The percent of each window at which kamar starts no new task, when it stops at one.
   five_hour_pause_percent?: number;
   week_pause_percent?: number;

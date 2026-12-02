@@ -511,6 +511,18 @@ type rateLimitEvent struct {
 	} `json:"rate_limit_info"`
 }
 
+// UsageOf is the plan's usage a rate_limit_event of a run says, as the run goes; false for any other event.
+func UsageOf(e Event) (Usage, bool) {
+	if e.Type != "rate_limit_event" {
+		return Usage{}, false
+	}
+	var r rateLimitEvent
+	if json.Unmarshal(e.Raw, &r) != nil || r.Info.Status == "" {
+		return Usage{}, false
+	}
+	return r.usage(), true
+}
+
 func (e rateLimitEvent) usage() Usage {
 	u := Usage{Status: e.Info.Status}
 	window := func(name string) Window {
