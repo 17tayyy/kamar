@@ -23,6 +23,10 @@ import (
 // leaves it in a file.
 const fitsATool = 60000
 
+// roomyWeek is how many characters what_happened of the busy week may take, a tenth below fitsATool: room for a real
+// week with more tasks, pull requests or longer titles than the test's.
+const roomyWeek = 54000
+
 // busyWeek is a week of a busy kamar on five projects of two repositories each: 70 tasks ended over the week, each
 // with a long review, 80 pull requests with their briefs, opened, merged and closed, 140 notes the tasks learned with
 // their why, ten of them waiting for the user, ten proposals waiting, the librarian on each shelf every day, and
@@ -75,11 +79,16 @@ func busyWeek(tb testing.TB) *Server {
 			settled = append(settled, n)
 			notes++
 		}
+		state := []store.State{store.Done, store.Failed, store.NeedsHuman, store.Done, store.Done}[i%5]
+		// The tasks that did not get done had a review that blocks them, whose summary their line keeps.
+		var findings []factory.Finding
+		if state != store.Done {
+			findings = []factory.Finding{{File: "a.go", Severity: "blocker", Problem: words("It breaks", 20)}}
+		}
 		report, _ := json.Marshal(factory.Report{Commits: []string{"feat: a change"}, Learned: learned, Rounds: []factory.Round{{Number: 1,
 			Agent:  agent.Result{Text: words("What the agent did and why.", 80), Turns: 12},
 			Gates:  []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: i%7 != 0, Output: words("ok", 200)}},
-			Review: &factory.Review{Summary: words("The reviewer read the change and found it fine.", 12) + "\n\n" + words("More of what it found.", 40), At: now}}}})
-		state := []store.State{store.Done, store.Failed, store.NeedsHuman, store.Done, store.Done}[i%5]
+			Review: &factory.Review{Summary: words("The reviewer read the change and found it fine.", 12) + "\n\n" + words("More of what it found.", 40), Findings: findings, At: now}}}})
 		why := ""
 		if state != store.Done {
 			why = words("It stopped because", 10)
@@ -166,8 +175,15 @@ func TestWhatHappenedOfABusyWeekFitsATool(t *testing.T) {
 		t.Fatal(text)
 	}
 	t.Logf("what_happened of a busy week: %d characters%s", len(text), parts(text))
-	if len(text) >= fitsATool {
-		t.Errorf("what_happened of a busy week takes %d characters, %d at most", len(text), fitsATool)
+	var v happenedShort
+	json.Unmarshal([]byte(text), &v)
+	for _, e := range v.Ended {
+		if e.Review == nil || e.Review.Approved != (e.Review.Summary == "") || e.Review.Approved == (e.State != "done") {
+			t.Errorf("the review of %s in a line: %+v", e.ID, e.Review)
+		}
+	}
+	if len(text) >= roomyWeek {
+		t.Errorf("what_happened of a busy week takes %d characters, %d at most to leave room below %d", len(text), roomyWeek, fitsATool)
 	}
 }
 

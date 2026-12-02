@@ -118,7 +118,7 @@ var tools = []tool{
 		Name:  "what_happened",
 		Title: "What happened since a time",
 		Description: "What kamar recorded from a time until now, to tell the user what happened: the tasks that " +
-			"ended and how, each in a line with its review; the pull requests opened, merged or closed without merging, each once " +
+			"ended and how, each in a line with its review's verdict, and what the review found when it did not approve; the pull requests opened, merged or closed without merging, each once " +
 			"with its state; the releases and the pull requests each was the first to carry, with why each was made; and as it " +
 			"stands now, what runs, what is queued, the proposals waiting for the user, by the names of their items, the pull " +
 			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: whole " +
@@ -2181,14 +2181,16 @@ type endedLine struct {
 	// Repo is its repository, when its pull request does not say it.
 	Repo  string `json:"repo,omitempty"`
 	Issue string `json:"issue,omitempty"`
-	Task  string `json:"task"`
+	// Task is the first line of what it asked for, left out when the title of its pull request in pulls says the same.
+	Task string `json:"task,omitempty"`
 	// Pull is its pull request as owner/name#number, as pulls and get_pull name it, and PRState where it stands when
 	// pulls does not list it.
 	Pull    string     `json:"pull,omitempty"`
 	PRState string     `json:"pr_state,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
-	// GatesPassed and Review say how the gates and the reviewer judged its last round, the review in a line.
+	// GatesPassed and Review say how the gates and the reviewer judged its last round: the review in a line, its
+	// verdict, with the first line of what it found when it did not approve.
 	GatesPassed *bool        `json:"gates_passed,omitempty"`
 	Review      *verdictLine `json:"review,omitempty"`
 	ReportOnly  bool         `json:"report_only,omitempty"`
@@ -2215,12 +2217,16 @@ const shortMore = "In short: get_task gives a task whole, with its review and th
 
 func endedOf(l taskLine) endedLine {
 	e := endedLine{ID: l.ID, State: l.State, Repo: l.Repo, Issue: l.Issue, Task: clip(l.Task, 80), Pull: pullKeyOf(l.PR), PRState: l.PRState,
-		Ended: l.Ended, Why: clip(firstLine(l.Why), 160), GatesPassed: l.GatesPassed, ReportOnly: l.ReportOnly, Proposed: l.Proposed}
+		Ended: l.Ended, Why: clip(firstLine(l.Why), 80), GatesPassed: l.GatesPassed, ReportOnly: l.ReportOnly, Proposed: l.Proposed}
 	if strings.HasPrefix(e.Pull, l.Repo+"#") {
 		e.Repo = ""
 	}
 	if l.Review != nil {
-		e.Review = &verdictLine{Approved: l.Review.Approved, Summary: clip(firstLine(l.Review.Summary), 80)}
+		// An approval says it all in its verdict; what a review that did not approve found is why the task stopped.
+		e.Review = &verdictLine{Approved: l.Review.Approved}
+		if !l.Review.Approved {
+			e.Review.Summary = clip(firstLine(l.Review.Summary), 100)
+		}
 	}
 	if l.Scheduled != nil {
 		e.Scheduled = l.Scheduled.Name
@@ -2251,16 +2257,20 @@ func (v happenedView) short() happenedShort {
 	out := happenedShort{From: v.From, To: v.To, Ended: []endedLine{}, Pulls: []pulledLine{}, Releases: v.Releases, Running: v.Running,
 		Queued: v.Queued, Plan: v.Plan, NextReleases: v.NextReleases, More: shortMore,
 		Waiting: waitingShort{Open: v.Waiting.Open, WithoutFreshBrief: v.Waiting.WithoutFreshBrief, Overlapping: v.Waiting.Overlapping, Longest: []pulledLine{}}}
-	listed := map[string]bool{}
+	listed := map[string]pulledLine{}
 	for _, l := range v.Pulls {
-		out.Pulls = append(out.Pulls, pulledOf(l))
-		listed[l.Pull] = true
+		p := pulledOf(l)
+		out.Pulls = append(out.Pulls, p)
+		listed[l.Pull] = p
 	}
 	for _, l := range v.Ended {
 		e := endedOf(l)
-		// A pull request comes once: pulls says where one it lists stands.
-		if listed[e.Pull] {
+		// A pull request comes once: pulls says where one it lists stands, and its title when it is the task's.
+		if p, ok := listed[e.Pull]; ok {
 			e.PRState = ""
+			if p.Title == e.Task {
+				e.Task = ""
+			}
 		}
 		out.Ended = append(out.Ended, e)
 	}

@@ -436,7 +436,7 @@ func TestWhatHappenedSinceATime(t *testing.T) {
 	if len(v.Ended) != 1 || v.Ended[0].ID != ids["done"] || len(v.Running) != 1 || v.Queued != 1 {
 		t.Errorf("tasks: ended %+v, running %+v, queued %d", v.Ended, v.Running, v.Queued)
 	}
-	if e := v.Ended[0]; e.Review == nil || !e.Review.Approved || e.Review.Summary != "Fine." || e.Pull != "acme/api#7" {
+	if e := v.Ended[0]; e.Review == nil || !e.Review.Approved || e.Review.Summary != "" || e.Pull != "acme/api#7" {
 		t.Errorf("the task ended in a line: %+v", e)
 	}
 	states := map[string]string{}
