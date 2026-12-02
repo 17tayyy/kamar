@@ -451,7 +451,8 @@ func (s *Strange) ask(ctx context.Context, prompt, schema string, out any) error
 	}
 	actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	res, err := s.Runner.Run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: schema, Model: s.Config.Get().Strange.Model, Effort: "low",
+	ran := s.Config.Get().AgentRuns().Librarian
+	res, err := s.Runner.Run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: schema, Model: ran.Model, Effort: ran.Effort,
 		MaxTurns: 4, Settings: settings, Untrusted: true})
 	switch {
 	case err != nil:

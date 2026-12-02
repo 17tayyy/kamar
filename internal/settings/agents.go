@@ -1,0 +1,56 @@
+package settings
+
+import (
+	"fmt"
+
+	"github.com/17tayyy/kamar/internal/config"
+)
+
+// agentTexts are what each agent of kamar.yaml's agents block is called and does, in each language: its name after
+// "of" and "del" or "de", and what it does.
+var agentTexts = map[string]struct{ en, enDoes, es, esDoes string }{
+	config.AgentPlan: {"the planner", "the planner, which makes the task of an issue before an agent starts",
+		"del planificador", "el planificador, que hace la tarea de una issue antes de que empiece un agente"},
+	config.AgentTask: {"the agent of a task", "the agent of a task, which makes the change in each round",
+		"del agente de la tarea", "el agente de la tarea, que hace el cambio en cada ronda"},
+	config.AgentTrial: {"the trial in the app", "the agent of a task when it tries its change end to end",
+		"de la prueba en la app", "el agente de la tarea cuando prueba su cambio de punta a punta"},
+	config.AgentReviewer: {"the reviewer", "the reviewer, which reads each change that passed its checks",
+		"del revisor", "el revisor, que lee cada cambio que pasó sus checks"},
+	config.AgentLearn: {"learning", "the agent of a task when it says at the end what it learned and, on a public repository, what its pull request says",
+		"de aprender", "el agente de la tarea cuando dice al final lo que aprendió y, en un repositorio público, lo que dice su pull request"},
+	config.AgentNotes: {"the reviewer of notes", "the reviewer of the notes a task learned",
+		"del revisor de notas", "el revisor de las notas que aprendió una tarea"},
+	config.AgentLibrarian: {"the librarian", "the librarian's agents, which keep each shelf of the brain each day",
+		"del bibliotecario", "los agentes del bibliotecario, que cuidan cada estante del cerebro cada día"},
+	config.AgentFixNotes: {"fixing notes", "the agent that fixes a note of the brain a check found wrong",
+		"de arreglar notas", "el agente que arregla una nota del cerebro que una comprobación encontró mal"},
+	config.AgentBriefs: {"the briefs of pull requests", "the agent that writes the brief of a pull request",
+		"de los resúmenes de PRs", "el agente que escribe el resumen de un pull request"},
+	config.AgentStrange: {"Strange", "Strange's own agents: the review of the inbox, the notes of a release and the reading of a new repository",
+		"de Strange", "los agentes propios de Strange: el repaso de la Bandeja, las notas de una release y la lectura de un repositorio nuevo"},
+}
+
+// agentOptions are the model and effort of each agent, under Advanced on the factory's page.
+func agentOptions() []Option {
+	var out []Option
+	for _, name := range config.AgentNames {
+		txt, def := agentTexts[name], config.DefaultAgentRun(name)
+		out = append(out,
+			Option{Key: "agents." + name + ".model", Page: PageFactory, Advanced: true,
+				En: Text{Label: "Model of " + txt.en, Default: def.Model,
+					Desc: fmt.Sprintf("The Claude model of %s, such as opus, sonnet or %s. kamar passes it to Claude Code on each of its runs.", txt.enDoes, config.DefaultModel)},
+				Es: Text{Label: "Modelo " + txt.es, Default: def.Model,
+					Desc: fmt.Sprintf("El modelo de Claude con el que corre %s, como opus, sonnet o %s. kamar se lo pasa a Claude Code en cada ejecución.", txt.esDoes, config.DefaultModel)}},
+			Option{Key: "agents." + name + ".effort", Page: PageFactory, Advanced: true,
+				En: Text{Label: "Effort of " + txt.en, Default: def.Effort,
+					Desc: fmt.Sprintf("How hard %s thinks, from low to max. More effort spends more of the plan on each run.", txt.enDoes)},
+				Es: Text{Label: "Esfuerzo " + txt.es, Default: def.Effort,
+					Desc: fmt.Sprintf("Cuánto piensa %s, de low a max. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
+	}
+	return out
+}
+
+func init() {
+	Options = append(Options, agentOptions()...)
+}

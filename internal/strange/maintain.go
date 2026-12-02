@@ -437,10 +437,10 @@ func (s *Strange) fixNote(ctx context.Context, f store.BrainFile, findings []che
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, BrainFix{Outcome: FixFailed, Why: err.Error()}
 	}
-	cfg := s.Config.Get()
+	ran := s.Config.Get().AgentRuns().FixNotes
 	actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	res, err := s.Runner.Run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: fixSchema, Model: cfg.Strange.Model, Effort: "medium",
+	res, err := s.Runner.Run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: fixSchema, Model: ran.Model, Effort: ran.Effort,
 		MaxTurns: 4, Settings: settings, Untrusted: true})
 	if err != nil || res.IsError || len(res.Structured) == 0 {
 		why := "the agent gave no answer"
