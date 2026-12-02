@@ -693,6 +693,12 @@ export interface ProjectSetting {
   repos: string[];
 }
 
+// AgentRun is the Claude model and effort one of kamar's agents runs with.
+export interface AgentRun {
+  model: string;
+  effort: string;
+}
+
 export interface Settings {
   file: string;
   problem?: string;
@@ -702,8 +708,10 @@ export interface Settings {
   linear: { label: string; every: string; plan: boolean };
   notify: NotifySettings;
   // strange.zone is the user's time zone, such as Europe/Madrid, the server's when empty, and language the one kamar
-  // writes in; model and effort are of the brain's agents.
+  // writes in; model and effort are what kamar.yaml said of the brain's agents before agents chose them.
   strange: { zone: string; language: string; model: string; effort: string };
+  // agents are the model and effort each of kamar's agents runs with, by its key, defaults filled in.
+  agents: Record<string, AgentRun>;
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;

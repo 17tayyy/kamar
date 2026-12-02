@@ -113,6 +113,8 @@ type ClaimedTask struct {
 	// LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
 	LiveEvery time.Duration `json:"live_every,omitempty"`
 	LiveLimit int           `json:"live_limit,omitempty"`
+	// Agents are the model and effort each agent of the task runs with, as kamar.yaml says, defaults filled in.
+	Agents *config.Agents `json:"agents,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -315,6 +317,8 @@ func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 		c := s.Config.Get()
 		ct.Language = c.Strange.Language
 		ct.LiveEvery, ct.LiveLimit = c.Live.Interval(), c.Live.Limit()
+		agents := c.AgentRuns()
+		ct.Agents = &agents
 	}
 	return ct
 }
