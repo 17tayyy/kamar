@@ -206,6 +206,8 @@ type Report struct {
 	Summaries []Summary `json:"summaries"`
 	Tasks     []Task    `json:"tasks,omitempty"`
 	Agents    []Agent   `json:"agents,omitempty"`
+	// Configs are, when asked, what each agent did with each model and effort over the weeks measured.
+	Configs []Config `json:"configs,omitempty"`
 	// Brain is how the notes of each shelf of the brain served the tasks and the user's sessions, when asked.
 	Brain []ShelfUse `json:"brain,omitempty"`
 }

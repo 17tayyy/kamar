@@ -81,6 +81,14 @@ type Result struct {
 	// again, as Claude Code said; zero when it did not say.
 	Limited bool      `json:",omitempty"`
 	Frees   time.Time `json:",omitzero"`
+	// Agent, Phase and Round say which of kamar's agents the run was, the phase of its task it ran in, such as
+	// implement or review, and the task's round, 0 outside the rounds; Model and Effort are what it ran with. They are
+	// empty on the runs of before kamar kept them.
+	Agent  string `json:",omitempty"`
+	Phase  string `json:",omitempty"`
+	Round  int    `json:",omitempty"`
+	Model  string `json:",omitempty"`
+	Effort string `json:",omitempty"`
 	// hitLimit says the result was the 429 of the plan's usage limit, and rejected that a rate limit event of the run
 	// said the plan rejects it.
 	hitLimit, rejected bool

@@ -53,6 +53,8 @@ type Values struct {
 	// ErrorTrackers are where the guards of new errors read them, with the kinds of tracker kamar reads.
 	ErrorTrackers []config.ErrorTracker `json:"error_trackers"`
 	TrackerKinds  []string              `json:"tracker_kinds"`
+	// Agents are the model and effort each of kamar's agents runs with, defaults filled in.
+	Agents config.Agents `json:"agents"`
 }
 
 // LinearView is the label of the issues kamar takes from Linear, how often it looks and whether a planner makes their
@@ -171,7 +173,8 @@ func Of(c config.Config) Values {
 		Live:        LiveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
 		Librarian:   LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), NotesPerDay: c.Librarian.Notes(), IdleWeeks: c.Librarian.Idle()},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
-		PullDecisions: PullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds}}
+		PullDecisions: PullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds},
+		Agents:        c.AgentRuns()}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}

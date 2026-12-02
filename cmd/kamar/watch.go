@@ -73,6 +73,7 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 		return nil, err
 	}
 	f.Language = func() string { return c.Get().Strange.Language }
+	f.Agents = func() config.Agents { return c.Get().AgentRuns() }
 	return &watch.Watcher{Store: k.store, Factory: f, Config: c, GitHub: githubAccess(), Say: say}, nil
 }
 

@@ -36,6 +36,7 @@ type Change struct {
 	Alone   *config.Autostart      `json:"autostart"`
 	Errors  *[]config.ErrorTracker `json:"error_trackers"`
 	Update  *UpdateIn              `json:"update"`
+	Agents  *config.Agents         `json:"agents"`
 }
 
 // LinearIn is the label and the time of Linear; a plan left out keeps the one kamar.yaml has.
@@ -140,6 +141,16 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if d, err := time.ParseDuration(*hold); *hold != "" && (err != nil || d < 0 || d > 24*time.Hour) {
 				return fmt.Errorf("%q is no time from 0 to 24h, such as 15m", *hold)
 			}
+		}
+	}
+	if a := in.Agents; a != nil {
+		for _, name := range config.AgentNames {
+			r := a.Run(name)
+			r.Model, r.Effort = strings.TrimSpace(r.Model), strings.TrimSpace(r.Effort)
+			a.Set(name, r)
+		}
+		if err := a.Check(); err != nil {
+			return err
 		}
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
@@ -334,6 +345,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 		}
 		if in.Strange != nil {
 			c.Strange = *in.Strange
+		}
+		if in.Agents != nil {
+			c.Agents = c.TrimAgents(*in.Agents)
 		}
 		if in.Linear != nil {
 			plan := c.Linear.Plan

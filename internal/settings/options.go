@@ -202,11 +202,11 @@ var Options = []Option{
 		Es: Text{Label: "Tareas para dar por ignorada una nota que nadie usa", Unit: "tareas",
 			Desc: "En Confianza › Notas, una nota que recibieron estas tareas o más, que ninguna sesión leyó y ninguna tarea dijo usar, sale como ignorada."}},
 	{Key: "strange.model", Page: PageBrain, Advanced: true,
-		En: Text{Label: "Model of the brain's agents", Desc: "The Claude model of the agents that fix notes and of the librarian's, such as sonnet or opus.", Default: "Claude Code's own"},
-		Es: Text{Label: "Modelo de los agentes del cerebro", Desc: "El modelo de Claude de los agentes que arreglan notas y de los del bibliotecario, como sonnet u opus.", Default: "El de Claude Code"}},
+		En: Text{Label: "Model of the brain's agents", Desc: "The model of the agents that fix notes and of the librarian's when Factory › Advanced does not name one for them, such as sonnet or opus. It was how kamar.yaml chose them before.", Default: "None"},
+		Es: Text{Label: "Modelo de los agentes del cerebro", Desc: "El modelo de los agentes que arreglan notas y de los del bibliotecario cuando Fábrica › Avanzado no les pone uno, como sonnet u opus. Era como los elegía kamar.yaml antes.", Default: "Ninguno"}},
 	{Key: "strange.effort", Page: PageBrain, Advanced: true,
-		En: Text{Label: "Effort of the brain's agents", Desc: "kamar.yaml still takes it, but it changes nothing now: each agent of the brain has its own effort.", Default: "None"},
-		Es: Text{Label: "Esfuerzo de los agentes del cerebro", Desc: "kamar.yaml aún lo admite, pero ahora no cambia nada: cada agente del cerebro tiene su propio esfuerzo.", Default: "Ninguno"}},
+		En: Text{Label: "Effort of the brain's agents", Desc: "kamar.yaml still takes it, but it changes nothing now: each agent's effort is set in Factory › Advanced.", Default: "None"},
+		Es: Text{Label: "Esfuerzo de los agentes del cerebro", Desc: "kamar.yaml aún lo admite, pero ahora no cambia nada: el esfuerzo de cada agente se elige en Fábrica › Avanzado.", Default: "Ninguno"}},
 
 	// Connections.
 	{Key: "linear.label", Page: PageLinear,

@@ -31,7 +31,7 @@ import {
   X,
   Copy,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   api,
   useData,
@@ -49,6 +49,7 @@ import {
   type SettingOption,
   type Status,
   type Settings as SettingsData,
+  type AgentRun,
 } from "../api";
 import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
@@ -1391,7 +1392,7 @@ function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
         </Opt>
         <NumberOpt k="prompt_notes.max" now={notes.max} lo={1} hi={10} disabled={!notes.on} set={(n) => put({ prompt_notes: { ...notes, max: n } })} />
       </div>
-      <Advanced n={16}>
+      <Advanced n={14}>
         <NumberOpt k="brain.index_kb" now={brain.index_kb} lo={2} hi={24} set={(n) => put({ brain: { ...brain, index_kb: n } })} />
         <NumberOpt k="brain.most_read" now={brain.most_read} lo={1} hi={100} set={(n) => put({ brain: { ...brain, most_read: n } })} />
         <NumberOpt k="librarian.notes_per_day" now={lib.notes_per_day} lo={1} hi={200} set={(n) => put({ librarian: { ...lib, notes_per_day: n } })} />
@@ -1408,8 +1409,6 @@ function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
         <NumberOpt k="note_use.repeat_score" now={use.repeat_score} lo={10} hi={500} step={5} set={(n) => put({ note_use: { ...use, repeat_score: n } })} />
         <NumberOpt k="note_use.half_life_weeks" now={use.half_life_weeks} lo={1} hi={104} set={(n) => put({ note_use: { ...use, half_life_weeks: n } })} />
         <NumberOpt k="note_use.ignored_after" now={use.ignored_after} lo={1} hi={100} set={(n) => put({ note_use: { ...use, ignored_after: n } })} />
-        <TextOpt k="strange.model" now={s.strange.model} placeholder="sonnet" set={(model) => put({ strange: { ...s.strange, model } })} />
-        <TextOpt k="strange.effort" now={s.strange.effort} set={(effort) => put({ strange: { ...s.strange, effort } })} />
       </Advanced>
     </Section>
   );
@@ -1443,13 +1442,14 @@ function NumberOpt(p: { k: string; now: number; lo: number; hi: number; step?: n
   );
 }
 
-// TextOpt is a setting the user writes, saved once they leave the field when ok takes it.
-function TextOpt(p: { k: string; now: string; type?: string; placeholder?: string; mono?: boolean; disabled?: boolean; ok?: (v: string) => boolean; set: (v: string) => void }) {
+// TextOpt is a setting the user writes, saved once they leave the field when ok takes it; a full one takes the width
+// of its control, for values longer than a number.
+function TextOpt(p: { k: string; now: string; type?: string; placeholder?: string; mono?: boolean; full?: boolean; disabled?: boolean; ok?: (v: string) => boolean; set: (v: string) => void }) {
   const [draft, setDraft] = useState<string>();
   return (
     <Opt k={p.k}>
       <input
-        className={"input " + (p.type === "time" ? "summary-time" : "live-number") + (p.mono ? " mono" : "")}
+        className={"input" + (p.type === "time" ? " summary-time" : p.full ? "" : " live-number") + (p.mono ? " mono" : "")}
         type={p.type}
         value={draft ?? p.now}
         placeholder={p.placeholder}
@@ -1504,6 +1504,7 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
             />
           </Opt>
         </div>
+        <AgentRuns s={s} save={save} />
       </Section>
       <Section title={t("settings.onItsOwn")} desc={t("settings.onItsOwnDesc")}>
         <div className="boxed set-fields">
@@ -1552,6 +1553,31 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
         </div>
       </Section>
     </>
+  );
+}
+
+// agentNames are kamar's agents, in the order of kamar.yaml's agents block, and efforts what Claude Code takes.
+const agentNames = ["plan", "task", "trial", "reviewer", "learn", "notes", "librarian", "fix_notes", "briefs", "strange"];
+const efforts = ["low", "medium", "high", "xhigh", "max"];
+
+// AgentRuns is the model and effort each of kamar's agents runs with, folded under Advanced.
+function AgentRuns({ s, save }: { s: SettingsData; save: Save }) {
+  const put = (name: string, next: Partial<AgentRun>) =>
+    save("/settings", { agents: { ...s.agents, [name]: { ...s.agents[name], ...next } } }, t("settings.saved"));
+  return (
+    <Advanced n={agentNames.length * 2}>
+      {agentNames.map((name) => {
+        const run = s.agents?.[name] || { model: "", effort: "" };
+        return (
+          <Fragment key={name}>
+            <TextOpt k={`agents.${name}.model`} now={run.model} mono full ok={(v) => v !== "" && !/\s/.test(v)} set={(model) => put(name, { model })} />
+            <Opt k={`agents.${name}.effort`}>
+              <Select value={run.effort} onChange={(effort) => put(name, { effort })} label={name} options={efforts.map((e) => ({ value: e, label: e }))} />
+            </Opt>
+          </Fragment>
+        );
+      })}
+    </Advanced>
   );
 }
 

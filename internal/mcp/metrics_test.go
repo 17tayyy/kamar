@@ -152,3 +152,61 @@ func TestMetricsSayHowTheNotesOfTheBrainServed(t *testing.T) {
 		t.Errorf("the task's notes = %+v", rep.Tasks)
 	}
 }
+
+func TestMetricsGroupWhatEachRunCostAndSaidByItsConfiguration(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	passed := []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: true}}
+	run := func(text, effort string, usd float64, rounds int) {
+		task, err := st.Add(store.Task{Source: src, Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Start(task.ID)
+		var r factory.Report
+		for n := 1; n <= rounds; n++ {
+			rv := &factory.Review{Summary: "Fine."}
+			if n < rounds {
+				rv.Findings = []factory.Finding{{File: "a.go", Severity: "major", Problem: "nil"}}
+			}
+			rv.Agent = agent.Result{Subtype: "success", CostUSD: 0.5, Agent: "reviewer", Phase: "review", Round: n, Model: "claude-opus-5-5", Effort: "medium",
+				Tokens: agent.Tokens{Input: 1, Output: 2, CacheWrite: 3, CacheRead: 4}}
+			r.Rounds = append(r.Rounds, factory.Round{Number: n, Gates: passed, Review: rv, Agent: agent.Result{Subtype: "success", CostUSD: usd,
+				Agent: "task", Phase: "implement", Round: n, Model: "claude-opus-5-5", Effort: effort, Tokens: agent.Tokens{Input: 10, Output: 20, CacheWrite: 30, CacheRead: 40}}})
+		}
+		data, _ := json.Marshal(r)
+		st.Finish(task.ID, store.Done, data, "")
+	}
+	run("At medium", "medium", 1, 2)
+	run("At high", "high", 2, 1)
+
+	s := &Server{Store: st, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src}}})}
+	var rep metrics.Report
+	callOK(t, s, "get_metrics", `{"weeks":1,"configs":true}`, &rep)
+	got := map[string]metrics.Config{}
+	for _, c := range rep.Configs {
+		got[c.Agent+" "+c.Model+" "+c.Effort] = c
+	}
+	if len(rep.Configs) != 3 {
+		t.Fatalf("configs = %+v", rep.Configs)
+	}
+	if c := got["task claude-opus-5-5 medium"]; c.Runs != 2 || c.USD != 2 || c.Tasks != 1 || c.Rounds != 2 || c.FirstPass != 0 || c.Verdicts["done"] != 1 ||
+		c.Tokens != (agent.Tokens{Input: 20, Output: 40, CacheWrite: 60, CacheRead: 80}) {
+		t.Errorf("the agent at medium = %+v", c)
+	}
+	if c := got["task claude-opus-5-5 high"]; c.Runs != 1 || c.USD != 2 || c.Tasks != 1 || c.Rounds != 1 || c.FirstPass != 1 || *c.FirstPassRate != 1 {
+		t.Errorf("the agent at high = %+v", c)
+	}
+	if c := got["reviewer claude-opus-5-5 medium"]; c.Runs != 3 || c.Tasks != 2 || c.Verdicts["approved"] != 2 || c.Verdicts["sent_back"] != 1 ||
+		c.Tokens != (agent.Tokens{Input: 3, Output: 6, CacheWrite: 9, CacheRead: 12}) {
+		t.Errorf("the reviewer = %+v", c)
+	}
+	var without map[string]any
+	callOK(t, s, "get_metrics", `{"weeks":1}`, &without)
+	if without["configs"] != nil {
+		t.Errorf("configs without asking: %v", without["configs"])
+	}
+}

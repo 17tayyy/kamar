@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -581,5 +582,53 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	}
 	if b, err := os.ReadFile(filepath.Join(factory.TaskBrainDir(data, task.ID), "projects", "desk", "a.md")); err != nil || !strings.Contains(string(b), "the desk's note") {
 		t.Errorf("the note of the shelf is not where the hook and the search read it: %v", err)
+	}
+}
+
+func TestAComputerRunsATasksAgentsWithTheModelAndEffortOfTheServer(t *testing.T) {
+	s, st, url, token := server(t)
+	src := t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	bin := filepath.Join(t.TempDir(), "claude")
+	said := t.TempDir()
+	os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
+printf '%s\n' "$@" > "`+said+`/args-$$"
+echo made > made.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
+`), 0o755)
+	no := false
+	s.Config = config.Fixed(config.Config{Learn: &no, Agents: config.Agents{Task: config.AgentRun{Model: "m-desk", Effort: "high"}}})
+	task, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk"})
+	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
+		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
+			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+		LogEvery: 50 * time.Millisecond, Wait: time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	var got store.Task
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if got, _ = st.Get(task.ID); got.State != store.Queued && got.State != store.Running {
+			break
+		}
+	}
+	cancel()
+	<-done
+	if got.State != store.Done {
+		t.Fatalf("the task = %+v", got)
+	}
+	files, _ := os.ReadDir(said)
+	if len(files) == 0 {
+		t.Fatal("no agent ran")
+	}
+	b, _ := os.ReadFile(filepath.Join(said, files[0].Name()))
+	if !strings.Contains(string(b), "--model\nm-desk\n") || !strings.Contains(string(b), "--effort\nhigh\n") {
+		t.Errorf("the desk's agent ran with:\n%s", b)
+	}
+	var r factory.Report
+	if err := json.Unmarshal(got.Report, &r); err != nil || len(r.Rounds) == 0 || r.Rounds[0].Agent.Model != "m-desk" || r.Rounds[0].Agent.Effort != "high" {
+		t.Errorf("the server did not keep what the run ran with: %v %+v", err, r.Rounds)
 	}
 }
