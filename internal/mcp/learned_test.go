@@ -58,14 +58,28 @@ func TestATaskSaysWhatCameOfTheNotesItLearned(t *testing.T) {
 	var h struct {
 		Notes []learnedView `json:"notes_learned"`
 	}
-	callOK(t, s, "what_happened", `{"since":"1h"}`, &h)
+	callOK(t, s, "what_happened", `{"since":"1h","whole":true}`, &h)
 	if len(h.Notes) != 4 || h.Notes[1].Task != task.ID || h.Notes[1].Reason != "ya-en-docs" {
-		t.Errorf("what_happened's notes = %+v", h.Notes)
+		t.Errorf("what_happened's notes whole = %+v", h.Notes)
 	}
-
+	var short happenedShort
+	callOK(t, s, "what_happened", `{"since":"1h"}`, &short)
+	if len(short.Notes) != 0 || short.Counted["kept"] != 1 || short.Counted["dropped"] != 2 || short.Counted["proposed"] != 1 {
+		t.Errorf("what_happened's notes in short = %+v, counted %v", short.Notes, short.Counted)
+	}
 	var rep metrics.Report
 	callOK(t, s, "get_metrics", `{"weeks":1,"tasks":true}`, &rep)
 	if all := rep.Summaries[0]; all.NotesKept != 1 || all.NotesStale != 1 || rep.Tasks[0].NotesKept != 1 {
 		t.Errorf("trust's notes = kept %d, stale %d", all.NotesKept, all.NotesStale)
+	}
+
+	st.SetLearned(task.ID, []store.LearnedNote{
+		{Name: "retry-budget", Shelf: "api", Outcome: store.NoteWaiting, Proposal: "p1", Why: "It changes a note.", Description: "Retries have a budget."},
+		{Name: "i18n-trap", Shelf: "api", Outcome: store.NoteDropped, Reason: "ya-en-docs", Why: "CLAUDE.md says it."}})
+	short = happenedShort{}
+	callOK(t, s, "what_happened", `{"since":"1h"}`, &short)
+	want0 := learnedView{Task: task.ID, Name: "retry-budget", Shelf: "api", Outcome: store.NoteWaiting, Proposal: "p1", Why: "It changes a note.", Description: "Retries have a budget."}
+	if len(short.Notes) != 1 || short.Notes[0] != want0 || short.Counted["dropped"] != 2 || short.Counted[store.NoteWaiting] != 0 {
+		t.Errorf("a note that waits for the user comes whole: %+v, counted %v", short.Notes, short.Counted)
 	}
 }

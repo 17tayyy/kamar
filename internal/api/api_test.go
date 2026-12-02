@@ -858,3 +858,11 @@ func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 		t.Errorf("the copy = %+v, %v", copied, err)
 	}
 }
+
+func TestTheAppReadsTheStatusWhole(t *testing.T) {
+	r := httptest.NewRequest("GET", "/api/status?project=Web", nil)
+	in, err := whole(query("project"))(r)
+	if err != nil || in["whole"] != true || in["project"] != "Web" {
+		t.Errorf("the status the app asks for: %v, %v", in, err)
+	}
+}

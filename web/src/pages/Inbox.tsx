@@ -151,7 +151,8 @@ export function useInbox(on: boolean): InboxData {
   const { data: releases, error: releasesError } = useData<Release[]>(on ? scoped("/releases?limit=200", project) : null);
   const { data: merged, error: mergedError } = useData<PullLine[]>(on ? scoped("/pulls?state=merged&limit=200", project) : null);
   const { data: open, error: openError } = useData<PullLine[]>(on ? scoped("/pulls?state=open&limit=500", project) : null);
-  const { data: happened, error: happenedError } = useData<Happened>(on ? scoped("/happened?since=7d", project) : null);
+  // The inbox shows each task ended whole, as list_tasks has it: what_happened gives a line of each unless asked whole.
+  const { data: happened, error: happenedError } = useData<Happened>(on ? scoped("/happened?since=7d&whole=true", project) : null);
   const { data: saved, error: savedError, reload } = useData<Marks>(on ? "/inbox/marks" : null);
   const { data: decided, error: decidedError } = useData<PullQuestions[]>(on ? "/decisions" : null);
   const { data: chats } = useData<ClaudeChat[]>(on ? "/chats?state=waiting" : null);
