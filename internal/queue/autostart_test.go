@@ -409,3 +409,68 @@ func TestAComputerOnlyForSessionsIsNoPlaceForATask(t *testing.T) {
 		t.Errorf("a task for a computer only for sessions: %s, %+v, %+v", got.State, look.Tasks, look.Slots)
 	}
 }
+
+func TestStartsAloneOnlyWhatTheFactoryWillStart(t *testing.T) {
+	set := config.Autostart{}
+	s, a := autostart(t, &set)
+	manual := backlogTask(t, s, "manual", store.Manual)
+	afterManual := backlogTask(t, s, "auto after a manual one", store.Auto, manual.ID)
+	auto := backlogTask(t, s, "auto", store.Auto)
+	afterAuto := backlogTask(t, s, "auto after an auto one", store.Auto, auto.ID)
+	running := backlogTask(t, s, "running", store.Manual)
+	if err := s.Begin(running.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	afterRunning := backlogTask(t, s, "auto after a queued one", store.Auto, running.ID)
+	ask, err := s.Add(store.Task{Source: "/src", Text: "asks", State: store.Backlog, Start: store.Ask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := backlogTask(t, s, "failed", store.Manual)
+	end(t, s, failed.ID, store.Failed)
+	afterFailed := backlogTask(t, s, "manual after a failed one", store.Manual, failed.ID)
+	stuck := backlogTask(t, s, "stuck", store.Manual)
+	end(t, s, stuck.ID, store.NeedsHuman)
+	afterStuck := backlogTask(t, s, "auto after one that needs a person", store.Auto, stuck.ID)
+	asking := backlogTask(t, s, "asking", store.Manual)
+	end(t, s, asking.ID, store.Waiting)
+	afterAsking := backlogTask(t, s, "auto after one that waits for an answer", store.Auto, asking.ID)
+	open := backlogTask(t, s, "open", store.Manual)
+	end(t, s, open.ID, store.Done)
+	if err := s.SetPR(open.ID, 8, "https://github.com/acme/app/pull/8"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SavePull(store.Pull{Repo: "acme/app", Pull: github.Pull{Number: 8, State: "open", URL: "https://github.com/acme/app/pull/8"}}); err != nil {
+		t.Fatal(err)
+	}
+	afterOpen := backlogTask(t, s, "auto after one whose pull request waits", store.Auto, open.ID)
+	starts := func() map[string]bool {
+		got := map[string]bool{}
+		for _, task := range []store.Task{manual, afterManual, auto, afterAuto, afterRunning, ask, afterFailed, afterStuck, afterAsking, afterOpen} {
+			got[task.Text] = a.StartsAlone(stateOf(t, s, task.ID))
+		}
+		return got
+	}
+	for text, alone := range starts() {
+		if alone {
+			t.Errorf("with the switch off, %q starts alone", text)
+		}
+	}
+	set.On = true
+	want := map[string]bool{"manual": false, "auto after a manual one": false, "auto": true, "auto after an auto one": true,
+		"auto after a queued one": true, "asks": false, "manual after a failed one": false,
+		"auto after one that needs a person": false, "auto after one that waits for an answer": true,
+		"auto after one whose pull request waits": false}
+	for text, alone := range starts() {
+		if alone != want[text] {
+			t.Errorf("with the switch on, %q starts alone: %v", text, alone)
+		}
+	}
+	set.Manual = true
+	want["manual"], want["auto after a manual one"] = true, true
+	for text, alone := range starts() {
+		if alone != want[text] {
+			t.Errorf("taking manual tasks too, %q starts alone: %v", text, alone)
+		}
+	}
+}
