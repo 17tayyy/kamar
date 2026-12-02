@@ -277,7 +277,7 @@ export function Task({ id }: { id: string }) {
       body = <Feed task={task} />;
       break;
     default:
-      body = <Summary task={task} pr={pr} proved={proved} reviewed={reviewed} open={open} asks={asks} />;
+      body = <Summary task={task} pr={pr} proved={proved} tried={tried} reviewed={reviewed} open={open} asks={asks} />;
   }
   return (
     <>
@@ -368,7 +368,7 @@ function Facts({ task, proved, open, pull, activity, activityError }: { task: Ta
           ? { key: "ci", text: t("task.fact.ciRunning", { n: going }) }
           : { key: "ci", text: t("task.fact.ci", { n: ok, of: states.length }), tone: "tk-good" },
     );
-  } else if (pull && activityError) out.push({ key: "ci", text: t("prop.ciUnread") });
+  } else if (pull && (activityError || activity?.checks_forbidden)) out.push({ key: "ci", text: t("task.fact.ciUnread") });
   if (!out.length) return null;
   return (
     <div className="tk-facts num">
@@ -432,13 +432,13 @@ function tabLink(id: string, tab: TaskTab) {
 
 // Summary is a task at a glance: what it did, what its agent said in the last round and the points of when it is done
 // with their proofs, and beside them what waits for the user.
-function Summary({ task, pr, proved, reviewed, open, asks }: { task: TaskView; pr?: PullView; proved?: Round; reviewed?: Round; open?: Open; asks: ReactNode }) {
+function Summary({ task, pr, proved, tried, reviewed, open, asks }: { task: TaskView; pr?: PullView; proved?: Round; tried?: Round; reviewed?: Round; open?: Open; asks: ReactNode }) {
   const rounds = task.rounds || [];
   const did = pr?.brief?.summary || reviewed?.review?.summary;
   const lastRound = rounds[rounds.length - 1];
   const said = lastRound?.agent_said && withoutQuestion(lastRound.verified ? withoutVerified(lastRound.agent_said) : lastRound.agent_said);
   const waiting = (task.notes || []).filter((n) => n.outcome === "waiting");
-  const empty = !did && !said && !proved && !task.report_only;
+  const empty = !did && !said && !proved && !tried && !task.report_only;
   return (
     <div className="tk-sum">
       <div className="tk-sum-main">
@@ -467,6 +467,19 @@ function Summary({ task, pr, proved, reviewed, open, asks }: { task: TaskView; p
           </section>
         )}
         {proved && <Points task={task} round={proved} />}
+        {!proved && tried && (
+          <section className="tk-sum-block">
+            <h2 className="tk-sum-title">{t("done.evidence")}</h2>
+            <div className="tk-box tk-points">
+              <a className="tk-pt" {...tabLink(task.id, "proofs")}>
+                <FileText size={15} className="faint" />
+                <span className="tk-pt-text">{tn("evidence.count", tried.evidence!.length)}</span>
+                <span className="tk-pt-files faint num">{t("review.round", { n: tried.number })}</span>
+                <ChevronRight size={13} className="faint" />
+              </a>
+            </div>
+          </section>
+        )}
         {/* A task with nothing done yet shows what it asks, so that the page says what it is about. */}
         {empty && asks}
       </div>
