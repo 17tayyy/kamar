@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,7 +176,7 @@ func TestWhatHappenedReadsOnlyWhatCountsAndSaysTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := got.(happenedView)
-	if len(v.Ended) == 0 || len(v.Running) != 1 || v.Queued != 1 || len(v.Merged) == 0 || len(v.Closed) == 0 || len(v.Releases) == 0 || v.Waiting.Open == 0 {
+	if len(v.Ended) == 0 || len(v.Running) != 1 || v.Queued != 1 || !hasState(v.Pulls, "merged") || !hasState(v.Pulls, "closed") || len(v.Releases) == 0 || v.Waiting.Open == 0 {
 		t.Errorf("a week of the crowd says little: %+v", v)
 	}
 	if !strings.Contains(fmt.Sprint(v.Ended), "edge-in") {
@@ -199,4 +200,8 @@ func TestWhatHappenedReadsOnlyWhatCountsAndSaysTheSame(t *testing.T) {
 		t.Errorf("read %d tasks, %d pulls and %d releases of %d, %d and %d for a week", len(rows.tasks), len(rows.pulls), len(rows.releases),
 			len(all.tasks), len(all.pulls), len(all.releases))
 	}
+}
+
+func hasState(pulls []pullLine, state string) bool {
+	return slices.ContainsFunc(pulls, func(p pullLine) bool { return p.State == state })
 }
