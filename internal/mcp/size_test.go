@@ -19,18 +19,15 @@ import (
 	"github.com/17tayyy/kamar/internal/strange"
 )
 
-// fitsATool is how many characters a tool's answer may take: Claude Code cuts what passes about 25,000 tokens and
-// leaves it in a file.
-const fitsATool = 60000
-
-// roomyWeek is how many characters what_happened of the busy week may take, a tenth below fitsATool: room for a real
-// week with more tasks, pull requests or longer titles than the test's.
-const roomyWeek = 54000
+// fitsATool is how many bytes a tool's answer may take. Claude Code keeps in a file, instead of the answer, what
+// passes its limit: in its transcripts the largest answer of kamar's tools it read whole took 48,588 bytes, and the
+// smallest it kept in a file 56,832. This leaves room below the first.
+const fitsATool = 45000
 
 // busyWeek is a week of a busy kamar on five projects of two repositories each: 70 tasks ended over the week, each
 // with a long review, 80 pull requests with their briefs, opened, merged and closed, 140 notes the tasks learned with
-// their why, ten of them waiting for the user, ten proposals waiting, the librarian on each shelf every day, and
-// releases.
+// their why, ten of them waiting for the user, 25 proposals waiting, as many as kamar had on 2026-12-02, the
+// librarian on each shelf every day, and releases.
 func busyWeek(tb testing.TB) *Server {
 	tb.Helper()
 	st, err := store.Open(filepath.Join(tb.TempDir(), "kamar.db"))
@@ -132,7 +129,7 @@ func busyWeek(tb testing.TB) *Server {
 		r := repos[i%len(repos)]
 		st.SaveRelease(store.Release{Repo: r, Name: fmt.Sprint("v1.", i), SHA: "m", At: now.Add(-time.Duration(i) * time.Hour), Pulls: []int{1001 + i, 1002 + i}})
 	}
-	for i := range 10 {
+	for i := range 25 {
 		task := ""
 		var items []store.Item
 		for j := range 4 {
@@ -174,16 +171,26 @@ func TestWhatHappenedOfABusyWeekFitsATool(t *testing.T) {
 	if failed {
 		t.Fatal(text)
 	}
-	t.Logf("what_happened of a busy week: %d characters%s", len(text), parts(text))
+	t.Logf("what_happened of a busy week: %d bytes%s", len(text), parts(text))
 	var v happenedShort
 	json.Unmarshal([]byte(text), &v)
+	if v.TasksCount != 70 || len(v.Ended) != shortTasks || v.PullsCount != 80 || len(v.Pulls) != shortPulls {
+		t.Errorf("%d of %d tasks ended and %d of %d pull requests", len(v.Ended), v.TasksCount, len(v.Pulls), v.PullsCount)
+	}
+	if v.Ended[len(v.Ended)-1].Issue != "ENG-0" || v.Ended[0].Issue != fmt.Sprint("ENG-", shortTasks-1) || v.Pulls[0].Pull != "acme/p0-r0#1000" {
+		t.Errorf("not the latest: tasks from %s to %s, pulls from %s", v.Ended[0].Issue, v.Ended[len(v.Ended)-1].Issue, v.Pulls[0].Pull)
+	}
+	if !strings.Contains(v.More, "list_tasks") {
+		t.Errorf("more = %q", v.More)
+	}
 	for _, e := range v.Ended {
-		if e.Review == nil || e.Review.Approved != (e.Review.Summary == "") || e.Review.Approved == (e.State != "done") {
+		approved := e.Review == "approved"
+		if approved == (e.State != "done") || !approved && !strings.HasPrefix(e.Review, "not approved: The reviewer read") {
 			t.Errorf("the review of %s in a line: %+v", e.ID, e.Review)
 		}
 	}
-	if len(text) >= roomyWeek {
-		t.Errorf("what_happened of a busy week takes %d characters, %d at most to leave room below %d", len(text), roomyWeek, fitsATool)
+	if len(text) >= fitsATool {
+		t.Errorf("what_happened of a busy week takes %d bytes, %d at most", len(text), fitsATool)
 	}
 }
 
@@ -193,18 +200,38 @@ func TestStatusOfFiveProjectsFitsATool(t *testing.T) {
 	if failed {
 		t.Fatal(whole)
 	}
-	t.Logf("status of all five projects: %d characters%s", len(whole), parts(whole))
+	t.Logf("status of all five projects: %d bytes%s", len(whole), parts(whole))
 	if len(whole) >= fitsATool {
-		t.Errorf("status of all five projects takes %d characters, %d at most", len(whole), fitsATool)
+		t.Errorf("status of all five projects takes %d bytes, %d at most", len(whole), fitsATool)
+	}
+	// In short, the proposals by the names of their notes and the briefs without their why; whole, as kamar's app
+	// reads it, with both.
+	var short, all statusView
+	json.Unmarshal([]byte(whole), &short)
+	asOK(t, s, "c", "status", `{"whole":true}`, &all)
+	if len(short.Proposals) != 25 || len(all.Proposals) != 25 || len(short.Pending.Newest) == 0 || len(all.Pending.Newest) != len(short.Pending.Newest) {
+		t.Fatalf("proposals %d and %d, pull requests %d and %d", len(short.Proposals), len(all.Proposals), len(short.Pending.Newest), len(all.Pending.Newest))
+	}
+	if it := short.Proposals[0].Items[0]; it.Name == "" || it.Description != "" || it.Shelf == "" {
+		t.Errorf("a note proposed, in short: %+v", it)
+	}
+	if it := all.Proposals[0].Items[0]; it.Name == "" || it.Description == "" || it.Shelf == "" {
+		t.Errorf("a note proposed, whole: %+v", it)
+	}
+	if b := short.Pending.Newest[0].Brief; b == nil || b.Why != "" || b.Summary == "" || len(b.HighRisks) != 1 {
+		t.Errorf("a brief in short: %+v", b)
+	}
+	if b := all.Pending.Newest[0].Brief; b == nil || b.Why == "" {
+		t.Errorf("a brief whole: %+v", b)
 	}
 
 	text, failed := as(t, s, "c", "status", `{"project":"P2"}`)
 	if failed {
 		t.Fatal(text)
 	}
-	t.Logf("status of the project P2: %d characters%s", len(text), parts(text))
+	t.Logf("status of the project P2: %d bytes%s", len(text), parts(text))
 	if len(text) >= fitsATool {
-		t.Errorf("status of a project takes %d characters, %d at most", len(text), fitsATool)
+		t.Errorf("status of a project takes %d bytes, %d at most", len(text), fitsATool)
 	}
 	var p2 statusView
 	json.Unmarshal([]byte(text), &p2)
@@ -232,14 +259,14 @@ func TestStatusOfFiveProjectsFitsATool(t *testing.T) {
 	if failed {
 		t.Fatal(text)
 	}
-	t.Logf("status of what a session follows: %d characters%s", len(text), parts(text))
+	t.Logf("status of what a session follows: %d bytes%s", len(text), parts(text))
 	if len(text) >= fitsATool {
-		t.Errorf("status of what a session follows takes %d characters, %d at most", len(text), fitsATool)
+		t.Errorf("status of what a session follows takes %d bytes, %d at most", len(text), fitsATool)
 	}
 	var followed statusView
 	json.Unmarshal([]byte(text), &followed)
 	if len(followed.Pending.Newest) != 0 || len(followed.Librarian) != 0 || len(followed.Releases) != 0 || len(followed.Repos) != 0 ||
-		len(followed.Proposals) != 10 || followed.Plan == nil {
+		len(followed.Proposals) != 25 || followed.Plan == nil {
 		t.Errorf("status of what a session follows: %s", text)
 	}
 	for _, l := range followed.Ended {

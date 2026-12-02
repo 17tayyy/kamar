@@ -108,8 +108,14 @@ var tools = []tool{
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
 			"repository was last read from GitHub, and what the librarian did on each shelf of the brain in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
-			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian.",
-		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg)}),
+			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
+			"It is short, to fit the answer of a tool: the proposals waiting for the user by the names of their items, the " +
+			"pull requests waiting for a merge with the first line of their brief's summary and without its why, and the " +
+			"review of each task in a line, its verdict and what it found when it did not approve. get_proposal gives a " +
+			"proposal whole, get_pull a pull request with its brief, and get_task a task.",
+		InputSchema: object(nil, map[string]any{"project": str(projArg), "followed": boolean(followedArg),
+			"whole": boolean("The proposals, briefs and reviews whole, as kamar's app reads them, instead of in short. " +
+				"With many proposals, whole may not fit the answer of a tool.")}),
 		Annotations: readOnly,
 		scoped:      true,
 		run:         status,
@@ -118,8 +124,9 @@ var tools = []tool{
 		Name:  "what_happened",
 		Title: "What happened since a time",
 		Description: "What kamar recorded from a time until now, to tell the user what happened: the tasks that " +
-			"ended and how, each in a line with its review's verdict, and what the review found when it did not approve; the pull requests opened, merged or closed without merging, each once " +
-			"with its state; the releases and the pull requests each was the first to carry, with why each was made; and as it " +
+			"ended and how, each in a line with its review's verdict, and what the review found when it did not approve; the pull " +
+			"requests opened, merged or closed without merging, each once with its state and when it came to it; of both, the " +
+			"latest " + strconv.Itoa(shortTasks) + " tasks and " + strconv.Itoa(shortPulls) + " pull requests, with how many there were in all, and list_tasks and list_pulls for the older; the releases and the pull requests each was the first to carry, with why each was made; and as it " +
 			"stands now, what runs, what is queued, the proposals waiting for the user, by the names of their items, the pull " +
 			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: whole " +
 			"those waiting for the user, and of the rest how many kamar kept on its own and how many the reviewer of the notes " +
@@ -783,6 +790,7 @@ type repoView struct {
 func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		Followed bool `json:"followed"`
+		Whole    bool `json:"whole"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -845,7 +853,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
 			v.Plan = s.planView(u, read)
 		}
-		return v, nil
+		return v.short(a.Whole), nil
 	}
 	if v.Guarded, err = s.guardNotices(ctx, now.Add(-7*24*time.Hour)); err != nil {
 		return nil, err
@@ -916,7 +924,58 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 		v.Repos = append(v.Repos, rv)
 	}
-	return v, nil
+	return v.short(a.Whole), nil
+}
+
+// short is the status as the status tool gives it unless asked for the whole, which kamar's app reads: the proposals by
+// the names of their items, the pull requests waiting for a merge without the why of their briefs and with the first
+// line of their summary, and the review of each task in a line: its verdict, with what it found when it did not approve.
+func (v statusView) short(whole bool) statusView {
+	if whole {
+		return v
+	}
+	v.Proposals = shortProposals(v.Proposals)
+	newest := make([]pullLine, len(v.Pending.Newest))
+	for i, l := range v.Pending.Newest {
+		if l.Brief != nil {
+			b := *l.Brief
+			b.Summary, b.Why = clip(firstLine(b.Summary), 120), ""
+			l.Brief = &b
+		}
+		newest[i] = l
+	}
+	v.Pending.Newest = newest
+	for _, lines := range [][]taskLine{v.Running, v.Queued, v.Waiting, v.Demoted, v.Asking, v.Ended} {
+		for i := range lines {
+			if r := lines[i].Review; r != nil {
+				lines[i].Review = &verdictLine{Approved: r.Approved}
+				if !r.Approved {
+					lines[i].Review.Summary = clip(firstLine(r.Summary), 100)
+				}
+			}
+		}
+	}
+	return v
+}
+
+// shortProposals are proposals by the names of their items, the notes without their descriptions and paths,
+// and with the first line of why each was made; get_proposal gives one whole.
+func shortProposals(ps []proposalLine) []proposalLine {
+	var out []proposalLine
+	for _, p := range ps {
+		p.Why = clip(firstLine(p.Why), 80)
+		items := make([]itemLine, len(p.Items))
+		for i, it := range p.Items {
+			it.Description = ""
+			if it.Kind == store.ItemNote {
+				it.Path = ""
+			}
+			items[i] = it
+		}
+		p.Items = items
+		out = append(out, p)
+	}
+	return out
 }
 
 func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -2135,6 +2194,8 @@ type happenedView struct {
 	Plan    *planView     `json:"plan,omitempty"`
 	// NextReleases are the next releases of the repositories with releases, in short.
 	NextReleases []ReleaseDigest `json:"next_releases"`
+	// closed is when each pull request of Pulls closed without merging was closed, by owner/name#number.
+	closed map[string]*time.Time
 }
 
 type waitingView struct {
@@ -2148,13 +2209,17 @@ type waitingView struct {
 // a tool after a busy week. Each task ended and each pull request in a line, the notes learned that wait for the user
 // whole and the rest counted, and the proposals without the descriptions of their items; More says where the rest is.
 type happenedShort struct {
-	From     *time.Time    `json:"from"`
-	To       *time.Time    `json:"to"`
-	Ended    []endedLine   `json:"tasks_ended"`
-	Pulls    []pulledLine  `json:"pulls"`
-	Releases []releaseView `json:"releases"`
-	Running  []taskLine    `json:"running_now"`
-	Queued   int           `json:"queued_now"`
+	From *time.Time `json:"from"`
+	To   *time.Time `json:"to"`
+	// Ended are the latest tasks ended, oldest first, and Pulls the latest pull requests, newest first: at most
+	// shortTasks and shortPulls; TasksCount and PullsCount say how many there were in all.
+	Ended      []endedLine   `json:"tasks_ended"`
+	TasksCount int           `json:"tasks_ended_count"`
+	Pulls      []pulledLine  `json:"pulls"`
+	PullsCount int           `json:"pulls_count"`
+	Releases   []releaseView `json:"releases"`
+	Running    []taskLine    `json:"running_now"`
+	Queued     int           `json:"queued_now"`
 	// Proposals are the proposals waiting for the user, each item by its name, without its description.
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	// Notes are the notes learned that wait for the user, whole; Counted, how many of the rest came to each outcome:
@@ -2189,43 +2254,51 @@ type endedLine struct {
 	PRState string     `json:"pr_state,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
-	// GatesPassed and Review say how the gates and the reviewer judged its last round: the review in a line, its
-	// verdict, with the first line of what it found when it did not approve.
-	GatesPassed *bool        `json:"gates_passed,omitempty"`
-	Review      *verdictLine `json:"review,omitempty"`
-	ReportOnly  bool         `json:"report_only,omitempty"`
-	Proposed    int          `json:"proposed_issues,omitempty"`
-	Scheduled   string       `json:"scheduled,omitempty"`
+	// GatesFailed says a gate failed on its last round. Review is the reviewer's verdict on it in a line: approved, or
+	// not approved with the first line of what it found.
+	GatesFailed bool   `json:"gates_failed,omitempty"`
+	Review      string `json:"review,omitempty"`
+	ReportOnly  bool   `json:"report_only,omitempty"`
+	Proposed    int    `json:"proposed_issues,omitempty"`
+	Scheduled   string `json:"scheduled,omitempty"`
 }
 
-// pulledLine is a pull request in a line: its state, open, draft, merged or closed without merging, and how many
-// high risks its brief found.
+// pulledLine is a pull request in a line: its state, open, draft, merged or closed without merging, and At when it
+// came to it: opened, merged or closed; its author, but on one of kamar's tasks; and how many high risks its brief found.
 type pulledLine struct {
 	Pull      string     `json:"pull"`
 	Title     string     `json:"title"`
-	Author    string     `json:"author"`
+	Author    string     `json:"author,omitempty"`
 	State     string     `json:"state"`
-	Created   *time.Time `json:"created"`
-	Merged    *time.Time `json:"merged,omitempty"`
+	At        *time.Time `json:"at"`
 	Task      string     `json:"task,omitempty"`
 	HighRisks int        `json:"high_risks,omitempty"`
 }
 
 // shortMore is where the short form of what_happened says the rest is.
 const shortMore = "In short: get_task gives a task whole, with its review and the notes it learned; get_pull a pull request " +
-	"with its brief; get_proposal a proposal with its items whole."
+	"with its brief; get_proposal a proposal with its items whole. When tasks_ended_count or pulls_count is more than the " +
+	"lines given, list_tasks and list_pulls, newest first, have the older ones."
+
+// How many tasks ended and pull requests the short form of what_happened gives at most, the latest: with them, a week
+// of a busy kamar fits the answer of a tool.
+const (
+	shortTasks = 40
+	shortPulls = 50
+)
 
 func endedOf(l taskLine) endedLine {
 	e := endedLine{ID: l.ID, State: l.State, Repo: l.Repo, Issue: l.Issue, Task: clip(l.Task, 80), Pull: pullKeyOf(l.PR), PRState: l.PRState,
-		Ended: l.Ended, Why: clip(firstLine(l.Why), 80), GatesPassed: l.GatesPassed, ReportOnly: l.ReportOnly, Proposed: l.Proposed}
+		Ended: l.Ended, Why: clip(firstLine(l.Why), 80), GatesFailed: l.GatesPassed != nil && !*l.GatesPassed, ReportOnly: l.ReportOnly,
+		Proposed: l.Proposed}
 	if strings.HasPrefix(e.Pull, l.Repo+"#") {
 		e.Repo = ""
 	}
 	if l.Review != nil {
 		// An approval says it all in its verdict; what a review that did not approve found is why the task stopped.
-		e.Review = &verdictLine{Approved: l.Review.Approved}
+		e.Review = "approved"
 		if !l.Review.Approved {
-			e.Review.Summary = clip(firstLine(l.Review.Summary), 100)
+			e.Review = "not approved: " + clip(firstLine(l.Review.Summary), 100)
 		}
 	}
 	if l.Scheduled != nil {
@@ -2234,9 +2307,18 @@ func endedOf(l taskLine) endedLine {
 	return e
 }
 
-func pulledOf(l pullLine) pulledLine {
-	p := pulledLine{Pull: l.Pull, Title: clip(l.Title, 80), Author: l.Author, State: l.State, Created: l.Created, Merged: l.Merged,
-		Task: l.Task}
+// pulledOf is a pull request in a line; closed is when it was closed without merging, when it was.
+func pulledOf(l pullLine, closed *time.Time) pulledLine {
+	p := pulledLine{Pull: l.Pull, Title: clip(l.Title, 80), State: l.State, At: l.Created, Task: l.Task}
+	switch {
+	case l.Merged != nil:
+		p.At = l.Merged
+	case closed != nil:
+		p.At = closed
+	}
+	if l.Task == "" {
+		p.Author = l.Author
+	}
 	if l.Brief != nil {
 		p.HighRisks = len(l.Brief.HighRisks)
 	}
@@ -2258,12 +2340,13 @@ func (v happenedView) short() happenedShort {
 		Queued: v.Queued, Plan: v.Plan, NextReleases: v.NextReleases, More: shortMore,
 		Waiting: waitingShort{Open: v.Waiting.Open, WithoutFreshBrief: v.Waiting.WithoutFreshBrief, Overlapping: v.Waiting.Overlapping, Longest: []pulledLine{}}}
 	listed := map[string]pulledLine{}
-	for _, l := range v.Pulls {
-		p := pulledOf(l)
+	out.TasksCount, out.PullsCount = len(v.Ended), len(v.Pulls)
+	for _, l := range v.Pulls[:min(len(v.Pulls), shortPulls)] {
+		p := pulledOf(l, v.closed[l.Pull])
 		out.Pulls = append(out.Pulls, p)
 		listed[l.Pull] = p
 	}
-	for _, l := range v.Ended {
+	for _, l := range v.Ended[max(0, len(v.Ended)-shortTasks):] {
 		e := endedOf(l)
 		// A pull request comes once: pulls says where one it lists stands, and its title when it is the task's.
 		if p, ok := listed[e.Pull]; ok {
@@ -2275,18 +2358,9 @@ func (v happenedView) short() happenedShort {
 		out.Ended = append(out.Ended, e)
 	}
 	for _, l := range v.Waiting.Longest {
-		out.Waiting.Longest = append(out.Waiting.Longest, pulledOf(l))
+		out.Waiting.Longest = append(out.Waiting.Longest, pulledOf(l, nil))
 	}
-	for _, p := range v.Proposals {
-		p.Why = clip(firstLine(p.Why), 120)
-		items := make([]itemLine, len(p.Items))
-		for i, it := range p.Items {
-			it.Description = ""
-			items[i] = it
-		}
-		p.Items = items
-		out.Proposals = append(out.Proposals, p)
-	}
+	out.Proposals = shortProposals(v.Proposals)
 	for _, n := range v.Notes {
 		if n.Outcome == store.NoteWaiting {
 			out.Notes = append(out.Notes, n)
@@ -2424,6 +2498,12 @@ func (s *Server) happened(ctx context.Context, since time.Time, repoRef string, 
 		closed := p.Pull.Merged == nil && !p.Pull.Open() && !p.Pull.Updated.Before(since)
 		if opened || merged || closed {
 			v.Pulls = append(v.Pulls, l)
+		}
+		if closed {
+			if v.closed == nil {
+				v.closed = map[string]*time.Time{}
+			}
+			v.closed[l.Pull] = at(p.Pull.Updated)
 		}
 		if p.Pull.Open() {
 			v.Waiting.Open++

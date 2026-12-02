@@ -436,7 +436,7 @@ func TestWhatHappenedSinceATime(t *testing.T) {
 	if len(v.Ended) != 1 || v.Ended[0].ID != ids["done"] || len(v.Running) != 1 || v.Queued != 1 {
 		t.Errorf("tasks: ended %+v, running %+v, queued %d", v.Ended, v.Running, v.Queued)
 	}
-	if e := v.Ended[0]; e.Review == nil || !e.Review.Approved || e.Review.Summary != "" || e.Pull != "acme/api#7" {
+	if e := v.Ended[0]; e.Review != "approved" || e.GatesFailed || e.Pull != "acme/api#7" {
 		t.Errorf("the task ended in a line: %+v", e)
 	}
 	states := map[string]string{}
@@ -449,7 +449,12 @@ func TestWhatHappenedSinceATime(t *testing.T) {
 	if len(v.Pulls) != 3 || states["acme/api#6"] != "merged" || states["acme/api#7"] != "open" || states["acme/api#8"] != "draft" {
 		t.Errorf("pulls: %+v", v.Pulls)
 	}
-	if v.Pulls[0].Pull == "acme/api#7" && v.Pulls[0].HighRisks != 1 || !strings.Contains(v.More, "get_pull") {
+	for _, p := range v.Pulls {
+		if p.Pull == "acme/api#6" && (p.At == nil || p.Author != "ann") || p.Pull == "acme/api#7" && (p.HighRisks != 1 || p.Author != "") {
+			t.Errorf("a pull request in a line: %+v", p)
+		}
+	}
+	if !strings.Contains(v.More, "get_pull") {
 		t.Errorf("pulls in short: %+v, more %q", v.Pulls, v.More)
 	}
 	var whole happenedView

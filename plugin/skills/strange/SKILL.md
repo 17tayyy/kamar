@@ -14,14 +14,17 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
 ## Look before you answer
 
 - `status` for what is going on: what waits for the user first (a merge, a question, a task stuck), then the rest.
-  With `project`, only that project's repositories, pull requests and shelves of the brain.
+  With `project`, only that project's repositories, pull requests and shelves of the brain. It is short: the proposals
+  by the names of their items, the briefs of the pull requests waiting by the first line of their summary, and each
+  task's review in a line; read the rest with `get_proposal`, `get_pull` or `get_task`.
 - `list_issues` for the open issues of the user's repositories, from Linear and GitHub, with the task kamar already
   has for each; `without_task` leaves out the ones kamar is on.
 - `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production;
   its `next_releases` say in short what main has not deployed of each repository, with its risks and what is pending.
-  It is short: each task ended in a line with its review, each pull request once with its state, the notes learned
-  that wait for the user whole and the rest counted, and the proposals by the names of their items. Read the rest with
-  `get_task`, `get_pull` or `get_proposal`.
+  It is short: each task ended in a line with its review, each pull request once with its state, the latest 40 tasks
+  and 50 pull requests with how many there were in all, the notes learned that wait for the user whole and the rest
+  counted, and the proposals by the names of their items. Read the rest with `get_task`, `get_pull` or
+  `get_proposal`, and the older tasks and pull requests with `list_tasks` and `list_pulls`.
 - `get_metrics` for how far kamar's work goes without the user, week by week: the part of its tasks that reached an
   approved pull request with nobody stepping in, rounds and why, and how they ended.
 - `get_next_release` for what the next release of a repository carries and what is left to do on deploying. Before
