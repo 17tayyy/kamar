@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"github.com/17tayyy/kamar/internal/config"
 	"os"
 	"os/signal"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
