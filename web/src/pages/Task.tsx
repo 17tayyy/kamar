@@ -1129,7 +1129,8 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
     setBusy(true);
     try {
       const out = await api<{ url?: string; publishing?: boolean; machine?: string }>(`/tasks/${task.id}/${what}`, {});
-      const published = out?.publishing && !out.url ? t("toast.publishing", { machine: out.machine || "" }) : t("toast.published");
+      const done = task.unpushed ? t("toast.pushedAgain") : t("toast.published");
+      const published = out?.publishing && !out.url ? t("toast.publishing", { machine: out.machine || "" }) : done;
       toast(what === "cancel" ? (task.state === "running" ? t("toast.stopping") : t("toast.cancelled")) : published, { sub: task.task });
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
@@ -1254,7 +1255,7 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
       const againWhat = task.unpushed ? t("task.next.pushAgainWhat") : t("task.next.retryWhat");
       if (task.can_go_on)
         return (
-          <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} below={<GoOn task={task} why={why} />}>
+          <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={task.unpushed ? againWhat : undefined} below={<GoOn task={task} why={why} />}>
             {task.unpushed && again}
           </Band>
         );
