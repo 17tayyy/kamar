@@ -3,7 +3,9 @@
 When a task ends, its agent proposes notes for the user's brain with what it learned. A reviewer of the notes, in a
 session of its own that only reads, judges each note of the project against the task's worktree and the brain: kamar
 writes the ones it keeps in the brain on its own, and the ones it drops show their reason on the task's page. The
-user's preferences for all their projects and changes to notes the brain has still wait for the user on a card.
+user's preferences for all their projects and a note that takes the name of one the brain has still wait for the user
+on a card. A change to a note the brain has that the reviewer approves is kept too, as a change of the brain's history
+by `reviewer` that Historial undoes.
 
 ## Sub-features
 
