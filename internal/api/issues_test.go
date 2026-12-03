@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -147,5 +148,82 @@ func TestTheIssuesPageListsAndTakesIssues(t *testing.T) {
 		if i.Ref != "me/kamar#3" && i.Task == nil {
 			t.Errorf("%s has no task once taken", i.Ref)
 		}
+	}
+}
+
+// TestTheLinearIssuesAreTheUsersQueue checks, against a Linear that applies the filters it is asked for as Linear does,
+// that with teams in kamar.yaml the page lists the open issues of those teams assigned to the user or to nobody, and
+// not those of someone else; and with no team, those assigned to the user; each with who created it.
+func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	issue := func(id, team, assignee, creator string) map[string]any {
+		i := map[string]any{"id": id, "identifier": id, "title": "Issue " + id, "description": "About " + id, "url": "u", "updatedAt": "2026-12-01T10:00:00Z",
+			"team": map[string]any{"key": team}, "state": map[string]any{"name": "Todo", "type": "unstarted"}, "labels": map[string]any{"nodes": []any{}},
+			"creator": map[string]any{"name": creator}}
+		if assignee != "" {
+			i["assignee"] = map[string]any{"name": assignee}
+		}
+		return i
+	}
+	held := []map[string]any{
+		issue("INT-1", "INT", "Me", "Ann"),   // the user's
+		issue("INT-2", "INT", "", "Bob"),     // nobody's
+		issue("INT-3", "INT", "Carol", "Me"), // someone else's
+		issue("OPS-1", "OPS", "Me", "Dan"),   // the user's, in a team kamar.yaml does not tie
+		issue("OPS-2", "OPS", "", "Eve"),     // nobody's, in that team
+	}
+	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var c struct {
+			Query     string
+			Variables map[string]any
+		}
+		json.NewDecoder(r.Body).Decode(&c)
+		teams, filtered := c.Variables["teams"].([]any)
+		nodes := []map[string]any{}
+		for _, i := range held {
+			if filtered && !slices.Contains(teams, any(i["team"].(map[string]any)["key"])) {
+				continue
+			}
+			a, _ := i["assignee"].(map[string]any)
+			if a != nil && a["name"] == "Me" || a == nil && strings.Contains(c.Query, "assignee: {null: true}") {
+				nodes = append(nodes, i)
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"issues": map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": false}}}})
+	}))
+	defer lin.Close()
+	k.s.Sources = map[string]Source{"linear": LinearIssues{Config: k.s.Config, Key: func() (string, error) { return "lin", nil }, URL: lin.URL}}
+	list := func() map[string]issueView {
+		t.Helper()
+		k.s.stale("issues:linear")
+		_, body := k.do("GET", "/api/issues", "")
+		var p struct{ Issues []issueView }
+		if err := json.Unmarshal([]byte(body), &p); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		got := map[string]issueView{}
+		for _, i := range p.Issues {
+			got[i.Ref] = i
+		}
+		return got
+	}
+
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: "https://github.com/acme/intake.git", Linear: config.LinearRepo{Team: "INT"}}}
+		return nil
+	})
+	got := list()
+	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["INT-2"].Creator != "Bob" || got["INT-2"].Assignee != "" {
+		t.Errorf("with the team INT: %+v", got)
+	}
+
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: "https://github.com/acme/intake.git"}}
+		return nil
+	})
+	got = list()
+	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["OPS-1"].Creator != "Dan" {
+		t.Errorf("with no team: %+v", got)
 	}
 }

@@ -398,14 +398,18 @@ var tools = []tool{
 	{
 		Name:  "list_issues",
 		Title: "List the open issues",
-		Description: "The open issues of kamar's repositories, from Linear and GitHub, the most recently updated first: " +
-			"each with its reference (ENG-123 or owner/name#12), title, body, state, labels, priority, the repository it " +
-			"belongs to, and the kamar task it already has, if any. Read them to choose what to hand to kamar, then " +
-			"queue each with add_task and its issue.",
+		Description: "The open issues of kamar's repositories, the most recently updated first: on GitHub, all of them; " +
+			"in Linear, of the teams kamar.yaml ties to the repositories, those assigned to the user or to nobody (the ones " +
+			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user. " +
+			"Each with its reference (ENG-123 or owner/name#12), title, an excerpt of its body, state, labels, priority, " +
+			"who created it (creator) and who it is assigned to, the repository it belongs to, and the kamar task it " +
+			"already has, if any. Read them to choose what to hand to kamar; read the one you are going to hand whole with " +
+			"query set to its reference and full_body, which also gives its address, then queue it with add_task and its issue.",
 		InputSchema: object(nil, map[string]any{
 			"project":      str(projArg),
 			"query":        str("Words that the issues shown must have in their reference, title, body or labels."),
 			"without_task": boolean("Only the issues kamar has no task for yet."),
+			"full_body":    boolean("Each issue's whole body instead of an excerpt of its start, and its address. Use it with query naming the issue to read."),
 			"limit":        integer(limitArg + " Default 25."),
 		}),
 		Annotations: readOnly,
@@ -2817,10 +2821,20 @@ func tail(s string, n int) string {
 	return s
 }
 
+// issueExcerpt is how much of an issue's body list_issues gives unless asked for the whole: enough to tell what the
+// issue is about, so that a list of many issues fits what a session reads of a tool's reply.
+const issueExcerpt = 160
+
+// excerpt is the start of a text, its spaces and lines run together, cut at n characters.
+func excerpt(s string, n int) string {
+	return clip(strings.Join(strings.Fields(s), " "), n)
+}
+
 func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		Query       string `json:"query"`
 		WithoutTask bool   `json:"without_task"`
+		FullBody    bool   `json:"full_body"`
 		Limit       int    `json:"limit"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -2857,9 +2871,18 @@ func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 				continue
 			}
 		}
-		if body, ok := i["body"].(string); ok {
-			i["body"] = clip(body, 3000)
+		if !a.FullBody {
+			if body, ok := i["body"].(string); ok {
+				i["body"] = excerpt(body, issueExcerpt)
+			}
+			delete(i, "url")
 		}
+		// The reference already says where the issue is and whether it is GitHub's or Linear's, and the state's name
+		// what its kind says: the web wants them, a session reading many issues does not; nor the address of each,
+		// which comes with the issue read whole.
+		delete(i, "kind")
+		delete(i, "where")
+		delete(i, "state_type")
 		out = append(out, i)
 		if len(out) == limit(a.Limit, 25) {
 			break

@@ -567,6 +567,50 @@ func TestTheOpenIssuesToChooseFrom(t *testing.T) {
 	}
 }
 
+func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
+	s, _ := world(t)
+	long := strings.Repeat("The webhook gives up after the third retry and nobody hears of it.\n\n", 120)
+	var issues []map[string]any
+	for n := range 60 {
+		issues = append(issues, map[string]any{"kind": "linear", "ref": fmt.Sprintf("ENG-%d", 100+n), "title": "Retry the webhooks that fail on the first try",
+			"body": long, "state": "Todo", "state_type": "unstarted", "url": fmt.Sprintf("https://linear.app/acme/issue/ENG-%d/retry-the-webhooks", 100+n),
+			"where": "ENG", "project": "Platform", "creator": "Ann Example", "labels": []string{"backend", "bug"}, "priority": 2,
+			"priority_label": "High", "updated": "2026-12-01T10:00:00Z", "repo": "acme/api"})
+	}
+	s.Issues = func(context.Context, string) (any, error) {
+		return map[string]any{"issues": issues, "linear": map[string]string{"state": "ok"}, "github": map[string]string{"state": "ok"}}, nil
+	}
+	reply := func(args string) (int, []map[string]any) {
+		t.Helper()
+		var got struct {
+			Issues []map[string]any `json:"issues"`
+		}
+		text, failed := call(t, s, "list_issues", args)
+		if failed {
+			t.Fatalf("list_issues failed: %s", text)
+		}
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			t.Fatal(err)
+		}
+		return len(text), got.Issues
+	}
+	size, got := reply(`{"limit":200}`)
+	t.Logf("60 issues with bodies of %d characters: %d characters", len(long), size)
+	if len(got) != 60 || size >= 30000 {
+		t.Errorf("60 issues with long bodies = %d issues in %d characters", len(got), size)
+	}
+	if b := got[0]["body"].(string); !strings.HasPrefix(b, "The webhook gives up after the third retry and nobody hears of it. The webhook") || len([]rune(b)) > 160 {
+		t.Errorf("the excerpt = %q", b)
+	}
+	if got[0]["creator"] != "Ann Example" {
+		t.Errorf("the issue lost its creator: %+v", got[0])
+	}
+	_, got = reply(`{"query":"ENG-107","full_body":true}`)
+	if len(got) != 1 || got[0]["body"] != long || got[0]["url"] == nil {
+		t.Errorf("the issue to read whole = %d issues, its body %d long", len(got), len(got[0]["body"].(string)))
+	}
+}
+
 func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
 	s, _ := world(t)
 	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
