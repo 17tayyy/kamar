@@ -100,13 +100,13 @@ function shortRef(issue: IssueLine) {
   return issue.kind === "github" ? "#" + issue.ref.split("#")[1] : issue.ref;
 }
 
-// IssueRow is an issue in the tasks' list, under the backlog.
 // whoOf says who an issue is for: the person it is assigned to or, when it is nobody's, who created it.
 function whoOf(issue: IssueLine) {
   if (issue.assignee) return t("issues.assigned", { who: issue.assignee });
   return issue.creator ? t("issues.unassignedBy", { who: issue.creator }) : t("issues.unassigned");
 }
 
+// IssueRow is an issue in the tasks' list, under the backlog.
 export function IssueRow({ issue, onOpen }: { issue: IssueLine; onOpen: () => void }) {
   const who = whoOf(issue);
   const sub = [issue.kind === "linear" ? issue.state : "", issue.project || "", (issue.labels || []).join(", "), who].filter(Boolean).join(" · ");

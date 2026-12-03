@@ -409,7 +409,7 @@ var tools = []tool{
 			"project":      str(projArg),
 			"query":        str("Words that the issues shown must have in their reference, title, body or labels."),
 			"without_task": boolean("Only the issues kamar has no task for yet."),
-			"full_body":    boolean("Each issue's body instead of an excerpt of its start, and its address: all of it for the issue query names by its reference, such as ENG-123, the issue to read."),
+			"full_body":    boolean("The whole body and the address of the issue query names by its reference, such as ENG-123: the issue to read. The other issues shown keep an excerpt."),
 			"limit":        integer(limitArg + " Default 25."),
 		}),
 		Annotations: readOnly,
@@ -2875,7 +2875,8 @@ func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 				continue
 			}
 		}
-		if !a.FullBody {
+		// Only the issue query names by its reference comes whole: the others, even those that mention it, stay short.
+		if ref, _ := i["ref"].(string); whole == "" || !strings.EqualFold(ref, whole) {
 			if body, ok := i["body"].(string); ok {
 				i["body"] = excerpt(body, issueExcerpt)
 			}

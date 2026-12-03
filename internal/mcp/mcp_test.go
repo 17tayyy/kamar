@@ -585,8 +585,8 @@ func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
 		var list []map[string]any
 		for _, i := range issues {
 			c := maps.Clone(i)
-			if c["ref"] != whole {
-				c["body"] = long[:6000]
+			if !strings.EqualFold(c["ref"].(string), whole) {
+				c["body"] = c["body"].(string)[:6000]
 			}
 			list = append(list, c)
 		}
@@ -620,6 +620,21 @@ func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
 	_, got = reply(`{"query":"ENG-107","full_body":true}`)
 	if len(got) != 1 || got[0]["body"] != long || got[0]["url"] == nil || asked[len(asked)-1] != "ENG-107" || asked[0] != "" {
 		t.Errorf("the issue to read whole = %d issues, its body %d long", len(got), len(got[0]["body"].(string)))
+	}
+	// full_body with words that are no reference, or that other bodies mention, gives no body whole.
+	issues[3]["body"] = "See ENG-107. " + long
+	size, got = reply(`{"query":"webhook","full_body":true}`)
+	if len(got) != 25 || size >= 30000 || got[0]["url"] != nil {
+		t.Errorf("full_body with no reference = %d issues in %d characters", len(got), size)
+	}
+	_, got = reply(`{"query":"eng-107","full_body":true}`)
+	for _, i := range got {
+		if b := i["body"].(string); (i["ref"] == "ENG-107") != (b == long) {
+			t.Errorf("full_body of ENG-107 gave %s a body %d long", i["ref"], len(b))
+		}
+	}
+	if len(got) != 2 {
+		t.Errorf("ENG-107 and the issue that mentions it = %d issues", len(got))
 	}
 }
 
