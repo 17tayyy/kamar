@@ -85,30 +85,90 @@ func (s sentry) Issues(ctx context.Context) ([]Issue, error) {
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("%s: reading its issues: %d %s", s.t.Name, resp.StatusCode, clip(strings.TrimSpace(string(data)), 200))
 	}
-	var raw []struct {
-		ID        string          `json:"id"`
-		ShortID   string          `json:"shortId"`
-		Title     string          `json:"title"`
-		Culprit   string          `json:"culprit"`
-		Level     string          `json:"level"`
-		Count     json.RawMessage `json:"count"`
-		Permalink string          `json:"permalink"`
-		FirstSeen time.Time       `json:"firstSeen"`
-		LastSeen  time.Time       `json:"lastSeen"`
-		Project   struct {
-			Slug string `json:"slug"`
-		} `json:"project"`
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
+	issues, err := readIssues(data, strings.TrimSuffix(s.t.URL, "/"))
+	if err != nil {
 		return nil, fmt.Errorf("%s: its issues are not what kamar reads: %w", s.t.Name, err)
+	}
+	return issues, nil
+}
+
+// rawIssue is an issue as trackers send it. Sentry sends a list of them in camelCase, with its id and count as text, its
+// project as an object and a permalink. Other trackers send the list inside {"data": [...]}, in snake_case, with its id and
+// count as numbers, its project as text and no link: their issue's page is issues/<id> under the tracker's URL.
+type rawIssue struct {
+	ID             json.RawMessage `json:"id"`
+	Title          string          `json:"title"`
+	Culprit        string          `json:"culprit"`
+	Level          string          `json:"level"`
+	Count          json.RawMessage `json:"count"`
+	Permalink      string          `json:"permalink"`
+	FirstSeen      time.Time       `json:"firstSeen"`
+	LastSeen       time.Time       `json:"lastSeen"`
+	SnakeFirstSeen time.Time       `json:"first_seen"`
+	SnakeLastSeen  time.Time       `json:"last_seen"`
+	Project        json.RawMessage `json:"project"`
+}
+
+// readIssues reads a tracker's list of issues in either form; base is the tracker's URL, for the links of the issues
+// that come without one.
+func readIssues(data []byte, base string) ([]Issue, error) {
+	var raw []rawIssue
+	wrapped := strings.HasPrefix(strings.TrimSpace(string(data)), "{")
+	if wrapped {
+		var page struct {
+			Data *[]rawIssue `json:"data"`
+		}
+		if err := json.Unmarshal(data, &page); err != nil {
+			return nil, err
+		}
+		if page.Data == nil {
+			return nil, errors.New(`an object without "data"`)
+		}
+		raw = *page.Data
+	} else if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
 	}
 	out := make([]Issue, 0, len(raw))
 	for _, r := range raw {
-		n, _ := strconv.Atoi(strings.Trim(string(r.Count), `"`))
-		out = append(out, Issue{ID: r.ID, Title: r.Title, Culprit: r.Culprit, Level: r.Level, Count: n, URL: r.Permalink,
-			Project: r.Project.Slug, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen})
+		id := unquote(r.ID)
+		if id == "" {
+			return nil, errors.New("an issue without its id")
+		}
+		n, _ := strconv.Atoi(unquote(r.Count))
+		is := Issue{ID: id, Title: r.Title, Culprit: r.Culprit, Level: r.Level, Count: n, URL: r.Permalink,
+			FirstSeen: r.FirstSeen, LastSeen: r.LastSeen}
+		if is.FirstSeen.IsZero() {
+			is.FirstSeen = r.SnakeFirstSeen
+		}
+		if is.LastSeen.IsZero() {
+			is.LastSeen = r.SnakeLastSeen
+		}
+		var project struct {
+			Slug string `json:"slug"`
+		}
+		if json.Unmarshal(r.Project, &project) == nil {
+			is.Project = project.Slug
+		} else {
+			is.Project = unquote(r.Project)
+		}
+		if is.URL == "" && wrapped && base != "" {
+			is.URL = base + "/issues/" + url.PathEscape(id)
+		}
+		out = append(out, is)
 	}
 	return out, nil
+}
+
+// unquote is a JSON value that is text or a number, as text; null is empty.
+func unquote(v json.RawMessage) string {
+	var s string
+	if json.Unmarshal(v, &s) == nil {
+		return s
+	}
+	if t := strings.TrimSpace(string(v)); t != "null" {
+		return t
+	}
+	return ""
 }
 
 // newErrors asks an errors guard's tracker for new errors when it is time, and acts on each it had not seen: a task that
