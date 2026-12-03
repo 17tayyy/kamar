@@ -230,3 +230,33 @@ func TestTheVersionChangesWhenATaskOfTheBacklogIsEdited(t *testing.T) {
 		t.Errorf("versions after editing = %q %q %q", before, once, twice)
 	}
 }
+
+func TestPruningTakesItemsOutOfWhatWaitsAndSupersedesWhatIsLeftEmpty(t *testing.T) {
+	s, _ := open(t)
+	note := func(p string) Item { return Item{Kind: ItemNote, Path: p, Note: "n"} }
+	merge := []Item{note("a.md"), {Kind: ItemNote, Path: "b.md", Archive: true, After: "a.md"}, note("c.md")}
+	mixed, _ := s.Propose(Proposal{Why: "merge", Items: merge})
+	only, _ := s.Propose(Proposal{Why: "fix", Items: []Item{note("a.md")}})
+	decided, _ := s.Propose(Proposal{Why: "old", Items: []Item{note("a.md")}})
+	s.Decide(decided.ID, Rejected)
+	before, _ := s.Version()
+	if n, err := s.Prune(func(p Proposal, i int) (string, bool) { return "", p.ID == mixed.ID && p.Items[i].Path == "c.md" }); err != nil || n != 0 {
+		t.Fatalf("Prune = %d, %v", n, err)
+	}
+	if after, _ := s.Version(); after == before {
+		t.Error("the version did not change with what waits")
+	}
+	n, err := s.Prune(func(p Proposal, i int) (string, bool) { return "new", p.Items[i].Path == "a.md" })
+	if err != nil || n != 2 {
+		t.Fatalf("Prune = %d, %v", n, err)
+	}
+	if got, _ := s.GetProposal(mixed.ID); got.State != Superseded || got.ReplacedBy != "new" {
+		t.Errorf("a proposal whose note goes takes the archive after it along = %+v", got)
+	}
+	if got, _ := s.GetProposal(only.ID); got.State != Superseded || got.State == Rejected || got.ReplacedBy != "new" || got.Decided.IsZero() {
+		t.Errorf("a proposal left with none = %+v", got)
+	}
+	if got, _ := s.GetProposal(decided.ID); got.State != Rejected || len(got.Items) != 1 {
+		t.Errorf("a decided proposal changed: %+v", got)
+	}
+}
