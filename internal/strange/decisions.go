@@ -99,7 +99,8 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 	if es {
 		why = fmt.Sprintf("Lo que decidiste en el PR %s#%d (%s), para guardarlo en tu cerebro.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
 	}
-	made, err := s.Store.Propose(store.Proposal{Why: why, Items: []store.Item{it}})
+	it.Mine = true
+	made, err := s.propose(store.Proposal{Why: why, Items: []store.Item{it}})
 	if err != nil {
 		return "", err
 	}

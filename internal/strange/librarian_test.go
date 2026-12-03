@@ -31,6 +31,7 @@ grep -q "Draw the map of one shelf" "$S/prompt-$n" && kind=map
 grep -q "look like they are on one subject" "$S/prompt-$n" && kind=merge
 grep -q "The note below tells how work stood" "$S/prompt-$n" && kind=state
 grep -q "found what follows" "$S/prompt-$n" && kind=fix
+grep -q "Kamar proposes the changes below" "$S/prompt-$n" && kind=review
 echo $kind >> "$S/kinds"
 if [ ! -f "$S/answer-$kind" ]; then
   printf '%s\n' '{"type":"result","subtype":"error","is_error":true,"result":"no answer","session_id":"k"}'

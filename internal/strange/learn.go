@@ -156,11 +156,12 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // Learned settles the notes a task's agent proposed from what it learned, each checked as the brain checks a note an
 // agent writes. One the agent weighed against the brain and found the brain has, one that tells how work stands, and
 // one that does not pass the checks are not written. One that rewrites a note of the brain, as learning decided or
-// because it is on the subject of one, waits for the user as a change to that note. When kamar.yaml has a reviewer
-// judge them and it judged a new note of the project worth keeping, kamar writes it in the brain on its own; one it
-// dropped is not written. The rest wait for the user on a card on kamar's home page: the user's preferences and what
-// nobody reviewed. A task has one proposal waiting at most: a new one takes the place of the one before, with the
-// notes of both, the newer text of those named the same. What came of each note is kept, for the task's page.
+// because it is on the subject of one, is a change to that note. When kamar.yaml has a reviewer judge them and it
+// judged a new note of the project, or a change learning decided or that adds to a note on its subject, worth keeping,
+// kamar writes it in the brain on its own; one it dropped is not written. The rest wait for the user on a card on
+// kamar's home page: the user's preferences, a note that takes the name of one the brain has, and what nobody reviewed.
+// A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
+// newer text of those named the same. What came of each note is kept, for the task's page.
 func (s *Strange) Learned(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || len(t.Report) == 0 {
@@ -215,6 +216,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		judged = judged && review && !l.Everywhere
 		n, _ := note.Parse(content)
 		says := note.State(n)
+		change := false
 		switch {
 		case l.Action == memory.None:
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, "ya-en-cerebro", l.Why, l.Target
@@ -228,7 +230,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				ln.Reason = store.WaitsMerge
 			}
 			s.rewrite(&it, &ln, l.Target, content)
-			items = append(items, it)
+			change = true
 		default:
 			_, similar, err := b.Vet(shelf, content)
 			switch {
@@ -249,7 +251,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				}
 				ln.Reason, ln.Why = store.WaitsChange, "on the subject of "+similar[0]+", so it is proposed as what it adds to that note"
 				s.rewrite(&it, &ln, similar[0], folded)
-				items = append(items, it)
+				change = true
 			case errors.Is(err, memory.ErrState):
 				ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, memory.Stated, err.Error()
 			case err != nil:
@@ -270,6 +272,13 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				ln.Outcome, ln.Why, ln.Path, wrote = store.NoteKept, v.Why, p, true
 			}
 		}
+		if change {
+			if judged && !s.mine(it) {
+				s.keepLearned(it, &ln, v.Why)
+			} else {
+				items = append(items, it)
+			}
+		}
 		outcomes = append(outcomes, ln)
 	}
 	if wrote && !known {
@@ -286,6 +295,16 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			log.Printf("keeping what came of the notes task %s learned: %v", t.ID, err)
 		}
 	}
+}
+
+// keepLearned writes a change to a note of the brain that the reviewer of a task's notes approved, and keeps what came
+// of it.
+func (s *Strange) keepLearned(it store.Item, ln *store.LearnedNote, why string) {
+	if _, _, err := s.keepChange([]store.Item{it}); err != nil {
+		ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, store.FailsChecks, err.Error()
+		return
+	}
+	ln.Outcome, ln.Reason, ln.Why = store.NoteKept, "", cmp.Or(why, ln.Why)
 }
 
 // rewritable says whether a note a lesson rewrites is in the brain, on me/ for a preference of the user's and on a
@@ -325,12 +344,13 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []stor
 		if err != nil {
 			return ""
 		}
-		p := store.Proposal{Task: t.ID, Why: why, Items: s.carry(items, pending)}
+		p := store.Proposal{Task: t.ID, Why: why, Items: onePerNote(s.carry(items, pending))}
 		made, err := s.Store.ReplacePending(p, ids(pending))
 		if err == nil && !linked {
 			s.linkShelf(ctx, t.Source, project)
 		}
 		if err == nil {
+			s.supersede(made)
 			return made.ID
 		}
 		if !errors.Is(err, store.ErrStale) {
@@ -525,16 +545,11 @@ func itemKey(it store.Item) string {
 
 // inBrain says whether the new note an item proposes is in the brain already.
 func (s *Strange) inBrain(it store.Item) bool {
-	if it.Kind != store.ItemNote || it.Path != "" {
+	p := notePath(it)
+	if it.Path != "" || p == "" {
 		return false
 	}
-	folder, err := memory.Folder(it.Shelf)
-	name, _ := NoteHead(it)
-	stem, err2 := memory.Stem(name)
-	if err != nil || err2 != nil {
-		return false
-	}
-	_, err = s.Store.BrainFile(folder + "/" + stem + ".md")
+	_, err := s.Store.BrainFile(p)
 	return err == nil
 }
 
