@@ -386,6 +386,12 @@ func (p Publisher) EditPR(ctx context.Context, number int, pr PR) error {
 	return p.Client.EditPR(ctx, p.Repo, number, pr)
 }
 
+// PRBody is the text the repository's pull request number has now, as whoever edited it last left it.
+func (p Publisher) PRBody(ctx context.Context, number int) (string, error) {
+	s, err := p.Client.PullState(ctx, p.Repo, number)
+	return s.Body, err
+}
+
 // Listed is a repository the token reaches, as the list of them says it.
 type Listed struct {
 	Repo    Repo

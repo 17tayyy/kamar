@@ -105,6 +105,8 @@ type ClaimedTask struct {
 	Secrets map[string]string `json:"secrets,omitempty"`
 	// Verify is how to try a change end to end in the repository.
 	Verify string `json:"verify,omitempty"`
+	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
+	NoFixes bool `json:"no_fixes,omitempty"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
@@ -317,6 +319,11 @@ func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 		c := s.Config.Get()
 		ct.Language = c.Strange.Language
 		ct.LiveEvery, ct.LiveLimit = c.Live.Interval(), c.Live.Limit()
+		for _, rp := range c.Repos {
+			if rp.Source == t.Source {
+				ct.NoFixes = !rp.LinksFixes()
+			}
+		}
 		agents := c.AgentRuns()
 		ct.Agents = &agents
 	}
@@ -590,6 +597,27 @@ func (s *Server) workPR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{})
+}
+
+// workPRText keeps in the report of a task the computer ran what kamar wrote in its pull request outside its own
+// sections, unless the task runs again.
+func (s *Server) workPRText(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, errors.New("say kamar's text of the task's pull request"))
+		return
+	}
+	if err := s.Store.SetPRText(t.ID, clip(in.Text, 64<<10)); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	reply(w, http.StatusOK, map[string]any{})
 }
 

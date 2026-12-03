@@ -668,6 +668,8 @@ export interface RepoSetting {
   ready?: boolean;
   deps?: string[] | null;
   verify?: string;
+  // fixes, when false, keeps "Fixes <issue>" out of the pull requests of the repository's tasks.
+  fixes?: boolean;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
   // release.notify, when false, keeps kamar from telling about the repository's next release on its own.

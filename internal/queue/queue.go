@@ -66,6 +66,9 @@ type Exec struct {
 	VerifyFor func(source string) string
 	// MCPFor, when set, is the MCP servers of a task's repository, which its agent may use.
 	MCPFor func(source string) []config.MCPServer
+	// FixesFor, when set, says whether the pull request of a task of a repository with an issue says "Fixes <issue>";
+	// with none, it does.
+	FixesFor func(source string) bool
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -81,6 +84,9 @@ type Record interface {
 	SetUsage(u agent.Usage) error
 	Finish(id string, state store.State, report json.RawMessage, failure string) error
 	SetPR(id string, number int, url string) error
+	// SetPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections,
+	// unless the task runs again.
+	SetPRText(id string, text string) error
 	StopAsked(id string) (bool, error)
 	// TakeMessages is what the user said to the task's agent since it last asked.
 	TakeMessages(id string) ([]string, error)
@@ -260,21 +266,34 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
 	defer cancel()
 	if t.PRURL != "" {
-		if err := e.update(ctx, t, r); err != nil {
+		text, err := e.update(ctx, t, r)
+		if err != nil {
 			if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "updating its pull request: "+err.Error())); ferr != nil {
 				return r, ferr
 			}
 			return r, fmt.Errorf("updating its pull request: %w", err)
 		}
-		return r, nil
+		return e.keepPRText(t.ID, r, text)
 	}
-	if _, err := e.publish(ctx, t, r); err != nil {
+	_, text, err := e.publish(ctx, t, r)
+	if err != nil {
 		if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
 			return r, ferr
 		}
 		return r, fmt.Errorf("publishing: %w", err)
 	}
-	return r, nil
+	return e.keepPRText(t.ID, r, text)
+}
+
+// keepPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections, for the
+// next round to know whether somebody edited it since. It touches only that, as the user may have had the task go on
+// meanwhile, and nothing of a task that runs again.
+func (e Exec) keepPRText(id string, r factory.Report, text string) (factory.Report, error) {
+	if text == r.PRText {
+		return r, nil
+	}
+	r.PRText = text
+	return r, e.record().SetPRText(id, text)
 }
 
 // progress records the report so far of a running task away from its run, the latest only, so that a slow server
@@ -368,60 +387,68 @@ func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) 
 	if err := json.Unmarshal(t.Report, &r); err != nil {
 		return github.Opened{}, fmt.Errorf("task %s: reading its report: %w", t.ID, err)
 	}
-	pr, err := e.publish(ctx, t, r)
+	pr, text, err := e.publish(ctx, t, r)
 	if err == nil {
 		err = e.record().Finish(t.ID, t.State, t.Report, r.Why)
+	}
+	if err == nil {
+		_, err = e.keepPRText(t.ID, r, text)
 	}
 	return pr, err
 }
 
-func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (github.Opened, error) {
+func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (github.Opened, string, error) {
 	if e.Publisher == nil {
-		return github.Opened{}, errors.New("kamar has no way to publish here")
+		return github.Opened{}, "", errors.New("kamar has no way to publish here")
 	}
 	p, err := e.Publisher(ctx, t.Source)
 	if err != nil {
-		return github.Opened{}, err
+		return github.Opened{}, "", err
 	}
-	pr, err := e.Factory.Publish(ctx, r, factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}, p)
+	pr, text, err := e.Factory.PublishText(ctx, r, e.prTask(t), p)
 	if err != nil {
-		return pr, err
+		return pr, "", err
 	}
-	return pr, e.record().SetPR(t.ID, pr.Number, pr.URL)
+	return pr, text, e.record().SetPR(t.ID, pr.Number, pr.URL)
+}
+
+// prTask is the task as its pull request needs it.
+func (e Exec) prTask(t store.Task) factory.Task {
+	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates,
+		NoFixes: e.FixesFor != nil && !e.FixesFor(t.Source)}
 }
 
 // update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, and
-// gives the pull request the title and text the task's report now calls for, when the publisher can.
-func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) error {
+// gives the pull request the title and kamar's sections of its text the task's report now calls for, when the
+// publisher can, keeping what its agent or anyone else wrote in it, and returns what kamar wrote in it outside its
+// sections.
+func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (string, error) {
 	if e.Publisher == nil {
-		return errors.New("kamar has no way to publish here")
+		return r.PRText, errors.New("kamar has no way to publish here")
 	}
 	p, err := e.Publisher(ctx, t.Source)
 	if err != nil {
-		return err
+		return r.PRText, err
 	}
 	public := factory.PublicOn(ctx, p)
 	ed, ok := p.(interface {
 		EditPR(ctx context.Context, number int, pr github.PR) error
 	})
-	task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
+	task := e.prTask(t)
 	if public && !r.Public {
 		// The branch shows the task: its new commits stay here, but its pull request's title and text are rewritten
 		// for anyone to read.
 		if ok && t.PRNumber != 0 {
 			if err := ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, true)); err != nil {
-				return err
+				return r.PRText, err
 			}
 		}
-		return factory.ErrMadePrivate
+		return r.PRText, factory.ErrMadePrivate
 	}
 	if err := p.Push(ctx, r.Worktree); err != nil {
-		return err
+		return r.PRText, err
 	}
-	if !ok || t.PRNumber == 0 {
-		return nil
-	}
-	return ed.EditPR(ctx, t.PRNumber, e.Factory.PullRequest(r, task, public))
+	return e.Factory.UpdatePR(ctx, r, task, t.PRNumber, public, p)
 }
 
 // Intake is where tasks come from besides kamar add, such as Linear: Poll queues the ones there are.

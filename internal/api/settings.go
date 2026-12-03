@@ -644,6 +644,13 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 				c.Repos[i].Ready = in.Ready
 			}
 		}
+		// Linking the issue with "Fixes" changes only when it comes, as from an app older than it.
+		if in.Fixes != nil {
+			c.Repos[i].Fixes = nil
+			if !*in.Fixes {
+				c.Repos[i].Fixes = in.Fixes
+			}
+		}
 		if in.Deps != nil {
 			c.Repos[i].Deps = nonEmpty(in.Deps)
 			if slices.Equal(c.Repos[i].Deps, config.DefaultDeps) {

@@ -41,6 +41,8 @@ type Task struct {
 	Text    string
 	Gates   []gates.Gate
 	OnEvent func(agent.Event)
+	// NoFixes keeps "Fixes <issue>" out of the task's pull request, for a repository whose issues link otherwise.
+	NoFixes bool
 	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start, and
 	// NotePaths the notes it names, by path.
 	Notes     string
@@ -300,9 +302,14 @@ type Report struct {
 	// and the commits kamar makes name neither kamar nor the task.
 	Public bool `json:",omitempty"`
 	// Description is what the agent wrote, at the end, for anyone who reads the pull request on a public repository,
-	// and Describe the run that asked it.
+	// or, when Template says so, the repository's template for pull requests as the agent filled it; Describe is the
+	// run that asked it.
 	Description string        `json:",omitempty"`
 	Describe    *agent.Result `json:",omitempty"`
+	Template    bool          `json:",omitempty"`
+	// PRText is what kamar wrote last in the task's pull request outside its own sections, as kamarParts tells them
+	// apart: while the pull request still says it, nobody edited it, and kamar writes it anew with the next round.
+	PRText string `json:",omitempty"`
 	// PlanWait, while the task runs, says one of its runs hit the plan's limit and waits for the plan until then, or
 	// for a while when the plan did not say.
 	PlanWait time.Time `json:",omitzero"`
@@ -985,11 +992,25 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if r.Changes, err = r.Worktree.Changes(ctx, 1<<20); err != nil {
 		return r, err
 	}
-	if session != "" && ctx.Err() == nil && r.Publishable() && f.public(ctx, t.Source) {
-		if lastEvidence == "" && len(r.Rounds) > 0 {
-			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
+	if session != "" && ctx.Err() == nil && r.Publishable() {
+		public, template := f.public(ctx, t.Source), prTemplate(r.Worktree.Dir)
+		if public || template != "" {
+			if lastEvidence == "" && len(r.Rounds) > 0 {
+				lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
+			}
+			before := r.Description
+			r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, describePromptFor(public, template))
+			r.Template = template != ""
+			switch {
+			case r.Description == "" && before != "":
+				// A round whose agent wrote none keeps the description of the round before.
+				r.Description = before
+			case r.Description == "" && r.Template && !public:
+				// With no description from the agent yet, the pull request starts from the template as it is, for a
+				// person to fill.
+				r.Description = template
+			}
 		}
-		r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree)
 	}
 	return r, ctx.Err()
 }

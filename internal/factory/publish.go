@@ -39,19 +39,29 @@ func (r Report) Publishable() bool {
 // title is the subject of the branch's first commit, marked when a person has to take over. On a public repository,
 // as the publisher says it is now, the pull request is written for anyone to read.
 func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, error) {
+	pr, _, err := f.PublishText(ctx, r, t, p)
+	return pr, err
+}
+
+// PublishText is Publish, and says too what kamar wrote in the pull request outside its sections, for the report to
+// keep as PRText.
+func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, string, error) {
 	if !r.Publishable() {
-		return github.Opened{}, ErrNotDone
+		return github.Opened{}, "", ErrNotDone
 	}
 	public := PublicOn(ctx, p)
 	if public && !r.Public {
-		return github.Opened{}, ErrMadePrivate
+		return github.Opened{}, "", ErrMadePrivate
 	}
 	if !pushed(ctx, r, p) {
 		if err := p.Push(ctx, r.Worktree); err != nil {
-			return github.Opened{}, fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+			return github.Opened{}, "", fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
 		}
 	}
-	return p.OpenPR(ctx, f.PullRequest(r, t, public))
+	pr := f.PullRequest(r, t, public)
+	opened, err := p.OpenPR(ctx, pr)
+	written, _ := kamarParts(pr.Body)
+	return opened, written, err
 }
 
 // PublicOn says whether anyone may read what kamar writes through p: when its repository is public, as GitHub says
@@ -103,6 +113,152 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 		Body:  prBody(r, t, f.language(), f.address()),
 		Draft: true,
 	}
+}
+
+// UpdatePR brings the open pull request number of a task up to date once a round of it ends: its title, as the report
+// now calls for, and its text. Of the text, kamar's sections, those it writes from the report, and its footer are
+// written anew. The rest, too, when it is still what kamar wrote there last, as r.PRText says, such as the
+// repository's template as the agent filled it in the round before; but when somebody edited it since, as the task's
+// agent through GitHub's API, it stays as they left it. UpdatePR returns what kamar has written outside its sections
+// now, for the report to keep as PRText. A publisher that cannot read the text has it written anew; one that cannot
+// edit leaves the pull request as it is.
+func (f Factory) UpdatePR(ctx context.Context, r Report, t Task, number int, public bool, p Publisher) (string, error) {
+	ed, ok := p.(interface {
+		EditPR(ctx context.Context, number int, pr github.PR) error
+	})
+	if !ok || number == 0 {
+		return r.PRText, nil
+	}
+	pr := f.PullRequest(r, t, public)
+	written, _ := kamarParts(pr.Body)
+	if rd, ok := p.(interface {
+		PRBody(ctx context.Context, number int) (string, error)
+	}); ok {
+		now, err := rd.PRBody(ctx, number)
+		if err != nil {
+			return r.PRText, fmt.Errorf("reading the text of pull request #%d: %w", number, err)
+		}
+		pr.Body, written = keepWritten(now, pr.Body, r.PRText)
+	}
+	if err := ed.EditPR(ctx, number, pr); err != nil {
+		return r.PRText, err
+	}
+	return written, nil
+}
+
+// keepWritten is the text a pull request should have, from the one it has now and fresh, the one kamar would write:
+// kamar's sections are those of fresh, at its end, where kamar writes them. The rest is fresh's when nobody touched
+// what kamar wrote there last, written, and otherwise the one it has now. It returns too what kamar wrote outside its
+// sections, which stays written once somebody edited it. A text with nothing besides kamar's sections, as one somebody
+// emptied, is fresh whole. With written unknown, as for a pull request opened before kamar kept it, the text it has
+// counts as edited.
+func keepWritten(now, fresh, written string) (string, string) {
+	kept, _ := kamarParts(now)
+	others, ours := kamarParts(fresh)
+	switch {
+	case kept == "":
+		return fresh, others
+	case written != "" && kept == written:
+		kept, written = others, others
+	}
+	if kept == "" {
+		return ours + "\n", written
+	}
+	if ours == "" {
+		return kept + "\n", written
+	}
+	return kept + "\n\n" + ours + "\n", written
+}
+
+// kamarParts splits a pull request's text into what is not kamar's, and kamar's own sections, each from its heading to
+// the next one, and the lines of its footer, in either language kamar writes in.
+func kamarParts(body string) (others, ours string) {
+	var kept, mine []string
+	var block []string
+	flush := func() {
+		if b := strings.TrimSpace(strings.Join(block, "\n")); b != "" {
+			mine = append(mine, b)
+		}
+		block = nil
+	}
+	in, fenced := false, false
+	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		fence := strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
+		switch {
+		case in && (fenced || fence):
+			// A code block in one of kamar's sections is whole in it: what looks like a heading in it is not one. Only
+			// those are followed, so that a block somebody else left open does not hide kamar's sections below it.
+			fenced = fenced != fence
+			block = append(block, line)
+		case kamarHeading(trimmed):
+			flush()
+			in = true
+			block = append(block, line)
+		case strings.HasPrefix(trimmed, "# ") || strings.HasPrefix(trimmed, "## "):
+			flush()
+			in = false
+			kept = append(kept, line)
+		case kamarFooter(trimmed):
+			flush()
+			in = false
+			mine = append(mine, trimmed)
+		case in:
+			block = append(block, line)
+		default:
+			kept = append(kept, line)
+		}
+	}
+	flush()
+	return strings.TrimSpace(blankRuns.ReplaceAllString(strings.Join(kept, "\n"), "\n\n")), strings.Join(mine, "\n\n")
+}
+
+// nested is text kamar puts inside one of its sections of a pull request, with its headings of the first two levels
+// taken two levels down, outside code blocks: one of them would end kamar's section there, and what is below it would
+// stay in the pull request as somebody else's text, round after round.
+func nested(text string) string {
+	lines := strings.Split(text, "\n")
+	fenced := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
+			fenced = !fenced
+		case !fenced && (strings.HasPrefix(trimmed, "# ") || strings.HasPrefix(trimmed, "## ")):
+			lines[i] = "##" + trimmed
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// blankRuns are two or more blank lines in a row, which taking kamar's sections out of a text may leave.
+var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
+
+// kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
+// task's report, which change from one round to the next: whether it needs a person, what its agent says and
+// verified, what it chose not to fix, its review and its checks.
+func kamarHeading(line string) bool {
+	for _, w := range []prWords{english, spanish} {
+		for _, h := range []string{w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks} {
+			if line == "## "+h {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// kamarFooter says whether a line is one of kamar's footer of a pull request: the task, its branch and its rounds, or
+// the link to its page in kamar.
+func kamarFooter(line string) bool {
+	for _, w := range []prWords{english, spanish} {
+		for _, format := range []string{w.footer, w.page} {
+			if prefix, _, _ := strings.Cut(format, "%"); strings.HasPrefix(line, prefix) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // prTitle is the subject of the branch's first commit, the one of its main change, whole: the next ones tend to be
@@ -196,18 +352,25 @@ func wordsFor(language string) prWords {
 // githubIssue is an issue on GitHub as kamar names it, such as acme/api#12.
 var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
 
-// prBody is the text of a task's pull request, which links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, which address links to: the pull request
-// carries only what the agent says it verified.
+// prBody is the text of a task's pull request: the task, or the repository's template for pull requests as its agent
+// filled it, and, unless its repository says not to, the line that links its issue, of Linear or GitHub, when it has
+// one. Its evidence stays in kamar, which address links to: the pull request carries only what the agent says it
+// verified.
 func prBody(r Report, t Task, language, address string) string {
 	w := wordsFor(language)
 	var b strings.Builder
-	b.WriteString(strings.TrimSpace(t.Text) + "\n")
-	if issue := strings.TrimSpace(t.Issue); (linearIssue.MatchString(issue) || githubIssue.MatchString(issue)) && trailerOf(t.Text) == "" {
+	head := strings.TrimSpace(t.Text)
+	if d := strings.TrimSpace(r.Description); r.Template && d != "" {
+		// The repository's template, as the agent filled it, says what the change is in the repository's own words.
+		head = d
+	}
+	b.WriteString(head + "\n")
+	if issue := strings.TrimSpace(t.Issue); !t.NoFixes && (linearIssue.MatchString(issue) || githubIssue.MatchString(issue)) && trailerOf(head) == "" {
 		b.WriteString("\nFixes " + issue + "\n")
 	}
 	last := r.Last()
 	if r.NeedsHuman {
-		b.WriteString("\n## " + w.needsHuman + "\n\n" + upper(r.Why) + ".\n")
+		b.WriteString("\n## " + w.needsHuman + "\n\n" + nested(upper(r.Why)) + ".\n")
 	}
 	summary := strings.TrimSpace(last.Agent.Text)
 	if last.Verified != "" {
@@ -217,21 +380,21 @@ func prBody(r Report, t Task, language, address string) string {
 		summary = withoutNotFixed(summary)
 	}
 	if summary != "" {
-		b.WriteString("\n## " + w.agentSays + "\n\n" + summary + "\n")
+		b.WriteString("\n## " + w.agentSays + "\n\n" + nested(summary) + "\n")
 	}
 	if last.Verified != "" {
-		b.WriteString("\n## " + w.verified + "\n\n" + last.Verified + "\n")
+		b.WriteString("\n## " + w.verified + "\n\n" + nested(last.Verified) + "\n")
 	}
 	if left := stillLeft(r.Rounds); len(left) > 0 {
 		b.WriteString("\n## " + w.notFixed + "\n\n")
 		for _, l := range left {
-			b.WriteString("- " + l + "\n")
+			b.WriteString("- " + nested(l) + "\n")
 		}
 	}
 	if v := last.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
 		if v.Summary != "" {
-			b.WriteString(v.Summary + "\n\n")
+			b.WriteString(nested(v.Summary) + "\n\n")
 		}
 		if len(v.Findings) > 0 {
 			b.WriteString(listFindings(v.Findings))
