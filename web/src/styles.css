@@ -12697,6 +12697,13 @@ button.ib-proof:hover {
   margin-top: 8px;
 }
 
+.tk-fillpage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .tk-sessionpage {
   display: flex;
   flex: 1;
@@ -12803,6 +12810,18 @@ button.ib-proof:hover {
 
   .tk-pt > svg:last-child {
     display: none;
+  }
+
+  /* On a phone the page's top scrolls away over the changes and the session, which take the whole height under it. */
+  .tk-fillpage {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .tk-fillpage > .cd,
+  .tk-fillpage > .cd-loading,
+  .tk-fillpage > .tk-sessionpage {
+    height: 100%;
   }
 
   /* On a phone the session takes the page, and what goes with it opens over it from a button. */

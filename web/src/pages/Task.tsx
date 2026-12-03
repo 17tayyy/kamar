@@ -36,7 +36,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, changed, useData, type Finding, type Machine, type PullView, type Risk, type Round, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { Chip, type Tone } from "../components/Chip";
@@ -227,17 +227,19 @@ export function Task({ id }: { id: string }) {
     return (
       <>
         {bar}
-        <div className="tk-page tk-fill">{top}</div>
-        {tab === "changes" ? (
-          <TaskChanges id={task.id} repo={pull?.repo} state={task.state} canGoOn={task.can_go_on} />
-        ) : (
-          <div className="tk-sessionpage">
-            <Suspense fallback={null}>
-              <TaskSession task={task} />
-            </Suspense>
-            <SessionSide task={task} />
-          </div>
-        )}
+        <Fill>
+          <div className="tk-page tk-fill">{top}</div>
+          {tab === "changes" ? (
+            <TaskChanges id={task.id} repo={pull?.repo} state={task.state} canGoOn={task.can_go_on} />
+          ) : (
+            <div className="tk-sessionpage">
+              <Suspense fallback={null}>
+                <TaskSession task={task} />
+              </Suspense>
+              <SessionSide task={task} />
+            </div>
+          )}
+        </Fill>
       </>
     );
   let body: ReactNode;
@@ -291,6 +293,44 @@ export function Task({ id }: { id: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+// Fill holds the changes or the session under the page's top. On a wide screen the top stays and they fill the rest;
+// on a phone the top would leave them less than half the screen, so it scrolls away with them: they take the whole
+// height under it, and once the user scrolls down inside them the top goes out of view. Only what the user scrolls
+// moves it, not the session sticking to its last message on its own.
+function Fill({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const phone = window.matchMedia("(max-width: 820px)");
+    const seen = new WeakMap<EventTarget, number>();
+    let touched = 0;
+    const touch = () => (touched = Date.now());
+    const scrolled = (e: Event) => {
+      const inner = e.target as HTMLElement;
+      if (inner === el || !phone.matches || !(inner instanceof HTMLElement)) return;
+      const before = seen.get(inner);
+      seen.set(inner, inner.scrollTop);
+      if (before === undefined || inner.scrollTop <= before || Date.now() - touched > 1000) return;
+      const end = el.scrollHeight - el.clientHeight;
+      if (el.scrollTop < end) el.scrollTop = end;
+    };
+    el.addEventListener("touchmove", touch, { passive: true });
+    el.addEventListener("wheel", touch, { passive: true });
+    el.addEventListener("scroll", scrolled, true);
+    return () => {
+      el.removeEventListener("touchmove", touch);
+      el.removeEventListener("wheel", touch);
+      el.removeEventListener("scroll", scrolled, true);
+    };
+  }, []);
+  return (
+    <div ref={box} className="tk-fillpage">
+      {children}
+    </div>
   );
 }
 
@@ -1125,7 +1165,7 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
       // Its agent cannot go on, but the options of kamar's stop that do not reach it still can be picked.
       if (task.decision && task.state === "needs_human")
         return (
-          <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={t("task.next.retryWhat")} below={<GoOn task={task} canGoOn={false} />}>
+          <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={t("task.next.retryWhat")} below={<GoOn task={task} why={why} canGoOn={false} />}>
             {again}
           </Band>
         );
@@ -1244,7 +1284,6 @@ function withoutVerified(text: string): string {
     .join("\n")
     .trim();
 }
-
 
 // withoutQuestion is what an agent said without the question it asked the user, which the page shows in Next or in
 // its own line of the activity.
