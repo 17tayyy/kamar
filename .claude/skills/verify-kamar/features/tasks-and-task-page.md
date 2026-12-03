@@ -68,7 +68,7 @@ Preconditions:
   `$V browse tasks-page goto=/tasks "expect=.scroll::Greet in Spanish" "expect=.scroll::Needs you" shot=list "click=a.row[href=\"/tasks/$D\"]" url=/tasks/$D "expect=h1::Greet in Spanish" shot=done`.
   The list shows the seeded tasks in their groups, and the page opens on the task.
 - **Band and summary.** In the same journey, add
-  `"expect=.tk-where::verify-kamar-seed/demo" "expect=.tk-where::#7" "expect=.tk-band::Pull request #7 is a draft" "expect=.tk-band::Gates 1 of 1" "expect=.tk-band::1 finding unresolved" "expect=.tk-band::Open the pull request" "expect=.tk-tab.on::Summary" "expect=.tk-tabs::Reviewer1 open" "expect=.tk-sum::What it did" "expect=.tk-sum-side::the comment still says hello"`.
+  `"expect=.tk-where::verify-kamar-seed/demo" "expect=.tk-where::#7" "expect=.tk-band::Pull request #7 is a draft" "expect=.tk-band::Gates 1 of 1" "expect=.tk-band::1 finding unresolved" "expect=.tk-band::Open the pull request" "expect=.tk-tab.on::Summary" "expect=.tk-tabs::Reviewer 1 open" "expect=.tk-sum::What it did" "expect=.tk-sum-side::the comment still says hello"`.
   Without a click the page shows the band with its facts and buttons and Summary with what it did, its evidence and,
   in Pending, the minor finding with Fix / Not real.
 - **The tabs, by click and by address.** `$V browse task-tabs goto=/tasks/$D "click=.tk-tab:has-text(\"Reviewer\")" "url=/tasks/$D?tab=reviewer" "expect=.scroll::the comment still says hello" "expect=.scroll::the second greeting still says hello" "expect=.scroll::Gates" "click=.tk-tab:has-text(\"Session\")" "url=/tasks/$D?tab=session" "expect=.tk-session-side::Runs" "expect=.tk-session-side::greeting-in-two-places"`.
@@ -93,7 +93,7 @@ Preconditions:
   `browse` has no swipe or pinch: on a phone (`VK_SIZE=390x844 VK_TOUCH=1`) drive them with a script of your own
   that sends `Input.dispatchTouchEvent` over CDP (one finger sideways or down, two apart to pinch).
 - **Why it stopped, and what next.** Add `"goto=/tasks/$H" "expect=.tk-band::The reviewer still finds problems" shot=needs-human`,
-  and for the failed task `"goto=/tasks/$F" "expect=.tk-band::The computer running it stopped answering" "expect=.tk-band::Try again" shot=failed`.
+  and for the failed task `"goto=/tasks/$F" "expect=.tk-band::the computer running it stopped answering" "expect=.tk-band::Try again" shot=failed`.
 - **The question, once.** `$V browse task-asks goto=/tasks/$A "expect=.tk-band::Should the farewell say adiós" shot=asks "goto=/tasks/$A?tab=rounds" "expect=.feed::asks you: answer in Next"`;
   the page's text has the question once (`document.querySelector(".scroll").innerText` counts one «hasta luego»).
 - **A running task.** The seed has none: write `400` in `$RUN/plan-frees-in` and queue
