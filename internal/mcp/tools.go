@@ -1098,6 +1098,8 @@ type taskView struct {
 	Report      string               `json:"report,omitempty"`
 	Issues      []factory.IssueDraft `json:"issues,omitempty"`
 	Unpublished []string             `json:"unpublished,omitempty"`
+	// Unpushed says the task needs a person because kamar could not push its branch: publish_task pushes it again.
+	Unpushed bool `json:"unpushed,omitempty"`
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
@@ -1283,6 +1285,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
+	v.Unpushed = r.Unpushed != nil
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
