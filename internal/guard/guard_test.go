@@ -425,6 +425,77 @@ func TestANewErrorMakesItsTaskOnceAndKeepsToTheCap(t *testing.T) {
 	}
 }
 
+// A tracker that answers {"data": [...]} in snake_case, with numeric ids and counts, its project as text and no
+// permalink, is read too: each new error makes its task, linked to issues/<id> under the tracker's URL.
+func TestANewErrorFromATrackerThatAnswersWithDataMakesItsTask(t *testing.T) {
+	w := newWorld(t)
+	var seen, old string
+	issue := func(id int, title string, first string) map[string]any {
+		return map[string]any{"id": id, "count": 3, "title": title, "culprit": "app/views.py in export", "level": "error",
+			"status": "open", "type": "error", "project": "api", "project_id": 1, "first_seen": first, "last_seen": first,
+			"assignee": nil, "first_release": "1.4.0", "last_release": "1.4.1", "last_regression": nil, "fixed_in_release": nil,
+			"resolved_in_release": nil, "user_count": 2}
+	}
+	var asked *http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		asked = r
+		if r.URL.Path != "/api/0/issues/" || r.Header.Get("Authorization") != "Bearer sekret" {
+			http.NotFound(rw, r)
+			return
+		}
+		json.NewEncoder(rw).Encode(map[string]any{"data": []map[string]any{
+			issue(13, "TypeError: export", seen),
+			issue(12, "KeyError: old", old),
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	w.cfg.Errors = []config.ErrorTracker{{Name: "prod", URL: srv.URL + "/", Token: "ERRORS_TOKEN", Query: "is:open"}}
+	w.runner.Secrets = func(string) map[string]string { return map[string]string{"ERRORS_TOKEN": "sekret"} }
+	g := store.NewGuard(store.GuardErrors)
+	g.Name, g.Source, g.Repos = "New error", "prod", []string{"/src/r"}
+	g = w.guard(g)
+	seen, old = g.Created.Add(30*time.Second).Format(time.RFC3339Nano), g.Created.Add(-time.Hour).Format(time.RFC3339Nano)
+	w.now = g.Created.Add(time.Minute)
+	w.pass(time.Minute)
+	if p, _, _ := w.store.Flag(Problem(g.ID)); p != "" {
+		t.Fatalf("problem = %q", p)
+	}
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardTask || runs[0].Key != "error:prod:13" || runs[0].URL != srv.URL+"/issues/13" {
+		t.Fatalf("runs = %+v, want a task for issue 13 alone, linked to its page", runs)
+	}
+	task, _ := w.store.Get(runs[0].Task)
+	for _, want := range []string{"TypeError: export", "app/views.py in export", "3 times so far", seen[:19], srv.URL + "/issues/13"} {
+		if !strings.Contains(task.Text, want) {
+			t.Errorf("task text lacks %q:\n%s", want, task.Text)
+		}
+	}
+	if q := asked.URL.Query().Get("query"); q != "is:open" {
+		t.Errorf("asked with query %q", q)
+	}
+}
+
+func TestReadIssuesInBothForms(t *testing.T) {
+	sentry := `[{"id": "42", "shortId": "API-1", "title": "T", "count": "7", "permalink": "https://s.example/i/42",
+		"firstSeen": "2030-05-06T08:00:00Z", "lastSeen": "2030-05-06T09:00:00Z", "project": {"slug": "api"}}]`
+	data := `{"data": [{"id": 13, "title": "T", "count": 1, "project": "backend", "project_id": 1,
+		"first_seen": "2026-11-30T12:56:23.448917Z", "last_seen": "2026-11-30T13:00:00Z", "level": "error", "status": "open"}]}`
+	got, err := readIssues([]byte(sentry), "https://s.example")
+	if err != nil || len(got) != 1 || got[0].ID != "42" || got[0].Count != 7 || got[0].Project != "api" ||
+		got[0].URL != "https://s.example/i/42" || got[0].FirstSeen.Hour() != 8 || got[0].LastSeen.Hour() != 9 {
+		t.Fatalf("Sentry's list = %+v, %v", got, err)
+	}
+	got, err = readIssues([]byte(data), "https://errors.example")
+	if err != nil || len(got) != 1 || got[0].ID != "13" || got[0].Count != 1 || got[0].Project != "backend" ||
+		got[0].URL != "https://errors.example/issues/13" || got[0].Level != "error" ||
+		!got[0].FirstSeen.Equal(time.Date(2026, 11, 30, 12, 56, 23, 448917000, time.UTC)) || got[0].LastSeen.Minute() != 0 {
+		t.Fatalf("the list inside data = %+v, %v", got, err)
+	}
+	if _, err := readIssues([]byte(`{"detail": "no"}`), ""); err == nil {
+		t.Error("an object without data was read as no issues")
+	}
+}
+
 func TestAnErrorTrackerWithoutItsTokenSaysSo(t *testing.T) {
 	w := newWorld(t)
 	w.cfg.Errors = []config.ErrorTracker{{Name: "prod", URL: "https://errors.example", Token: "ERRORS_TOKEN"}}
