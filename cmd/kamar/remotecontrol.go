@@ -72,6 +72,9 @@ func (rc *remoteControl) start(dir string) {
 		return
 	}
 	stopLeftover()
+	if err := trustFolder(dir); err != nil {
+		rc.say("marking " + dir + " as trusted in Claude Code: " + err.Error())
+	}
 	cmd := exec.Command(claude, "remote-control", "--spawn", "same-dir", "--no-create-session-in-dir")
 	cmd.Dir = dir
 	cmd.SysProcAttr = groupAttr()
@@ -224,6 +227,11 @@ func newWorkerRemoteControlCmd() *cobra.Command {
 				if st, err := os.Stat(abs); err != nil || !st.IsDir() {
 					return fmt.Errorf("%s is not a folder", abs)
 				}
+				if wc.ClaudeConfig != "" {
+					if _, err := useClaudeConfig(wc.ClaudeConfig); err != nil {
+						return err
+					}
+				}
 				if err := trustFolder(abs); err != nil {
 					return fmt.Errorf("marking %s as trusted in Claude Code: %w", abs, err)
 				}
@@ -267,13 +275,12 @@ func newWorkerRemoteControlCmd() *cobra.Command {
 	}
 }
 
-// trustFolder marks a folder as one Claude Code trusts in ~/.claude.json, as accepting its trust dialog would.
+// trustFolder marks a folder as one Claude Code trusts in its .claude.json, as accepting its trust dialog would.
 func trustFolder(dir string) error {
-	home, err := os.UserHomeDir()
+	path, err := claudeJSON()
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(home, ".claude.json")
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -307,4 +314,16 @@ func trustFolder(dir string) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// claudeJSON is the file Claude Code keeps its trusted folders in: in CLAUDE_CONFIG_DIR when set, else ~/.claude.json.
+func claudeJSON() (string, error) {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, ".claude.json"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude.json"), nil
 }

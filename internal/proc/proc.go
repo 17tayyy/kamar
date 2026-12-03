@@ -14,3 +14,13 @@ func CleanEnv() []string {
 	}
 	return env
 }
+
+// ClaudeEnv is CleanEnv for a Claude Code kamar starts, with CLAUDE_CONFIG_DIR, so that it runs with the configuration
+// and login kamar runs with; gates and setups never get it.
+func ClaudeEnv() []string {
+	env := CleanEnv()
+	if v := os.Getenv("CLAUDE_CONFIG_DIR"); v != "" {
+		env = append(env, "CLAUDE_CONFIG_DIR="+v)
+	}
+	return env
+}

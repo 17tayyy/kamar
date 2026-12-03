@@ -335,7 +335,9 @@ server or one of your computers, and waits for that computer while it is off; Se
 where new tasks go. A computer runs the setup and the checks of one task at a time, and gives
 each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `worker.yaml`,
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
-user slice.
+user slice. With `claude_config: ~/.claude-agents`, its agents, conversations and Remote Control
+run with the Claude Code configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so
+they can spend another account's plan than the one you use yourself on that computer.
 
 While a task runs, wherever it runs, its Changes tab shows what its worktree changes over its
 base, new files included, and updates itself: the computer looks every `live_changes.every`

@@ -51,6 +51,7 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	bin, dir := fakeClaude(t, `cat "$(dirname "$0")/stream"`)
 	work := t.TempDir()
 	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/home/someone/.claude-agents")
 	var log bytes.Buffer
 	var types []string
 	r := Runner{Binary: bin, OnEvent: func(e Event) { types = append(types, e.Type) }}
@@ -93,7 +94,8 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 		t.Errorf("ran in %s", got)
 	}
 	env := read(t, filepath.Join(dir, "env"))
-	if strings.Contains(env, "CLAUDECODE") || !strings.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN=t") {
+	if strings.Contains(env, "CLAUDECODE") || !strings.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN=t") ||
+		!strings.Contains(env, "CLAUDE_CONFIG_DIR=/home/someone/.claude-agents") {
 		t.Errorf("the agent's environment:\n%s", env)
 	}
 }

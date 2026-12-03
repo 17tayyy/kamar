@@ -14,12 +14,15 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/17tayyy/kamar/internal/remote"
 )
 
 func TestTurningRemoteControlOnTrustsTheFolderAndKeepsTheRest(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"theme":"dark","projects":{"/x":{"allowedTools":["Bash"]}}}`), 0o600)
 	if err := trustFolder(home); err != nil {
 		t.Fatal(err)
@@ -33,6 +36,42 @@ func TestTurningRemoteControlOnTrustsTheFolderAndKeepsTheRest(t *testing.T) {
 	}
 	if got := expandHome("~/code"); got != filepath.Join(home, "code") {
 		t.Errorf("~/code = %s", got)
+	}
+}
+
+func TestClaudeConfigInWorkerYamlIsTheClaudeCodeKamarStartsAndTrustsFoldersIn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	agents := filepath.Join(home, ".claude-agents")
+	os.Mkdir(agents, 0o700)
+	var wc workerConfig
+	if err := yaml.Unmarshal([]byte("server: https://kamar.example.com\nremote_control: "+home+"\nclaude_config: ~/.claude-agents\n"), &wc); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := yaml.Marshal(wc)
+	if !strings.Contains(string(data), "claude_config: ~/.claude-agents") {
+		t.Errorf("turning Remote Control on or off rewrites worker.yaml as:\n%s", data)
+	}
+	if _, err := useClaudeConfig("~/missing"); err == nil {
+		t.Error("a claude_config that is not a folder was taken")
+	}
+	dir, err := useClaudeConfig(wc.ClaudeConfig)
+	if err != nil || dir != agents || os.Getenv("CLAUDE_CONFIG_DIR") != agents {
+		t.Fatalf("useClaudeConfig = %q, %v; CLAUDE_CONFIG_DIR = %q", dir, err, os.Getenv("CLAUDE_CONFIG_DIR"))
+	}
+	if err := trustFolder(home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude.json")); err == nil {
+		t.Error("the folder was trusted in ~/.claude.json, which the agents' Claude Code does not read")
+	}
+	var conf map[string]any
+	raw, _ := os.ReadFile(filepath.Join(agents, ".claude.json"))
+	json.Unmarshal(raw, &conf)
+	projects, _ := conf["projects"].(map[string]any)
+	if trusted, _ := projects[home].(map[string]any); trusted["hasTrustDialogAccepted"] != true {
+		t.Errorf("%s/.claude.json = %s", agents, raw)
 	}
 }
 
