@@ -35,9 +35,15 @@ export function Palette({ onClose, onNewTask, paused }: { onClose: () => void; o
     }
     const timer = window.setTimeout(() => {
       const e = encodeURIComponent(words);
-      api<TaskLine[]>("/tasks?limit=8&q=" + e).then(setTasks).catch(() => {});
-      api<PullLine[]>("/pulls?state=all&limit=6&q=" + e).then(setPulls).catch(() => {});
-      api<{ path: string; name: string; description: string; shelf: string }[]>("/memory/notes?q=" + e).then((n) => setNotes(n.slice(0, 6))).catch(() => {});
+      api<TaskLine[]>("/tasks?limit=8&q=" + e)
+        .then(setTasks)
+        .catch(() => {});
+      api<PullLine[]>("/pulls?state=all&limit=6&q=" + e)
+        .then(setPulls)
+        .catch(() => {});
+      api<{ path: string; name: string; description: string; shelf: string }[]>("/memory/notes?q=" + e)
+        .then((n) => setNotes(n.slice(0, 6)))
+        .catch(() => {});
     }, 180);
     return () => window.clearTimeout(timer);
   }, [q]);
@@ -46,7 +52,13 @@ export function Palette({ onClose, onNewTask, paused }: { onClose: () => void; o
   const items = useMemo<Item[]>(() => {
     const actions: Item[] = [
       { group: t("palette.actions"), icon: <Plus size={15} />, label: t("task.new"), keys: ["C"], run: onNewTask, text: "" },
-      { group: t("palette.actions"), icon: paused ? <Play size={15} /> : <Pause size={15} />, label: paused ? t("queue.resumeLong") : t("queue.pauseLong"), run: () => setPaused(!paused), text: "" },
+      {
+        group: t("palette.actions"),
+        icon: paused ? <Play size={15} /> : <Pause size={15} />,
+        label: paused ? t("queue.resumeLong") : t("queue.pauseLong"),
+        run: () => setPaused(!paused),
+        text: "",
+      },
       ...sections.map((n) => ({ group: t("palette.goTo"), icon: <n.icon size={15} />, label: t(n.key), keys: ["G", n.jump.toUpperCase()], run: go(n.to), text: "" })),
       { group: t("palette.goTo"), icon: <Settings size={15} />, label: t("nav.settings"), keys: ["Mod", ","], run: go("/settings"), text: "" },
       { group: t("palette.actions"), icon: <FolderPlus size={15} />, label: t("settings.addRepos"), run: go("/settings"), text: "" },

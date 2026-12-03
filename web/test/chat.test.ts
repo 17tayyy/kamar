@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDelta, askSubject, boxState, askWhy, diffOf, orbitOf, kamarRef, mcpName, pendingAsk, questionsOf, saidOf, toMessages, toolCounts, turnOf, type ChatEvent } from "../src/chat.ts";
+import {
+  addDelta,
+  askSubject,
+  boxState,
+  askWhy,
+  diffOf,
+  orbitOf,
+  kamarRef,
+  mcpName,
+  pendingAsk,
+  questionsOf,
+  saidOf,
+  toMessages,
+  toolCounts,
+  turnOf,
+  type ChatEvent,
+} from "../src/chat.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
 
@@ -196,7 +212,15 @@ test("permissions asked at once are answered one after another, and each tool sa
     { seq: 1, kind: "user", at: at(0), text: "Make two files" },
     { seq: 2, kind: "tool_use", at: at(1), tool: "Bash", tool_id: "t1", input: { command: "touch a" } },
     { seq: 3, kind: "tool_use", at: at(1), tool: "Write", tool_id: "t2", input: { file_path: "/w/b.txt", content: "b" } },
-    { seq: 4, kind: "permission", at: at(2), tool: "Bash", tool_id: "t1", request: "p1", permission: { id: "p1", tool: "Bash", input: { command: "touch a", description: "Make a" } } },
+    {
+      seq: 4,
+      kind: "permission",
+      at: at(2),
+      tool: "Bash",
+      tool_id: "t1",
+      request: "p1",
+      permission: { id: "p1", tool: "Bash", input: { command: "touch a", description: "Make a" } },
+    },
     { seq: 5, kind: "permission", at: at(2), tool: "Write", tool_id: "t2", request: "p2", permission: { id: "p2", tool: "Write", input: { file_path: "/w/b.txt" } } },
   ];
   assert.equal(pendingAsk(asked)?.request, "p1");

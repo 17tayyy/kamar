@@ -15,7 +15,19 @@ const takesNote = (o: Option) => !o.does || o.does === "go_on";
 // option picked, and «Another answer» opens the box to answer in words. onLeave runs as the pick goes, and gives back
 // what puts things back when the user takes it back, or when the task still waits after it. Without canGoOn the task's
 // agent cannot go on, so only the options that do not reach it are left.
-export function Decide({ task, decision: d, keys = true, canGoOn: can = true, onLeave }: { task: TaskLine; decision: Decision; keys?: boolean; canGoOn?: boolean; onLeave?: () => () => void }) {
+export function Decide({
+  task,
+  decision: d,
+  keys = true,
+  canGoOn: can = true,
+  onLeave,
+}: {
+  task: TaskLine;
+  decision: Decision;
+  keys?: boolean;
+  canGoOn?: boolean;
+  onLeave?: () => () => void;
+}) {
   const asks = task.state === "waiting";
   const canGoOn = can && !d.no_agent;
   const [chosen, setChosen] = useState<number>();
@@ -135,13 +147,7 @@ export function Decide({ task, decision: d, keys = true, canGoOn: can = true, on
         </div>
       )}
       {free && (
-        <Reply
-          task={task}
-          focus
-          placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")}
-          label={asks ? t("ask.send") : t("goOn.send")}
-          onCancel={() => setFree(false)}
-        />
+        <Reply task={task} focus placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} onCancel={() => setFree(false)} />
       )}
       <div className="dc-more">
         {!writing && !free && canGoOn && (

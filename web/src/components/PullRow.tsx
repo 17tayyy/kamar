@@ -27,19 +27,37 @@ export function PullItems({ p, close }: { p: PullLine; close: () => void }) {
   const page = "/pulls/" + p.pull.replace("#", "/");
   return (
     <>
-      <button role="menuitem" onClick={() => { close(); navigate(page); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          navigate(page);
+        }}
+      >
         <ExternalLink size={13} /> {t("ctx.open")}
       </button>
       <a role="menuitem" className="menu-link" href={p.url} target="_blank" rel="noreferrer" onClick={close}>
         <ExternalLink size={13} /> {t("ctx.onGitHub")}
       </a>
       {p.task && (
-        <button role="menuitem" onClick={() => { close(); navigate("/tasks/" + p.task); }}>
+        <button
+          role="menuitem"
+          onClick={() => {
+            close();
+            navigate("/tasks/" + p.task);
+          }}
+        >
           <LayoutGrid size={13} /> {t("ctx.seeTask")}
         </button>
       )}
       <div className="menu-sep" />
-      <button role="menuitem" onClick={() => { close(); copyLink(page, () => toast(t("common.linkCopied"))); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          copyLink(page, () => toast(t("common.linkCopied")));
+        }}
+      >
         <Link2 size={13} /> {t("common.copyLink")}
       </button>
     </>

@@ -4,7 +4,19 @@ import { link } from "../router";
 
 // Topbar is the bar on top of a page: where it is, as links back up, what the page is, what it shows beside that, such
 // as tabs, and what can be done there.
-export function Topbar({ crumbs, back, sub, after, children }: { crumbs: (string | { to: string; label: string })[]; back?: string; sub?: string; after?: ReactNode; children?: ReactNode }) {
+export function Topbar({
+  crumbs,
+  back,
+  sub,
+  after,
+  children,
+}: {
+  crumbs: (string | { to: string; label: string })[];
+  back?: string;
+  sub?: string;
+  after?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <div className="topbar">
       {back && (

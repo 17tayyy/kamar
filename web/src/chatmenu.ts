@@ -23,7 +23,12 @@ export const resumeCommand = (c: ClaudeChat) => (c.session ? `claude --resume ${
 // toolsOf is the tool each conversation of the lists given uses now, as the lists bring it: those of the list and of
 // the archived ones, which may still run.
 export function toolsOf(...lists: (ClaudeChat[] | undefined)[]): Record<string, string> {
-  return Object.fromEntries(lists.flatMap((l) => l || []).filter((c) => c.tool).map((c) => [c.id, c.tool!]));
+  return Object.fromEntries(
+    lists
+      .flatMap((l) => l || [])
+      .filter((c) => c.tool)
+      .map((c) => [c.id, c.tool!]),
+  );
 }
 
 // byPlace splits the list into the pinned conversations and the rest, each in the order it came.
@@ -101,5 +106,8 @@ export function plainText(md: string): string {
       .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1");
     out.push(l);
   }
-  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

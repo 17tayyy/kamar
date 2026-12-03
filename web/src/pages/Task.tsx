@@ -126,7 +126,9 @@ export function Task({ id }: { id: string }) {
     return (
       <>
         <Topbar crumbs={crumbs} back="/tasks" />
-        <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>
+        <div className="error" style={{ margin: 18 }}>
+          {t("common.error", { why: error })}
+        </div>
       </>
     );
   if (!task) return <Topbar crumbs={crumbs} back="/tasks" />;
@@ -136,19 +138,43 @@ export function Task({ id }: { id: string }) {
       {(close) => (
         <>
           {task.state === "backlog" && (
-            <button role="menuitem" onClick={() => { close(); setEditing(task.asked); }}>
+            <button
+              role="menuitem"
+              onClick={() => {
+                close();
+                setEditing(task.asked);
+              }}
+            >
               <Pencil size={13} /> {t("task.edit")}
             </button>
           )}
           {ended(task) && (
-            <button role="menuitem" onClick={() => { close(); duplicate(true); }}>
+            <button
+              role="menuitem"
+              onClick={() => {
+                close();
+                duplicate(true);
+              }}
+            >
               <RotateCcw size={13} /> {t("task.retry")}
             </button>
           )}
-          <button role="menuitem" onClick={() => { close(); duplicate(false); }}>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close();
+              duplicate(false);
+            }}
+          >
             <Copy size={13} /> {t("task.duplicate")}
           </button>
-          <button role="menuitem" onClick={() => { close(); copyLink("/tasks/" + task.id, () => toast(t("common.linkCopied"))); }}>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close();
+              copyLink("/tasks/" + task.id, () => toast(t("common.linkCopied")));
+            }}
+          >
             <Link2 size={13} /> {t("common.copyLink")}
           </button>
           {removable && (
@@ -447,7 +473,14 @@ function Tabs({ task, tab, proved, tried, open }: { task: TaskView; tab: TaskTab
   return (
     <div className="tk-tabs" role="tablist" aria-label={t("task.tab.label")}>
       {items.map((x) => (
-        <a key={x.id} ref={tab === x.id ? inView : undefined} role="tab" aria-selected={tab === x.id} className={"tk-tab" + (tab === x.id ? " on" : "")} {...tabLink(task.id, x.id)}>
+        <a
+          key={x.id}
+          ref={tab === x.id ? inView : undefined}
+          role="tab"
+          aria-selected={tab === x.id}
+          className={"tk-tab" + (tab === x.id ? " on" : "")}
+          {...tabLink(task.id, x.id)}
+        >
           {x.label}
           {x.n !== undefined && <span className="tk-tab-n num">{x.n}</span>}
         </a>
@@ -483,7 +516,23 @@ function tabLink(id: string, tab: TaskTab) {
 
 // Summary is a task at a glance: what it did, what its agent said in the last round and the points of when it is done
 // with their proofs, and beside them what waits for the user.
-function Summary({ task, pr, proved, tried, reviewed, open, asks }: { task: TaskView; pr?: PullView; proved?: Round; tried?: Round; reviewed?: Round; open?: Open; asks: ReactNode }) {
+function Summary({
+  task,
+  pr,
+  proved,
+  tried,
+  reviewed,
+  open,
+  asks,
+}: {
+  task: TaskView;
+  pr?: PullView;
+  proved?: Round;
+  tried?: Round;
+  reviewed?: Round;
+  open?: Open;
+  asks: ReactNode;
+}) {
   const rounds = task.rounds || [];
   const did = pr?.brief?.summary || reviewed?.review?.summary;
   const lastRound = rounds[rounds.length - 1];
@@ -582,7 +631,13 @@ function Points({ task, round }: { task: TaskView; round: Round }) {
           const ok = proven(p, kept);
           return (
             <a key={i} className="tk-pt" {...tabLink(task.id, "proofs")}>
-              {ok ? <CircleCheck size={15} className="tk-ok" /> : p.not_done || p.files?.length ? <CircleAlert size={15} className="tk-warn" /> : <Circle size={15} className="faint" />}
+              {ok ? (
+                <CircleCheck size={15} className="tk-ok" />
+              ) : p.not_done || p.files?.length ? (
+                <CircleAlert size={15} className="tk-warn" />
+              ) : (
+                <Circle size={15} className="faint" />
+              )}
               <span className="tk-pt-text">{p.point}</span>
               <span className="tk-pt-files faint num">{p.files?.length ? tn("task.sum.filesN", p.files.length) : t("task.sum.noFiles")}</span>
               <ChevronRight size={13} className="faint" />
@@ -683,7 +738,12 @@ function Resume({ task }: { task: TaskView }) {
           className="icon-btn"
           title={t("task.resumeCopy")}
           aria-label={t("task.resumeCopy")}
-          onClick={() => navigator.clipboard?.writeText(task.resume!).then(() => toast(t("task.resumeCopied")), () => {})}
+          onClick={() =>
+            navigator.clipboard?.writeText(task.resume!).then(
+              () => toast(t("task.resumeCopied")),
+              () => {},
+            )
+          }
         >
           <Copy size={13} />
         </button>
@@ -811,7 +871,12 @@ function dropList(lines: string[], heading: RegExp): string[] {
   const at = lines.findIndex((l) => heading.test(l));
   if (at < 0) return lines;
   let end = at + 1;
-  while (end < lines.length && (/^\s*([-*+]|\d+[.)])\s/.test(lines[end]) || (lines[end].trim() === "" && end + 1 < lines.length && /^\s*([-*+]|\d+[.)])\s/.test(lines[end + 1])) || /^\s{2,}\S/.test(lines[end])))
+  while (
+    end < lines.length &&
+    (/^\s*([-*+]|\d+[.)])\s/.test(lines[end]) ||
+      (lines[end].trim() === "" && end + 1 < lines.length && /^\s*([-*+]|\d+[.)])\s/.test(lines[end + 1])) ||
+      /^\s{2,}\S/.test(lines[end]))
+  )
     end++;
   return [...lines.slice(0, at), ...lines.slice(end)];
 }
@@ -1008,7 +1073,13 @@ function Feed({ task }: { task: TaskView }) {
               </Line>
             )}
             {!!r.unproven?.length && (
-              <Line icon={ListChecks} tone="orange" who="kamar" when={r.ended} more={r.proofs && <Proofs task={task.id} round={r.number} proofs={r.proofs} unproven={r.unproven} files={r.evidence} />}>
+              <Line
+                icon={ListChecks}
+                tone="orange"
+                who="kamar"
+                when={r.ended}
+                more={r.proofs && <Proofs task={task.id} round={r.number} proofs={r.proofs} unproven={r.unproven} files={r.evidence} />}
+              >
                 {t("act.proofsBack", { n: r.number })}
               </Line>
             )}
@@ -1086,7 +1157,8 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
       {t("goOn.doneSend")}
     </button>
   );
-  const asked = task.can_go_on && changes ? <Reply task={task} placeholder={t("goOn.donePlaceholder")} label={t("goOn.doneSend")} focus onCancel={() => setChanges(false)} /> : undefined;
+  const asked =
+    task.can_go_on && changes ? <Reply task={task} placeholder={t("goOn.donePlaceholder")} label={t("goOn.doneSend")} focus onCancel={() => setChanges(false)} /> : undefined;
   const band = { facts, below: asked };
 
   switch (task.state) {
@@ -1096,7 +1168,13 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
     case "running":
     case "stopping":
       return (
-        <Band {...band} icon={task.state === "queued" ? Square : Bot} tone={task.state === "queued" ? undefined : "yellow"} title={task.state === "queued" ? t("task.next.queued") : t("task.next.running")} what={task.state === "stopping" ? stopText(task) : undefined}>
+        <Band
+          {...band}
+          icon={task.state === "queued" ? Square : Bot}
+          tone={task.state === "queued" ? undefined : "yellow"}
+          title={task.state === "queued" ? t("task.next.queued") : t("task.next.running")}
+          what={task.state === "stopping" ? stopText(task) : undefined}
+        >
           <button className="btn danger" disabled={busy || task.state === "stopping"} onClick={() => stopTask(task)}>
             <Square size={12} /> {task.state === "queued" ? t("task.cancel") : t("task.stop")}
           </button>
@@ -1107,7 +1185,13 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
     case "done": {
       if (task.report_only)
         return (
-          <Band {...band} icon={FileText} tone="green" title={t("task.next.report")} what={task.issues ? tn("task.next.reportIssues", task.issues.length) : t("task.next.reportWhat")}>
+          <Band
+            {...band}
+            icon={FileText}
+            tone="green"
+            title={t("task.next.report")}
+            what={task.issues ? tn("task.next.reportIssues", task.issues.length) : t("task.next.reportWhat")}
+          >
             {askChanges}
           </Band>
         );
@@ -1191,7 +1275,23 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
 
 // Band is the decision of a task's page, across its whole width: where the task is and what that means, with the facts
 // that bear on it, and on its right what to do; what needs more room, like answering its agent, goes under it.
-function Band({ icon: Icon, tone, title, what, facts, below, children }: { icon: LucideIcon; tone?: Tone; title: string; what?: ReactNode; facts?: ReactNode; below?: ReactNode; children?: ReactNode }) {
+function Band({
+  icon: Icon,
+  tone,
+  title,
+  what,
+  facts,
+  below,
+  children,
+}: {
+  icon: LucideIcon;
+  tone?: Tone;
+  title: string;
+  what?: ReactNode;
+  facts?: ReactNode;
+  below?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <section className="tk-band" aria-label={t("pull.next")}>
       <div className="tk-band-row">

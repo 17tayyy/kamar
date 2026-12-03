@@ -85,7 +85,9 @@ export function Agents() {
             <h2 className="ag-h">{t("agents.now")}</h2>
             <div className="ag-now">
               {!machines && <Skeleton rows={2} />}
-              {machines?.map((m) => <MachineCard key={m.name} m={m} />)}
+              {machines?.map((m) => (
+                <MachineCard key={m.name} m={m} />
+              ))}
               <ServerCard settings={settings} repos={status?.repos.length} />
               <PlanCard plan={status?.plan} />
             </div>
@@ -184,9 +186,7 @@ const dayTime = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric
 // ended says when a computer ended its last task: the time when it was today, the day and the time when it was not.
 function ended(when: string): string {
   const d = new Date(when);
-  return d.toDateString() === new Date().toDateString()
-    ? t("agents.machine.lastToday", { when: at(when) })
-    : t("agents.machine.lastOn", { when: dayTime.format(d) });
+  return d.toDateString() === new Date().toDateString() ? t("agents.machine.lastToday", { when: at(when) }) : t("agents.machine.lastOn", { when: dayTime.format(d) });
 }
 
 function MachineCard({ m }: { m: Machine }) {

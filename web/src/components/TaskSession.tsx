@@ -201,22 +201,10 @@ function Checks({ round }: { round: Round }) {
       {round.gates.map((g) => (
         <details key={g.name} className={g.passed ? "ok" : "bad"}>
           <summary>
-            {g.skipped ? (
-              <CircleMinus size={13} color="var(--text-3)" />
-            ) : g.passed ? (
-              <CircleCheck size={13} color="var(--green)" />
-            ) : (
-              <CircleX size={13} color="var(--red)" />
-            )}
+            {g.skipped ? <CircleMinus size={13} color="var(--text-3)" /> : g.passed ? <CircleCheck size={13} color="var(--green)" /> : <CircleX size={13} color="var(--red)" />}
             <span className="mono">{g.name}</span>
             <span className="faint">
-              {g.skipped
-                ? t("repo.gateSkipped", { paths: (g.paths || []).join(", ") })
-                : g.passed
-                  ? t("tc.passed")
-                  : g.timed_out
-                    ? t("tc.timedOut")
-                    : t("tc.failed")}
+              {g.skipped ? t("repo.gateSkipped", { paths: (g.paths || []).join(", ") }) : g.passed ? t("tc.passed") : g.timed_out ? t("tc.timedOut") : t("tc.failed")}
             </span>
           </summary>
           {g.output && <pre>{g.output}</pre>}

@@ -50,7 +50,11 @@ export function Activity({ status }: { status?: Status }) {
   if (since)
     return (
       <>
-        <button className="activity paused" onClick={() => setPaused(false)} title={t("queue.since", { when: ago(since) }) + (status.queue_paused_why ? " · " + status.queue_paused_why : "")}>
+        <button
+          className="activity paused"
+          onClick={() => setPaused(false)}
+          title={t("queue.since", { when: ago(since) }) + (status.queue_paused_why ? " · " + status.queue_paused_why : "")}
+        >
           <Pause size={13} />
           <span className="label">{queued > 0 ? tn("activity.pausedWaiting", queued) : t("queue.paused")}</span>
           <span className="act">{t("queue.resume")}</span>
