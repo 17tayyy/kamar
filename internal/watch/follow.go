@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -46,17 +47,18 @@ func (w *Watcher) Follow(ctx context.Context) error {
 		errs = append(errs, err.Error())
 	}
 	fixes := w.Config.Get().FixesCI()
+	var moved []baseCheck
+	defer func() { w.checkBases(ctx, moved) }()
 	for _, r := range w.Config.Get().Repos {
 		gr, client, err := w.GitHub(ctx, r.Source)
 		if err != nil {
 			continue
 		}
 		name := gr.String()
-		if err := w.baseMoved(ctx, r, client, gr, fixes); err != nil {
-			if ctx.Err() != nil {
-				return err
-			}
+		if checks, err := w.baseMoved(r, client, gr, fixes); err != nil {
 			errs = append(errs, err.Error())
+		} else {
+			moved = append(moved, checks...)
 		}
 		pulls, err := w.Store.Pulls(name, true, 200)
 		if err != nil {
@@ -306,10 +308,12 @@ func baseFixed(flag string) (n int, pair string, finished time.Time) {
 }
 
 // Stale says whether a queued task that is to bring its pull request up to date no longer has to, because its pull
-// request was merged or closed or no longer conflicts with its base, and then gives it back: done again as it ended
-// before, with no round nor going on kept. When GitHub does not say, the task runs as it was to.
+// request was merged or closed or, when it was to settle a conflict, no longer conflicts with its base, and then gives
+// it back: done again as it ended before, with no round nor going on kept. When GitHub does not say, the task runs as
+// it was to.
 func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
-	if t.State != store.Queued || !strings.HasPrefix(t.Reply, BaseFix) || t.PRNumber == 0 {
+	conflict := strings.HasPrefix(t.Reply, BaseFix)
+	if t.State != store.Queued || !conflict && !strings.HasPrefix(t.Reply, BaseBroke) || t.PRNumber == 0 {
 		return false
 	}
 	gr, client, err := w.GitHub(ctx, t.Source)
@@ -327,7 +331,7 @@ func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
 		why = "was merged"
 	case st.State != "open":
 		why = "was closed"
-	case st.Mergeable != nil && *st.Mergeable && st.MergeableState != "dirty":
+	case conflict && st.Mergeable != nil && *st.Mergeable && st.MergeableState != "dirty":
 		why = "no longer conflicts with its base"
 	default:
 		return false
@@ -356,14 +360,18 @@ func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
 	return true
 }
 
-// staleBaseFixes gives back the queued tasks to bring their pull requests up to date whose pull requests no longer need
-// it, without waiting for their turn.
+// staleBaseFixes gives back the queued tasks to bring their pull requests up to date, with a base they conflict with or
+// that breaks them, whose pull requests no longer need it, without waiting for their turn.
 func (w *Watcher) staleBaseFixes(ctx context.Context) error {
-	ts, err := w.Store.QueuedWith(BaseFix)
-	for _, t := range ts {
-		w.Stale(ctx, t)
+	var errs []error
+	for _, prefix := range []string{BaseFix, BaseBroke} {
+		ts, err := w.Store.QueuedWith(prefix)
+		for _, t := range ts {
+			w.Stale(ctx, t)
+		}
+		errs = append(errs, err)
 	}
-	return err
+	return errors.Join(errs...)
 }
 
 // baseNews is what kamar's clone of the repository, fetched now, knows of a pull request that conflicts with its base:

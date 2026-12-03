@@ -19,15 +19,23 @@ import (
 // function the other calls: GitHub still says the other merges clean, with the checks it ran before. So when one is
 // merged, kamar runs the gates of each open pull request of a task that touches one of its files on the pull request
 // merged into the base as it is now, which costs no agent. When they fail, the task's agent brings it up to date, as
-// fixBase has it do, BaseFixes times at most, and automerge says its checks are stale; when they pass, nothing else.
+// fixBase has it do, within the same BaseFixes tries, and automerge says its checks are stale; when they pass, nothing
+// else. The gates run apart from Follow, which goes on meanwhile.
 
 // BaseBroke starts what kamar tells a task's agent to bring its pull request up to date with a base that breaks it
-// without conflicting. It must not start as BaseFix does: Stale gives those back when nothing conflicts.
+// without conflicting. It must not start as BaseFix does: Stale gives those back when nothing conflicts, and these only
+// when their pull request was merged or closed.
 const BaseBroke = "Kamar: what came into the base of your pull request breaks it"
 
-// BaseMoved is the flag that keeps, by repository, when the last merge kamar checked the open pull requests against
-// was merged.
+// BaseMoved is the flag that keeps, by repository, when the newest merge kamar has seen was merged: where an open pull
+// request kamar has not looked at yet starts from.
 func BaseMoved(name string) string { return "base-moved:" + name }
+
+// BaseChecked is the flag that keeps, by pull request, when the newest merge it was checked against, or did not have
+// to be, was merged. It moves only once its check ended, so that one that could not run is tried again.
+func BaseChecked(name string, number int) string {
+	return fmt.Sprintf("base-checked:%s#%d", name, number)
+}
 
 // StaleChecks is the flag that keeps the head of a pull request whose gates failed on it merged into its base as it is
 // now: its checks are stale while it is its head.
@@ -35,67 +43,125 @@ func StaleChecks(name string, number int) string {
 	return fmt.Sprintf("stale-checks:%s#%d", name, number)
 }
 
-func baseBrokeFlag(id string) string { return "basebroke:" + id }
+// baseCheck is an open pull request of a task to check against the pull requests touched, merged into its base since
+// it was last, up to the merge at upTo.
+type baseCheck struct {
+	repo    config.Repo
+	client  github.Client
+	gr      github.Repo
+	pull    store.Pull
+	touched []store.Pull
+	upTo    time.Time
+	fixes   bool
+}
 
-// baseMoved checks, against each pull request merged into a base of the repository since it last looked, the open
-// pull requests of tasks on that base that touch one of its files, each once with the base as it is now. The first time
-// it only notes where it starts from.
-func (w *Watcher) baseMoved(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, fixes bool) error {
+// baseMoved finds, for each open pull request of a task in the repository, the pull requests merged into its base
+// since it was last checked that touch one of its files. Those with none are checked already; the others it returns,
+// for checkBases. The first time it only notes where the repository starts from.
+func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo, fixes bool) ([]baseCheck, error) {
 	name := gr.String()
 	pulls, err := w.Store.Pulls(name, false, 1000)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	raw, _, _ := w.Store.Flag(BaseMoved(name))
-	since, _ := time.Parse(time.RFC3339Nano, raw)
-	newest := since
-	var came []store.Pull
+	from, _ := time.Parse(time.RFC3339Nano, raw)
+	var merged []store.Pull
+	newest := from
 	for _, p := range pulls {
-		if p.Pull.Merged == nil || !p.Pull.Merged.After(since) {
+		if p.Pull.Merged == nil {
 			continue
 		}
+		merged = append(merged, p)
 		if p.Pull.Merged.After(newest) {
 			newest = p.Pull.Merged.UTC()
 		}
-		if raw != "" {
-			came = append(came, p)
+	}
+	if raw == "" {
+		if newest.IsZero() {
+			newest = w.clock().UTC()
 		}
+		return nil, w.Store.SetFlag(BaseMoved(name), newest.Format(time.RFC3339Nano))
 	}
-	if raw == "" && newest.IsZero() {
-		newest = w.clock().UTC()
-	}
-	slices.SortFunc(came, func(a, b store.Pull) int { return a.Pull.Merged.Compare(*b.Pull.Merged) })
-	var errs []string
+	slices.SortFunc(merged, func(a, b store.Pull) int { return a.Pull.Merged.Compare(*b.Pull.Merged) })
+	var checks []baseCheck
 	for _, p := range pulls {
 		if p.TaskID == "" || !p.Pull.Open() || !(fixes || w.automerging(r, name, p)) {
 			continue
 		}
+		key := BaseChecked(name, p.Pull.Number)
+		was, _, _ := w.Store.Flag(key)
+		since, err := time.Parse(time.RFC3339Nano, was)
+		if err != nil {
+			// A pull request kamar had not looked at starts where the repository did.
+			since = from
+		}
 		var touched []store.Pull
-		for _, m := range came {
+		upTo := since
+		for _, m := range merged {
+			if !m.Pull.Merged.After(since) {
+				continue
+			}
+			upTo = m.Pull.Merged.UTC()
 			if m.Pull.Base == p.Pull.Base && overlap(m.Files, p.Files) {
 				touched = append(touched, m)
 			}
 		}
-		if len(touched) == 0 {
-			continue
+		keep := upTo
+		if len(touched) > 0 {
+			checks = append(checks, baseCheck{repo: r, client: client, gr: gr, pull: p, touched: touched, upTo: upTo, fixes: fixes})
+			// Until its check ends, it stays where it was, not where the repository moves on to.
+			keep = since
 		}
-		if err := w.checkMerged(ctx, r, client, gr, p, touched, fixes); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+		if was == "" || !keep.Equal(since) {
+			if err := w.Store.SetFlag(key, keep.Format(time.RFC3339Nano)); err != nil {
+				return nil, err
 			}
-			errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 		}
 	}
-	if !newest.Equal(since) {
+	if !newest.Equal(from) {
 		if err := w.Store.SetFlag(BaseMoved(name), newest.Format(time.RFC3339Nano)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if len(errs) > 0 {
-		return fmt.Errorf("checking pull requests on their moved base: %s", strings.Join(errs, "; "))
-	}
-	return nil
+	return checks, nil
 }
+
+// checkBases runs the checks one after the other, on its own, so that following the pull requests does not wait for
+// their gates, and only when the checks of an earlier look ended: the next look finds again those it did not run. A
+// check that ends moves its pull request's BaseChecked; one that fails, or that has to wait for its task, does not.
+func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
+	if len(checks) == 0 || !w.checking.TryLock() {
+		return
+	}
+	w.checks.Add(1)
+	go func() {
+		defer w.checks.Done()
+		defer w.checking.Unlock()
+		for _, c := range checks {
+			if ctx.Err() != nil {
+				return
+			}
+			name := c.gr.String()
+			ended, err := w.checkMerged(ctx, c.repo, c.client, c.gr, c.pull, c.touched, c.fixes)
+			if err != nil {
+				if ctx.Err() == nil {
+					w.say("checking %s#%d on its moved base, to try again: %v", name, c.pull.Pull.Number, err)
+				}
+				continue
+			}
+			if !ended {
+				continue
+			}
+			if err := w.Store.SetFlag(BaseChecked(name, c.pull.Pull.Number), c.upTo.Format(time.RFC3339Nano)); err != nil {
+				w.say("keeping that %s#%d was checked on its moved base: %v", name, c.pull.Pull.Number, err)
+			}
+		}
+	}()
+}
+
+// waitChecks waits for the checks checkBases runs.
+func (w *Watcher) waitChecks() { w.checks.Wait() }
 
 // overlap says whether two pull requests touch one same file, by its path now or before it was renamed.
 func overlap(a, b []github.File) bool {
@@ -116,15 +182,19 @@ func overlap(a, b []github.File) bool {
 
 // checkMerged runs the gates of a done task's pull request on its head merged into its base as it is now, after the
 // pull requests touched merged into it. When they fail, its checks are stale and, with fixes, its agent goes on to
-// bring it up to date, once for each head and base and BaseFixes times at most, after which the task waits for the user.
-func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull, fixes bool) error {
+// bring it up to date, once for each head and base, within the BaseFixes tries fixBase counts too, after which the task
+// waits for the user. It says whether the check ended: not while the task is not done, as while it runs.
+func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull, fixes bool) (bool, error) {
 	t, err := w.Store.Get(p.TaskID)
-	if err != nil || t.State != store.Done || len(t.Gates) == 0 {
-		return nil
+	if err != nil {
+		return true, nil
+	}
+	if t.State != store.Done {
+		return false, nil
 	}
 	var rep factory.Report
-	if json.Unmarshal(t.Report, &rep) != nil || rep.Worktree.Dir == "" {
-		return nil
+	if len(t.Gates) == 0 || json.Unmarshal(t.Report, &rep) != nil || rep.Worktree.Dir == "" {
+		return true, nil
 	}
 	name := gr.String()
 	var secrets map[string]string
@@ -134,30 +204,30 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 	res, err := w.Factory.CheckMerged(ctx, factory.MergeCheck{Source: r.Source, FetchURL: w.fetchURL(gr), Token: client.Token,
 		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: t.Gates, Setup: r.Setup, Secrets: secrets})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(res.Conflicts) > 0 {
 		// GitHub says so, and fixBase has the task bring it up to date.
-		return nil
+		return true, nil
 	}
 	stale := StaleChecks(name, p.Pull.Number)
 	if res.Passed() {
 		if was, _, _ := w.Store.Flag(stale); was != "" {
 			if err := w.Store.SetFlag(stale, ""); err != nil {
-				return err
+				return false, err
 			}
 		}
 		w.say("%s#%d still passes its gates merged into %s as it is now (%s), after %s", name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched))
-		return nil
+		return true, nil
 	}
 	if err := w.Store.SetFlag(stale, p.Pull.HeadSHA); err != nil {
-		return err
+		return false, err
 	}
 	w.say("%s#%d's checks are stale: its gates fail on it merged into %s as it is now (%s), after %s", name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched))
 	if method, _, _ := w.Store.Flag(AutoMerge(name, p.Pull.Number)); method != "" {
 		if mark := w.markedAt(name, p.Pull.Number); mark != "" {
 			if err := w.unmark(name, p.Pull.Number); err != nil {
-				return err
+				return false, err
 			}
 			w.say("%s#%d no longer merges by itself: %s", name, p.Pull.Number, Missing{Code: MissChecks, Detail: "stale"})
 		} else {
@@ -165,34 +235,34 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		}
 	}
 	if !fixes {
-		return nil
+		return true, nil
 	}
-	key := baseBrokeFlag(t.ID)
+	key := baseFixFlag(t.ID)
 	last, _, _ := w.Store.Flag(key)
 	n, pair, _ := baseFixed(last)
 	at := p.Pull.HeadSHA + " " + res.Tip
 	if pair == at {
-		return nil
+		return true, nil
 	}
 	if n >= BaseFixes {
-		why := fmt.Sprintf("its pull request #%d still fails its gates merged into %s after kamar had its agent bring it up to date %d times", p.Pull.Number, p.Pull.Base, n)
+		why := fmt.Sprintf("its pull request #%d still fails its gates merged into %s after kamar had its agent bring it up to date with its base %d times", p.Pull.Number, p.Pull.Base, n)
 		if err := w.Store.Hold(t.ID, why); err != nil {
-			return err
+			return false, err
 		}
 		if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", n, at)); err != nil {
-			return err
+			return false, err
 		}
 		w.say("%s#%d fails its gates merged into %s again: task %s waits for you", name, p.Pull.Number, p.Pull.Base, t.ID)
-		return nil
+		return true, nil
 	}
 	if err := w.Store.GoOnForKamar(t.ID, baseBrokeReply(p, touched, res)); err != nil {
-		return err
+		return false, err
 	}
 	if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s %s", n+1, at, t.Finished.UTC().Format(time.RFC3339))); err != nil {
-		return err
+		return false, err
 	}
 	w.say("%s#%d fails its gates merged into %s: task %s goes on to bring it up to date (%d of %d)", name, p.Pull.Number, p.Pull.Base, t.ID, n+1, BaseFixes)
-	return nil
+	return true, nil
 }
 
 // baseBrokeReply is what kamar tells a task's agent whose pull request fails its gates merged into its base.

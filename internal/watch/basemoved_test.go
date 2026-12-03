@@ -24,6 +24,7 @@ import (
 // GitHub says #7 merges clean, with its checks green.
 type movedWorld struct {
 	src     string
+	gone    string
 	head7   string
 	store   *store.Store
 	watcher *Watcher
@@ -44,6 +45,12 @@ func Handle() bool { return IsWithinQuota() }
 `
 
 func newMovedWorld(t *testing.T) *movedWorld {
+	t.Helper()
+	return newMovedWorldWith(t, "go vet ./...")
+}
+
+// newMovedWorldWith is newMovedWorld with the gate command given.
+func newMovedWorldWith(t *testing.T, gate string) *movedWorld {
 	t.Helper()
 	m := &movedWorld{src: t.TempDir(), said: &[]string{}}
 	write := func(file, text string) {
@@ -70,8 +77,9 @@ func newMovedWorld(t *testing.T) *movedWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.store.Close() })
-	task, _ := m.store.Add(store.Task{Source: m.src, Text: "Retry the webhooks", Gates: []gates.Gate{{Name: "vet", Command: "go vet ./..."}}})
+	task, _ := m.store.Add(store.Task{Source: m.src, Text: "Retry the webhooks", Gates: []gates.Gate{{Name: "vet", Command: gate}}})
 	m.taskID = task.ID
+	m.store.SetPR(task.ID, 7, "https://github.com/acme/api/pull/7")
 	m.done(t)
 	now := time.Now().UTC()
 	if err := m.store.SavePull(store.Pull{Repo: "acme/api", TaskID: task.ID, Files: []github.File{{Path: "handler.go", Status: "modified"}},
@@ -87,7 +95,9 @@ func newMovedWorld(t *testing.T) *movedWorld {
 		case strings.HasSuffix(r.URL.Path, "/status"):
 			rw.Write([]byte(`{"statuses":[]}`))
 		case r.URL.Path == "/repos/acme/api/pulls/7":
-			fmt.Fprintf(rw, `{"state":"open","draft":false,"merged":false,"mergeable":true,"mergeable_state":"clean","head":{"sha":%q},"base":{"ref":"main","sha":"0"}}`, m.head7)
+			state := map[bool]string{true: "closed", false: "open"}[m.gone != ""]
+			fmt.Fprintf(rw, `{"state":%q,"draft":false,"merged":%v,"mergeable":true,"mergeable_state":"clean","head":{"sha":%q},"base":{"ref":"main","sha":"0"}}`,
+				state, m.gone == "merged", m.head7)
 		default:
 			http.NotFound(rw, r)
 		}
@@ -158,6 +168,7 @@ func (m *movedWorld) follow(t *testing.T) store.Task {
 	if err := m.watcher.Follow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	m.watcher.waitChecks()
 	task, err := m.store.Get(m.taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -167,8 +178,6 @@ func (m *movedWorld) follow(t *testing.T) store.Task {
 
 func TestAMergedPullRequestThatBreaksATasksWithoutConflictHasItCatchUpAndAutomergeSayItsChecksAreStale(t *testing.T) {
 	m := newMovedWorld(t)
-	m.store.SetFlag(ByKamar("acme/api", 7), m.head7)
-	m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
 	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
 	tip := git(t, m.src, "rev-parse", "main")
 
@@ -185,11 +194,14 @@ func TestAMergedPullRequestThatBreaksATasksWithoutConflictHasItCatchUpAndAutomer
 	if replies, _ := m.store.RepliesOf(m.taskID); len(replies) != 1 || replies[0].By != store.ByKamar {
 		t.Errorf("replies = %+v", replies)
 	}
-	if tries, _, _ := m.store.Flag("basebroke:" + m.taskID); !strings.HasPrefix(tries, "1 "+m.head7+" "+tip+" ") {
+	if tries, _, _ := m.store.Flag("basefix:" + m.taskID); !strings.HasPrefix(tries, "1 "+m.head7+" "+tip+" ") {
 		t.Errorf("the try is not counted: %q", tries)
 	}
 	if m.watcher.Stale(context.Background(), task) {
 		t.Errorf("the round is given back because #7 does not conflict")
+	}
+	if checked, _, _ := m.store.Flag(BaseChecked("acme/api", 7)); checked == "" {
+		t.Errorf("#7 is not kept as checked against #9")
 	}
 
 	p, _ := m.store.GetPull("acme/api", 7)
@@ -200,7 +212,6 @@ func TestAMergedPullRequestThatBreaksATasksWithoutConflictHasItCatchUpAndAutomer
 	said := strings.Join(*m.said, "\n")
 	for _, want := range []string{
 		"acme/api#7's checks are stale: its gates fail on it merged into main as it is now (" + tip[:7] + "), after #9",
-		"acme/api#7 no longer merges by itself: checks (stale)",
 		"task " + m.taskID + " goes on to bring it up to date (1 of 2)",
 	} {
 		if !strings.Contains(said, want) {
@@ -230,7 +241,7 @@ func TestAMergedPullRequestThatBreaksNothingStartsNoRound(t *testing.T) {
 	if replies, _ := m.store.RepliesOf(m.taskID); len(replies) != 0 {
 		t.Errorf("replies = %+v", replies)
 	}
-	for _, flag := range []string{"basebroke:" + m.taskID, StaleChecks("acme/api", 7)} {
+	for _, flag := range []string{"basefix:" + m.taskID, StaleChecks("acme/api", 7)} {
 		if v, _, _ := m.store.Flag(flag); v != "" {
 			t.Errorf("%s = %q", flag, v)
 		}
@@ -269,11 +280,133 @@ func TestAtTheLimitABaseThatBreaksThePullRequestLeavesItToTheUser(t *testing.T) 
 	}
 	m.rename(t, 30, names[BaseFixes], names[BaseFixes+1])
 	task := m.follow(t)
-	if task.State != store.NeedsHuman || !strings.Contains(task.Error, "#7 still fails its gates merged into main after kamar had its agent bring it up to date 2 times") {
+	if task.State != store.NeedsHuman || !strings.Contains(task.Error, "#7 still fails its gates merged into main after kamar had its agent bring it up to date with its base 2 times") {
 		t.Fatalf("at the limit the task does not wait for the user with why: %s %q", task.State, task.Error)
 	}
 	if replies, _ := m.store.RepliesOf(m.taskID); len(replies) != BaseFixes {
 		t.Errorf("kamar had the task go on %d times", len(replies))
 	}
 	t.Logf("kamar said: %q\nthe task waits with: %s", *m.said, task.Error)
+}
+
+func TestTheTriesToCatchUpAreTheSameAsForAConflict(t *testing.T) {
+	m := newMovedWorld(t)
+	// #7's task already went on once to settle a conflict with main.
+	m.store.SetFlag("basefix:"+m.taskID, "1 "+m.head7+" 0000000")
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	if task := m.follow(t); task.State != store.Queued {
+		t.Fatalf("the task does not go on: %s", task.State)
+	}
+	m.done(t)
+	m.rename(t, 10, "AITakesNewConversations", "TakesConversations")
+	task := m.follow(t)
+	if task.State != store.NeedsHuman {
+		t.Fatalf("after %d tries in all the task does not wait for the user: %s %q", BaseFixes, task.State, task.Reply)
+	}
+	said := strings.Join(*m.said, "\n")
+	if !strings.Contains(said, "goes on to bring it up to date (2 of 2)") || !strings.Contains(said, "task "+m.taskID+" waits for you") {
+		t.Errorf("kamar said:\n%s", said)
+	}
+	t.Logf("kamar said:\n%s\nthe task waits with: %s", said, task.Error)
+}
+
+func TestARoundForABaseThatBrokeThePullRequestIsGivenBackWhenItIsMergedOrClosedFirst(t *testing.T) {
+	for _, how := range []string{"merged", "closed"} {
+		t.Run(how, func(t *testing.T) {
+			m := newMovedWorld(t)
+			m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+			before, _ := m.store.Get(m.taskID)
+			if task := m.follow(t); task.State != store.Queued || !strings.HasPrefix(task.Reply, BaseBroke) {
+				t.Fatalf("the task does not go on: %s %q", task.State, task.Reply)
+			}
+			m.gone = how
+			task := m.follow(t)
+			if task.State != store.Done || task.Reply != "" || !task.Finished.Equal(before.Finished) {
+				t.Fatalf("the task is not done as it was: %s %q, finished %s (was %s)", task.State, task.Reply, task.Finished, before.Finished)
+			}
+			if replies, _ := m.store.RepliesOf(m.taskID); len(replies) != 0 {
+				t.Errorf("kamar's going on is still kept: %+v", replies)
+			}
+			if tries, _, _ := m.store.Flag("basefix:" + m.taskID); tries != "0" {
+				t.Errorf("the round that did not run spent a try: %q", tries)
+			}
+			said := strings.Join(*m.said, "\n")
+			if !strings.Contains(said, "#7 was "+how+" before task "+m.taskID+" brought it up to date: the task is done again, as it was") {
+				t.Errorf("kamar does not say it:\n%s", said)
+			}
+			t.Logf("kamar said:\n%s", said)
+		})
+	}
+}
+
+func TestACheckThatCouldNotRunIsTriedAgainOnTheNextLook(t *testing.T) {
+	m := newMovedWorld(t)
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	// The repository cannot be fetched, as when the network fails.
+	away := m.src + ".away"
+	if err := os.Rename(m.src, away); err != nil {
+		t.Fatal(err)
+	}
+	if task := m.follow(t); task.State != store.Done {
+		t.Fatalf("the task goes on without a check: %s", task.State)
+	}
+	nine, _ := m.store.GetPull("acme/api", 9)
+	if checked, _, _ := m.store.Flag(BaseChecked("acme/api", 7)); checked != "" {
+		if at, err := time.Parse(time.RFC3339Nano, checked); err != nil || !at.Before(*nine.Pull.Merged) {
+			t.Errorf("#7 is kept as checked against #9: %q", checked)
+		}
+	}
+	if err := os.Rename(away, m.src); err != nil {
+		t.Fatal(err)
+	}
+	task := m.follow(t)
+	if task.State != store.Queued || !strings.Contains(task.Reply, "- #9 Rename IsWithinQuota to AITakesNewConversations") {
+		t.Fatalf("the check is not tried again: %s %q", task.State, task.Reply)
+	}
+	said := strings.Join(*m.said, "\n")
+	if !strings.Contains(said, "checking acme/api#7 on its moved base, to try again:") {
+		t.Errorf("kamar does not say the check failed:\n%s", said)
+	}
+	t.Logf("kamar said:\n%s", said)
+}
+
+func TestFollowingDoesNotWaitForTheGates(t *testing.T) {
+	m := newMovedWorldWith(t, "sleep 2 && go vet ./...")
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	start := time.Now()
+	if err := m.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	took := time.Since(start)
+	if took >= 2*time.Second {
+		t.Errorf("Follow waited for the gates: %s", took)
+	}
+	m.watcher.waitChecks()
+	if task, _ := m.store.Get(m.taskID); task.State != store.Queued {
+		t.Errorf("the check did not end with a round: %s", task.State)
+	}
+	t.Logf("Follow took %s; the gates went on after it", took)
+}
+
+func TestKamarsMarkToMergeComesOffWhenTheChecksAreStale(t *testing.T) {
+	m := newMovedWorld(t)
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	// Kamar marked #7 to merge by itself after Follow last read it, as it does when #7 meets every condition.
+	m.store.SetFlag(ByKamar("acme/api", 7), m.head7)
+	m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+	gr, client, _ := m.watcher.GitHub(context.Background(), m.src)
+	checks, err := m.watcher.baseMoved(m.repo, client, gr, true)
+	if err != nil || len(checks) != 1 {
+		t.Fatalf("checks %d, %v", len(checks), err)
+	}
+	m.watcher.checkBases(context.Background(), checks)
+	m.watcher.waitChecks()
+	if method, _, _ := m.store.Flag(AutoMerge("acme/api", 7)); method != "" {
+		t.Errorf("#7 is still to merge by itself: %q", method)
+	}
+	said := strings.Join(*m.said, "\n")
+	if !strings.Contains(said, "acme/api#7 no longer merges by itself: checks (stale)") {
+		t.Errorf("kamar does not say it:\n%s", said)
+	}
+	t.Logf("kamar said:\n%s", said)
 }

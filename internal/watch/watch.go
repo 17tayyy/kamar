@@ -48,6 +48,9 @@ type Watcher struct {
 	forbidden map[string]bool
 	// undoing keeps the user from undoing a pull request twice at once.
 	undoing sync.Mutex
+	// checking is held while the checks of pull requests on their moved base run, and checks counts them.
+	checking sync.Mutex
+	checks   sync.WaitGroup
 }
 
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.
