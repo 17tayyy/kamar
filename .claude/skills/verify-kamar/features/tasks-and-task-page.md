@@ -1,10 +1,10 @@
 # Tasks and a task's page
 
 The user sees every task grouped by where it stands and opens one. A task's page has, under its title, a line with
-its repository, branch, computer, pull request, rounds, time and cost (`.tk-where`); a band across its width with
-where the task is and what to do (`.tk-band`): the icon, title and sentence of Next, a line of facts (proofs X of Y,
-gates X of Y, findings unresolved, CI) and its buttons on the right, or the box to answer under it; and a row of tabs
-(`.tk-tabs`, the open one `.tk-tab.on`), the open one in the address (`?tab=<tab>`):
+its repository, branch, computer, pull request, rounds, time and cost (`.tk-where`), and right under them a row of
+tabs (`.tk-tabs`, the open one `.tk-tab.on`), the open one in the address (`?tab=<tab>`). Summary starts with a band
+across its width with where the task is and what to do (`.tk-band`): the icon, title and sentence of Next, a line of
+facts (proofs X of Y, gates X of Y, findings unresolved, CI) and its buttons on the right, or the box to answer under it:
 
 - **Summary** (`summary`, the default, no `tab`): what it did (the brief of its pull request, or the last verdict),
   what its agent said in the last round, the points of when it is done with a ✓ and how many files prove each, which
@@ -13,8 +13,9 @@ gates X of Y, findings unresolved, CI) and its buttons on the right, or the box 
 - **Reviewer** (`reviewer`): each round's verdict with its findings, severity and fix, the risk of its pull request,
   and the gates of the last round that ran them.
 - **Rounds** (`rounds`): who did what and when, every round whole (`.feed`).
-- **Changes** (`changes`) and **Session** (`session`): the diff, and the agents' thread with, beside it, the runs with
-  their cost, how to go on in Claude Code and what it learned (`.tk-session-side`; on a phone behind the button
+- **Changes** (`changes`) and **Session** (`session`): the rest of the page under the tabs: the diff (or, with no file
+  changed, «Nothing changed yet» alone in the middle, `.cd-none`), and the agents' thread with, beside it, the runs
+  with their cost, how to go on in Claude Code and what it learned (`.tk-session-side`; on a phone behind the button
   `.tk-session-toggle` over the thread).
 
 The tabs count what they hold: `Proofs 2`, `Reviewer 1 open`, `Rounds 2`, `Changes +2 −2`. A task that has not run yet
@@ -38,7 +39,7 @@ still open Proofs, Reviewer, Rounds and Session; `part=mas` on a phone opens Ses
   name, «Open the original», Esc or ✕; on a phone, full screen, swipe sideways to pass, down to close, pinch to zoom.
 - `task-next` shows what to do now: start, stop, answer the agent's question (the only place the page shows it), open
   or merge the pull request, ask for changes, go on or try again, with why it stopped.
-- `task-band` shows on top, in every state of Next, where the task is, its facts (proofs, gates, findings, CI) and
+- `task-band` shows at the top of Summary, in every state of Next, where the task is, its facts (proofs, gates, findings, CI) and
   its buttons; the line under the title has repository, branch, computer, pull request, rounds, time and cost. Session
   has the runs: cost, tokens, agents' time and a bar by part.
 - `task-session` shows, in the Session tab (`?tab=session`), what the agents did with the chat's thread: a line per
@@ -115,7 +116,8 @@ Preconditions:
 - The page's content scrolls inside `.scroll`: a `shot` shows the top only; use `scroll=<selector>` first for the lower
   part, or rely on the video.
 - Each tab renders only its own content: `.feed` is in Rounds, `.tk-sum` in Summary and `.tk-session-side` in
-  Session; `expect` on another tab does not find them. The band and the line under the title are on every tab.
+  Session; `expect` on another tab does not find them. The title, its line and the tabs are on every tab; the band
+  only in Summary, and in a task that has not run yet, which has no tabs.
 - The activity folds what more a line has (what the agent said, a gate's output, an earlier review) in a closed
   `<details>`: `expect` reads only what shows, so click the line before expecting its text.
 - The seed has no GitHub: the CI and the merge buttons of an open pull request need its activity, so the band says

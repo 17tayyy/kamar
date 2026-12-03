@@ -37,7 +37,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, changed, useData, type Finding, type LearnedNote, type Machine, type PullView, type Risk, type Round, type TaskView } from "../api";
+import { api, changed, useData, type Finding, type Machine, type PullView, type Risk, type Round, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { Chip, type Tone } from "../components/Chip";
 import { DoneWhen } from "../components/DoneWhen";
@@ -52,7 +52,7 @@ import { copyLink, Menu } from "../components/Menu";
 import { Proofs } from "../components/Proofs";
 import { checkState, PullActions, type Activity } from "../components/PullActivity";
 import { Runs } from "../components/Runs";
-import { stateName, StatusIcon } from "../components/Status";
+import { stateName } from "../components/Status";
 import { useTick } from "../components/TaskRow";
 import { Tile } from "../components/Tile";
 import { later, toast } from "../components/Toast";
@@ -61,7 +61,7 @@ import { openStart, StartChips } from "../components/StartPanel";
 import { Topbar } from "../components/Topbar";
 import { Undo } from "../components/Undo";
 import { WorkDone } from "../components/WorkDone";
-import { ago, at, clock, lasted, shortRepo, stopText, usd, whyText } from "../format";
+import { at, clock, lasted, shortRepo, stopText, usd, whyText } from "../format";
 import { proofCount, proven } from "../fold";
 import { t, tn } from "../i18n";
 import { link, navigate, query } from "../router";
@@ -97,7 +97,6 @@ export function Task({ id }: { id: string }) {
   const { data: pr } = useData<PullView>(pull ? pull.path : null);
   const { data: activity, error: activityError } = useData<Activity>(pull ? pull.path + "/activity" : null);
   const [editing, setEditing] = useState<string>();
-  const wide = useWide();
   const tab = tabOf(query("tab"), query("part"));
   const running = task?.state === "running" || task?.state === "stopping";
   useTick(!!running);
@@ -212,24 +211,15 @@ export function Task({ id }: { id: string }) {
   const facts = <Facts task={task} proved={proved} open={open} pull={pull} activity={activity} activityError={!!activityError} />;
   // A task that has not run yet has only what it asks and how to start it: one page, without tabs.
   const fresh = !task.started && (task.state === "backlog" || task.state === "queued");
-  // On a wide screen the properties go beside the page, as a pull request's; narrower, under the title.
-  const side = wide ? <TaskProps task={task} pull={pull} open={open} session={tab === "session"} /> : null;
-  const laid = (page: ReactNode, fill = false) =>
-    side ? (
-      <div className={"tk-layout" + (fill ? " fill" : "")}>
-        {page}
-        {side}
-      </div>
-    ) : (
-      page
-    );
+  // The tabs go right under the title and its line; what to decide leads the summary, or the page of a task that has
+  // not run yet, so that the changes and the session have the rest of the screen.
+  const next = <Next task={task} pull={pull} activity={activity} pr={pr} facts={facts} />;
   const top = (
     <div className="tk-top">
-      {!wide && <Head task={task} />}
+      <Head task={task} />
       <h1>{task.task}</h1>
-      {!wide && <Meta task={task} pull={pull} />}
-      <Next task={task} pull={pull} activity={activity} pr={pr} facts={facts} />
-      {!fresh && <Tabs task={task} tab={tab} proved={proved} tried={tried} open={open?.findings.length || 0} />}
+      <Meta task={task} pull={pull} />
+      {fresh ? next : <Tabs task={task} tab={tab} proved={proved} tried={tried} open={open?.findings.length || 0} />}
     </div>
   );
   const asks =
@@ -252,14 +242,12 @@ export function Task({ id }: { id: string }) {
     return (
       <>
         {bar}
-        {laid(
-          <div className="scroll">
-            <div className="tk-page">
-              {top}
-              <div className="tk-body">{asks}</div>
-            </div>
-          </div>,
-        )}
+        <div className="scroll tk-scroll">
+          <div className="tk-page">
+            {top}
+            <div className="tk-body">{asks}</div>
+          </div>
+        </div>
       </>
     );
   // The changes and the session fill the page below its top, and scroll on their own.
@@ -267,22 +255,21 @@ export function Task({ id }: { id: string }) {
     return (
       <>
         {bar}
-        {laid(
-          <Fill>
+        <Fill>
+          <div className="tk-fill-top">
             <div className="tk-page tk-fill">{top}</div>
-            {tab === "changes" ? (
-              <TaskChanges id={task.id} repo={pull?.repo} state={task.state} canGoOn={task.can_go_on} />
-            ) : (
-              <div className="tk-sessionpage">
-                <Suspense fallback={null}>
-                  <TaskSession task={task} />
-                </Suspense>
-                {!wide && <SessionSide task={task} />}
-              </div>
-            )}
-          </Fill>,
-          true,
-        )}
+          </div>
+          {tab === "changes" ? (
+            <TaskChanges id={task.id} repo={pull?.repo} state={task.state} canGoOn={task.can_go_on} />
+          ) : (
+            <div className="tk-sessionpage">
+              <Suspense fallback={null}>
+                <TaskSession task={task} />
+              </Suspense>
+              <SessionSide task={task} />
+            </div>
+          )}
+        </Fill>
       </>
     );
   let body: ReactNode;
@@ -322,151 +309,24 @@ export function Task({ id }: { id: string }) {
       body = <Feed task={task} />;
       break;
     default:
-      body = <Summary task={task} pr={pr} proved={proved} tried={tried} reviewed={reviewed} open={open} asks={asks} pending={!wide} />;
+      body = (
+        <>
+          {next}
+          <Summary task={task} pr={pr} proved={proved} tried={tried} reviewed={reviewed} open={open} asks={asks} />
+        </>
+      );
   }
   return (
     <>
       {bar}
-      {laid(
-        <div className="scroll">
-          <div className="tk-page">
-            {top}
-            <div className={"tk-body" + (tab === "summary" ? " wide" : "")} role="tabpanel">
-              {body}
-            </div>
+      <div className="scroll tk-scroll">
+        <div className="tk-page">
+          {top}
+          <div className={"tk-body" + (tab === "summary" ? " wide" : "")} role="tabpanel">
+            {body}
           </div>
-        </div>,
-      )}
-    </>
-  );
-}
-
-const wideScreen = "(min-width: 1101px)";
-
-// useWide says whether the screen has room for a task's properties beside its page, and follows it as it changes.
-function useWide(): boolean {
-  const [wide, setWide] = useState(() => window.matchMedia(wideScreen).matches);
-  useEffect(() => {
-    const m = window.matchMedia(wideScreen);
-    const on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return wide;
-}
-
-function Prop({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <dl className="prop">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </dl>
-  );
-}
-
-// TaskProps are a task's properties beside its page, as a pull request's: where it is, what it works on and what runs
-// it, its pull request and what it took; then what waits on the user, and beside its session what its runs cost and how
-// to go on with it.
-function TaskProps({ task, pull, open, session }: { task: TaskView; pull?: Pull; open?: Open; session: boolean }) {
-  const rounds = task.rounds?.length || 0;
-  const first = task.state === "done" && rounds === 1 && !!task.rounds![0].review?.approved;
-  const plan = task.state === "running" && task.plan_until ? t("tasks.planWait", { at: at(task.plan_until) }) : "";
-  const span = task.started && task.ended ? lasted(task.started, task.ended) : task.started && task.state === "running" ? clock(task.started) : "";
-  const time = span === "0 s" ? "" : span;
-  const waiting = (task.notes || []).filter((n) => n.outcome === "waiting");
-  return (
-    <aside className="props tk-props">
-      <div className="block">
-        <h4>{t("task.properties")}</h4>
-        <Prop label={t("prop.status")}>
-          <StatusIcon state={task.state} /> <span className="strong">{stateName(task.state)}</span>
-        </Prop>
-        {plan && <p className="tk-props-note">{plan}</p>}
-        <Prop label={t("prop.repo")}>{task.repo}</Prop>
-        {task.issue && (
-          <Prop label={t("prop.issue")}>
-            <span className="strong">{task.issue}</span>
-          </Prop>
-        )}
-        {task.branch && (
-          <Prop label={t("prop.branch")}>
-            <span className="mono">
-              {task.branch}
-              {task.base && " → " + task.base}
-            </span>
-          </Prop>
-        )}
-        <Prop label={t("prop.machine")}>
-          <Where task={task} />
-        </Prop>
-        {pull && (
-          <Prop label={t("prop.pull")}>
-            <a className="link inline" {...link(pull.path)}>
-              <GitPullRequest size={13} /> #{pull.number}
-            </a>
-            <a className="faint inline" href={task.pr} target="_blank" rel="noreferrer" title="GitHub" aria-label="GitHub">
-              <ExternalLink size={12} />
-            </a>
-          </Prop>
-        )}
-        {first && (
-          <Prop label={t("task.tab.reviewer")}>
-            <CircleCheck size={13} className="tk-ok" /> {t("task.firstPass")}
-          </Prop>
-        )}
-        {rounds > 0 && (
-          <Prop label={t("task.rounds")}>
-            <span className="num">{rounds}</span>
-          </Prop>
-        )}
-        {time && (
-          <Prop label={t("prop.took")}>
-            <span className="num">{time}</span>
-          </Prop>
-        )}
-        {task.cost && (
-          <Prop label={t("prop.cost")}>
-            <span className="num">{usd(task.cost.usd)}</span>
-          </Prop>
-        )}
-        <Prop label={t("prop.created")}>{ago(task.created)}</Prop>
-        {task.ended && <Prop label={t("prop.ended")}>{ago(task.ended)}</Prop>}
+        </div>
       </div>
-      {(open || waiting.length > 0) && (
-        <div className="block">
-          <h4>{t("task.sum.pending")}</h4>
-          <Pending task={task} open={open} waiting={waiting} />
-        </div>
-      )}
-      {session && <SessionParts task={task} />}
-    </aside>
-  );
-}
-
-// Pending is what waits on the user in a task: the reviewer's findings they can still send back to its agent, and the
-// notes it learned that wait for them in the brain.
-function Pending({ task, open, waiting }: { task: TaskView; open?: Open; waiting: LearnedNote[] }) {
-  return (
-    <>
-      {open && (
-        <div className="tk-pend">
-          <div className="tk-pend-head">{tn("task.fact.findingsN", open.findings.length)}</div>
-          <div className="tk-findings">
-            <Findings findings={open.findings} task={task.id} round={open.round.number} actionable running={task.state === "running"} />
-          </div>
-        </div>
-      )}
-      {waiting.length > 0 && (
-        <div className="tk-pend">
-          <div className="tk-pend-head">
-            {tn("task.sum.notesWaitN", waiting.length)}
-            <a className="link tk-pend-link" {...link("/memory/waiting")}>
-              {t("task.sum.notesReview")}
-            </a>
-          </div>
-          <LearnedNotes notes={waiting} />
-        </div>
-      )}
     </>
   );
 }
@@ -673,7 +533,6 @@ function Summary({
   reviewed,
   open,
   asks,
-  pending,
 }: {
   task: TaskView;
   pr?: PullView;
@@ -682,7 +541,6 @@ function Summary({
   reviewed?: Round;
   open?: Open;
   asks: ReactNode;
-  pending: boolean;
 }) {
   const rounds = task.rounds || [];
   const did = pr?.brief?.summary || reviewed?.review?.summary;
@@ -691,7 +549,7 @@ function Summary({
   const waiting = (task.notes || []).filter((n) => n.outcome === "waiting");
   const empty = !did && !said && !proved && !tried && !task.report_only;
   return (
-    <div className={"tk-sum" + (pending ? "" : " alone")}>
+    <div className="tk-sum">
       <div className="tk-sum-main">
         {task.report_only && <Written task={task} />}
         {did && (
@@ -739,13 +597,29 @@ function Summary({
           </>
         )}
       </div>
-      {pending && (
-        <aside className={"tk-sum-side" + (!open && !waiting.length ? " none" : "")}>
-          <h2 className="tk-sum-title">{t("task.sum.pending")}</h2>
-          <Pending task={task} open={open} waiting={waiting} />
-          {!open && !waiting.length && <p className="faint tk-pend-none">{t("task.sum.nothing")}</p>}
-        </aside>
-      )}
+      <aside className={"tk-sum-side" + (!open && !waiting.length ? " none" : "")}>
+        <h2 className="tk-sum-title">{t("task.sum.pending")}</h2>
+        {open && (
+          <div className="tk-pend">
+            <div className="tk-pend-head">{tn("task.fact.findingsN", open.findings.length)}</div>
+            <div className="tk-findings">
+              <Findings findings={open.findings} task={task.id} round={open.round.number} actionable running={task.state === "running"} />
+            </div>
+          </div>
+        )}
+        {waiting.length > 0 && (
+          <div className="tk-pend">
+            <div className="tk-pend-head">
+              {tn("task.sum.notesWaitN", waiting.length)}
+              <a className="link tk-pend-link" {...link("/memory/waiting")}>
+                {t("task.sum.notesReview")}
+              </a>
+            </div>
+            <LearnedNotes notes={waiting} />
+          </div>
+        )}
+        {!open && !waiting.length && <p className="faint tk-pend-none">{t("task.sum.nothing")}</p>}
+      </aside>
     </div>
   );
 }
@@ -798,29 +672,20 @@ function SessionSide({ task }: { task: TaskView }) {
         <ChevronRight size={13} className="faint tk-session-chev" />
       </button>
       <aside id="tk-session-side" className={"tk-session-side" + (open ? " open" : "")}>
-        <SessionParts task={task} />
+        {task.cost && (
+          <section className="tk-section">
+            <div className="block-title">{t("runs.title")}</div>
+            <Runs cost={task.cost} />
+          </section>
+        )}
+        {task.resume && <Resume task={task} />}
+        {task.notes && task.notes.length > 0 && (
+          <section className="tk-section">
+            <div className="block-title">{t("learned.title")}</div>
+            <LearnedNotes notes={task.notes} />
+          </section>
+        )}
       </aside>
-    </>
-  );
-}
-
-// SessionParts are what goes with a task's session: what its runs cost, how to go on with it and the notes it learned.
-function SessionParts({ task }: { task: TaskView }) {
-  return (
-    <>
-      {task.cost && (
-        <section className="tk-section">
-          <div className="block-title">{t("runs.title")}</div>
-          <Runs cost={task.cost} />
-        </section>
-      )}
-      {task.resume && <Resume task={task} />}
-      {task.notes && task.notes.length > 0 && (
-        <section className="tk-section">
-          <div className="block-title">{t("learned.title")}</div>
-          <LearnedNotes notes={task.notes} />
-        </section>
-      )}
     </>
   );
 }
