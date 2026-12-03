@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -35,6 +36,13 @@ func BaseMoved(name string) string { return "base-moved:" + name }
 // to be, was merged. It moves only once its check ended, so that one that could not run is tried again.
 func BaseChecked(name string, number int) string {
 	return fmt.Sprintf("base-checked:%s#%d", name, number)
+}
+
+// BasePending is the flag that keeps, by pull request, when the newest merge it is to be checked against was merged,
+// from when Follow finds the check until it ends: meanwhile kamar neither marks it to merge nor merges it, since its
+// checks on GitHub ran before that merge.
+func BasePending(name string, number int) string {
+	return fmt.Sprintf("base-pending:%s#%d", name, number)
 }
 
 // StaleChecks is the flag that keeps the head of a pull request whose gates failed on it merged into its base as it is
@@ -110,8 +118,11 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 		keep := upTo
 		if len(touched) > 0 {
 			checks = append(checks, baseCheck{repo: r, client: client, gr: gr, pull: p, touched: touched, upTo: upTo, fixes: fixes})
-			// Until its check ends, it stays where it was, not where the repository moves on to.
+			// Until its check ends, it stays where it was, not where the repository moves on to, and waits to merge.
 			keep = since
+			if err := w.Store.SetFlag(BasePending(name, p.Pull.Number), upTo.Format(time.RFC3339Nano)); err != nil {
+				return nil, err
+			}
 		}
 		if was == "" || !keep.Equal(since) {
 			if err := w.Store.SetFlag(key, keep.Format(time.RFC3339Nano)); err != nil {
@@ -135,8 +146,10 @@ func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 		return
 	}
 	w.checks.Add(1)
+	done := w.Work.Start(busy.Merge)
 	go func() {
 		defer w.checks.Done()
+		defer done()
 		defer w.checking.Unlock()
 		for _, c := range checks {
 			if ctx.Err() != nil {
@@ -155,13 +168,17 @@ func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 			}
 			if err := w.Store.SetFlag(BaseChecked(name, c.pull.Pull.Number), c.upTo.Format(time.RFC3339Nano)); err != nil {
 				w.say("keeping that %s#%d was checked on its moved base: %v", name, c.pull.Pull.Number, err)
+				continue
+			}
+			if err := w.Store.SetFlag(BasePending(name, c.pull.Pull.Number), ""); err != nil {
+				w.say("keeping that %s#%d was checked on its moved base: %v", name, c.pull.Pull.Number, err)
 			}
 		}
 	}()
 }
 
-// waitChecks waits for the checks checkBases runs.
-func (w *Watcher) waitChecks() { w.checks.Wait() }
+// Wait waits for the checks of pull requests on their moved base that are running, as before closing the store.
+func (w *Watcher) Wait() { w.checks.Wait() }
 
 // overlap says whether two pull requests touch one same file, by its path now or before it was renamed.
 func overlap(a, b []github.File) bool {

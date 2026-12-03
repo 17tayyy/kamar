@@ -32,6 +32,8 @@ type movedWorld struct {
 	taskID  string
 	said    *[]string
 	merged  int
+	// merges are the times kamar asked GitHub to merge #7.
+	merges int
 }
 
 const handlerGo = `package api
@@ -92,6 +94,9 @@ func newMovedWorldWith(t *testing.T, gate string) *movedWorld {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/check-runs"):
 			fmt.Fprintf(rw, `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"success","head_sha":%q}]}`, m.head7)
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/api/pulls/7/merge":
+			m.merges++
+			rw.Write([]byte(`{"merged":true}`))
 		case strings.HasSuffix(r.URL.Path, "/status"):
 			rw.Write([]byte(`{"statuses":[]}`))
 		case r.URL.Path == "/repos/acme/api/pulls/7":
@@ -168,7 +173,7 @@ func (m *movedWorld) follow(t *testing.T) store.Task {
 	if err := m.watcher.Follow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	m.watcher.waitChecks()
+	m.watcher.Wait()
 	task, err := m.store.Get(m.taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -178,10 +183,15 @@ func (m *movedWorld) follow(t *testing.T) store.Task {
 
 func TestAMergedPullRequestThatBreaksATasksWithoutConflictHasItCatchUpAndAutomergeSayItsChecksAreStale(t *testing.T) {
 	m := newMovedWorld(t)
+	// The user asked to merge #7 when ready: GitHub says it merges clean, with its checks green.
+	m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
 	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
 	tip := git(t, m.src, "rev-parse", "main")
 
 	task := m.follow(t)
+	if m.merges != 0 {
+		t.Fatalf("kamar merged #7 with the checks it ran before #9: %d times", m.merges)
+	}
 	if task.State != store.Queued || !strings.HasPrefix(task.Reply, BaseBroke+": #7, main, moved on to "+tip[:7]) {
 		t.Fatalf("the task does not go on to bring #7 up to date: %s %q", task.State, task.Reply)
 	}
@@ -213,6 +223,7 @@ func TestAMergedPullRequestThatBreaksATasksWithoutConflictHasItCatchUpAndAutomer
 	for _, want := range []string{
 		"acme/api#7's checks are stale: its gates fail on it merged into main as it is now (" + tip[:7] + "), after #9",
 		"task " + m.taskID + " goes on to bring it up to date (1 of 2)",
+		"acme/api#7 waits to be merged as asked: checks (stale)",
 	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("kamar does not say %q:\n%s", want, said)
@@ -223,6 +234,9 @@ func TestAMergedPullRequestThatBreaksATasksWithoutConflictHasItCatchUpAndAutomer
 	m.done(t)
 	if task := m.follow(t); task.State != store.Done {
 		t.Errorf("the task goes on again with no new merge: %s", task.State)
+	}
+	if m.merges != 0 {
+		t.Errorf("kamar merged #7 with its checks stale: %d times", m.merges)
 	}
 }
 
@@ -381,7 +395,7 @@ func TestFollowingDoesNotWaitForTheGates(t *testing.T) {
 	if took >= 2*time.Second {
 		t.Errorf("Follow waited for the gates: %s", took)
 	}
-	m.watcher.waitChecks()
+	m.watcher.Wait()
 	if task, _ := m.store.Get(m.taskID); task.State != store.Queued {
 		t.Errorf("the check did not end with a round: %s", task.State)
 	}
@@ -400,7 +414,7 @@ func TestKamarsMarkToMergeComesOffWhenTheChecksAreStale(t *testing.T) {
 		t.Fatalf("checks %d, %v", len(checks), err)
 	}
 	m.watcher.checkBases(context.Background(), checks)
-	m.watcher.waitChecks()
+	m.watcher.Wait()
 	if method, _, _ := m.store.Flag(AutoMerge("acme/api", 7)); method != "" {
 		t.Errorf("#7 is still to merge by itself: %q", method)
 	}
@@ -409,4 +423,44 @@ func TestKamarsMarkToMergeComesOffWhenTheChecksAreStale(t *testing.T) {
 		t.Errorf("kamar does not say it:\n%s", said)
 	}
 	t.Logf("kamar said:\n%s", said)
+}
+
+func TestWhileItsCheckRunsAPullRequestTouchedByAMergeWaitsToMerge(t *testing.T) {
+	m := newMovedWorldWith(t, "sleep 1 && go vet ./...")
+	m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+	handler, _ := os.ReadFile(filepath.Join(m.src, "handler.go"))
+	m.merge(t, 10, "Say what Handle answers", map[string]string{
+		"handler.go": strings.Replace(string(handler), "// Handle answers a webhook.", "// Handle answers a webhook, once.", 1),
+	})
+	if err := m.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The gates run on their own: #7 is not checked yet.
+	p, _ := m.store.GetPull("acme/api", 7)
+	v := Assess(m.store, m.repo, p)
+	if !slices.Contains(v.Missing, Missing{Code: MissChecks, Detail: "rechecking"}) {
+		t.Errorf("automerge does not say #7's checks ran before #10: %+v", v)
+	}
+	if err := m.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if m.merges != 0 {
+		t.Fatalf("kamar merged #7 before its check ended: %d times", m.merges)
+	}
+	m.watcher.Wait()
+	if pending, _, _ := m.store.Flag(BasePending("acme/api", 7)); pending != "" {
+		t.Errorf("#7 still waits for its check: %q", pending)
+	}
+	p, _ = m.store.GetPull("acme/api", 7)
+	if v := Assess(m.store, m.repo, p); slices.ContainsFunc(v.Missing, func(x Missing) bool { return x.Code == MissChecks && x.Detail != "unread" }) {
+		t.Errorf("automerge still says something of #7's checks: %+v", v)
+	}
+	if err := m.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	m.watcher.Wait()
+	if m.merges != 1 {
+		t.Errorf("#7, checked and passing, is not merged as asked: %d times", m.merges)
+	}
+	t.Logf("automerge while its check ran: %+v\nkamar said:\n%s\nmerges asked of GitHub after: %d", v, strings.Join(*m.said, "\n"), m.merges)
 }

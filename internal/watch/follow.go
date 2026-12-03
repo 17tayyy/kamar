@@ -447,8 +447,9 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 		// Kamar merges on its own only the commit it judged.
 		return nil
 	}
-	if stale, _, _ := w.Store.Flag(StaleChecks(gr.String(), p.Pull.Number)); stale != "" && stale == st.HeadSHA {
-		// Its checks passed on a base that has moved, and its gates fail on the base as it is now.
+	if base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}}); base != "" {
+		// Its checks passed on a base that has moved since: its gates fail on the base as it is now, or kamar has yet to
+		// run them so.
 		return nil
 	}
 	if err := client.Merge(ctx, gr, p.Pull.Number, method, st.HeadSHA); err != nil {

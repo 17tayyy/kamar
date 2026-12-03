@@ -230,7 +230,7 @@ func newServeCmd() *cobra.Command {
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
-				Secrets: w.Exec.SecretsFor}
+				Secrets: w.Exec.SecretsFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
@@ -372,6 +372,8 @@ func newServeCmd() *cobra.Command {
 			stop()
 			<-updated
 			<-watched
+			// The checks of pull requests on their moved base end with ctx: wait for them before the store closes.
+			wt.Wait()
 			<-kept
 			<-shelved
 			<-readied

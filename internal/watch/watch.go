@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -48,6 +49,8 @@ type Watcher struct {
 	forbidden map[string]bool
 	// undoing keeps the user from undoing a pull request twice at once.
 	undoing sync.Mutex
+	// Work, when set, counts the checks of pull requests on their moved base as merges kamar serve is doing.
+	Work *busy.Work
 	// checking is held while the checks of pull requests on their moved base run, and checks counts them.
 	checking sync.Mutex
 	checks   sync.WaitGroup

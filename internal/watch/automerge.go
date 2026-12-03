@@ -80,7 +80,7 @@ const (
 	MissGates     = "gates"     // the gates of its last round did not pass
 	MissProofs    = "proofs"    // the evidence map of its last round is missing or incomplete
 	MissHead      = "head"      // its commit is not the one its reviewer read
-	MissChecks    = "checks"    // Detail: none, pending, failed, unread when kamar has not read them on its commit, or stale when they passed before its base moved and the gates fail on it merged into the base as it is now
+	MissChecks    = "checks"    // Detail: none, pending, failed, unread when kamar has not read them on its commit, stale when they passed before its base moved and the gates fail on it merged into the base as it is now, or rechecking while kamar has yet to run the gates on it so after a merge that touches it
 	MissProtected = "protected" // it touches a protected path; Detail is the first
 	MissSize      = "size"      // it changes too many lines; Detail is how many, and the most it may
 	MissBrief     = "brief"     // Detail: stale when its brief did not read its commit, risks when it marks new ones
@@ -115,8 +115,7 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 	if err != nil {
 		t = store.Task{}
 	}
-	stale, _, _ := s.Flag(StaleChecks(p.Repo, p.Pull.Number))
-	v.Missing = append(v.Missing, missing(r, p, t, checked, stale != "" && stale == p.Pull.HeadSHA)...)
+	v.Missing = append(v.Missing, missing(r, p, t, checked, baseState(s, p))...)
 	v.Ready = v.Mode == config.AutoMergeSafe && len(v.Missing) == 0 && p.Pull.Open()
 	mark, _, _ := s.Flag(ByKamar(p.Repo, p.Pull.Number))
 	method, _, _ := s.Flag(AutoMerge(p.Repo, p.Pull.Number))
@@ -125,9 +124,22 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 	return v
 }
 
-// missing lists every condition the pull request does not meet, in the order they are checked. Stale says the gates
-// failed on its head merged into its base as it is now, which its checks on GitHub ran before.
-func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, stale bool) []Missing {
+// baseState is how the pull request stands with what came into its base since its checks on GitHub ran: stale when
+// its gates failed on its head merged into its base as it is now, rechecking while kamar has yet to run them on it after
+// a merge that touches it, and empty otherwise.
+func baseState(s *store.Store, p store.Pull) string {
+	if stale, _, _ := s.Flag(StaleChecks(p.Repo, p.Pull.Number)); stale != "" && stale == p.Pull.HeadSHA {
+		return "stale"
+	}
+	if pending, _, _ := s.Flag(BasePending(p.Repo, p.Pull.Number)); pending != "" {
+		return "rechecking"
+	}
+	return ""
+}
+
+// missing lists every condition the pull request does not meet, in the order they are checked. Base is what baseState
+// says of it.
+func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, base string) []Missing {
 	var out []Missing
 	miss := func(code, detail string) { out = append(out, Missing{Code: code, Detail: detail}) }
 	var rep factory.Report
@@ -154,8 +166,8 @@ func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, stale 
 		miss(MissHead, "")
 	}
 	switch {
-	case stale:
-		miss(MissChecks, "stale")
+	case base != "":
+		miss(MissChecks, base)
 	case checked == nil || checked.SHA != p.Pull.HeadSHA:
 		miss(MissChecks, "unread")
 	case checked.Total == 0:
