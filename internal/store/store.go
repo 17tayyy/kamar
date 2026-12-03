@@ -818,7 +818,6 @@ func (s *Store) QueuedWith(prefix string) ([]Task, error) {
 		Queued, len(prefix), prefix)
 }
 
-// SetPR records the pull request a task got.
 // SetPRText keeps, in the report of task id, what kamar wrote in its pull request outside its own sections, as
 // factory.Report.PRText, unless the task runs: then its run owns its report. A task the user had go on while its pull
 // request was published keeps it, waiting in the queue, for its next run to start from.
