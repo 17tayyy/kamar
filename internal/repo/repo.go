@@ -222,6 +222,31 @@ func (c Clone) AddDetached(ctx context.Context, dir, commit string) (Worktree, e
 	return Worktree{Dir: dir, Base: commit}, nil
 }
 
+// AddMerged makes a worktree at dir, without a branch, on head merged into base, committed as id or as kamar when id
+// is empty, to read what the two give together. Its Base is where head left base, so that what changed since spans
+// both sides. When they conflict, it is base, and the files that conflict are listed.
+func (c Clone) AddMerged(ctx context.Context, dir, base, head string, id Identity) (Worktree, []string, error) {
+	from, err := git(ctx, c.Dir, "merge-base", base, head)
+	if err != nil {
+		return Worktree{}, nil, err
+	}
+	w, err := c.AddDetached(ctx, dir, base)
+	if err != nil {
+		return w, nil, err
+	}
+	w.Base = from
+	args := []string{"-c", "user.name=kamar", "-c", "user.email=kamar@localhost", "merge", "--quiet", "--no-ff", "--no-edit", head}
+	if _, err := gitEnv(ctx, w.Dir, id.Env(), args...); err != nil {
+		conflicts, _ := git(ctx, w.Dir, "diff", "--name-only", "--diff-filter=U")
+		_, _ = git(ctx, w.Dir, "merge", "--abort")
+		if conflicts == "" {
+			return w, nil, err
+		}
+		return w, strings.Split(conflicts, "\n"), nil
+	}
+	return w, nil, nil
+}
+
 // Revert makes a worktree at dir on a new branch from origin's base and commits on it, as id, the revert of commit:
 // of its changes over its first parent, when it is a merge. When the revert conflicts with what came into the base
 // since, it commits nothing, leaves the worktree as the base is and lists the files that conflict.

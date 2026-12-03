@@ -80,7 +80,7 @@ const (
 	MissGates     = "gates"     // the gates of its last round did not pass
 	MissProofs    = "proofs"    // the evidence map of its last round is missing or incomplete
 	MissHead      = "head"      // its commit is not the one its reviewer read
-	MissChecks    = "checks"    // Detail: none, pending, failed, or unread when kamar has not read them on its commit
+	MissChecks    = "checks"    // Detail: none, pending, failed, unread when kamar has not read them on its commit, or stale when they passed before its base moved and the gates fail on it merged into the base as it is now
 	MissProtected = "protected" // it touches a protected path; Detail is the first
 	MissSize      = "size"      // it changes too many lines; Detail is how many, and the most it may
 	MissBrief     = "brief"     // Detail: stale when its brief did not read its commit, risks when it marks new ones
@@ -115,7 +115,8 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 	if err != nil {
 		t = store.Task{}
 	}
-	v.Missing = append(v.Missing, missing(r, p, t, checked)...)
+	stale, _, _ := s.Flag(StaleChecks(p.Repo, p.Pull.Number))
+	v.Missing = append(v.Missing, missing(r, p, t, checked, stale != "" && stale == p.Pull.HeadSHA)...)
 	v.Ready = v.Mode == config.AutoMergeSafe && len(v.Missing) == 0 && p.Pull.Open()
 	mark, _, _ := s.Flag(ByKamar(p.Repo, p.Pull.Number))
 	method, _, _ := s.Flag(AutoMerge(p.Repo, p.Pull.Number))
@@ -124,8 +125,9 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 	return v
 }
 
-// missing lists every condition the pull request does not meet, in the order they are checked.
-func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked) []Missing {
+// missing lists every condition the pull request does not meet, in the order they are checked. Stale says the gates
+// failed on its head merged into its base as it is now, which its checks on GitHub ran before.
+func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, stale bool) []Missing {
 	var out []Missing
 	miss := func(code, detail string) { out = append(out, Missing{Code: code, Detail: detail}) }
 	var rep factory.Report
@@ -152,6 +154,8 @@ func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked) []Miss
 		miss(MissHead, "")
 	}
 	switch {
+	case stale:
+		miss(MissChecks, "stale")
 	case checked == nil || checked.SHA != p.Pull.HeadSHA:
 		miss(MissChecks, "unread")
 	case checked.Total == 0:

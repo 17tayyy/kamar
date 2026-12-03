@@ -38,9 +38,12 @@ type Watcher struct {
 	// Decisions, when set, are the decision notes of the user's brain for a repository, by "owner/name", which the
 	// briefer compares a change's decisions with.
 	Decisions func(ctx context.Context, repo string) []memory.DecisionNote
-	now       func() time.Time
-	fetch     func(github.Repo) string
-	mu        sync.Mutex
+	// Secrets, when set, are the secrets of a repository, by its source, which the setup and the gates get when kamar
+	// runs them on a pull request merged into its base.
+	Secrets func(source string) map[string]string
+	now     func() time.Time
+	fetch   func(github.Repo) string
+	mu      sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.
 	forbidden map[string]bool
 	// undoing keeps the user from undoing a pull request twice at once.

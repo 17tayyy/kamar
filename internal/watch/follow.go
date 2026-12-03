@@ -17,7 +17,8 @@ import (
 )
 
 // After a task's pull request is open, kamar follows it: when its CI fails, the task's agent goes on with what
-// failed, twice at most; when it conflicts with its base, the agent brings it up to date, twice at most too; and a pull
+// failed, twice at most; when it conflicts with its base, or another merged into its base breaks it without conflicting,
+// the agent brings it up to date, twice at most too; and a pull
 // request the user asked to merge when ready is marked ready once its checks pass and merged as soon as GitHub lets it.
 
 // CIFixes is how many times a task's agent goes on with its pull request's failing CI before kamar leaves it to the
@@ -51,6 +52,12 @@ func (w *Watcher) Follow(ctx context.Context) error {
 			continue
 		}
 		name := gr.String()
+		if err := w.baseMoved(ctx, r, client, gr, fixes); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			errs = append(errs, err.Error())
+		}
 		pulls, err := w.Store.Pulls(name, true, 200)
 		if err != nil {
 			return err
@@ -430,6 +437,10 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 	}
 	if at := w.markedAt(gr.String(), p.Pull.Number); at != "" && at != st.HeadSHA {
 		// Kamar merges on its own only the commit it judged.
+		return nil
+	}
+	if stale, _, _ := w.Store.Flag(StaleChecks(gr.String(), p.Pull.Number)); stale != "" && stale == st.HeadSHA {
+		// Its checks passed on a base that has moved, and its gates fail on the base as it is now.
 		return nil
 	}
 	if err := client.Merge(ctx, gr, p.Pull.Number, method, st.HeadSHA); err != nil {

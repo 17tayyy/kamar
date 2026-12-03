@@ -229,7 +229,8 @@ func newServeCmd() *cobra.Command {
 			apps.RunChats(chats)
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
-			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes}
+			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
+				Secrets: w.Exec.SecretsFor}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
