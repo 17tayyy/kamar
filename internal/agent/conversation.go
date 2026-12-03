@@ -111,10 +111,10 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	return v, nil
 }
 
-// chatEnv is what a conversation gets of kamar's environment: what CleanEnv keeps, and what the user's tools may need
+// chatEnv is what a conversation gets of kamar's environment: what ClaudeEnv keeps, and what the user's tools may need
 // besides, such as the shell and the SSH agent; never the variables of a Claude Code session that started kamar.
 func chatEnv() []string {
-	env := proc.CleanEnv()
+	env := proc.ClaudeEnv()
 	for _, k := range []string{"SHELL", "TERM", "TZ", "LC_ALL", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSH_AUTH_SOCK"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)

@@ -155,7 +155,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	}
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
-	cmd.Env = append(proc.CleanEnv(), s.Env...)
+	cmd.Env = append(proc.ClaudeEnv(), s.Env...)
 	var stdin io.WriteCloser
 	if s.Inbox == nil && !s.asks() {
 		cmd.Stdin = strings.NewReader(s.Prompt)

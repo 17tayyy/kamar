@@ -43,6 +43,21 @@ type workerConfig struct {
 	// RemoteControl is the folder kamar worker keeps Claude Code's Remote Control running in, for the Claude app to
 	// open sessions on this computer; empty when it is off.
 	RemoteControl string `yaml:"remote_control,omitempty"`
+	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents, conversations
+	// and Remote Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
+	ClaudeConfig string `yaml:"claude_config,omitempty"`
+}
+
+// useClaudeConfig has every Claude Code this process starts from now on use the configuration and login in folder.
+func useClaudeConfig(folder string) (string, error) {
+	dir, err := filepath.Abs(expandHome(folder))
+	if err != nil {
+		return "", err
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("claude_config in worker.yaml: %s is not a folder", dir)
+	}
+	return dir, os.Setenv("CLAUDE_CONFIG_DIR", dir)
 }
 
 func workerFile() (string, error) {
@@ -231,6 +246,12 @@ func newWorkerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var claudeConfig string
+			if wc.ClaudeConfig != "" {
+				if claudeConfig, err = useClaudeConfig(wc.ClaudeConfig); err != nil {
+					return err
+				}
+			}
 			data, err := dataDir()
 			if err != nil {
 				return err
@@ -246,6 +267,9 @@ func newWorkerCmd() *cobra.Command {
 			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
 			out := &lockedWriter{w: cmd.OutOrStdout()}
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			if claudeConfig != "" {
+				say("Claude Code runs here with the configuration and login in " + claudeConfig)
+			}
 			rc := &remoteControl{say: say}
 			if wc.Memory != "" {
 				limit, err := proc.ParseSize(wc.Memory)
