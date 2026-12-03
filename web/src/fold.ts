@@ -1,9 +1,9 @@
 import type { EvidenceFile, PullQuestions, PullView, Round, TaskView } from "./api";
 import type { Key } from "./i18n";
 
-// The blocks the pages of a task and of a pull request fold: the line that says what each holds while folded, and
-// which open by default. Nothing here touches the page, so that it can be tested on its own; the words come from the
-// page, which has the interface's language.
+// The blocks the page of a pull request folds: the line that says what each holds while folded, and which open by
+// default; and how many points of when a task is done have their proof. Nothing here touches the page, so that it can
+// be tested on its own; the words come from the page, which has the interface's language.
 
 export interface Words {
   t(key: Key, vars?: Record<string, string | number>): string;
@@ -29,10 +29,6 @@ export function isOpen<T extends string>(id: T, opens: Opens<T>, stored: Partial
   return opens.base.includes(id);
 }
 
-export type Part = "resumen" | "pruebas" | "revisor" | "actividad" | "mas";
-
-export const parts: Part[] = ["resumen", "pruebas", "revisor", "actividad", "mas"];
-
 // proven says whether a point of when the task is done has its proof: files the round kept, and no reason it could not.
 export function proven(p: NonNullable<Round["proofs"]>[number], kept: Map<string, EvidenceFile>): boolean {
   return !p.not_done && !!p.files?.length && p.files.every((f) => kept.has(f));
@@ -43,57 +39,6 @@ export function proofCount(round: Round): [number, number] {
   const kept = new Map((round.evidence || []).map((f) => [f.name, f]));
   const proofs = round.proofs || [];
   return [proofs.filter((p) => proven(p, kept)).length, proofs.length];
-}
-
-// waits says the task stopped for a person: an answer, a choice or another try.
-export const waits = (task: TaskView) => task.state === "waiting" || task.state === "needs_human" || task.state === "failed";
-
-const last = <T>(xs: T[], has: (x: T) => unknown) => [...xs].reverse().find(has);
-
-// unresolved says the last round's reviewer found something the user can still send back to the agent.
-function unresolved(task: TaskView): boolean {
-  const rounds = task.rounds || [];
-  const r = rounds[rounds.length - 1];
-  return !!r?.review?.findings?.length && (!!task.can_go_on || task.state === "running");
-}
-
-export function taskOpens(task: TaskView): Opens<Part> {
-  return { base: ["resumen"], attention: unresolved(task) || waits(task) ? ["revisor"] : [] };
-}
-
-// taskLines is the line each block of a task's review shows beside its title.
-export function taskLines(task: TaskView, w: Words): Record<Part, string> {
-  const rounds = task.rounds || [];
-  const proved = last(rounds, (r) => r.proofs?.length);
-  const tried = proved ? undefined : last(rounds, (r) => r.evidence?.length);
-  const reviewed = last(rounds, (r) => r.review);
-  const shown = proved ? proofCount(proved) : undefined;
-  const proofs = shown ? w.t("fold.proofs", { n: shown[0], of: shown[1] }) : tried ? w.tn("evidence.count", tried.evidence!.length) : w.t("task.part.noProofs");
-
-  let review = w.t("task.part.noReview");
-  if (reviewed) {
-    const r = reviewed.review!;
-    const found = r.findings || [];
-    const minor = found.every((f) => f.severity === "minor");
-    review = [r.approved ? w.t("fold.approved") : w.t("fold.changesAsked"), found.length ? w.tn(minor ? "fold.minorsN" : "task.part.findingsN", found.length) : ""].filter(Boolean).join(", ");
-  }
-
-  let activity = w.t("task.part.noActivity");
-  const end = rounds[rounds.length - 1];
-  if (end) {
-    const when = end.ended || end.worked || end.started;
-    activity = w.tn("task.roundsN", rounds.length) + (when ? ", " + (rounds.length > 1 ? w.t("fold.lastAgo", { when: w.ago(when) }) : w.ago(when)) : "");
-  }
-
-  const more = [task.notes?.length ? w.tn("fold.learnedN", task.notes.length) : "", task.cost ? w.usd(task.cost.usd) : "", task.resume ? w.t("task.resume") : ""].filter(Boolean);
-
-  return {
-    resumen: w.state(task.state),
-    pruebas: proofs,
-    revisor: review,
-    actividad: activity,
-    mas: more.length ? more.join(" · ") : w.t("task.part.noMore"),
-  };
 }
 
 export type PullPart = "decisiones" | "mirar" | "riesgos" | "zonas" | "demas";

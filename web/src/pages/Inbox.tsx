@@ -63,7 +63,7 @@ import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
 import { nextPath } from "./NextRelease";
 import { reviewPath } from "./Review";
-import { taskPath, type Part } from "./Task";
+import { taskPath, type TaskTab } from "../tasktab";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
 // and the pull requests kamar merged by itself (alone), each unseen until the user marks it seen. The view and its
@@ -1834,7 +1834,7 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
         )}
         {line.task && (
           <>
-            <PartHead title={t("inbox.proofs")} task={line.task} part="pruebas" />
+            <PartHead title={t("inbox.proofs")} task={line.task} part="proofs" />
             {last?.proofs?.length ? (
               <div className="ib-proofs">
                 {last.proofs.map((pr, i) => (
@@ -2012,7 +2012,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
         )}
         {line.task && (
           <>
-            <PartHead title={t("inbox.reviewer")} task={line.task} part="revisor" />
+            <PartHead title={t("inbox.reviewer")} task={line.task} part="reviewer" />
             {review ? (
               <div className="tk-verdict">
                 <Tile icon={ShieldCheck} tone={review.approved ? "green" : "orange"} size={24} />
@@ -2051,7 +2051,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
 }
 
 // PartHead is the heading of what the panel shows of a task's review, with the way to its part on the task's page.
-function PartHead({ title, task, part }: { title: string; task: string; part: Part }) {
+function PartHead({ title, task, part }: { title: string; task: string; part: TaskTab }) {
   return (
     <h3 className="ib-part-head">
       {title}
@@ -2062,9 +2062,9 @@ function PartHead({ title, task, part }: { title: string; task: string; part: Pa
   );
 }
 
-// partFor is the part of a task's page that says why it stopped: its reviewer and its gates, or its summary.
-function partFor(why?: string): Part {
-  return why && /^the (reviewer|gates) /.test(why) ? "revisor" : "resumen";
+// partFor is the tab of a task's page that says why it stopped: its reviewer and its gates, or its summary.
+function partFor(why?: string): TaskTab {
+  return why && /^the (reviewer|gates) /.test(why) ? "reviewer" : "summary";
 }
 
 function rank(level: string): number {

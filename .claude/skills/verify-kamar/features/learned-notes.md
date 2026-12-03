@@ -9,7 +9,7 @@ user's preferences for all their projects and changes to notes the brain has sti
 
 - The setting: Settings, "Learn from each task" and, under it, "Keep what tasks learn without asking you" (`review_notes` in
   kamar.yaml, on unless false).
-- The task's page: the block "What it learned", each note with "Kept in your brain" (a link to the note in Wong),
+- The task's page, in its Session tab: the block "What it learned", each note with "Kept in your brain" (a link to the note in Wong),
   "Dropped" with "Why: …", or "Waiting for you".
 - The brain: the kept note on the project's shelf, with no proposal waiting for it.
 - The MCP tools: `get_task`'s `notes`, `what_happened`'s `notes_learned` (those waiting for the user, or all with `whole`) and `notes_learned_by_outcome`, `get_metrics`' `notes_kept` and `notes_stale`.
@@ -17,8 +17,8 @@ user's preferences for all their projects and changes to notes the brain has sti
 
 ## How to get to it (user POV)
 
-Settings, turn on "Learn from each task"; queue a task; once it ends, open its page and read "What it learned" in the
-side panel; open the kept note in Wong; Trust shows how many notes kamar kept on its own.
+Settings, turn on "Learn from each task"; queue a task; once it ends, open its page and read "What it learned" beside
+the Session tab's thread; open the kept note in Wong; Trust shows how many notes kamar kept on its own.
 
 ## Driving it with verify-kamar
 
@@ -29,7 +29,7 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   `$V api GET /settings` then says `"learn":true` and `"review_notes":true`.
 - Queue a task whose agent learns: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line to
   double.txt [learn]","start":true}'`, then `$V api GET /tasks/<id>` until its state is `done` (seconds).
-- The task's page: `$V browse learned-notes goto=/tasks/<id> 'expect=.props::Done::30' 'scroll=text=What it learned'
+- The task's page: `$V browse learned-notes 'goto=/tasks/<id>?tab=session' 'expect=.tk-band::Open its draft pull request::30' 'expect=.tk-session-side::What it learned'
   'expect=.learned-list::Kept in your brain' 'expect=.learned-list::Why: already in the code or the docs' shot=notes
   'click=.learned-list a.link' 'wait=text=A test that counts the lines' shot=note-in-wong`: the kept note opens in
   Wong, on the shelf `demo`, created by `kamar`.
