@@ -13,12 +13,12 @@ user's preferences for all their projects and changes to notes the brain has sti
   "Dropped" with "Why: …", or "Waiting for you".
 - The brain: the kept note on the project's shelf, with no proposal waiting for it.
 - The MCP tools: `get_task`'s `notes`, `what_happened`'s `notes_learned` (those waiting for the user, or all with `whole`) and `notes_learned_by_outcome`, `get_metrics`' `notes_kept` and `notes_stale`.
-- Trust: the figure "Notes kept by kamar".
+- Settings › Performance: the figure "Notes kept by kamar".
 
 ## How to get to it (user POV)
 
 Settings, turn on "Learn from each task"; queue a task; once it ends, open its page and read "What it learned" beside
-the Session tab's thread; open the kept note in Wong; Trust shows how many notes kamar kept on its own.
+the Session tab's thread; open the kept note in Wong; Settings › Performance shows how many notes kamar kept on its own.
 
 ## Driving it with verify-kamar
 
@@ -39,7 +39,7 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   (`reason` `ya-en-docs`), `what_happened` counts them in `notes_learned_by_outcome` (`kept` 1, `dropped` 1) and
   has them whole in `notes_learned` with `"whole":true`, and `get_metrics '{"weeks":1}'` says
   `notes_kept` 1.
-- Trust: `$V browse trust goto=/ 'click=text=Trust' 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
+- Performance: `$V browse trust goto=/settings/performance 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 
 ## Gotchas
 
@@ -48,4 +48,4 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.
 - `learn: false` in the launch's kamar.yaml leaves every task without notes: turn it on first.
-- The learning settings are under Settings, What it knows, Brain; Trust has no route of its own to type: open it from the rail.
+- The learning settings are under Settings, What it knows, Brain; Performance is `/settings/performance`.

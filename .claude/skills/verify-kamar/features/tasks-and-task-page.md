@@ -50,7 +50,7 @@ still open Proofs, Reviewer, Rounds and Session; `part=mas` on a phone opens Ses
 
 ## How to get to it (user POV)
 
-- The rail's Work, at `/tasks`, then a row.
+- The sidebar's Work, or `G T`, at `/tasks`, then a row.
 - A task's address, `/tasks/<id>`.
 - `kamar tasks` and `kamar task <id>` in a terminal.
 - `list_tasks` and `get_task` from a Claude Code session with kamar's plugin.

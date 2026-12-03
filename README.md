@@ -151,16 +151,17 @@ notify:
   a brief whole, and `kamar releases` shows what reached production and why. `kamar sync`
   reads the pull requests and releases and briefs them at once, as `kamar serve` does every few
   minutes; it was called `kamar watch` before, a name that now follows tasks.
-- Each repository's next release has a page under Production: the pull requests merged since
+- Each repository's next release is prepared from Claude Code with kamar's tools
+  (`get_next_release`, `take_release`, `check_release_item`, `drop_release`): the pull requests merged since
   its latest release with their briefs and risks, the sections of their descriptions and the
   files that `release.sections` and `release.files` pick, the brain's notes with
   `pending: release`, and a checklist that records who checked each thing and when. One
-  Claude Code session, or you from the app, holds the release while preparing it; another
+  Claude Code session holds the release while preparing it; another
   that tries gets told who holds it and since when. It is let go by hand, or on its own when
   the new tag appears. Kamar never tags nor deploys. A repository with `release.on_merge`,
   on by default for the one kamar updates itself from, ships on each merge and has no next
-  release: Releases shows the commit that runs instead, and since when.
-  Kamar tells you on its own, with a notification that opens that page, what the next release
+  release: `get_next_release` says the commit that runs instead, and since when.
+  Kamar tells you on its own, with a notification, what the next release
   of each repository with releases carries: how many pull requests since its latest tag and
   since when, their medium and high risks, and what is left to do on deploying. It does each
   week on the day and time of `notify.release`, once when the release passes its pull requests
@@ -228,7 +229,7 @@ notify:
   ```
 
   `internal/memory/testdata/eval/` has an invented brain and cases in this format.
-- Trust, under Notes, says whether the notes serve, by shelf: those most tasks received, in the
+- Settings › Performance, under Notes, says whether the notes serve, by shelf: those most tasks received, in the
   block their prompt began with or as they touched a file; those no task received in
   `note_use.unused_weeks` (4) weeks; the reviewer's findings that repeat a note their task had
   received, as the reviewer says or scoring `note_use.repeat_score` (100) for the finding's
@@ -240,7 +241,7 @@ notify:
   your sessions read it, and how many tasks said, as they ended, that it helped, went unused or
   confused them, or whose reviewer found it repeated. Each mark weighs half after
   `note_use.half_life_weeks` (8) weeks. The app shows it on each note and `read_note` gives it;
-  Trust lists the notes that serve best, those that confused a task, and those given to
+  Settings › Performance lists the notes that serve best, those that confused a task, and those given to
   `note_use.ignored_after` (3) tasks that nobody read or used. The search moves each note by its
   utility, at most `note_use.search_weight` (0.2) of its score, or not at all with
   `note_use.search_off: true`; your computers keep the latest utilities at each session's end.
