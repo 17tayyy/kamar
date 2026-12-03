@@ -266,7 +266,6 @@ export function Task({ id }: { id: string }) {
               <Suspense fallback={null}>
                 <TaskSession task={task} />
               </Suspense>
-              <SessionSide task={task} />
             </div>
           )}
         </Fill>
@@ -523,8 +522,9 @@ function tabLink(id: string, tab: TaskTab) {
   };
 }
 
-// Summary is a task at a glance: what it did, what its agent said in the last round and the points of when it is done
-// with their proofs, and beside them what waits for the user.
+// Summary is a task at a glance: what it did, what its agent said in the last round, the points of when it is done with
+// their proofs, what it learned, what its runs cost and how to go on with it in Claude Code; beside them, what waits for
+// the user.
 function Summary({
   task,
   pr,
@@ -547,6 +547,7 @@ function Summary({
   const lastRound = rounds[rounds.length - 1];
   const said = lastRound?.agent_said && withoutQuestion(lastRound.verified ? withoutVerified(lastRound.agent_said) : lastRound.agent_said);
   const waiting = (task.notes || []).filter((n) => n.outcome === "waiting");
+  const learned = (task.notes || []).filter((n) => n.outcome !== "waiting");
   const empty = !did && !said && !proved && !tried && !task.report_only;
   return (
     <div className="tk-sum">
@@ -596,6 +597,23 @@ function Summary({
             {asks}
           </>
         )}
+        {learned.length > 0 && (
+          <section className="tk-sum-block">
+            <h2 className="tk-sum-title">{t("learned.title")}</h2>
+            <div className="tk-box tk-learned">
+              <LearnedNotes notes={learned} />
+            </div>
+          </section>
+        )}
+        {task.cost && (
+          <section className="tk-sum-block">
+            <h2 className="tk-sum-title">{t("runs.title")}</h2>
+            <div className="tk-box tk-runs-box">
+              <Runs cost={task.cost} />
+            </div>
+          </section>
+        )}
+        {task.resume && <Resume task={task} />}
       </div>
       <aside className={"tk-sum-side" + (!open && !waiting.length ? " none" : "")}>
         <h2 className="tk-sum-title">{t("task.sum.pending")}</h2>
@@ -658,38 +676,6 @@ function Points({ task, round }: { task: TaskView; round: Round }) {
   );
 }
 
-// SessionSide is what goes with a task's session: what its runs cost, how to go on with it in Claude Code and the
-// notes it learned. Beside the session on a wide screen; on a phone, behind a button over it, open from the start when
-// an old link to the part "more" brought the user here.
-function SessionSide({ task }: { task: TaskView }) {
-  const [open, setOpen] = useState(() => query("part") === "mas");
-  if (!task.cost && !task.resume && !task.notes?.length) return null;
-  return (
-    <>
-      <button className="tk-session-toggle" aria-expanded={open} aria-controls="tk-session-side" onClick={() => setOpen(!open)}>
-        <span>{t("task.sessionSide")}</span>
-        {task.cost && <span className="faint num">{usd(task.cost.usd)}</span>}
-        <ChevronRight size={13} className="faint tk-session-chev" />
-      </button>
-      <aside id="tk-session-side" className={"tk-session-side" + (open ? " open" : "")}>
-        {task.cost && (
-          <section className="tk-section">
-            <div className="block-title">{t("runs.title")}</div>
-            <Runs cost={task.cost} />
-          </section>
-        )}
-        {task.resume && <Resume task={task} />}
-        {task.notes && task.notes.length > 0 && (
-          <section className="tk-section">
-            <div className="block-title">{t("learned.title")}</div>
-            <LearnedNotes notes={task.notes} />
-          </section>
-        )}
-      </aside>
-    </>
-  );
-}
-
 // Written is the report a task that ends with one left: what it says, the files its agent changed all the same, which
 // kamar did not publish, and the issues of Linear it proposes, which wait in the Inbox.
 function Written({ task }: { task: TaskView }) {
@@ -739,25 +725,27 @@ function verdictText(task: TaskView, approved: boolean, minors: number): string 
 // Resume is how to go on with the task's session in Claude Code, and where.
 function Resume({ task }: { task: TaskView }) {
   return (
-    <section className="tk-section">
-      <div className="block-title">{t("task.resume")}</div>
-      <div className="resume">
-        <code className="mono">{task.resume}</code>
-        <button
-          className="icon-btn"
-          title={t("task.resumeCopy")}
-          aria-label={t("task.resumeCopy")}
-          onClick={() =>
-            navigator.clipboard?.writeText(task.resume!).then(
-              () => toast(t("task.resumeCopied")),
-              () => {},
-            )
-          }
-        >
-          <Copy size={13} />
-        </button>
+    <section className="tk-sum-block">
+      <h2 className="tk-sum-title">{t("task.resume")}</h2>
+      <div className="tk-box tk-resume">
+        <div className="resume">
+          <code className="mono">{task.resume}</code>
+          <button
+            className="icon-btn"
+            title={t("task.resumeCopy")}
+            aria-label={t("task.resumeCopy")}
+            onClick={() =>
+              navigator.clipboard?.writeText(task.resume!).then(
+                () => toast(t("task.resumeCopied")),
+                () => {},
+              )
+            }
+          >
+            <Copy size={13} />
+          </button>
+        </div>
+        <div className="faint resume-on">{task.resume_on === "server" ? t("task.resumeOnServer") : t("task.resumeOn", { machine: task.resume_on || "" })}</div>
       </div>
-      <div className="faint resume-on">{task.resume_on === "server" ? t("task.resumeOnServer") : t("task.resumeOn", { machine: task.resume_on || "" })}</div>
     </section>
   );
 }

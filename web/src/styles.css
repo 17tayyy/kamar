@@ -11320,8 +11320,7 @@ button.ib-proof:hover {
   gap: 40px;
 }
 
-.tk-sum-block + .tk-sum-block,
-.tk-sum-main > .tk-report + .tk-sum-block {
+.tk-sum-main > * + .tk-sum-block {
   margin-top: 30px;
 }
 
@@ -11435,6 +11434,32 @@ button.ib-proof:hover {
   margin-top: 8px;
 }
 
+.tk-learned .learned-list {
+  gap: 0;
+}
+
+.tk-learned .learned-note {
+  padding: 11px 14px;
+}
+
+.tk-learned .learned-note + .learned-note {
+  border-top: var(--hair) solid var(--line);
+}
+
+.tk-runs-box,
+.tk-resume {
+  padding: 13px 14px;
+}
+
+.tk-runs-box .tk-stats {
+  max-width: 420px;
+}
+
+.tk-resume .resume code,
+.tk-resume .resume-on {
+  font-size: 12px;
+}
+
 .tk-fillpage {
   display: flex;
   flex: 1;
@@ -11452,43 +11477,6 @@ button.ib-proof:hover {
 .tk-sessionpage > .ch-page {
   flex: 1;
   min-width: 0;
-}
-
-.tk-session-toggle {
-  display: none;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 40px;
-  padding: 0 16px;
-  border: none;
-  border-bottom: var(--hair) solid var(--line);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-weight: var(--w-medium);
-  text-align: left;
-}
-
-.tk-session-toggle .num {
-  margin-left: auto;
-}
-
-.tk-session-chev {
-  transition: transform var(--d2) var(--ease);
-}
-
-.tk-session-toggle[aria-expanded="true"] .tk-session-chev {
-  transform: rotate(90deg);
-}
-
-.tk-session-side {
-  flex: none;
-  width: 300px;
-  overflow-y: auto;
-  padding: 0 18px 24px;
-  border-left: var(--hair) solid var(--line);
 }
 
 @media (max-width: 1080px) {
@@ -11537,7 +11525,12 @@ button.ib-proof:hover {
     gap: 28px;
   }
 
-  /* On a phone what does not wait for anything is left out, not shown empty. */
+  /* On a phone what waits for the user comes first, under what to decide; when nothing waits it is left out, not
+     shown empty. */
+  .tk-sum-side {
+    order: -1;
+  }
+
   .tk-sum-side.none {
     display: none;
   }
@@ -11562,34 +11555,7 @@ button.ib-proof:hover {
     height: 100%;
   }
 
-  /* On a phone the session takes the page, and what goes with it opens over it from a button. */
-  .tk-sessionpage {
-    flex-direction: column;
-  }
-
-  .tk-session-toggle {
-    display: flex;
-  }
-
-  .tk-session-side {
-    display: none;
-    width: auto;
-    max-height: 50vh;
-    padding: 0 16px 20px;
-    border-bottom: var(--hair) solid var(--line);
-    border-left: none;
-  }
-
-  .tk-session-side.open {
-    display: block;
-  }
-
-  .tk-session-side .tk-section:first-child > .block-title {
-    margin-top: 12px;
-  }
-
   .tk-sessionpage > .ch-page {
-    order: 2;
     min-height: 0;
   }
 

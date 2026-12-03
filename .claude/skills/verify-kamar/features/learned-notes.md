@@ -29,7 +29,7 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   `$V api GET /settings` then says `"learn":true` and `"review_notes":true`.
 - Queue a task whose agent learns: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line to
   double.txt [learn]","start":true}'`, then `$V api GET /tasks/<id>` until its state is `done` (seconds).
-- The task's page: `$V browse learned-notes 'goto=/tasks/<id>?tab=session' 'expect=.tk-band::Open its draft pull request::30' 'expect=.tk-session-side::What it learned'
+- The task's page: `$V browse learned-notes 'goto=/tasks/<id>' 'expect=.tk-band::Open its draft pull request::30' 'expect=.tk-sum::What it learned'
   'expect=.learned-list::Kept in your brain' 'expect=.learned-list::Why: already in the code or the docs' shot=notes
   'click=.learned-list a.link' 'wait=text=A test that counts the lines' shot=note-in-wong`: the kept note opens in
   Wong, on the shelf `demo`, created by `kamar`.

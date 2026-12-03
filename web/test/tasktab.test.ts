@@ -6,7 +6,7 @@ test("an old link to a part of a task's review opens its tab", () => {
   assert.equal(tabOf("review", "revisor"), "reviewer");
   assert.equal(tabOf("review", "pruebas"), "proofs");
   assert.equal(tabOf("review", "actividad"), "rounds");
-  assert.equal(tabOf("review", "mas"), "session");
+  assert.equal(tabOf("review", "mas"), "summary");
   assert.equal(tabOf("review", "resumen"), "summary");
   assert.equal(tabOf("review", ""), "summary");
   assert.equal(tabOf("", "revisor"), "reviewer");
