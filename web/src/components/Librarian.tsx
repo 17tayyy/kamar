@@ -67,7 +67,11 @@ export function LibrarianPanel() {
                 <BookOpen size={14} color="var(--text-3)" />
                 <div className="lines">
                   <div className="title">
-                    {said.title} <span className="faint">· {clockAt(r.at)}{r.by === "hand" ? " · " + t("librarian.byHand") : ""}</span>
+                    {said.title}{" "}
+                    <span className="faint">
+                      · {clockAt(r.at)}
+                      {r.by === "hand" ? " · " + t("librarian.byHand") : ""}
+                    </span>
                   </div>
                   <ul className="upkeep-findings">
                     {r.shelves.map((k) => (

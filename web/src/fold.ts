@@ -68,7 +68,10 @@ export function pullOpens(p: PullView, decided?: PullQuestions): Opens<PullPart>
 
 // plain is a line of markdown as plain text.
 export function plain(md: string): string {
-  return md.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`#>]/g, "").trim();
+  return md
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`#>]/g, "")
+    .trim();
 }
 
 const firstLine = (md?: string) => plain((md || "").split("\n").find((l) => l.trim()) || "");
@@ -85,7 +88,11 @@ export function pullLines(p: PullView, decided: PullQuestions | undefined, w: Wo
   const levels = (["high", "medium", "low"] as const).map((l) => [l, risks.filter((r) => r.level === l).length] as const).filter(([, n]) => n);
   const fresh = risks.filter((r) => r.new).length;
   const resolved = b?.resolved?.length || 0;
-  const risky = [...levels.map(([l, n]) => w.tn(("fold.risk." + l) as Key, n)), fresh ? w.tn("pull.newRisks", fresh) : "", resolved && b?.compared_with ? w.tn("pull.resolvedCount", resolved) : ""].filter(Boolean);
+  const risky = [
+    ...levels.map(([l, n]) => w.tn(("fold.risk." + l) as Key, n)),
+    fresh ? w.tn("pull.newRisks", fresh) : "",
+    resolved && b?.compared_with ? w.tn("pull.resolvedCount", resolved) : "",
+  ].filter(Boolean);
 
   const zones = (b?.changes || []).map((c) => c.area).filter(Boolean);
 

@@ -81,7 +81,9 @@ export function RepoChooser({ onAdded, compact }: { onAdded?: (s: Settings) => v
         {!found && !error && <Skeleton rows={4} />}
         {found && shown.length === 0 && <div className="calm faint">{q ? t("settings.noMatch") : t("settings.noneFound", { root: found.root })}</div>}
         {found && found.github.state !== "ok" && !q && (
-          <div className="calm faint chooser-note">{found.github.state === "none" ? t("settings.githubNone") : t("settings.githubFailed", { why: found.github.problem || "" })}</div>
+          <div className="calm faint chooser-note">
+            {found.github.state === "none" ? t("settings.githubNone") : t("settings.githubFailed", { why: found.github.problem || "" })}
+          </div>
         )}
         {shown.map((r) => (
           <label key={r.source} className={"row hoverable chooser-row" + (r.added ? " added" : "")}>

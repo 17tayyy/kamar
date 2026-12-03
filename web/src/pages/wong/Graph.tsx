@@ -72,9 +72,26 @@ export function GraphPage() {
             }}
           />
         </label>
-        <Select label={t("wong.shelves")} value={by.s || ""} onChange={(v) => setBy({ ...by, s: v })} options={[{ value: "", label: t("wong.g.allShelves") }, ...shelves.map((s) => ({ value: s, label: shelfName(s) }))]} />
-        <Select label={t("wong.kind")} value={by.k || ""} onChange={(v) => setBy({ ...by, k: v })} options={[{ value: "", label: t("wong.allKinds") }, ...kinds.map((k) => ({ value: k, label: kindName(k) }))]} />
-        {tags.length > 0 && <Select label={t("wong.tag")} value={by.t || ""} onChange={(v) => setBy({ ...by, t: v })} options={[{ value: "", label: t("wong.allTags") }, ...tags.map((x) => ({ value: x, label: "#" + x }))]} />}
+        <Select
+          label={t("wong.shelves")}
+          value={by.s || ""}
+          onChange={(v) => setBy({ ...by, s: v })}
+          options={[{ value: "", label: t("wong.g.allShelves") }, ...shelves.map((s) => ({ value: s, label: shelfName(s) }))]}
+        />
+        <Select
+          label={t("wong.kind")}
+          value={by.k || ""}
+          onChange={(v) => setBy({ ...by, k: v })}
+          options={[{ value: "", label: t("wong.allKinds") }, ...kinds.map((k) => ({ value: k, label: kindName(k) }))]}
+        />
+        {tags.length > 0 && (
+          <Select
+            label={t("wong.tag")}
+            value={by.t || ""}
+            onChange={(v) => setBy({ ...by, t: v })}
+            options={[{ value: "", label: t("wong.allTags") }, ...tags.map((x) => ({ value: x, label: "#" + x }))]}
+          />
+        )}
         <Select
           label={t("wong.g.colorBy")}
           value={color}
@@ -113,7 +130,11 @@ export function GraphPage() {
         })}
       </div>
       <div className="wong-graph">
-        {error && <div className="error" style={{ margin: 16 }}>{t("common.error", { why: error })}</div>}
+        {error && (
+          <div className="error" style={{ margin: 16 }}>
+            {t("common.error", { why: error })}
+          </div>
+        )}
         {!data && !error && <Skeleton rows={6} />}
         <canvas ref={canvas} tabIndex={0} role="img" aria-label={t("wong.g.aria", { n: data?.nodes.length || 0 })} />
       </div>

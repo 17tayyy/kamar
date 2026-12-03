@@ -36,7 +36,10 @@ export function defaultOf(o: SettingOption, lang: Lang, w: Words): string {
 
 // plain is a text for searching: lowercase, without accents.
 export function plain(s: string): string {
-  return s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  return s
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
 }
 
 // Found is what the search of Settings finds: the settings that have every word, in their name, what they do or their
@@ -51,9 +54,7 @@ export function search(options: SettingOption[], pages: { id: string; label: str
   if (!words.length) return { options: [], pages: [] };
   const has = (text: string) => words.every((w) => plain(text).includes(w));
   const label = (o: SettingOption) => textOf(o, lang).label;
-  const scored = options
-    .filter((o) => has([label(o), textOf(o, lang).desc, o.key, o.key.replace(/[._]/g, " ")].join(" ")))
-    .map((o) => ({ o, score: has(label(o)) ? 0 : 1 }));
+  const scored = options.filter((o) => has([label(o), textOf(o, lang).desc, o.key, o.key.replace(/[._]/g, " ")].join(" "))).map((o) => ({ o, score: has(label(o)) ? 0 : 1 }));
   scored.sort((a, b) => a.score - b.score);
   return { options: scored.map((x) => x.o), pages: pages.filter((p) => has(p.label)).map((p) => p.id) };
 }

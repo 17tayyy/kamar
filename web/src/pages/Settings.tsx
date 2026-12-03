@@ -168,7 +168,12 @@ function reveal(key: string, tries = 40) {
 // SettingsSearch finds settings and pages by their words; picking one opens its page at it.
 function SettingsSearch({ q, setQ, onPick }: { q: string; setQ: (q: string) => void; onPick?: () => void }) {
   const { data: options } = useData<SettingOption[]>("/settings/options");
-  const found = search(options || [], allPages.map((p) => ({ id: p.id, label: pageLabel(p.label) })), q, lang);
+  const found = search(
+    options || [],
+    allPages.map((p) => ({ id: p.id, label: pageLabel(p.label) })),
+    q,
+    lang,
+  );
   const go = (page: string, key?: string) => {
     navigate("/settings/" + page + (key ? "#" + anchor(key) : ""));
     if (key) reveal(key);
@@ -300,7 +305,9 @@ function Opt({ k, children, wide, also }: { k: string; children: ReactNode; wide
   return (
     <Field id={anchor(k)} label={text?.label || k} desc={text?.desc} note={o && t("opt.default", { value: defaultOf(o, lang, words()) })} wide={wide}>
       {children}
-      {also?.map((a) => <span key={a} id={anchor(a)} className="set-anchor" />)}
+      {also?.map((a) => (
+        <span key={a} id={anchor(a)} className="set-anchor" />
+      ))}
     </Field>
   );
 }
@@ -697,17 +704,18 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
       <div className="boxed set-fields">
         {n.kinds.map((k) => (
           <Field key={k} label={t(("notify.kind." + k) as Key)} desc={t(("notify.kind." + k + "Desc") as Key)}>
-            <input
-              type="checkbox"
-              className="check"
-              checked={!n.off.includes(k)}
-              onChange={(e) => put({ off: e.target.checked ? n.off.filter((x) => x !== k) : [...n.off, k] })}
-            />
+            <input type="checkbox" className="check" checked={!n.off.includes(k)} onChange={(e) => put({ off: e.target.checked ? n.off.filter((x) => x !== k) : [...n.off, k] })} />
           </Field>
         ))}
         <Opt k="notify.summary">
           <span className="release-weekly">
-            <input type="checkbox" className="check" checked={summaryOn} aria-label={t("notify.summary")} onChange={(e) => put({ summary: e.target.checked ? summaryAt : "off" })} />
+            <input
+              type="checkbox"
+              className="check"
+              checked={summaryOn}
+              aria-label={t("notify.summary")}
+              onChange={(e) => put({ summary: e.target.checked ? summaryAt : "off" })}
+            />
             <input
               type="time"
               className="input summary-time"
@@ -1075,13 +1083,7 @@ function KeyRow({ name, k, save, open }: { name: string; k: KeyState; save: Save
         <span className="lines">
           <span className="title">{info.title}</span>
           <span className="sub wrap">
-            {k.state === "saved"
-              ? k.who
-                ? t("settings.keyWho", { who: k.who })
-                : t("settings.keyOk")
-              : k.state === "missing"
-                ? t(info.desc as any)
-                : k.problem}
+            {k.state === "saved" ? (k.who ? t("settings.keyWho", { who: k.who }) : t("settings.keyOk")) : k.state === "missing" ? t(info.desc as any) : k.problem}
           </span>
         </span>
         <span className="end">
@@ -1096,10 +1098,7 @@ function KeyRow({ name, k, save, open }: { name: string; k: KeyState; save: Save
             </button>
           )}
           {!editing && k.state !== "missing" && (
-            <button
-              className="btn quiet"
-              onClick={() => later(t("settings.keyRemoving", { name: info.title }), () => save("/settings/keys", { name, remove: true }))}
-            >
+            <button className="btn quiet" onClick={() => later(t("settings.keyRemoving", { name: info.title }), () => save("/settings/keys", { name, remove: true }))}>
               {t("common.remove")}
             </button>
           )}
@@ -1288,7 +1287,11 @@ function ThisComputer({ machines }: { machines?: Machine[] }) {
           {cancels < 0 ? t("where.thisBusySome") : tn("where.thisBusy", cancels)}
         </div>
       )}
-      {state.enabled && error && <div className="error" style={{ margin: "0 14px 12px" }}>{error}</div>}
+      {state.enabled && error && (
+        <div className="error" style={{ margin: "0 14px 12px" }}>
+          {error}
+        </div>
+      )}
     </div>
   );
 }
@@ -1398,13 +1401,25 @@ function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
         <NumberOpt k="librarian.notes_per_day" now={lib.notes_per_day} lo={1} hi={200} set={(n) => put({ librarian: { ...lib, notes_per_day: n } })} />
         <NumberOpt k="librarian.idle_weeks" now={lib.idle_weeks} lo={2} hi={104} set={(n) => put({ librarian: { ...lib, idle_weeks: n } })} />
         <NumberOpt k="prompt_notes.min_score" now={notes.min_score} lo={2} hi={50} step={0.5} whole={false} set={(n) => put({ prompt_notes: { ...notes, min_score: n } })} />
-        <NumberOpt k="prompt_notes.best_share" now={Math.round(notes.best_share * 100)} lo={10} hi={100} step={5}
-          set={(n) => put({ prompt_notes: { ...notes, best_share: n / 100 } })} />
+        <NumberOpt
+          k="prompt_notes.best_share"
+          now={Math.round(notes.best_share * 100)}
+          lo={10}
+          hi={100}
+          step={5}
+          set={(n) => put({ prompt_notes: { ...notes, best_share: n / 100 } })}
+        />
         <Opt k="note_use.search_off">
           <input type="checkbox" className="check" checked={use.search_off} onChange={(e) => put({ note_use: { ...use, search_off: e.target.checked } })} />
         </Opt>
-        <NumberOpt k="note_use.search_weight" now={Math.round(use.search_weight * 100)} lo={1} hi={50} disabled={use.search_off}
-          set={(n) => put({ note_use: { ...use, search_weight: n / 100 } })} />
+        <NumberOpt
+          k="note_use.search_weight"
+          now={Math.round(use.search_weight * 100)}
+          lo={1}
+          hi={50}
+          disabled={use.search_off}
+          set={(n) => put({ note_use: { ...use, search_weight: n / 100 } })}
+        />
         <NumberOpt k="note_use.unused_weeks" now={use.unused_weeks} lo={1} hi={52} set={(n) => put({ note_use: { ...use, unused_weeks: n } })} />
         <NumberOpt k="note_use.repeat_score" now={use.repeat_score} lo={10} hi={500} step={5} set={(n) => put({ note_use: { ...use, repeat_score: n } })} />
         <NumberOpt k="note_use.half_life_weeks" now={use.half_life_weeks} lo={1} hi={104} set={(n) => put({ note_use: { ...use, half_life_weeks: n } })} />
@@ -1444,7 +1459,17 @@ function NumberOpt(p: { k: string; now: number; lo: number; hi: number; step?: n
 
 // TextOpt is a setting the user writes, saved once they leave the field when ok takes it; a full one takes the width
 // of its control, for values longer than a number.
-function TextOpt(p: { k: string; now: string; type?: string; placeholder?: string; mono?: boolean; full?: boolean; disabled?: boolean; ok?: (v: string) => boolean; set: (v: string) => void }) {
+function TextOpt(p: {
+  k: string;
+  now: string;
+  type?: string;
+  placeholder?: string;
+  mono?: boolean;
+  full?: boolean;
+  disabled?: boolean;
+  ok?: (v: string) => boolean;
+  set: (v: string) => void;
+}) {
   const [draft, setDraft] = useState<string>();
   return (
     <Opt k={p.k}>
@@ -1496,11 +1521,7 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
               value={a.fallback}
               onChange={(v) => put({ fallback: v })}
               label={t("factory.fallback")}
-              options={[
-                { value: "", label: t("factory.fallbackNone") },
-                { value: "server", label: t("start.server") },
-                ...others.map((m) => ({ value: m.name, label: m.name })),
-              ]}
+              options={[{ value: "", label: t("factory.fallbackNone") }, { value: "server", label: t("start.server") }, ...others.map((m) => ({ value: m.name, label: m.name }))]}
             />
           </Opt>
         </div>
@@ -1562,8 +1583,7 @@ const efforts = ["low", "medium", "high", "xhigh", "max"];
 
 // AgentRuns is the model and effort each of kamar's agents runs with, folded under Advanced.
 function AgentRuns({ s, save }: { s: SettingsData; save: Save }) {
-  const put = (name: string, next: Partial<AgentRun>) =>
-    save("/settings", { agents: { ...s.agents, [name]: { ...s.agents[name], ...next } } }, t("settings.saved"));
+  const put = (name: string, next: Partial<AgentRun>) => save("/settings", { agents: { ...s.agents, [name]: { ...s.agents[name], ...next } } }, t("settings.saved"));
   return (
     <Advanced n={agentNames.length * 2}>
       {agentNames.map((name) => {
@@ -1662,11 +1682,7 @@ function AutoMergeSection({ s }: { s: SettingsData }) {
             <GitMerge size={15} className="lead faint" />
             <span className="lines">
               <span className="title">{r.name}</span>
-              <span className="sub">
-                {r.automerge === "safe"
-                  ? t("settings.automergeOn", { lines: r.automerge_lines || s.automerge.lines })
-                  : t("settings.automergeOff")}
-              </span>
+              <span className="sub">{r.automerge === "safe" ? t("settings.automergeOn", { lines: r.automerge_lines || s.automerge.lines }) : t("settings.automergeOff")}</span>
             </span>
             <span className="end">
               <span className={"tag" + (r.automerge === "safe" ? "" : " faint")}>{r.automerge === "safe" ? t("opt.on") : t("opt.off")}</span>
@@ -1769,7 +1785,12 @@ function ConnectOther() {
               className="icon-btn"
               title={t("task.resumeCopy")}
               aria-label={t("task.resumeCopy")}
-              onClick={() => navigator.clipboard?.writeText(command).then(() => toast(t("task.resumeCopied")), () => {})}
+              onClick={() =>
+                navigator.clipboard?.writeText(command).then(
+                  () => toast(t("task.resumeCopied")),
+                  () => {},
+                )
+              }
             >
               <Copy size={13} />
             </button>
@@ -1952,7 +1973,10 @@ function DiffSection({ s, save }: { s: SettingsData; save: Save }) {
   const commitGen = () => {
     setGen(undefined);
     if (gen === undefined) return;
-    const next = gen.split("\n").map((g) => g.trim()).filter(Boolean);
+    const next = gen
+      .split("\n")
+      .map((g) => g.trim())
+      .filter(Boolean);
     if (next.join("\n") !== s.generated.join("\n")) save("/settings", { generated: next }, t("settings.saved"));
   };
   return (

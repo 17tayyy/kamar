@@ -169,13 +169,21 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
                     </>
                   )}
                 </div>
-                {it.kind === "note" ? <NoteText note={it.note || ""} summary={it.task || ""} /> : it.kind === "issue" ? it.body && <Text text={it.body} /> : it.task && <Text text={it.task} />}
+                {it.kind === "note" ? (
+                  <NoteText note={it.note || ""} summary={it.task || ""} />
+                ) : it.kind === "issue" ? (
+                  it.body && <Text text={it.body} />
+                ) : (
+                  it.task && <Text text={it.task} />
+                )}
                 {it.assumed && (
                   <div className="p-assumed">
                     <b>{t("proposal.assumed")}</b> {it.assumed}
                   </div>
                 )}
-                {!open && !rejecting && (it.kept ? <Receipt id={it.task_id} outcome={it.outcome} url={it.url} tasks={tasks} /> : <div className="receipt faint">{t("proposal.dropped")}</div>)}
+                {!open &&
+                  !rejecting &&
+                  (it.kept ? <Receipt id={it.task_id} outcome={it.outcome} url={it.url} tasks={tasks} /> : <div className="receipt faint">{t("proposal.dropped")}</div>)}
               </div>
             </div>
           );

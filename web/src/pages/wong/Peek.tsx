@@ -120,8 +120,7 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                 <p>
                   {t("cb.learnedTask", { task: "\u0000" }).split("\u0000")[0]}
                   <a {...link("/tasks/" + n.learned.task)}>{taskLabel(n.learned)}</a>
-                  {t("cb.learnedTask", { task: "\u0000" }).split("\u0000")[1]}{" "}
-                  {n.learned.outcome === "kept" ? t("cb.keptByReviewer") : t("cb.acceptedByYou")}
+                  {t("cb.learnedTask", { task: "\u0000" }).split("\u0000")[1]} {n.learned.outcome === "kept" ? t("cb.keptByReviewer") : t("cb.acceptedByYou")}
                   {n.learned.why && <span className="cb-why">{n.learned.why}</span>}
                 </p>
               </div>
@@ -205,8 +204,7 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                 <CircleAlert size={15} />
                 <p>
                   <b>{t("cb.mark.old")}.</b> {findings[0].deploy ? t("upkeep.deploy") : findingText(findings[0].message)}
-                  {findings.length > 1 && <> {t("cb.andMore", { n: findings.length - 1 })}</>}{" "}
-                  <a {...link(pagePath(path))}>{t("cb.openPage")}</a>
+                  {findings.length > 1 && <> {t("cb.andMore", { n: findings.length - 1 })}</>} <a {...link(pagePath(path))}>{t("cb.openPage")}</a>
                 </p>
               </div>
             )}
@@ -216,7 +214,17 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                 <KindChip kind={n.kind} />
               </dd>
               <dt>{t("wong.tags")}</dt>
-              <dd className="cb-tags">{n.tags?.length ? n.tags.map((x) => <span key={x} className="cb-tag">{x}</span>) : <span className="faint">{t("wong.none")}</span>}</dd>
+              <dd className="cb-tags">
+                {n.tags?.length ? (
+                  n.tags.map((x) => (
+                    <span key={x} className="cb-tag">
+                      {x}
+                    </span>
+                  ))
+                ) : (
+                  <span className="faint">{t("wong.none")}</span>
+                )}
+              </dd>
               <dt>{t("cb.givenTo")}</dt>
               <dd>{givenTo(data.applies_to, data.scope)}</dd>
               <dt>{t("wong.sources")}</dt>
@@ -225,7 +233,13 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
               </dd>
             </dl>
             <hr className="cb-rule" />
-            {raw ? <pre className="cb-raw">{data.content}</pre> : <div className="answer cb-text"><Markdown text={linked(data.body ?? data.content)} /></div>}
+            {raw ? (
+              <pre className="cb-raw">{data.content}</pre>
+            ) : (
+              <div className="answer cb-text">
+                <Markdown text={linked(data.body ?? data.content)} />
+              </div>
+            )}
           </>
         )}
       </div>

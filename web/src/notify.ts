@@ -33,10 +33,7 @@ let registered: Promise<ServiceWorkerRegistration | undefined> | undefined;
 // worker registers kamar's service worker, once.
 export function worker(): Promise<ServiceWorkerRegistration | undefined> {
   if (!registered) {
-    registered =
-      "serviceWorker" in navigator && window.isSecureContext
-        ? navigator.serviceWorker.register("/sw.js").catch(() => undefined)
-        : Promise.resolve(undefined);
+    registered = "serviceWorker" in navigator && window.isSecureContext ? navigator.serviceWorker.register("/sw.js").catch(() => undefined) : Promise.resolve(undefined);
   }
   return registered;
 }
@@ -146,7 +143,9 @@ export function startNotices() {
   window.addEventListener("blur", () => say());
   window.addEventListener("pagehide", () => {
     last = undefined;
-    fetch("/api/presence", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"visible":false}', credentials: "same-origin", keepalive: true }).catch(() => {});
+    fetch("/api/presence", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"visible":false}', credentials: "same-origin", keepalive: true }).catch(
+      () => {},
+    );
   });
   window.setInterval(() => looking() && say(true), 20_000);
   say(true);

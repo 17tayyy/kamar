@@ -199,8 +199,7 @@ export function Review({ inbox }: { inbox: InboxData }) {
     [review, kept.split, waits],
   );
   const now = new Set(inbox.waits.map((w) => w.key));
-  const goneElsewhere = (d: ReviewDecision) =>
-    loaded && !kept.outcomes[idOf(d)] && (d.part ? !pending(questionOf(d, inbox.waits)) : d.items.every((id) => !now.has(id)));
+  const goneElsewhere = (d: ReviewDecision) => loaded && !kept.outcomes[idOf(d)] && (d.part ? !pending(questionOf(d, inbox.waits)) : d.items.every((id) => !now.has(id)));
   const decided = (d: ReviewDecision) => !!kept.outcomes[idOf(d)] || goneElsewhere(d);
   const done = queue.filter(decided).length;
   const current = queue[Math.min(at, Math.max(queue.length - 1, 0))];
@@ -285,7 +284,11 @@ export function Review({ inbox }: { inbox: InboxData }) {
             const failed = targets.find((w) => w.key === e.item);
             const name = failed ? titleOf(failed) : e.item;
             changed();
-            throw new Error(e.done.length ? t("inboxReview.partly", { n: e.done.length, of: targets.length, what: name, why: e.message }) : t("inboxReview.failedOn", { what: name, why: e.message }));
+            throw new Error(
+              e.done.length
+                ? t("inboxReview.partly", { n: e.done.length, of: targets.length, what: name, why: e.message })
+                : t("inboxReview.failedOn", { what: name, why: e.message }),
+            );
           }
           throw e;
         }
@@ -553,9 +556,12 @@ function TagsOf({ d, waits, position, of }: { d: ReviewDecision; waits: Map<stri
   if (ws.length > 1 && ws.every((x) => x.kind === "pull")) {
     const authors = new Set(ws.map((x) => (x.kind === "pull" ? x.pull.author : "")));
     const repos = new Set(ws.map((x) => shortRepo(x.repo || "")));
-    kind = (authors.size === 1 ? t("inboxReview.kind.batchBy", { n: ws.length, who: [...authors][0] }) : t("inboxReview.kind.batch", { n: ws.length })) + (repos.size === 1 ? " · " + [...repos][0] : "");
+    kind =
+      (authors.size === 1 ? t("inboxReview.kind.batchBy", { n: ws.length, who: [...authors][0] }) : t("inboxReview.kind.batch", { n: ws.length })) +
+      (repos.size === 1 ? " · " + [...repos][0] : "");
   } else if (ws.length > 1) kind = t("inboxReview.kind.many", { n: ws.length });
-  else if (w?.kind === "pull") kind = w.pull.task ? t("inboxReview.kind.pullMine", { n: w.pull.pull.split("#")[1] }) : t("inboxReview.kind.pull", { who: w.pull.author, n: w.pull.pull.split("#")[1] });
+  else if (w?.kind === "pull")
+    kind = w.pull.task ? t("inboxReview.kind.pullMine", { n: w.pull.pull.split("#")[1] }) : t("inboxReview.kind.pull", { who: w.pull.author, n: w.pull.pull.split("#")[1] });
   else if (w) kind = t(("inboxReview.kind." + w.kind) as Key) + (w.repo ? " · " + shortRepo(w.repo) : "");
   const task = w?.kind === "pull" ? w.pull.task : w?.kind === "ask" || w?.kind === "task" ? w.task.id : undefined;
   return (
@@ -712,17 +718,7 @@ function DecisionCard({
 }
 
 // Finished is the end of a review: what it came to, and the drafts that wait to be published.
-function Finished({
-  queue,
-  kept,
-  waits,
-  now,
-}: {
-  queue: ReviewDecision[];
-  kept: Kept;
-  waits: Map<string, Wait>;
-  now: Wait[];
-}) {
+function Finished({ queue, kept, waits, now }: { queue: ReviewDecision[]; kept: Kept; waits: Map<string, Wait>; now: Wait[] }) {
   // The review comments that wait for the user's OK on the pull requests of the review, which their page publishes.
   const pulls = new Set(queue.flatMap((d) => waitsOf(d, waits).flatMap((w) => (w.kind === "pull" ? [w.pull.pull] : w.kind === "decisions" ? [w.decisions.pull] : []))));
   const drafts = now.flatMap((w) =>

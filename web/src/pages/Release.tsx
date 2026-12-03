@@ -76,7 +76,11 @@ export function Release({ owner, name, tag }: { owner: string; name: string; tag
         )}
       </Topbar>
       <div className="scroll">
-        {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
+        {error && (
+          <div className="error" style={{ margin: 14 }}>
+            {t("common.error", { why: error })}
+          </div>
+        )}
         {!data && !error && <Skeleton />}
         {data && (
           <div className="release-page">
@@ -199,7 +203,12 @@ function Compare({ repo, name, at }: { repo: string; name: string; at: string })
         {t("release.compare")}
         <Select value={from} onChange={setFrom} placeholder={t("release.compareWith")} options={older.map((r) => ({ value: r.name, label: r.name }))} />
         {base && (
-          <a className="link compare-link" href={`https://github.com/${repo}/compare/${encodeURIComponent(base.name)}...${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">
+          <a
+            className="link compare-link"
+            href={`https://github.com/${repo}/compare/${encodeURIComponent(base.name)}...${encodeURIComponent(name)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
             {t("release.compareOnGitHub")}
           </a>
         )}

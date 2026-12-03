@@ -1,4 +1,20 @@
-import { MessageSquare, ChevronRight, CircleCheck, ExternalLink, FileCode2, GitCommitHorizontal, GitMerge, GitCompareArrows, Hand, History, ListChecks, LoaderCircle, Rocket, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  MessageSquare,
+  ChevronRight,
+  CircleCheck,
+  ExternalLink,
+  FileCode2,
+  GitCommitHorizontal,
+  GitMerge,
+  GitCompareArrows,
+  Hand,
+  History,
+  ListChecks,
+  LoaderCircle,
+  Rocket,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, useData, type AutoMerge, type PullLine, type PullQuestions, type PullView, type Risk } from "../api";
 import { Diffstat } from "../components/Diffstat";
@@ -213,7 +229,9 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
     return (
       <>
         <Topbar crumbs={crumbs} back="/pulls" />
-        <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>
+        <div className="error" style={{ margin: 18 }}>
+          {t("common.error", { why: error })}
+        </div>
       </>
     );
   if (!p) return <Topbar crumbs={crumbs} back="/pulls" />;
@@ -513,9 +531,7 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
               </Prop>
               <Prop label={t("prop.repo")}>{repo}</Prop>
               {activity && (
-                <Prop label={t("pull.ci")}>
-                  {activity.checks_forbidden ? <span className="faint">{t("pull.checksForbidden")}</span> : <Checks checks={activity.checks} />}
-                </Prop>
+                <Prop label={t("pull.ci")}>{activity.checks_forbidden ? <span className="faint">{t("pull.checksForbidden")}</span> : <Checks checks={activity.checks} />}</Prop>
               )}
               {activity && (
                 <Prop label={t("pull.reviews")}>
@@ -551,7 +567,13 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                 </Prop>
               )}
               <Prop label={t("prop.brief")}>
-                {p.brief_status === "fresh" ? <span className="mono faint">{p.brief?.read_commit.slice(0, 7)}</span> : <><BriefGlyph status={p.brief_status} /> {t(("pulls.brief." + p.brief_status) as any)}</>}
+                {p.brief_status === "fresh" ? (
+                  <span className="mono faint">{p.brief?.read_commit.slice(0, 7)}</span>
+                ) : (
+                  <>
+                    <BriefGlyph status={p.brief_status} /> {t(("pulls.brief." + p.brief_status) as any)}
+                  </>
+                )}
               </Prop>
             </div>
           </aside>

@@ -41,8 +41,24 @@ const langs: Record<string, Lang> = {
 };
 
 const byExt: Record<string, string> = {
-  go: "go", ts: "ts", tsx: "ts", js: "ts", jsx: "ts", mjs: "ts", cjs: "ts", py: "py", sh: "sh", bash: "sh", zsh: "sh", sql: "sql",
-  yml: "yaml", yaml: "yaml", toml: "yaml", json: "ts", css: "css", scss: "css",
+  go: "go",
+  ts: "ts",
+  tsx: "ts",
+  js: "ts",
+  jsx: "ts",
+  mjs: "ts",
+  cjs: "ts",
+  py: "py",
+  sh: "sh",
+  bash: "sh",
+  zsh: "sh",
+  sql: "sql",
+  yml: "yaml",
+  yaml: "yaml",
+  toml: "yaml",
+  json: "ts",
+  css: "css",
+  scss: "css",
 };
 
 export function langOf(path: string): Lang | undefined {

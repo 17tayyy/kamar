@@ -134,7 +134,14 @@ function Panel({ id }: { id: string }) {
         {task && !backlog && <div className="sp-note">{t("start.notBacklog")}</div>}
         <div className="seg sp-seg" role="radiogroup" aria-label={t("start.mode")}>
           {(["manual", "auto"] as const).map((m) => (
-            <button key={m} role="radio" aria-checked={start === m} className={start === m ? "on" : ""} disabled={!backlog || busy} onClick={() => start !== m && put({ start_mode: m })}>
+            <button
+              key={m}
+              role="radio"
+              aria-checked={start === m}
+              className={start === m ? "on" : ""}
+              disabled={!backlog || busy}
+              onClick={() => start !== m && put({ start_mode: m })}
+            >
               {t(m === "auto" ? "start.auto" : "start.manual")}
             </button>
           ))}
@@ -154,7 +161,13 @@ function Panel({ id }: { id: string }) {
               </span>
               <span className="sp-dep-state">{st.text}</span>
               {backlog && (
-                <button className="icon-btn" aria-label={t("start.removeAfter")} title={t("start.removeAfter")} disabled={busy} onClick={() => put({ after: after.filter((a) => a !== x) })}>
+                <button
+                  className="icon-btn"
+                  aria-label={t("start.removeAfter")}
+                  title={t("start.removeAfter")}
+                  disabled={busy}
+                  onClick={() => put({ after: after.filter((a) => a !== x) })}
+                >
                   <X size={13} />
                 </button>
               )}
@@ -223,4 +236,3 @@ export function StartChips({ task, outlook }: { task: TaskLine; outlook?: Outloo
     </>
   );
 }
-

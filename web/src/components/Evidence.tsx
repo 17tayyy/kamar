@@ -9,7 +9,21 @@ import { Thumb, Viewer } from "./Viewer";
 // Evidence shows what a task's agent left when it tried its change: its screenshots and videos in a grid that opens
 // them in the viewer, its log.md as Markdown and any other text it left as it is, html and svg too, each read from
 // kamar with the device's session.
-export function Evidence({ task, round, tried, files, dropped, flattened }: { task: string; round: number; tried?: boolean; files?: EvidenceFile[]; dropped?: string[]; flattened?: string[] }) {
+export function Evidence({
+  task,
+  round,
+  tried,
+  files,
+  dropped,
+  flattened,
+}: {
+  task: string;
+  round: number;
+  tried?: boolean;
+  files?: EvidenceFile[];
+  dropped?: string[];
+  flattened?: string[];
+}) {
   const [open, setOpen] = useState<number>();
   const url = (name: string) => `/api/tasks/${encodeURIComponent(task)}/evidence/${round}/${encodeURIComponent(name)}`;
   const media = sequence(files);
@@ -59,7 +73,10 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
     let live = true;
     fetch(url, { credentials: "same-origin" })
       .then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText))))
-      .then((body) => live && setText(body), () => live && setFailed(true));
+      .then(
+        (body) => live && setText(body),
+        () => live && setFailed(true),
+      );
     return () => {
       live = false;
     };
@@ -71,13 +88,7 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
       <div className="evidence-log-head faint mono">
         {json && <FileJson size={12} />} {name}
       </div>
-      {failed ? (
-        <div className="faint">{t("evidence.unreadable")}</div>
-      ) : text === undefined ? null : plain ? (
-        <pre className="gate-output">{text}</pre>
-      ) : (
-        <Markdown text={text} />
-      )}
+      {failed ? <div className="faint">{t("evidence.unreadable")}</div> : text === undefined ? null : plain ? <pre className="gate-output">{text}</pre> : <Markdown text={text} />}
     </div>
   );
 }

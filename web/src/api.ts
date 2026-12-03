@@ -995,7 +995,11 @@ export interface LiveEvent {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public data?: Record<string, unknown>) {
+  constructor(
+    public status: number,
+    message: string,
+    public data?: Record<string, unknown>,
+  ) {
     super(message);
   }
 }
@@ -1052,7 +1056,14 @@ const live = {
       this.set(false);
       if (source.readyState === EventSource.CLOSED) {
         this.source = null;
-        window.setTimeout(() => api("/me").then(() => this.start(), () => window.setTimeout(() => this.start(), 5000)), 1000);
+        window.setTimeout(
+          () =>
+            api("/me").then(
+              () => this.start(),
+              () => window.setTimeout(() => this.start(), 5000),
+            ),
+          1000,
+        );
       }
     };
     source.onmessage = (m) => {
