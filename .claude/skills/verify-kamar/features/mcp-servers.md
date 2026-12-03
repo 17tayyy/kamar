@@ -35,7 +35,7 @@ Preconditions:
 - **It waits for the secret.** `$V mcp add-on-server add_task '{"repo":"demo","task":"Fix the error ERR-1","start":true}'`
   gives `T`; `$V cli t-waits -- kamar task $T` says `waiting`, and `$RUN/agent/` has no call. In the web:
   `goto=/tasks/$T "expect=.secret-form::TRACKER_TOKEN" "expect=.secret-form::The MCP server tracker of this repository needs it." shot=waits`.
-- **Give it.** In the same journey, `"fill=.secret-form input[type=password]::$(cat $RUN/mcp/token)" "click=.secret-form button.primary" "expect=.props::Open pull request::60"`.
+- **Give it.** In the same journey, `"fill=.secret-form input[type=password]::$(cat $RUN/mcp/token)" "click=.secret-form button.primary" "expect=.tk-band::Open its draft pull request::60"`.
 - **The call.** `mcp-server.log` has `initialize`, `tools/list` and `tools/call ... tool=read_error` with
   `authorization=ok` from `verify-kamar-double`; `$RUN/agent/mcp-file-<n>` says the config was in
   `server/data/mcp/<pid>-$T.json`, mode 600, folder 700, outside the worktree, with `mcp__tracker` in `allowed`, and

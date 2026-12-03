@@ -29,7 +29,7 @@ Preconditions:
 - **List.** `$V browse pr goto=/pulls "expect=.scroll::Greet in Spanish" "expect=.scroll::Greet in uppercase" shot=list`.
 - **Brief.** Continue with `"click=a[href=\"/pulls/verify-kamar-seed/demo/7\"]" url=/pulls/verify-kamar-seed/demo/7 "expect=h1::Greet in Spanish" "expect=.scroll::The users speak Spanish." "expect=.scroll::scripts that read the greeting expect hello" "expect=.scroll::Greet in uppercase" shot=brief`.
   The brief shows the summary, why, one thing to check, a Medium and a Low risk, and #8 under the files it shares.
-- **To the task and back.** Continue with `"click=.props a[href^=\"/tasks/\"]" "expect=h1::Greet in Spanish" "click=.props a[href=\"/pulls/verify-kamar-seed/demo/7\"]" url=/pulls/verify-kamar-seed/demo/7 shot=back`.
+- **To the task and back.** Continue with `"click=.props a[href^=\"/tasks/\"]" "expect=h1::Greet in Spanish" "click=.tk-where a[href=\"/pulls/verify-kamar-seed/demo/7\"]" url=/pulls/verify-kamar-seed/demo/7 shot=back`.
 - **No brief.** `$V browse pr-8 goto=/pulls/verify-kamar-seed/demo/8 "expect=h1::Greet in uppercase" shot=no-brief`.
 - **Terminal.** `$V cli prs -- kamar prs` lists #7 with its summary and `touches the same files as #8`, and #8 with
   `no brief yet`; `$V cli pr-7 -- kamar pr verify-kamar-seed/demo#7` shows the brief whole.

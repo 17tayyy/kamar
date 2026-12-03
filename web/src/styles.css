@@ -12339,10 +12339,530 @@ button.ib-proof:hover {
   fill: color-mix(in oklch, var(--green) 18%, transparent);
 }
 
-.tk-meta {
-  margin-left: 2px;
+/* A task's page: its top, with where it is and the band of what to decide, and its tabs */
+
+.tk-page {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 28px 40px 72px;
+}
+
+.tk-page.tk-fill {
+  flex: none;
+  padding-bottom: 0;
+}
+
+.tk-top h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: var(--w-semi);
+  letter-spacing: -0.022em;
+  line-height: 1.3;
+}
+
+.tk-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-bottom: 18px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.tk-where-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tk-where-item.strong {
+  color: var(--text-2);
+}
+
+.tk-where .tk-branch {
+  overflow: hidden;
+  max-width: 340px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-band {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--elev);
+  box-shadow: var(--shadow-card), var(--inset);
+}
+
+.tk-band-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.tk-band-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.tk-band-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: var(--w-semi);
+  line-height: 1.35;
+}
+
+.tk-band-title svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.tk-band-title.green svg {
+  color: var(--green);
+}
+
+.tk-band-title.purple svg {
+  color: var(--purple);
+}
+
+.tk-band-title.red svg {
+  color: var(--red);
+}
+
+.tk-band-title.yellow svg {
+  color: var(--yellow);
+}
+
+.tk-band-title.accent svg {
+  color: var(--accent);
+}
+
+.tk-band-title.gray svg {
+  color: var(--text-3);
+}
+
+.tk-band-what {
+  margin: 3px 0 0 24px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.tk-band-why {
+  color: var(--text);
+}
+
+.tk-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0 24px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.tk-warn-text {
+  color: var(--orange);
+}
+
+.tk-band-acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 60%;
+}
+
+.tk-band-acts .pa-actions {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin-top: 0;
+}
+
+.tk-band-acts .start-where {
+  display: flex;
+}
+
+.tk-band-acts .sp-next {
+  margin: 0;
+}
+
+.tk-band-below {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: var(--hair) solid var(--line);
+}
+
+.tk-band-below > .block.next {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.tk-band-below .next .go-on .btn,
+.tk-band-below .go-on .btn {
+  align-self: flex-end;
+  width: auto;
+}
+
+.tk-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 22px;
+  overflow-x: auto;
+  border-bottom: var(--hair) solid var(--line);
+  scrollbar-width: none;
+}
+
+.tk-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tk-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: calc(-1 * var(--hair));
+  padding: 9px 10px 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition: color var(--d2) var(--ease);
+}
+
+.tk-tab:hover {
+  color: var(--text);
+  transition-duration: 0s;
+}
+
+.tk-tab.on {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+
+.tk-tab-n {
   color: var(--text-3);
   font-size: 12px;
+  font-weight: normal;
+}
+
+.tk-tab-n svg {
+  display: block;
+  color: var(--yellow);
+}
+
+.tk-body {
+  max-width: 780px;
+  padding-top: 26px;
+}
+
+.tk-body.wide {
+  max-width: none;
+}
+
+.tk-body > :first-child,
+.tk-body > .tk-section:first-child > .block-title:first-child {
+  margin-top: 0;
+}
+
+.tk-sum {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: 40px;
+}
+
+.tk-sum-block + .tk-sum-block,
+.tk-sum-main > .tk-report + .tk-sum-block {
+  margin-top: 30px;
+}
+
+.tk-sum-main > .tk-report .block-title {
+  margin-top: 0;
+}
+
+.tk-sum-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: var(--w-semi);
+}
+
+.tk-sum-n {
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.tk-sum-said {
+  color: var(--text-2);
+}
+
+.tk-points {
+  overflow: clip;
+}
+
+.tk-pt {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto 13px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  color: var(--text);
+  transition: background-color var(--d2) var(--ease);
+}
+
+.tk-pt + .tk-pt {
+  border-top: var(--hair) solid var(--line);
+}
+
+.tk-pt:hover {
+  background: var(--hover);
+  transition-duration: 0s;
+}
+
+.tk-pt-text {
+  overflow-wrap: anywhere;
+}
+
+.tk-pt-files {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tk-sum-side {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--sunk);
+}
+
+.tk-pend + .tk-pend {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: var(--hair) solid var(--line);
+}
+
+.tk-pend-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: var(--w-medium);
+}
+
+.tk-pend-link {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.tk-pend-none,
+.tk-sum-none {
+  margin: 0;
+}
+
+.tk-sum-none + .tk-asks {
+  margin-top: 16px;
+}
+
+.tk-sum-side .finding {
+  flex-wrap: wrap;
+}
+
+.tk-sum-side .finding-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tk-sum-side .finding-acts {
+  justify-content: flex-end;
+  width: 100%;
+  opacity: 1;
+}
+
+.tk-sum-side .learned-list {
+  margin-top: 8px;
+}
+
+.tk-fillpage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tk-sessionpage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin-top: 0;
+}
+
+.tk-sessionpage > .ch-page {
+  flex: 1;
+  min-width: 0;
+}
+
+.tk-session-toggle {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-bottom: var(--hair) solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--w-medium);
+  text-align: left;
+}
+
+.tk-session-toggle .num {
+  margin-left: auto;
+}
+
+.tk-session-chev {
+  transition: transform var(--d2) var(--ease);
+}
+
+.tk-session-toggle[aria-expanded="true"] .tk-session-chev {
+  transform: rotate(90deg);
+}
+
+.tk-session-side {
+  flex: none;
+  width: 300px;
+  overflow-y: auto;
+  padding: 0 18px 24px;
+  border-left: var(--hair) solid var(--line);
+}
+
+@media (max-width: 1080px) {
+  .tk-sum {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 28px;
+  }
+}
+
+@media (max-width: 820px) {
+  .tk-page {
+    padding: 18px 16px 40px;
+  }
+
+  .tk-where .tk-branch {
+    max-width: 100%;
+  }
+
+  /* On a phone the band piles up: where the task is, and under it what to do. */
+  .tk-band-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .tk-band-acts {
+    justify-content: flex-start;
+    max-width: none;
+  }
+
+  .tk-band-acts > .btn {
+    flex: 1;
+  }
+
+  .tk-band-acts .pa-actions {
+    flex-wrap: wrap;
+  }
+
+  .tk-tabs {
+    margin: 18px -16px 0;
+    padding: 0 12px;
+  }
+
+  .tk-sum {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  /* On a phone what does not wait for anything is left out, not shown empty. */
+  .tk-sum-side.none {
+    display: none;
+  }
+
+  .tk-pt {
+    grid-template-columns: 15px minmax(0, 1fr) auto;
+  }
+
+  .tk-pt > svg:last-child {
+    display: none;
+  }
+
+  /* On a phone the page's top scrolls away over the changes and the session, which take the whole height under it. */
+  .tk-fillpage {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .tk-fillpage > .cd,
+  .tk-fillpage > .cd-loading,
+  .tk-fillpage > .tk-sessionpage {
+    height: 100%;
+  }
+
+  /* On a phone the session takes the page, and what goes with it opens over it from a button. */
+  .tk-sessionpage {
+    flex-direction: column;
+  }
+
+  .tk-session-toggle {
+    display: flex;
+  }
+
+  .tk-session-side {
+    display: none;
+    width: auto;
+    max-height: 50vh;
+    padding: 0 16px 20px;
+    border-bottom: var(--hair) solid var(--line);
+    border-left: none;
+  }
+
+  .tk-session-side.open {
+    display: block;
+  }
+
+  .tk-session-side .tk-section:first-child > .block-title {
+    margin-top: 12px;
+  }
+
+  .tk-sessionpage > .ch-page {
+    order: 2;
+    min-height: 0;
+  }
+
+  /* While the page's top is in view the session's box would sit below the screen: it sticks to the bottom of what
+     shows, so that the user can write at once; once the top scrolled away it is where it always was. */
+  .tk-fillpage .tk-session .ch-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--panel);
+  }
 }
 
 .tk-asks .description {
@@ -12649,37 +13169,11 @@ details[open] > summary .tk-line-fold svg {
   color: var(--green);
 }
 
-.tk-next-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 4px 0 6px;
-  color: var(--text);
-  font-weight: var(--w-semi);
-}
 
-.tk-next-title svg {
-  flex: none;
-  color: var(--text-2);
-}
 
-.tk-next-title.purple svg {
-  color: var(--purple);
-}
 
-.tk-next-title.red svg {
-  color: var(--red);
-}
 
-.tk-next-what {
-  margin-bottom: 10px;
-  color: var(--text-2);
-}
 
-.tk-acts {
-  display: grid;
-  gap: 6px;
-}
 
 .go-on-why {
   margin: 2px 0 8px;
@@ -12793,9 +13287,6 @@ details[open] > summary .tk-line-fold svg {
   }
 }
 
-.tk-props .prop {
-  grid-template-columns: 112px minmax(0, 1fr);
-}
 
 /* Folding blocks: the parts of a task's review and of a pull request's page, folded to a title and a line */
 
@@ -12902,13 +13393,7 @@ details[open] > summary .tk-line-fold svg {
   margin: 16px 0 0;
 }
 
-.tk-next-here {
-  margin-bottom: 8px;
-}
 
-.tk-next-here .block + .block {
-  margin-top: 12px;
-}
 
 .block-title + .tk-none {
   margin-top: 0;
@@ -12920,57 +13405,13 @@ details[open] > summary .tk-line-fold svg {
   border-top: var(--hair) solid var(--line);
 }
 
-.tk-state {
-  margin: 0 0 18px;
-  color: var(--text-2);
-  line-height: 1.5;
-}
 
-.tk-state > .status-icon {
-  display: inline-block;
-  margin-right: 2px;
-  vertical-align: -2px;
-}
 
-.tk-state .strong,
-.tk-state b {
-  color: var(--text);
-  font-weight: var(--w-semi);
-}
 
-.tk-glance {
-  border-radius: 10px;
-  background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset);
-  overflow: clip;
-}
 
-.tk-glance-row {
-  display: grid;
-  grid-template-columns: 14px 92px minmax(0, 1fr) 13px;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 14px;
-  color: var(--text);
-}
 
-.tk-glance-row + .tk-glance-row {
-  border-top: var(--hair) solid var(--line);
-}
 
-.tk-glance-row:hover {
-  background: var(--hover);
-}
 
-.tk-glance-name {
-  font-weight: var(--w-medium);
-}
-
-.tk-glance-what {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .tk-gates {
   padding: 6px 14px;
@@ -13024,11 +13465,6 @@ details[open] > summary .tk-line-fold svg {
   font-weight: var(--w-medium);
 }
 
-@media (max-width: 820px) {
-  .tk-glance-row {
-    grid-template-columns: 14px 78px minmax(0, 1fr) 13px;
-  }
-}
 
 
 .crumbs-sub {
