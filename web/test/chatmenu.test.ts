@@ -37,8 +37,14 @@ test("the resume command is the session's, and nothing without one", () => {
 
 test("the pinned conversations go apart, each part in the order it came", () => {
   const { pinned, rest } = byPlace([chat({ id: "a" }), chat({ id: "b", pinned: true }), chat({ id: "c" }), chat({ id: "d", pinned: true })]);
-  assert.deepEqual(pinned.map((c) => c.id), ["b", "d"]);
-  assert.deepEqual(rest.map((c) => c.id), ["a", "c"]);
+  assert.deepEqual(
+    pinned.map((c) => c.id),
+    ["b", "d"],
+  );
+  assert.deepEqual(
+    rest.map((c) => c.id),
+    ["a", "c"],
+  );
 });
 
 test("a tool offers what it is about: the command, the file, the page, what it searched, else its input; and its output", () => {

@@ -120,17 +120,7 @@ export function BoxProvider({ box, sendFiles, dictation, children }: { box: Box;
 // kamar's to mention; files come with the clip, dropped or pasted; the microphone dictates where the browser turns
 // speech into text on the device. While Claude answers, a button stops it, and now says what Claude does or waits on.
 // While Claude waits on the user, onStop stops the turn beside Send.
-export function Composer({
-  placeholder,
-  now,
-  onStop,
-  tools,
-}: {
-  placeholder: string;
-  now?: BoxState;
-  onStop?: () => void;
-  tools?: ReactNode;
-}) {
+export function Composer({ placeholder, now, onStop, tools }: { placeholder: string; now?: BoxState; onStop?: () => void; tools?: ReactNode }) {
   const ctx = useContext(BoxContext)!;
   const { box, sendFiles } = ctx;
   const aui = useAui();

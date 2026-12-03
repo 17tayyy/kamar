@@ -1,4 +1,18 @@
-import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, ExternalLink, FileCode2, GitCommitHorizontal, MessageSquarePlus, Rows2, Search, Send, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Columns2,
+  ExternalLink,
+  FileCode2,
+  GitCommitHorizontal,
+  MessageSquarePlus,
+  Rows2,
+  Search,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { createContext, Fragment, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useData } from "../api";
 import { ago } from "../format";
@@ -68,7 +82,7 @@ interface Row {
 // split pairs each run of removed lines with the added lines that replaced it, for a side by side view.
 function split(ls: Line[]): Row[] {
   const rows: Row[] = [];
-  for (let i = 0; i < ls.length; ) {
+  for (let i = 0; i < ls.length;) {
     const l = ls[i];
     if (l.op === "hunk") {
       rows.push({ hunk: l.text });
@@ -343,7 +357,14 @@ const UnifiedRows = memo(function UnifiedRows({ ls, path, lang }: { ls: Line[]; 
 
 function UnifiedBlock({ ls, path, lang, cols }: { ls: Line[]; path: string; lang: ReturnType<typeof langOf>; cols: ReactNode }) {
   const wrap = useContext(WrapContext).unified;
-  const estimate = useMemo(() => tall(ls.map((l) => l.text), wrap), [ls, wrap]);
+  const estimate = useMemo(
+    () =>
+      tall(
+        ls.map((l) => l.text),
+        wrap,
+      ),
+    [ls, wrap],
+  );
   return (
     <Lazy estimate={estimate} table="cd-table unified" cols={cols}>
       {() => <UnifiedRows ls={ls} path={path} lang={lang} />}
@@ -416,7 +437,14 @@ const splitCols = (
 
 function SplitBlock({ rows, path, lang }: { rows: Row[]; path: string; lang: ReturnType<typeof langOf> }) {
   const wrap = useContext(WrapContext).split;
-  const estimate = useMemo(() => tall(rows.map((r) => r.hunk || ((r.left?.text.length || 0) > (r.right?.text.length || 0) ? r.left!.text : r.right?.text || "")), wrap), [rows, wrap]);
+  const estimate = useMemo(
+    () =>
+      tall(
+        rows.map((r) => r.hunk || ((r.left?.text.length || 0) > (r.right?.text.length || 0) ? r.left!.text : r.right?.text || "")),
+        wrap,
+      ),
+    [rows, wrap],
+  );
   return (
     <Lazy estimate={estimate} table="cd-table split" cols={splitCols}>
       {() => <SplitRows rows={rows} path={path} lang={lang} />}
@@ -526,7 +554,9 @@ const FileDiff = memo(function FileDiff({
             {t("changes.showBig", { n: ls.length })}
           </button>
         ) : (
-          <div className="cd-body" key={print}>{mode === "split" ? <Split ls={ls} path={f.path} /> : <Unified ls={ls} path={f.path} />}</div>
+          <div className="cd-body" key={print}>
+            {mode === "split" ? <Split ls={ls} path={f.path} /> : <Unified ls={ls} path={f.path} />}
+          </div>
         ))}
     </section>
   );
@@ -702,90 +732,90 @@ export function ChangesView({
   };
   return (
     <ReviewContext.Provider value={reviewState}>
-    <NearContext.Provider value={near}>
-    <WrapContext.Provider value={wrap}>
-    <div className={"cd" + (review ? " reviewing" : "")}>
-      <aside className="cd-tree">
-        <label className="cd-find">
-          <Search size={13} className="faint" />
-          <input placeholder={t("changes.find")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <div className="cd-progress faint">
-          {t("changes.progress", { n: seen, of: data.files.length })}
-          <span className="cd-bar">
-            <span style={{ width: (data.files.length ? (seen / data.files.length) * 100 : 0) + "%" }} />
-          </span>
-        </div>
-        <ul>
-          {files.map((f) => {
-            const i = f.path.lastIndexOf("/");
-            return (
-              <li key={f.path}>
-                <button onClick={() => go(f.path)} className={viewed[f.path] ? "viewed" : ""} title={changedSince(f) ? t("changes.changedSince") : f.path}>
-                  {viewed[f.path] ? <Check size={12} className="ok" /> : changedSince(f) ? <span className="cd-changed-dot" /> : <FileCode2 size={12} className="faint" />}
-                  <span className="name">{f.path.slice(i + 1)}</span>
-                  {i > 0 && <span className="dir faint">{f.path.slice(0, i)}</span>}
-                  <span className={"cd-status s-" + f.status}>{statusLetter[f.status] || "M"}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {data.commits.length > 0 && (
-          <div className="cd-commits">
-            <div className="cd-commits-head">
-              <GitCommitHorizontal size={13} /> {t("changes.commits")} <span className="faint">{data.commits.length}</span>
-            </div>
-            {data.commits.map((c) => (
-              <a key={c.sha} className="cd-commit" href={commitURL ? commitURL(c.sha) : undefined} target="_blank" rel="noreferrer" title={c.message}>
-                <span className="mono faint">{c.sha.slice(0, 7)}</span>
-                <span className="msg">{c.message.split("\n")[0]}</span>
-                <span className="faint who">
-                  {c.author} · {ago(c.date)}
+      <NearContext.Provider value={near}>
+        <WrapContext.Provider value={wrap}>
+          <div className={"cd" + (review ? " reviewing" : "")}>
+            <aside className="cd-tree">
+              <label className="cd-find">
+                <Search size={13} className="faint" />
+                <input placeholder={t("changes.find")} value={q} onChange={(e) => setQ(e.target.value)} />
+              </label>
+              <div className="cd-progress faint">
+                {t("changes.progress", { n: seen, of: data.files.length })}
+                <span className="cd-bar">
+                  <span style={{ width: (data.files.length ? (seen / data.files.length) * 100 : 0) + "%" }} />
                 </span>
-              </a>
-            ))}
+              </div>
+              <ul>
+                {files.map((f) => {
+                  const i = f.path.lastIndexOf("/");
+                  return (
+                    <li key={f.path}>
+                      <button onClick={() => go(f.path)} className={viewed[f.path] ? "viewed" : ""} title={changedSince(f) ? t("changes.changedSince") : f.path}>
+                        {viewed[f.path] ? <Check size={12} className="ok" /> : changedSince(f) ? <span className="cd-changed-dot" /> : <FileCode2 size={12} className="faint" />}
+                        <span className="name">{f.path.slice(i + 1)}</span>
+                        {i > 0 && <span className="dir faint">{f.path.slice(0, i)}</span>}
+                        <span className={"cd-status s-" + f.status}>{statusLetter[f.status] || "M"}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {data.commits.length > 0 && (
+                <div className="cd-commits">
+                  <div className="cd-commits-head">
+                    <GitCommitHorizontal size={13} /> {t("changes.commits")} <span className="faint">{data.commits.length}</span>
+                  </div>
+                  {data.commits.map((c) => (
+                    <a key={c.sha} className="cd-commit" href={commitURL ? commitURL(c.sha) : undefined} target="_blank" rel="noreferrer" title={c.message}>
+                      <span className="mono faint">{c.sha.slice(0, 7)}</span>
+                      <span className="msg">{c.message.split("\n")[0]}</span>
+                      <span className="faint who">
+                        {c.author} · {ago(c.date)}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </aside>
+            <div className="cd-main" ref={main}>
+              <div className="cd-bar-top">
+                {bar}
+                <div className="seg desktop-only" role="group" aria-label={t("changes.view")}>
+                  <button className={mode === "unified" ? "on" : ""} onClick={() => setMode("unified")}>
+                    <Rows2 size={13} /> {t("changes.unified")}
+                  </button>
+                  <button className={mode === "split" ? "on" : ""} onClick={() => setMode("split")}>
+                    <Columns2 size={13} /> {t("changes.split")}
+                  </button>
+                </div>
+                <button className="btn quiet" title={t("changes.openAll")} onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, false])))}>
+                  <ChevronsUpDown size={13} /> <span className="cd-label">{t("changes.openAll")}</span>
+                </button>
+                <button className="btn quiet" title={t("changes.closeAll")} onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, true])))}>
+                  <ChevronsDownUp size={13} /> <span className="cd-label">{t("changes.closeAll")}</span>
+                </button>
+              </div>
+              {files.map((f) => (
+                <FileDiff
+                  key={f.path}
+                  f={f}
+                  mode={narrow ? "unified" : mode}
+                  open={isOpen(f)}
+                  viewed={!!viewed[f.path]}
+                  changed={changedSince(f)}
+                  fold={fold}
+                  setOpen={setOpen}
+                  onViewed={mark}
+                  url={fileURL}
+                />
+              ))}
+              {files.length === 0 && <p className="faint cd-empty">{all.length || q ? t("changes.none") : t("changes.nothingYet")}</p>}
+              {review && reviewState && <ReviewBar review={review} state={reviewState} clear={() => saveComments([])} />}
+            </div>
           </div>
-        )}
-      </aside>
-      <div className="cd-main" ref={main}>
-        <div className="cd-bar-top">
-          {bar}
-          <div className="seg desktop-only" role="group" aria-label={t("changes.view")}>
-            <button className={mode === "unified" ? "on" : ""} onClick={() => setMode("unified")}>
-              <Rows2 size={13} /> {t("changes.unified")}
-            </button>
-            <button className={mode === "split" ? "on" : ""} onClick={() => setMode("split")}>
-              <Columns2 size={13} /> {t("changes.split")}
-            </button>
-          </div>
-          <button className="btn quiet" title={t("changes.openAll")} onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, false])))}>
-            <ChevronsUpDown size={13} /> <span className="cd-label">{t("changes.openAll")}</span>
-          </button>
-          <button className="btn quiet" title={t("changes.closeAll")} onClick={() => setClosed(Object.fromEntries(data.files.map((f) => [f.path, true])))}>
-            <ChevronsDownUp size={13} /> <span className="cd-label">{t("changes.closeAll")}</span>
-          </button>
-        </div>
-        {files.map((f) => (
-          <FileDiff
-            key={f.path}
-            f={f}
-            mode={narrow ? "unified" : mode}
-            open={isOpen(f)}
-            viewed={!!viewed[f.path]}
-            changed={changedSince(f)}
-            fold={fold}
-            setOpen={setOpen}
-            onViewed={mark}
-            url={fileURL}
-          />
-        ))}
-        {files.length === 0 && <p className="faint cd-empty">{all.length || q ? t("changes.none") : t("changes.nothingYet")}</p>}
-        {review && reviewState && <ReviewBar review={review} state={reviewState} clear={() => saveComments([])} />}
-      </div>
-    </div>
-    </WrapContext.Provider>
-    </NearContext.Provider>
+        </WrapContext.Provider>
+      </NearContext.Provider>
     </ReviewContext.Provider>
   );
 }
@@ -793,14 +823,29 @@ export function ChangesView({
 // Changes is a pull request's files and diffs, read from GitHub when the user opens them.
 export function Changes({ repo, number, url }: { repo: string; number: string; head?: string; url: string }) {
   const { data, error } = useData<{ files: Patch[]; commits: Commit[]; fold_lines?: number; generated?: string[] }>(`/pulls/${repo}/${number}/changes`);
-  if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
+  if (error)
+    return (
+      <div className="error" style={{ margin: 18 }}>
+        {t("common.error", { why: error })}
+      </div>
+    );
   if (!data)
     return (
       <div className="cd-loading">
         <Skeleton rows={10} />
       </div>
     );
-  return <ChangesView files={data.files} commits={data.commits} viewedKey={`kamar:viewed:${repo}#${number}`} fold={data.fold_lines} generated={data.generated} commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`} fileURL={`${url}/files`} />;
+  return (
+    <ChangesView
+      files={data.files}
+      commits={data.commits}
+      viewedKey={`kamar:viewed:${repo}#${number}`}
+      fold={data.fold_lines}
+      generated={data.generated}
+      commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`}
+      fileURL={`${url}/files`}
+    />
+  );
 }
 
 // LiveTag says the changes are those of a task that runs, as its computer last looked, a moment ago; or, when it has
@@ -853,7 +898,12 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
     }, every * 1000);
     return () => window.clearInterval(timer);
   }, [every, reload]);
-  if (error) return <div className="error" style={{ margin: 18 }}>{t("common.error", { why: error })}</div>;
+  if (error)
+    return (
+      <div className="error" style={{ margin: 18 }}>
+        {t("common.error", { why: error })}
+      </div>
+    );
   if (!data)
     return (
       <div className="cd-loading">

@@ -129,7 +129,10 @@ function Text({
   onCommit,
   multiline,
   ...props
-}: { value: string; onCommit: (v: string) => void; multiline?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement> & TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange">) {
+}: { value: string; onCommit: (v: string) => void; multiline?: boolean } & Omit<
+  InputHTMLAttributes<HTMLInputElement> & TextareaHTMLAttributes<HTMLTextAreaElement>,
+  "value" | "onChange"
+>) {
   const [v, setV] = useState(value);
   const editing = useRef(false);
   const dropped = useRef(false);
@@ -146,7 +149,8 @@ function Text({
       else if (v !== value) onCommit(v);
     },
   };
-  if (multiline) return <textarea {...(common as TextareaHTMLAttributes<HTMLTextAreaElement>)} className={"textarea input " + (props.className || "")} onChange={(e) => setV(e.target.value)} />;
+  if (multiline)
+    return <textarea {...(common as TextareaHTMLAttributes<HTMLTextAreaElement>)} className={"textarea input " + (props.className || "")} onChange={(e) => setV(e.target.value)} />;
   return (
     <input
       {...(common as InputHTMLAttributes<HTMLInputElement>)}
@@ -224,7 +228,13 @@ export function RepoPage({ s, error, repoKey: key, tab, onSettings }: { s?: Sett
 
 function RepoHead({ r }: { r: RepoSetting }) {
   const branch = r.base || r.branch || "main";
-  const prod = r.ships_on_merge ? t("repo.prodMerge") : r.release.tags ? t("repo.prodTags", { tags: r.release.tags }) : r.release.branch ? t("repo.prodBranch", { branch: r.release.branch }) : t("repo.prodTags", { tags: "v*" });
+  const prod = r.ships_on_merge
+    ? t("repo.prodMerge")
+    : r.release.tags
+      ? t("repo.prodTags", { tags: r.release.tags })
+      : r.release.branch
+        ? t("repo.prodBranch", { branch: r.release.branch })
+        : t("repo.prodTags", { tags: "v*" });
   return (
     <div className="rp-head">
       <span className="rp-mark" aria-hidden="true">
@@ -232,9 +242,7 @@ function RepoHead({ r }: { r: RepoSetting }) {
       </span>
       <div className="rp-title">
         <h1>{r.name}</h1>
-        <div className="rp-meta">
-          {[r.shown, t("repo.branch", { branch }), t("repo.project", { project: r.project })].join(" · ")}
-        </div>
+        <div className="rp-meta">{[r.shown, t("repo.branch", { branch }), t("repo.project", { project: r.project })].join(" · ")}</div>
       </div>
       <div className="rp-chips">
         {r.missing && (
@@ -420,7 +428,16 @@ function McpRow({ server, fresh, have, onChange }: { server?: McpServer; fresh?:
     <div className="rp-mcp" ref={box} onBlur={leave}>
       <div className="rp-mcp-top">
         <Plug size={14} className="faint" />
-        <input className="rp-cell" value={name} placeholder="errors" aria-label={t("mcp.name")} spellCheck={false} autoFocus={fresh} onChange={(e) => set({ name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        <input
+          className="rp-cell"
+          value={name}
+          placeholder="errors"
+          aria-label={t("mcp.name")}
+          spellCheck={false}
+          autoFocus={fresh}
+          onChange={(e) => set({ name: e.target.value })}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
         <div className="seg" role="radiogroup" aria-label={t("mcp.type")}>
           {(["http", "stdio"] as const).map((x) => (
             <button key={x} role="radio" aria-checked={type === x} className={type === x ? "on" : ""} onClick={() => setRow((r) => retype(r, x))}>
@@ -482,7 +499,14 @@ function Deploy({ r, put }: { r: RepoSetting; put: Put }) {
           <Text multiline rows={3} placeholder={t("settings.deploySections")} value={(r.release.sections || []).join("\n")} onCommit={(v) => setRelease({ sections: lines(v) })} />
         </Field>
         <Field label={t("repo.deployFiles")} desc={t("repo.deployFilesDesc")} wide>
-          <Text multiline rows={3} className="mono" placeholder={t("settings.deployFiles")} value={(r.release.files || []).join("\n")} onCommit={(v) => setRelease({ files: lines(v) })} />
+          <Text
+            multiline
+            rows={3}
+            className="mono"
+            placeholder={t("settings.deployFiles")}
+            value={(r.release.files || []).join("\n")}
+            onCommit={(v) => setRelease({ files: lines(v) })}
+          />
         </Field>
       </div>
     </Section>
@@ -583,9 +607,7 @@ function GateRow({
   }
   return (
     <div className="rp-gate" ref={row} onBlur={leave}>
-      <span className="rp-gate-icon">
-        {last ? <StatusIcon state={last.ok ? "done" : "failed"} /> : <StatusIcon state="queued" />}
-      </span>
+      <span className="rp-gate-icon">{last ? <StatusIcon state={last.ok ? "done" : "failed"} /> : <StatusIcon state="queued" />}</span>
       <input
         className="rp-cell"
         value={name}
@@ -699,7 +721,11 @@ function AutoMerge({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put })
                 <span key={p} className="rp-path mono">
                   {p}
                   {paths.length > 1 && (
-                    <button onClick={() => put((b) => ({ automerge_protected: protectedOf(b).filter((x) => x !== p) }))} aria-label={t("common.remove") + " " + p} title={t("common.remove")}>
+                    <button
+                      onClick={() => put((b) => ({ automerge_protected: protectedOf(b).filter((x) => x !== p) }))}
+                      aria-label={t("common.remove") + " " + p}
+                      title={t("common.remove")}
+                    >
                       <X size={11} />
                     </button>
                   )}
@@ -781,8 +807,22 @@ function RepoSecrets({ source }: { source: string }) {
         </div>
       ))}
       <div className="secret-add">
-        <input className="input mono" value={name} placeholder={t("secrets.name")} spellCheck={false} onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} />
-        <input className="input mono" type="password" autoComplete="off" value={value} placeholder={t("secrets.value")} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <input
+          className="input mono"
+          value={name}
+          placeholder={t("secrets.name")}
+          spellCheck={false}
+          onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))}
+        />
+        <input
+          className="input mono"
+          type="password"
+          autoComplete="off"
+          value={value}
+          placeholder={t("secrets.value")}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && add()}
+        />
         <button className="btn" disabled={busy || !name.trim() || !value.trim()} onClick={add}>
           <Plus size={13} /> {t("secrets.add")}
         </button>

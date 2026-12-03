@@ -134,7 +134,7 @@ function Diff({ lines }: { lines: DiffLine[] }) {
   let left = 0;
   let right = 0;
   const rows: React.ReactNode[] = [];
-  for (let i = 0; i < lines.length; ) {
+  for (let i = 0; i < lines.length;) {
     if (!keep[i] && !unfolded.has(i)) {
       const start = i;
       while (i < lines.length && !keep[i]) {

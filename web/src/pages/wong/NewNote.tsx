@@ -28,8 +28,14 @@ export function NewNote({ lib }: { lib?: Library }) {
         name,
         description,
         kind,
-        tags: tags.split(",").map((x) => x.trim()).filter(Boolean),
-        sources: sources.split(/[\n,]/).map((x) => x.trim()).filter(Boolean),
+        tags: tags
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+        sources: sources
+          .split(/[\n,]/)
+          .map((x) => x.trim())
+          .filter(Boolean),
         body,
       });
       toast(t("wong.created"), { sub: name });

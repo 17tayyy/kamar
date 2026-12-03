@@ -38,7 +38,8 @@ export function guardRunSays(kind: GuardKind, r: GuardRun, cap?: number): { tone
     case "capped":
       return { tone: "gray", text: where + (r.subject ? r.subject + ": " : "") + t("guard.run.capped", { n: cap || 1 }) };
     case "task": {
-      const tone: Tone = r.state === "done" ? "green" : ["failed", "not_done"].includes(r.state || "") ? "red" : ["cancelled", "removed"].includes(r.state || "") ? "gray" : "yellow";
+      const tone: Tone =
+        r.state === "done" ? "green" : ["failed", "not_done"].includes(r.state || "") ? "red" : ["cancelled", "removed"].includes(r.state || "") ? "gray" : "yellow";
       const made = t(kind === "ci" ? "guard.run.ciTask" : "guard.run.task", { id: r.task || "", state: taskState(r) });
       return { tone, text: where + (kind === "errors" && r.subject ? r.subject + ": " : "") + made };
     }
@@ -52,7 +53,11 @@ export function guardRunSays(kind: GuardKind, r: GuardRun, cap?: number): { tone
 export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }, cap?: number): { title: string; detail?: string; tone: Tone } {
   const repo = shortRepo(n.repo || "");
   if (n.kind === "stale_pulls")
-    return { title: t("inbox.guard.stale", { title: n.subject || "" }), detail: [tn("inbox.guard.staleDetail", n.days || 3, { who: n.who || "" }), n.detail].filter(Boolean).join(" · "), tone: "orange" };
+    return {
+      title: t("inbox.guard.stale", { title: n.subject || "" }),
+      detail: [tn("inbox.guard.staleDetail", n.days || 3, { who: n.who || "" }), n.detail].filter(Boolean).join(" · "),
+      tone: "orange",
+    };
   const after = n.outcome === "task" ? t("inbox.guard.taskDetail", { id: n.task || "" }) : n.outcome === "capped" ? t("inbox.guard.cappedDetail", { n: cap || 1 }) : undefined;
   if (n.kind === "errors") return { title: t("inbox.guard.error", { source: n.who || "", title: n.subject || "" }), detail: after || n.detail, tone: "red" };
   switch (n.outcome) {
@@ -93,14 +98,33 @@ function remove(g: Guard, after?: () => void) {
 function GuardItems({ g, close, onEdit }: { g: Guard; close: () => void; onEdit: () => void }) {
   return (
     <>
-      <button role="menuitem" onClick={() => { close(); onEdit(); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          onEdit();
+        }}
+      >
         <Pencil size={13} /> {t("sched.edit")}
       </button>
-      <button role="menuitem" onClick={() => { close(); switchOn(g, !g.on); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          switchOn(g, !g.on);
+        }}
+      >
         <Power size={13} /> {g.on ? t("sched.turnOff") : t("sched.turnOn")}
       </button>
       <div className="menu-sep" />
-      <button role="menuitem" className="danger" onClick={() => { close(); remove(g); }}>
+      <button
+        role="menuitem"
+        className="danger"
+        onClick={() => {
+          close();
+          remove(g);
+        }}
+      >
         <Trash2 size={13} /> {t("sched.remove")}
       </button>
     </>
@@ -285,7 +309,13 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
         <label className="sch-label" htmlFor="gd-name">
           {t("sched.f.name")}
         </label>
-        <input id="gd-name" className="sch-input" value={draft.name} placeholder={t(("guard.kind." + draft.kind) as "guard.kind.ci")} onChange={(e) => set({ name: e.target.value })} />
+        <input
+          id="gd-name"
+          className="sch-input"
+          value={draft.name}
+          placeholder={t(("guard.kind." + draft.kind) as "guard.kind.ci")}
+          onChange={(e) => set({ name: e.target.value })}
+        />
 
         <span className="sch-label">{t("guard.f.when")}</span>
         <div className="gd-when">{whenText}</div>
@@ -324,7 +354,13 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
                 {repos.map((r) => {
                   const on = draft.repos.includes(r);
                   return (
-                    <button key={r} aria-pressed={on} className={on ? "on" : ""} title={r} onClick={() => set({ repos: on ? draft.repos.filter((x) => x !== r) : [...draft.repos, r] })}>
+                    <button
+                      key={r}
+                      aria-pressed={on}
+                      className={on ? "on" : ""}
+                      title={r}
+                      onClick={() => set({ repos: on ? draft.repos.filter((x) => x !== r) : [...draft.repos, r] })}
+                    >
                       {shortRepo(r)}
                     </button>
                   );
@@ -354,7 +390,11 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
               </div>
             )}
             <div className="sch-hint">
-              {draft.start === "notify" || draft.kind === "stale_pulls" ? t("guard.start.notifyHint") : draft.start === "auto" ? t("sched.start.autoHint") : t("sched.start.askHint")}
+              {draft.start === "notify" || draft.kind === "stale_pulls"
+                ? t("guard.start.notifyHint")
+                : draft.start === "auto"
+                  ? t("sched.start.autoHint")
+                  : t("sched.start.askHint")}
             </div>
           </dd>
           {draft.kind !== "stale_pulls" && draft.start !== "notify" && (
@@ -374,7 +414,15 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
               </dd>
               <dt>{t("guard.f.cap")}</dt>
               <dd className="gd-cap">
-                <input className="sch-input sch-num gd-num" type="number" min={1} max={20} value={draft.cap} aria-label={t("guard.f.cap")} onChange={(e) => set({ cap: Number(e.target.value) })} />
+                <input
+                  className="sch-input sch-num gd-num"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={draft.cap}
+                  aria-label={t("guard.f.cap")}
+                  onChange={(e) => set({ cap: Number(e.target.value) })}
+                />
                 <span>
                   {tn("guard.capUnit", draft.cap)}
                   {plan ? " · " + t("guard.planText", { p: plan }) : ""}

@@ -608,6 +608,11 @@ export interface Plan {
   week_used_percent: number;
   week_resets?: string;
   as_of: string;
+  // A window whose reset passed after as_of started over: its percent is 0 and its reset unknown until the next reading.
+  five_hour_started_over?: boolean;
+  week_started_over?: boolean;
+  // as_of is over an hour old.
+  stale?: boolean;
   // The percent of each window at which kamar starts no new task, when it stops at one.
   five_hour_pause_percent?: number;
   week_pause_percent?: number;
@@ -992,7 +997,11 @@ export interface LiveEvent {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public data?: Record<string, unknown>) {
+  constructor(
+    public status: number,
+    message: string,
+    public data?: Record<string, unknown>,
+  ) {
     super(message);
   }
 }
@@ -1049,7 +1058,14 @@ const live = {
       this.set(false);
       if (source.readyState === EventSource.CLOSED) {
         this.source = null;
-        window.setTimeout(() => api("/me").then(() => this.start(), () => window.setTimeout(() => this.start(), 5000)), 1000);
+        window.setTimeout(
+          () =>
+            api("/me").then(
+              () => this.start(),
+              () => window.setTimeout(() => this.start(), 5000),
+            ),
+          1000,
+        );
       }
     };
     source.onmessage = (m) => {

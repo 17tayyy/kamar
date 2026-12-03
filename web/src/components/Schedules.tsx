@@ -114,17 +114,42 @@ function remove(s: Schedule, after?: () => void) {
 function ScheduleItems({ s, close, onEdit }: { s: Schedule; close: () => void; onEdit: () => void }) {
   return (
     <>
-      <button role="menuitem" onClick={() => { close(); onEdit(); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          onEdit();
+        }}
+      >
         <Pencil size={13} /> {t("sched.edit")}
       </button>
-      <button role="menuitem" onClick={() => { close(); runNow(s); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          runNow(s);
+        }}
+      >
         <Play size={13} /> {t("sched.runNow")}
       </button>
-      <button role="menuitem" onClick={() => { close(); switchOn(s, !s.on); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          switchOn(s, !s.on);
+        }}
+      >
         <Power size={13} /> {s.on ? t("sched.turnOff") : t("sched.turnOn")}
       </button>
       <div className="menu-sep" />
-      <button role="menuitem" className="danger" onClick={() => { close(); remove(s); }}>
+      <button
+        role="menuitem"
+        className="danger"
+        onClick={() => {
+          close();
+          remove(s);
+        }}
+      >
         <Trash2 size={13} /> {t("sched.remove")}
       </button>
     </>
@@ -192,7 +217,12 @@ function Row({ s, on, onEdit }: { s: Schedule; on: boolean; onEdit: () => void }
 export function Schedules({ editing, onEdit, guarding, onGuard }: { editing?: string; onEdit: (id?: string) => void; guarding?: string; onGuard: (id?: string) => void }) {
   const { data: list, error } = useData<Schedule[]>("/schedules");
   const { data: guards, error: guardsError } = useData<Guard[]>("/guards");
-  if (error || guardsError) return <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error || guardsError || "" })}</div>;
+  if (error || guardsError)
+    return (
+      <div className="error" style={{ margin: 14 }}>
+        {t("common.error", { why: error || guardsError || "" })}
+      </div>
+    );
   if (!list || !guards) return <Skeleton />;
   // A schedule or a guard just made opens once the list has it, for its panel to start from what it says.
   const picked = list.find((s) => s.id === editing);
@@ -338,8 +368,7 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
     if (busy) return;
     setBusy(true);
     setErr(undefined);
-    const when =
-      draft.kind === "week" ? { days: draft.days, at: draft.at } : draft.kind === "month" ? { day: draft.day, at: draft.at } : { every: `${draft.n}${draft.unit}` };
+    const when = draft.kind === "week" ? { days: draft.days, at: draft.at } : draft.kind === "month" ? { day: draft.day, at: draft.at } : { every: `${draft.n}${draft.unit}` };
     const body = { name: draft.name, repo, task: draft.task, when: draft.kind, ...when, start: draft.start, machine: draft.machine, report: draft.report, on: draft.on };
     try {
       const out = await api<Schedule>(fresh ? "/schedules" : `/schedules/${id}/edit`, body);
@@ -503,7 +532,13 @@ function Panel({ id, schedule, onClose, onMade }: { id: string; schedule?: Sched
                 <div className="sch-run" key={i}>
                   <span className="ui-dot" style={{ background: `var(--${said.tone === "gray" ? "text-4" : said.tone})` }} />
                   <span className="sch-run-what">
-                    {r.task ? <a className="link" {...link("/tasks/" + r.task)}>{said.text}</a> : said.text}
+                    {r.task ? (
+                      <a className="link" {...link("/tasks/" + r.task)}>
+                        {said.text}
+                      </a>
+                    ) : (
+                      said.text
+                    )}
                     {r.by === "hand" && <span className="sch-hint"> · {t("sched.byHand")}</span>}
                   </span>
                   <span className="sch-run-at" title={clockAt(r.at)}>

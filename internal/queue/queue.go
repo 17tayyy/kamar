@@ -73,6 +73,9 @@ type Exec struct {
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
 	stopEvery time.Duration
+	// usage keeps the plan's usage the agents report as they run; a worker shares one among its tasks, and a run
+	// without one has its own.
+	usage *usageKeeper
 }
 
 // Record is where a task's run is recorded: its plan usage, how it ended, its pull request, and whether someone
@@ -138,6 +141,22 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	if e.IssueFor != nil && t.Plan {
 		t.Text = e.IssueFor(ctx, t)
+	}
+	// The plan's usage is kept as the agents report it, not only once the task ends, for what judges by it meanwhile.
+	keep := e.usage
+	if keep == nil {
+		keep = newUsageKeeper(nil)
+	}
+	on := onEvent
+	if on == nil {
+		on = f.Runner.OnEvent
+	}
+	rec := e.record()
+	onEvent = func(ev agent.Event) {
+		keep.event(rec, ev)
+		if on != nil {
+			on(ev)
+		}
 	}
 	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan,
 		ReportOnly: t.ReportOnly}
@@ -478,6 +497,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	} else if n > 0 {
 		w.say("%d tasks left running by a kamar that stopped are marked failed", n)
 	}
+	w.Exec.usage = newUsageKeeper(w.clock)
 	slots := make(chan struct{}, max(w.Agents, 1))
 	var wg sync.WaitGroup
 	defer wg.Wait()

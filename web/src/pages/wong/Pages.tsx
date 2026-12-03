@@ -187,7 +187,13 @@ function SkillView({ path, onClose }: { path: string; onClose: () => void }) {
           <X size={14} />
         </button>
       </div>
-      {!data ? <Skeleton rows={4} /> : <div className="answer"><Markdown text={body} /></div>}
+      {!data ? (
+        <Skeleton rows={4} />
+      ) : (
+        <div className="answer">
+          <Markdown text={body} />
+        </div>
+      )}
     </div>
   );
 }

@@ -72,17 +72,14 @@ export function proposed(after: string | undefined, pulls: { title: string }[]):
   if (!m || pulls.length === 0) return undefined;
   const [major, minor, patch] = [Number(m[2]), Number(m[3]), Number(m[4])];
   const read = pulls.map((p) => kindOf(p.title));
-  if (read.some((k) => k.breaking))
-    return { version: major === 0 ? `${m[1]}0.${minor + 1}.0` : `${m[1]}${major + 1}.0.0`, why: "next.because.breaking" };
+  if (read.some((k) => k.breaking)) return { version: major === 0 ? `${m[1]}0.${minor + 1}.0` : `${m[1]}${major + 1}.0.0`, why: "next.because.breaking" };
   if (read.some((k) => k.kind === "feat")) return { version: `${m[1]}${major}.${minor + 1}.0`, why: "next.because.feat" };
   return { version: `${m[1]}${major}.${minor}.${patch + 1}`, why: "next.because.fix" };
 }
 
 // groups are a release's pull requests by kind, in the order the page shows them, leaving out the empty ones.
 export function groups(pulls: Pull[]) {
-  return kinds
-    .map((kind) => ({ kind, pulls: pulls.filter((p) => kindOf(p.title).kind === kind) }))
-    .filter((g) => g.pulls.length > 0);
+  return kinds.map((kind) => ({ kind, pulls: pulls.filter((p) => kindOf(p.title).kind === kind) })).filter((g) => g.pulls.length > 0);
 }
 
 // releaseNotes are the notes of the release in markdown, by kind, to paste where it is announced.
@@ -260,7 +257,17 @@ function Deploying({ data }: { data: NextData }) {
         <div className="nr-steps">
           {data.pulls.flatMap((p) => [
             ...(p.sections || []).map((s) => (
-              <Step repo={data.repo} item={s.item} done={s.done} key={s.item} from={<><GitPullRequest size={12} /> #{p.number} · {s.heading}</>}>
+              <Step
+                repo={data.repo}
+                item={s.item}
+                done={s.done}
+                key={s.item}
+                from={
+                  <>
+                    <GitPullRequest size={12} /> #{p.number} · {s.heading}
+                  </>
+                }
+              >
                 <Markdown text={s.text} />
               </Step>
             )),
@@ -270,7 +277,11 @@ function Deploying({ data }: { data: NextData }) {
                 item={f.item}
                 done={f.done}
                 key={f.item}
-                from={<><GitPullRequest size={12} /> #{p.number} · {t(f.status === "added" ? "next.fileAdded" : "next.fileChanged")}</>}
+                from={
+                  <>
+                    <GitPullRequest size={12} /> #{p.number} · {t(f.status === "added" ? "next.fileAdded" : "next.fileChanged")}
+                  </>
+                }
               >
                 <span className="mono">
                   <FileCode2 size={13} /> {f.path}
@@ -445,7 +456,11 @@ function OnMerge({ data }: { data: NextData }) {
         <h1>{onMergeLine(data)}</h1>
         <p className="nr-lead">{t("next.onMergeDesc", { branch })}</p>
         <p className="nr-lead">
-          {!sha ? t("next.running.none", { branch }) : r?.from === "update" ? t(r.installed ? "next.running.update" : "next.running.started", { sha, when }) : t("next.running.ci", { sha, when, branch })}
+          {!sha
+            ? t("next.running.none", { branch })
+            : r?.from === "update"
+              ? t(r.installed ? "next.running.update" : "next.running.started", { sha, when })
+              : t("next.running.ci", { sha, when, branch })}
         </p>
         {r?.workers?.map((w) => (
           <p className="nr-lead faint" key={w.machine}>
@@ -475,7 +490,11 @@ export function NextRelease({ owner, name }: { owner: string; name: string }) {
         )}
       </Topbar>
       <div className="scroll">
-        {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
+        {error && (
+          <div className="error" style={{ margin: 14 }}>
+            {t("common.error", { why: error })}
+          </div>
+        )}
         {!data && !error && <Skeleton />}
         {data?.on_merge && <OnMerge data={data} />}
         {data && !data.on_merge && (
@@ -521,4 +540,3 @@ export function NextRelease({ owner, name }: { owner: string; name: string }) {
     </>
   );
 }
-

@@ -31,7 +31,13 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
   const removable = !["queued", "running", "waiting", "stopping"].includes(task.state);
   return (
     <>
-      <button role="menuitem" onClick={() => { close(); navigate("/tasks/" + task.id); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          navigate("/tasks/" + task.id);
+        }}
+      >
         <ExternalLink size={13} /> {t("ctx.open")}
       </button>
       {task.state === "backlog" && (
@@ -41,7 +47,13 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
       )}
       {task.state === "backlog" && (
         <>
-          <button role="menuitem" onClick={() => { close(); openStart(task); }}>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close();
+              openStart(task);
+            }}
+          >
             <Zap size={13} /> {t("start.open")}
           </button>
           <button role="menuitem" onClick={run(() => api(`/tasks/${task.id}/start-mode`, { move: "top" }))}>
@@ -53,25 +65,52 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
         </>
       )}
       {(task.state === "queued" || task.state === "running") && (
-        <button role="menuitem" className="danger" onClick={() => { close(); stopTask(task); }}>
+        <button
+          role="menuitem"
+          className="danger"
+          onClick={() => {
+            close();
+            stopTask(task);
+          }}
+        >
           <Square size={12} /> {task.state === "running" ? t("task.stop") : t("task.cancel")}
         </button>
       )}
       {ended(task.state) && (
-        <button role="menuitem" onClick={run(() => api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start: true }).then((o) => toast(t("task.retried"), { open: () => navigate("/tasks/" + o.id) })))}>
+        <button
+          role="menuitem"
+          onClick={run(() => api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start: true }).then((o) => toast(t("task.retried"), { open: () => navigate("/tasks/" + o.id) })))}
+        >
           <RotateCcw size={13} /> {t("task.retry")}
         </button>
       )}
       {pr && (
-        <button role="menuitem" onClick={() => { close(); navigate(`/pulls/${pr[1]}/${pr[2]}/${pr[3]}`); }}>
+        <button
+          role="menuitem"
+          onClick={() => {
+            close();
+            navigate(`/pulls/${pr[1]}/${pr[2]}/${pr[3]}`);
+          }}
+        >
           <GitPullRequest size={13} /> {t("ctx.seePull")}
         </button>
       )}
       <div className="menu-sep" />
-      <button role="menuitem" onClick={run(() => api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start: false }).then((o) => toast(t("task.duplicated"), { open: () => navigate("/tasks/" + o.id) })))}>
+      <button
+        role="menuitem"
+        onClick={run(() =>
+          api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start: false }).then((o) => toast(t("task.duplicated"), { open: () => navigate("/tasks/" + o.id) })),
+        )}
+      >
         <Copy size={13} /> {t("task.duplicate")}
       </button>
-      <button role="menuitem" onClick={() => { close(); copyLink("/tasks/" + task.id, () => toast(t("common.linkCopied"))); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          copyLink("/tasks/" + task.id, () => toast(t("common.linkCopied")));
+        }}
+      >
         <Link2 size={13} /> {t("common.copyLink")}
       </button>
       {removable && (

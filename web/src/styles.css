@@ -296,7 +296,9 @@ button {
   border-radius: 6px;
   color: var(--text-2);
   font-weight: var(--w-medium);
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .nav svg {
@@ -382,7 +384,9 @@ button {
   overflow: hidden;
   border-radius: 11px;
   background: var(--panel);
-  box-shadow: 0 0 0 var(--hair) var(--line-2), 0 1px 3px rgb(0 0 0 / 0.06);
+  box-shadow:
+    0 0 0 var(--hair) var(--line-2),
+    0 1px 3px rgb(0 0 0 / 0.06);
 }
 
 .topbar {
@@ -502,7 +506,10 @@ kbd {
   font-size: 12.5px;
   font-weight: var(--w-medium);
   white-space: nowrap;
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease), box-shadow var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease),
+    box-shadow var(--d2) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
@@ -529,7 +536,9 @@ kbd {
 
 .btn.primary {
   background: var(--text);
-  box-shadow: 0 0 0 var(--hair) var(--text), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  box-shadow:
+    0 0 0 var(--hair) var(--text),
+    inset 0 1px 0 rgb(255 255 255 / 0.12);
   color: var(--panel);
 }
 
@@ -576,7 +585,9 @@ kbd {
   border-radius: 7px;
   background: transparent;
   color: var(--text-2);
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .icon-btn:hover {
@@ -692,7 +703,9 @@ kbd {
   border-radius: 4px;
   background: var(--panel);
   cursor: pointer;
-  transition: background-color var(--d2) var(--ease), border-color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    border-color var(--d2) var(--ease);
 }
 
 .check:checked {
@@ -1244,12 +1257,17 @@ span.lines {
   padding: 0 6px 0 10px;
   border-radius: 11px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 4px 14px rgb(0 0 0 / 0.04);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 4px 14px rgb(0 0 0 / 0.04);
   transition: box-shadow var(--d2) var(--ease);
 }
 
 .ask:focus-within {
-  box-shadow: 0 0 0 1px var(--accent-line), 0 0 0 4px var(--accent-soft);
+  box-shadow:
+    0 0 0 1px var(--accent-line),
+    0 0 0 4px var(--accent-soft);
 }
 
 .ask input {
@@ -1611,7 +1629,9 @@ span.lines {
   font-weight: var(--w-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--d2) var(--ease), background var(--d2) var(--ease);
+  transition:
+    color var(--d2) var(--ease),
+    background var(--d2) var(--ease);
 }
 
 .wb-tabs button:hover {
@@ -1738,11 +1758,15 @@ span.lines {
   border-radius: 10px;
   background: var(--panel);
   box-shadow: var(--shadow-card), var(--inset);
-  transition: box-shadow var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    box-shadow var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .wb-card:hover {
-  box-shadow: 0 0 0 var(--hair) var(--text-4), 0 4px 12px rgb(0 0 0 / 0.08);
+  box-shadow:
+    0 0 0 var(--hair) var(--text-4),
+    0 4px 12px rgb(0 0 0 / 0.08);
   transition-duration: 0s, var(--d1);
 }
 
@@ -1953,7 +1977,10 @@ button.wb-card {
 .proposal {
   border-radius: 12px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 6px 20px rgb(0 0 0 / 0.05);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 6px 20px rgb(0 0 0 / 0.05);
   overflow: hidden;
 }
 
@@ -1998,7 +2025,9 @@ button.wb-card {
   border: 1px dashed var(--line-2);
   border-radius: 9px;
   cursor: pointer;
-  transition: border-color var(--d2) var(--ease), background-color var(--d2) var(--ease);
+  transition:
+    border-color var(--d2) var(--ease),
+    background-color var(--d2) var(--ease);
 }
 
 .p-item.on {
@@ -2334,7 +2363,9 @@ button.wb-card {
   background: transparent;
   color: var(--text-3);
   font-size: 12px;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .used-sum:hover {
@@ -2414,12 +2445,18 @@ button.wb-card {
   margin: 0 auto;
   border-radius: 13px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 6px 22px rgb(0 0 0 / 0.07);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 6px 22px rgb(0 0 0 / 0.07);
   transition: box-shadow var(--d2) var(--ease);
 }
 
 .composer-box:focus-within {
-  box-shadow: 0 0 0 var(--hair) var(--text-4), var(--inset), 0 6px 22px rgb(0 0 0 / 0.09);
+  box-shadow:
+    0 0 0 var(--hair) var(--text-4),
+    var(--inset),
+    0 6px 22px rgb(0 0 0 / 0.09);
 }
 
 .composer-box textarea {
@@ -2463,7 +2500,9 @@ button.wb-card {
   border-radius: 9px;
   background: var(--text);
   color: var(--panel);
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .send:hover:not(:disabled) {
@@ -3226,7 +3265,9 @@ a.tl-repo:hover {
   stroke: var(--accent);
   stroke-width: 3.2;
   stroke-linecap: round;
-  transition: stroke-dasharray 420ms var(--spring), stroke var(--d3) var(--ease);
+  transition:
+    stroke-dasharray 420ms var(--spring),
+    stroke var(--d3) var(--ease);
 }
 
 .portal.waiting .spin-group {
@@ -3239,7 +3280,9 @@ a.tl-repo:hover {
 
 .portal .dot {
   fill: var(--text);
-  transition: transform 300ms var(--spring), opacity var(--d2);
+  transition:
+    transform 300ms var(--spring),
+    opacity var(--d2);
 }
 
 .portal.done .dot {
@@ -4139,7 +4182,9 @@ a.tl-repo:hover {
 }
 
 .set-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--line-2), 0 0 0 3px var(--hover);
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    0 0 0 3px var(--hover);
 }
 
 .set-found {
@@ -4444,7 +4489,9 @@ button.row {
   font-size: 12px;
   font-weight: var(--w-medium);
   text-transform: capitalize;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .day.on {
@@ -5400,7 +5447,9 @@ a.prod-repo {
 }
 
 a.prod-repo:hover {
-  box-shadow: 0 0 0 var(--hair) var(--text-4), 0 4px 12px rgb(0 0 0 / 0.08);
+  box-shadow:
+    0 0 0 var(--hair) var(--text-4),
+    0 4px 12px rgb(0 0 0 / 0.08);
   transition-duration: 0s;
 }
 
@@ -5564,7 +5613,10 @@ a.tl-head.linked:hover .tl-open {
   padding: 4px;
   border-radius: 9px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 8px 24px rgb(0 0 0 / 0.18);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 8px 24px rgb(0 0 0 / 0.18);
 }
 
 .shelf-item {
@@ -5627,21 +5679,49 @@ a.tl-head.linked:hover .tl-open {
   background: var(--text-4);
 }
 
-.kind-dot.kind-preference { background: var(--green); }
-.kind-dot.kind-decision { background: var(--accent); }
-.kind-dot.kind-pitfall { background: var(--red); }
-.kind-dot.kind-reference { background: var(--blue, #6a9dff); }
+.kind-dot.kind-preference {
+  background: var(--green);
+}
+.kind-dot.kind-decision {
+  background: var(--accent);
+}
+.kind-dot.kind-pitfall {
+  background: var(--red);
+}
+.kind-dot.kind-reference {
+  background: var(--blue, #6a9dff);
+}
 .kind-dot.kind-person,
-.kind-dot.kind-client { background: var(--purple); }
+.kind-dot.kind-client {
+  background: var(--purple);
+}
 
-.tag.kind-preference { background: color-mix(in oklch, var(--green) 13%, transparent); color: var(--green); }
-.tag.kind-decision { background: var(--accent-soft); color: var(--accent); }
-.tag.kind-pitfall { background: color-mix(in oklch, var(--red) 13%, transparent); color: var(--red); }
-.tag.kind-reference { background: color-mix(in oklch, var(--blue, #6a9dff) 14%, transparent); color: var(--blue, #6a9dff); }
+.tag.kind-preference {
+  background: color-mix(in oklch, var(--green) 13%, transparent);
+  color: var(--green);
+}
+.tag.kind-decision {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tag.kind-pitfall {
+  background: color-mix(in oklch, var(--red) 13%, transparent);
+  color: var(--red);
+}
+.tag.kind-reference {
+  background: color-mix(in oklch, var(--blue, #6a9dff) 14%, transparent);
+  color: var(--blue, #6a9dff);
+}
 .tag.kind-person,
-.tag.kind-client { background: color-mix(in oklch, var(--purple) 14%, transparent); color: var(--purple); }
+.tag.kind-client {
+  background: color-mix(in oklch, var(--purple) 14%, transparent);
+  color: var(--purple);
+}
 .tag.kind-project,
-.tag.kind-other { background: var(--hover); color: var(--text-2); }
+.tag.kind-other {
+  background: var(--hover);
+  color: var(--text-2);
+}
 
 .memory-archived {
   display: block;
@@ -9257,7 +9337,6 @@ tr.ctx-on > td {
   overflow-wrap: anywhere;
 }
 
-
 .evidence {
   display: flex;
   flex-direction: column;
@@ -9286,7 +9365,9 @@ tr.ctx-on > td {
 }
 
 .evidence-shot:hover {
-  box-shadow: inset 0 0 0 var(--hair) var(--line-2), 0 1px 2px rgb(40 30 20 / 0.06);
+  box-shadow:
+    inset 0 0 0 var(--hair) var(--line-2),
+    0 1px 2px rgb(40 30 20 / 0.06);
 }
 
 .evidence-shot img,
@@ -9434,7 +9515,9 @@ tr.ctx-on > td {
   border-radius: 8px;
   background: transparent;
   color: rgb(244 244 245 / 0.82);
-  transition: background-color var(--d1) var(--ease), opacity var(--d1) var(--ease);
+  transition:
+    background-color var(--d1) var(--ease),
+    opacity var(--d1) var(--ease);
 }
 
 .vw-original:hover,
@@ -10353,7 +10436,9 @@ a.proof-file:hover {
   line-height: 1.15;
   letter-spacing: -0.01em;
   text-align: center;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .rail-item svg {
@@ -10625,7 +10710,9 @@ kbd.ui-key {
   border: none;
   border-radius: 5px;
   background: var(--elev);
-  box-shadow: 0 0 0 var(--hair) var(--line-2), 0 1px 0 var(--line-2);
+  box-shadow:
+    0 0 0 var(--hair) var(--line-2),
+    0 1px 0 var(--line-2);
   color: var(--text-2);
 }
 
@@ -11272,7 +11359,6 @@ kbd.ui-key {
     margin-left: 0;
   }
 }
-
 
 /* Inbox: what waits for the user, notices and what merged by itself, with the one picked open beside the list */
 
@@ -12286,7 +12372,9 @@ button.ib-proof:hover {
     padding-bottom: env(safe-area-inset-bottom);
     transform: translateY(100%);
     visibility: hidden;
-    transition: transform var(--d3) var(--ease-out), visibility 0s var(--d3);
+    transition:
+      transform var(--d3) var(--ease-out),
+      visibility 0s var(--d3);
   }
 
   .ib.sheet .ib-quick {
@@ -12310,7 +12398,6 @@ button.ib-proof:hover {
     font-size: 15px;
   }
 }
-
 
 /* A task's page: Review */
 
@@ -12339,10 +12426,530 @@ button.ib-proof:hover {
   fill: color-mix(in oklch, var(--green) 18%, transparent);
 }
 
-.tk-meta {
-  margin-left: 2px;
+/* A task's page: its top, with where it is and the band of what to decide, and its tabs */
+
+.tk-page {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 28px 40px 72px;
+}
+
+.tk-page.tk-fill {
+  flex: none;
+  padding-bottom: 0;
+}
+
+.tk-top h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: var(--w-semi);
+  letter-spacing: -0.022em;
+  line-height: 1.3;
+}
+
+.tk-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-bottom: 18px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.tk-where-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tk-where-item.strong {
+  color: var(--text-2);
+}
+
+.tk-where .tk-branch {
+  overflow: hidden;
+  max-width: 340px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-band {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--elev);
+  box-shadow: var(--shadow-card), var(--inset);
+}
+
+.tk-band-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.tk-band-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.tk-band-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: var(--w-semi);
+  line-height: 1.35;
+}
+
+.tk-band-title svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.tk-band-title.green svg {
+  color: var(--green);
+}
+
+.tk-band-title.purple svg {
+  color: var(--purple);
+}
+
+.tk-band-title.red svg {
+  color: var(--red);
+}
+
+.tk-band-title.yellow svg {
+  color: var(--yellow);
+}
+
+.tk-band-title.accent svg {
+  color: var(--accent);
+}
+
+.tk-band-title.gray svg {
+  color: var(--text-3);
+}
+
+.tk-band-what {
+  margin: 3px 0 0 24px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.tk-band-why {
+  color: var(--text);
+}
+
+.tk-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0 24px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.tk-warn-text {
+  color: var(--orange);
+}
+
+.tk-band-acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 60%;
+}
+
+.tk-band-acts .pa-actions {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin-top: 0;
+}
+
+.tk-band-acts .start-where {
+  display: flex;
+}
+
+.tk-band-acts .sp-next {
+  margin: 0;
+}
+
+.tk-band-below {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: var(--hair) solid var(--line);
+}
+
+.tk-band-below > .block.next {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.tk-band-below .next .go-on .btn,
+.tk-band-below .go-on .btn {
+  align-self: flex-end;
+  width: auto;
+}
+
+.tk-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 22px;
+  overflow-x: auto;
+  border-bottom: var(--hair) solid var(--line);
+  scrollbar-width: none;
+}
+
+.tk-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tk-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: calc(-1 * var(--hair));
+  padding: 9px 10px 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition: color var(--d2) var(--ease);
+}
+
+.tk-tab:hover {
+  color: var(--text);
+  transition-duration: 0s;
+}
+
+.tk-tab.on {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+
+.tk-tab-n {
   color: var(--text-3);
   font-size: 12px;
+  font-weight: normal;
+}
+
+.tk-tab-n svg {
+  display: block;
+  color: var(--yellow);
+}
+
+.tk-body {
+  max-width: 780px;
+  padding-top: 26px;
+}
+
+.tk-body.wide {
+  max-width: none;
+}
+
+.tk-body > :first-child,
+.tk-body > .tk-section:first-child > .block-title:first-child {
+  margin-top: 0;
+}
+
+.tk-sum {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: 40px;
+}
+
+.tk-sum-block + .tk-sum-block,
+.tk-sum-main > .tk-report + .tk-sum-block {
+  margin-top: 30px;
+}
+
+.tk-sum-main > .tk-report .block-title {
+  margin-top: 0;
+}
+
+.tk-sum-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: var(--w-semi);
+}
+
+.tk-sum-n {
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.tk-sum-said {
+  color: var(--text-2);
+}
+
+.tk-points {
+  overflow: clip;
+}
+
+.tk-pt {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto 13px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  color: var(--text);
+  transition: background-color var(--d2) var(--ease);
+}
+
+.tk-pt + .tk-pt {
+  border-top: var(--hair) solid var(--line);
+}
+
+.tk-pt:hover {
+  background: var(--hover);
+  transition-duration: 0s;
+}
+
+.tk-pt-text {
+  overflow-wrap: anywhere;
+}
+
+.tk-pt-files {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tk-sum-side {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--sunk);
+}
+
+.tk-pend + .tk-pend {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: var(--hair) solid var(--line);
+}
+
+.tk-pend-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: var(--w-medium);
+}
+
+.tk-pend-link {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.tk-pend-none,
+.tk-sum-none {
+  margin: 0;
+}
+
+.tk-sum-none + .tk-asks {
+  margin-top: 16px;
+}
+
+.tk-sum-side .finding {
+  flex-wrap: wrap;
+}
+
+.tk-sum-side .finding-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tk-sum-side .finding-acts {
+  justify-content: flex-end;
+  width: 100%;
+  opacity: 1;
+}
+
+.tk-sum-side .learned-list {
+  margin-top: 8px;
+}
+
+.tk-fillpage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tk-sessionpage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin-top: 0;
+}
+
+.tk-sessionpage > .ch-page {
+  flex: 1;
+  min-width: 0;
+}
+
+.tk-session-toggle {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-bottom: var(--hair) solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--w-medium);
+  text-align: left;
+}
+
+.tk-session-toggle .num {
+  margin-left: auto;
+}
+
+.tk-session-chev {
+  transition: transform var(--d2) var(--ease);
+}
+
+.tk-session-toggle[aria-expanded="true"] .tk-session-chev {
+  transform: rotate(90deg);
+}
+
+.tk-session-side {
+  flex: none;
+  width: 300px;
+  overflow-y: auto;
+  padding: 0 18px 24px;
+  border-left: var(--hair) solid var(--line);
+}
+
+@media (max-width: 1080px) {
+  .tk-sum {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 28px;
+  }
+}
+
+@media (max-width: 820px) {
+  .tk-page {
+    padding: 18px 16px 40px;
+  }
+
+  .tk-where .tk-branch {
+    max-width: 100%;
+  }
+
+  /* On a phone the band piles up: where the task is, and under it what to do. */
+  .tk-band-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .tk-band-acts {
+    justify-content: flex-start;
+    max-width: none;
+  }
+
+  .tk-band-acts > .btn {
+    flex: 1;
+  }
+
+  .tk-band-acts .pa-actions {
+    flex-wrap: wrap;
+  }
+
+  .tk-tabs {
+    margin: 18px -16px 0;
+    padding: 0 12px;
+  }
+
+  .tk-sum {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  /* On a phone what does not wait for anything is left out, not shown empty. */
+  .tk-sum-side.none {
+    display: none;
+  }
+
+  .tk-pt {
+    grid-template-columns: 15px minmax(0, 1fr) auto;
+  }
+
+  .tk-pt > svg:last-child {
+    display: none;
+  }
+
+  /* On a phone the page's top scrolls away over the changes and the session, which take the whole height under it. */
+  .tk-fillpage {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .tk-fillpage > .cd,
+  .tk-fillpage > .cd-loading,
+  .tk-fillpage > .tk-sessionpage {
+    height: 100%;
+  }
+
+  /* On a phone the session takes the page, and what goes with it opens over it from a button. */
+  .tk-sessionpage {
+    flex-direction: column;
+  }
+
+  .tk-session-toggle {
+    display: flex;
+  }
+
+  .tk-session-side {
+    display: none;
+    width: auto;
+    max-height: 50vh;
+    padding: 0 16px 20px;
+    border-bottom: var(--hair) solid var(--line);
+    border-left: none;
+  }
+
+  .tk-session-side.open {
+    display: block;
+  }
+
+  .tk-session-side .tk-section:first-child > .block-title {
+    margin-top: 12px;
+  }
+
+  .tk-sessionpage > .ch-page {
+    order: 2;
+    min-height: 0;
+  }
+
+  /* While the page's top is in view the session's box would sit below the screen: it sticks to the bottom of what
+     shows, so that the user can write at once; once the top scrolled away it is where it always was. */
+  .tk-fillpage .tk-session .ch-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--panel);
+  }
 }
 
 .tk-asks .description {
@@ -12649,38 +13256,6 @@ details[open] > summary .tk-line-fold svg {
   color: var(--green);
 }
 
-.tk-next-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 4px 0 6px;
-  color: var(--text);
-  font-weight: var(--w-semi);
-}
-
-.tk-next-title svg {
-  flex: none;
-  color: var(--text-2);
-}
-
-.tk-next-title.purple svg {
-  color: var(--purple);
-}
-
-.tk-next-title.red svg {
-  color: var(--red);
-}
-
-.tk-next-what {
-  margin-bottom: 10px;
-  color: var(--text-2);
-}
-
-.tk-acts {
-  display: grid;
-  gap: 6px;
-}
-
 .go-on-why {
   margin: 2px 0 8px;
   color: var(--text-2);
@@ -12793,10 +13368,6 @@ details[open] > summary .tk-line-fold svg {
   }
 }
 
-.tk-props .prop {
-  grid-template-columns: 112px minmax(0, 1fr);
-}
-
 /* Folding blocks: the parts of a task's review and of a pull request's page, folded to a title and a line */
 
 .fd-list {
@@ -12902,14 +13473,6 @@ details[open] > summary .tk-line-fold svg {
   margin: 16px 0 0;
 }
 
-.tk-next-here {
-  margin-bottom: 8px;
-}
-
-.tk-next-here .block + .block {
-  margin-top: 12px;
-}
-
 .block-title + .tk-none {
   margin-top: 0;
 }
@@ -12918,58 +13481,6 @@ details[open] > summary .tk-line-fold svg {
   margin-top: 20px;
   padding-top: 20px;
   border-top: var(--hair) solid var(--line);
-}
-
-.tk-state {
-  margin: 0 0 18px;
-  color: var(--text-2);
-  line-height: 1.5;
-}
-
-.tk-state > .status-icon {
-  display: inline-block;
-  margin-right: 2px;
-  vertical-align: -2px;
-}
-
-.tk-state .strong,
-.tk-state b {
-  color: var(--text);
-  font-weight: var(--w-semi);
-}
-
-.tk-glance {
-  border-radius: 10px;
-  background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset);
-  overflow: clip;
-}
-
-.tk-glance-row {
-  display: grid;
-  grid-template-columns: 14px 92px minmax(0, 1fr) 13px;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 14px;
-  color: var(--text);
-}
-
-.tk-glance-row + .tk-glance-row {
-  border-top: var(--hair) solid var(--line);
-}
-
-.tk-glance-row:hover {
-  background: var(--hover);
-}
-
-.tk-glance-name {
-  font-weight: var(--w-medium);
-}
-
-.tk-glance-what {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tk-gates {
@@ -13023,13 +13534,6 @@ details[open] > summary .tk-line-fold svg {
   font-size: 12px;
   font-weight: var(--w-medium);
 }
-
-@media (max-width: 820px) {
-  .tk-glance-row {
-    grid-template-columns: 14px 78px minmax(0, 1fr) 13px;
-  }
-}
-
 
 .crumbs-sub {
   overflow: hidden;
@@ -13492,7 +13996,6 @@ a.ag-row.on:hover {
     border-left: none;
   }
 }
-
 
 /* A repository's own page in the settings: its head, its tabs, and every field kept as it changes */
 
@@ -14004,7 +14507,6 @@ a.ag-row.on:hover {
   color: var(--red);
 }
 
-
 /* Cerebro: the bar beside the rail, the notes of a shelf and the note open beside them */
 
 .panel > .wong-main {
@@ -14199,7 +14701,9 @@ a.ag-row.on:hover {
   color: var(--text-2);
   font-weight: var(--w-medium);
   white-space: nowrap;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .cb-tabs a:hover {
@@ -15789,12 +16293,16 @@ a.ag-row.on:hover {
   padding: 12px 10px 8px 14px;
   border-radius: 14px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), 0 4px 14px rgb(40 30 20 / 0.04);
+  box-shadow:
+    var(--shadow-card),
+    0 4px 14px rgb(40 30 20 / 0.04);
   transition: box-shadow var(--d2) var(--ease);
 }
 
 .ch-box:focus-within {
-  box-shadow: 0 0 0 1px var(--line-2), 0 4px 18px rgb(40 30 20 / 0.07);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 4px 18px rgb(40 30 20 / 0.07);
 }
 
 .ch-input {
@@ -15859,7 +16367,9 @@ a.ag-row.on:hover {
   border-radius: 50%;
   background: var(--text);
   color: var(--panel);
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .ch-send:active:not(:disabled) {
@@ -16751,7 +17261,9 @@ a.ag-row.on:hover {
   border-radius: 7px;
   background: transparent;
   color: var(--text-3);
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .ch-tool-btn:hover {
@@ -17297,7 +17809,9 @@ a.ch-said-chip:hover {
 }
 
 .wb-card.wb-drop {
-  box-shadow: 0 0 0 1.5px var(--blue), var(--shadow-card);
+  box-shadow:
+    0 0 0 1.5px var(--blue),
+    var(--shadow-card);
 }
 
 .wb-card[draggable="true"] {

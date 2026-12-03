@@ -1,0 +1,4 @@
+# Formatting-only commits that git blame skips (git config blame.ignoreRevsFile .git-blame-ignore-revs).
+
+# build(web): format the web with Prettier (#139)
+db457260b73af2a1a2bed98bb84700930c9157dc

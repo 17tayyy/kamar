@@ -1,7 +1,19 @@
 import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, X } from "lucide-react";
 import { useState } from "react";
 import { uses } from "./wong/shared";
-import { useData, type CostPart, type Interventions, type Metrics as Data, type MetricsSummary, type MetricsTask, type NoteReadVia, type RoundReason, type Settings, type ShelfUse, type TaskState } from "../api";
+import {
+  useData,
+  type CostPart,
+  type Interventions,
+  type Metrics as Data,
+  type MetricsSummary,
+  type MetricsTask,
+  type NoteReadVia,
+  type RoundReason,
+  type Settings,
+  type ShelfUse,
+  type TaskState,
+} from "../api";
 import type { Tone } from "../components/Chip";
 import { tokensTitle } from "../components/Cost";
 import { Empty } from "../components/Empty";
@@ -252,7 +264,13 @@ export function Metrics() {
     <>
       <Topbar crumbs={[t("nav.metrics")]} after={tabs}>
         {repos.length > 1 && (
-          <Select value={repo} onChange={setRepo} label={t("prop.repo")} align="right" options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
+          <Select
+            value={repo}
+            onChange={setRepo}
+            label={t("prop.repo")}
+            align="right"
+            options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]}
+          />
         )}
         {data && week && (
           <div className="cf-step">
@@ -267,10 +285,18 @@ export function Metrics() {
         )}
       </Topbar>
       <div className="scroll">
-        {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
+        {error && (
+          <div className="error" style={{ margin: 14 }}>
+            {t("common.error", { why: error })}
+          </div>
+        )}
         {!data && !error && <Skeleton />}
         {empty && tab !== "notes" && <Empty kind="tasks" title={t("metrics.empty")} desc={t("metrics.emptyDesc")} />}
-        {tab === "notes" && brainError && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: brainError })}</div>}
+        {tab === "notes" && brainError && (
+          <div className="error" style={{ margin: 14 }}>
+            {t("common.error", { why: brainError })}
+          </div>
+        )}
         {tab === "notes" && data && !brain && !brainError && <Skeleton />}
         {tab === "notes" && brain && <BrainSection shelves={brain.brain || []} weeks={brain.weeks.length} />}
         {data && now && !empty && tab === "summary" && (
@@ -325,7 +351,9 @@ export function Metrics() {
                         s && (
                           <tr key={w} className={"m-row" + (w === week ? " on" : "")} onClick={() => setPicked(w)}>
                             <td>{weekName(w, data.weeks)}</td>
-                            <td className="r">{s.ended}/{s.tasks}</td>
+                            <td className="r">
+                              {s.ended}/{s.tasks}
+                            </td>
                             <td className="r strong">{pct(s.autonomous_rate)}</td>
                             <td className="r">{pct(s.first_pass_rate)}</td>
                             <td className="r">{rounds(s.median_rounds)}</td>
@@ -476,7 +504,9 @@ function Summary({
                       <td className="r">{s.ended}</td>
                       <td className="r">{pct(s.autonomous_rate)}</td>
                       <td className="r">{pct(s.first_pass_rate)}</td>
-                      <td className="r">{merges(s.repo) === false ? <span className="faint">{t("metrics.aloneOff")}</span> : t("metrics.nOf", { n: s.merged_alone, of: s.ended })}</td>
+                      <td className="r">
+                        {merges(s.repo) === false ? <span className="faint">{t("metrics.aloneOff")}</span> : t("metrics.nOf", { n: s.merged_alone, of: s.ended })}
+                      </td>
                       <td className="r">{usd(s.cost_usd)}</td>
                     </tr>
                   ))}
@@ -606,7 +636,12 @@ function TaskRow({ x }: { x: MetricsTask }) {
         {x.task}
         <span className="faint m-task-sub">
           {x.repo} · {tn("metrics.roundsN", x.rounds)}
-          {x.rounds > 1 && ": " + x.round_reasons.slice(1).map((r) => t(("metrics.reason." + r) as Key)).join(", ")}
+          {x.rounds > 1 &&
+            ": " +
+              x.round_reasons
+                .slice(1)
+                .map((r) => t(("metrics.reason." + r) as Key))
+                .join(", ")}
           {x.why && x.state !== "done" && " · " + whyText(x.why)}
         </span>
       </span>

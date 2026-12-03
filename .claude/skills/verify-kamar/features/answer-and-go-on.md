@@ -31,10 +31,10 @@ Preconditions:
 - **The question in the inbox.** `$V browse ask-inbox goto=/ "click=[data-ib^=\"ask:$A:\"]" "expect=.ib-quick .dc-q::Should the farewell say adiós or hasta luego?" shot=inbox`.
   The seeded question is a decision: the quick view shows it with one button per option (`.dc-opt`), the recommended
   one black with «Recommended», and «Another answer» for the box (see [the inbox](./inbox.md)).
-- **The question on the page.** `$V browse answer goto=/tasks/$A "expect=.feed::asks you: answer in Next" "expect=.next .dc::adiós" shot=asks`.
-  The question shows once, in Next; the activity only says the agent asks.
+- **The question on the page.** `$V browse answer "goto=/tasks/$A?tab=rounds" "expect=.feed::asks you: answer in Next" "goto=/tasks/$A" "expect=.tk-band .dc::adiós" shot=asks`.
+  The question shows once, in the band on top; the activity, in the Rounds tab, only says the agent asks.
 - **Pick an option.** Continue the same journey with `"click=.dc-opt:nth-child(2)"` (or `press=2`) and `sleep=6000`:
-  a pick waits 5 s behind a toast with «Undo» before it is sent; then `"expect=.props::verify-worker" shot=answered`.
+  a pick waits 5 s behind a toast with «Undo» before it is sent; then `"expect=.tk-where::verify-worker" shot=answered`.
   In the inbox the row leaves «Waiting for you» at once and comes back if the toast is undone.
 - **Answer in words.** `"click=.dc-more button:nth-child(2)" "fill=.go-on textarea::adiós" "click=.go-on button.primary"`
   sends at once, as the questions without a decision do.

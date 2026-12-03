@@ -49,7 +49,11 @@ export function Pulls() {
   const pass = (p: PullLine) =>
     (!repo || p.pull.startsWith(repo + "#")) &&
     (!author || p.author.toLowerCase() === author.toLowerCase()) &&
-    (!words || words.toLowerCase().split(/\s+/).every((w) => (p.title + " " + p.pull).toLowerCase().includes(w)));
+    (!words ||
+      words
+        .toLowerCase()
+        .split(/\s+/)
+        .every((w) => (p.title + " " + p.pull).toLowerCase().includes(w)));
   const data = tab === "inbox" ? recent?.filter(pass) : paged.items;
   const error = tab === "inbox" ? recentError : paged.error;
   const repos = [...new Set((recent || []).map((p) => p.pull.split("#")[0]))].sort();
@@ -90,10 +94,19 @@ export function Pulls() {
           <input type="search" placeholder={t("pulls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
-        <Select value={author} onChange={setAuthor} label={t("prop.author")} options={[{ value: "", label: t("pulls.allAuthors") }, ...authors.map((a) => ({ value: a, label: a }))]} />
+        <Select
+          value={author}
+          onChange={setAuthor}
+          label={t("prop.author")}
+          options={[{ value: "", label: t("pulls.allAuthors") }, ...authors.map((a) => ({ value: a, label: a }))]}
+        />
       </div>
       <div className="scroll">
-        {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
+        {error && (
+          <div className="error" style={{ margin: 14 }}>
+            {t("common.error", { why: error })}
+          </div>
+        )}
         {!data && !error && <Skeleton />}
         {data && groups.length === 0 && (
           <Empty kind="pulls" title={tab === "inbox" ? t("pulls.cleared") : t("pulls.none")} desc={tab === "inbox" ? t("pulls.clearedHint") : t("pulls.noneHint")} />

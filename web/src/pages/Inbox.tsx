@@ -31,7 +31,22 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, changed, drafted, useData, type AutoMerge, type NextRelease, type Proposal, type PullLine, type PullQuestions, type PullView, type Release, type Status, type TaskLine, type TaskView } from "../api";
+import {
+  api,
+  changed,
+  drafted,
+  useData,
+  type AutoMerge,
+  type NextRelease,
+  type Proposal,
+  type PullLine,
+  type PullQuestions,
+  type PullView,
+  type Release,
+  type Status,
+  type TaskLine,
+  type TaskView,
+} from "../api";
 import { askOf, askTool, type ClaudeChat } from "../chat";
 import { AskCard, askTitle } from "../components/ChatAsk";
 import { Chip, type Tone } from "../components/Chip";
@@ -63,7 +78,7 @@ import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
 import { nextPath } from "./NextRelease";
 import { reviewPath } from "./Review";
-import { taskPath, type Part } from "./Task";
+import { taskPath, type TaskTab } from "../tasktab";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
 // and the pull requests kamar merged by itself (alone), each unseen until the user marks it seen. The view and its
@@ -237,9 +252,7 @@ export function useInbox(on: boolean): InboxData {
       for (const r of releases || []) if (!latest.has(r.repo) && kept(r.repo) && !onMerge(status, r.repo)) latest.set(r.repo, r);
       for (const [repo, last] of latest) {
         const shipped = new Set((releases || []).filter((r) => r.repo === repo).flatMap((r) => r.pulls.map((p) => p.number)));
-        const pulls = (merged || []).filter(
-          (p) => p.pull.startsWith(repo + "#") && !shipped.has(Number(p.pull.split("#")[1])) && new Date(p.merged || 0) > new Date(last.at),
-        );
+        const pulls = (merged || []).filter((p) => p.pull.startsWith(repo + "#") && !shipped.has(Number(p.pull.split("#")[1])) && new Date(p.merged || 0) > new Date(last.at));
         if (!pulls.length) continue;
         const held = status.releases_held?.find((h) => h.repo === repo)?.holder;
         const holder = held ? (held.you ? t("inbox.release.you") : held.by.session || held.by.machine || held.who) : undefined;
@@ -272,11 +285,39 @@ export function useInbox(on: boolean): InboxData {
       missing: loads.flatMap(([data, why, name]) => (data === undefined && why ? [name] : [])),
       chats: (chats || []).filter((c) => c.asks).length,
     };
-  }, [status, error, whole, suggestions, releases, merged, open, happened, saved, pending, decided, chats, wholeError, suggestionsError, releasesError, mergedError, openError, happenedError, savedError, decidedError]);
+  }, [
+    status,
+    error,
+    whole,
+    suggestions,
+    releases,
+    merged,
+    open,
+    happened,
+    saved,
+    pending,
+    decided,
+    chats,
+    wholeError,
+    suggestionsError,
+    releasesError,
+    mergedError,
+    openError,
+    happenedError,
+    savedError,
+    decidedError,
+  ]);
 }
 
 // noticesOf is what kamar has to tell from the last week, newest first.
-function noticesOf(status: Status, happened: Happened | undefined, alone: PullLine[], suggestions: SuggestionLine[] | undefined, waits: Wait[], kept: (repo?: string) => boolean): Notice[] {
+function noticesOf(
+  status: Status,
+  happened: Happened | undefined,
+  alone: PullLine[],
+  suggestions: SuggestionLine[] | undefined,
+  waits: Wait[],
+  kept: (repo?: string) => boolean,
+): Notice[] {
   const out: Notice[] = [];
   const since = Date.now() - week;
   const recent = (when?: string) => !!when && new Date(when).getTime() >= since;
@@ -369,7 +410,17 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
     });
   const plan = status.plan;
   if (plan?.held_until)
-    out.push({ key: "notice:held:" + plan.held_until, kind: "kamar", group: "held", tone: "orange", icon: Clock, title: t("plan.heldShort"), detail: planRead(plan), at: plan.as_of, to: "/agents" });
+    out.push({
+      key: "notice:held:" + plan.held_until,
+      kind: "kamar",
+      group: "held",
+      tone: "orange",
+      icon: Clock,
+      title: t("plan.heldShort"),
+      detail: planRead(plan),
+      at: plan.as_of,
+      to: "/agents",
+    });
   for (const task of status.running.filter((x) => kept(x.repo)))
     out.push({
       key: "notice:run:" + task.id,
@@ -448,7 +499,15 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
         asks: { what: t(task.state === "failed" ? "inbox.ask.failed" : "inbox.ask.needsHuman"), act: { label: t("inbox.act.openTask"), to: taskPath(task.id, partFor(task.why)) } },
       });
     } else {
-      out.push({ ...base, key: "notice:end:" + task.id, group: "ended", tone: "gray", icon: CircleCheck, title: t("inbox.notice.ended", { task: name }), detail: stopText(task) || whyText(task.why) });
+      out.push({
+        ...base,
+        key: "notice:end:" + task.id,
+        group: "ended",
+        tone: "gray",
+        icon: CircleCheck,
+        title: t("inbox.notice.ended", { task: name }),
+        detail: stopText(task) || whyText(task.why),
+      });
     }
   }
   for (const p of alone)
@@ -479,7 +538,16 @@ function noticesOf(status: Status, happened: Happened | undefined, alone: PullLi
         to: `/releases/${r.repo}/${encodeURIComponent(r.name)}`,
       });
   for (const s of (suggestions || []).filter((x) => x.state === "detecting"))
-    out.push({ key: "notice:detect:" + s.source, kind: "kamar", group: "detect", tone: "gray", icon: Settings2, title: t("suggest.reading", { repo: s.repo }), place: shortRepo(s.repo), at: s.at });
+    out.push({
+      key: "notice:detect:" + s.source,
+      kind: "kamar",
+      group: "detect",
+      tone: "gray",
+      icon: Settings2,
+      title: t("suggest.reading", { repo: s.repo }),
+      place: shortRepo(s.repo),
+      at: s.at,
+    });
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
 
@@ -645,11 +713,26 @@ export function InboxNav({ inbox, onSearch, onNewTask }: { inbox: InboxData; onS
         <>
           <div className="side-label">{t("inbox.notices")}</div>
           {(["unread", "asks", "all"] as NoticeFilter[]).map((f) => (
-            <NavItem key={f} on={place.filter === f} label={t(("inbox.show." + f) as Key)} count={noticesIn(notices, f, read).length} onClick={() => go({ view: "notices", filter: f })} sub />
+            <NavItem
+              key={f}
+              on={place.filter === f}
+              label={t(("inbox.show." + f) as Key)}
+              count={noticesIn(notices, f, read).length}
+              onClick={() => go({ view: "notices", filter: f })}
+              sub
+            />
           ))}
           <div className="side-label">{t("inbox.byKind")}</div>
           {noticeKinds.map((k) => (
-            <NavItem key={k} on={place.filter === k} dot={kindTones[k]} square label={t(kindKeys[k])} count={noticesIn(notices, k, read).length} onClick={() => go({ view: "notices", filter: k })} />
+            <NavItem
+              key={k}
+              on={place.filter === k}
+              dot={kindTones[k]}
+              square
+              label={t(kindKeys[k])}
+              count={noticesIn(notices, k, read).length}
+              onClick={() => go({ view: "notices", filter: k })}
+            />
           ))}
         </>
       )}
@@ -707,11 +790,7 @@ function NavItem({
 }
 
 // A row of the list: a wait, a notice, a bundle of notices of the same day and sort, or a pull request merged alone.
-type Item =
-  | { key: string; wait: Wait }
-  | { key: string; notice: Notice }
-  | { key: string; bundle: Notice[] }
-  | { key: string; pull: PullLine };
+type Item = { key: string; wait: Wait } | { key: string; notice: Notice } | { key: string; bundle: Notice[] } | { key: string; pull: PullLine };
 
 // Inbox is the home page: the list of the view picked, with the one picked open beside it. J and K move, Enter opens
 // its page, E takes a notice off, M merges the pull request picked, V marks one that merged alone seen, or not.
@@ -943,7 +1022,11 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
               <RepoChooser compact />
             </div>
           )}
-          {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
+          {error && (
+            <div className="error" style={{ margin: 14 }}>
+              {t("common.error", { why: error })}
+            </div>
+          )}
           {!s && !error && <Skeleton rows={5} />}
           {s && place.view === "waits" && (
             <>
@@ -977,7 +1060,8 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
                 <section className="ib-group" key={d.label}>
                   <div className="ib-group-head">{d.label}</div>
                   {d.rows.map((row) => {
-                    if (row.length === 1) return <NoticeRow key={row[0].key} x={row[0]} unread={!read.has(row[0].key)} on={current?.key === row[0].key} onPick={() => pick(row[0].key)} />;
+                    if (row.length === 1)
+                      return <NoticeRow key={row[0].key} x={row[0]} unread={!read.has(row[0].key)} on={current?.key === row[0].key} onPick={() => pick(row[0].key)} />;
                     const key = "bundle:" + d.label + ":" + row[0].group;
                     const expanded = open.includes(key);
                     return (
@@ -993,8 +1077,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
                             setOpen((o) => (o.includes(key) ? o.filter((x) => x !== key) : [...o, key]));
                           }}
                         />
-                        {expanded &&
-                          row.map((n) => <NoticeRow key={n.key} x={n} unread={!read.has(n.key)} on={current?.key === n.key} onPick={() => pick(n.key)} inner />)}
+                        {expanded && row.map((n) => <NoticeRow key={n.key} x={n} unread={!read.has(n.key)} on={current?.key === n.key} onPick={() => pick(n.key)} inner />)}
                       </Fragment>
                     );
                   })}
@@ -1032,13 +1115,27 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
       </div>
       <aside className="ib-quick" aria-label={t("inbox.quick")}>
         {current && "wait" in current ? (
-          <Quick key={current.key} w={current.wait} focus={sheet === "focus"} onClose={() => setSheet("")} onMerged={() => merged(current.key)} mergeRef={merge} onHide={() => takeOff(current)} onAnswer={answered(current)} />
+          <Quick
+            key={current.key}
+            w={current.wait}
+            focus={sheet === "focus"}
+            onClose={() => setSheet("")}
+            onMerged={() => merged(current.key)}
+            mergeRef={merge}
+            onHide={() => takeOff(current)}
+            onAnswer={answered(current)}
+          />
         ) : current && "pull" in current ? (
           <AloneQuick key={current.key} line={current.pull} seen={!unseen.has(current.key)} onSee={() => see(current)} onClose={() => setSheet("")} />
         ) : current && "notice" in current ? (
           <NoticeQuick key={current.key} x={current.notice} onClose={() => setSheet("")} onGone={() => takeOff(current)} />
         ) : current && "bundle" in current ? (
-          <BundleQuick key={current.key} rows={current.bundle} onClose={() => setSheet("")} onGone={() => takeOff(current)} onPick={(k) => {
+          <BundleQuick
+            key={current.key}
+            rows={current.bundle}
+            onClose={() => setSheet("")}
+            onGone={() => takeOff(current)}
+            onPick={(k) => {
               setOpen((o) => (o.includes(current.key) ? o : [...o, current.key]));
               pick(k, "");
             }}
@@ -1124,8 +1221,7 @@ function byDay(notices: Notice[]): { label: string; rows: Notice[][] }[] {
   const yesterday = new Date(Date.now() - day);
   for (const n of notices) {
     const d = new Date(n.at);
-    const label =
-      d.toDateString() === today.toDateString() ? t("inbox.today") : d.toDateString() === yesterday.toDateString() ? t("inbox.yesterday") : capital(dayName.format(d));
+    const label = d.toDateString() === today.toDateString() ? t("inbox.today") : d.toDateString() === yesterday.toDateString() ? t("inbox.yesterday") : capital(dayName.format(d));
     let g = out.find((x) => x.label === label);
     if (!g) out.push((g = { label, rows: [] }));
     const same = !n.asks && bundled.has(n.group) ? g.rows.find((r) => r[0].group === n.group && !r[0].asks) : undefined;
@@ -1438,7 +1534,16 @@ function BundleRow({ id, rows, unread, on, open, onPick }: { id: string; rows: N
   const places = [...new Set(rows.map((r) => r.place?.split(" · ")[0]).filter(Boolean))];
   const times = rows.map((r) => r.at).sort();
   return (
-    <div className={"ib-notice bundle" + (on ? " on" : "")} data-ib={id} data-n={rows.length} role="button" tabIndex={-1} aria-expanded={open} aria-current={on || undefined} onClick={onPick}>
+    <div
+      className={"ib-notice bundle" + (on ? " on" : "")}
+      data-ib={id}
+      data-n={rows.length}
+      role="button"
+      tabIndex={-1}
+      aria-expanded={open}
+      aria-current={on || undefined}
+      onClick={onPick}
+    >
       <span className={"ib-unread" + (unread ? " on" : "")} />
       {open ? <ChevronDown size={15} className="ib-notice-icon faint" /> : <ChevronRight size={15} className="ib-notice-icon faint" />}
       <span className="ib-notice-text">
@@ -1493,7 +1598,23 @@ function useMerge(pull: string, sha: string | undefined, onMerged: () => void) {
   return { sure, busy, run };
 }
 
-function QuickHead({ icon: Icon, tone, crumb, strong, to, toLabel, onClose }: { icon: LucideIcon; tone?: Tone; crumb: string; strong: string; to?: string; toLabel?: string; onClose: () => void }) {
+function QuickHead({
+  icon: Icon,
+  tone,
+  crumb,
+  strong,
+  to,
+  toLabel,
+  onClose,
+}: {
+  icon: LucideIcon;
+  tone?: Tone;
+  crumb: string;
+  strong: string;
+  to?: string;
+  toLabel?: string;
+  onClose: () => void;
+}) {
   return (
     <div className="ib-quick-head">
       <Icon size={15} className={tone ? "ib-tone-" + tone : "faint"} />
@@ -1518,7 +1639,23 @@ function QuickHead({ icon: Icon, tone, crumb, strong, to, toLabel, onClose }: { 
   );
 }
 
-function Quick({ w, focus, onClose, onMerged, mergeRef, onHide, onAnswer }: { w: Wait; focus: boolean; onClose: () => void; onMerged: () => void; mergeRef: React.RefObject<() => void>; onHide: () => void; onAnswer: () => () => void }) {
+function Quick({
+  w,
+  focus,
+  onClose,
+  onMerged,
+  mergeRef,
+  onHide,
+  onAnswer,
+}: {
+  w: Wait;
+  focus: boolean;
+  onClose: () => void;
+  onMerged: () => void;
+  mergeRef: React.RefObject<() => void>;
+  onHide: () => void;
+  onAnswer: () => () => void;
+}) {
   switch (w.kind) {
     case "pull":
       return <PullQuick line={w.pull} onClose={onClose} onMerged={onMerged} mergeRef={mergeRef} />;
@@ -1834,7 +1971,7 @@ function PullQuick({ line, onClose, onMerged, mergeRef }: { line: PullLine; onCl
         )}
         {line.task && (
           <>
-            <PartHead title={t("inbox.proofs")} task={line.task} part="pruebas" />
+            <PartHead title={t("inbox.proofs")} task={line.task} part="proofs" />
             {last?.proofs?.length ? (
               <div className="ib-proofs">
                 {last.proofs.map((pr, i) => (
@@ -1966,7 +2103,15 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
   const minors = review?.findings?.length || 0;
   return (
     <>
-      <QuickHead icon={GitMerge} tone="purple" crumb={shortRepo(line.pull.split("#")[0])} strong={"#" + number} to={here + "?tab=changes"} toLabel={t("inbox.seeChanges")} onClose={onClose} />
+      <QuickHead
+        icon={GitMerge}
+        tone="purple"
+        crumb={shortRepo(line.pull.split("#")[0])}
+        strong={"#" + number}
+        to={here + "?tab=changes"}
+        toLabel={t("inbox.seeChanges")}
+        onClose={onClose}
+      />
       <div className="ib-quick-body">
         <h2>{line.title}</h2>
         <div className="ib-quick-meta">
@@ -2012,7 +2157,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
         )}
         {line.task && (
           <>
-            <PartHead title={t("inbox.reviewer")} task={line.task} part="revisor" />
+            <PartHead title={t("inbox.reviewer")} task={line.task} part="reviewer" />
             {review ? (
               <div className="tk-verdict">
                 <Tile icon={ShieldCheck} tone={review.approved ? "green" : "orange"} size={24} />
@@ -2051,7 +2196,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
 }
 
 // PartHead is the heading of what the panel shows of a task's review, with the way to its part on the task's page.
-function PartHead({ title, task, part }: { title: string; task: string; part: Part }) {
+function PartHead({ title, task, part }: { title: string; task: string; part: TaskTab }) {
   return (
     <h3 className="ib-part-head">
       {title}
@@ -2062,9 +2207,9 @@ function PartHead({ title, task, part }: { title: string; task: string; part: Pa
   );
 }
 
-// partFor is the part of a task's page that says why it stopped: its reviewer and its gates, or its summary.
-function partFor(why?: string): Part {
-  return why && /^the (reviewer|gates) /.test(why) ? "revisor" : "resumen";
+// partFor is the tab of a task's page that says why it stopped: its reviewer and its gates, or its summary.
+function partFor(why?: string): TaskTab {
+  return why && /^the (reviewer|gates) /.test(why) ? "reviewer" : "summary";
 }
 
 function rank(level: string): number {
@@ -2075,7 +2220,13 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
   const asks = task.state === "waiting";
   return (
     <>
-      <QuickHead icon={asks ? MessageCircleQuestionMark : TriangleAlert} crumb={shortRepo(task.repo)} strong={t("inbox.ref.task", { id: task.id })} to={asks ? "/tasks/" + task.id : taskPath(task.id, partFor(task.why))} onClose={onClose} />
+      <QuickHead
+        icon={asks ? MessageCircleQuestionMark : TriangleAlert}
+        crumb={shortRepo(task.repo)}
+        strong={t("inbox.ref.task", { id: task.id })}
+        to={asks ? "/tasks/" + task.id : taskPath(task.id, partFor(task.why))}
+        onClose={onClose}
+      />
       <div className="ib-quick-body">
         <h2>{firstLine(task.task)}</h2>
         <div className="ib-quick-meta">
@@ -2199,7 +2350,13 @@ function NoticeQuick({ x, onClose, onGone }: { x: Notice; onClose: () => void; o
   };
   return (
     <>
-      <QuickHead icon={x.icon} tone={x.tone} crumb={x.place?.split(" · ")[0] || t("inbox.notices")} strong={x.task ? t("inbox.ref.task", { id: x.task.id }) : t(kindKeys[x.kind])} onClose={onClose} />
+      <QuickHead
+        icon={x.icon}
+        tone={x.tone}
+        crumb={x.place?.split(" · ")[0] || t("inbox.notices")}
+        strong={x.task ? t("inbox.ref.task", { id: x.task.id }) : t(kindKeys[x.kind])}
+        onClose={onClose}
+      />
       <div className="ib-quick-body">
         <h2>{x.title}</h2>
         {x.detail && <p className="ib-notice-detail">{x.detail}</p>}
@@ -2292,4 +2449,3 @@ function BundleQuick({ rows, onClose, onGone, onPick }: { rows: Notice[]; onClos
     </>
   );
 }
-
