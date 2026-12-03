@@ -2,7 +2,9 @@ import {
   AppWindow,
   Bell,
   BookOpen,
+  Bot,
   Bug,
+  Gauge,
   Server,
   RefreshCw,
   BellOff,
@@ -82,6 +84,8 @@ export const settingsPages: { group: Key; pages: { id: string; label: PageLabel;
       { id: "factory", label: "settings.pageAlone", icon: Factory },
       { id: "routines", label: "settings.pageRoutines", icon: CalendarClock },
       { id: "automerge", label: "settings.pageAutomerge", icon: GitMerge },
+      { id: "agents", label: "nav.agents", icon: Bot },
+      { id: "performance", label: "settings.pagePerformance", icon: Gauge },
     ],
   },
   {

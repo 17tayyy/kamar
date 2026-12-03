@@ -37,7 +37,6 @@ import {
   drafted,
   useData,
   type AutoMerge,
-  type NextRelease,
   type Proposal,
   type PullLine,
   type PullQuestions,
@@ -56,14 +55,14 @@ import { librarianWords } from "../components/Librarian";
 import { DoneWhen } from "../components/DoneWhen";
 import { Reply } from "../components/GoOn";
 import { Kbd } from "../components/Kbd";
-import { Keys } from "../components/Keys";
 import { Markdown } from "../components/Markdown";
-import { PlanRings, PlanWeek, planRead } from "../components/Plan";
+import { PlanWeek, planRead } from "../components/Plan";
+import { Select } from "../components/Select";
 import { openStart } from "../components/StartPanel";
 import { ProposalCard } from "../components/Proposal";
 import { PullDecisions } from "../components/PullDecision";
 import type { Activity as PullActivity } from "../components/PullActivity";
-import { Activity, setPaused } from "../components/Queue";
+import { setPaused } from "../components/Queue";
 import { RepoChooser } from "../components/RepoChooser";
 import { SecretForm } from "../components/SecretForm";
 import { SetupSuggestion, type SuggestionLine } from "../components/SetupSuggestion";
@@ -76,7 +75,6 @@ import { locale, t, tn, type Key } from "../i18n";
 import { runSays } from "../librarian";
 import { scoped, useProject } from "../project";
 import { link, navigate, usePath } from "../router";
-import { nextPath } from "./NextRelease";
 import { reviewPath } from "./Review";
 import { taskPath, type TaskTab } from "../tasktab";
 
@@ -88,7 +86,7 @@ type View = "waits" | "notices" | "alone";
 
 // A wait is of one of four types: someone else's pull request, a release to ship, a pull request of one of kamar's
 // tasks, or something kamar asks.
-type WaitType = "others" | "releases" | "kamar" | "questions";
+type WaitType = "others" | "kamar" | "questions";
 
 export type Wait =
   | { key: string; type: WaitType; repo?: string; kind: "pull"; at: string; pull: PullLine }
@@ -97,10 +95,9 @@ export type Wait =
   | { key: string; type: WaitType; repo?: string; kind: "proposal"; at: string; proposal: Proposal }
   | { key: string; type: WaitType; repo?: string; kind: "setup"; at: string; setup: SuggestionLine }
   | { key: string; type: WaitType; repo?: string; kind: "chat"; at: string; chat: ClaudeChat & { asks: NonNullable<ClaudeChat["asks"]> } }
-  | { key: string; type: WaitType; repo?: string; kind: "release"; at: string; pulls: PullLine[]; last: Release; holder?: string; stopped?: string }
   | { key: string; type: WaitType; repo?: string; kind: "decisions"; at: string; decisions: PullQuestions };
 
-type NoticeKind = "tasks" | "releases" | "kamar";
+type NoticeKind = "tasks" | "kamar";
 
 // Notice is something kamar tells the user. Its key starts with notice:, which the server keeps a week; asks, when it
 // asks the user for something, says what they can do about it.
@@ -163,7 +160,6 @@ export function useInbox(on: boolean): InboxData {
   const { data: status, error } = useData<Status>(on ? scoped("/status", project) : null);
   const { data: whole, error: wholeError } = useData<Proposal[]>(on ? "/proposals" : null);
   const { data: suggestions, error: suggestionsError } = useData<SuggestionLine[]>(on ? "/suggestions" : null);
-  const { data: releases, error: releasesError } = useData<Release[]>(on ? scoped("/releases?limit=200", project) : null);
   const { data: merged, error: mergedError } = useData<PullLine[]>(on ? scoped("/pulls?state=merged&limit=200", project) : null);
   const { data: open, error: openError } = useData<PullLine[]>(on ? scoped("/pulls?state=open&limit=500", project) : null);
   // The inbox shows each task ended whole, as list_tasks has it: what_happened gives a line of each unless asked whole.
@@ -194,7 +190,6 @@ export function useInbox(on: boolean): InboxData {
       [status, error, "/status"],
       [whole, wholeError, "/proposals"],
       [suggestions, suggestionsError, "/suggestions"],
-      [releases, releasesError, "/releases"],
       [merged, mergedError, "/pulls?state=merged"],
       [open, openError, "/pulls?state=open"],
       [happened, happenedError, "/happened"],
@@ -246,20 +241,6 @@ export function useInbox(on: boolean): InboxData {
           at: pull.created,
           pull,
         });
-      // The next release of a repository waits once a pull request merged after its latest release; one that ships on
-      // each merge has none.
-      const latest = new Map<string, Release>();
-      for (const r of releases || []) if (!latest.has(r.repo) && kept(r.repo) && !onMerge(status, r.repo)) latest.set(r.repo, r);
-      for (const [repo, last] of latest) {
-        const shipped = new Set((releases || []).filter((r) => r.repo === repo).flatMap((r) => r.pulls.map((p) => p.number)));
-        const pulls = (merged || []).filter((p) => p.pull.startsWith(repo + "#") && !shipped.has(Number(p.pull.split("#")[1])) && new Date(p.merged || 0) > new Date(last.at));
-        if (!pulls.length) continue;
-        const held = status.releases_held?.find((h) => h.repo === repo)?.holder;
-        const holder = held ? (held.you ? t("inbox.release.you") : held.by.session || held.by.machine || held.who) : undefined;
-        const ci = status.repos.find((r) => r.repo === repo)?.ci;
-        const stopped = ci?.state === "failing" ? t("inbox.release.ciFailing", { branch: ci.branch }) : undefined;
-        all.push({ key: `release:${repo}:${pulls.length}`, type: "releases", repo, kind: "release", at: pulls[pulls.length - 1].merged || last.at, pulls, last, holder, stopped });
-      }
     }
     const hiddenWaits = all.filter((w) => gone.has(w.key)).map((w) => w.key);
     const waits = all.filter((w) => !gone.has(w.key));
@@ -290,7 +271,6 @@ export function useInbox(on: boolean): InboxData {
     error,
     whole,
     suggestions,
-    releases,
     merged,
     open,
     happened,
@@ -300,7 +280,6 @@ export function useInbox(on: boolean): InboxData {
     chats,
     wholeError,
     suggestionsError,
-    releasesError,
     mergedError,
     openError,
     happenedError,
@@ -334,31 +313,6 @@ function noticesOf(
       at: status.queue_paused_since,
       asks: { what: t("inbox.ask.paused"), act: { label: t("queue.resume"), run: () => setPaused(false) } },
     });
-  // A release waiting to ship whose deploy stops because the CI of its branch fails asks for the user.
-  for (const w of waits) {
-    if (w.kind !== "release" || !w.stopped) continue;
-    const ci = status.repos.find((r) => r.repo === w.repo)?.ci;
-    if (!ci) continue;
-    out.push({
-      key: `notice:stopped:${w.repo}:${ci.branch}:${ci.since}`,
-      kind: "releases",
-      group: "stopped",
-      tone: "red",
-      icon: TriangleAlert,
-      title: t("inbox.notice.stopped", { repo: shortRepo(w.repo!) }),
-      detail: w.stopped,
-      place: shortRepo(w.repo!),
-      at: recent(ci.since) ? ci.since : ci.read,
-      to: nextPath(w.repo!),
-      asks: {
-        what: t("inbox.ask.stopped", { branch: ci.branch, n: w.pulls.length }),
-        steps: ci.url ? [t("inbox.ask.stopped.fix"), t("inbox.ask.stopped.then")] : undefined,
-        act: ci.url
-          ? { label: t("inbox.act.seeCI"), run: async () => void window.open(ci.url, "_blank", "noopener") }
-          : { label: t("inbox.act.seeRelease"), to: nextPath(w.repo!) },
-      },
-    });
-  }
   // A guard that went off tells what it found and what it did, once.
   for (const n of status.guard_notices || []) {
     if (n.repo && !kept(n.repo)) continue;
@@ -419,7 +373,7 @@ function noticesOf(
       title: t("plan.heldShort"),
       detail: planRead(plan),
       at: plan.as_of,
-      to: "/agents",
+      to: "/settings/factory",
     });
   for (const task of status.running.filter((x) => kept(x.repo)))
     out.push({
@@ -523,20 +477,6 @@ function noticesOf(
       at: p.merged || p.created,
       to: pullPath(p.pull),
     });
-  for (const r of happened?.releases || [])
-    if (recent(r.at) && kept(r.repo) && !onMerge(status, r.repo))
-      out.push({
-        key: "notice:release:" + r.repo + ":" + r.name,
-        kind: "releases",
-        group: "release",
-        tone: "blue",
-        icon: Rocket,
-        title: t("inbox.notice.release", { name: r.name, repo: shortRepo(r.repo) }),
-        detail: tn("releases.pullsN", r.pulls.length),
-        place: shortRepo(r.repo),
-        at: r.at,
-        to: `/releases/${r.repo}/${encodeURIComponent(r.name)}`,
-      });
   for (const s of (suggestions || []).filter((x) => x.state === "detecting"))
     out.push({
       key: "notice:detect:" + s.source,
@@ -552,10 +492,6 @@ function noticesOf(
 }
 
 // onMerge says whether a repository ships on each merge, with no release to wait for nor to tell.
-function onMerge(status: Status, repo: string): boolean {
-  return status.repos.some((r) => r.on_merge && r.repo.toLowerCase() === repo.toLowerCase());
-}
-
 function quoted(text: string): string {
   return "«" + firstLine(text) + "»";
 }
@@ -586,8 +522,8 @@ interface Place {
 type NoticeFilter = "all" | "unread" | "asks" | NoticeKind;
 
 const views: View[] = ["waits", "notices", "alone"];
-const waitTypes: WaitType[] = ["others", "releases", "kamar", "questions"];
-const noticeKinds: NoticeKind[] = ["tasks", "releases", "kamar"];
+const waitTypes: WaitType[] = ["others", "kamar", "questions"];
+const noticeKinds: NoticeKind[] = ["tasks", "kamar"];
 
 function placeOf(path: string): Place {
   const q = new URLSearchParams(path.split("?")[1] || "");
@@ -612,16 +548,13 @@ function usePlace(): Place {
 
 const typeKeys: Record<WaitType, Key> = {
   others: "inbox.type.others",
-  releases: "inbox.type.releases",
   kamar: "inbox.type.kamar",
   questions: "inbox.type.questions",
 };
 
-const typeIcons: Record<WaitType, LucideIcon> = { others: GitPullRequest, releases: Rocket, kamar: GitPullRequest, questions: MessageCircleQuestionMark };
-const typeTones: Record<WaitType, Tone> = { others: "green", releases: "blue", kamar: "purple", questions: "accent" };
+const typeTones: Record<WaitType, Tone> = { others: "green", kamar: "purple", questions: "accent" };
 
-const kindKeys: Record<NoticeKind, Key> = { tasks: "inbox.kind.tasks", releases: "inbox.kind.releases", kamar: "inbox.kind.kamar" };
-const kindTones: Record<NoticeKind, Tone> = { tasks: "green", releases: "blue", kamar: "gray" };
+const kindKeys: Record<NoticeKind, Key> = { tasks: "inbox.kind.tasks", kamar: "inbox.kind.kamar" };
 
 // waitsIn are the waits the list shows with a type and a repository picked, either one empty for any.
 function waitsIn(waits: Wait[], type: WaitType | "", repo: string): Wait[] {
@@ -639,154 +572,6 @@ function noticesIn(notices: Notice[], filter: NoticeFilter, read: Set<string>): 
     default:
       return notices.filter((n) => n.kind === filter);
   }
-}
-
-// InboxNav is the inbox's sidebar: search and a new task, its three views with how many each holds, the filters of
-// the view open, each with how many the list would show, what kamar is doing and the plan.
-export function InboxNav({ inbox, onSearch, onNewTask }: { inbox: InboxData; onSearch: () => void; onNewTask: () => void }) {
-  const place = usePlace();
-  const { waits, notices, read, status } = inbox;
-  const unread = notices.filter((n) => !read.has(n.key)).length;
-  const repos = (status?.repos || []).map((r) => r.repo);
-  const go = (p: Partial<Place>) => navigate(pathOf(p), true);
-  return (
-    <>
-      <div className="side-tools">
-        <button className="search-btn" onClick={onSearch}>
-          <Search size={14} /> {t("palette.search")}
-          <Keys k={["Mod", "K"]} />
-        </button>
-        <button className="square-btn" onClick={onNewTask} title={t("task.new") + " (C)"} aria-label={t("task.new")}>
-          <Plus size={15} />
-        </button>
-      </div>
-      <NavItem on={place.view === "waits"} dot="accent" label={t("inbox.waits")} count={waits.length} hot onClick={() => go({ view: "waits" })} />
-      <NavItem
-        on={place.view === "notices"}
-        dot="blue"
-        label={t("inbox.notices")}
-        count={unread}
-        countText={unread ? tn("inbox.unreadN", unread) : "0"}
-        hot
-        onClick={() => go({ view: "notices" })}
-      />
-      <NavItem
-        on={place.view === "alone"}
-        dot="green"
-        label={t("inbox.alone")}
-        count={inbox.unseen.size}
-        countText={inbox.unseen.size ? tn("inbox.unseenN", inbox.unseen.size) : "0"}
-        hot
-        onClick={() => go({ view: "alone" })}
-      />
-      {place.view === "waits" && (
-        <>
-          <div className="side-label">{t("inbox.byType")}</div>
-          {waitTypes.map((type) => {
-            const Icon = typeIcons[type];
-            return (
-              <NavItem
-                key={type}
-                on={place.type === type}
-                icon={<Icon size={15} className={"ib-tone-" + typeTones[type]} />}
-                label={t(typeKeys[type])}
-                count={waitsIn(waits, type, place.repo).length}
-                onClick={() => go({ view: "waits", type: place.type === type ? "" : type, repo: place.repo })}
-              />
-            );
-          })}
-          {repos.length > 0 && <div className="side-label">{t("inbox.byProject")}</div>}
-          {repos.map((repo) => (
-            <NavItem
-              key={repo}
-              on={place.repo === repo}
-              icon={<span className="ib-repo-mark">{shortRepo(repo).slice(0, 1)}</span>}
-              label={shortRepo(repo)}
-              title={repo}
-              count={waitsIn(waits, place.type, repo).length}
-              onClick={() => go({ view: "waits", type: place.type, repo: place.repo === repo ? "" : repo })}
-            />
-          ))}
-        </>
-      )}
-      {place.view === "notices" && (
-        <>
-          <div className="side-label">{t("inbox.notices")}</div>
-          {(["unread", "asks", "all"] as NoticeFilter[]).map((f) => (
-            <NavItem
-              key={f}
-              on={place.filter === f}
-              label={t(("inbox.show." + f) as Key)}
-              count={noticesIn(notices, f, read).length}
-              onClick={() => go({ view: "notices", filter: f })}
-              sub
-            />
-          ))}
-          <div className="side-label">{t("inbox.byKind")}</div>
-          {noticeKinds.map((k) => (
-            <NavItem
-              key={k}
-              on={place.filter === k}
-              dot={kindTones[k]}
-              square
-              label={t(kindKeys[k])}
-              count={noticesIn(notices, k, read).length}
-              onClick={() => go({ view: "notices", filter: k })}
-            />
-          ))}
-        </>
-      )}
-      <div className="side-foot">
-        {place.view === "notices" && (
-          <p className="ib-side-note">
-            {t("inbox.noticesLast")} <Kbd k="E" /> {t("inbox.noticesLastE")}
-          </p>
-        )}
-        <Activity status={status} />
-        {status?.plan && (
-          <div className="ib-plan">
-            <div className="ib-plan-title">{t("plan.title")}</div>
-            <PlanRings plan={status.plan} />
-          </div>
-        )}
-      </div>
-    </>
-  );
-}
-
-function NavItem({
-  on,
-  dot,
-  square,
-  icon,
-  label,
-  title,
-  count,
-  countText,
-  hot,
-  sub,
-  onClick,
-}: {
-  on: boolean;
-  dot?: Tone;
-  square?: boolean;
-  icon?: ReactNode;
-  label: string;
-  title?: string;
-  count: number;
-  countText?: string;
-  hot?: boolean;
-  sub?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button className={"nav ib-nav" + (on ? " on" : "") + (count ? "" : " ib-zero") + (sub ? " sub" : "")} onClick={onClick} title={title} aria-current={on || undefined}>
-      {dot && <span className={"ib-nav-dot " + dot + (square ? " square" : "")} />}
-      {icon}
-      <span className="ib-nav-label">{label}</span>
-      <span className={"count" + (hot && count ? " hot" : "")}>{countText ?? count}</span>
-    </button>
-  );
 }
 
 // A row of the list: a wait, a notice, a bundle of notices of the same day and sort, or a pull request merged alone.
@@ -955,16 +740,46 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
     <div className={"ib" + (sheet ? " sheet" : "")} data-view={place.view}>
       <div className="ib-list">
         <div className="ib-head">
-          <span className="ib-head-title">{t(("inbox." + place.view) as Key)}</span>
-          {place.view === "waits" && <span className="ib-head-n">{listed.length}</span>}
-          <span className="ib-head-sub">· {t(("inbox." + place.view + "Sub") as Key)}</span>
-          {(place.type || place.repo) && (
-            <button className="ib-filter" onClick={() => go({ view: "waits" })} title={t("inbox.clearFilter")}>
-              {[place.type && t(typeKeys[place.type]), place.repo && shortRepo(place.repo)].filter(Boolean).join(" · ")}
-              <X size={12} />
-            </button>
-          )}
+          <div className="wb-tabs ib-views" role="tablist" aria-label={t("nav.now")}>
+            {views.map((v) => {
+              const n = v === "waits" ? waits.length : v === "notices" ? unread.length : unseen.size;
+              return (
+                <button key={v} role="tab" aria-selected={place.view === v} className={place.view === v ? "on" : ""} onClick={() => go({ view: v })}>
+                  {t(("inbox." + v) as Key)}
+                  {n > 0 && <span className="wb-n">{n}</span>}
+                </button>
+              );
+            })}
+          </div>
           <span className="ib-head-keys">
+            {place.view === "waits" && (
+              <Select
+                className="select pick"
+                align="right"
+                label={t("inbox.filter")}
+                value={place.type ? "type:" + place.type : place.repo ? "repo:" + place.repo : ""}
+                onChange={(v) => go({ view: "waits", type: v.startsWith("type:") ? (v.slice(5) as WaitType) : "", repo: v.startsWith("repo:") ? v.slice(5) : "" })}
+                options={[
+                  { value: "", label: t("inbox.filterAll"), hint: String(waits.length) },
+                  ...waitTypes.map((type) => ({ value: "type:" + type, label: t(typeKeys[type]), hint: String(waitsIn(waits, type, "").length) })),
+                  ...(s?.repos || []).map((r) => ({ value: "repo:" + r.repo, label: shortRepo(r.repo), hint: String(waitsIn(waits, "", r.repo).length) })),
+                ]}
+              />
+            )}
+            {place.view === "notices" && (
+              <Select
+                className="select pick"
+                align="right"
+                label={t("inbox.filter")}
+                value={place.filter}
+                onChange={(v) => go({ view: "notices", filter: v as NoticeFilter })}
+                options={(["all", "unread", "asks", ...noticeKinds] as NoticeFilter[]).map((f) => ({
+                  value: f,
+                  label: t((noticeKinds.includes(f as NoticeKind) ? kindKeys[f as NoticeKind] : "inbox.show." + f) as Key),
+                  hint: String(noticesIn(notices, f, read).length),
+                }))}
+              />
+            )}
             {place.view === "notices" ? (
               <button className="btn" disabled={!unread.length} onClick={() => inbox.mark({ read: unread.map((n) => n.key) })}>
                 {t("inbox.readAll")}
@@ -974,13 +789,9 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
                 {t("inbox.seenAll")}
               </button>
             ) : (
-              <>
-                <Kbd k={["J", "K"]} label={t("inbox.keys.move")} />
-                <Kbd k="↵" label={t("inbox.keys.open")} />
-                <a className="btn" {...link(reviewPath)} title={t("inboxReview.openTitle")}>
-                  <ListChecks size={14} /> {t("inboxReview.open")}
-                </a>
-              </>
+              <a className="btn" {...link(reviewPath)} title={t("inboxReview.openTitle")}>
+                <ListChecks size={14} /> {t("inboxReview.open")}
+              </a>
             )}
           </span>
         </div>
@@ -1256,8 +1067,6 @@ function openPath(i: Item): string | undefined {
       return "/chat/" + w.chat.id;
     case "task":
       return taskPath(w.task.id, partFor(w.task.why));
-    case "release":
-      return nextPath(w.repo!);
     case "setup":
       return "/settings/repos";
     case "decisions":
@@ -1283,8 +1092,6 @@ function titleOf(w: Wait): string {
       return askTitle(askOf(w.chat.asks));
     case "setup":
       return t("suggest.title", { repo: w.setup.repo });
-    case "release":
-      return tn("inbox.release.title", w.pulls.length, { repo: shortRepo(w.repo!) });
     case "decisions":
       return w.decisions.title;
   }
@@ -1485,26 +1292,6 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
         />
       );
     }
-    case "release":
-      return (
-        <Row
-          id={w.key}
-          on={on}
-          icon={Rocket}
-          tone="blue"
-          title={titleOf(w)}
-          sub={
-            <>
-              {t("inbox.release.after", { name: w.last.name })}
-              {w.stopped && <> · {w.stopped}</>}
-              {w.holder && <> · {t("inbox.release.held", { who: w.holder })}</>}
-            </>
-          }
-          tags={w.stopped && <Chip tone="red">{t("inbox.tag.stopped")}</Chip>}
-          at={w.at}
-          onPick={pick}
-        />
-      );
   }
 }
 
@@ -1689,8 +1476,6 @@ function Quick({
       );
     case "scheduled":
       return <ScheduledQuick task={w.task} onClose={onClose} />;
-    case "release":
-      return <ReleaseQuick w={w} onClose={onClose} />;
     case "decisions":
       return (
         <>
@@ -2278,56 +2063,6 @@ function ChatQuick({ chat, onClose, onAnswer }: { chat: Extract<Wait, { kind: "c
           <span>{chat.machine || t("chat.server")}</span>
         </div>
         <AskCard key={ask.request} chat={chat.id} ask={ask} keys={question} lead={false} onAnswered={() => onAnswer()} />
-      </div>
-    </>
-  );
-}
-
-function ReleaseQuick({ w, onClose }: { w: Extract<Wait, { kind: "release" }>; onClose: () => void }) {
-  const repo = w.repo!;
-  const { data } = useData<NextRelease>("/next/" + repo);
-  const risks = (data?.pulls || []).flatMap((p) => p.risks || []);
-  const high = risks.filter((r) => r.level === "high").length;
-  const medium = risks.filter((r) => r.level === "medium").length;
-  return (
-    <>
-      <QuickHead icon={Rocket} tone="blue" crumb={shortRepo(repo)} strong={t("releases.next")} to={nextPath(repo)} onClose={onClose} />
-      <div className="ib-quick-body">
-        <h2>{titleOf(w)}</h2>
-        <div className="ib-quick-meta">
-          <span>{t("inbox.release.since", { name: w.last.name, when: short(w.last.at) })}</span>
-        </div>
-        {w.stopped && (
-          <div className="ib-beyond">
-            <TriangleAlert size={15} />
-            <span>
-              <b>{t("inbox.tag.stopped")}:</b> {w.stopped}
-            </span>
-          </div>
-        )}
-        {data && (
-          <div className="ib-chips">
-            {data.left_to_do > 0 && <Chip tone="orange">{tn("inbox.release.toDo", data.left_to_do)}</Chip>}
-            {high > 0 && <Chip tone="red">{tn("inbox.chip.highRisks", high)}</Chip>}
-            {medium > 0 && <Chip tone="orange">{tn("inbox.chip.mediumRisks", medium)}</Chip>}
-            {w.holder && <Chip tone="blue">{t("inbox.release.held", { who: w.holder })}</Chip>}
-          </div>
-        )}
-        <h3>{t("inbox.release.carries")}</h3>
-        <div className="ib-proofs">
-          {w.pulls.map((p) => (
-            <a className="ib-proof" key={p.pull} {...link(pullPath(p.pull))}>
-              <GitMerge size={14} className="faint" />
-              <span className="ib-proof-point">{p.title}</span>
-              <span className="ib-proof-files mono">#{p.pull.split("#")[1]}</span>
-            </a>
-          ))}
-        </div>
-      </div>
-      <div className="ib-quick-foot">
-        <a className="btn primary ib-foot-btn" {...link(nextPath(repo))}>
-          <Rocket size={14} /> {t("inbox.act.prepare")}
-        </a>
       </div>
     </>
   );

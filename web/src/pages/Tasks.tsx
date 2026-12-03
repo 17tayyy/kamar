@@ -1,20 +1,6 @@
 import { CalendarClock, ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  api,
-  changed,
-  useData,
-  usePaged,
-  type AutostartLook,
-  type Machine,
-  type Metrics,
-  type Outlook,
-  type Guard,
-  type Schedule,
-  type Status,
-  type TaskLine,
-  type TaskState,
-} from "../api";
+import { api, changed, useData, usePaged, type AutostartLook, type Machine, type Outlook, type Guard, type Schedule, type Status, type TaskLine, type TaskState } from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
@@ -29,11 +15,10 @@ import { Chip } from "../components/Chip";
 import { TaskItems, TaskRow } from "../components/TaskRow";
 import { stopTasks } from "../components/StopTask";
 import { Topbar } from "../components/Topbar";
-import { at, pct, short, shortRepo, stopText, whyText } from "../format";
+import { at, short, shortRepo, stopText, whyText } from "../format";
 import { t, tn } from "../i18n";
 import { link, navigate, query, usePath } from "../router";
 import { contextMenu } from "../components/ContextMenu";
-import { FactoryBar } from "../components/FactoryBar";
 import { StartChips } from "../components/StartPanel";
 import { NewMenu, Schedules } from "../components/Schedules";
 
@@ -341,11 +326,9 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const { data: status } = useData<Status>(scoped("/status", project));
   const { data: issueData } = useData<IssuesData>(scoped("/issues", project));
   const { data: machines } = useData<Machine[]>("/machines");
-  const { data: metrics } = useData<Metrics>(scoped("/metrics?weeks=1", project));
-  const { data: look, reload: relook } = useData<AutostartLook>("/autostart");
+  const { data: look } = useData<AutostartLook>("/autostart");
   const outlooks = new Map((look?.tasks || []).map((o) => [o.task, o]));
   const order = new Map((look?.tasks || []).map((o, i) => [o.task, i]));
-  const week = metrics?.summaries.find((s) => !s.repo && s.week === metrics.weeks[0]);
   const [open, setOpen] = useState<IssueLine>();
   const [view, setView] = useState(saved);
   const repos = Array.from(new Set([...(status?.repos.map((r) => r.repo) || []), ...(tasks?.map((x) => x.repo) || [])]));
@@ -472,7 +455,6 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
         <Topbar crumbs={[t("nav.tasks")]} after={tabBar}>
           <NewMenu onSchedule={() => edit("new")} onGuard={() => guard("new")} icon={<Plus size={14} className="mobile-only" />} />
         </Topbar>
-        <FactoryBar look={look} plan={status?.plan} onChange={relook} />
         <Schedules editing={editing} onEdit={edit} guarding={guarding} onGuard={guard} />
       </>
     );
@@ -480,6 +462,15 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   return (
     <>
       <Topbar crumbs={[t("nav.tasks")]} after={tabBar}>
+        <button
+          className={"btn quiet icon-only" + (filtering || filtered ? " on" : "")}
+          onClick={() => setFiltering(!filtering)}
+          aria-expanded={filtering || filtered}
+          aria-label={t("tasks.filter")}
+          title={t("tasks.filter") + " (F)"}
+        >
+          <ListFilter size={15} />
+        </button>
         <div className="seg inline">
           <button className={view === "list" ? "on" : ""} onClick={() => choose("list")} aria-label={t("tasks.list")} title={t("tasks.list")}>
             <List size={14} />
@@ -495,40 +486,29 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           </span>
         </button>
       </Topbar>
-      <FactoryBar look={look} plan={status?.plan} onChange={relook} />
-      <div className="wb-tools">
-        <button className={"btn quiet wb-filter" + (filtering || filtered ? " on" : "")} onClick={() => setFiltering(!filtering)} aria-expanded={filtering || filtered}>
-          <ListFilter size={13} /> {t("tasks.filter")}
-          {filtered && <span className="wb-n">{(q ? 1 : 0) + (repo ? 1 : 0)}</span>}
-        </button>
-        {(filtering || filtered) && (
-          <>
-            <label className="list-search">
-              <Search size={13} className="faint" />
-              <input type="search" autoFocus placeholder={t("tasks.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-            </label>
-            {repos.length > 1 && (
-              <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("tasks.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
-            )}
-          </>
-        )}
-        {week && week.ended > 0 && (
-          <div className="wb-week">
-            <span className="wb-week-label">{t("metrics.thisWeek")}</span>
-            <span className="wb-stat">
-              <span className="ui-dot" style={{ background: "var(--green)" }} />
-              <b>{pct(week.autonomous_rate)}</b> {t("tasks.week.alone")}
-            </span>
-            <span className="wb-stat">
-              <span className="ui-dot" style={{ background: "var(--yellow)" }} />
-              <b>{pct(week.first_pass_rate)}</b> {t("tasks.week.firstRound")}
-            </span>
-            <a className="link wb-trust" {...link("/metrics")}>
-              {t("tasks.week.trust")}
-            </a>
-          </div>
-        )}
-      </div>
+      {(filtering || filtered) && (
+        <div className="wb-tools">
+          <label className="list-search">
+            <Search size={13} className="faint" />
+            <input type="search" autoFocus placeholder={t("tasks.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          {repos.length > 1 && (
+            <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("tasks.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
+          )}
+          {filtered && (
+            <button
+              className="btn quiet"
+              onClick={() => {
+                setQ("");
+                setRepo("");
+                setFiltering(false);
+              }}
+            >
+              {t("tasks.clearFilter")}
+            </button>
+          )}
+        </div>
+      )}
       {error && (
         <div className="error" style={{ margin: 14 }}>
           {t("common.error", { why: error })}

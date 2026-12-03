@@ -123,10 +123,14 @@ export function ChatNav({ current, page }: { current?: string; page?: boolean })
   };
   return (
     <>
-      <a className="btn ch-new-btn" {...link(page ? "/chat?new=1" : "/chat")}>
-        <SquarePen size={14} /> {t("chat.new")}
-        <Keys k={["C"]} />
-      </a>
+      {!page && (
+        <div className="side-head">
+          <span>{t("nav.chat")}</span>
+          <a className="square-btn" {...link("/chat")} title={t("chat.new") + " (C)"} aria-label={t("chat.new")}>
+            <SquarePen size={15} />
+          </a>
+        </div>
+      )}
       <label className="search-btn ch-search">
         <Search size={14} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("chat.search")} onKeyDown={(e) => e.key === "Escape" && (e.currentTarget.blur(), setQ(""))} />
