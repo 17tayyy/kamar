@@ -464,3 +464,94 @@ func TestWhileItsCheckRunsAPullRequestTouchedByAMergeWaitsToMerge(t *testing.T) 
 	}
 	t.Logf("automerge while its check ran: %+v\nkamar said:\n%s\nmerges asked of GitHub after: %d", v, strings.Join(*m.said, "\n"), m.merges)
 }
+
+func TestAPullRequestWhoseTaskWaitsForTheUserIsCheckedWithNoRound(t *testing.T) {
+	for _, state := range []store.State{store.NeedsHuman, store.Failed} {
+		t.Run(string(state), func(t *testing.T) {
+			m := newMovedWorld(t)
+			if state == store.NeedsHuman {
+				if err := m.store.Hold(m.taskID, "its CI still fails"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				m.store.Start(m.taskID)
+				m.store.Finish(m.taskID, store.Failed, []byte(`{"Worktree":{"Dir":"/w"}}`), "the agent stopped")
+			}
+			m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+			m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+
+			task := m.follow(t)
+			if task.State != state || task.Reply != "" {
+				t.Fatalf("the task goes on: %s %q", task.State, task.Reply)
+			}
+			if replies, _ := m.store.RepliesOf(m.taskID); len(replies) != 0 {
+				t.Errorf("replies = %+v", replies)
+			}
+			if pending, _, _ := m.store.Flag(BasePending("acme/api", 7)); pending != "" {
+				t.Errorf("#7 still waits for its check: %q", pending)
+			}
+			p, _ := m.store.GetPull("acme/api", 7)
+			if v := Assess(m.store, m.repo, p); !slices.Contains(v.Missing, Missing{Code: MissChecks, Detail: "stale"}) {
+				t.Errorf("automerge does not say #7's checks are stale: %+v", v)
+			}
+			if m.merges != 0 {
+				t.Errorf("kamar merged #7: %d times", m.merges)
+			}
+			said := strings.Join(*m.said, "\n")
+			if !strings.Contains(said, "acme/api#7's checks are stale") || !strings.Contains(said, "acme/api#7 waits to be merged as asked: checks (stale)") {
+				t.Errorf("kamar said:\n%s", said)
+			}
+			t.Logf("the task stays %s; kamar said:\n%s", task.State, said)
+		})
+	}
+}
+
+func TestWhatTheGatesFoundIsLeftWhenTheTaskOrItsPullRequestMovedOnMeanwhile(t *testing.T) {
+	for _, how := range []string{"new head", "task ran"} {
+		t.Run(how, func(t *testing.T) {
+			started := filepath.Join(t.TempDir(), "started")
+			m := newMovedWorldWith(t, "touch "+started+" && sleep 1 && go vet ./...")
+			m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+			if err := m.watcher.Follow(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(started); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the gates did not start")
+				}
+			}
+			// While the gates run, a round of fixCI pushes a new head, or the task runs one and ends done again.
+			if how == "new head" {
+				p, _ := m.store.GetPull("acme/api", 7)
+				p.Pull.HeadSHA = strings.Repeat("e", 40)
+				if err := m.store.SavePull(p); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				m.store.GoOnForKamar(m.taskID, "Kamar: the CI of your pull request #7 failed")
+				m.done(t)
+			}
+			m.watcher.Wait()
+			task, _ := m.store.Get(m.taskID)
+			if task.State != store.Done || task.Reply != "" {
+				t.Fatalf("the task goes on for what the gates found on a head that may not be its: %s %q", task.State, task.Reply)
+			}
+			if tries, _, _ := m.store.Flag("basefix:" + m.taskID); tries != "" {
+				t.Errorf("a try is spent: %q", tries)
+			}
+			if replies, _ := m.store.RepliesOf(m.taskID); len(replies) > map[string]int{"new head": 0, "task ran": 1}[how] {
+				t.Errorf("the task went on for the base too: %+v", replies)
+			}
+			if pending, _, _ := m.store.Flag(BasePending("acme/api", 7)); pending == "" {
+				t.Errorf("#7 is no longer to be checked again")
+			}
+			if stale, _, _ := m.store.Flag(StaleChecks("acme/api", 7)); stale != "" {
+				t.Errorf("#7's checks are kept stale: %q", stale)
+			}
+			t.Logf("kamar said: %q", *m.said)
+		})
+	}
+}

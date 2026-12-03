@@ -197,23 +197,24 @@ func overlap(a, b []github.File) bool {
 	return false
 }
 
-// checkMerged runs the gates of a done task's pull request on its head merged into its base as it is now, after the
-// pull requests touched merged into it. When they fail, its checks are stale and, with fixes, its agent goes on to
-// bring it up to date, once for each head and base, within the BaseFixes tries fixBase counts too, after which the task
-// waits for the user. It says whether the check ended: not while the task is not done, as while it runs.
+// checkMerged runs the gates of a task's pull request on its head merged into its base as it is now, after the pull
+// requests touched merged into it. When they fail, its checks are stale and, with fixes and the task done, its agent goes
+// on to bring it up to date, once for each head and base, within the BaseFixes tries fixBase counts too, after which the
+// task waits for the user. A task that ended otherwise, as one that waits for the user, is checked with no round. It
+// says whether the check ended: not while the task is queued or runs, nor when the task ran or the pull request moved
+// on while the gates ran, since what they found is of a head that may no longer be its.
 func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull, fixes bool) (bool, error) {
 	t, err := w.Store.Get(p.TaskID)
-	if err != nil {
+	if err != nil || len(t.Gates) == 0 {
 		return true, nil
 	}
-	if t.State != store.Done {
+	if t.State == store.Queued || t.State == store.Running {
 		return false, nil
 	}
 	var rep factory.Report
-	if len(t.Gates) == 0 || json.Unmarshal(t.Report, &rep) != nil || rep.Worktree.Dir == "" {
-		return true, nil
-	}
+	round := fixes && t.State == store.Done && json.Unmarshal(t.Report, &rep) == nil && rep.Worktree.Dir != ""
 	name := gr.String()
+	before := w.goneOn(t.ID)
 	var secrets map[string]string
 	if w.Secrets != nil {
 		secrets = w.Secrets(r.Source)
@@ -222,6 +223,9 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: t.Gates, Setup: r.Setup, Secrets: secrets})
 	if err != nil {
 		return false, err
+	}
+	if !w.unmoved(name, p, t, before) {
+		return false, nil
 	}
 	if len(res.Conflicts) > 0 {
 		// GitHub says so, and fixBase has the task bring it up to date.
@@ -251,7 +255,7 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 			w.say("%s#%d waits to be merged as asked: %s", name, p.Pull.Number, Missing{Code: MissChecks, Detail: "stale"})
 		}
 	}
-	if !fixes {
+	if !round {
 		return true, nil
 	}
 	key := baseFixFlag(t.ID)
@@ -280,6 +284,27 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 	}
 	w.say("%s#%d fails its gates merged into %s: task %s goes on to bring it up to date (%d of %d)", name, p.Pull.Number, p.Pull.Base, t.ID, n+1, BaseFixes)
 	return true, nil
+}
+
+// unmoved says whether, as the gates ran, neither the task ran nor its pull request moved on: the task is in the same
+// state, ended at the same time and went on as many times, gone being how many it had before, and the pull request is
+// open with the same head as when the check started.
+func (w *Watcher) unmoved(name string, p store.Pull, t store.Task, gone int) bool {
+	now, err := w.Store.Get(t.ID)
+	if err != nil || now.State != t.State || !now.Finished.Equal(t.Finished) || w.goneOn(t.ID) != gone {
+		return false
+	}
+	pr, err := w.Store.GetPull(name, p.Pull.Number)
+	return err == nil && pr.Pull.Open() && pr.Pull.HeadSHA == p.Pull.HeadSHA
+}
+
+// goneOn is how many times a task went on, by the user or by kamar, or -1 when the store does not say.
+func (w *Watcher) goneOn(id string) int {
+	rs, err := w.Store.RepliesOf(id)
+	if err != nil {
+		return -1
+	}
+	return len(rs)
 }
 
 // baseBrokeReply is what kamar tells a task's agent whose pull request fails its gates merged into its base.
