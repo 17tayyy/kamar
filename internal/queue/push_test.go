@@ -1,0 +1,167 @@
+package queue
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// gitPublisher pushes for real, to a bare repository that stands for GitHub, where the pull request's head is the
+// branch it pushed; the rest is fakePublisher's.
+type gitPublisher struct {
+	*fakePublisher
+	upstream string
+	// refuse, when set, is why every push fails, as GitHub refusing it.
+	refuse error
+}
+
+func (p *gitPublisher) Push(ctx context.Context, w repo.Worktree) error {
+	if p.refuse != nil {
+		return p.refuse
+	}
+	if err := w.Push(ctx, p.upstream, ""); err != nil {
+		return err
+	}
+	return p.fakePublisher.Push(ctx, w)
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// rebasingTask is a task whose agent adds a file in its first round and, in the next ones, rebases its branch on its
+// repository's main before it adds another, as an agent asked to bring its branch up to date does. It returns the
+// task, done and published, the exec that ran it, its source, and the bare repository its branch went to.
+func rebasingTask(t *testing.T) (*store.Store, Exec, store.Task, string, *gitPublisher) {
+	t.Helper()
+	st := t.TempDir()
+	s, f := setup(t, `n=$(( $(cat "`+st+`/n" 2>/dev/null || echo 0) + 1 )); echo $n > "`+st+`/n"
+if [ $n -ge 2 ]; then git fetch --quiet origin main && git -c user.name=t -c user.email=t@t rebase --quiet origin/main; fi
+echo $n > "w$n.txt"`)
+	upstream := filepath.Join(t.TempDir(), "upstream.git")
+	git(t, st, "init", "--quiet", "--bare", upstream)
+	p := &gitPublisher{fakePublisher: &fakePublisher{}, upstream: upstream}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	src := source(t)
+	task, _ := s.Add(store.Task{Source: src, Text: "Add w1.txt", WantsPR: true})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Done || got.PRNumber != 9 || p.pushed != 1 {
+		t.Fatalf("the first round = %s, PR %d, %q; pushed %d", got.State, got.PRNumber, got.Error, p.pushed)
+	}
+	// main moves on meanwhile.
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "main moves on")
+	return s, e, got, src, p
+}
+
+func TestARebasedBranchIsPushedAndItsPullRequestHasItsNewHead(t *testing.T) {
+	s, e, task, src, p := rebasingTask(t)
+	first := git(t, p.upstream, "rev-parse", p.branch)
+	if err := s.Answer(task.ID, "Rebase it on main."); err != nil {
+		t.Fatal(err)
+	}
+	again, _, _ := s.Claim()
+	r, err := e.Run(context.Background(), again, nil)
+	if err != nil {
+		t.Fatalf("the round that rebased: %v", err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Done || got.Error != "" || p.pushed != 2 || len(p.edited) != 1 {
+		t.Fatalf("after the rebase: %s, %q; pushed %d, edited %d", got.State, got.Error, p.pushed, len(p.edited))
+	}
+	head := git(t, r.Worktree.Dir, "rev-parse", "HEAD")
+	if pr := git(t, p.upstream, "rev-parse", p.edited[0].Head); pr != head || pr == first {
+		t.Errorf("the pull request's head is %s; the branch's is %s, and it was %s", pr, head, first)
+	}
+	main := git(t, src, "rev-parse", "main")
+	if base := git(t, p.upstream, "merge-base", p.edited[0].Head, main); base != main {
+		t.Errorf("the pushed branch is on %s, not on the new main %s", base, main)
+	}
+}
+
+func TestATaskWhoseBranchIsNotPushedNeedsAPerson(t *testing.T) {
+	t.Run("its pull request's update", func(t *testing.T) {
+		s, e, task, _, p := rebasingTask(t)
+		before := git(t, p.upstream, "rev-parse", p.branch)
+		// Somebody else pushes to the branch: the lease on what kamar pushed last refuses the rebased one.
+		other := filepath.Join(t.TempDir(), "other")
+		git(t, filepath.Dir(other), "clone", "--quiet", "--branch", p.branch, p.upstream, other)
+		git(t, other, "commit", "--quiet", "--allow-empty", "-m", "somebody else's")
+		git(t, other, "push", "--quiet", "origin", p.branch)
+		s.Answer(task.ID, "Rebase it on main.")
+		again, _, _ := s.Claim()
+		if _, err := e.Run(context.Background(), again, nil); err == nil || !strings.Contains(err.Error(), "stale info") {
+			t.Fatalf("Run = %v", err)
+		}
+		got, _ := s.Get(task.ID)
+		r := report(t, got)
+		if got.State != store.NeedsHuman || !r.NeedsHuman ||
+			!strings.HasPrefix(got.Error, "updating its pull request: pushing "+p.branch+": ") || !strings.Contains(got.Error, "stale info") ||
+			r.Why != got.Error || len(p.edited) != 0 {
+			t.Errorf("a task whose branch was not pushed = %s, %q; report needs a person %v, %q; edited %d",
+				got.State, got.Error, r.NeedsHuman, r.Why, len(p.edited))
+		}
+		if now := git(t, p.upstream, "rev-parse", p.branch); now == before {
+			t.Error("somebody else's push was taken away")
+		}
+	})
+	t.Run("its first push", func(t *testing.T) {
+		s, f := setup(t, "echo hi > done.txt")
+		p := &gitPublisher{fakePublisher: &fakePublisher{}, refuse: errors.New("! [remote rejected] (protected branch)")}
+		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+		task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+		s.Start(task.ID)
+		if _, err := e.Run(context.Background(), task, nil); err == nil {
+			t.Fatal("Run = nil")
+		}
+		got, _ := s.Get(task.ID)
+		r := report(t, got)
+		if got.State != store.NeedsHuman || got.PRURL != "" || p.opened != 0 || !r.NeedsHuman || r.Why != got.Error ||
+			!strings.HasPrefix(got.Error, "publishing: pushing kamar/"+task.ID+": ") || !strings.Contains(got.Error, "protected branch") {
+			t.Errorf("a task whose branch was not pushed = %s, %q; report needs a person %v, %q; opened %d",
+				got.State, got.Error, r.NeedsHuman, r.Why, p.opened)
+		}
+	})
+}
+
+func TestATaskWhosePullRequestIsNotOpenedStaysDone(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	p := &fakePublisher{fail: true}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+	s.Start(task.ID)
+	e.Run(context.Background(), task, nil)
+	got, _ := s.Get(task.ID)
+	if r := report(t, got); got.State != store.Done || r.NeedsHuman || r.Why != "" {
+		t.Errorf("a task whose branch was pushed but its pull request not opened = %s, %q; report %v, %q", got.State, got.Error, r.NeedsHuman, r.Why)
+	}
+}
+
+func report(t *testing.T, task store.Task) factory.Report {
+	t.Helper()
+	var r factory.Report
+	if err := json.Unmarshal(task.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}

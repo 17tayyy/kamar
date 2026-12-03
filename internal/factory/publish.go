@@ -26,6 +26,21 @@ var ErrNotDone = errors.New("the task is not done: its branch stays here")
 var ErrMadePrivate = errors.New("the repository is public now, or GitHub does not say, but the task's branch and kamar's " +
 	"commits were made for a private one, with the task in them: kamar does not push them, and a person has to take it")
 
+// PushFailed is the push of a task's branch that failed: its pull request lacks what the branch has now, so the task
+// is not done until a person sees to it.
+type PushFailed struct {
+	Branch string
+	Err    error
+}
+
+func (e PushFailed) Error() string {
+	return fmt.Sprintf("pushing %s: %v", e.Branch, e.Err)
+}
+
+func (e PushFailed) Unwrap() error {
+	return e.Err
+}
+
 // Publishable reports whether a task's branch is worth a pull request: it is done, or it needs a person and has
 // commits for them to look at. A task that ends with its report never is.
 func (r Report) Publishable() bool {
@@ -55,7 +70,7 @@ func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher)
 	}
 	if !pushed(ctx, r, p) {
 		if err := p.Push(ctx, r.Worktree); err != nil {
-			return github.Opened{}, "", fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+			return github.Opened{}, "", PushFailed{Branch: r.Worktree.Branch, Err: err}
 		}
 	}
 	pr := f.PullRequest(r, t, public)

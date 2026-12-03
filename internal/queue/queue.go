@@ -268,21 +268,33 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if t.PRURL != "" {
 		text, err := e.update(ctx, t, r)
 		if err != nil {
-			if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "updating its pull request: "+err.Error())); ferr != nil {
-				return r, ferr
-			}
-			return r, fmt.Errorf("updating its pull request: %w", err)
+			return e.unpublished(t.ID, r, state, data, failure, "updating its pull request", err)
 		}
 		return e.keepPRText(t.ID, r, text)
 	}
 	_, text, err := e.publish(ctx, t, r)
 	if err != nil {
-		if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
-			return r, ferr
-		}
-		return r, fmt.Errorf("publishing: %w", err)
+		return e.unpublished(t.ID, r, state, data, failure, "publishing", err)
 	}
 	return e.keepPRText(t.ID, r, text)
+}
+
+// unpublished records that publishing a finished task, or updating its pull request, which what says, failed with
+// err. The task keeps its state, unless kamar could not push its branch: then its pull request lacks what the branch
+// has, as the work of a round that rebased it, and the task needs a person, with why in its report.
+func (e Exec) unpublished(id string, r factory.Report, state store.State, data json.RawMessage, failure, what string, err error) (factory.Report, error) {
+	why := what + ": " + err.Error()
+	if errors.As(err, new(factory.PushFailed)) {
+		state, r.NeedsHuman, r.Why = store.NeedsHuman, true, joinWhy(r.Why, why)
+		var merr error
+		if data, merr = json.Marshal(r); merr != nil {
+			return r, merr
+		}
+	}
+	if ferr := e.record().Finish(id, state, data, joinWhy(failure, why)); ferr != nil {
+		return r, ferr
+	}
+	return r, fmt.Errorf("%s: %w", what, err)
 }
 
 // keepPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections, for the
@@ -446,7 +458,7 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (strin
 		return r.PRText, factory.ErrMadePrivate
 	}
 	if err := p.Push(ctx, r.Worktree); err != nil {
-		return r.PRText, err
+		return r.PRText, factory.PushFailed{Branch: r.Worktree.Branch, Err: err}
 	}
 	return e.Factory.UpdatePR(ctx, r, task, t.PRNumber, public, p)
 }

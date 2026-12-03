@@ -323,9 +323,12 @@ func (c Clone) LocalBranches(ctx context.Context, patterns ...string) ([]string,
 	return strings.Split(out, "\n"), nil
 }
 
-// DeleteBranch removes a local branch of the clone, merged or not.
+// DeleteBranch removes a local branch of the clone, merged or not, and the head kamar kept of its last push.
 func (c Clone) DeleteBranch(ctx context.Context, branch string) error {
-	_, err := git(ctx, c.Dir, "branch", "-D", branch)
+	if _, err := git(ctx, c.Dir, "branch", "-D", branch); err != nil {
+		return err
+	}
+	_, err := git(ctx, c.Dir, "update-ref", "-d", pushedRef(branch))
 	return err
 }
 
@@ -399,13 +402,31 @@ func (w Worktree) CommitAll(ctx context.Context, id Identity, message string) er
 // pushHelper gives git the token from the environment of the push, so it never shows in a command line.
 const pushHelper = `!f() { echo username=x-access-token; echo "password=$KAMAR_PUSH_TOKEN"; }; f`
 
-// Push sends the branch to url, where it gets the same name, with token as the password when url asks for one.
+// pushedRef is where the repository of a worktree keeps the last head kamar pushed of branch, for the next push of it
+// to lease on.
+func pushedRef(branch string) string {
+	return "refs/kamar/pushed/" + branch
+}
+
+// Push sends the branch to url, where it gets the same name, with token as the password when url asks for one. The
+// branch is the task's alone, so a branch whose agent rebased it is pushed over what it had, but only while url's
+// branch is still the head kamar pushed last from here: that lease keeps whatever somebody else pushed there since.
+// A branch kamar never pushed from here, or pushed before it kept its head, is pushed only when url's branch is behind
+// it, or not there.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if _, err := os.Stat(w.Dir); err != nil {
 		return fmt.Errorf("git push to %s: the worktree %s is not on this computer: %w", url, w.Dir, err)
 	}
-	cmd := exec.CommandContext(ctx, "git", "-c", "credential.helper=", "-c", "credential.helper="+pushHelper,
-		"push", "--quiet", url, "refs/heads/"+w.Branch+":refs/heads/"+w.Branch)
+	ref := "refs/heads/" + w.Branch
+	head, err := git(ctx, w.Dir, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("git push to %s: %w", url, err)
+	}
+	args := []string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper, "push", "--quiet"}
+	if last, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch)); err == nil && last != "" {
+		args = append(args, "--force-with-lease="+ref+":"+last)
+	}
+	cmd := exec.CommandContext(ctx, "git", append(args, url, head+":"+ref)...)
 	cmd.Dir = w.Dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "KAMAR_PUSH_TOKEN="+token)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -417,6 +438,8 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 		}
 		return fmt.Errorf("git push to %s: %w", url, err)
 	}
+	// The branch is pushed whether or not its head is kept: without it, the next push only goes when it is ahead.
+	_, _ = git(ctx, w.Dir, "update-ref", pushedRef(w.Branch), head)
 	return nil
 }
 
