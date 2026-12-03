@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -38,13 +39,21 @@ type Watcher struct {
 	// Decisions, when set, are the decision notes of the user's brain for a repository, by "owner/name", which the
 	// briefer compares a change's decisions with.
 	Decisions func(ctx context.Context, repo string) []memory.DecisionNote
-	now       func() time.Time
-	fetch     func(github.Repo) string
-	mu        sync.Mutex
+	// Secrets, when set, are the secrets of a repository, by its source, which the setup and the gates get when kamar
+	// runs them on a pull request merged into its base.
+	Secrets func(source string) map[string]string
+	now     func() time.Time
+	fetch   func(github.Repo) string
+	mu      sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.
 	forbidden map[string]bool
 	// undoing keeps the user from undoing a pull request twice at once.
 	undoing sync.Mutex
+	// Work, when set, counts the checks of pull requests on their moved base as merges kamar serve is doing.
+	Work *busy.Work
+	// checking is held while the checks of pull requests on their moved base run, and checks counts them.
+	checking sync.Mutex
+	checks   sync.WaitGroup
 }
 
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.
