@@ -309,6 +309,8 @@ export interface TaskView extends TaskLine {
   report?: string;
   issues?: IssueDraft[];
   unpublished?: string[];
+  // unpushed says the task needs a person because kamar could not push its branch: publishing it pushes it again.
+  unpushed?: boolean;
 }
 
 export interface IssueDraft {

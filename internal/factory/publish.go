@@ -26,6 +26,53 @@ var ErrNotDone = errors.New("the task is not done: its branch stays here")
 var ErrMadePrivate = errors.New("the repository is public now, or GitHub does not say, but the task's branch and kamar's " +
 	"commits were made for a private one, with the task in them: kamar does not push them, and a person has to take it")
 
+// PushFailed is the push of a task's branch that failed: its pull request lacks what the branch has now, so the task
+// is not done until a person sees to it.
+type PushFailed struct {
+	Branch string
+	Err    error
+}
+
+func (e PushFailed) Error() string {
+	return fmt.Sprintf("pushing %s: %v", e.Branch, e.Err)
+}
+
+func (e PushFailed) Unwrap() error {
+	return e.Err
+}
+
+// Unpushed is whether a report needed a person, and why, before kamar could not push its branch.
+type Unpushed struct {
+	NeedsHuman bool   `json:",omitempty"`
+	Why        string `json:",omitempty"`
+}
+
+// MarkUnpushed has the report need a person because kamar could not push its branch, which why says, keeping what it
+// said before for Pushed.
+func (r *Report) MarkUnpushed(why string) {
+	if r.Unpushed == nil {
+		r.Unpushed = &Unpushed{NeedsHuman: r.NeedsHuman, Why: r.Why}
+	}
+	r.NeedsHuman, r.Why = true, joinWhy(r.Unpushed.Why, why)
+}
+
+// Pushed takes back from the report the person its branch's failed push asked for, once kamar pushed it: the report
+// says again what it said before. It says whether there was any to take back.
+func (r *Report) Pushed() bool {
+	if r.Unpushed == nil {
+		return false
+	}
+	r.NeedsHuman, r.Why, r.Unpushed = r.Unpushed.NeedsHuman, r.Unpushed.Why, nil
+	return true
+}
+
+func joinWhy(why, more string) string {
+	if why == "" {
+		return more
+	}
+	return why + "; " + more
+}
+
 // Publishable reports whether a task's branch is worth a pull request: it is done, or it needs a person and has
 // commits for them to look at. A task that ends with its report never is.
 func (r Report) Publishable() bool {
@@ -55,7 +102,7 @@ func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher)
 	}
 	if !pushed(ctx, r, p) {
 		if err := p.Push(ctx, r.Worktree); err != nil {
-			return github.Opened{}, "", fmt.Errorf("pushing %s: %w", r.Worktree.Branch, err)
+			return github.Opened{}, "", PushFailed{Branch: r.Worktree.Branch, Err: err}
 		}
 	}
 	pr := f.PullRequest(r, t, public)

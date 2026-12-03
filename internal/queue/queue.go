@@ -230,6 +230,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		p.send(r)
 	}
 	r, err := f.Run(ctx, ft)
+	// A failed push of the round before is behind: this round's branch is pushed anew.
+	r.Unpushed = nil
 	l.stop()
 	p.stop()
 	if u := r.Usage(); u.Status != "" {
@@ -268,21 +270,34 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if t.PRURL != "" {
 		text, err := e.update(ctx, t, r)
 		if err != nil {
-			if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "updating its pull request: "+err.Error())); ferr != nil {
-				return r, ferr
-			}
-			return r, fmt.Errorf("updating its pull request: %w", err)
+			return e.unpublished(t.ID, r, state, data, failure, "updating its pull request", err)
 		}
 		return e.keepPRText(t.ID, r, text)
 	}
 	_, text, err := e.publish(ctx, t, r)
 	if err != nil {
-		if ferr := e.record().Finish(t.ID, state, data, joinWhy(failure, "publishing: "+err.Error())); ferr != nil {
-			return r, ferr
-		}
-		return r, fmt.Errorf("publishing: %w", err)
+		return e.unpublished(t.ID, r, state, data, failure, "publishing", err)
 	}
 	return e.keepPRText(t.ID, r, text)
+}
+
+// unpublished records that publishing a finished task, or updating its pull request, which what says, failed with
+// err. The task keeps its state, unless kamar could not push its branch: then its pull request lacks what the branch
+// has, as the work of a round that rebased it, and the task needs a person, with why in its report.
+func (e Exec) unpublished(id string, r factory.Report, state store.State, data json.RawMessage, failure, what string, err error) (factory.Report, error) {
+	why := what + ": " + err.Error()
+	if errors.As(err, new(factory.PushFailed)) {
+		state = store.NeedsHuman
+		r.MarkUnpushed(why)
+		var merr error
+		if data, merr = json.Marshal(r); merr != nil {
+			return r, merr
+		}
+	}
+	if ferr := e.record().Finish(id, state, data, joinWhy(failure, why)); ferr != nil {
+		return r, ferr
+	}
+	return r, fmt.Errorf("%s: %w", what, err)
 }
 
 // keepPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections, for the
@@ -369,32 +384,58 @@ func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCause
 }
 
 // Publish opens the pull request of a done task, or of one that needs a person, that has none yet, as when publishing
-// failed the first time. A task another computer ran is published there, where its worktree is: the store asks that
-// computer to, and Publish returns store.Elsewhere.
+// failed the first time. A task whose branch kamar could not push has it pushed again too, and its pull request
+// brought up to date when it has one; once pushed, the task is again as it was before that push failed, done when it
+// was. A task another computer ran is published there, where its worktree is: the store asks that computer to, and
+// Publish returns store.Elsewhere.
 func (e Exec) Publish(ctx context.Context, t store.Task) (github.Opened, error) {
+	opened := github.Opened{Number: t.PRNumber, URL: t.PRURL}
+	var r factory.Report
+	if t.PRURL != "" {
+		// A report that does not read has no push to take back.
+		_ = json.Unmarshal(t.Report, &r)
+	}
 	switch {
 	case t.State != store.Done && t.State != store.NeedsHuman:
 		return github.Opened{}, fmt.Errorf("task %s is %s, not done", t.ID, t.State)
-	case t.PRURL != "":
-		return github.Opened{Number: t.PRNumber, URL: t.PRURL}, nil
+	case t.PRURL != "" && r.Unpushed == nil:
+		return opened, nil
 	case t.Machine != "" && e.Record == nil:
 		if err := e.Store.AskPublish(t.ID); err != nil {
 			return github.Opened{}, err
 		}
 		return github.Opened{}, store.Elsewhere{Machine: t.Machine}
 	}
-	var r factory.Report
 	if err := json.Unmarshal(t.Report, &r); err != nil {
 		return github.Opened{}, fmt.Errorf("task %s: reading its report: %w", t.ID, err)
 	}
-	pr, text, err := e.publish(ctx, t, r)
-	if err == nil {
-		err = e.record().Finish(t.ID, t.State, t.Report, r.Why)
+	// The pull request is written as the report was before the push failed: neither marked as needing a person nor
+	// saying why, for that.
+	state, data := t.State, t.Report
+	if r.Pushed() {
+		if !r.NeedsHuman {
+			state = store.Done
+		}
+		var err error
+		if data, err = json.Marshal(r); err != nil {
+			return github.Opened{}, err
+		}
 	}
-	if err == nil {
-		_, err = e.keepPRText(t.ID, r, text)
+	var text string
+	var err error
+	if t.PRURL != "" {
+		text, err = e.update(ctx, t, r)
+	} else {
+		opened, text, err = e.publish(ctx, t, r)
 	}
-	return pr, err
+	if err != nil {
+		return opened, err
+	}
+	if err := e.record().Finish(t.ID, state, data, r.Why); err != nil {
+		return opened, err
+	}
+	_, err = e.keepPRText(t.ID, r, text)
+	return opened, err
 }
 
 func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (github.Opened, string, error) {
@@ -446,7 +487,7 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (strin
 		return r.PRText, factory.ErrMadePrivate
 	}
 	if err := p.Push(ctx, r.Worktree); err != nil {
-		return r.PRText, err
+		return r.PRText, factory.PushFailed{Branch: r.Worktree.Branch, Err: err}
 	}
 	return e.Factory.UpdatePR(ctx, r, task, t.PRNumber, public, p)
 }

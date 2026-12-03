@@ -1129,7 +1129,8 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
     setBusy(true);
     try {
       const out = await api<{ url?: string; publishing?: boolean; machine?: string }>(`/tasks/${task.id}/${what}`, {});
-      const published = out?.publishing && !out.url ? t("toast.publishing", { machine: out.machine || "" }) : t("toast.published");
+      const done = task.unpushed ? t("toast.pushedAgain") : t("toast.published");
+      const published = out?.publishing && !out.url ? t("toast.publishing", { machine: out.machine || "" }) : done;
       toast(what === "cancel" ? (task.state === "running" ? t("toast.stopping") : t("toast.cancelled")) : published, { sub: task.task });
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
@@ -1240,16 +1241,28 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
       const why = sentence(stopText(task) || whyText(task.why));
       const icon = task.state === "cancelled" ? CircleX : task.state === "not_done" ? CircleMinus : RotateCcw;
       const tone = task.state === "cancelled" ? "gray" : "red";
-      if (task.can_go_on) return <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} below={<GoOn task={task} why={why} />} />;
-      const again = (
+      // A task that needs a person only because kamar could not push its branch has it pushed again, and is done
+      // again when it was.
+      const again = task.unpushed ? (
+        <button className="btn primary" disabled={busy || task.publishing} onClick={() => act("publish")}>
+          <Upload size={13} /> {t("task.pushAgain")}
+        </button>
+      ) : (
         <button className="btn primary" disabled={busy} onClick={retry}>
           <RotateCcw size={13} /> {t("task.retry")}
         </button>
       );
+      const againWhat = task.unpushed ? t("task.next.pushAgainWhat") : t("task.next.retryWhat");
+      if (task.can_go_on)
+        return (
+          <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={task.unpushed ? againWhat : undefined} below={<GoOn task={task} why={why} />}>
+            {task.unpushed && again}
+          </Band>
+        );
       // Its agent cannot go on, but the options of kamar's stop that do not reach it still can be picked.
       if (task.decision && task.state === "needs_human")
         return (
-          <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={t("task.next.retryWhat")} below={<GoOn task={task} why={why} canGoOn={false} />}>
+          <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={againWhat} below={<GoOn task={task} why={why} canGoOn={false} />}>
             {again}
           </Band>
         );
@@ -1262,7 +1275,7 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
           what={
             <>
               {why && <span className="tk-band-why">{why} </span>}
-              <span className="faint">{t("task.next.retryWhat")}</span>
+              <span className="faint">{againWhat}</span>
             </>
           }
         >
