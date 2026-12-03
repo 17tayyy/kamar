@@ -11415,23 +11415,23 @@ button.ib-proof:hover {
   margin-top: 16px;
 }
 
-.tk-sum-side .finding {
+:is(.tk-sum-side, .tk-props) .finding {
   flex-wrap: wrap;
 }
 
-.tk-sum-side .finding-text {
+:is(.tk-sum-side, .tk-props) .finding-text {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.tk-sum-side .finding-acts {
+:is(.tk-sum-side, .tk-props) .finding-acts {
   justify-content: flex-end;
   width: 100%;
   opacity: 1;
 }
 
-.tk-sum-side .learned-list {
+:is(.tk-sum-side, .tk-props) .learned-list {
   margin-top: 8px;
 }
 

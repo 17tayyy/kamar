@@ -548,6 +548,12 @@
 
 :is(.wb-tabs, .ib-tabs) button.on,
 .topbar .seg button.on {
+  background: var(--active);
+  box-shadow: none;
+  color: var(--text);
+}
+
+.topbar .seg.inline button.on {
   background: var(--elev);
   box-shadow:
     0 0 0 var(--hair) var(--line-2),
@@ -937,4 +943,67 @@
 
 .ch-new-head h1 {
   font-size: 13px;
+}
+
+/* A task's page beside its properties on a wide screen, as a pull request's: each scrolls on its own */
+
+.tk-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.tk-layout > .scroll,
+.tk-layout > .tk-fillpage {
+  flex: 1;
+  min-width: 0;
+}
+
+.tk-layout > .scroll,
+.tk-layout > .tk-props {
+  scrollbar-gutter: stable;
+}
+
+.tk-layout > .tk-props {
+  flex: none;
+  width: 320px;
+  overflow-y: auto;
+}
+
+.tk-layout .tk-page {
+  max-width: 880px;
+  padding: 34px 40px 72px;
+}
+
+.tk-layout .tk-page.tk-fill {
+  padding-bottom: 0;
+}
+
+.tk-layout .tk-top h1 {
+  margin-bottom: 18px;
+}
+
+.tk-sum.alone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tk-props .prop dd .tk-ok {
+  flex: none;
+}
+
+.tk-props-note {
+  margin: 0 0 4px 100px;
+  color: var(--orange);
+  font-size: 12.5px;
+}
+
+.tk-props .tk-section {
+  margin-top: 22px;
+}
+
+.tk-props .tk-section .block-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: var(--w-medium);
+  color: var(--text-3);
 }
