@@ -165,3 +165,69 @@ func report(t *testing.T, task store.Task) factory.Report {
 	}
 	return r
 }
+
+func TestPublishingATaskWhosePushFailedAgainLeavesItAsItWas(t *testing.T) {
+	t.Run("its first push", func(t *testing.T) {
+		s, f := setup(t, "echo hi > done.txt")
+		upstream := filepath.Join(t.TempDir(), "upstream.git")
+		git(t, filepath.Dir(upstream), "init", "--quiet", "--bare", upstream)
+		p := &gitPublisher{fakePublisher: &fakePublisher{}, upstream: upstream, refuse: errors.New("! [remote rejected] (protected branch)")}
+		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+		task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", WantsPR: true})
+		s.Start(task.ID)
+		e.Run(context.Background(), task, nil)
+		got, _ := s.Get(task.ID)
+		if got.State != store.NeedsHuman {
+			t.Fatalf("after the failed push: %s, %q", got.State, got.Error)
+		}
+		p.refuse = nil
+		pr, err := e.Publish(context.Background(), got)
+		if err != nil || pr.Number != 9 {
+			t.Fatalf("Publish = %+v, %v", pr, err)
+		}
+		got, _ = s.Get(task.ID)
+		r := report(t, got)
+		if got.State != store.Done || got.Error != "" || r.NeedsHuman || r.Why != "" || r.Unpushed != nil || p.pushed != 1 {
+			t.Errorf("once pushed: %s, %q; report needs a person %v, %q, %+v; pushed %d", got.State, got.Error, r.NeedsHuman, r.Why, r.Unpushed, p.pushed)
+		}
+		if strings.Contains(p.body, "protected branch") || strings.Contains(p.body, "Needs a human") {
+			t.Errorf("the pull request still says the push failed:\n%s", p.body)
+		}
+	})
+	t.Run("its pull request's update", func(t *testing.T) {
+		s, e, task, _, p := rebasingTask(t)
+		p.refuse = errors.New("! [remote rejected] (protected branch)")
+		s.Answer(task.ID, "Rebase it on main.")
+		again, _, _ := s.Claim()
+		r, _ := e.Run(context.Background(), again, nil)
+		got, _ := s.Get(task.ID)
+		if got.State != store.NeedsHuman || len(p.edited) != 0 {
+			t.Fatalf("after the failed push: %s, %q; edited %d", got.State, got.Error, len(p.edited))
+		}
+		p.refuse = nil
+		if pr, err := e.Publish(context.Background(), got); err != nil || pr.Number != 9 {
+			t.Fatalf("Publish = %+v, %v", pr, err)
+		}
+		got, _ = s.Get(task.ID)
+		if rr := report(t, got); got.State != store.Done || got.Error != "" || rr.NeedsHuman || rr.Unpushed != nil {
+			t.Errorf("once pushed: %s, %q; report needs a person %v, %+v", got.State, got.Error, rr.NeedsHuman, rr.Unpushed)
+		}
+		if len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") || strings.Contains(p.edited[0].Body, "protected branch") {
+			t.Errorf("the pull request once pushed: %+v", p.edited)
+		}
+		if head := git(t, p.upstream, "rev-parse", p.branch); head != git(t, r.Worktree.Dir, "rev-parse", "HEAD") {
+			t.Errorf("the pull request's head is %s, not the rebased branch's", head)
+		}
+	})
+	t.Run("a task that needed a person before", func(t *testing.T) {
+		r := factory.Report{NeedsHuman: true, Why: "the reviewer changed files"}
+		r.MarkUnpushed("publishing: pushing x: refused")
+		r.MarkUnpushed("publishing: pushing x: refused again")
+		if !r.NeedsHuman || r.Why != "the reviewer changed files; publishing: pushing x: refused again" {
+			t.Errorf("marked twice: %v, %q", r.NeedsHuman, r.Why)
+		}
+		if !r.Pushed() || !r.NeedsHuman || r.Why != "the reviewer changed files" || r.Pushed() {
+			t.Errorf("once pushed: %v, %q", r.NeedsHuman, r.Why)
+		}
+	})
+}

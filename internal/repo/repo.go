@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -411,8 +412,9 @@ func pushedRef(branch string) string {
 // Push sends the branch to url, where it gets the same name, with token as the password when url asks for one. The
 // branch is the task's alone, so a branch whose agent rebased it is pushed over what it had, but only while url's
 // branch is still the head kamar pushed last from here: that lease keeps whatever somebody else pushed there since.
-// A branch kamar never pushed from here, or pushed before it kept its head, is pushed only when url's branch is behind
-// it, or not there.
+// For a branch kamar pushed before it kept that head, the lease is url's branch as it is now, when the local branch
+// was once there, as kamar's own pushes left it; otherwise the branch is pushed only when url's is behind it, or not
+// there.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if _, err := os.Stat(w.Dir); err != nil {
 		return fmt.Errorf("git push to %s: the worktree %s is not on this computer: %w", url, w.Dir, err)
@@ -422,25 +424,60 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if err != nil {
 		return fmt.Errorf("git push to %s: %w", url, err)
 	}
-	args := []string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper, "push", "--quiet"}
-	if last, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch)); err == nil && last != "" {
+	args := []string{"push", "--quiet"}
+	last, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch))
+	if err != nil || last == "" {
+		last = w.wasThere(ctx, url, token)
+	}
+	if last != "" {
 		args = append(args, "--force-with-lease="+ref+":"+last)
 	}
-	cmd := exec.CommandContext(ctx, "git", append(args, url, head+":"+ref)...)
-	cmd.Dir = w.Dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "KAMAR_PUSH_TOKEN="+token)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := w.remoteGit(ctx, token, append(args, url, head+":"+ref)...); err != nil {
 		if ctx.Err() != nil {
 			err = context.Cause(ctx)
 		}
-		if msg := strings.TrimSpace(string(out)); msg != "" {
+		if msg := strings.TrimSpace(out); msg != "" {
 			return fmt.Errorf("git push to %s: %v: %s", url, err, msg)
 		}
 		return fmt.Errorf("git push to %s: %w", url, err)
 	}
-	// The branch is pushed whether or not its head is kept: without it, the next push only goes when it is ahead.
+	// The branch is pushed whether or not its head is kept: without it, the next push leases on what url has, when
+	// the branch was there.
 	_, _ = git(ctx, w.Dir, "update-ref", pushedRef(w.Branch), head)
 	return nil
+}
+
+// wasThere is the commit url's branch points to, when the local branch once pointed to it too, as its reflog says:
+// the branch as kamar pushed it, and nobody else since. It is empty otherwise, or when url cannot say.
+func (w Worktree) wasThere(ctx context.Context, url, token string) string {
+	out, err := w.remoteGit(ctx, token, "ls-remote", "--heads", url, "refs/heads/"+w.Branch)
+	if err != nil {
+		return ""
+	}
+	there := ""
+	for _, line := range strings.Split(out, "\n") {
+		if sha, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && name == "refs/heads/"+w.Branch {
+			there = sha
+		}
+	}
+	if there == "" {
+		return ""
+	}
+	been, err := git(ctx, w.Dir, "reflog", "show", "--format=%H", "refs/heads/"+w.Branch)
+	if err != nil || !slices.Contains(strings.Fields(been), there) {
+		return ""
+	}
+	return there
+}
+
+// remoteGit runs git in the worktree for a command that reaches url, with token as the password when url asks for
+// one, and returns what it printed.
+func (w Worktree) remoteGit(ctx context.Context, token string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}, args...)...)
+	cmd.Dir = w.Dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "KAMAR_PUSH_TOKEN="+token)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 // Commits lists the subjects of the commits the branch has over its base, oldest first.

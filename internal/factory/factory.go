@@ -307,6 +307,9 @@ type Report struct {
 	Description string        `json:",omitempty"`
 	Describe    *agent.Result `json:",omitempty"`
 	Template    bool          `json:",omitempty"`
+	// Unpushed is what the report said before kamar could not push the branch and made the task need a person for
+	// it, for publishing again, once the push goes, to put it back.
+	Unpushed *Unpushed `json:",omitempty"`
 	// PRText is what kamar wrote last in the task's pull request outside its own sections, as kamarParts tells them
 	// apart: while the pull request still says it, nobody edited it, and kamar writes it anew with the next round.
 	PRText string `json:",omitempty"`

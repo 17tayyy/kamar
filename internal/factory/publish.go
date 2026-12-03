@@ -41,6 +41,38 @@ func (e PushFailed) Unwrap() error {
 	return e.Err
 }
 
+// Unpushed is whether a report needed a person, and why, before kamar could not push its branch.
+type Unpushed struct {
+	NeedsHuman bool   `json:",omitempty"`
+	Why        string `json:",omitempty"`
+}
+
+// MarkUnpushed has the report need a person because kamar could not push its branch, which why says, keeping what it
+// said before for Pushed.
+func (r *Report) MarkUnpushed(why string) {
+	if r.Unpushed == nil {
+		r.Unpushed = &Unpushed{NeedsHuman: r.NeedsHuman, Why: r.Why}
+	}
+	r.NeedsHuman, r.Why = true, joinWhy(r.Unpushed.Why, why)
+}
+
+// Pushed takes back from the report the person its branch's failed push asked for, once kamar pushed it: the report
+// says again what it said before. It says whether there was any to take back.
+func (r *Report) Pushed() bool {
+	if r.Unpushed == nil {
+		return false
+	}
+	r.NeedsHuman, r.Why, r.Unpushed = r.Unpushed.NeedsHuman, r.Unpushed.Why, nil
+	return true
+}
+
+func joinWhy(why, more string) string {
+	if why == "" {
+		return more
+	}
+	return why + "; " + more
+}
+
 // Publishable reports whether a task's branch is worth a pull request: it is done, or it needs a person and has
 // commits for them to look at. A task that ends with its report never is.
 func (r Report) Publishable() bool {
