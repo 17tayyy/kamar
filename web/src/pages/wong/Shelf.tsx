@@ -182,10 +182,7 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
   const { data: matched } = useData<{ path: string }[]>(here.q ? "/memory/notes?q=" + encodeURIComponent(here.q) : null);
   const { data: archivedHits } = useData<{ path: string }[]>(here.q ? "/memory/notes?archived=1&q=" + encodeURIComponent(here.q) : null);
   // hits maps each note the search found to its place, the best first, so that the list keeps the search's order.
-  const hits = useMemo(
-    () => (here.q ? new Map([...(matched || []), ...(archivedHits || [])].map((m, i) => [m.path, i])) : null),
-    [here.q, matched, archivedHits],
-  );
+  const hits = useMemo(() => (here.q ? new Map([...(matched || []), ...(archivedHits || [])].map((m, i) => [m.path, i])) : null), [here.q, matched, archivedHits]);
   const listRef = useRef<HTMLDivElement>(null);
   const lastG = useRef(0);
 
@@ -199,18 +196,14 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
   const tab = shownTabs.find((x) => x.id === here.show) || tabs[0];
   const rows = inShelf
     .filter(tab.keep)
-    .sort((a, b) =>
-      hits
-        ? (hits.get(a.path) ?? 0) - (hits.get(b.path) ?? 0)
-        : new Date(b.changed?.at || b.written).getTime() - new Date(a.changed?.at || a.written).getTime(),
-    );
+    .sort((a, b) => (hits ? (hits.get(a.path) ?? 0) - (hits.get(b.path) ?? 0) : new Date(b.changed?.at || b.written).getTime() - new Date(a.changed?.at || a.written).getTime()));
   if (opened && !opened.archived && !rows.includes(opened)) rows.unshift(opened);
   const close = listPath({ ...here, note: "" });
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector(".dialog, .overlay, .ctx-menu, [role=\"menu\"], .more-sheet")) return;
+      if (document.querySelector('.dialog, .overlay, .ctx-menu, [role="menu"], .more-sheet')) return;
       const k = e.key.toLowerCase();
       if (k === "g") {
         lastG.current = Date.now();

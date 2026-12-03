@@ -22,7 +22,13 @@ function ReleaseItems({ r, close }: { r: Release; close: () => void }) {
   const page = releasePath(r.repo, r.name);
   return (
     <>
-      <button role="menuitem" onClick={() => { close(); navigate(page); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          navigate(page);
+        }}
+      >
         <ExternalLink size={13} /> {t("ctx.open")}
       </button>
       {r.repo.includes("/") && (
@@ -31,7 +37,13 @@ function ReleaseItems({ r, close }: { r: Release; close: () => void }) {
         </a>
       )}
       <div className="menu-sep" />
-      <button role="menuitem" onClick={() => { close(); copyLink(page, () => toast(t("common.linkCopied"))); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          copyLink(page, () => toast(t("common.linkCopied")));
+        }}
+      >
         <Link2 size={13} /> {t("common.copyLink")}
       </button>
     </>
@@ -73,11 +85,21 @@ export function Releases() {
     <>
       <Topbar crumbs={[t("nav.releases")]}>
         {repos.length > 1 && (
-          <Select value={repo} onChange={setRepo} label={t("prop.repo")} align="right" options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
+          <Select
+            value={repo}
+            onChange={setRepo}
+            label={t("prop.repo")}
+            align="right"
+            options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]}
+          />
         )}
       </Topbar>
       <div className="scroll">
-        {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
+        {error && (
+          <div className="error" style={{ margin: 14 }}>
+            {t("common.error", { why: error })}
+          </div>
+        )}
         {!data && !error && <Skeleton />}
         {data?.length === 0 && pending.length === 0 && <Empty kind="shipped" title={t("releases.empty")} desc={t("releases.none")} />}
         {data && (data.length > 0 || pending.length > 0) && (

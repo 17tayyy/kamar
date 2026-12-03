@@ -179,7 +179,10 @@ export function asOf(n: LibNote) {
 
 // linked turns the brain's [[name]] links into links to those notes.
 export function linked(body: string) {
-  return body.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, name: string, label?: string) => `[${label || name}](/memory?find=${encodeURIComponent(name.trim())})`);
+  return body.replace(
+    /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g,
+    (_, name: string, label?: string) => `[${label || name}](/memory?find=${encodeURIComponent(name.trim())})`,
+  );
 }
 
 // Source is where a note's claims come from: a file, a commit, an issue, another note, or a page.
@@ -239,17 +242,32 @@ export function Select({ value, options, onChange, label }: { value: string; opt
 export function NoteItems({ n, close }: { n: { path: string; name: string }; close: () => void }) {
   return (
     <>
-      <button role="menuitem" onClick={() => { close(); navigate(notePath(n.path)); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          navigate(notePath(n.path));
+        }}
+      >
         <ExternalLink size={13} /> {t("ctx.open")}
       </button>
-      <button role="menuitem" onClick={() => { close(); copyLink(notePath(n.path), () => toast(t("common.linkCopied"))); }}>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          copyLink(notePath(n.path), () => toast(t("common.linkCopied")));
+        }}
+      >
         <Link2 size={13} /> {t("common.copyLink")}
       </button>
       <button
         role="menuitem"
         onClick={() => {
           close();
-          navigator.clipboard?.writeText(n.path).then(() => toast(t("ctx.pathCopied")), () => {});
+          navigator.clipboard?.writeText(n.path).then(
+            () => toast(t("ctx.pathCopied")),
+            () => {},
+          );
         }}
       >
         <Copy size={13} /> {t("ctx.copyPath")}

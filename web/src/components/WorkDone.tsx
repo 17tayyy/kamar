@@ -19,7 +19,13 @@ export function WorkDone({ round }: { round: Round }) {
           {work.map((w, i) => (
             <div className="tk-point" key={i}>
               <div className="tk-point-head">
-                {w.not_done ? <CircleAlert size={15} className="tk-warn" /> : w.where?.length ? <CircleCheck size={15} className="tk-ok" /> : <Circle size={15} className="faint" />}
+                {w.not_done ? (
+                  <CircleAlert size={15} className="tk-warn" />
+                ) : w.where?.length ? (
+                  <CircleCheck size={15} className="tk-ok" />
+                ) : (
+                  <Circle size={15} className="faint" />
+                )}
                 <div className="tk-point-text">{w.point}</div>
                 <div className="tk-point-files">
                   {(w.where || []).map((at) => (

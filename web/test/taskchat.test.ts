@@ -44,8 +44,7 @@ const task = {
   ],
 };
 
-const textOf = (m: ReturnType<typeof taskMessages>[number]) =>
-  typeof m.content === "string" ? m.content : m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
+const textOf = (m: ReturnType<typeof taskMessages>[number]) => (typeof m.content === "string" ? m.content : m.content.map((p) => (p.type === "text" ? p.text : "")).join(""));
 
 const shape = (msgs: ReturnType<typeof taskMessages>) =>
   msgs.map((m) => {
@@ -116,7 +115,14 @@ test("a note that changes how its round ended keeps its id and changes its text,
 
 test("mergeLog grows a run read from where it was, replaces one read again, and keeps seqs unique", () => {
   const first = log();
-  assert.equal(mergeLog(first, first.map((s) => ({ name: s.name, from: s.size, size: s.size, events: [] }))), first, "nothing new keeps it as it was");
+  assert.equal(
+    mergeLog(
+      first,
+      first.map((s) => ({ name: s.name, from: s.size, size: s.size, events: [] })),
+    ),
+    first,
+    "nothing new keeps it as it was",
+  );
   const next = mergeLog(first, [
     { name: "implement-1", from: 100, size: 100, events: [] },
     { name: "review-1", from: 0, size: 60, events: [ev("text", { text: "again" })] },

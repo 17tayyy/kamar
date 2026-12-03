@@ -258,7 +258,15 @@ function TagsEditor({ tags, onSave, known }: { tags: string[]; onSave: (tags: st
   if (!editing)
     return (
       <span className="wong-chips wong-inline" onClick={() => setEditing(true)} title={t("wong.clickToEdit")}>
-        {tags.length ? tags.map((x) => <span key={x} className="tag">#{x}</span>) : <span className="faint">{t("wong.none")}</span>}
+        {tags.length ? (
+          tags.map((x) => (
+            <span key={x} className="tag">
+              #{x}
+            </span>
+          ))
+        ) : (
+          <span className="faint">{t("wong.none")}</span>
+        )}
       </span>
     );
   return (
@@ -272,7 +280,10 @@ function TagsEditor({ tags, onSave, known }: { tags: string[]; onSave: (tags: st
         onChange={(e) => setText(e.target.value)}
         onBlur={async () => {
           setEditing(false);
-          const next = text.split(",").map((x) => x.trim()).filter(Boolean);
+          const next = text
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean);
           if (next.join(",") !== tags.join(",")) await onSave(next).catch((e) => toast((e as Error).message, { kind: "error" }));
         }}
         onKeyDown={(e) => {
@@ -405,7 +416,13 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
               >
                 {n.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {n.archived ? t("wong.bringBack") : t("memory.archive")}
               </button>
-              <button role="menuitem" onClick={() => { close(); copyLink(notePath(n.path), () => toast(t("common.linkCopied"))); }}>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  copyLink(notePath(n.path), () => toast(t("common.linkCopied")));
+                }}
+              >
                 <Link2 size={13} /> {t("common.copyLink")}
               </button>
               <button
@@ -446,7 +463,13 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
               </h1>
             )}
             {editable ? (
-              <Inline className="memory-lead" value={n.description} placeholder={t("wong.addDescription")} multiline onSave={(v) => op("describe", { description: v }).then(() => {})} />
+              <Inline
+                className="memory-lead"
+                value={n.description}
+                placeholder={t("wong.addDescription")}
+                multiline
+                onSave={(v) => op("describe", { description: v }).then(() => {})}
+              />
             ) : (
               <p className="memory-lead">{n.description}</p>
             )}
@@ -593,7 +616,10 @@ export function NotePage({ path, lib }: { path: string; lib?: Library }) {
                     className="btn primary"
                     disabled={source === data.content}
                     onClick={() =>
-                      op("save", { content: source }, t("memory.saved")).then(() => setRaw(false), () => {})
+                      op("save", { content: source }, t("memory.saved")).then(
+                        () => setRaw(false),
+                        () => {},
+                      )
                     }
                   >
                     {t("settings.save")}

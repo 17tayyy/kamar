@@ -296,7 +296,9 @@ button {
   border-radius: 6px;
   color: var(--text-2);
   font-weight: var(--w-medium);
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .nav svg {
@@ -382,7 +384,9 @@ button {
   overflow: hidden;
   border-radius: 11px;
   background: var(--panel);
-  box-shadow: 0 0 0 var(--hair) var(--line-2), 0 1px 3px rgb(0 0 0 / 0.06);
+  box-shadow:
+    0 0 0 var(--hair) var(--line-2),
+    0 1px 3px rgb(0 0 0 / 0.06);
 }
 
 .topbar {
@@ -502,7 +506,10 @@ kbd {
   font-size: 12.5px;
   font-weight: var(--w-medium);
   white-space: nowrap;
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease), box-shadow var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease),
+    box-shadow var(--d2) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
@@ -529,7 +536,9 @@ kbd {
 
 .btn.primary {
   background: var(--text);
-  box-shadow: 0 0 0 var(--hair) var(--text), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  box-shadow:
+    0 0 0 var(--hair) var(--text),
+    inset 0 1px 0 rgb(255 255 255 / 0.12);
   color: var(--panel);
 }
 
@@ -576,7 +585,9 @@ kbd {
   border-radius: 7px;
   background: transparent;
   color: var(--text-2);
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .icon-btn:hover {
@@ -692,7 +703,9 @@ kbd {
   border-radius: 4px;
   background: var(--panel);
   cursor: pointer;
-  transition: background-color var(--d2) var(--ease), border-color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    border-color var(--d2) var(--ease);
 }
 
 .check:checked {
@@ -1244,12 +1257,17 @@ span.lines {
   padding: 0 6px 0 10px;
   border-radius: 11px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 4px 14px rgb(0 0 0 / 0.04);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 4px 14px rgb(0 0 0 / 0.04);
   transition: box-shadow var(--d2) var(--ease);
 }
 
 .ask:focus-within {
-  box-shadow: 0 0 0 1px var(--accent-line), 0 0 0 4px var(--accent-soft);
+  box-shadow:
+    0 0 0 1px var(--accent-line),
+    0 0 0 4px var(--accent-soft);
 }
 
 .ask input {
@@ -1611,7 +1629,9 @@ span.lines {
   font-weight: var(--w-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--d2) var(--ease), background var(--d2) var(--ease);
+  transition:
+    color var(--d2) var(--ease),
+    background var(--d2) var(--ease);
 }
 
 .wb-tabs button:hover {
@@ -1738,11 +1758,15 @@ span.lines {
   border-radius: 10px;
   background: var(--panel);
   box-shadow: var(--shadow-card), var(--inset);
-  transition: box-shadow var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    box-shadow var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .wb-card:hover {
-  box-shadow: 0 0 0 var(--hair) var(--text-4), 0 4px 12px rgb(0 0 0 / 0.08);
+  box-shadow:
+    0 0 0 var(--hair) var(--text-4),
+    0 4px 12px rgb(0 0 0 / 0.08);
   transition-duration: 0s, var(--d1);
 }
 
@@ -1953,7 +1977,10 @@ button.wb-card {
 .proposal {
   border-radius: 12px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 6px 20px rgb(0 0 0 / 0.05);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 6px 20px rgb(0 0 0 / 0.05);
   overflow: hidden;
 }
 
@@ -1998,7 +2025,9 @@ button.wb-card {
   border: 1px dashed var(--line-2);
   border-radius: 9px;
   cursor: pointer;
-  transition: border-color var(--d2) var(--ease), background-color var(--d2) var(--ease);
+  transition:
+    border-color var(--d2) var(--ease),
+    background-color var(--d2) var(--ease);
 }
 
 .p-item.on {
@@ -2334,7 +2363,9 @@ button.wb-card {
   background: transparent;
   color: var(--text-3);
   font-size: 12px;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .used-sum:hover {
@@ -2414,12 +2445,18 @@ button.wb-card {
   margin: 0 auto;
   border-radius: 13px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 6px 22px rgb(0 0 0 / 0.07);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 6px 22px rgb(0 0 0 / 0.07);
   transition: box-shadow var(--d2) var(--ease);
 }
 
 .composer-box:focus-within {
-  box-shadow: 0 0 0 var(--hair) var(--text-4), var(--inset), 0 6px 22px rgb(0 0 0 / 0.09);
+  box-shadow:
+    0 0 0 var(--hair) var(--text-4),
+    var(--inset),
+    0 6px 22px rgb(0 0 0 / 0.09);
 }
 
 .composer-box textarea {
@@ -2463,7 +2500,9 @@ button.wb-card {
   border-radius: 9px;
   background: var(--text);
   color: var(--panel);
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .send:hover:not(:disabled) {
@@ -3226,7 +3265,9 @@ a.tl-repo:hover {
   stroke: var(--accent);
   stroke-width: 3.2;
   stroke-linecap: round;
-  transition: stroke-dasharray 420ms var(--spring), stroke var(--d3) var(--ease);
+  transition:
+    stroke-dasharray 420ms var(--spring),
+    stroke var(--d3) var(--ease);
 }
 
 .portal.waiting .spin-group {
@@ -3239,7 +3280,9 @@ a.tl-repo:hover {
 
 .portal .dot {
   fill: var(--text);
-  transition: transform 300ms var(--spring), opacity var(--d2);
+  transition:
+    transform 300ms var(--spring),
+    opacity var(--d2);
 }
 
 .portal.done .dot {
@@ -4139,7 +4182,9 @@ a.tl-repo:hover {
 }
 
 .set-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--line-2), 0 0 0 3px var(--hover);
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    0 0 0 3px var(--hover);
 }
 
 .set-found {
@@ -4444,7 +4489,9 @@ button.row {
   font-size: 12px;
   font-weight: var(--w-medium);
   text-transform: capitalize;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .day.on {
@@ -5400,7 +5447,9 @@ a.prod-repo {
 }
 
 a.prod-repo:hover {
-  box-shadow: 0 0 0 var(--hair) var(--text-4), 0 4px 12px rgb(0 0 0 / 0.08);
+  box-shadow:
+    0 0 0 var(--hair) var(--text-4),
+    0 4px 12px rgb(0 0 0 / 0.08);
   transition-duration: 0s;
 }
 
@@ -5564,7 +5613,10 @@ a.tl-head.linked:hover .tl-open {
   padding: 4px;
   border-radius: 9px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), var(--inset), 0 8px 24px rgb(0 0 0 / 0.18);
+  box-shadow:
+    var(--shadow-card),
+    var(--inset),
+    0 8px 24px rgb(0 0 0 / 0.18);
 }
 
 .shelf-item {
@@ -5627,21 +5679,49 @@ a.tl-head.linked:hover .tl-open {
   background: var(--text-4);
 }
 
-.kind-dot.kind-preference { background: var(--green); }
-.kind-dot.kind-decision { background: var(--accent); }
-.kind-dot.kind-pitfall { background: var(--red); }
-.kind-dot.kind-reference { background: var(--blue, #6a9dff); }
+.kind-dot.kind-preference {
+  background: var(--green);
+}
+.kind-dot.kind-decision {
+  background: var(--accent);
+}
+.kind-dot.kind-pitfall {
+  background: var(--red);
+}
+.kind-dot.kind-reference {
+  background: var(--blue, #6a9dff);
+}
 .kind-dot.kind-person,
-.kind-dot.kind-client { background: var(--purple); }
+.kind-dot.kind-client {
+  background: var(--purple);
+}
 
-.tag.kind-preference { background: color-mix(in oklch, var(--green) 13%, transparent); color: var(--green); }
-.tag.kind-decision { background: var(--accent-soft); color: var(--accent); }
-.tag.kind-pitfall { background: color-mix(in oklch, var(--red) 13%, transparent); color: var(--red); }
-.tag.kind-reference { background: color-mix(in oklch, var(--blue, #6a9dff) 14%, transparent); color: var(--blue, #6a9dff); }
+.tag.kind-preference {
+  background: color-mix(in oklch, var(--green) 13%, transparent);
+  color: var(--green);
+}
+.tag.kind-decision {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tag.kind-pitfall {
+  background: color-mix(in oklch, var(--red) 13%, transparent);
+  color: var(--red);
+}
+.tag.kind-reference {
+  background: color-mix(in oklch, var(--blue, #6a9dff) 14%, transparent);
+  color: var(--blue, #6a9dff);
+}
 .tag.kind-person,
-.tag.kind-client { background: color-mix(in oklch, var(--purple) 14%, transparent); color: var(--purple); }
+.tag.kind-client {
+  background: color-mix(in oklch, var(--purple) 14%, transparent);
+  color: var(--purple);
+}
 .tag.kind-project,
-.tag.kind-other { background: var(--hover); color: var(--text-2); }
+.tag.kind-other {
+  background: var(--hover);
+  color: var(--text-2);
+}
 
 .memory-archived {
   display: block;
@@ -9257,7 +9337,6 @@ tr.ctx-on > td {
   overflow-wrap: anywhere;
 }
 
-
 .evidence {
   display: flex;
   flex-direction: column;
@@ -9286,7 +9365,9 @@ tr.ctx-on > td {
 }
 
 .evidence-shot:hover {
-  box-shadow: inset 0 0 0 var(--hair) var(--line-2), 0 1px 2px rgb(40 30 20 / 0.06);
+  box-shadow:
+    inset 0 0 0 var(--hair) var(--line-2),
+    0 1px 2px rgb(40 30 20 / 0.06);
 }
 
 .evidence-shot img,
@@ -9434,7 +9515,9 @@ tr.ctx-on > td {
   border-radius: 8px;
   background: transparent;
   color: rgb(244 244 245 / 0.82);
-  transition: background-color var(--d1) var(--ease), opacity var(--d1) var(--ease);
+  transition:
+    background-color var(--d1) var(--ease),
+    opacity var(--d1) var(--ease);
 }
 
 .vw-original:hover,
@@ -10353,7 +10436,9 @@ a.proof-file:hover {
   line-height: 1.15;
   letter-spacing: -0.01em;
   text-align: center;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .rail-item svg {
@@ -10625,7 +10710,9 @@ kbd.ui-key {
   border: none;
   border-radius: 5px;
   background: var(--elev);
-  box-shadow: 0 0 0 var(--hair) var(--line-2), 0 1px 0 var(--line-2);
+  box-shadow:
+    0 0 0 var(--hair) var(--line-2),
+    0 1px 0 var(--line-2);
   color: var(--text-2);
 }
 
@@ -11272,7 +11359,6 @@ kbd.ui-key {
     margin-left: 0;
   }
 }
-
 
 /* Inbox: what waits for the user, notices and what merged by itself, with the one picked open beside the list */
 
@@ -12286,7 +12372,9 @@ button.ib-proof:hover {
     padding-bottom: env(safe-area-inset-bottom);
     transform: translateY(100%);
     visibility: hidden;
-    transition: transform var(--d3) var(--ease-out), visibility 0s var(--d3);
+    transition:
+      transform var(--d3) var(--ease-out),
+      visibility 0s var(--d3);
   }
 
   .ib.sheet .ib-quick {
@@ -12310,7 +12398,6 @@ button.ib-proof:hover {
     font-size: 15px;
   }
 }
-
 
 /* A task's page: Review */
 
@@ -13169,12 +13256,6 @@ details[open] > summary .tk-line-fold svg {
   color: var(--green);
 }
 
-
-
-
-
-
-
 .go-on-why {
   margin: 2px 0 8px;
   color: var(--text-2);
@@ -13287,7 +13368,6 @@ details[open] > summary .tk-line-fold svg {
   }
 }
 
-
 /* Folding blocks: the parts of a task's review and of a pull request's page, folded to a title and a line */
 
 .fd-list {
@@ -13393,8 +13473,6 @@ details[open] > summary .tk-line-fold svg {
   margin: 16px 0 0;
 }
 
-
-
 .block-title + .tk-none {
   margin-top: 0;
 }
@@ -13404,14 +13482,6 @@ details[open] > summary .tk-line-fold svg {
   padding-top: 20px;
   border-top: var(--hair) solid var(--line);
 }
-
-
-
-
-
-
-
-
 
 .tk-gates {
   padding: 6px 14px;
@@ -13464,8 +13534,6 @@ details[open] > summary .tk-line-fold svg {
   font-size: 12px;
   font-weight: var(--w-medium);
 }
-
-
 
 .crumbs-sub {
   overflow: hidden;
@@ -13928,7 +13996,6 @@ a.ag-row.on:hover {
     border-left: none;
   }
 }
-
 
 /* A repository's own page in the settings: its head, its tabs, and every field kept as it changes */
 
@@ -14440,7 +14507,6 @@ a.ag-row.on:hover {
   color: var(--red);
 }
 
-
 /* Cerebro: the bar beside the rail, the notes of a shelf and the note open beside them */
 
 .panel > .wong-main {
@@ -14635,7 +14701,9 @@ a.ag-row.on:hover {
   color: var(--text-2);
   font-weight: var(--w-medium);
   white-space: nowrap;
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .cb-tabs a:hover {
@@ -16225,12 +16293,16 @@ a.ag-row.on:hover {
   padding: 12px 10px 8px 14px;
   border-radius: 14px;
   background: var(--elev);
-  box-shadow: var(--shadow-card), 0 4px 14px rgb(40 30 20 / 0.04);
+  box-shadow:
+    var(--shadow-card),
+    0 4px 14px rgb(40 30 20 / 0.04);
   transition: box-shadow var(--d2) var(--ease);
 }
 
 .ch-box:focus-within {
-  box-shadow: 0 0 0 1px var(--line-2), 0 4px 18px rgb(40 30 20 / 0.07);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 4px 18px rgb(40 30 20 / 0.07);
 }
 
 .ch-input {
@@ -16295,7 +16367,9 @@ a.ag-row.on:hover {
   border-radius: 50%;
   background: var(--text);
   color: var(--panel);
-  transition: background-color var(--d2) var(--ease), transform var(--d1) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    transform var(--d1) var(--ease);
 }
 
 .ch-send:active:not(:disabled) {
@@ -17187,7 +17261,9 @@ a.ag-row.on:hover {
   border-radius: 7px;
   background: transparent;
   color: var(--text-3);
-  transition: background-color var(--d2) var(--ease), color var(--d2) var(--ease);
+  transition:
+    background-color var(--d2) var(--ease),
+    color var(--d2) var(--ease);
 }
 
 .ch-tool-btn:hover {
@@ -17733,7 +17809,9 @@ a.ch-said-chip:hover {
 }
 
 .wb-card.wb-drop {
-  box-shadow: 0 0 0 1.5px var(--blue), var(--shadow-card);
+  box-shadow:
+    0 0 0 1.5px var(--blue),
+    var(--shadow-card);
 }
 
 .wb-card[draggable="true"] {

@@ -4,17 +4,7 @@ import { t } from "../i18n";
 
 // Composer is where the user writes to a task's agent: a box that grows with the text, sent with Enter, and what they
 // were writing kept under storeKey until they send it.
-export function Composer({
-  onSend,
-  storeKey,
-  autoFocus = true,
-  placeholder,
-}: {
-  onSend: (text: string) => void;
-  storeKey?: string;
-  autoFocus?: boolean;
-  placeholder?: string;
-}) {
+export function Composer({ onSend, storeKey, autoFocus = true, placeholder }: { onSend: (text: string) => void; storeKey?: string; autoFocus?: boolean; placeholder?: string }) {
   const [text, setText] = useState(() => {
     if (!storeKey) return "";
     try {

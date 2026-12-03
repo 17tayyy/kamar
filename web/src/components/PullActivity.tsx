@@ -163,7 +163,7 @@ export function PullActions({ path, a, base }: { path: string; a?: Activity; bas
       {st.state === "open" && !st.draft && (
         <div className="pa-merge">
           <button className="btn primary" disabled={busy || st.mergeable_state === "dirty"} onClick={() => run("merge", { method, sha: st.head_sha }, t("pull.done.merge"))}>
-            <GitMerge size={13} /> {sure === "merge" ? t("pull.sureMerge") : t("pull.merge." + method as never)}
+            <GitMerge size={13} /> {sure === "merge" ? t("pull.sureMerge") : t(("pull.merge." + method) as never)}
           </button>
           <Select
             value={method}
@@ -191,7 +191,12 @@ export function PullActions({ path, a, base }: { path: string; a?: Activity; bas
             <Timer size={13} /> {t("pull.autoOn")}
           </button>
         ) : (
-          <button className="btn pa-auto" disabled={busy || st.mergeable_state === "dirty"} onClick={() => act(path, "automerge", { method }, t("pull.autoSet"))} title={t("pull.autoHint")}>
+          <button
+            className="btn pa-auto"
+            disabled={busy || st.mergeable_state === "dirty"}
+            onClick={() => act(path, "automerge", { method }, t("pull.autoSet"))}
+            title={t("pull.autoHint")}
+          >
             <Timer size={13} /> {t("pull.auto")}
           </button>
         ))}

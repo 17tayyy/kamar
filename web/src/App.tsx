@@ -184,7 +184,8 @@ function Shell() {
   else if ((m = match("/chat/:id", path))) page = <Chat id={m.id} waiting={needs} />;
   else if (match("/agents", path)) page = <Agents />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
-  else if ((m = match("/settings/repos/:repo/:tab", path) || match("/settings/repos/:repo", path))) page = <Settings page="repos" repo={m.repo} tab={m.tab} key={"repo:" + m.repo} />;
+  else if ((m = match("/settings/repos/:repo/:tab", path) || match("/settings/repos/:repo", path)))
+    page = <Settings page="repos" repo={m.repo} tab={m.tab} key={"repo:" + m.repo} />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
   else if (home) page = <Inbox inbox={inbox} onNewTask={newTask} />;

@@ -168,7 +168,9 @@ function UserMessage() {
           {split.mentions.map((m) => (
             <MentionChip key={m.kind + m.id} m={m} />
           ))}
-          {files?.map((f, i) => <FileChip key={f.id || i} file={f} href={file(f.id)} />)}
+          {files?.map((f, i) => (
+            <FileChip key={f.id || i} file={f} href={file(f.id)} />
+          ))}
         </div>
       )}
       {split.text.trim() && <div className={"ch-bubble" + (clamped ? " clamped" : "")}>{split.text}</div>}
@@ -229,7 +231,13 @@ function Tail() {
   if (turn) out.push(<Notices key="n" turn={turn} />);
   if (status?.type === "running") {
     const state: OrbitState = waiting ? "waiting" : last ? "tool" : "thinking";
-    const say = waiting ? (waiting.tool === askTool ? t("chat.waitingAnswer") : t("chat.waitingYou")) : last ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") }) : t("chat.answering");
+    const say = waiting
+      ? waiting.tool === askTool
+        ? t("chat.waitingAnswer")
+        : t("chat.waitingYou")
+      : last
+        ? t("chat.using", { tool: last.replace(/^mcp__(.+?)__/, "$1 · ") })
+        : t("chat.answering");
     out.push(
       <div key="s" className={"ch-live " + state}>
         <Orbit size={16} state={state} />

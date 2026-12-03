@@ -80,7 +80,10 @@ const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^kamar worker was stopped on (.+)$/, (m) => t("why.workerStopped", { name: m[1] })],
   [/^kamar stopped while it ran$/, () => t("why.restarted")],
   [/^kamar stopped while it ran: it updated itself to (\S+)$/, (m) => t("why.updated", { version: m[1] })],
-  [/^its pull request #(\d+) still conflicts with (.+) after kamar had its agent bring it up to date (\d+) times$/, (m) => t("why.conflicts", { n: m[1], base: m[2], times: m[3] })],
+  [
+    /^its pull request #(\d+) still conflicts with (.+) after kamar had its agent bring it up to date (\d+) times$/,
+    (m) => t("why.conflicts", { n: m[1], base: m[2], times: m[3] }),
+  ],
   [/^its pull request #(\d+) still conflicts with (.+): its agent did not bring it up to date$/, (m) => t("why.conflictsStill", { n: m[1], base: m[2] })],
 ];
 
@@ -121,9 +124,10 @@ export function stopText(task: Pick<TaskLine, "state" | "why" | "stopped">): str
   return why ? who + ": " + why : who;
 }
 
-const units = Object.fromEntries(
-  (["minute", "hour", "day"] as const).map((u) => [u, new Intl.NumberFormat(locale, { style: "unit", unit: u, unitDisplay: "narrow" })]),
-) as Record<"minute" | "hour" | "day", Intl.NumberFormat>;
+const units = Object.fromEntries((["minute", "hour", "day"] as const).map((u) => [u, new Intl.NumberFormat(locale, { style: "unit", unit: u, unitDisplay: "narrow" })])) as Record<
+  "minute" | "hour" | "day",
+  Intl.NumberFormat
+>;
 
 // short says how long ago a time was in a few characters, for a list on a phone: 17 min, 3 h, 2 d.
 export function short(when?: string): string {

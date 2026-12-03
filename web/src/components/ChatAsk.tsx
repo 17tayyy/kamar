@@ -88,7 +88,21 @@ function permissionTitle(ask: Ask): string {
   });
 }
 
-function PermissionCard({ chat, ask, keys, lead: focus, onWrite, onAnswered }: { chat: string; ask: Ask; keys: boolean; lead: boolean; onWrite?: () => void; onAnswered?: () => void }) {
+function PermissionCard({
+  chat,
+  ask,
+  keys,
+  lead: focus,
+  onWrite,
+  onAnswered,
+}: {
+  chat: string;
+  ask: Ask;
+  keys: boolean;
+  lead: boolean;
+  onWrite?: () => void;
+  onAnswered?: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");

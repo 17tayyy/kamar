@@ -1,6 +1,20 @@
 import { CalendarClock, ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, changed, useData, usePaged, type AutostartLook, type Machine, type Metrics, type Outlook, type Guard, type Schedule, type Status, type TaskLine, type TaskState } from "../api";
+import {
+  api,
+  changed,
+  useData,
+  usePaged,
+  type AutostartLook,
+  type Machine,
+  type Metrics,
+  type Outlook,
+  type Guard,
+  type Schedule,
+  type Status,
+  type TaskLine,
+  type TaskState,
+} from "../api";
 import { Select } from "../components/Select";
 import { More } from "../components/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "../components/Issue";
@@ -101,16 +115,29 @@ function Labels({ task, outlook }: { task: TaskLine; outlook?: Outlook }) {
   if (task.state === "backlog") chips.push(<StartChips key="start" task={task} outlook={outlook} />);
   const pr = prNumber(task.pr);
   const why = (tone: "red" | "orange" | "gray", text: string) =>
-    text && chips.push(<Chip key="why" tone={tone} title={text}><span className="wb-clip">{text}</span></Chip>);
+    text &&
+    chips.push(
+      <Chip key="why" tone={tone} title={text}>
+        <span className="wb-clip">{text}</span>
+      </Chip>,
+    );
   switch (task.state) {
     case "queued":
       chips.push(<Chip key="q">{t("state.queued")}</Chip>);
       break;
     case "stopping":
-      chips.push(<Chip key="q" tone="orange">{t("state.stopping")}</Chip>);
+      chips.push(
+        <Chip key="q" tone="orange">
+          {t("state.stopping")}
+        </Chip>,
+      );
       break;
     case "waiting":
-      chips.push(<Chip key="q" tone="accent">{task.secret ? t("tasks.chip.secret") : t("tasks.chip.asks")}</Chip>);
+      chips.push(
+        <Chip key="q" tone="accent">
+          {task.secret ? t("tasks.chip.secret") : t("tasks.chip.asks")}
+        </Chip>,
+      );
       break;
     case "needs_human":
       why("red", stopText(task) || whyText(task.why) || t("state.needs_human"));
@@ -122,16 +149,54 @@ function Labels({ task, outlook }: { task: TaskLine; outlook?: Outlook }) {
       break;
   }
   if (task.state === "done") {
-    if (task.pr_state === "closed") chips.push(<Chip key="pr" tone="red">{t("tasks.chip.closed", { n: pr || "" })}</Chip>);
-    else if (task.pr_state === "merged") chips.push(<Chip key="pr" tone="purple">#{pr}</Chip>);
-    else if (pr) chips.push(<Chip key="pr" tone={task.pr_state === "draft" ? "gray" : "green"}>{task.pr_state === "draft" ? t("tasks.chip.draft", { n: pr }) : "#" + pr}</Chip>);
-    else if (task.publishing) chips.push(<Chip key="pr" tone="yellow">{t("tasks.chip.publishing")}</Chip>);
+    if (task.pr_state === "closed")
+      chips.push(
+        <Chip key="pr" tone="red">
+          {t("tasks.chip.closed", { n: pr || "" })}
+        </Chip>,
+      );
+    else if (task.pr_state === "merged")
+      chips.push(
+        <Chip key="pr" tone="purple">
+          #{pr}
+        </Chip>,
+      );
+    else if (pr)
+      chips.push(
+        <Chip key="pr" tone={task.pr_state === "draft" ? "gray" : "green"}>
+          {task.pr_state === "draft" ? t("tasks.chip.draft", { n: pr }) : "#" + pr}
+        </Chip>,
+      );
+    else if (task.publishing)
+      chips.push(
+        <Chip key="pr" tone="yellow">
+          {t("tasks.chip.publishing")}
+        </Chip>,
+      );
     else chips.push(<Chip key="pr">{t("tasks.chip.noPR")}</Chip>);
     if (inReview(task)) {
-      if (task.gates_passed === false) chips.push(<Chip key="g" tone="red">{t("tasks.chip.gatesFailed")}</Chip>);
-      if (task.review) chips.push(<Chip key="r" tone={task.review.approved ? "green" : "orange"}>{task.review.approved ? t("tasks.chip.approved") : t("tasks.chip.findings")}</Chip>);
+      if (task.gates_passed === false)
+        chips.push(
+          <Chip key="g" tone="red">
+            {t("tasks.chip.gatesFailed")}
+          </Chip>,
+        );
+      if (task.review)
+        chips.push(
+          <Chip key="r" tone={task.review.approved ? "green" : "orange"}>
+            {task.review.approved ? t("tasks.chip.approved") : t("tasks.chip.findings")}
+          </Chip>,
+        );
     } else if (task.pr_state !== "closed" && task.round) {
-      chips.push(task.round === 1 ? <Chip key="n" tone="green">{t("tasks.chip.firstRound")}</Chip> : <Chip key="n">{tn("tasks.chip.rounds", task.round)}</Chip>);
+      chips.push(
+        task.round === 1 ? (
+          <Chip key="n" tone="green">
+            {t("tasks.chip.firstRound")}
+          </Chip>
+        ) : (
+          <Chip key="n">{tn("tasks.chip.rounds", task.round)}</Chip>
+        ),
+      );
     }
   }
   if (chips.length === 0) return null;
@@ -287,7 +352,14 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const all = tasks || [];
   // The issues without a task wait in the backlog, after its tasks; one with a task shows as that task.
   const allIssues = (issueData?.issues || []).filter(
-    (i) => !i.task && (!repo || i.repo === repo) && (!words || words.toLowerCase().split(/\s+/).every((w) => (i.title + " " + i.ref).toLowerCase().includes(w))),
+    (i) =>
+      !i.task &&
+      (!repo || i.repo === repo) &&
+      (!words ||
+        words
+          .toLowerCase()
+          .split(/\s+/)
+          .every((w) => (i.title + " " + i.ref).toLowerCase().includes(w))),
   );
   const count = (k: Tab) => all.filter((x) => inTab(k, x)).length + allIssues.filter((i) => issueInTab(k, i)).length;
   const shown = all.filter((x) => inTab(tab, x));
@@ -417,7 +489,10 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           </button>
         </div>
         <button className="btn primary" onClick={onNewTask} aria-label={t("task.new")}>
-          <Plus size={14} className="mobile-only" /> <span className="desktop-only">{t("task.new")}</span> <span className="desktop-only"><Keys k={["C"]} /></span>
+          <Plus size={14} className="mobile-only" /> <span className="desktop-only">{t("task.new")}</span>{" "}
+          <span className="desktop-only">
+            <Keys k={["C"]} />
+          </span>
         </button>
       </Topbar>
       <FactoryBar look={look} plan={status?.plan} onChange={relook} />
@@ -454,7 +529,11 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           </div>
         )}
       </div>
-      {error && <div className="error" style={{ margin: 14 }}>{t("common.error", { why: error })}</div>}
+      {error && (
+        <div className="error" style={{ margin: 14 }}>
+          {t("common.error", { why: error })}
+        </div>
+      )}
       {!tasks && !error && <Skeleton />}
       {problems.map((k) => (
         <div key={k} className="error" style={{ margin: "10px 14px 0" }}>
@@ -468,7 +547,8 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
           </button>
         </Empty>
       )}
-      {tasks && (all.length > 0 || allIssues.length > 0) &&
+      {tasks &&
+        (all.length > 0 || allIssues.length > 0) &&
         (view === "board" ? (
           <div className="wb-board">
             {tab === "stopped" ? column("stopped") : columns.map(column)}

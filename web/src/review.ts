@@ -99,7 +99,10 @@ export function age(when: string, now = Date.now()): string {
 }
 
 function firstLine(text: string): string {
-  return text.split("\n")[0].replace(/^#+\s*/, "").trim();
+  return text
+    .split("\n")[0]
+    .replace(/^#+\s*/, "")
+    .trim();
 }
 
 function optionsOf(d?: Decision): string[] | undefined {

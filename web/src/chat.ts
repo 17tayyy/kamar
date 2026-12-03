@@ -258,7 +258,13 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
     const b = cur ?? open({ kind: "draft", at, seq: (opts.draft?.after ?? 0) + 0.5 });
     if (!b.turn.started && userAt) b.turn.started = userAt;
     for (const d of parts) if (d.text) b.parts.push({ type: d.block === "thinking" ? "reasoning" : "text", text: d.text });
-    out.push(finish(b, !!opts.running, parts.reduce((n, d) => n + (d.text?.length || 0), 0)));
+    out.push(
+      finish(
+        b,
+        !!opts.running,
+        parts.reduce((n, d) => n + (d.text?.length || 0), 0),
+      ),
+    );
     cur = null;
   }
   close();
@@ -354,7 +360,12 @@ export interface DiffLine {
 export function diffOf(name: string, args: Record<string, unknown> | undefined): DiffLine[] | null {
   const a = args || {};
   const lines = (sign: "+" | "-", v: unknown) =>
-    typeof v === "string" && v !== "" ? v.replace(/\n$/, "").split("\n").map((text) => ({ sign, text })) : [];
+    typeof v === "string" && v !== ""
+      ? v
+          .replace(/\n$/, "")
+          .split("\n")
+          .map((text) => ({ sign, text }))
+      : [];
   switch (name) {
     case "Edit":
       return [...lines("-", a.old_string), ...lines("+", a.new_string)];
@@ -518,10 +529,7 @@ export type RoundEnd = "running" | "cut" | "stopped" | "asked" | "approved" | "c
 
 // TaskNote is what kamar puts between the agents' messages in a task's thread: the line that starts a round, with how
 // it ended; the one that starts the reviewer's or another run of it; what the agent asked, the checks and the verdict.
-export type TaskNote =
-  | { kind: "round"; round: number; end: RoundEnd }
-  | { kind: "step"; round: number; step: string }
-  | { kind: "asked" | "checks" | "verdict"; round: number };
+export type TaskNote = { kind: "round"; round: number; end: RoundEnd } | { kind: "step"; round: number; step: string } | { kind: "asked" | "checks" | "verdict"; round: number };
 
 export function roundEnd(r: Round | undefined, running: boolean): RoundEnd {
   if (running) return "running";

@@ -16,14 +16,13 @@ export function Avatar({ name, size = 18, agent }: { name: string; size?: number
       </span>
     );
   }
-  const parts = name.replace(/[^a-zA-Z0-9]+/g, " ").trim().split(" ");
+  const parts = name
+    .replace(/[^a-zA-Z0-9]+/g, " ")
+    .trim()
+    .split(" ");
   const initials = (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
   return (
-    <span
-      className="avatar"
-      title={name}
-      style={{ width: size, height: size, fontSize: size * 0.42, background: `oklch(0.6 0.11 ${hue(name)})` }}
-    >
+    <span className="avatar" title={name} style={{ width: size, height: size, fontSize: size * 0.42, background: `oklch(0.6 0.11 ${hue(name)})` }}>
       {initials}
     </span>
   );

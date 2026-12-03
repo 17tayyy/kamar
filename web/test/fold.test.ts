@@ -61,7 +61,12 @@ function pull(brief: Partial<NonNullable<PullView["brief"]>> | undefined): PullV
 
 const questions = (answered: boolean[]): PullQuestions =>
   ({
-    questions: answered.map((a, i) => ({ id: "q" + i, decision: { what: "d" + i }, ask: { question: "", options: [], recommended: 1 }, answer: a ? { choice: "keep" } : undefined })),
+    questions: answered.map((a, i) => ({
+      id: "q" + i,
+      decision: { what: "d" + i },
+      ask: { question: "", options: [], recommended: 1 },
+      answer: a ? { choice: "keep" } : undefined,
+    })),
   }) as unknown as PullQuestions;
 
 test("a pull request's lines say what each block holds", () => {

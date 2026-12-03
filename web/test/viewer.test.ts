@@ -5,14 +5,7 @@ import { at, clamp, keyStep, pinched, pointed, released, sequence, step, tapped,
 
 const file = (name: string, kind: EvidenceFile["kind"]): EvidenceFile => ({ name, kind, size: 1, url: "" });
 
-const round = [
-  file("home.png", "image"),
-  file("log.md", "log"),
-  file("flow.webm", "video"),
-  file("menu.png", "image"),
-  file("gates.json", "log"),
-  file("dark.png", "image"),
-];
+const round = [file("home.png", "image"), file("log.md", "log"), file("flow.webm", "video"), file("menu.png", "image"), file("gates.json", "log"), file("dark.png", "image")];
 
 test("the viewer passes through the photos and videos in the order the round lists them, without its logs", () => {
   assert.deepEqual(

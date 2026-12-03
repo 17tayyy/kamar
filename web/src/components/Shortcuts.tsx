@@ -18,9 +18,7 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
     },
     {
       title: t("keys.goTo"),
-      items: [
-        ...sections.map((n): [string[], string] => [["G", n.jump.toUpperCase()], t(n.key)]),
-      ],
+      items: [...sections.map((n): [string[], string] => [["G", n.jump.toUpperCase()], t(n.key)])],
     },
     {
       title: t("keys.lists"),

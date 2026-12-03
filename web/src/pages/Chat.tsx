@@ -1,15 +1,24 @@
-import {
-  AssistantRuntimeProvider,
-  ThreadPrimitive,
-  useExternalStoreRuntime,
-  type AppendMessage,
-  type ThreadMessageLike,
-} from "@assistant-ui/react";
+import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime, type AppendMessage, type ThreadMessageLike } from "@assistant-ui/react";
 import { Archive, ChevronLeft, Ellipsis, Folder, Paperclip, Pin, Search, Server, SquarePen, SquareTerminal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { api, ApiError, changed, useData, useLive, type Machine, type Status } from "../api";
-import { addDelta, askTool, boxState, day, orbitOf, pendingAsk, questionsOf, toMessages, turnOf, type Ask, type ChatEvent, type ClaudeChat, type Draft, type Pending } from "../chat";
+import {
+  addDelta,
+  askTool,
+  boxState,
+  day,
+  orbitOf,
+  pendingAsk,
+  questionsOf,
+  toMessages,
+  turnOf,
+  type Ask,
+  type ChatEvent,
+  type ClaudeChat,
+  type Draft,
+  type Pending,
+} from "../chat";
 import { answerEvent } from "../components/ChatAsk";
 import { asSent, BoxProvider, boxStateKeys, Composer, useBox, useDrop, type Box } from "../components/ChatBox";
 import { ConvItems } from "../components/ChatMenu";
@@ -353,10 +362,7 @@ function Thread({ id }: { id: string }) {
   useEffect(() => {
     setPending((p) => p.filter((x) => !feed.events.some((e) => e.kind === "user" && (e.seq || 0) > x.after && (e.text || "") === x.text)));
   }, [feed.events]);
-  const all = useMemo(
-    () => toMessages(feed.events, { draft: feed.draft, running, pending }),
-    [feed.events, feed.draft, running, pending],
-  );
+  const all = useMemo(() => toMessages(feed.events, { draft: feed.draft, running, pending }), [feed.events, feed.draft, running, pending]);
   const steady = useSteady(all);
   const messages = useMemo(() => (steady.length > count ? steady.slice(steady.length - count) : steady), [steady, count]);
   const seconds = useMemo(() => all.reduce((n, m) => n + (turnOf(m as never)?.seconds || 0), 0), [all]);
@@ -667,9 +673,16 @@ function NewChat({ waiting }: { waiting: number }) {
             : t("chat.off")
           : t("chat.slotsFree", { n: Math.max(0, m.slots - m.used), of: m.slots }),
     })),
-    { value: "server", label: room?.server.name || t("chat.server"), hint: room ? t("chat.slotsFree", { n: Math.max(0, room.server.slots - room.server.used), of: room.server.slots }) : "" },
+    {
+      value: "server",
+      label: room?.server.name || t("chat.server"),
+      hint: room ? t("chat.slotsFree", { n: Math.max(0, room.server.slots - room.server.used), of: room.server.slots }) : "",
+    },
   ];
-  const repoOptions: Option[] = [{ value: "", label: "~", hint: t("chat.home") }, ...(status?.repos || []).map((r) => ({ value: r.source, label: shortRepo(r.repo), hint: r.repo }))];
+  const repoOptions: Option[] = [
+    { value: "", label: "~", hint: t("chat.home") },
+    ...(status?.repos || []).map((r) => ({ value: r.source, label: shortRepo(r.repo), hint: r.repo })),
+  ];
   const modeOptions: Option[] = (settings?.modes || ["auto"]).map((m) => ({ value: m, label: t("chat.permission", { mode: modeName(m) }) }));
   const name = (me?.name || "").split(" ")[0];
   const sub = [

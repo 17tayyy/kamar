@@ -54,7 +54,12 @@ export function Select({
     if (disabled) return;
     place();
     setQ("");
-    setAt(Math.max(0, options.findIndex((o) => o.value === value)));
+    setAt(
+      Math.max(
+        0,
+        options.findIndex((o) => o.value === value),
+      ),
+    );
     setOpen(true);
   }
   function choose(o: Option) {
