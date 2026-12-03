@@ -97,6 +97,8 @@ type ClaimedTask struct {
 	Address     string            `json:"address"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers"`
+	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
+	NoFixes bool `json:"no_fixes,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves"`
@@ -493,6 +495,14 @@ func (r Recorder) SetPlanned(id, text string) error {
 func (r Recorder) SetPR(id string, number int, address string) error {
 	return r.retry(func(ctx context.Context) (int, error) {
 		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/pr", map[string]any{"number": number, "url": address}, nil)
+	})
+}
+
+// SetPRText keeps in the report of a task this computer ran what kamar wrote in its pull request outside its own
+// sections, unless the task runs again.
+func (r Recorder) SetPRText(id string, text string) error {
+	return r.retry(func(ctx context.Context) (int, error) {
+		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/prtext", map[string]any{"text": text}, nil)
 	})
 }
 

@@ -71,6 +71,21 @@ type fakePublisher struct {
 	// branch is the branch it pushed last, and prHead the head of the pull request it opened last.
 	branch, prHead string
 	public         bool
+	// body is the text of the pull request on GitHub: the one it opened or edited last, or, once its agent edits it
+	// by GitHub's API, what agentBody holds.
+	body, agentBody string
+	// editing, when set, runs while the pull request is opened or edited, as a user who has the task go on meanwhile.
+	editing func()
+}
+
+func (p *fakePublisher) PRBody(context.Context, int) (string, error) {
+	if p.agentBody != "" {
+		if data, err := os.ReadFile(p.agentBody); err == nil {
+			p.body = string(data)
+			p.agentBody = ""
+		}
+	}
+	return p.body, nil
 }
 
 func (p *fakePublisher) Push(ctx context.Context, w repo.Worktree) error {
@@ -94,6 +109,10 @@ func (p *fakePublisher) EditPR(_ context.Context, number int, pr github.PR) erro
 		return errors.New("no such pull request")
 	}
 	p.edited = append(p.edited, pr)
+	p.body = pr.Body
+	if p.editing != nil {
+		p.editing()
+	}
 	return nil
 }
 
@@ -106,6 +125,10 @@ func (p *fakePublisher) OpenPR(ctx context.Context, pr github.PR) (github.Opened
 	}
 	p.opened++
 	p.prHead = pr.Head
+	p.body = pr.Body
+	if p.editing != nil {
+		p.editing()
+	}
 	return github.Opened{Number: 9, URL: "https://github.com/acme/api/pull/9"}, nil
 }
 
@@ -602,6 +625,9 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	if got.State != store.NeedsHuman || got.PRNumber != 9 || p.opened != 1 {
 		t.Fatalf("a task that needs a person = %+v", got)
 	}
+	if text := prText(t, got); text != "Fix it" {
+		t.Errorf("once published, the report keeps as kamar's text %q", text)
+	}
 	if err := s.Answer(task.ID, "Make fixed.txt."); err != nil {
 		t.Fatal(err)
 	}
@@ -613,6 +639,126 @@ echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt; fi`)
 	if got.State != store.Done || p.opened != 1 || p.pushed != 2 || len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") {
 		t.Errorf("after going on: %+v, pushed %d, edited %+v", got, p.pushed, p.edited)
 	}
+	// Nobody edited its text: what kamar wrote of a task that needed a person goes once it is done.
+	if body := p.edited[0].Body; strings.Contains(body, "Needs a human") || strings.Contains(body, "failed") || !strings.Contains(body, "Fix it") {
+		t.Errorf("the text of the pull request once done:\n%s", body)
+	}
+	if text := prText(t, got); text != "Fix it" {
+		t.Errorf("once updated, the report keeps as kamar's text %q", text)
+	}
+}
+
+// prText is what the report of task t keeps as kamar's text of its pull request.
+func prText(t *testing.T, task store.Task) string {
+	t.Helper()
+	var r factory.Report
+	if err := json.Unmarshal(task.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r.PRText
+}
+
+func TestATaskThatGoesOnWhileItsPullRequestIsPublishedKeepsGoingOn(t *testing.T) {
+	s, f := setup(t, `echo x > x.txt`)
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
+	s.Start(task.ID)
+	// While kamar opens its pull request, the task needing a person, the user answers.
+	p.editing = func() {
+		if err := s.Answer(task.ID, "Make fixed.txt."); err != nil {
+			t.Errorf("answering: %v", err)
+		}
+	}
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Queued || got.Reply != "Make fixed.txt." || p.opened != 1 || prText(t, got) != "Fix it" {
+		t.Errorf("a task the user had go on while its pull request was opened: %s, reply %q, opened %d, text %q", got.State, got.Reply, p.opened, prText(t, got))
+	}
+	// Its next run starts from the text kamar kept, so the pull request nobody edited is written anew.
+	p.editing = nil
+	again, _, _ := s.Claim()
+	if _, err := e.Run(context.Background(), again, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.State != store.NeedsHuman || prText(t, got) != "Fix it" || len(p.edited) != 1 || !strings.HasPrefix(p.edited[0].Body, "Fix it\n") {
+		t.Errorf("once it ended again: %s, text %q, edited %+v", got.State, prText(t, got), p.edited)
+	}
+}
+
+func TestATaskWhoseAgentEditsItsPullRequestKeepsTheEdit(t *testing.T) {
+	st := t.TempDir()
+	// In its second run, the agent rewrites the pull request's text by GitHub's API, with its own sections, and leaves
+	// kamar's as they were.
+	s, f := setup(t, `n=$(( $(cat "`+st+`/n" 2>/dev/null || echo 0) + 1 )); echo $n > "`+st+`/n"
+echo $n > "w$n.txt"; if [ $n -ge 3 ]; then touch fixed.txt
+printf '## Qué cambia\n\nCrea fixed.txt.\n\n## Cómo se probó\n\nLo abrí y sale bien.\n\n## Needs a human\n\nThe gates still fail.\n\n## Checks\n\n- fixed: failed\n\nkamar task x, branch y from main, in 2 rounds.\n' > "`+st+`/body"; fi`)
+	p := &fakePublisher{agentBody: filepath.Join(st, "body")}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Fix it", WantsPR: true, Gates: []gates.Gate{{Name: "fixed", Command: "test -f fixed.txt"}}})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	opened := p.body
+	if got, _ := s.Get(task.ID); got.State != store.NeedsHuman || got.PRNumber != 9 || !strings.Contains(opened, "- fixed: `test -f fixed.txt` failed") {
+		t.Fatalf("a task that needs a person = %+v, opened with:\n%s", got, opened)
+	}
+	if err := s.Answer(task.ID, "Make fixed.txt."); err != nil {
+		t.Fatal(err)
+	}
+	again, _, _ := s.Claim()
+	if _, err := e.Run(context.Background(), again, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != store.Done || len(p.edited) != 1 {
+		t.Fatalf("after going on: %+v, edited %+v", got, p.edited)
+	}
+	body := p.edited[0].Body
+	t.Logf("opened with:\n%s\nthe agent wrote:\n%s\nonce the task ended:\n%s", opened, mustRead(t, filepath.Join(st, "body")), body)
+	for _, want := range []string{"## Qué cambia\n\nCrea fixed.txt.", "## Cómo se probó\n\nLo abrí y sale bien.",
+		"## Checks\n\n- fixed: `test -f fixed.txt` passed", "kamar task " + task.ID} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the pull request lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Fix it") || strings.Contains(body, "failed") || strings.Contains(body, "Needs a human") || strings.Contains(body, "kamar task x") || strings.Count(body, "## Checks") != 1 {
+		t.Errorf("the pull request lost the agent's text or kept kamar's old sections:\n%s", body)
+	}
+	// What the agent wrote is not kamar's: a later round keeps it too.
+	if text := prText(t, got); text != "Fix it\n\nFixes ENG-5" {
+		t.Errorf("after the agent's edit, the report keeps as kamar's text %q", text)
+	}
+}
+
+func TestARepositoryWithoutFixesOpensItsPullRequestWithoutIt(t *testing.T) {
+	for _, links := range []bool{true, false} {
+		s, f := setup(t, `echo done > done.txt`)
+		p := &fakePublisher{}
+		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
+			FixesFor: func(string) bool { return links }}
+		task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Add done.txt", WantsPR: true})
+		s.Start(task.ID)
+		if _, err := e.Run(context.Background(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("fixes %v, the pull request:\n%s", links, p.body)
+		if p.opened != 1 || strings.Contains(p.body, "Fixes ENG-5") != links || !strings.Contains(p.body, "Add done.txt") {
+			t.Errorf("fixes %v: opened %d with\n%s", links, p.opened, p.body)
+		}
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestATaskOfARepositoryThatBecamePublicDoesNotPushItsBranch(t *testing.T) {

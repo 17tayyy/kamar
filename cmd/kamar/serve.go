@@ -180,6 +180,14 @@ func newServeCmd() *cobra.Command {
 			w.Exec.ShelfNotesFor = st.ShelfNotesFor
 			w.Exec.SetupFor = setupOf(cfg)
 			w.Exec.MCPFor = mcpOf(cfg)
+			w.Exec.FixesFor = func(source string) bool {
+				for _, rp := range cfg.Get().Repos {
+					if rp.Source == source {
+						return rp.LinksFixes()
+					}
+				}
+				return true
+			}
 			w.Exec.VerifyFor = func(source string) string {
 				for _, rp := range cfg.Get().Repos {
 					if rp.Source == source {
