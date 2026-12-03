@@ -65,14 +65,12 @@ var linearIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*-[0-9]+$`)
 // page opens at once and Linear and GitHub are not asked each time it reloads.
 const issuesFresh = time.Minute
 
-// issueBodyMost is how much of an issue's body kamar keeps: all of any issue written to be read, and not the whole of
-// a log someone pasted into one. The web shows it in the issue's dialog, and list_issues gives it with full_body.
-const issueBodyMost = 50000
+// issueBodyMost is how much of each issue's body the list gives: the web shows it in the issue's dialog. The issue
+// asked for whole, the one about to be read, comes with all of it.
+const issueBodyMost = 6000
 
-// linearQueue are the open Linear issues the user could take, as kamar last read them: of the teams kamar.yaml ties to
-// its repositories, those assigned to the user or to nobody; with no team there, those assigned to the user. The ones
-// assigned to someone else are that person's to do.
-func (s *Server) linearQueue(ctx context.Context, c linear.Client, cfg config.Config) ([]linear.Issue, error) {
+// linearTeams are the Linear teams kamar.yaml ties to its repositories, by key.
+func linearTeams(cfg config.Config) []string {
 	var teams []string
 	for _, rp := range cfg.Repos {
 		if t := strings.ToUpper(strings.TrimSpace(rp.Linear.Team)); t != "" && !slices.Contains(teams, t) {
@@ -80,7 +78,20 @@ func (s *Server) linearQueue(ctx context.Context, c linear.Client, cfg config.Co
 		}
 	}
 	slices.Sort(teams)
-	raw, err := s.keep(ctx, "issues:linear:"+strings.Join(teams, ","), issuesFresh, func(ctx context.Context) ([]byte, error) {
+	return teams
+}
+
+// linearKey is where kamar keeps the Linear issues it read for those teams, so that a change of teams reads them anew.
+func linearKey(cfg config.Config) string {
+	return "issues:linear:" + strings.Join(linearTeams(cfg), ",")
+}
+
+// linearQueue are the open Linear issues the user could take, as kamar last read them: of the teams kamar.yaml ties to
+// its repositories, those assigned to the user or to nobody; with no team there, those assigned to the user. The ones
+// assigned to someone else are that person's to do.
+func (s *Server) linearQueue(ctx context.Context, c linear.Client, cfg config.Config) ([]linear.Issue, error) {
+	teams := linearTeams(cfg)
+	raw, err := s.keep(ctx, linearKey(cfg), issuesFresh, func(ctx context.Context) ([]byte, error) {
 		issues, err := c.Queue(ctx, teams)
 		if err != nil {
 			return nil, err
@@ -119,16 +130,24 @@ func repoName(ctx context.Context, source string) string {
 }
 
 func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
-	reply(w, http.StatusOK, s.issueList(r.Context(), r.URL.Query().Get("project")))
+	q := r.URL.Query()
+	reply(w, http.StatusOK, s.issueList(r.Context(), q.Get("project"), q.Get("whole")))
 }
 
 // Issues are the open issues of kamar's repositories, of a project's when one is named, from GitHub and Linear,
-// newest first, each with the task kamar has for it, as kamar's tools give them to a Claude Code session.
-func (s *Server) Issues(ctx context.Context, project string) (any, error) {
-	return s.issueList(ctx, project), nil
+// newest first, each with the task kamar has for it, as kamar's tools give them to a Claude Code session. The one
+// whose reference is whole comes with all its body; the rest, with its first issueBodyMost characters.
+func (s *Server) Issues(ctx context.Context, project, whole string) (any, error) {
+	return s.issueList(ctx, project, whole), nil
 }
 
-func (s *Server) issueList(ctx context.Context, project string) map[string]any {
+func (s *Server) issueList(ctx context.Context, project, whole string) map[string]any {
+	body := func(ref, text string) string {
+		if whole != "" && strings.EqualFold(ref, strings.TrimSpace(whole)) {
+			return text
+		}
+		return clip(text, issueBodyMost)
+	}
 	cfg := s.Config.Get()
 	repos := cfg.ReposOf(project)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -177,7 +196,8 @@ func (s *Server) issueList(ctx context.Context, project string) map[string]any {
 			}
 			for _, i := range rd.issues {
 				gr := names[rd.r.Source]
-				out = append(out, issueView{Kind: "github", Ref: fmt.Sprintf("%s#%d", gr, i.Number), Title: i.Title, Body: clip(i.Body, issueBodyMost),
+				ref := fmt.Sprintf("%s#%d", gr, i.Number)
+				out = append(out, issueView{Kind: "github", Ref: ref, Title: i.Title, Body: body(ref, i.Body),
 					State: i.State, URL: i.URL, Where: gr, Creator: i.Author, Assignee: strings.Join(i.Assignees, ", "),
 					Labels: i.Labels, Updated: i.Updated, Repo: names[rd.r.Source]})
 			}
@@ -214,7 +234,7 @@ func (s *Server) issueList(ctx context.Context, project string) map[string]any {
 				if project != "" && len(mapped) > 0 && !here[strings.ToUpper(i.Team)] {
 					continue
 				}
-				v := issueView{Kind: "linear", Ref: i.Identifier, Title: i.Title, Body: clip(i.Description, issueBodyMost), State: i.State,
+				v := issueView{Kind: "linear", Ref: i.Identifier, Title: i.Title, Body: body(i.Identifier, i.Description), State: i.State,
 					StateType: i.StateType, URL: i.URL, Where: i.Team, Creator: i.Creator, Assignee: i.Assignee, Labels: i.Labels, Priority: i.Priority,
 					PriorityLabel: i.PriorityLabel, Updated: i.Updated, Handed: cfg.Linear.Label != "" && i.HasLabel(cfg.Linear.Label)}
 				v.Project = i.Project
@@ -356,6 +376,6 @@ func (s *Server) takeLinearIssue(ctx context.Context, ref, to string, start bool
 		return store.Task{}, errors.New("say which repository the task goes to")
 	}
 	t, err := taker.TakeOn(ctx, i, target, start, machine)
-	s.stale("issues:linear")
+	s.stale(linearKey(s.Config.Get()))
 	return t, err
 }

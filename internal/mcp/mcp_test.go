@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -540,7 +541,7 @@ func TestAProjectKeepsToItsRepositories(t *testing.T) {
 func TestTheOpenIssuesToChooseFrom(t *testing.T) {
 	s, _ := world(t)
 	long := strings.Repeat("x", 5000)
-	s.Issues = func(_ context.Context, project string) (any, error) {
+	s.Issues = func(_ context.Context, project, _ string) (any, error) {
 		return map[string]any{
 			"issues": []map[string]any{
 				{"ref": "ENG-1", "title": "Retry webhooks", "body": long, "labels": []string{"backend"}},
@@ -577,8 +578,19 @@ func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
 			"where": "ENG", "project": "Platform", "creator": "Ann Example", "labels": []string{"backend", "bug"}, "priority": 2,
 			"priority_label": "High", "updated": "2026-12-01T10:00:00Z", "repo": "acme/api"})
 	}
-	s.Issues = func(context.Context, string) (any, error) {
-		return map[string]any{"issues": issues, "linear": map[string]string{"state": "ok"}, "github": map[string]string{"state": "ok"}}, nil
+	// As kamar's server does, the list gives the first 6000 characters of each body, and all of the one asked whole.
+	var asked []string
+	s.Issues = func(_ context.Context, _, whole string) (any, error) {
+		asked = append(asked, whole)
+		var list []map[string]any
+		for _, i := range issues {
+			c := maps.Clone(i)
+			if c["ref"] != whole {
+				c["body"] = long[:6000]
+			}
+			list = append(list, c)
+		}
+		return map[string]any{"issues": list, "linear": map[string]string{"state": "ok"}, "github": map[string]string{"state": "ok"}}, nil
 	}
 	reply := func(args string) (int, []map[string]any) {
 		t.Helper()
@@ -606,7 +618,7 @@ func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
 		t.Errorf("the issue lost its creator: %+v", got[0])
 	}
 	_, got = reply(`{"query":"ENG-107","full_body":true}`)
-	if len(got) != 1 || got[0]["body"] != long || got[0]["url"] == nil {
+	if len(got) != 1 || got[0]["body"] != long || got[0]["url"] == nil || asked[len(asked)-1] != "ENG-107" || asked[0] != "" {
 		t.Errorf("the issue to read whole = %d issues, its body %d long", len(got), len(got[0]["body"].(string)))
 	}
 }

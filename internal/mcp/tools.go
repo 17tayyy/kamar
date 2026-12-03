@@ -409,7 +409,7 @@ var tools = []tool{
 			"project":      str(projArg),
 			"query":        str("Words that the issues shown must have in their reference, title, body or labels."),
 			"without_task": boolean("Only the issues kamar has no task for yet."),
-			"full_body":    boolean("Each issue's whole body instead of an excerpt of its start, and its address. Use it with query naming the issue to read."),
+			"full_body":    boolean("Each issue's body instead of an excerpt of its start, and its address: all of it for the issue query names by its reference, such as ENG-123, the issue to read."),
 			"limit":        integer(limitArg + " Default 25."),
 		}),
 		Annotations: readOnly,
@@ -2843,7 +2843,11 @@ func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if s.Issues == nil {
 		return nil, errors.New("this kamar reads no issues: kamar's server does, with its Linear key or its GitHub access")
 	}
-	got, err := s.Issues(ctx, s.Project)
+	whole := ""
+	if a.FullBody {
+		whole = strings.TrimSpace(a.Query)
+	}
+	got, err := s.Issues(ctx, s.Project, whole)
 	if err != nil {
 		return nil, err
 	}

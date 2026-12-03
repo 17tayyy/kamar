@@ -127,6 +127,9 @@ func TestTheIssuesPageListsAndTakesIssues(t *testing.T) {
 	if code, body := k.do("POST", "/api/issues/take", `{"ref":"ENG-1","start":true}`); code != 200 || !strings.Contains(body, `"state":"queued"`) {
 		t.Errorf("taking a Linear issue its team's repository takes: %d %s", code, body)
 	}
+	if c, ok, err := k.s.Store.Cached(linearKey(k.s.Config.Get())); err != nil || !ok || !c.At.IsZero() {
+		t.Errorf("the Linear issues kamar keeps are not to be read again once one is taken: %v %v %v", ok, err, c.At)
+	}
 	if code, body := k.do("POST", "/api/issues/take", `{"ref":"OPS-2"}`); code != 400 || !strings.Contains(body, "which repository") {
 		t.Errorf("a Linear issue no repository takes: %d %s", code, body)
 	}
@@ -196,10 +199,9 @@ func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
 	}))
 	defer lin.Close()
 	k.s.Sources = map[string]Source{"linear": LinearIssues{Config: k.s.Config, Key: func() (string, error) { return "lin", nil }, URL: lin.URL}}
-	list := func() map[string]issueView {
+	list := func(q string) map[string]issueView {
 		t.Helper()
-		k.s.stale("issues:linear")
-		_, body := k.do("GET", "/api/issues", "")
+		_, body := k.do("GET", "/api/issues"+q, "")
 		var p struct{ Issues []issueView }
 		if err := json.Unmarshal([]byte(body), &p); err != nil {
 			t.Fatalf("%s: %v", body, err)
@@ -215,16 +217,22 @@ func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
 		c.Repos = []config.Repo{{Source: "https://github.com/acme/intake.git", Linear: config.LinearRepo{Team: "INT"}}}
 		return nil
 	})
-	got := list()
-	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["INT-2"].Creator != "Bob" || got["INT-2"].Assignee != "" || got["INT-2"].Body != long {
+	got := list("")
+	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["INT-2"].Creator != "Bob" || got["INT-2"].Assignee != "" {
 		t.Errorf("with the team INT: %+v", got)
+	}
+	if n := len([]rune(got["INT-2"].Body)); n != issueBodyMost {
+		t.Errorf("a long body in the list is %d characters long", n)
+	}
+	if got = list("?whole=int-2"); got["INT-2"].Body != long || got["INT-1"].Body != "About INT-1" {
+		t.Errorf("INT-2 asked whole: %d characters", len(got["INT-2"].Body))
 	}
 
 	k.s.Config.Update(func(c *config.Config) error {
 		c.Repos = []config.Repo{{Source: "https://github.com/acme/intake.git"}}
 		return nil
 	})
-	got = list()
+	got = list("")
 	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["OPS-1"].Creator != "Dan" {
 		t.Errorf("with no team: %+v", got)
 	}
