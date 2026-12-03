@@ -1,0 +1,5 @@
+# What is not written by hand: dependencies, the output of vite build and the lockfile.
+node_modules
+dist
+../internal/web/dist
+pnpm-lock.yaml
