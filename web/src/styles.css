@@ -12854,8 +12854,16 @@ button.ib-proof:hover {
     order: 2;
     min-height: 0;
   }
-}
 
+  /* While the page's top is in view the session's box would sit below the screen: it sticks to the bottom of what
+     shows, so that the user can write at once; once the top scrolled away it is where it always was. */
+  .tk-fillpage .tk-session .ch-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--panel);
+  }
+}
 
 .tk-asks .description {
   color: var(--text-2);
