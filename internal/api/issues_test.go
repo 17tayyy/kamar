@@ -168,11 +168,13 @@ func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
 	}
 	held := []map[string]any{
 		issue("INT-1", "INT", "Me", "Ann"),   // the user's
-		issue("INT-2", "INT", "", "Bob"),     // nobody's
+		issue("INT-2", "INT", "", "Bob"),     // nobody's, with a long body
 		issue("INT-3", "INT", "Carol", "Me"), // someone else's
 		issue("OPS-1", "OPS", "Me", "Dan"),   // the user's, in a team kamar.yaml does not tie
 		issue("OPS-2", "OPS", "", "Eve"),     // nobody's, in that team
 	}
+	long := strings.Repeat("The webhook gives up after the third retry. ", 400)
+	held[1]["description"] = long
 	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
 			Query     string
@@ -214,7 +216,7 @@ func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
 		return nil
 	})
 	got := list()
-	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["INT-2"].Creator != "Bob" || got["INT-2"].Assignee != "" {
+	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["INT-2"].Creator != "Bob" || got["INT-2"].Assignee != "" || got["INT-2"].Body != long {
 		t.Errorf("with the team INT: %+v", got)
 	}
 

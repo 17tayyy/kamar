@@ -65,6 +65,10 @@ var linearIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*-[0-9]+$`)
 // page opens at once and Linear and GitHub are not asked each time it reloads.
 const issuesFresh = time.Minute
 
+// issueBodyMost is how much of an issue's body kamar keeps: all of any issue written to be read, and not the whole of
+// a log someone pasted into one. The web shows it in the issue's dialog, and list_issues gives it with full_body.
+const issueBodyMost = 50000
+
 // linearQueue are the open Linear issues the user could take, as kamar last read them: of the teams kamar.yaml ties to
 // its repositories, those assigned to the user or to nobody; with no team there, those assigned to the user. The ones
 // assigned to someone else are that person's to do.
@@ -173,7 +177,7 @@ func (s *Server) issueList(ctx context.Context, project string) map[string]any {
 			}
 			for _, i := range rd.issues {
 				gr := names[rd.r.Source]
-				out = append(out, issueView{Kind: "github", Ref: fmt.Sprintf("%s#%d", gr, i.Number), Title: i.Title, Body: clip(i.Body, 6000),
+				out = append(out, issueView{Kind: "github", Ref: fmt.Sprintf("%s#%d", gr, i.Number), Title: i.Title, Body: clip(i.Body, issueBodyMost),
 					State: i.State, URL: i.URL, Where: gr, Creator: i.Author, Assignee: strings.Join(i.Assignees, ", "),
 					Labels: i.Labels, Updated: i.Updated, Repo: names[rd.r.Source]})
 			}
@@ -210,7 +214,7 @@ func (s *Server) issueList(ctx context.Context, project string) map[string]any {
 				if project != "" && len(mapped) > 0 && !here[strings.ToUpper(i.Team)] {
 					continue
 				}
-				v := issueView{Kind: "linear", Ref: i.Identifier, Title: i.Title, Body: clip(i.Description, 6000), State: i.State,
+				v := issueView{Kind: "linear", Ref: i.Identifier, Title: i.Title, Body: clip(i.Description, issueBodyMost), State: i.State,
 					StateType: i.StateType, URL: i.URL, Where: i.Team, Creator: i.Creator, Assignee: i.Assignee, Labels: i.Labels, Priority: i.Priority,
 					PriorityLabel: i.PriorityLabel, Updated: i.Updated, Handed: cfg.Linear.Label != "" && i.HasLabel(cfg.Linear.Label)}
 				v.Project = i.Project
