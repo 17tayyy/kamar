@@ -555,25 +555,34 @@ function Points({ task, round }: { task: TaskView; round: Round }) {
 }
 
 // SessionSide is what goes with a task's session: what its runs cost, how to go on with it in Claude Code and the
-// notes it learned.
+// notes it learned. Beside the session on a wide screen; on a phone, behind a button over it, open from the start when
+// an old link to the part "more" brought the user here.
 function SessionSide({ task }: { task: TaskView }) {
+  const [open, setOpen] = useState(() => query("part") === "mas");
   if (!task.cost && !task.resume && !task.notes?.length) return null;
   return (
-    <aside className="tk-session-side">
-      {task.cost && (
-        <section className="tk-section">
-          <div className="block-title">{t("runs.title")}</div>
-          <Runs cost={task.cost} />
-        </section>
-      )}
-      {task.resume && <Resume task={task} />}
-      {task.notes && task.notes.length > 0 && (
-        <section className="tk-section">
-          <div className="block-title">{t("learned.title")}</div>
-          <LearnedNotes notes={task.notes} />
-        </section>
-      )}
-    </aside>
+    <>
+      <button className="tk-session-toggle" aria-expanded={open} aria-controls="tk-session-side" onClick={() => setOpen(!open)}>
+        <span>{t("task.sessionSide")}</span>
+        {task.cost && <span className="faint num">{usd(task.cost.usd)}</span>}
+        <ChevronRight size={13} className="faint tk-session-chev" />
+      </button>
+      <aside id="tk-session-side" className={"tk-session-side" + (open ? " open" : "")}>
+        {task.cost && (
+          <section className="tk-section">
+            <div className="block-title">{t("runs.title")}</div>
+            <Runs cost={task.cost} />
+          </section>
+        )}
+        {task.resume && <Resume task={task} />}
+        {task.notes && task.notes.length > 0 && (
+          <section className="tk-section">
+            <div className="block-title">{t("learned.title")}</div>
+            <LearnedNotes notes={task.notes} />
+          </section>
+        )}
+      </aside>
+    </>
   );
 }
 

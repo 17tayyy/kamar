@@ -1,26 +1,33 @@
 # Tasks and a task's page
 
-The user sees every task grouped by where it stands, opens one, and reviews it in its Review tab, split by a bar that
-stays on top as the page scrolls into five parts, the one open in the address (`?tab=review&part=<part>`):
+The user sees every task grouped by where it stands and opens one. A task's page has, under its title, a line with
+its repository, branch, computer, pull request, rounds, time and cost (`.tk-where`); a band across its width with
+where the task is and what to do (`.tk-band`): the icon, title and sentence of Next, a line of facts (proofs X of Y,
+gates X of Y, findings unresolved, CI) and its buttons on the right, or the box to answer under it; and a row of tabs
+(`.tk-tabs`, the open one `.tk-tab.on`), the open one in the address (`?tab=<tab>`):
 
-- **Summary** (`resumen`, the default, no `part`): what to do next with its button, the state and the reviewer's verdict
-  in a line, a row for each other part saying what it holds, and the properties beside it.
-- **Proofs** (`pruebas`): what was asked, each point of when it is done with its proof beside it, and the evidence.
-- **Reviewer** (`revisor`): each round's verdict with its findings, severity and fix, the risk of its pull request,
+- **Summary** (`summary`, the default, no `tab`): what it did (the brief of its pull request, or the last verdict),
+  what its agent said in the last round, the points of when it is done with a ✓ and how many files prove each, which
+  lead to Proofs; and beside them **Pending**: the unresolved findings with Fix / Not real, and the notes waiting for an OK.
+- **Proofs** (`proofs`): what was asked, each point of when it is done with its proof beside it, and the evidence.
+- **Reviewer** (`reviewer`): each round's verdict with its findings, severity and fix, the risk of its pull request,
   and the gates of the last round that ran them.
-- **Activity** (`actividad`): who did what and when, every round whole.
-- **More** (`mas`): what it learned, the runs with their cost, and how to go on with it in Claude Code.
+- **Rounds** (`rounds`): who did what and when, every round whole (`.feed`).
+- **Changes** (`changes`) and **Session** (`session`): the diff, and the agents' thread with, beside it, the runs with
+  their cost, how to go on in Claude Code and what it learned (`.tk-session-side`; on a phone behind the button
+  `.tk-session-toggle` over the thread).
 
-The bar counts what a part holds: `Proofs 2/2`, `Reviewer 1`, `Activity 2`, `More 2`. A task that has not run yet has
-no bar: one page with what it asks and how to start it. Changes and Session are the other two tabs.
+The tabs count what they hold: `Proofs 2`, `Reviewer 1 open`, `Rounds 2`, `Changes +2 −2`. A task that has not run yet
+has no tabs: one page with what it asks and the band to start it. Old links (`?tab=review&part=pruebas|revisor|actividad|mas`)
+still open Proofs, Reviewer, Rounds and Session; `part=mas` on a phone opens Session with its side open.
 
 ## Sub-features
 
 - `tasks-list` lists the tasks in groups: Backlog, Needs you, In review, Stopped short.
 - `tasks-search` narrows the list by text.
 - `tasks-board` shows the same tasks, under the same tabs and filter, as a board by where they stand.
-- `task-parts` splits the Review tab in its five parts, with the bar on top and the part in the address.
-- `task-rounds` shows in the activity each round: what the agent said (folded), the gates passed or failed, the review
+- `task-tabs` splits the page in its six tabs, with the tab in the address and old `part=` links kept.
+- `task-rounds` shows in Rounds each round: what the agent said (folded), the gates passed or failed, the review
   approved or not, with the time of what has one.
 - `task-done-when` shows each point of when the task is done with the files that prove it, and its screenshots and
   videos inline, which open the viewer at that file.
@@ -31,8 +38,9 @@ no bar: one page with what it asks and how to start it. Changes and Session are 
   name, «Open the original», Esc or ✕; on a phone, full screen, swipe sideways to pass, down to close, pinch to zoom.
 - `task-next` shows what to do now: start, stop, answer the agent's question (the only place the page shows it), open
   or merge the pull request, ask for changes, go on or try again, with why it stopped.
-- `task-props` shows, in Summary, repository, where it runs, branch, pull request, CI and gates; More has the runs:
-  cost, tokens, agents' time and a bar by part.
+- `task-band` shows on top, in every state of Next, where the task is, its facts (proofs, gates, findings, CI) and
+  its buttons; the line under the title has repository, branch, computer, pull request, rounds, time and cost. Session
+  has the runs: cost, tokens, agents' time and a bar by part.
 - `task-session` shows, in the Session tab (`?tab=session`), what the agents did with the chat's thread: a line per
   round with how it ended, the reviewer's runs, reasoning folded, tools as cards (Bash with its output, edits with
   their diff, MCP), the checks and the verdict, and the chat's box: to the running agent (`say`) or to go on (`answer`).
@@ -58,34 +66,40 @@ Preconditions:
 
 - **List and open.** Open Tasks and the done task. Run
   `$V browse tasks-page goto=/tasks "expect=.scroll::Greet in Spanish" "expect=.scroll::Needs you" shot=list "click=a.row[href=\"/tasks/$D\"]" url=/tasks/$D "expect=h1::Greet in Spanish" shot=done`.
-  The list shows the five seeded tasks in their groups, and the page opens on the task.
-- **Summary and properties.** In the same journey, add
-  `"expect=.tk-state::Done" "expect=.tk-state::approved the change with 1 minor finding" "expect=.tk-parts::Reviewer 1" "expect=.props::verify-kamar-seed/demo" "expect=.props::#7"`.
-  The page opens on Summary: the state and the verdict in a line, the bar with its counts, the repository and pull
-  request #7 beside it.
-- **The parts, by address and by the bar.** `$V browse task-parts "goto=/tasks/$D?tab=review&part=revisor" "expect=.tk-parts a.on::Reviewer" "expect=.scroll::the comment still says hello" "expect=.scroll::the second greeting still says hello" "expect=.scroll::Gates" "click=.tk-parts a[href*=part=mas]" "expect=.tk-parts a.on::More" "expect=.scroll::greeting-in-two-places" "expect=.scroll::Runs"`.
-  A link with `part=` opens that part; Reviewer has both rounds' findings and the gates; More has the learned notes
-  and the runs. On a phone (`VK_SIZE=390x844`) the bar scrolls sideways and, after `scroll=` to something low, still
-  shows at the top of the shot.
-- **From the Inbox.** `$V browse inbox-parts goto=/ "wait=[data-ib]" "click=[data-ib]:has-text(\"Greet in Spanish\")" "click=a.ib-link[href*=\"part=\"]" "expect=.tk-parts a.on::Proofs"`,
-  and `"click=[data-ib]:has-text(\"Greet with today\")" press=Enter "expect=.tk-parts a.on::Reviewer"`: «See in the task» of a
+  The list shows the seeded tasks in their groups, and the page opens on the task.
+- **Band and summary.** In the same journey, add
+  `"expect=.tk-where::verify-kamar-seed/demo" "expect=.tk-where::#7" "expect=.tk-band::Pull request #7 is a draft" "expect=.tk-band::Gates 1 of 1" "expect=.tk-band::1 finding unresolved" "expect=.tk-band::Open the pull request" "expect=.tk-tab.on::Summary" "expect=.tk-tabs::Reviewer1 open" "expect=.tk-sum::What it did" "expect=.tk-sum-side::the comment still says hello"`.
+  Without a click the page shows the band with its facts and buttons and Summary with what it did, its evidence and,
+  in Pending, the minor finding with Fix / Not real.
+- **The tabs, by click and by address.** `$V browse task-tabs goto=/tasks/$D "click=.tk-tab:has-text(\"Reviewer\")" "url=/tasks/$D?tab=reviewer" "expect=.scroll::the comment still says hello" "expect=.scroll::the second greeting still says hello" "expect=.scroll::Gates" "click=.tk-tab:has-text(\"Session\")" "url=/tasks/$D?tab=session" "expect=.tk-session-side::Runs" "expect=.tk-session-side::greeting-in-two-places"`.
+  Reviewer has both rounds' findings and the gates; Session has the runs and the learned notes beside the thread.
+  On a phone (`VK_SIZE=390x844`) the band piles up, the row of tabs scrolls sideways to the open one, and Session
+  has `click=.tk-session-toggle` to open what goes with it.
+- **Old links.** `$V browse task-old-links "goto=/tasks/$D?tab=review&part=revisor" "expect=.tk-tab.on::Reviewer" "goto=/tasks/$D?tab=review&part=pruebas" "expect=.tk-tab.on::Proofs" "goto=/tasks/$D?tab=review&part=actividad" "expect=.tk-tab.on::Rounds" "goto=/tasks/$D?tab=review&part=mas" "expect=.tk-tab.on::Session"`.
+- **From the Inbox.** `$V browse inbox-tabs goto=/ "wait=[data-ib]" "click=[data-ib]:has-text(\"Greet in Spanish\")" "click=a.ib-link[href*=\"tab=\"]" "expect=.tk-tab.on::Proofs"`,
+  and `"click=[data-ib]:has-text(\"Greet with today\")" press=Enter "expect=.tk-tab.on::Reviewer"`: «See in the task» of a
   pull request opens Proofs, and a task the reviewer stopped opens on Reviewer.
-- **Rounds, gates and review.** `"goto=/tasks/$D?tab=review&part=actividad" "expect=.feed::finished round 1" "expect=.feed::test fails" "expect=.feed::asked for changes" "click=text=asked for changes" "expect=.feed::the second greeting still says hello" "expect=.feed::finished round 2" "expect=.feed::approved the change"`.
+- **Rounds, gates and review.** `"goto=/tasks/$D?tab=rounds" "expect=.feed::finished round 1" "expect=.feed::test fails" "expect=.feed::asked for changes" "click=text=asked for changes" "expect=.feed::the second greeting still says hello" "expect=.feed::finished round 2" "expect=.feed::approved the change"`.
   Round 1 failed its gate `test` and the review asked for changes with a Major finding on `greet.sh:3`, folded under its
   line until the click opens it; round 2 passed and was approved. Each line of the activity has its time.
-- **Evidence.** `"goto=/tasks/$D?tab=review&part=pruebas" "wait=.evidence-shot img[alt=\"greeting.png\"]" "expect=.evidence::hola otra vez" "click=.evidence-shot" "wait=.vw img" shot=evidence-open press=Escape "gone=.vw"`.
+- **Evidence.** `"goto=/tasks/$D?tab=proofs" "wait=.evidence-shot img[alt=\"greeting.png\"]" "expect=.evidence::hola otra vez" "click=.evidence-shot" "wait=.vw img" shot=evidence-open press=Escape "gone=.vw"`.
   Proofs shows the task's text and its evidence: the screenshot opens in the viewer, and the log reads `hola otra vez`.
-- **Done when, with its proofs.** `$V browse task-done-when "goto=/tasks/$G?tab=review&part=pruebas" "expect=.fd-head[aria-controls=fd-body-pruebas][aria-expanded=true]::Proofs" "expect=.scroll::Done when" "expect=.scroll::2 of 2 with their proof" "wait=.tk-shot img[alt=\"greeting-2-gl.png\"]" "wait=.tk-shot.is-video .vw-play" "expect=.scroll::1 screenshot · 1 video" "expect=.scroll::log.md" "expect=.scroll::Approved at the first try" shot=done-when`.
-  Each point has its files beside it, its screenshot and its video (first frame with ▶) inline.
+- **Done when, with its proofs.** `$V browse task-done-when goto=/tasks/$G "expect=.tk-band::Proofs 2 of 2" "expect=.tk-sum::2 of 2 with their proof" "click=.tk-pt" "url=/tasks/$G?tab=proofs" "expect=.scroll::Done when" "wait=.tk-shot img[alt=\"greeting-2-gl.png\"]" "wait=.tk-shot.is-video .vw-play" "expect=.scroll::1 screenshot · 1 video" "expect=.scroll::log.md" shot=done-when`.
+  Summary lists the points with a ✓ and their files; a point opens Proofs, where each has its files beside it, its
+  screenshot and its video (first frame with ▶) inline.
 - **The viewer.** The seeded `alone` task (`$G`) left four screenshots and a video, `greeting-3-run.webm`, which its
   first point gives as proof:
-  `$V browse task-viewer "goto=/tasks/$G?tab=review&part=pruebas" "click=.tk-shot.is-video" "wait=.vw video" "expect=.vw-count::3 / 5" press=ArrowLeft "wait=.vw img[alt=\"greeting-2-gl.png\"]" press=ArrowRight press=ArrowRight "expect=.vw-name::greeting-4-error.png" shot=viewer press=Escape "gone=.vw"`.
+  `$V browse task-viewer "goto=/tasks/$G?tab=proofs" "click=.tk-shot.is-video" "wait=.vw video" "expect=.vw-count::3 / 5" press=ArrowLeft "wait=.vw img[alt=\"greeting-2-gl.png\"]" press=ArrowRight press=ArrowRight "expect=.vw-name::greeting-4-error.png" shot=viewer press=Escape "gone=.vw"`.
   `browse` has no swipe or pinch: on a phone (`VK_SIZE=390x844 VK_TOUCH=1`) drive them with a script of your own
   that sends `Input.dispatchTouchEvent` over CDP (one finger sideways or down, two apart to pinch).
-- **Why it stopped, and what next.** Add `"goto=/tasks/$H" "expect=.props::The reviewer still blocks it after 2 rounds" shot=needs-human`,
-  and for the failed task `"goto=/tasks/$F" "expect=.props::The computer running it stopped answering" "expect=.props::Try again" shot=failed`.
-- **The question, once.** `$V browse task-asks goto=/tasks/$A "expect=.props::Should the farewell say adiós" shot=asks "goto=/tasks/$A?tab=review&part=actividad" "expect=.feed::asks you: answer in Next"`;
+- **Why it stopped, and what next.** Add `"goto=/tasks/$H" "expect=.tk-band::The reviewer still finds problems" shot=needs-human`,
+  and for the failed task `"goto=/tasks/$F" "expect=.tk-band::The computer running it stopped answering" "expect=.tk-band::Try again" shot=failed`.
+- **The question, once.** `$V browse task-asks goto=/tasks/$A "expect=.tk-band::Should the farewell say adiós" shot=asks "goto=/tasks/$A?tab=rounds" "expect=.feed::asks you: answer in Next"`;
   the page's text has the question once (`document.querySelector(".scroll").innerText` counts one «hasta luego»).
+- **A running task.** The seed has none: write `400` in `$RUN/plan-frees-in` and queue
+  `$V cli add-running -- kamar add --repo $RUN/src/demo --task "Greet in Portuguese [plan-limit]"` (the demo's local
+  path; its GitHub name does not clone). It stays running, waiting for the plan:
+  `$V browse task-running goto=/tasks/<id> "expect=.tk-band::An agent is working on it" "expect=.tk-band::Stop" shot=running`.
 - **Search.** The search is behind Filter: `$V browse tasks-search goto=/tasks click=.wb-filter "fill=input[type=search]::French" "expect=.scroll::Greet in French" "gone=text=Greet in Spanish" shot=search`.
 - **Board.** `$V browse tasks-board goto=/tasks "click=button[aria-label=Board]" "wait=.wb-board" "expect=.wb-board::Greet in Spanish" sleep=400 shot=board "click=.wb-folded" "wait=section[aria-label=\"Stopped short\"]" sleep=400 shot=stopped`.
   The board has Backlog, Running, Needs you, In review and Done, with Stopped short folded on the right; the choice
@@ -100,11 +114,12 @@ Preconditions:
 
 - The page's content scrolls inside `.scroll`: a `shot` shows the top only; use `scroll=<selector>` first for the lower
   part, or rely on the video.
-- `.feed` is in Activity and `.props` in Summary only; `expect` on another part does not find them.
+- Each tab renders only its own content: `.feed` is in Rounds, `.tk-sum` in Summary and `.tk-session-side` in
+  Session; `expect` on another tab does not find them. The band and the line under the title are on every tab.
 - The activity folds what more a line has (what the agent said, a gate's output, an earlier review) in a closed
   `<details>`: `expect` reads only what shows, so click the line before expecting its text.
-- The seed has no GitHub: the CI and the merge buttons of an open pull request need its activity, so the sidebar says
-  kamar could not read the CI and Next offers to open the pull request instead of merging it.
+- The seed has no GitHub: the CI and the merge buttons of an open pull request need its activity, so the band says
+  «CI not read» and Next offers to open the pull request instead of merging it.
 - The seeded tasks have reports but no worktrees: the Changes tab shows what the report keeps, not a diff read from
   git. Only the done task has runs' logs; the others' Session tabs show what they ask and that no agent ran.
 - A running task's Session reads its log every 2.5 s and when kamar says its agent did something: a run's log has no

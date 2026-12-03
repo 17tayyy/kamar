@@ -124,7 +124,8 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/tasks`,
 `/tasks/<id>`, `/tasks/<id>?tab=session|changes`, `/pulls`, `/pulls/<owner>/<name>/<n>`, `/releases`,
 `/releases/<owner>/<name>/<tag>`, `/settings`), links by `href` (`a.row[href="/tasks/<id>"]`), and the page's
-landmarks: `h1`, `.feed` (a task's activity), `.props` (its properties), `.go-on` (the box to answer or go on),
+landmarks: `h1`, `.feed` (a task's activity, in its Rounds tab), `.tk-band` (a task's state, facts and what to do),
+`.tk-where` (its repository, branch, computer and pull request), `.tk-tab.on` (its open tab), `.go-on` (the box to answer or go on),
 `.evidence`, `.scroll` (the page's content), `.description` (a task's text, when it says more than its title). Assert
 text in English: the interface follows the browser's language.
 
@@ -300,6 +301,6 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   fails with `the task's worktree is gone`, as any task whose worktree was removed. For a real round trip, make a
   task with `[ask]` on the worker (features/worker-end-to-end.md).
 - The worker's claim for work waits on the server up to 25 seconds, and a task queued meanwhile can wait that long: after an action the worker takes, give `expect` the
-  time, such as `expect=.props::Done::90`.
+  time, such as `expect=.tk-band::Open its draft pull request::90`.
 - kamar refuses a `linear.every` under 30 seconds and does not start: a labeled issue takes up to about a minute to
   show in the backlog.

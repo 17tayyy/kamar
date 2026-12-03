@@ -12709,6 +12709,35 @@ button.ib-proof:hover {
   min-width: 0;
 }
 
+.tk-session-toggle {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-bottom: var(--hair) solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--w-medium);
+  text-align: left;
+}
+
+.tk-session-toggle .num {
+  margin-left: auto;
+}
+
+.tk-session-chev {
+  transition: transform var(--d2) var(--ease);
+}
+
+.tk-session-toggle[aria-expanded="true"] .tk-session-chev {
+  transform: rotate(90deg);
+}
+
 .tk-session-side {
   flex: none;
   width: 300px;
@@ -12776,8 +12805,35 @@ button.ib-proof:hover {
     display: none;
   }
 
+  /* On a phone the session takes the page, and what goes with it opens over it from a button. */
+  .tk-sessionpage {
+    flex-direction: column;
+  }
+
+  .tk-session-toggle {
+    display: flex;
+  }
+
   .tk-session-side {
     display: none;
+    width: auto;
+    max-height: 50vh;
+    padding: 0 16px 20px;
+    border-bottom: var(--hair) solid var(--line);
+    border-left: none;
+  }
+
+  .tk-session-side.open {
+    display: block;
+  }
+
+  .tk-session-side .tk-section:first-child > .block-title {
+    margin-top: 12px;
+  }
+
+  .tk-sessionpage > .ch-page {
+    order: 2;
+    min-height: 0;
   }
 }
 
