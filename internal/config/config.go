@@ -41,8 +41,8 @@ type Config struct {
 	// LearnNotes is the most notes a task proposes from what it learned: DefaultLearnNotes unless set, up to
 	// MaxLearnNotes.
 	LearnNotes int `yaml:"learn_notes,omitempty" json:"learn_notes"`
-	// ReviewNotes, when false, leaves every note a task learned waiting for the user; otherwise a reviewer checks each
-	// note of a project against the code and the brain, and kamar keeps on its own those it approves.
+	// ReviewNotes, when false, leaves every note kamar proposes waiting for the user; otherwise a reviewer checks each
+	// one that is not the user's own against the code and the brain, and kamar keeps on its own those it approves.
 	ReviewNotes *bool `yaml:"review_notes,omitempty" json:"review_notes"`
 	// CIFix, when false, keeps kamar from having a task's agent fix the CI of its pull request when it fails, or bring it
 	// up to date when it conflicts with its base.
@@ -628,8 +628,8 @@ func (c Config) LearnsNotes() int {
 	return min(c.LearnNotes, MaxLearnNotes)
 }
 
-// ReviewsNotes says whether a reviewer judges the notes a task learned for a project, which kamar keeps on its own
-// when it approves them, as it does unless told not to.
+// ReviewsNotes says whether a reviewer judges what kamar proposes for the brain but the user's own notes, which kamar
+// keeps on its own when it approves it, as it does unless told not to.
 func (c Config) ReviewsNotes() bool { return c.ReviewNotes == nil || *c.ReviewNotes }
 
 // FixesCI says whether kamar has a task's agent fix its pull request's failing CI, and its conflicts with its base, on
@@ -637,9 +637,10 @@ func (c Config) ReviewsNotes() bool { return c.ReviewNotes == nil || *c.ReviewNo
 func (c Config) FixesCI() bool { return c.CIFix == nil || *c.CIFix }
 
 // BrainUpkeep is how kamar keeps the user's brain true: whether it checks each note against what it cites on its
-// own and has an agent draft the fix of one that no longer holds, which the user approves; how many fixes a day at
-// most, 5 unless set; how many KB each shelf's MEMORY.md, which kamar writes from the notes, may take; and how many
-// of the notes the sessions read most it lists at most.
+// own and has an agent draft the fix of one that no longer holds, which the reviewer of the notes or the user approves;
+// how many fixes a day at most, and as many changes that wait for the user the reviewer looks at, 5 unless set; how
+// many KB each shelf's MEMORY.md, which kamar writes from the notes, may take; and how many of the notes the sessions
+// read most it lists at most.
 type BrainUpkeep struct {
 	Off         bool `yaml:"off,omitempty" json:"off,omitempty"`
 	FixesPerDay int  `yaml:"fixes_per_day,omitempty" json:"fixes_per_day,omitempty"`
@@ -694,7 +695,8 @@ const DefaultFixesPerDay = 5
 // Librarian is how kamar's librarian keeps each shelf of the brain, once a day at At in the user's time zone: on its own
 // it fills the notes' keys, rewrites the descriptions of the notes given often and never used, archives what nobody
 // used in IdleWeeks and writes the shelf's map; it proposes merging duplicates, fixing the notes to review and
-// rewriting the notes of state. NotesPerDay is how many notes an agent looks at each day, on each shelf.
+// rewriting the notes of state, which the reviewer of the notes settles. NotesPerDay is how many notes an agent looks
+// at each day, on each shelf.
 type Librarian struct {
 	Off         bool   `yaml:"off,omitempty" json:"off,omitempty"`
 	At          string `yaml:"at,omitempty" json:"at,omitempty"`

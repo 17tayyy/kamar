@@ -165,6 +165,11 @@ func newServeCmd() *cobra.Command {
 			} else if n > 0 {
 				say(fmt.Sprintf("joined %d proposals into the newer one of their task", n))
 			}
+			if n, err := st.OnePerNote(); err != nil {
+				say("leaving one item waiting for each note: " + err.Error())
+			} else if n > 0 {
+				say(fmt.Sprintf("superseded %d proposals whose notes newer ones are about", n))
+			}
 			in := &liveLinear{store: k.store, cfg: cfg, say: say, address: f.Address}
 			w.Intake, w.PollEvery = in, 30*time.Second
 			w.Exec.OnFinish = func(ctx context.Context, id string) {
