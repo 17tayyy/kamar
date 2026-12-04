@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -540,7 +541,7 @@ func TestAProjectKeepsToItsRepositories(t *testing.T) {
 func TestTheOpenIssuesToChooseFrom(t *testing.T) {
 	s, _ := world(t)
 	long := strings.Repeat("x", 5000)
-	s.Issues = func(_ context.Context, project string) (any, error) {
+	s.Issues = func(_ context.Context, project, _ string) (any, error) {
 		return map[string]any{
 			"issues": []map[string]any{
 				{"ref": "ENG-1", "title": "Retry webhooks", "body": long, "labels": []string{"backend"}},
@@ -564,6 +565,76 @@ func TestTheOpenIssuesToChooseFrom(t *testing.T) {
 	callOK(t, s, "list_issues", `{"limit":1}`, &got)
 	if len(got.Issues) != 1 {
 		t.Errorf("limit 1 = %d issues", len(got.Issues))
+	}
+}
+
+func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
+	s, _ := world(t)
+	long := strings.Repeat("The webhook gives up after the third retry and nobody hears of it.\n\n", 120)
+	var issues []map[string]any
+	for n := range 60 {
+		issues = append(issues, map[string]any{"kind": "linear", "ref": fmt.Sprintf("ENG-%d", 100+n), "title": "Retry the webhooks that fail on the first try",
+			"body": long, "state": "Todo", "state_type": "unstarted", "url": fmt.Sprintf("https://linear.app/acme/issue/ENG-%d/retry-the-webhooks", 100+n),
+			"where": "ENG", "project": "Platform", "creator": "Ann Example", "labels": []string{"backend", "bug"}, "priority": 2,
+			"priority_label": "High", "updated": "2026-12-01T10:00:00Z", "repo": "acme/api"})
+	}
+	// As kamar's server does, the list gives the first 6000 characters of each body, and all of the one asked whole.
+	var asked []string
+	s.Issues = func(_ context.Context, _, whole string) (any, error) {
+		asked = append(asked, whole)
+		var list []map[string]any
+		for _, i := range issues {
+			c := maps.Clone(i)
+			if !strings.EqualFold(c["ref"].(string), whole) {
+				c["body"] = c["body"].(string)[:6000]
+			}
+			list = append(list, c)
+		}
+		return map[string]any{"issues": list, "linear": map[string]string{"state": "ok"}, "github": map[string]string{"state": "ok"}}, nil
+	}
+	reply := func(args string) (int, []map[string]any) {
+		t.Helper()
+		var got struct {
+			Issues []map[string]any `json:"issues"`
+		}
+		text, failed := call(t, s, "list_issues", args)
+		if failed {
+			t.Fatalf("list_issues failed: %s", text)
+		}
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			t.Fatal(err)
+		}
+		return len(text), got.Issues
+	}
+	size, got := reply(`{"limit":200}`)
+	t.Logf("60 issues with bodies of %d characters: %d characters", len(long), size)
+	if len(got) != 60 || size >= 30000 {
+		t.Errorf("60 issues with long bodies = %d issues in %d characters", len(got), size)
+	}
+	if b := got[0]["body"].(string); !strings.HasPrefix(b, "The webhook gives up after the third retry and nobody hears of it. The webhook") || len([]rune(b)) > 160 {
+		t.Errorf("the excerpt = %q", b)
+	}
+	if got[0]["creator"] != "Ann Example" {
+		t.Errorf("the issue lost its creator: %+v", got[0])
+	}
+	_, got = reply(`{"query":"ENG-107","full_body":true}`)
+	if len(got) != 1 || got[0]["body"] != long || got[0]["url"] == nil || asked[len(asked)-1] != "ENG-107" || asked[0] != "" {
+		t.Errorf("the issue to read whole = %d issues, its body %d long", len(got), len(got[0]["body"].(string)))
+	}
+	// full_body with words that are no reference, or that other bodies mention, gives no body whole.
+	issues[3]["body"] = "See ENG-107. " + long
+	size, got = reply(`{"query":"webhook","full_body":true}`)
+	if len(got) != 25 || size >= 30000 || got[0]["url"] != nil {
+		t.Errorf("full_body with no reference = %d issues in %d characters", len(got), size)
+	}
+	_, got = reply(`{"query":"eng-107","full_body":true}`)
+	for _, i := range got {
+		if b := i["body"].(string); (i["ref"] == "ENG-107") != (b == long) {
+			t.Errorf("full_body of ENG-107 gave %s a body %d long", i["ref"], len(b))
+		}
+	}
+	if len(got) != 2 {
+		t.Errorf("ENG-107 and the issue that mentions it = %d issues", len(got))
 	}
 }
 

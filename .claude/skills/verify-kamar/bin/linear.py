@@ -8,6 +8,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIR, PORT = sys.argv[1], int(sys.argv[2])
+VIEWER = "Verify"
 STATES = [("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"), ("In Review", "started"), ("Done", "completed")]
 
 
@@ -26,12 +27,13 @@ def node(i):
     return {"id": "u-" + i["identifier"], "identifier": i["identifier"], "title": i["title"], "description": i.get("description", ""),
             "url": "https://linear.invalid/" + i["identifier"], "updatedAt": "2026-11-23T10:00:00Z", "priority": 0, "priorityLabel": "No priority",
             "team": {"key": i["identifier"].split("-")[0]}, "project": None, "state": {"name": i.get("state", "Todo"), "type": i.get("type", "unstarted")},
-            "assignee": None, "labels": {"nodes": [{"name": n} for n in i.get("labels", [])]}}
+            "assignee": {"name": i["assignee"]} if i.get("assignee") else None, "creator": {"name": i["creator"]} if i.get("creator") else None,
+            "labels": {"nodes": [{"name": n} for n in i.get("labels", [])]}}
 
 
 def answer(q, v):
     if "viewer" in q:
-        return {"viewer": {"name": "Verify"}}
+        return {"viewer": {"name": VIEWER}}
     if "issueLabels" in q:
         labels = [{"id": "label-" + n, "name": n} for n in ("bug", "tests")]
         return {"teams": {"nodes": [{"id": "team-" + v["team"], "labels": {"nodes": labels}}]}, "issueLabels": {"nodes": []}}
@@ -67,7 +69,14 @@ def answer(q, v):
         out = [i for i in issues() if i.get("type", "unstarted") not in ("completed", "canceled")]
         if "label" in v:
             out = [i for i in out if v["label"].lower() in (n.lower() for n in i.get("labels", []))]
-        return {"issues": {"nodes": [node(i) for i in out]}}
+        if v.get("teams"):
+            out = [i for i in out if i["identifier"].split("-")[0] in v["teams"]]
+        # The key's owner is VIEWER; an issue with no assignee is nobody's, which the query takes when it asks for null.
+        if "isMe" in q:
+            out = [i for i in out if i.get("assignee") == VIEWER or not i.get("assignee") and "assignee: {null: true}" in q]
+        start = int(v.get("after") or 0)
+        end = start + int(v.get("first") or len(out))
+        return {"issues": {"nodes": [node(i) for i in out[start:end]], "pageInfo": {"hasNextPage": end < len(out), "endCursor": str(min(end, len(out)))}}}
     if "issue(" in q:
         i = next((i for i in issues() if i["identifier"] == v["id"]), None)
         return {"issue": node(i)} if i else None

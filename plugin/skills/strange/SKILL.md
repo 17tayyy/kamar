@@ -17,8 +17,12 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
   With `project`, only that project's repositories, pull requests and shelves of the brain. It is short: the proposals
   by the names of their items, the briefs of the pull requests waiting by the first line of their summary, and each
   task's review in a line; read the rest with `get_proposal`, `get_pull` or `get_task`.
-- `list_issues` for the open issues of the user's repositories, from Linear and GitHub, with the task kamar already
-  has for each; `without_task` leaves out the ones kamar is on.
+- `list_issues` for the open issues of the user's repositories, with the task kamar already has for each;
+  `without_task` leaves out the ones kamar is on. From GitHub, all of them; from Linear, those of the teams
+  `kamar.yaml` ties to the repositories that are assigned to the user or to nobody (someone else's are their queue),
+  or, with no team there, those assigned to the user. Each says who created it (`creator`): an unassigned one someone
+  keeps for themselves is not to take. Bodies come as a short excerpt; read the issue you are about to hand whole with
+  `query` set to its reference and `full_body`.
 - `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production;
   its `next_releases` say in short what main has not deployed of each repository, with its risks and what is pending.
   It is short: each task ended in a line with its review, each pull request once with its state, the latest 40 tasks

@@ -50,7 +50,9 @@ type Issue struct {
 	Priority      int
 	PriorityLabel string
 	Assignee      string
-	Labels        []string
+	// Creator is who created the issue.
+	Creator string
+	Labels  []string
 }
 
 // HasLabel says whether the issue carries the label, whatever its case.
@@ -90,7 +92,7 @@ func (c Client) Viewer(ctx context.Context) (string, error) {
 
 // issueFields are what kamar reads of each issue.
 const issueFields = "id identifier title description url updatedAt priority priorityLabel " +
-	"team { key } project { name } state { name type } assignee { name } labels(first: 20) { nodes { name } }"
+	"team { key } project { name } state { name type } assignee { name } creator { name } labels(first: 20) { nodes { name } }"
 
 const issueQuery = `query($id: String!) {
   issue(id: $id) { ` + issueFields + ` }
@@ -106,6 +108,7 @@ type issueNode struct {
 	Project                    *struct{ Name string }
 	State                      struct{ Name, Type string }
 	Assignee                   *struct{ Name string }
+	Creator                    *struct{ Name string }
 	Labels                     struct{ Nodes []struct{ Name string } }
 }
 
@@ -120,6 +123,9 @@ func (n issueNode) issue() Issue {
 	}
 	if n.Assignee != nil {
 		i.Assignee = n.Assignee.Name
+	}
+	if n.Creator != nil {
+		i.Creator = n.Creator.Name
 	}
 	for _, l := range n.Labels.Nodes {
 		i.Labels = append(i.Labels, l.Name)
@@ -366,6 +372,55 @@ func (c Client) Open(ctx context.Context, teams []string, term string, first int
 	for _, n := range out.Issues.Nodes {
 		issues = append(issues, n.issue())
 	}
+	return issues, nil
+}
+
+// queuePage is how many issues Queue asks Linear for at a time: as many as Open's query has always asked for, which
+// keeps each page within the complexity Linear allows.
+const queuePage = 100
+
+// queueMost is how many issues Queue reads at most, so that a workspace with thousands of open issues stops somewhere.
+const queueMost = 2000
+
+// Queue returns the open issues the key's owner could take, the most recently updated first: of the teams, those
+// assigned to them or to nobody, since those assigned to someone else are that person's; with no team, those assigned
+// to them, in every team. It reads page after page, up to queueMost.
+func (c Client) Queue(ctx context.Context, teams []string) ([]Issue, error) {
+	filter := `state: {type: {nin: ["completed", "canceled", "duplicate"]}}, assignee: {isMe: {eq: true}}`
+	params := "$first: Int!, $after: String"
+	vars := map[string]any{"first": queuePage}
+	if len(teams) > 0 {
+		filter = `state: {type: {nin: ["completed", "canceled", "duplicate"]}}, team: {key: {in: $teams}}, ` +
+			`or: [{assignee: {isMe: {eq: true}}}, {assignee: {null: true}}]`
+		params += ", $teams: [String!]"
+		vars["teams"] = teams
+	}
+	query := "query(" + params + ") {\n  issues(first: $first, after: $after, orderBy: updatedAt, filter: {" + filter +
+		"}) {\n    nodes { " + issueFields + " }\n    pageInfo { hasNextPage endCursor }\n  }\n}"
+	var issues []Issue
+	for {
+		var out struct {
+			Issues struct {
+				Nodes    []issueNode
+				PageInfo struct {
+					HasNextPage bool
+					EndCursor   string
+				}
+			}
+		}
+		if err := c.query(ctx, query, vars, &out); err != nil {
+			return nil, err
+		}
+		for _, n := range out.Issues.Nodes {
+			issues = append(issues, n.issue())
+		}
+		next := out.Issues.PageInfo
+		if !next.HasNextPage || next.EndCursor == "" || len(out.Issues.Nodes) == 0 || len(issues) >= queueMost {
+			break
+		}
+		vars["after"] = next.EndCursor
+	}
+	slices.SortStableFunc(issues, func(a, b Issue) int { return b.Updated.Compare(a.Updated) })
 	return issues, nil
 }
 

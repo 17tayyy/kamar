@@ -100,8 +100,9 @@ type Server struct {
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
 	Version string
 	Project string
-	// Issues, when set, are the open issues of kamar's repositories, of a project's when one is named.
-	Issues func(ctx context.Context, project string) (any, error)
+	// Issues, when set, are the open issues of kamar's repositories, of a project's when one is named; the one whose
+	// reference is whole comes with all its body.
+	Issues func(ctx context.Context, project, whole string) (any, error)
 	// Session is the Claude Code session this server answers, when it serves only one; WithSession names it for
 	// each request instead.
 	Session string
