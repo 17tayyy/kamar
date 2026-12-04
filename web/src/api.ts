@@ -1142,6 +1142,19 @@ function remember(path: string, value: unknown) {
 // fetched asks for an address with one request in flight at a time, so that a slow kamar does not pile them up.
 const fetched = oneInFlight((path) => api<unknown>(path));
 
+// prefetch asks for an address ahead of the page that shows it, so that the page opens with it at once.
+export function prefetch(path: string) {
+  if (seen.has(path)) return;
+  (fetched(path, false) as Promise<unknown>).then((d) => remember(path, d)).catch(() => {});
+}
+
+// prefetchPaged asks for the first page of a list ahead, as usePaged keeps it.
+export function prefetchPaged(path: string, pageSize: number) {
+  const key = "paged:" + path;
+  if (seen.has(key)) return;
+  (fetched(path + (path.includes("?") ? "&" : "?") + "limit=" + pageSize, false) as Promise<unknown>).then((d) => remember(key, d)).catch(() => {});
+}
+
 export function useData<T>(path: string | null): { data: T | undefined; error: string | undefined; reload: () => void } {
   const [data, setData] = useState<T | undefined>(() => (path ? (seen.get(path) as T | undefined) : undefined));
   const [error, setError] = useState<string>();

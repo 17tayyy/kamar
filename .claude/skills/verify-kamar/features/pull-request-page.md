@@ -14,7 +14,7 @@ does, why, what to look at, its risks by area, and which other open pull request
 
 ## How to get to it (user POV)
 
-- The rail's PRs, at `/pulls`, then a row.
+- The sidebar's Pull requests, or `G P`, at `/pulls`, then a row.
 - `/pulls/<owner>/<name>/<n>`.
 - The `#7` link in a task's properties.
 - `kamar prs`, `kamar pr verify-kamar-seed/demo#7`; `list_pulls` and `get_pull` from Claude Code.

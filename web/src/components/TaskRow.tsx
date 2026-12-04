@@ -165,7 +165,7 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
       <Pick id={task.id} sel={sel}>
         <StatusIcon state={task.state} />
       </Pick>
-      <span className="id">{task.id}</span>
+      <span className="id task-id">{task.id}</span>
       <div className="lines">
         <div className="title">{task.task}</div>
         {second && (

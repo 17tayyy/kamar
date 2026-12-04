@@ -5,7 +5,7 @@ export type TaskTab = "summary" | "proofs" | "reviewer" | "rounds" | "changes" |
 export const taskTabs: TaskTab[] = ["summary", "proofs", "reviewer", "rounds", "changes", "session"];
 
 // oldParts are the parts the page folded before it had tabs, which links of then still name with ?tab=review&part=.
-const oldParts: Record<string, TaskTab> = { resumen: "summary", pruebas: "proofs", revisor: "reviewer", actividad: "rounds", mas: "session" };
+const oldParts: Record<string, TaskTab> = { resumen: "summary", pruebas: "proofs", revisor: "reviewer", actividad: "rounds", mas: "summary" };
 
 // tabOf is the tab an address opens, from its ?tab= and its ?part=: a tab by its name, or the part of an old link.
 export function tabOf(tab: string, part: string): TaskTab {

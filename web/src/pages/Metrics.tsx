@@ -234,7 +234,7 @@ export function Metrics() {
   const tab: Tab = q === "weeks" || q === "tasks" || q === "notes" ? q : "summary";
   const { data: brain, error: brainError } = useData<Data>(tab === "notes" ? scoped(`/metrics?brain=true&weeks=${weeks}&repo=${encodeURIComponent(repo)}`, project) : null);
   const repos = [...new Set((all?.summaries || []).map((s) => s.repo).filter(Boolean) as string[])].sort();
-  const go = (to: Tab) => navigate("/metrics" + (to === "summary" ? "" : "?tab=" + to), true);
+  const go = (to: Tab) => navigate("/settings/performance" + (to === "summary" ? "" : "?tab=" + to), true);
   const week = picked && data?.weeks.includes(picked) ? picked : data?.weeks[0] || "";
   const at = data ? data.weeks.indexOf(week) : -1;
   const total = (w: string) => data?.summaries.find((s) => s.week === w && !s.repo);
@@ -262,7 +262,7 @@ export function Metrics() {
 
   return (
     <>
-      <Topbar crumbs={[t("nav.metrics")]} after={tabs}>
+      <Topbar crumbs={[{ to: "/settings", label: t("nav.settings") }, t("settings.pagePerformance")]} back="/settings" after={tabs}>
         {repos.length > 1 && (
           <Select
             value={repo}

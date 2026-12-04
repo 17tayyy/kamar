@@ -1,4 +1,4 @@
-import { Rocket, Search } from "lucide-react";
+import { ListFilter, Search } from "lucide-react";
 import { Select } from "../components/Select";
 import { scoped, useProject } from "../project";
 import { useEffect, useState } from "react";
@@ -11,7 +11,7 @@ import { PullIcon } from "../components/Status";
 import { Topbar } from "../components/Topbar";
 import { hoursSince } from "../format";
 import { t } from "../i18n";
-import { link, navigate, query } from "../router";
+import { navigate, query } from "../router";
 
 const tabs = ["inbox", "open", "merged", "closed", "all"] as const;
 type Tab = (typeof tabs)[number];
@@ -39,6 +39,7 @@ export function Pulls() {
   const [words, setWords] = useState("");
   const [repo, setRepo] = useState("");
   const [author, setAuthor] = useState("");
+  const [filtering, setFiltering] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => setWords(q.trim()), 250);
     return () => window.clearTimeout(timer);
@@ -56,6 +57,7 @@ export function Pulls() {
         .every((w) => (p.title + " " + p.pull).toLowerCase().includes(w)));
   const data = tab === "inbox" ? recent?.filter(pass) : paged.items;
   const error = tab === "inbox" ? recentError : paged.error;
+  const filtered = !!(q || repo || author);
   const repos = [...new Set((recent || []).map((p) => p.pull.split("#")[0]))].sort();
   const authors = [...new Set((recent || []).map((p) => p.author))].sort();
   const groups =
@@ -69,38 +71,52 @@ export function Pulls() {
         }));
   return (
     <>
-      <Topbar crumbs={[t("pulls.title")]}>
-        <div className="seg">
-          {tabs.map((s) => (
-            <button
-              key={s}
-              className={s === tab ? "on" : ""}
-              onClick={() => {
-                setTab(s);
-                navigate("/pulls?state=" + s, true);
-              }}
-            >
-              {t(("pulls." + s) as any)}
-            </button>
-          ))}
-        </div>
-        <a className="icon-btn mobile-only" {...link("/releases")} aria-label={t("nav.releases")}>
-          <Rocket size={16} />
-        </a>
+      <Topbar
+        crumbs={[t("pulls.title")]}
+        after={
+          <div className="wb-tabs" role="tablist">
+            {tabs.map((s) => (
+              <button
+                key={s}
+                role="tab"
+                aria-selected={s === tab}
+                className={s === tab ? "on" : ""}
+                onClick={() => {
+                  setTab(s);
+                  navigate("/pulls?state=" + s, true);
+                }}
+              >
+                {t(("pulls." + s) as any)}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <button
+          className={"btn quiet icon-only" + (filtering || filtered ? " on" : "")}
+          onClick={() => setFiltering(!filtering)}
+          aria-expanded={filtering || filtered}
+          aria-label={t("tasks.filter")}
+          title={t("tasks.filter")}
+        >
+          <ListFilter size={15} />
+        </button>
       </Topbar>
-      <div className="list-tools">
-        <label className="list-search">
-          <Search size={13} className="faint" />
-          <input type="search" placeholder={t("pulls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
-        <Select
-          value={author}
-          onChange={setAuthor}
-          label={t("prop.author")}
-          options={[{ value: "", label: t("pulls.allAuthors") }, ...authors.map((a) => ({ value: a, label: a }))]}
-        />
-      </div>
+      {(filtering || filtered) && (
+        <div className="list-tools">
+          <label className="list-search">
+            <Search size={13} className="faint" />
+            <input type="search" autoFocus placeholder={t("pulls.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <Select value={repo} onChange={setRepo} label={t("prop.repo")} options={[{ value: "", label: t("pulls.allRepos") }, ...repos.map((r) => ({ value: r, label: r }))]} />
+          <Select
+            value={author}
+            onChange={setAuthor}
+            label={t("prop.author")}
+            options={[{ value: "", label: t("pulls.allAuthors") }, ...authors.map((a) => ({ value: a, label: a }))]}
+          />
+        </div>
+      )}
       <div className="scroll">
         {error && (
           <div className="error" style={{ margin: 14 }}>

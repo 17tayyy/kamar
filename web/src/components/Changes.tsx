@@ -13,6 +13,7 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
+import { Empty } from "./Empty";
 import { createContext, Fragment, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useData } from "../api";
 import { ago } from "../format";
@@ -730,6 +731,12 @@ export function ChangesView({
     window.setTimeout(to, 0);
     window.setTimeout(to, 150);
   };
+  if (!all.length && !bar)
+    return (
+      <div className="cd-none">
+        <Empty title={t("changes.nothingYet")} />
+      </div>
+    );
   return (
     <ReviewContext.Provider value={reviewState}>
       <NearContext.Provider value={near}>
