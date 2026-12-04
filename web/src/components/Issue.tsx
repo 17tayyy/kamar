@@ -25,7 +25,7 @@ export interface IssueLine {
   url: string;
   where: string;
   project?: string;
-  author?: string;
+  creator?: string;
   assignee?: string;
   labels?: string[];
   priority?: number;
@@ -100,9 +100,15 @@ function shortRef(issue: IssueLine) {
   return issue.kind === "github" ? "#" + issue.ref.split("#")[1] : issue.ref;
 }
 
+// whoOf says who an issue is for: the person it is assigned to or, when it is nobody's, who created it.
+function whoOf(issue: IssueLine) {
+  if (issue.assignee) return t("issues.assigned", { who: issue.assignee });
+  return issue.creator ? t("issues.unassignedBy", { who: issue.creator }) : t("issues.unassigned");
+}
+
 // IssueRow is an issue in the tasks' list, under the backlog.
 export function IssueRow({ issue, onOpen }: { issue: IssueLine; onOpen: () => void }) {
-  const who = issue.assignee ? t("issues.assigned", { who: issue.assignee }) : issue.author ? t("issues.by", { who: issue.author }) : "";
+  const who = whoOf(issue);
   const sub = [issue.kind === "linear" ? issue.state : "", issue.project || "", (issue.labels || []).join(", "), who].filter(Boolean).join(" · ");
   return (
     <button className="row tall issue-row" onClick={onOpen}>
@@ -190,6 +196,7 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
             <IssueIcon issue={issue} />
             <span>{issue.kind === "github" && issue.state === "open" ? t("issues.openState") : issue.state}</span>
             {issue.project && <span className="faint">{issue.project}</span>}
+            <span className="faint">{issue.assignee && issue.creator ? whoOf(issue) + " · " + t("issues.by", { who: issue.creator }) : whoOf(issue)}</span>
             <PriorityTag issue={issue} />
             {(issue.labels || []).map((l) => (
               <span key={l} className="tag">

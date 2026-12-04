@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -178,5 +180,101 @@ func TestCreateInATeamLinearDoesNotHave(t *testing.T) {
 	}
 	if len(*calls) != 1 {
 		t.Errorf("it went on to create it: %+v", *calls)
+	}
+}
+
+// queueLinear is a Linear that answers the issues query as Linear would for the issues it holds: it applies the team,
+// the key's owner and the unassigned filters the query carries, and gives them in pages after the cursor.
+func queueLinear(t *testing.T, held []map[string]any) (Client, *[]call) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []call
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var c call
+		json.NewDecoder(r.Body).Decode(&c)
+		mu.Lock()
+		calls = append(calls, c)
+		mu.Unlock()
+		teams, _ := c.Variables["teams"].([]any)
+		var match []map[string]any
+		for _, i := range held {
+			if teams != nil && !slices.Contains(teams, any(i["team"].(map[string]any)["key"])) {
+				continue
+			}
+			a, _ := i["assignee"].(map[string]any)
+			mine := a != nil && a["name"] == "Me"
+			nobody := a == nil
+			if !(mine || nobody && strings.Contains(c.Query, "assignee: {null: true}")) {
+				continue
+			}
+			match = append(match, i)
+		}
+		from := 0
+		if after, ok := c.Variables["after"].(string); ok {
+			from, _ = strconv.Atoi(after)
+		}
+		to := min(from+int(c.Variables["first"].(float64)), len(match))
+		page := map[string]any{"nodes": match[from:to], "pageInfo": map[string]any{"hasNextPage": to < len(match), "endCursor": strconv.Itoa(to)}}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"issues": page}})
+	}))
+	t.Cleanup(srv.Close)
+	return Client{Key: "lin_api_key", URL: srv.URL}, &calls
+}
+
+func TestTheQueueOfTheTeamsIsTheOwnersAndTheUnassignedOnes(t *testing.T) {
+	var held []map[string]any
+	add := func(team string, n int, assignee string) {
+		for range n {
+			i := map[string]any{"id": "u" + strconv.Itoa(len(held)), "identifier": team + "-" + strconv.Itoa(len(held)), "title": "t", "url": "u",
+				"team": map[string]any{"key": team}, "state": map[string]any{"name": "Todo", "type": "unstarted"},
+				"updatedAt": time.Date(2026, 12, 1, 0, 0, len(held), 0, time.UTC), "creator": map[string]any{"name": "Ann"}}
+			if assignee != "" {
+				i["assignee"] = map[string]any{"name": assignee}
+			}
+			held = append(held, i)
+		}
+	}
+	add("INT", 130, "")
+	add("INT", 7, "Me")
+	add("INT", 4, "Bob")
+	add("OPS", 3, "Me")
+	add("OPS", 5, "")
+	c, calls := queueLinear(t, held)
+
+	issues, err := c.Queue(context.Background(), []string{"INT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := map[string]int{}
+	for _, i := range issues {
+		count[i.Team+":"+i.Assignee]++
+		if i.Creator != "Ann" {
+			t.Errorf("%s has no creator: %+v", i.Identifier, i)
+		}
+	}
+	if len(issues) != 137 || count["INT:"] != 130 || count["INT:Me"] != 7 || len(*calls) != 2 {
+		t.Errorf("INT's queue: %d issues %v in %d calls", len(issues), count, len(*calls))
+	}
+	if !slices.IsSortedFunc(issues, func(a, b Issue) int { return b.Updated.Compare(a.Updated) }) {
+		t.Error("the queue is not the most recently updated first")
+	}
+	q := (*calls)[0].Query
+	if !strings.Contains(q, "team: {key: {in: $teams}}") || !strings.Contains(q, "or: [{assignee: {isMe: {eq: true}}}, {assignee: {null: true}}]") ||
+		!strings.Contains(q, `nin: ["completed", "canceled", "duplicate"]`) {
+		t.Errorf("the query was %s", q)
+	}
+
+	*calls = nil
+	mine, err := c.Queue(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mine) != 10 || strings.Contains((*calls)[0].Query, "null") || strings.Contains((*calls)[0].Query, "$teams") {
+		t.Errorf("without teams: %d issues, the query %s", len(mine), (*calls)[0].Query)
+	}
+	for _, i := range mine {
+		if i.Assignee != "Me" {
+			t.Errorf("without teams %s is %q's", i.Identifier, i.Assignee)
+		}
 	}
 }
