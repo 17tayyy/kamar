@@ -68,7 +68,7 @@ Preconditions:
   `.ch-ask-instead` puts the cursor in the box, where what is sent denies it with those words. A question is
   `.ch-ask.ch-question` with the options as `.dc-opt` (the recommended one `.primary`) and the keys 1 to 4. While one
   waits, `GET /chats?state=waiting` lists it with `asks`, the Inbox lists it under questions (`chat:<id>:<request>`)
-  with the same card, the rail's Chat has `.rail-dot`, and a device with notifications gets one (`chats` in
+  with the same card, the sidebar's Chat has `.sb-dot` (the phone's tab bar, `.rail-dot`), and a device with notifications gets one (`chats` in
   Settings, Notifications).
 - **Interrupt.** `$V api POST /chats/C/messages '{"text":"SLOW"}'`, then `$V api POST /chats/C/interrupt '{}'`: the
   turn ends with `turn_end` `error_during_execution` and an `interrupted` notice.

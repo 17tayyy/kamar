@@ -16,17 +16,13 @@ import { Wong } from "./pages/wong/Wong";
 import { CerebroNav } from "./pages/wong/Shelf";
 import { Agents } from "./pages/Agents";
 import { Metrics } from "./pages/Metrics";
-import { Inbox, InboxNav, useInbox } from "./pages/Inbox";
+import { Inbox, useInbox } from "./pages/Inbox";
 import { Pair } from "./pages/Pair";
 import { Pull } from "./pages/Pull";
 import { Pulls } from "./pages/Pulls";
-import { NextRelease } from "./pages/NextRelease";
-import { Release } from "./pages/Release";
-import { Releases } from "./pages/Releases";
 import { Review, reviewPath } from "./pages/Review";
-import { ReleasesNav } from "./pages/ReleasesNav";
-import { Settings, SettingsNav } from "./pages/Settings";
-import { Rail, Tabbar } from "./components/Rail";
+import { Settings } from "./pages/Settings";
+import { Sidebar, Tabbar } from "./components/Sidebar";
 import { sectionOf, sections } from "./sections";
 import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
@@ -34,10 +30,20 @@ import { link, match, navigate, usePath } from "./router";
 import { ContextMenuHost } from "./components/ContextMenu";
 import { moveInList, Shortcuts } from "./components/Shortcuts";
 import { scoped, useProject } from "./project";
+import { warmAll } from "./warm";
 
 // The chat and its libraries load when the user first opens it.
 const Chat = lazy(() => import("./pages/Chat").then((m) => ({ default: m.Chat })));
 const ChatNav = lazy(() => import("./pages/Chat").then((m) => ({ default: m.ChatNav })));
+
+// moved are the addresses of the pages that left the sidebar, and where each opens now.
+function movedTo(path: string): string | undefined {
+  const p = path.split("?")[0];
+  if (p === "/metrics") return "/settings/performance";
+  if (p === "/agents") return "/settings/agents";
+  if (p === "/releases" || p.startsWith("/releases/")) return "/pulls";
+  return undefined;
+}
 
 function typing(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement;
@@ -72,6 +78,10 @@ function Shell() {
     return () => window.removeEventListener("kamar:palette", open);
   }, []);
   useEffect(startDesktop, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => warmAll(project), 700);
+    return () => window.clearTimeout(timer);
+  }, [project]);
   useLive((e) => {
     if (e.type === "hello") {
       window.setTimeout(() => updateDesktop(), 3000);
@@ -169,50 +179,61 @@ function Shell() {
   }, [needs]);
   const newTask = useCallback(() => setAdding(true), []);
 
+  useEffect(() => {
+    const to = movedTo(path);
+    if (to) navigate(to, true);
+  }, [path]);
+
   let page;
   let m;
   if ((m = match("/tasks/:id", path))) page = <Task id={m.id} key={m.id} />;
   else if (match("/tasks", path)) page = <Tasks onNewTask={newTask} />;
   else if ((m = match("/pulls/:owner/:name/:number", path))) page = <Pull {...(m as any)} key={path} />;
   else if (match("/pulls", path)) page = <Pulls />;
-  else if ((m = match("/releases/next/:owner/:name", path))) page = <NextRelease owner={m.owner} name={m.name} key={path} />;
-  else if ((m = match("/releases/:owner/:name/:tag", path))) page = <Release owner={m.owner} name={m.name} tag={m.tag} key={path} />;
-  else if (match("/releases", path)) page = <Releases />;
-  else if (match("/metrics", path)) page = <Metrics />;
   else if (match(reviewPath, path)) page = <Review inbox={inbox} />;
   else if (match("/chat", path)) page = <Chat waiting={needs} />;
   else if ((m = match("/chat/:id", path))) page = <Chat id={m.id} waiting={needs} />;
-  else if (match("/agents", path)) page = <Agents />;
   else if (match("/memory", path) || match("/memory/:view", path) || match("/memory/changes/:seq", path)) page = <Wong />;
+  else if (match("/settings/agents", path)) page = <Agents />;
+  else if (match("/settings/performance", path)) page = <Metrics />;
   else if ((m = match("/settings/repos/:repo/:tab", path) || match("/settings/repos/:repo", path)))
     page = <Settings page="repos" repo={m.repo} tab={m.tab} key={"repo:" + m.repo} />;
   else if ((m = match("/settings/:page", path))) page = <Settings page={m.page} />;
   else if (match("/settings", path)) page = <Settings />;
   else if (home) page = <Inbox inbox={inbox} onNewTask={newTask} />;
+  else if (movedTo(path)) page = null;
   else page = <NotFound />;
 
   // A conversation, and a new one, take the whole of a phone's screen, without the tab bar.
   const immersive = section === "chat" && (!!match("/chat/:id", path) || path.includes("new="));
 
-  // A section keeps a sidebar of its own, right of the rail, when it has something to show there.
-  let side;
-  if (section === "settings") side = <SettingsNav page={path.split("?")[0].split("/")[2]} />;
-  else if (section === "memory") side = <CerebroNav view={match("/memory/changes/:seq", path) ? "changes" : match("/memory/:view", path)?.view || ""} />;
-  else if (section === "chat") side = <ChatNav current={match("/chat/:id", path)?.id} />;
-  else if (section === "releases") side = <ReleasesNav status={status} path={path} />;
-  else if (home) side = <InboxNav inbox={inbox} onSearch={() => setPalette(true)} onNewTask={newTask} />;
+  // A page with a list of its own beside its content keeps it inside the panel, left of the content.
+  let inner;
+  if (section === "memory") inner = <CerebroNav view={match("/memory/changes/:seq", path) ? "changes" : match("/memory/:view", path)?.view || ""} />;
+  else if (section === "chat") inner = <ChatNav current={match("/chat/:id", path)?.id} />;
 
   return (
-    <div className={"app" + (side ? " sided" : "") + (immersive ? " immersive" : "")}>
-      <Rail section={section} waiting={needs} chats={inbox.chats} />
-      {side && (
-        <aside className="side">
-          <Suspense fallback={null}>{side}</Suspense>
-        </aside>
-      )}
+    <div className={"app" + (immersive ? " immersive" : "")}>
+      <Sidebar
+        section={section}
+        settingsPage={path.split("?")[0].split("/")[2]}
+        waiting={needs}
+        chats={inbox.chats}
+        status={status}
+        onSearch={() => setPalette(true)}
+        onNewTask={newTask}
+        backTo={backTo.current}
+      />
       <main className="main">
-        <div className="panel">
-          <Suspense fallback={null}>{page}</Suspense>
+        <div className={"panel" + (inner ? " split" : "")}>
+          {inner && (
+            <aside className="panel-side">
+              <Suspense fallback={null}>{inner}</Suspense>
+            </aside>
+          )}
+          <div className="panel-main">
+            <Suspense fallback={null}>{page}</Suspense>
+          </div>
         </div>
       </main>
       <Tabbar section={section} waiting={needs} chats={inbox.chats} />

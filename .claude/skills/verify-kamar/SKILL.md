@@ -122,8 +122,8 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `sleep=<ms>` | waits; only before a screenshot of something animated |
 
 Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/tasks`,
-`/tasks/<id>`, `/tasks/<id>?tab=session|changes`, `/pulls`, `/pulls/<owner>/<name>/<n>`, `/releases`,
-`/releases/<owner>/<name>/<tag>`, `/settings`), links by `href` (`a.row[href="/tasks/<id>"]`), and the page's
+`/tasks/<id>`, `/tasks/<id>?tab=session|changes`, `/pulls`, `/pulls/<owner>/<name>/<n>`, `/memory`, `/chat`,
+`/settings/<page>`, `/settings/agents`, `/settings/performance`), links by `href` (`a.row[href="/tasks/<id>"]`), and the page's
 landmarks: `h1`, `.feed` (a task's activity, in its Rounds tab), `.tk-band` (a task's state, facts and what to do),
 `.tk-where` (its repository, branch, computer and pull request), `.tk-tab.on` (its open tab), `.go-on` (the box to answer or go on),
 `.evidence`, `.scroll` (the page's content), `.description` (a task's text, when it says more than its title). Assert

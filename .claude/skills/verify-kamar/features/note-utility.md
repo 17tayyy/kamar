@@ -3,7 +3,7 @@
 When a task ends, its agent says of each note of the brain it was given whether it helped, went unused or confused it,
 and why; its reviewer names the note a finding repeats. kamar's server keeps those marks with the tasks that gave each
 note and the sessions that read it, the older the less, as each note's utility. The app shows it on each note and
-marks the notes that confuse, `read_note` gives it, the search moves notes by it, Trust lists the notes that serve best,
+marks the notes that confuse, `read_note` gives it, the search moves notes by it, Settings › Performance lists the notes that serve best,
 those that confuse and those given often that nobody uses, and `kamar check` has a note that confused a task to review.
 
 ## Sub-features
@@ -13,14 +13,14 @@ those that confuse and those given often that nobody uses, and `kamar check` has
 - The brain in the app: a note's panel says its utility and, when it confuses, what the task said; the list marks it
   "Confuses".
 - The MCP tools: `read_note`'s `utility`; `get_metrics` with `brain`, each shelf's `serving`, `confusing` and `ignored`.
-- Trust › Notes: "The notes that serve best", "Notes that confused a task", "Given to 3 tasks or more and nobody uses
+- Settings › Performance › Notes: "The notes that serve best", "Notes that confused a task", "Given to 3 tasks or more and nobody uses
   them".
 - `kamar check`: the note that confused a task, `review confused`.
 - Settings › Brain: half-life, ignored after, whether the search favours the notes that serve and by how much.
 
 ## How to get to it (user POV)
 
-Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or Trust › Notes; run
+Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or Settings › Performance › Notes; run
 `kamar check`.
 
 ## Driving it with verify-kamar
@@ -45,7 +45,7 @@ Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V br
 - The app: `$V browse utility 'goto=/memory?shelf=demo' 'click=text=test-misleading-place' 'expect=.cb-peek::Utility -50'
   'expect=.cb-peek::The latest task it confused said' shot=confusing 'click=text=greet-useful-where'
   'expect=.cb-peek::helped 1' shot=helpful`; the list marks the confusing note "Confuses".
-- Trust: `$V browse trust goto=/ 'click=text=Trust' 'click=role=tab[name="Notes"]' 'expect=.cf::The notes that serve
+- Performance: `$V browse trust goto=/settings/performance 'click=role=tab[name="Notes"]' 'expect=.cf::The notes that serve
   best' 'expect=.cf::test-misleading-place' 'scroll=text=Notes that confused a task' shot=notes`; `$V mcp metrics
   get_metrics '{"weeks":1,"brain":true}'` lists `serving`, `confusing` and `ignored`.
 - The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` with Settings ›

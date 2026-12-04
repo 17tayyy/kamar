@@ -50,17 +50,17 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The decisions of a pull request](./pull-decisions.md): a brief's product and design decisions as questions, on the
   pull request's page and in the inbox; the note proposed, the draft comment that waits for the user's OK, and the
   reviewer of a later task told the decision.
-- [Releases](./releases.md): what reached production and a release's notes.
+- [Releases](./releases.md): what reached production and a release's notes, from the terminal and Claude Code.
 - [The next release](./next-release.md): what the next release carries and leaves to do on deploying, who holds it,
-  and its checklist, in the web and the MCP tools.
+  and its checklist, in the MCP tools.
 - [A task on the worker, end to end](./worker-end-to-end.md): a task that runs on the user's computer, asks, is
   answered, goes on and ends done, with the agent double.
 - [The plan's limit in the middle of a round](./plan-limit.md): a task whose run the plan's limit stops waits for the
   plan, says so, and goes on in the same round once it frees.
 - [What a task learned](./learned-notes.md): the notes a task learned, kept in the brain by kamar on its own once the
-  reviewer of the notes approves them, or dropped with their reason, on the task's page, in the MCP tools and in Trust.
+  reviewer of the notes approves them, or dropped with their reason, on the task's page, in the MCP tools and in Settings › Performance.
 - [The utility of a note](./note-utility.md): what a task's agent says of each note it was given and the notes its
-  reviewer says a finding repeats, kept as each note's utility, on the note in the app, in `read_note`, in Trust and in
+  reviewer says a finding repeats, kept as each note's utility, on the note in the app, in `read_note`, in Settings › Performance and in
   `kamar check`.
 - [The librarian](./librarian.md): what kamar's librarian does to a shelf of the brain on its own (keys, descriptions,
   archiving what nobody used, the map) and undoes, and what it proposes on a card (merges, fixes, notes of state), on

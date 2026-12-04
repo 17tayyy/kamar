@@ -11,7 +11,8 @@ import { Topbar } from "../../components/Topbar";
 import { t, tn } from "../../i18n";
 import { link, navigate, query, usePath } from "../../router";
 import { NotePeek } from "./Peek";
-import { confuses, day, KindChip, kindName, kinds, NoteItems, Select, shelfName, taskLabel, type Library, type LibNote } from "./shared";
+import { Select } from "../../components/Select";
+import { confuses, day, KindChip, kindName, kinds, NoteItems, shelfName, taskLabel, type Library, type LibNote } from "./shared";
 
 const shelvesShown = 7;
 const week = 7 * 86400000;
@@ -75,7 +76,7 @@ export function CerebroNav({ view }: { view: string }) {
   ];
   return (
     <div className="cb-nav">
-      <div className="cb-nav-head">
+      <div className="side-head">
         <span>{t("nav.memory")}</span>
         <a className="square-btn" {...link("/memory/new")} title={t("wong.new")} aria-label={t("wong.new")}>
           <Plus size={15} />
@@ -226,6 +227,28 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
     listRef.current?.querySelector(".cb-row.on")?.scrollIntoView({ block: "nearest" });
   }, [here.note, lib]);
 
+  const filters = lib && (lib.tags.length > 0 || here.kind) && (
+    <>
+      <Select
+        className="select pick"
+        label={t("wong.kind")}
+        value={here.kind}
+        align="right"
+        onChange={(v) => navigate(listPath({ ...here, kind: v, note: "" }))}
+        options={[{ value: "", label: t("wong.allKinds") }, ...kinds.map((k) => ({ value: k, label: kindName(k) }))]}
+      />
+      {lib.tags.length > 0 && (
+        <Select
+          className="select pick"
+          label={t("wong.tag")}
+          value={here.tag}
+          align="right"
+          onChange={(v) => navigate(listPath({ ...here, tag: v, note: "" }))}
+          options={[{ value: "", label: t("wong.allTags") }, ...lib.tags.map((x) => ({ value: x.tag, label: "#" + x.tag + " · " + x.n }))]}
+        />
+      )}
+    </>
+  );
   const title = here.q ? t("cb.searching", { q: here.q }) : shelf ? shelfName(shelf) : here.show === "release" ? t("cb.releaseTitle") : t("cb.allShelves");
   const shelves = [...new Set(live(lib).map((n) => n.shelf))].sort();
 
@@ -244,11 +267,14 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
               </a>
             ))}
           </nav>
-          <a className="btn primary cb-new" {...link("/memory/new" + (shelf ? "?shelf=" + encodeURIComponent(shelf) : ""))}>
-            <Plus size={13} className="mobile-only" />
-            <span className="desktop-only">{t("wong.new")}</span>
-            <Kbd k="N" />
-          </a>
+          <div className="cb-top-end">
+            {filters && <span className="cb-filters desktop-only">{filters}</span>}
+            <a className="btn primary cb-new" {...link("/memory/new" + (shelf ? "?shelf=" + encodeURIComponent(shelf) : ""))}>
+              <Plus size={13} className="mobile-only" />
+              <span className="desktop-only">{t("wong.new")}</span>
+              <Kbd k="N" />
+            </a>
+          </div>
         </div>
         <div className="cb-phone mobile-only">
           <form
@@ -273,6 +299,7 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
               </a>
             ))}
           </div>
+          {filters && <div className="cb-filters">{filters}</div>}
           <div className="cb-phone-views">
             <a {...link("/memory/waiting")}>
               {t("cb.waiting")} <span className="n">{lib?.waiting || 0}</span>
@@ -292,31 +319,13 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
               <span>
                 <b>{tn("cb.waitingBanner", lib!.waiting!)}.</b> {t("cb.waitingBannerDesc")}
               </span>
-              <a className="btn primary small" {...link("/memory/waiting")}>
+              <a className="btn small" {...link("/memory/waiting")}>
                 {t("cb.review")}
               </a>
             </div>
           )}
           {error && <div className="error">{t("common.error", { why: error })}</div>}
           {!lib && !error && <Skeleton rows={8} />}
-          {lib && (lib.tags.length > 0 || here.kind) && (
-            <div className="cb-filters">
-              <Select
-                label={t("wong.kind")}
-                value={here.kind}
-                onChange={(v) => navigate(listPath({ ...here, kind: v, note: "" }))}
-                options={[{ value: "", label: t("wong.allKinds") }, ...kinds.map((k) => ({ value: k, label: kindName(k) }))]}
-              />
-              {lib.tags.length > 0 && (
-                <Select
-                  label={t("wong.tag")}
-                  value={here.tag}
-                  onChange={(v) => navigate(listPath({ ...here, tag: v, note: "" }))}
-                  options={[{ value: "", label: t("wong.allTags") }, ...lib.tags.map((x) => ({ value: x.tag, label: "#" + x.tag + " · " + x.n }))]}
-                />
-              )}
-            </div>
-          )}
           {lib && rows.length === 0 && archived.length === 0 && (
             <p className="wong-empty cb-empty">{here.q ? t("memory.noMatch") : live(lib).length ? t("wong.noneFits") : t("wong.emptyBrain")}</p>
           )}

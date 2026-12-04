@@ -1,25 +1,26 @@
 # Tasks and a task's page
 
 The user sees every task grouped by where it stands and opens one. A task's page has, under its title, a line with
-its repository, branch, computer, pull request, rounds, time and cost (`.tk-where`); a band across its width with
-where the task is and what to do (`.tk-band`): the icon, title and sentence of Next, a line of facts (proofs X of Y,
-gates X of Y, findings unresolved, CI) and its buttons on the right, or the box to answer under it; and a row of tabs
-(`.tk-tabs`, the open one `.tk-tab.on`), the open one in the address (`?tab=<tab>`):
+its repository, branch, computer, pull request, rounds, time and cost (`.tk-where`), and right under them a row of
+tabs (`.tk-tabs`, the open one `.tk-tab.on`), the open one in the address (`?tab=<tab>`). Summary starts with a band
+across its width with where the task is and what to do (`.tk-band`): the icon, title and sentence of Next, a line of
+facts (proofs X of Y, gates X of Y, findings unresolved, CI) and its buttons on the right, or the box to answer under it:
 
 - **Summary** (`summary`, the default, no `tab`): what it did (the brief of its pull request, or the last verdict),
   what its agent said in the last round, the points of when it is done with a ✓ and how many files prove each, which
-  lead to Proofs; and beside them **Pending**: the unresolved findings with Fix / Not real, and the notes waiting for an OK.
+  lead to Proofs, what it learned (the notes not waiting), its runs with their cost and how to go on in Claude Code; and
+  beside them **Pending**: the unresolved findings with Fix / Not real, and the notes waiting for an OK. On a phone
+  Pending comes first, under the band.
 - **Proofs** (`proofs`): what was asked, each point of when it is done with its proof beside it, and the evidence.
 - **Reviewer** (`reviewer`): each round's verdict with its findings, severity and fix, the risk of its pull request,
   and the gates of the last round that ran them.
 - **Rounds** (`rounds`): who did what and when, every round whole (`.feed`).
-- **Changes** (`changes`) and **Session** (`session`): the diff, and the agents' thread with, beside it, the runs with
-  their cost, how to go on in Claude Code and what it learned (`.tk-session-side`; on a phone behind the button
-  `.tk-session-toggle` over the thread).
+- **Changes** (`changes`) and **Session** (`session`): the rest of the page under the tabs: the diff (or, with no file
+  changed, «Nothing changed yet» alone in the middle, `.cd-none`), and the agents' thread alone, in the middle.
 
 The tabs count what they hold: `Proofs 2`, `Reviewer 1 open`, `Rounds 2`, `Changes +2 −2`. A task that has not run yet
 has no tabs: one page with what it asks and the band to start it. Old links (`?tab=review&part=pruebas|revisor|actividad|mas`)
-still open Proofs, Reviewer, Rounds and Session; `part=mas` on a phone opens Session with its side open.
+still open Proofs, Reviewer, Rounds and Summary, where what `mas` held (runs, how to go on, notes) is now.
 
 ## Sub-features
 
@@ -38,7 +39,7 @@ still open Proofs, Reviewer, Rounds and Session; `part=mas` on a phone opens Ses
   name, «Open the original», Esc or ✕; on a phone, full screen, swipe sideways to pass, down to close, pinch to zoom.
 - `task-next` shows what to do now: start, stop, answer the agent's question (the only place the page shows it), open
   or merge the pull request, ask for changes, go on or try again, with why it stopped.
-- `task-band` shows on top, in every state of Next, where the task is, its facts (proofs, gates, findings, CI) and
+- `task-band` shows at the top of Summary, in every state of Next, where the task is, its facts (proofs, gates, findings, CI) and
   its buttons; the line under the title has repository, branch, computer, pull request, rounds, time and cost. Session
   has the runs: cost, tokens, agents' time and a bar by part.
 - `task-session` shows, in the Session tab (`?tab=session`), what the agents did with the chat's thread: a line per
@@ -50,7 +51,7 @@ still open Proofs, Reviewer, Rounds and Session; `part=mas` on a phone opens Ses
 
 ## How to get to it (user POV)
 
-- The rail's Work, at `/tasks`, then a row.
+- The sidebar's Work, or `G T`, at `/tasks`, then a row.
 - A task's address, `/tasks/<id>`.
 - `kamar tasks` and `kamar task <id>` in a terminal.
 - `list_tasks` and `get_task` from a Claude Code session with kamar's plugin.
@@ -71,11 +72,10 @@ Preconditions:
   `"expect=.tk-where::verify-kamar-seed/demo" "expect=.tk-where::#7" "expect=.tk-band::Pull request #7 is a draft" "expect=.tk-band::Gates 1 of 1" "expect=.tk-band::1 finding unresolved" "expect=.tk-band::Open the pull request" "expect=.tk-tab.on::Summary" "expect=.tk-tabs::Reviewer 1 open" "expect=.tk-sum::What it did" "expect=.tk-sum-side::the comment still says hello"`.
   Without a click the page shows the band with its facts and buttons and Summary with what it did, its evidence and,
   in Pending, the minor finding with Fix / Not real.
-- **The tabs, by click and by address.** `$V browse task-tabs goto=/tasks/$D "click=.tk-tab:has-text(\"Reviewer\")" "url=/tasks/$D?tab=reviewer" "expect=.scroll::the comment still says hello" "expect=.scroll::the second greeting still says hello" "expect=.scroll::Gates" "click=.tk-tab:has-text(\"Session\")" "url=/tasks/$D?tab=session" "expect=.tk-session-side::Runs" "expect=.tk-session-side::greeting-in-two-places"`.
-  Reviewer has both rounds' findings and the gates; Session has the runs and the learned notes beside the thread.
-  On a phone (`VK_SIZE=390x844`) the band piles up, the row of tabs scrolls sideways to the open one, and Session
-  has `click=.tk-session-toggle` to open what goes with it.
-- **Old links.** `$V browse task-old-links "goto=/tasks/$D?tab=review&part=revisor" "expect=.tk-tab.on::Reviewer" "goto=/tasks/$D?tab=review&part=pruebas" "expect=.tk-tab.on::Proofs" "goto=/tasks/$D?tab=review&part=actividad" "expect=.tk-tab.on::Rounds" "goto=/tasks/$D?tab=review&part=mas" "expect=.tk-tab.on::Session"`.
+- **The tabs, by click and by address.** `$V browse task-tabs goto=/tasks/$D "click=.tk-tab:has-text(\"Reviewer\")" "url=/tasks/$D?tab=reviewer" "expect=.scroll::the comment still says hello" "expect=.scroll::the second greeting still says hello" "expect=.scroll::Gates" "click=.tk-tab:has-text(\"Summary\")" "url=/tasks/$D" "expect=.tk-sum::Runs" "expect=.tk-sum::greeting-in-two-places" "expect=.tk-sum::Go on in Claude Code"`.
+  Reviewer has both rounds' findings and the gates; Summary has the learned notes, the runs and how to go on.
+  On a phone (`VK_SIZE=390x844`) the band piles up and the row of tabs scrolls sideways to the open one.
+- **Old links.** `$V browse task-old-links "goto=/tasks/$D?tab=review&part=revisor" "expect=.tk-tab.on::Reviewer" "goto=/tasks/$D?tab=review&part=pruebas" "expect=.tk-tab.on::Proofs" "goto=/tasks/$D?tab=review&part=actividad" "expect=.tk-tab.on::Rounds" "goto=/tasks/$D?tab=review&part=mas" "expect=.tk-tab.on::Summary"`.
 - **From the Inbox.** `$V browse inbox-tabs goto=/ "wait=[data-ib]" "click=[data-ib]:has-text(\"Greet in Spanish\")" "click=a.ib-link[href*=\"tab=\"]" "expect=.tk-tab.on::Proofs"`,
   and `"click=[data-ib]:has-text(\"Greet with today\")" press=Enter "expect=.tk-tab.on::Reviewer"`: «See in the task» of a
   pull request opens Proofs, and a task the reviewer stopped opens on Reviewer.
@@ -114,8 +114,9 @@ Preconditions:
 
 - The page's content scrolls inside `.scroll`: a `shot` shows the top only; use `scroll=<selector>` first for the lower
   part, or rely on the video.
-- Each tab renders only its own content: `.feed` is in Rounds, `.tk-sum` in Summary and `.tk-session-side` in
-  Session; `expect` on another tab does not find them. The band and the line under the title are on every tab.
+- Each tab renders only its own content: `.feed` is in Rounds, `.tk-sum` in Summary and `.tk-session` in Session;
+  `expect` on another tab does not find them. The title, its line and the tabs are on every tab; the band
+  only in Summary, and in a task that has not run yet, which has no tabs.
 - The activity folds what more a line has (what the agent said, a gate's output, an earlier review) in a closed
   `<details>`: `expect` reads only what shows, so click the line before expecting its text.
 - The seed has no GitHub: the CI and the merge buttons of an open pull request need its activity, so the band says

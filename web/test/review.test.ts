@@ -120,20 +120,6 @@ test("a proposal is approved whole, its tasks left waiting as the inbox's own bu
   assert.deepEqual(stepsOf(option("reject"), [p]), [{ call: "/proposals/p1/decide", body: { keep: [] }, item: "proposal:p1" }]);
 });
 
-test("a release is taken to prepare it, and looking opens its page", () => {
-  const r: Wait = {
-    key: "release:acme/web:3",
-    type: "releases",
-    repo: "acme/web",
-    kind: "release",
-    at: "",
-    pulls: [],
-    last: { repo: "acme/web", name: "v1", at: "", sha: "", pulls: [] } as never,
-  };
-  assert.deepEqual(stepsOf(option("prepare"), [r]), [{ call: "/next/acme/web/take", body: {}, item: "release:acme/web:3" }]);
-  assert.deepEqual(stepsOf(option("look"), [r]), [{ open: "/releases/next/acme/web", item: "release:acme/web:3" }]);
-});
-
 test("a batch taken apart is a decision for each, with its own options", () => {
   const waits = new Map([pull(1), pull(2, { state: "draft" })].map((w) => [w.key, w]));
   const batch: ReviewDecision = {

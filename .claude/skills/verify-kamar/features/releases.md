@@ -1,19 +1,18 @@
 # Releases
 
-Releases shows what reached production, repository by repository: each release with the pull requests it was the
-first to carry and why each was made, and a release's page with kamar's notes on it as a whole.
+What reached production, repository by repository: each release with the pull requests it was the first to carry and
+why each was made, and kamar's notes on a release as a whole. The app has no page for it: it is read from the terminal
+and from Claude Code, and `/releases` and its pages lead to Pull requests.
 
 ## Sub-features
 
-- `releases-current` shows what is in production now per repository and since when.
-- `releases-timeline` lists the releases, newest first, with their pull requests and why.
-- `release-notes` shows a release's notes: headline, summary and groups.
 - `releases-cli` lists them with `kamar releases`.
+- `releases-mcp` lists them with `list_releases`, with each release's pull requests and notes.
+- `releases-gone-from-app`: `/releases`, `/releases/<owner>/<name>/<tag>` and `/releases/next/<owner>/<name>` open
+  `/pulls`.
 
 ## How to get to it (user POV)
 
-- The rail's Releases, at `/releases`, then a release.
-- `/releases/<owner>/<name>/<tag>`.
 - `kamar releases`; `list_releases` from Claude Code.
 
 ## Driving it with verify-kamar
@@ -23,14 +22,12 @@ Preconditions:
 - A fresh launch with `$V doctor` all `ok`. The seed has `v0.2.0` of `verify-kamar-seed/demo`, a day old, with #6
   and notes headed `The greeting gets checked`.
 
-- **Releases.** `$V browse releases goto=/releases "expect=.scroll::v0.2.0" "expect=.scroll::In production since" "expect=.scroll::Add the test script" shot=list`.
-- **A release.** Continue with `"click=a[href=\"/releases/verify-kamar-seed/demo/v0.2.0\"]" url=/releases/verify-kamar-seed/demo/v0.2.0 "expect=.scroll::The greeting gets checked" "expect=.scroll::A test script for the greeting" shot=release`.
 - **Terminal.** `$V cli releases -- kamar releases` prints `verify-kamar-seed/demo v0.2.0` with `#6 Add the test
   script (teammate)` and its why.
 - **MCP.** `$V mcp releases list_releases '{"repo":"demo"}'` returns v0.2.0 with pull request 6.
+- **Gone from the app.** `$V browse releases-gone goto=/releases url=/pulls "expect=.topbar::Pull requests" shot=redirect`.
 
 ## Gotchas
 
-- Writing a release's notes runs an agent: the double gives an empty answer, so asking for notes from the page proves
-  the request, not the notes. The seed's notes are already written.
+- Writing a release's notes runs an agent: the double gives an empty answer. The seed's notes are already written.
 - A release only gets new pull requests from `kamar sync`, which reads GitHub: not available here.

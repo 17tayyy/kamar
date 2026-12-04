@@ -169,13 +169,6 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
         why: "its brief found decisions of this pull request that wait for the user's answer, on its page",
         summary: w.decisions.questions.map((q) => q.decision.what).join(" · "),
       };
-    case "release":
-      return {
-        ...base,
-        title: `next release of ${w.repo}`,
-        summary: w.pulls.map((p) => `#${p.pull.split("#")[1]} ${p.title}`).join("; "),
-        facts: [`${w.pulls.length} merged since ${w.last.name}`, ...(w.stopped ? ["its deploy stops: " + w.stopped] : []), ...(w.holder ? ["held by " + w.holder] : [])],
-      };
   }
 }
 
@@ -261,9 +254,7 @@ export function stepsOf(o: ReviewOption, targets: Target[], text = "", method = 
         out.push({ call: "/settings/repos/suggestion", body: { source: w.setup.source, action: "accept" }, item: w.key });
         break;
       case "prepare":
-        if (w.kind !== "release" || !w.repo) throw new Error("prepare:" + w.key);
-        out.push({ call: `/next/${w.repo}/take`, body: {}, item: w.key });
-        break;
+        throw new Error("prepare:" + w.key);
       case "look":
         out.push({ open: pathOf(w), item: w.key });
         break;
@@ -288,8 +279,6 @@ export function pathOf(w: Target): string {
       return "/?type=questions";
     case "setup":
       return "/settings/repos";
-    case "release":
-      return "/releases/next/" + w.repo;
     case "decisions":
       return pullPath(w.decisions.pull);
     case "chat":
@@ -428,8 +417,6 @@ export function titleOf(w: Target): string {
       return w.proposal.why;
     case "setup":
       return w.setup.repo;
-    case "release":
-      return w.repo || "";
     case "decisions":
       return w.decisions.title;
     case "chat":

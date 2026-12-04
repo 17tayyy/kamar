@@ -544,7 +544,6 @@ function subOf(d: ReviewDecision, waits: Map<string, Wait>): string {
   const w = ws[0];
   if (!w) return "";
   if (w.kind === "pull") return [w.pull.task ? "" : w.pull.author, tn("inboxReview.lines", w.pull.additions + w.pull.deletions)].filter(Boolean).join(" · ");
-  if (w.kind === "release") return tn("inboxReview.releasePulls", w.pulls.length);
   return t(("inboxReview.kind." + w.kind) as Key);
 }
 
