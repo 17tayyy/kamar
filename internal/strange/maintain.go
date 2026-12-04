@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +30,7 @@ import (
 
 // Kamar keeps the user's brain true: it checks each note against what it cites, in kamar's clones of the user's
 // repositories, in Linear and among the notes, and has an agent draft the fix of a note that no longer holds. The
-// fixes reach the user as a card, and only those they approve are written.
+// reviewer of the notes settles the fixes, and those it leaves reach the user as a card.
 
 // BrainCheck is how the brain stood when kamar last checked it, and what came of the fixes of its notes, by path.
 type BrainCheck struct {
@@ -50,8 +49,8 @@ type Fixed struct {
 	At time.Time `json:"at"`
 }
 
-// BrainFix is what came of having an agent look at a note: a fix proposed on a card, the note holding as it is, or
-// the agent unable to tell, with why. Key is the version of the note and the findings it looked at: it does not
+// BrainFix is what came of having an agent look at a note: a fix proposed on a card, kept or dropped by the reviewer
+// of the notes, the note holding as it is, or the agent unable to tell, with why. Key is the version of the note and the findings it looked at: it does not
 // look again at the same.
 type BrainFix struct {
 	At       time.Time `json:"at"`
@@ -64,6 +63,8 @@ type BrainFix struct {
 // Outcomes of a fix.
 const (
 	FixProposed = "proposed"
+	FixKept     = "kept"
+	FixDropped  = "dropped"
 	FixHolds    = "holds"
 	FixUnclear  = "unclear"
 	FixFailed   = "failed"
@@ -256,24 +257,8 @@ func (t linearTracker) Issues(ctx context.Context, ids []string) (map[string]che
 
 // FixesLeft is how many fixes of notes an agent may still draft today.
 func (s *Strange) FixesLeft() int {
-	_, used := s.fixesToday()
+	_, used := s.dayCount(brainFixesFlag)
 	return max(s.Config.Get().Brain.Fixes()-used, 0)
-}
-
-func (s *Strange) fixesToday() (string, int) {
-	today := s.local().Format("2006-01-02")
-	v, _, _ := s.Store.Flag(brainFixesFlag)
-	day, n, _ := strings.Cut(v, " ")
-	if day != today {
-		return today, 0
-	}
-	used, _ := strconv.Atoi(n)
-	return today, used
-}
-
-func (s *Strange) countFix() {
-	day, used := s.fixesToday()
-	_ = s.Store.SetFlag(brainFixesFlag, day+" "+strconv.Itoa(used+1))
 }
 
 // ErrNothingToFix marks a note the last check found nothing wrong with, or that an agent already looked at as it is.
@@ -282,8 +267,9 @@ var ErrNothingToFix = errors.New("nothing to fix")
 // FixBrain has an agent look at up to max of the notes the last check found wrong, or at the note at only, and
 // proposes on one card the fixes and the notes that hold as they are. Each look counts towards the fixes of the day.
 // Without only, it looks only at the notes that contradict what they cite, the ones that may be out of date waiting
-// for the user, and skips those an agent already looked at as they are now. It returns the proposal, when it made
-// one, and how many notes an agent looked at.
+// for the user, and skips those an agent already looked at as they are now; the reviewer of the notes settles what it
+// drafts, and only what it leaves goes on the card. It returns the proposal, when it made one, and how many notes an
+// agent looked at.
 func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Proposal, int, error) {
 	s.brainMu.Lock()
 	defer s.brainMu.Unlock()
@@ -296,6 +282,11 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 	}, only == "")
 	if only != "" && looked == 0 {
 		return store.Proposal{}, 0, ErrNothingToFix
+	}
+	if only == "" {
+		var done []judged
+		items, done = s.settle(ctx, items)
+		markSettled(&bc, done, "")
 	}
 	var proposal store.Proposal
 	if len(items) > 0 {
@@ -310,7 +301,7 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 			}
 		}
 		var err error
-		if proposal, err = s.Store.Propose(store.Proposal{Why: why, Items: items}); err != nil {
+		if proposal, err = s.propose(store.Proposal{Why: why, Items: items}); err != nil {
 			return proposal, looked, err
 		}
 		markProposed(&bc, items, proposal.ID)
@@ -356,7 +347,7 @@ func (s *Strange) fixNotes(ctx context.Context, bc *BrainCheck, max int, count b
 		}
 		looked++
 		if count {
-			s.countFix()
+			s.countDay(brainFixesFlag, 1)
 		}
 		item, fix := s.fixNote(ctx, file, byNote[p])
 		fix.At, fix.Key = s.clock().UTC(), key
@@ -584,8 +575,9 @@ func isSha(s string) bool {
 	return true
 }
 
-// KeepBrain checks the brain every so often, and has an agent fix what it finds, as many notes a day as the user
-// allows, until ctx ends. It waits first, for kamar to bring its clones up to date.
+// KeepBrain checks the brain every so often, has an agent fix what it finds and the reviewer of the notes settle what
+// waits for the user, as many notes a day as the user allows, until ctx ends. It waits first, for kamar to bring its
+// clones up to date.
 func (s *Strange) KeepBrain(ctx context.Context, every time.Duration) {
 	wait := 2 * time.Minute
 	for {
@@ -607,6 +599,11 @@ func (s *Strange) KeepBrain(ctx context.Context, every time.Duration) {
 		if left := s.FixesLeft(); left > 0 {
 			if _, _, err := s.FixBrain(ctx, left, ""); err != nil && ctx.Err() == nil {
 				log.Printf("fixing the brain: %v", err)
+			}
+		}
+		if left := s.ReviewsLeft(); left > 0 && (s.Held == nil || s.Held() == "") {
+			if _, err := s.ReviewWaiting(ctx, left); err != nil && ctx.Err() == nil && !errors.Is(err, ErrLibrarianBusy) {
+				log.Printf("reviewing what waits for the user: %v", err)
 			}
 		}
 	}

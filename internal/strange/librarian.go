@@ -30,8 +30,8 @@ import (
 // Kamar's librarian keeps each shelf of the brain once a day, in small changes. What is mechanical it writes on its
 // own, each kind as one operation of the history, to undo: the notes' keys, the descriptions of the notes given often
 // and never used, archiving what nobody used in weeks, the order of the index's lists by use, and the shelf's map.
-// What changes what a note says it proposes on a card: merging the notes on one subject, fixing the notes to review and
-// rewriting the notes of state.
+// What changes what a note says it puts to the reviewer of the notes, and proposes on a card what that leaves: merging
+// the notes on one subject, fixing the notes to review and rewriting the notes of state.
 
 // LibrarianRun is what the librarian did one time it ran, shelf by shelf.
 type LibrarianRun struct {
@@ -47,8 +47,9 @@ type LibrarianRun struct {
 
 // ShelfKept is what the librarian did on a shelf: the notes it gave keys, those whose description it rewrote, those it
 // archived, by their path before, how many subjects its map has, how many preferences the core of its index has and how
-// many notes it lists as the ones the sessions read most, when it wrote them, the operations it wrote, and the card with what it
-// proposes, with how many merges, fixes and notes of state it holds.
+// many notes it lists as the ones the sessions read most, when it wrote them, the operations it wrote, the notes the
+// reviewer of the notes approved changes to, which kamar wrote, and those whose change it dropped, and the card with
+// what it proposes, with how many merges, fixes and notes of state it holds.
 type ShelfKept struct {
 	Shelf     string   `json:"shelf"`
 	Keys      []string `json:"keys,omitempty"`
@@ -58,6 +59,8 @@ type ShelfKept struct {
 	Core      int      `json:"core,omitempty"`
 	Read      int      `json:"read,omitempty"`
 	Ops       []string `json:"ops,omitempty"`
+	Reviewed  []string `json:"reviewed,omitempty"`
+	Dropped   []string `json:"dropped,omitempty"`
 	Proposal  string   `json:"proposal,omitempty"`
 	Merges    int      `json:"merges,omitempty"`
 	Fixes     int      `json:"fixes,omitempty"`
@@ -67,7 +70,7 @@ type ShelfKept struct {
 
 // Did says whether the librarian changed or proposed anything on the shelf.
 func (k ShelfKept) Did() bool {
-	return len(k.Keys)+len(k.Described)+len(k.Archived)+k.Topics+k.Core+k.Read+k.Merges+k.Fixes+k.States+len(k.Failed) > 0
+	return len(k.Keys)+len(k.Described)+len(k.Archived)+k.Topics+k.Core+k.Read+len(k.Reviewed)+len(k.Dropped)+k.Merges+k.Fixes+k.States+len(k.Failed) > 0
 }
 
 // librarianState is what the librarian keeps from one run to the next: the day it last ran on its own, the version of
@@ -148,12 +151,7 @@ type librarianNote struct {
 	n    *note.Note
 }
 
-func (l librarianNote) kind() note.Kind {
-	if l.n.Kind != "" {
-		return l.n.Kind
-	}
-	return note.KindOf(l.n.ClaudeType())
-}
+func (l librarianNote) kind() note.Kind { return kindOf(l.n) }
 
 // ErrLibrarianBusy marks a run of the librarian asked for while one runs.
 var ErrLibrarianBusy = errors.New("the librarian is already at work")
@@ -311,31 +309,65 @@ func (s *Strange) keepShelf(ctx context.Context, ls *librarianState, shelf strin
 	propose := (left + 1) / 2
 	var items []store.Item
 	fixes := s.fixShelf(ctx, shelf, &propose)
-	kept.Fixes = len(fixes)
 	items = append(items, fixes...)
-	for _, m := range s.mergeShelf(ctx, ls, notes, &propose) {
-		kept.Merges++
+	merges := s.mergeShelf(ctx, ls, notes, &propose)
+	for _, m := range merges {
 		items = append(items, m...)
 	}
 	states := s.stateShelf(ctx, ls, notes, &propose)
-	kept.States = len(states)
 	items = append(items, states...)
 	left -= (left+1)/2 - propose
 	if len(items) > 0 {
-		p, err := s.Store.Propose(store.Proposal{Why: s.librarianWhy(shelf, kept), Items: items})
-		if err != nil {
-			fail("proposing", err)
-		} else {
-			kept.Proposal = p.ID
-			if len(fixes) > 0 {
-				s.brainMu.Lock()
-				bc := s.BrainChecked()
-				markProposed(&bc, fixes, p.ID)
-				if err := s.saveBrainCheck(bc); err != nil {
-					fail("keeping the fixes' card", err)
-				}
-				s.brainMu.Unlock()
+		waiting, done := s.settle(ctx, items)
+		waits := map[string]bool{}
+		for _, it := range waiting {
+			waits[it.Path] = true
+		}
+		for _, j := range done {
+			if j.kept {
+				kept.Ops = append(kept.Ops, j.ops...)
+				kept.Reviewed = append(kept.Reviewed, j.items[0].Path)
+			} else {
+				kept.Dropped = append(kept.Dropped, j.items[0].Path)
 			}
+		}
+		for _, it := range fixes {
+			if waits[it.Path] {
+				kept.Fixes++
+			}
+		}
+		for _, m := range merges {
+			if waits[m[0].Path] {
+				kept.Merges++
+			}
+		}
+		for _, it := range states {
+			if waits[it.Path] {
+				kept.States++
+			}
+		}
+		var p store.Proposal
+		var err error
+		if len(waiting) > 0 {
+			if p, err = s.propose(store.Proposal{Why: s.librarianWhy(shelf, kept), Items: waiting}); err != nil {
+				fail("proposing", err)
+			}
+			kept.Proposal = p.ID
+		}
+		if len(fixes) > 0 {
+			s.brainMu.Lock()
+			bc := s.BrainChecked()
+			markSettled(&bc, done, "")
+			if p.ID != "" {
+				markProposed(&bc, waiting, p.ID)
+			}
+			if err := s.saveBrainCheck(bc); err != nil {
+				fail("keeping the fixes' card", err)
+			}
+			s.brainMu.Unlock()
+		}
+		if len(kept.Reviewed) > 0 {
+			notes = s.reread(notes)
 		}
 	}
 
@@ -843,11 +875,7 @@ func groupKey(group []librarianNote) (string, string) {
 
 // tellsState says whether a note tells how work stands: a note of kind project, or one whose text reads as state.
 func tellsState(n *note.Note) bool {
-	k := n.Kind
-	if k == "" {
-		k = note.KindOf(n.ClaudeType())
-	}
-	return k == note.Project || note.State(n) != ""
+	return kindOf(n) == note.Project || note.State(n) != ""
 }
 
 const stateSchema = `{"type":"object","properties":{"verdict":{"type":"string","enum":["rewrite","archive"]},` +

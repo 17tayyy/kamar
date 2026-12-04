@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -292,12 +293,69 @@ const (
 	keepRetry2   = `{"name":"retry-cap","keep":true,"why":"true"}`
 )
 
-func TestALessonAlmostLikeANoteWaitsAsAChangeToItNotAsANewNote(t *testing.T) {
-	s, _ := setup(t)
-	// What learning decided: an update of the note of the brain on the subject.
-	updated := `{"name":"deploy","description":"Deploys on tags and on main","kind":"decision","body":"Tags, and main too.",` +
+// keptByReviewer says that the latest version of the note at p is one the reviewer of the notes wrote, which the brain's
+// history undoes back to was.
+func keptByReviewer(t *testing.T, s *Strange, p, was string) {
+	t.Helper()
+	seq, err := s.Store.BrainLatest(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _ := s.Store.BrainVersion(seq)
+	if v.Machine != "reviewer" || !strings.HasPrefix(v.Op, OpReviewed+":") {
+		t.Errorf("%s was written by %s in %s, not by the reviewer", p, v.Machine, v.Op)
+	}
+	if _, err := (memory.Brain{Store: s.Store}).Undo(seq, "PC"); err != nil {
+		t.Fatalf("undoing the change from the history: %v", err)
+	}
+	if f, _ := s.Store.BrainFile(p); string(f.Content) != was {
+		t.Errorf("undone, %s reads:\n%s", p, f.Content)
+	}
+}
+
+const (
+	// updated is what learning decided: an update of the note of the brain on the subject.
+	updated = `{"name":"deploy","description":"Deploys on tags and on main","kind":"decision","body":"Tags, and main too.",` +
 		`"sources":["file:api/deploy.yml"],"action":"update","target":"projects/api/deploy.md","why":"the brain has it; main is new"}`
+	// almost is what learning did not weigh, but the brain finds on the subject of a note it has.
+	almost = `{"name":"tag-deploys","description":"Deploys run on tags","kind":"decision","body":"Tags deploy, and nothing else.","sources":["file:api/deploy.yml"]}`
+)
+
+func TestAChangeToANoteTheReviewerApprovesIsKeptAndTheHistoryUndoesIt(t *testing.T) {
+	s, _ := setup(t)
 	task := reviewed(t, s, updated, `{"name":"deploy","keep":true,"why":"main deploys too."}`, false)
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("a change the reviewer approved waits for the user: %+v", ps)
+	}
+	if f, _ := s.Store.BrainFile("projects/api/deploy.md"); !strings.Contains(string(f.Content), "Tags, and main too.") {
+		t.Errorf("the change was not written:\n%s", f.Content)
+	}
+	if got := learnedOf(t, s, task.ID)["deploy"]; got.Outcome != store.NoteKept || got.Path != "projects/api/deploy.md" || got.Why != "main deploys too." {
+		t.Errorf("what came of the update = %+v", got)
+	}
+	keptByReviewer(t, s, "projects/api/deploy.md", deployNote)
+
+	s2, _ := setup(t)
+	task = reviewed(t, s2, almost, `{"name":"tag-deploys","keep":true,"why":"True."}`, false)
+	if _, err := s2.Store.BrainFile("projects/api/tag-deploys.md"); err == nil {
+		t.Error("a lesson almost like a note went in as a new note")
+	}
+	if f, _ := s2.Store.BrainFile("projects/api/deploy.md"); !strings.Contains(string(f.Content), "Tags.\n\nTags deploy, and nothing else.") ||
+		!strings.Contains(string(f.Content), "file:api/deploy.yml") {
+		t.Errorf("the lesson was not kept as what it adds to the note on its subject:\n%s", f.Content)
+	}
+	if ps, _ := s2.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("what it adds waits for the user: %+v", ps)
+	}
+	if got := learnedOf(t, s2, task.ID)["tag-deploys"]; got.Outcome != store.NoteKept || got.Path != "projects/api/deploy.md" {
+		t.Errorf("what came of the lesson = %+v", got)
+	}
+	keptByReviewer(t, s2, "projects/api/deploy.md", deployNote)
+}
+
+func TestAChangeToANoteNobodyJudgedWaitsAsAChangeToIt(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, updated, "", false)
 	ps, _ := s.Store.PendingOf(task.ID)
 	if len(ps) != 1 || len(ps[0].Items) != 1 {
 		t.Fatalf("what waits for the user: %+v", ps)
@@ -310,20 +368,16 @@ func TestALessonAlmostLikeANoteWaitsAsAChangeToItNotAsANewNote(t *testing.T) {
 		t.Errorf("what came of the update = %+v", got)
 	}
 
-	// What learning did not weigh, but the brain finds on the subject of a note it has.
 	s2, _ := setup(t)
-	almost := `{"name":"tag-deploys","description":"Deploys run on tags","kind":"decision","body":"Tags deploy, and nothing else.","sources":["file:api/deploy.yml"]}`
-	task = reviewed(t, s2, almost, `{"name":"tag-deploys","keep":true,"why":"True."}`, false)
+	task = reviewed(t, s2, almost, `{"name":"tag-deploys","keep":true,"why":"True."}`, true)
 	if _, err := s2.Store.BrainFile("projects/api/tag-deploys.md"); err == nil {
 		t.Error("a lesson almost like a note went in as a new note")
 	}
 	ps, _ = s2.Store.PendingOf(task.ID)
 	if len(ps) != 1 || len(ps[0].Items) != 1 {
-		t.Fatalf("what waits for the user: %+v", ps)
+		t.Fatalf("with the setting off, what waits for the user: %+v", ps)
 	}
-	it := ps[0].Items[0]
-	if it.Path != "projects/api/deploy.md" || !strings.Contains(it.Note, "name: deploy\n") || !strings.Contains(it.Note, "Tags.\n\nTags deploy, and nothing else.") ||
-		!strings.Contains(it.Note, "file:api/deploy.yml") {
+	if it := ps[0].Items[0]; it.Path != "projects/api/deploy.md" || !strings.Contains(it.Note, "Tags.\n\nTags deploy, and nothing else.") {
 		t.Errorf("the lesson is not a change to the note on its subject: %+v\n%s", it, it.Note)
 	}
 	if got := learnedOf(t, s2, task.ID)["tag-deploys"]; got.Reason != store.WaitsChange || got.Path != "projects/api/deploy.md" {

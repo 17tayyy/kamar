@@ -119,6 +119,8 @@ type Item struct {
 	// After, on a note it archives, is the note an item before it in the same proposal rewrites to take its place: it
 	// is archived only once that one is written, in the same approval.
 	After string `json:"after,omitempty"`
+	// Mine, on a note, says it keeps what the user decided themselves, which only they approve.
+	Mine bool `json:"mine,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
 	// names of its labels. URL is the issue kamar created, once approved.
 	Title  string   `json:"title,omitempty"`
@@ -456,6 +458,71 @@ func (s *Store) ReplacePending(p Proposal, replaced []string) (Proposal, error) 
 	return p, tx.Commit()
 }
 
+// Prune takes out of the pending proposals each item out says goes, with by the proposal that takes its place, and
+// the items that archive a note after one that goes. A proposal left with no items is superseded, by the proposal that
+// took the place of the last item it lost, so that the user never decides it. It returns how many it superseded.
+func (s *Store) Prune(out func(p Proposal, i int) (by string, gone bool)) (int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT `+proposalColumns+` FROM proposals WHERE state = ? ORDER BY created_at, rowid`, Pending)
+	if err != nil {
+		return 0, err
+	}
+	var ps []Proposal
+	for rows.Next() {
+		p, err := scanProposal(rows)
+		if err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ps = append(ps, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, p := range ps {
+		var left []Item
+		gone := map[string]bool{}
+		replaced := ""
+		for i, it := range p.Items {
+			by, drop := out(p, i)
+			if !drop {
+				left = append(left, it)
+				continue
+			}
+			if it.Path != "" {
+				gone[it.Path] = true
+			}
+			replaced = by
+		}
+		if len(left) == len(p.Items) {
+			continue
+		}
+		left = slices.DeleteFunc(left, func(it Item) bool { return it.After != "" && gone[it.After] })
+		if len(left) == 0 {
+			if _, err := tx.Exec(`UPDATE proposals SET state = ?, replaced_by = ?, decided_at = ? WHERE id = ? AND state = ?`,
+				Superseded, replaced, stamp(time.Now()), p.ID, Pending); err != nil {
+				return 0, err
+			}
+			n++
+			continue
+		}
+		items, err := json.Marshal(left)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`UPDATE proposals SET items = ? WHERE id = ? AND state = ?`, string(items), p.ID, Pending); err != nil {
+			return 0, err
+		}
+	}
+	return n, tx.Commit()
+}
+
 // SetProposalTask names the task of a proposal that had none.
 func (s *Store) SetProposalTask(id, task string) error {
 	res, err := s.db.Exec(`UPDATE proposals SET task = ? WHERE id = ? AND task = ''`, task, id)
@@ -539,7 +606,7 @@ func (s *Store) Version() (string, error) {
 			COALESCE(MAX(edited), '') FROM tasks) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM conversations) || '|' ||
 		(SELECT COUNT(*) FROM messages) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') FROM proposals) || '|' ||
+		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') || ':' || COALESCE(SUM(LENGTH(items)), 0) FROM proposals) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') || ':' || COALESCE(SUM(LENGTH(brief_sha)), 0) FROM pulls) || '|' ||
 		(SELECT COUNT(*) FROM releases) || '|' ||
 		(SELECT COALESCE(MAX(updated_at), '') FROM usage) || '|' ||
