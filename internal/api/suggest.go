@@ -2,17 +2,15 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/repos"
 )
 
 // An agent reads a repository kamar follows and proposes how to ready its worktrees and what its changes must pass,
@@ -20,30 +18,14 @@ import (
 // repository that has neither.
 
 // suggestion is what the agent proposed for a repository, and where it stands.
-type suggestion struct {
-	State  string              `json:"state"` // detecting, ready, failed, dismissed or applied
-	Setup  string              `json:"setup,omitempty"`
-	Gates  []factory.SetupGate `json:"gates,omitempty"`
-	Verify string              `json:"verify,omitempty"`
-	Notes  string              `json:"notes,omitempty"`
-	Error  string              `json:"error,omitempty"`
-	At     time.Time           `json:"at"`
-}
-
-func suggestKey(source string) string { return "suggest:" + source }
+type suggestion = repos.Suggestion
 
 func (s *Server) suggestionOf(source string) (suggestion, bool) {
-	raw, _, err := s.Store.Flag(suggestKey(source))
-	var sg suggestion
-	if err != nil || raw == "" || json.Unmarshal([]byte(raw), &sg) != nil {
-		return sg, false
-	}
-	return sg, true
+	return repos.SuggestionOf(s.Store, source)
 }
 
 func (s *Server) setSuggestion(source string, sg suggestion) {
-	raw, _ := json.Marshal(sg)
-	if err := s.Store.SetFlag(suggestKey(source), string(raw)); err != nil {
+	if err := repos.SetSuggestion(s.Store, source, sg); err != nil {
 		log.Printf("keeping the suggestion for %s: %v", source, err)
 	}
 	s.Hub.Publish(Event{Type: "changed"})
@@ -79,6 +61,9 @@ func (s *Server) detect(ctx context.Context, rp config.Repo) {
 	}
 	s.setSuggestion(rp.Source, suggestion{State: "ready", Setup: got.Setup, Gates: got.Gates, Verify: got.Verify, Notes: got.Notes, At: time.Now().UTC()})
 }
+
+// DetectLater has the agent read a repository and propose for it, without waiting for it.
+func (s *Server) DetectLater(rp config.Repo) { s.detectLater(rp) }
 
 func (s *Server) detectLater(rp config.Repo) {
 	base := s.ctx
@@ -160,53 +145,17 @@ func (s *Server) decideSuggestion(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	sg, ok := s.suggestionOf(in.Source)
-	if !ok || sg.State != "ready" {
-		fail(w, http.StatusNotFound, errors.New("there is no proposal for that repository"))
+	sg, err := repos.Decide(s.Config, s.Store, repos.Decision{Source: in.Source, Action: in.Action, Setup: in.Setup, Gates: in.Gates, Verify: in.Verify})
+	switch {
+	case errors.Is(err, repos.ErrNoSuggestion):
+		fail(w, http.StatusNotFound, err)
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	switch in.Action {
-	case "dismiss":
-		sg.State = "dismissed"
-		s.setSuggestion(in.Source, sg)
-		reply(w, http.StatusOK, map[string]any{"state": sg.State})
-	case "accept":
-		setup, verify := sg.Setup, sg.Verify
-		if in.Setup != nil {
-			setup = strings.TrimSpace(*in.Setup)
-		}
-		if in.Verify != nil {
-			verify = strings.TrimSpace(*in.Verify)
-		}
-		gates := in.Gates
-		if gates == nil {
-			for _, g := range sg.Gates {
-				gates = append(gates, g.Spec())
-			}
-		}
-		if err := s.Config.Update(func(c *config.Config) error {
-			i := slices.IndexFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == in.Source })
-			if i < 0 {
-				return errors.New("kamar no longer follows that repository")
-			}
-			c.Repos[i].Setup, c.Repos[i].Verify = setup, verify
-			c.Repos[i].Gates = nil
-			for _, g := range gates {
-				if g = strings.TrimSpace(g); g != "" {
-					c.Repos[i].Gates = append(c.Repos[i].Gates, g)
-				}
-			}
-			return nil
-		}); err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
-		sg.State = "applied"
-		s.setSuggestion(in.Source, sg)
-		reply(w, http.StatusOK, map[string]any{"state": sg.State})
-	default:
-		fail(w, http.StatusBadRequest, errors.New("accept or dismiss"))
-	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"state": sg.State})
 }
 
 // suggestionLine is a proposal ready for the user, with the repository it is for.

@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -68,7 +69,8 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			s := &mcp.Server{Decide: st.Decide, Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"),
 				Watching: func(session string) bool { return watchRunning(session, time.Now()) },
 				Data:     k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
-				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}
+				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
+				Reach:   reachRepo}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
@@ -114,4 +116,15 @@ func bridge(ctx context.Context, in io.Reader, out io.Writer, ask func(context.C
 	}
 	wg.Wait()
 	return scanner.Err()
+}
+
+// reachRepo checks that this computer's GitHub access reaches a repository being added, and says the login of the
+// user's own account on GitHub.
+func reachRepo(ctx context.Context, r github.Repo) (string, error) {
+	token, _ := github.TokenFor(r.Owner)
+	if err := repos.Reach(ctx, r, token, ""); err != nil {
+		return "", err
+	}
+	login, _ := github.Client{Token: token}.User(ctx)
+	return login, nil
 }

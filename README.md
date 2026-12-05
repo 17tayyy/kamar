@@ -175,6 +175,10 @@ notify:
   reaches your kamar server. Its `strange` skill delegates the way kamar's agents need: ready
   tasks only, shown to you before they are queued. It also keeps Claude Code's memory in the
   brain. Without the plugin, `claude mcp add --scope user kamar -- kamar mcp` adds the tools.
+- A session can also add a repository (a GitHub one kamar's access reaches, or a checkout on the
+  server) and set its gates, setup, base branch or project, or accept the setup kamar proposed,
+  with `list_repos`, `add_repo` and `edit_repo`, each change once you agree to it; removing a
+  repository, its secrets and its automerge stay in Settings.
 - Each Claude Code session hears only of the tasks it queued or chose to follow: `kamar watch`,
   run from the session, prints a line when one of them is done, asks you something, stops
   short or is cancelled, and nothing for the rounds in between. `--task`, `--repo`,
