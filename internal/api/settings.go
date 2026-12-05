@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/settings"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
@@ -135,7 +136,7 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 			v.Repos[i].Visibility = seen[v.Repos[i].GitHub]
 			v.Repos[i].Last = last[r.Source]
 			v.Repos[i].ShipsOnMerge = c.ShipsOnMerge(r, v.Repos[i].GitHub)
-			if sg, ok := s.suggestionOf(r.Source); ok && (sg.State == "ready" || sg.State == "detecting" || sg.State == "failed") {
+			if sg, ok := s.suggestionOf(r.Source); ok && sg.Pending() {
 				v.Repos[i].Suggestion = &sg
 			}
 		}()
@@ -246,14 +247,7 @@ func describe(ctx context.Context, r config.Repo, data string) repoSetting {
 }
 
 // shown writes a path in the home folder from ~/.
-func shown(path string) string {
-	if home, err := os.UserHomeDir(); err == nil {
-		if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
-			return "~/" + filepath.ToSlash(rest)
-		}
-	}
-	return path
-}
+func shown(path string) string { return repos.Shown(path) }
 
 func (s *Server) keyNow(ctx context.Context, name string, k Key) keyView {
 	path, err := k.File()
@@ -517,35 +511,6 @@ func (s *Server) readKey(name string) string {
 	return token
 }
 
-// source reads a repository the user typed or picked: a GitHub URL, or a checkout on this machine.
-func source(in string) (string, error) {
-	in = strings.TrimSpace(in)
-	if in == "" {
-		return "", errors.New("say which repository: a folder on this machine or a GitHub URL")
-	}
-	if gr, ok := github.ParseRemote(in); ok {
-		return gr.CloneURL(), nil
-	}
-	if strings.Contains(in, "://") || strings.HasPrefix(in, "git@") {
-		return "", fmt.Errorf("%s is not a GitHub repository: add the folder of its checkout instead", in)
-	}
-	if rest, ok := strings.CutPrefix(in, "~/"); ok {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		in = filepath.Join(home, rest)
-	}
-	if !filepath.IsAbs(in) {
-		return "", fmt.Errorf("%s: write the folder's full path, or start it with ~/", in)
-	}
-	in = filepath.Clean(in)
-	if !repo.IsCheckout(in) {
-		return "", fmt.Errorf("%s is not a git checkout", shown(in))
-	}
-	return in, nil
-}
-
 func (s *Server) addRepos(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Sources []string `json:"sources"`
@@ -556,7 +521,7 @@ func (s *Server) addRepos(w http.ResponseWriter, r *http.Request) {
 	}
 	var sources []string
 	for _, raw := range in.Sources {
-		src, err := source(raw)
+		src, err := repos.Source(raw)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return
@@ -564,46 +529,40 @@ func (s *Server) addRepos(w http.ResponseWriter, r *http.Request) {
 		sources = append(sources, src)
 	}
 	login := ""
-	for _, src := range sources {
-		if _, ok := github.ParseRemote(src); ok {
-			if token := s.githubToken(); token != "" {
-				login, _ = github.Client{Token: token, API: s.GitHubAPI}.User(r.Context())
-			}
-			break
-		}
+	if slices.ContainsFunc(sources, func(src string) bool { _, ok := github.ParseRemote(src); return ok }) {
+		login = s.githubLogin(r.Context())
 	}
-	var added []config.Repo
-	s.changeSettings(w, r, func(c *config.Config) error {
-		added = nil
-		for _, src := range sources {
-			if !slices.ContainsFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == src }) {
-				rp := config.Repo{Source: src, Project: projectFor(c, src, login)}
-				c.Repos = append(c.Repos, rp)
-				added = append(added, rp)
-			}
-		}
-		return nil
-	})
+	added, err := repos.Add(s.Config, sources, login)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
 	// A new repository gets a proposal of how to ready its worktrees and check its changes, for the user to accept.
 	for _, rp := range added {
 		s.detectLater(rp)
 	}
 }
 
-// projectFor is the project a new repository goes to: for one on GitHub, its own when it is the user's and its
-// owner's otherwise, as an organization's; for a checkout, the folder it is in under the home folder. A project of
-// that name with other capitals keeps its own.
-func projectFor(c *config.Config, src, login string) string {
-	name := defaultProject(src)
-	if gr, ok := github.ParseRemote(src); ok && login != "" && !strings.EqualFold(gr.Owner, login) {
-		name = gr.Owner
+// githubLogin is the login of the account of kamar's own GitHub token, or empty when it has none or GitHub does not
+// say.
+func (s *Server) githubLogin(ctx context.Context) string {
+	token := s.githubToken()
+	if token == "" {
+		return ""
 	}
-	for _, rp := range c.Repos {
-		if p := rp.InProject(); strings.EqualFold(p, name) {
-			return p
-		}
+	login, _ := github.Client{Token: token, API: s.GitHubAPI}.User(ctx)
+	return login
+}
+
+// ReachRepo checks that kamar's GitHub access reaches a repository the user is adding, with the token its tasks would
+// use, and says the login of the user's own account on GitHub, for the project the repository goes to.
+func (s *Server) ReachRepo(ctx context.Context, r github.Repo) (string, error) {
+	if err := repos.Reach(ctx, r, s.tokenFor(ctx, r.CloneURL()), s.GitHubAPI); err != nil {
+		return "", err
 	}
-	return name
+	return s.githubLogin(ctx), nil
 }
 
 func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
@@ -619,24 +578,13 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.changeSettings(w, r, func(c *config.Config) error {
-		i := slices.IndexFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == in.Source })
-		if i < 0 {
-			return fmt.Errorf("%s is not one of kamar's repositories", shown(in.Source))
+		// The repository's settings that come always replace what kamar.yaml has, empty or not.
+		if err := (repos.Edit{Source: in.Source, Gates: &in.Gates, Setup: &in.Setup, Base: &in.Base, Project: &in.Project}).Apply(c); err != nil {
+			return err
 		}
-		var gates []string
-		for _, g := range in.Gates {
-			if g = strings.TrimSpace(g); g != "" {
-				gates = append(gates, g)
-			}
-		}
+		i, _ := repos.Index(c, in.Source)
 		trim := strings.TrimSpace
-		if p := trim(in.Project); p != "" {
-			c.Repos[i].Project = p
-		}
-		c.Repos[i].Base = trim(in.Base)
 		c.Repos[i].Briefs = trim(in.Briefs)
-		c.Repos[i].Gates = gates
-		c.Repos[i].Setup = strings.TrimSpace(in.Setup)
 		// Keeping a worktree ready and its dependency files change only when they come, as from an app older than them.
 		if in.Ready != nil {
 			c.Repos[i].Ready = nil
@@ -733,19 +681,6 @@ func nonEmpty(lines []string) []string {
 		}
 	}
 	return out
-}
-
-// defaultProject names the project of a new repository after the folder it lives in under the home folder, such as
-// Acme for ~/Acme/api, or after the repository itself, such as kamar for ~/kamar.
-func defaultProject(src string) string {
-	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(src) {
-		if rel, err := filepath.Rel(home, src); err == nil && !strings.HasPrefix(rel, "..") {
-			if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) > 1 {
-				return parts[0]
-			}
-		}
-	}
-	return repo.Name(src)
 }
 
 // saveProject renames a project, moving its repositories, digests and conversations, or sets who its commits are by.

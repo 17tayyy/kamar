@@ -12,6 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/push"
+	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -171,8 +172,7 @@ func TestSummaryCountsAsTheInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
-	raw, _ := json.Marshal(suggestion{State: "ready", Setup: "make", At: at})
-	st.SetFlag(suggestKey("/code/api"), string(raw))
+	repos.SetSuggestion(st, "/code/api", suggestion{State: "ready", Setup: "make", At: at})
 	asks, err := st.Add(store.Task{Source: "/code/api", Text: "Weekly review", State: store.Backlog, Start: store.Ask, Schedule: "s1"})
 	if err != nil {
 		t.Fatal(err)
