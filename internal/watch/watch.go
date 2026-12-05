@@ -115,7 +115,7 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 			w.Closed(ctx, task)
 		}
 	}
-	if public || verr != nil {
+	if factory.WritesPublic(r.Public, func() (bool, error) { return public, verr }) {
 		if err := w.publicTexts(ctx, gr, client); err != nil {
 			return err
 		}

@@ -99,6 +99,9 @@ type ClaimedTask struct {
 	MCP []config.MCPServer `json:"mcp_servers"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
 	NoFixes bool `json:"no_fixes,omitempty"`
+	// Public says its repository is marked public, so that what kamar writes in it is for anyone to read whatever
+	// GitHub says.
+	Public bool `json:"public,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves"`

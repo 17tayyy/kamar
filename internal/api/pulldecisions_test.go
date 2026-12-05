@@ -231,6 +231,27 @@ func TestADraftOnAPublicRepositoryCarriesNothingOfTheBrain(t *testing.T) {
 	}
 }
 
+func TestADraftOnAPrivateRepositoryMarkedPublicCarriesNothingOfTheBrain(t *testing.T) {
+	k, _ := decisionsKit(t)
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: "https://github.com/acme/web", Public: true})
+		return nil
+	})
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	if !pq.Public {
+		t.Error("the questions do not say the comment is for anyone to read")
+	}
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID, `{"option":2}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Draft == "" ||
+		strings.Contains(a.Draft, "greetings-in-lowercase") || strings.Contains(a.Draft, "rest of the product") {
+		t.Errorf("the draft on a private repository marked public = %d %q", code, a.Draft)
+	}
+	if code, body := k.do("GET", "/api/decisions", ""); code != http.StatusOK || !strings.Contains(body, `"public":true`) || strings.Contains(body, `"public":false`) {
+		t.Errorf("the decisions waiting = %d %s", code, body)
+	}
+}
+
 func TestChangingADecisionOfAKamarTaskHasItsAgentChangeIt(t *testing.T) {
 	k, reviews := decisionsKit(t)
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})

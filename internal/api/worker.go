@@ -107,6 +107,9 @@ type ClaimedTask struct {
 	Verify string `json:"verify,omitempty"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
 	NoFixes bool `json:"no_fixes,omitempty"`
+	// Public says its repository is marked public, so that what kamar writes in it is for anyone to read whatever
+	// GitHub says.
+	Public bool `json:"public,omitempty"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
@@ -322,6 +325,7 @@ func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 		for _, rp := range c.Repos {
 			if rp.Source == t.Source {
 				ct.NoFixes = !rp.LinksFixes()
+				ct.Public = rp.Public
 			}
 		}
 		agents := c.AgentRuns()

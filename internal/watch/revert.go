@@ -88,8 +88,7 @@ func (w *Watcher) Revert(ctx context.Context, name string, number int, reason st
 	if err != nil {
 		return github.Opened{}, err
 	}
-	public, verr := client.Public(ctx, gr)
-	public = public || verr != nil
+	public := factory.WritesPublic(r.Public, func() (bool, error) { return client.Public(ctx, gr) })
 
 	branch, err := w.revertBranch(ctx, client, gr, number)
 	if err != nil {

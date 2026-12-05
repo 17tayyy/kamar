@@ -136,6 +136,19 @@ notify:
           env:
             API_KEY: ${DOCS_KEY}
   ```
+- On a public repository, where anyone can read its pull requests, kamar writes nothing
+  internal there: a task's branch is `change/<token>`, with a Linear issue in front if it has
+  one, and names neither the task nor kamar; its pull request has a neutral description in
+  English its agent writes, and its checks, but not the task's text nor a link to kamar; its
+  commits carry no `Task:`; the pull request that undoes a merge says only what it undoes and
+  why; and a draft comment on a pull request's decision carries nothing of the brain. Kamar
+  asks GitHub each time, and a repository it cannot tell of counts as public. A private one
+  you are about to open goes the same way, whatever GitHub says, with `public: true` under it
+  in `kamar.yaml`, "Write as public" in its settings or `public` in `edit_repo`: mark it
+  before opening it. The open pull requests of its tasks then get a title and text for anyone
+  to read, once; their branches and commits, and what was merged or closed, stay as they
+  were, and a task whose branch was made before waits for you instead of pushing more.
+  Briefing pull requests on its own still goes by what GitHub says.
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
   done with the proof of each point, what stays out and what is decided. It shows on the
@@ -176,7 +189,8 @@ notify:
   tasks only, shown to you before they are queued. It also keeps Claude Code's memory in the
   brain. Without the plugin, `claude mcp add --scope user kamar -- kamar mcp` adds the tools.
 - A session can also add a repository (a GitHub one kamar's access reaches, or a checkout on the
-  server) and set its gates, setup, base branch or project, or accept the setup kamar proposed,
+  server) and set its gates, setup, base branch or project, mark it public, or accept the setup
+  kamar proposed,
   with `list_repos`, `add_repo` and `edit_repo`, each change once you agree to it; removing a
   repository, its secrets and its automerge stay in Settings.
 - Each Claude Code session hears only of the tasks it queued or chose to follow: `kamar watch`,

@@ -43,6 +43,9 @@ type Task struct {
 	OnEvent func(agent.Event)
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, for a repository whose issues link otherwise.
 	NoFixes bool
+	// MarkedPublic says kamar.yaml marks the task's repository public: its branch, commits and pull request are for
+	// anyone to read, whatever GitHub says, as WritesPublic decides.
+	MarkedPublic bool
 	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start, and
 	// NotePaths the notes it names, by path.
 	Notes     string
@@ -164,13 +167,14 @@ type Factory struct {
 	WaitPlan func(ctx context.Context, until time.Time) error
 }
 
-// public says whether what kamar writes in the source's repository, its task's branch and commits, anyone may read.
-func (f Factory) public(ctx context.Context, source string) bool {
-	if f.Visibility == nil {
-		return false
+// public says whether what kamar writes in the task's repository, its branch and commits, anyone may read, as
+// WritesPublic decides with what Visibility says.
+func (f Factory) public(ctx context.Context, t Task) bool {
+	var onGitHub func() (bool, error)
+	if f.Visibility != nil {
+		onGitHub = func() (bool, error) { return f.Visibility(ctx, t.Source) }
 	}
-	public, err := f.Visibility(ctx, source)
-	return err != nil || public
+	return WritesPublic(t.MarkedPublic, onGitHub)
 }
 
 func (f Factory) address() string {
@@ -996,7 +1000,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		return r, err
 	}
 	if session != "" && ctx.Err() == nil && r.Publishable() {
-		public, template := f.public(ctx, t.Source), prTemplate(r.Worktree.Dir)
+		public, template := f.public(ctx, t), prTemplate(r.Worktree.Dir)
 		if public || template != "" {
 			if lastEvidence == "" && len(r.Rounds) > 0 {
 				lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
@@ -1451,7 +1455,7 @@ const (
 // a branch for anyone to read when its repository is public, which it reports. It takes the worktree this computer
 // kept ready for the task's base when there is one, and then reports the setup, when it need not run again.
 func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree, bool, *gates.Outcome, error) {
-	public := f.public(ctx, t.Source)
+	public := f.public(ctx, t)
 	branch := BranchOf(id, t.Issue)
 	if public {
 		branch = PublicBranchOf(id, t.Issue)

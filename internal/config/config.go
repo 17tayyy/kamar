@@ -1013,6 +1013,11 @@ type Repo struct {
 	// Fixes, unless false, has the pull request of a task with an issue end its description with "Fixes <issue>", for
 	// GitHub to close it on merge. Off where the issue is linked otherwise, as Linear does by the branch's name.
 	Fixes *bool `yaml:"fixes,omitempty" json:"fixes,omitempty"`
+	// Public has kamar write on GitHub for anyone to read in the repository, whatever GitHub says of it: its tasks'
+	// branches, commits and pull requests, its reverts and the drafts of its decisions, as on a public repository. It is
+	// for a repository about to be opened, so that nothing it is not meant to show stays in it. What depends on who may
+	// read it or open pull requests in it, such as briefing them on its own, still goes by what GitHub says.
+	Public bool `yaml:"public,omitempty" json:"public,omitempty"`
 }
 
 // MCPServer is an MCP server the agents of a repository's tasks may use: one reached by HTTP at URL (MCPHTTP), or one
