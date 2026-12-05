@@ -160,6 +160,27 @@ func TestEditRepoChangesOnlyWhatItGets(t *testing.T) {
 	}
 }
 
+func TestEditRepoMarksARepositoryPublic(t *testing.T) {
+	s := reposWorld(t)
+	var got struct{ Before, After repoSettings }
+	callOK(t, s, "edit_repo", `{"repo":"acme/api","public":true}`, &got)
+	if got.Before.Public || !got.After.Public || !s.Config.Get().Repos[0].Public {
+		t.Errorf("marking it public: %+v, kamar.yaml says %v", got, s.Config.Get().Repos[0].Public)
+	}
+	rp := s.Config.Get().Repos[0]
+	if rp.Setup != "make deps" || rp.Base != "main" || len(rp.Gates) != 2 {
+		t.Errorf("marking it public changed the rest: %+v", rp)
+	}
+	callOK(t, s, "edit_repo", `{"repo":"acme/api","setup":"make"}`, &got)
+	if !s.Config.Get().Repos[0].Public {
+		t.Error("changing its setup unmarked it")
+	}
+	callOK(t, s, "edit_repo", `{"repo":"acme/api","public":false}`, &got)
+	if !got.Before.Public || got.After.Public || s.Config.Get().Repos[0].Public {
+		t.Errorf("unmarking it: %+v", got)
+	}
+}
+
 func TestEditRepoAcceptsTheProposalKamarDetected(t *testing.T) {
 	s := reposWorld(t)
 	if err := repos.SetSuggestion(s.Store, src, repos.Suggestion{State: "ready", Setup: "uv sync", Verify: "open it",

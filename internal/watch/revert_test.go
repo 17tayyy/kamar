@@ -274,6 +274,29 @@ func TestOnAPublicRepositoryTheUndoSaysNothingOfKamarOrTheTask(t *testing.T) {
 	}
 }
 
+func TestOnAPrivateRepositoryMarkedPublicTheUndoSaysNothingOfKamarOrTheTask(t *testing.T) {
+	w := newUndoWorld(t)
+	w.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src, Public: true}}})
+	w.watcher.Factory.Language = func() string { return "español" }
+	w.watcher.Factory.Address = func() string { return "https://kamar.example.com" }
+	if _, err := w.watcher.Revert(context.Background(), "acme/api", 7, "Rompe los reintentos."); err != nil {
+		t.Fatal(err)
+	}
+	pr := w.opened[0]
+	text := strings.ToLower(pr.Title + "\n" + pr.Head + "\n" + pr.Body)
+	for _, leak := range []string{"kamar", strings.ToLower(w.taskID), "example.com", "deshace"} {
+		if strings.Contains(text, leak) {
+			t.Errorf("the pull request of a repository marked public says %q:\n%s", leak, text)
+		}
+	}
+	if !strings.Contains(pr.Body, "Reverts #7") || !strings.Contains(pr.Body, "Rompe los reintentos.") {
+		t.Errorf("body:\n%s", pr.Body)
+	}
+	if log := git(t, w.src, "log", "-1", "--format=%an %ae%n%B", "revert-7"); strings.Contains(strings.ToLower(log), w.taskID) {
+		t.Errorf("the commit names the task:\n%s", log)
+	}
+}
+
 func TestOnAPrivateRepositoryTheUndoSpeaksTheUsersLanguageAndLinksTheTask(t *testing.T) {
 	w := newUndoWorld(t)
 	w.watcher.Factory.Language = func() string { return "español" }

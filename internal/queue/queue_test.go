@@ -752,6 +752,44 @@ func TestARepositoryWithoutFixesOpensItsPullRequestWithoutIt(t *testing.T) {
 	}
 }
 
+func TestATaskOfAPrivateRepositoryMarkedPublicIsPublishedForAnyoneToRead(t *testing.T) {
+	for _, marked := range []bool{true, false} {
+		s, f := setup(t, `echo done > done.txt`)
+		f.Address = func() string { return "https://kamar.example.com" }
+		f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
+		p := &fakePublisher{}
+		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
+			PublicFor: func(string) bool { return marked }}
+		task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Add done.txt for Acme", WantsPR: true})
+		s.Start(task.ID)
+		if _, err := e.Run(context.Background(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := s.Get(task.ID)
+		var r factory.Report
+		json.Unmarshal(got.Report, &r)
+		commits := git(t, r.Worktree.Dir, "log", "--format=%B", "origin/main..HEAD")
+		t.Logf("marked %v: pushed %s, opened on %s with\n%s\ncommits:\n%s", marked, p.branch, p.prHead, p.body, commits)
+		if p.opened != 1 || r.Public != marked {
+			t.Fatalf("marked %v: opened %d, report public %v", marked, p.opened, r.Public)
+		}
+		if !marked {
+			if !strings.HasPrefix(p.branch, "kamar/") || !strings.Contains(p.body, "Add done.txt for Acme") || !strings.Contains(commits, "Task:") {
+				t.Errorf("not marked, the task is not published as before")
+			}
+			continue
+		}
+		if !strings.HasPrefix(p.branch, "change/") || p.prHead != p.branch {
+			t.Errorf("pushed %q, opened on %q", p.branch, p.prHead)
+		}
+		for _, leak := range []string{"Acme", "Add done.txt", task.ID, "kamar", "example.com", "Fixes", "Task:"} {
+			if strings.Contains(p.body, leak) || strings.Contains(p.branch, leak) || strings.Contains(commits, leak) {
+				t.Errorf("the pull request, its branch or its commits say %q", leak)
+			}
+		}
+	}
+}
+
 func mustRead(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

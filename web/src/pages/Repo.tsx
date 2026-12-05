@@ -39,6 +39,7 @@ type RepoBody = Pick<RepoSetting, "source" | "project" | "base" | "gates" | "set
   automerge_protected: string[];
   ready: boolean;
   fixes: boolean;
+  public: boolean;
   deps: string[];
   mcp_servers: McpServer[];
 };
@@ -52,6 +53,7 @@ function bodyOf(r: RepoSetting): RepoBody {
     setup: r.setup || "",
     ready: r.ready !== false,
     fixes: r.fixes !== false,
+    public: r.public === true,
     deps: r.deps || [],
     verify: r.verify || "",
     linear: r.linear,
@@ -293,6 +295,9 @@ function General({ r, s, put }: { r: RepoSetting; s: SettingsData; put: Put }) {
         </Field>
         <Field label={t("repo.fixes")} desc={t("repo.fixesDesc")}>
           <input type="checkbox" className="check" checked={r.fixes !== false} onChange={(e) => put({ fixes: e.target.checked })} />
+        </Field>
+        <Field label={t("repo.public")} desc={r.visibility === "public" ? t("repo.publicOnGitHub") : t("repo.publicDesc")}>
+          <input type="checkbox" className="check" checked={r.public === true} onChange={(e) => put({ public: e.target.checked })} />
         </Field>
         <Field
           label={t("settings.briefs")}

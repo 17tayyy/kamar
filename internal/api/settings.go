@@ -572,6 +572,8 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		AutoMerge          *string   `json:"automerge"`
 		AutoMergeProtected *[]string `json:"automerge_protected"`
 		AutoMergeLines     *int      `json:"automerge_lines"`
+		// Marking it public changes only when it comes, as from an app older than it.
+		Public *bool `json:"public"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -579,7 +581,7 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	s.changeSettings(w, r, func(c *config.Config) error {
 		// The repository's settings that come always replace what kamar.yaml has, empty or not.
-		if err := (repos.Edit{Source: in.Source, Gates: &in.Gates, Setup: &in.Setup, Base: &in.Base, Project: &in.Project}).Apply(c); err != nil {
+		if err := (repos.Edit{Source: in.Source, Gates: &in.Gates, Setup: &in.Setup, Base: &in.Base, Project: &in.Project, Public: in.Public}).Apply(c); err != nil {
 			return err
 		}
 		i, _ := repos.Index(c, in.Source)

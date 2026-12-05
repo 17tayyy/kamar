@@ -52,7 +52,7 @@ func init() {
 		tool{
 			Name:  "edit_repo",
 			Title: "Change a repository's settings",
-			Description: "Change a repository's gates, setup, base branch or project, as Settings › Repositories in kamar's app does " +
+			Description: "Change a repository's gates, setup, base branch, project or whether it is marked public, as Settings › Repositories in kamar's app does " +
 				"and with the same checks, or accept or dismiss the setup and gates kamar's agent proposed for it. Only what " +
 				"you pass changes: the rest of its settings stay as they are. Before calling it, show the user the repository, " +
 				"each setting as it is now and as it will be, and change it only once they agree; never on your own. It " +
@@ -64,6 +64,10 @@ func init() {
 				"setup":   str("The command that readies a new worktree of it, such as installing its dependencies; empty for none."),
 				"base":    str("The branch its tasks start from and their pull requests go to; empty for its default branch."),
 				"project": str("The project it belongs to, one of those list_repos shows or a new one."),
+				"public": boolean("true marks it public: kamar writes on GitHub in it for anyone to read, " +
+					"whatever GitHub says, as it does on a public repository: its tasks' branches named change/..., a neutral " +
+					"description in English with nothing of the task nor a link to kamar, and commits without the task. Mark it " +
+					"before opening a private repository. false goes back to GitHub saying whether it is public."),
 				"proposal": enum("accept applies the setup and gates kamar's agent proposed, as list_repos shows them; dismiss "+
 					"drops them. What else you pass changes on top of an accepted proposal.", "accept", "dismiss"),
 			}),
@@ -97,12 +101,15 @@ type repoSettings struct {
 	Base    string     `json:"base"`
 	Setup   string     `json:"setup"`
 	Gates   []repoGate `json:"gates"`
+	// Public says kamar.yaml marks it public, so that kamar writes on GitHub in it for anyone to read.
+	Public bool `json:"public"`
 	// Proposal is what kamar's agent proposed for its setup and gates, while it is not decided.
 	Proposal *repoProposal `json:"proposal,omitempty"`
 }
 
 func (s *Server) settingsOf(ctx context.Context, rp config.Repo) repoSettings {
-	v := repoSettings{Repo: s.repoOf(ctx, rp.Source), Source: rp.Source, Project: rp.InProject(), Base: rp.Base, Setup: rp.Setup, Gates: []repoGate{}}
+	v := repoSettings{Repo: s.repoOf(ctx, rp.Source), Source: rp.Source, Project: rp.InProject(), Base: rp.Base, Setup: rp.Setup, Gates: []repoGate{},
+		Public: rp.Public}
 	for i, g := range gates.Parse(rp.Gates) {
 		v.Gates = append(v.Gates, repoGate{Name: g.Name, Command: strings.TrimSpace(g.Command), Paths: g.Paths, Spec: rp.Gates[i]})
 	}
@@ -187,6 +194,7 @@ func editRepo(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		Setup    *string   `json:"setup"`
 		Base     *string   `json:"base"`
 		Project  *string   `json:"project"`
+		Public   *bool     `json:"public"`
 		Proposal string    `json:"proposal"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -196,9 +204,9 @@ func editRepo(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	edit := repos.Edit{Source: rp.Source, Gates: a.Gates, Setup: a.Setup, Base: a.Base, Project: a.Project}
+	edit := repos.Edit{Source: rp.Source, Gates: a.Gates, Setup: a.Setup, Base: a.Base, Project: a.Project, Public: a.Public}
 	if a.Proposal == "" && edit == (repos.Edit{Source: rp.Source}) {
-		return nil, errors.New("say what to change: gates, setup, base, project or proposal")
+		return nil, errors.New("say what to change: gates, setup, base, project, public or proposal")
 	}
 	before := s.settingsOf(ctx, rp)
 	if a.Proposal != "" {

@@ -63,9 +63,30 @@ func (s *Server) decisionNotes(ctx context.Context, repo string) []memory.Decisi
 	return s.Strange.DecisionNotes(ctx, repo)
 }
 
-func (s *Server) public(repo string) bool {
+// publicFor says, by "owner/name", whether the draft of a comment on a pull request of a repository is for anyone to
+// read, as factory.WritesPublic decides: when kamar.yaml marks the repository public, or else unless kamar read that it
+// is private on GitHub.
+func (s *Server) publicFor(ctx context.Context) func(repo string) bool {
 	seen, _ := s.Store.Visibilities()
-	return seen[repo] != "private"
+	marked := map[string]bool{}
+	if s.Config != nil {
+		for _, rp := range s.Config.Get().Repos {
+			if !rp.Public {
+				continue
+			}
+			if u, err := github.Upstream(ctx, rp.Source); err == nil {
+				marked[u.String()] = true
+			}
+		}
+	}
+	return func(repo string) bool {
+		return factory.WritesPublic(marked[repo], func() (bool, error) {
+			if v, ok := seen[repo]; ok {
+				return v == "public", nil
+			}
+			return false, errors.New("kamar has not read its visibility from GitHub")
+		})
+	}
 }
 
 // pullDecisions are the questions about the decisions of a pull request.
@@ -85,7 +106,7 @@ func (s *Server) pullDecisions(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, s.questionsOf(r.Context(), p, answers[fmt.Sprintf("%s#%d", p.Repo, number)], s.public(p.Repo)))
+	reply(w, http.StatusOK, s.questionsOf(r.Context(), p, answers[fmt.Sprintf("%s#%d", p.Repo, number)], s.publicFor(r.Context())(p.Repo)))
 }
 
 // openDecisions are the pull requests with decisions that wait for the user, for the inbox: open pull requests with
@@ -118,14 +139,14 @@ func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) 
 	if err != nil {
 		return nil, err
 	}
-	seen, _ := s.Store.Visibilities()
+	public := s.publicFor(ctx)
 	out := []pullQuestions{}
 	for _, p := range pulls {
 		k := fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number)
 		if !p.Pull.Open() && len(answers[k]) == 0 {
 			continue
 		}
-		pq := s.questionsOf(ctx, p, answers[k], seen[p.Repo] != "private")
+		pq := s.questionsOf(ctx, p, answers[k], public(p.Repo))
 		var open []watch.Question
 		for _, q := range pq.Questions {
 			if q.Open() && (p.Pull.Open() || q.Answer != nil && q.Answer.Drafted()) {
@@ -180,7 +201,7 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	public := s.public(p.Repo)
+	public := s.publicFor(r.Context())(p.Repo)
 	var q *watch.Question
 	for _, x := range s.questionsOf(r.Context(), p, answers[k], public).Questions {
 		if x.ID == r.PathValue("id") {

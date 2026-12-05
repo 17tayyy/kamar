@@ -152,6 +152,10 @@ const en = {
   "repo.fixes": "Close the issue on merge",
   "repo.fixesDesc":
     "The pull request of a task with an issue ends with «Fixes <issue>», and merging it closes the issue. Turn it off when the issue is linked otherwise, as Linear does by the branch's name.",
+  "repo.public": "Write as public",
+  "repo.publicDesc":
+    "What kamar writes on GitHub in this repository is for anyone to read, as on a public one, whatever GitHub says: branches named change/…, a neutral description in English without the task nor a link to kamar, and commits without the task. Turn it on before opening the repository.",
+  "repo.publicOnGitHub": "GitHub says this repository is public, so kamar already writes in it for anyone to read. Turned on, it still does if the repository goes private.",
   "repo.deps": "Dependency files",
   "repo.depsDesc":
     "One per line: when the base changes one of these, a ready worktree runs the setup again. A name matches in any folder and a path with / from the root; * matches within a name. Empty: the usual lock files.",
@@ -2888,6 +2892,11 @@ const es: Record<Key, string> = {
   "repo.fixes": "Cerrar la issue al mergear",
   "repo.fixesDesc":
     "El PR de una tarea con issue acaba con «Fixes <issue>», y al mergearlo se cierra la issue. Apágalo cuando la issue se enlaza de otra forma, como hace Linear por el nombre de la rama.",
+  "repo.public": "Escribir como público",
+  "repo.publicDesc":
+    "Lo que kamar escribe en GitHub en este repo es para que lo lea cualquiera, como en uno público, diga lo que diga GitHub: ramas change/…, una descripción neutra en inglés sin la tarea ni el enlace a kamar, y commits sin la tarea. Enciéndelo antes de abrir el repo.",
+  "repo.publicOnGitHub":
+    "GitHub dice que este repo es público, así que kamar ya escribe en él para que lo lea cualquiera. Encendido, lo sigue haciendo aunque el repo pase a privado.",
   "repo.deps": "Ficheros de dependencias",
   "repo.depsDesc":
     "Uno por línea: cuando la base cambia uno de ellos, el worktree preparado vuelve a pasar el setup. Un nombre vale en cualquier carpeta y una ruta con / desde la raíz; * vale dentro de un nombre. Vacío: los ficheros de bloqueo de siempre.",

@@ -136,7 +136,7 @@ func open() (*kamar, error) {
 func (k *kamar) Close() error { return k.store.Close() }
 
 func (k *kamar) exec(f factory.Factory) queue.Exec {
-	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), FixesFor: fixesFor}
+	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), FixesFor: fixesFor, PublicFor: publicFor}
 }
 
 // fixesFor says whether the pull request of a task of source with an issue says "Fixes <issue>", as kamar.yaml says
@@ -152,6 +152,21 @@ func fixesFor(source string) bool {
 		}
 	}
 	return true
+}
+
+// publicFor says whether kamar.yaml marks the repository of source public now, so that what kamar writes in it is for
+// anyone to read whatever GitHub says.
+func publicFor(source string) bool {
+	c, err := config.Load()
+	if err != nil {
+		return false
+	}
+	for _, rp := range c.Repos {
+		if rp.Source == source {
+			return rp.Public
+		}
+	}
+	return false
 }
 
 // githubAccess is how kamar reaches GitHub: its token, read each time so that one saved in the apps counts at once,
