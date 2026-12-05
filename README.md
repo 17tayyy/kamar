@@ -145,9 +145,9 @@ notify:
   asks GitHub each time, and a repository it cannot tell of counts as public. A private one
   you are about to open goes the same way, whatever GitHub says, with `public: true` under it
   in `kamar.yaml`, "Write as public" in its settings or `public` in `edit_repo`: mark it
-  before opening it. The open pull requests of its tasks then get a title and text for anyone
-  to read, once; their branches and commits, and what was merged or closed, stay as they
-  were, and a task whose branch was made before waits for you instead of pushing more.
+  before opening it: what kamar wrote there before stays as it was, and a task whose branch
+  was made before waits for you instead of pushing more. Once GitHub says the repository is
+  public, kamar rewrites the title and text of its tasks' open pull requests, once.
   Briefing pull requests on its own still goes by what GitHub says.
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
