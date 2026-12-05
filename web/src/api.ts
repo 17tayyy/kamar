@@ -672,6 +672,8 @@ export interface RepoSetting {
   verify?: string;
   // fixes, when false, keeps "Fixes <issue>" out of the pull requests of the repository's tasks.
   fixes?: boolean;
+  // public marks the repository public for what kamar writes on GitHub in it, whatever GitHub says.
+  public?: boolean;
   suggestion?: import("./components/SetupSuggestion").Suggestion;
   linear: { team: string; project: string; started: string; review: string };
   // release.notify, when false, keeps kamar from telling about the repository's next release on its own.

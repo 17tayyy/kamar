@@ -69,6 +69,9 @@ type Exec struct {
 	// FixesFor, when set, says whether the pull request of a task of a repository with an issue says "Fixes <issue>";
 	// with none, it does.
 	FixesFor func(source string) bool
+	// PublicFor, when set, says whether kamar.yaml marks a task's repository public, so that what kamar writes in it is
+	// for anyone to read whatever GitHub says; with none, GitHub alone decides.
+	PublicFor func(source string) bool
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -159,7 +162,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 	}
 	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan,
-		ReportOnly: t.ReportOnly}
+		ReportOnly: t.ReportOnly, MarkedPublic: e.markedPublic(t.Source)}
 	ft.Planned = func(text string) {
 		t.Text = text
 		if err := e.record().SetPlanned(t.ID, text); err != nil {
@@ -456,7 +459,12 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 // prTask is the task as its pull request needs it.
 func (e Exec) prTask(t store.Task) factory.Task {
 	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates,
-		NoFixes: e.FixesFor != nil && !e.FixesFor(t.Source)}
+		NoFixes: e.FixesFor != nil && !e.FixesFor(t.Source), MarkedPublic: e.markedPublic(t.Source)}
+}
+
+// markedPublic says whether kamar.yaml marks the repository of source public.
+func (e Exec) markedPublic(source string) bool {
+	return e.PublicFor != nil && e.PublicFor(source)
 }
 
 // update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, and
@@ -471,11 +479,11 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (strin
 	if err != nil {
 		return r.PRText, err
 	}
-	public := factory.PublicOn(ctx, p)
+	task := e.prTask(t)
+	public := factory.PublicOn(ctx, p, task.MarkedPublic)
 	ed, ok := p.(interface {
 		EditPR(ctx context.Context, number int, pr github.PR) error
 	})
-	task := e.prTask(t)
 	if public && !r.Public {
 		// The branch shows the task: its new commits stay here, but its pull request's title and text are rewritten
 		// for anyone to read.

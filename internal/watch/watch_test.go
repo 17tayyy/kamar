@@ -576,6 +576,8 @@ func TestAPullRequestOpenedBeforeItsRepositoryWasPublicIsRewrittenOnce(t *testin
 	for _, public := range []bool{true, false} {
 		w := newWorld(t)
 		w.public = public
+		// Marking the private repository public in kamar.yaml does not rewrite what kamar already wrote there.
+		w.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src, Public: true}}})
 		report := `{"ID":"` + w.taskID + `","Worktree":{"Dir":"/w","Branch":"kamar/` + w.taskID + `","Base":"origin/main"},` +
 			`"Commits":["Retry the webhooks"],"Rounds":[{"Number":1,"Agent":{"Text":"Done for Bob."},` +
 			`"Gates":[{"Gate":{"Name":"test","Command":"go test ./..."},"OK":true}]}]}`

@@ -12,6 +12,11 @@ import (
 // publicTask runs a task of a Linear issue whose agent commits its change and leaves part of it uncommitted, on a
 // repository visibility says of, and publishes it on p.
 func publicTask(t *testing.T, visibility func(context.Context, string) (bool, error), p *fakePublisher) (Report, Task) {
+	return markedTask(t, visibility, p, false)
+}
+
+// markedTask is publicTask on a repository kamar.yaml marks public, or not.
+func markedTask(t *testing.T, visibility func(context.Context, string) (bool, error), p *fakePublisher, marked bool) (Report, Task) {
 	t.Helper()
 	fk := newFake(t)
 	fk.set(t, "implementer", `echo hello >> README.md && git commit --quiet -am "Greet readers in the README" && echo more > left.txt`)
@@ -19,7 +24,7 @@ func publicTask(t *testing.T, visibility func(context.Context, string) (bool, er
 	f.Address = func() string { return "https://kamar.example.com" }
 	f.Visibility = visibility
 	task := Task{ID: "c0ffee12", Issue: "ENG-7", Source: source(t), Text: "Make the README say hello\n\nAcme's onboarding needs it, as Bob said.",
-		Gates: []gates.Gate{{Name: "readme", Command: "grep -q hello README.md"}}}
+		Gates: []gates.Gate{{Name: "readme", Command: "grep -q hello README.md"}}, MarkedPublic: marked}
 	r, err := f.Run(context.Background(), task)
 	if err != nil || !r.Done() {
 		t.Fatalf("report = %+v, %v", r, err)
@@ -75,6 +80,52 @@ func TestATaskOnAPublicRepositoryNamesNothingInternal(t *testing.T) {
 	}
 }
 
+func TestAPrivateRepositoryMarkedPublicNamesNothingInternal(t *testing.T) {
+	p := &fakePublisher{}
+	asked := 0
+	r, task := markedTask(t, func(context.Context, string) (bool, error) { asked++; return false, nil }, p, true)
+	if !r.Public || r.Description != "The README now greets its readers." {
+		t.Fatalf("report: public %v, description %q", r.Public, r.Description)
+	}
+	if asked != 0 {
+		t.Errorf("kamar asked GitHub %d times about a repository marked public", asked)
+	}
+	internal(t, "title", p.pr.Title, task)
+	internal(t, "description", p.pr.Body, task)
+	internal(t, "branch", p.pushed, task)
+	messages := git(t, r.Worktree.Dir, "log", "--format=%B", "origin/main..HEAD")
+	internal(t, "commits", messages, task)
+	if want := "The README now greets its readers.\n\n## Checks\n\n- readme: passed\n"; p.pr.Body != want {
+		t.Errorf("the description:\n%s\nwant:\n%s", p.pr.Body, want)
+	}
+	if want := PublicBranchOf(task.ID, task.Issue); p.pushed != want || p.pr.Head != want || !strings.HasPrefix(want, "change/") {
+		t.Errorf("pushed %q with head %q, want %q", p.pushed, p.pr.Head, want)
+	}
+	if !PublicOn(context.Background(), p, true) || PublicOn(context.Background(), p, false) {
+		t.Error("PublicOn does not go by the mark before GitHub")
+	}
+}
+
+func TestWritesPublicGoesByTheMarkThenGitHub(t *testing.T) {
+	says := func(public bool, err error) func() (bool, error) { return func() (bool, error) { return public, err } }
+	for _, c := range []struct {
+		marked   bool
+		onGitHub func() (bool, error)
+		want     bool
+	}{
+		{true, says(false, nil), true},
+		{true, nil, true},
+		{false, says(false, nil), false},
+		{false, says(true, nil), true},
+		{false, says(false, errors.New("github: 502")), true},
+		{false, nil, false},
+	} {
+		if got := WritesPublic(c.marked, c.onGitHub); got != c.want {
+			t.Errorf("WritesPublic(%v, %v) = %v", c.marked, c.onGitHub != nil, got)
+		}
+	}
+}
+
 func TestARepositoryOfUnknownVisibilityIsPublic(t *testing.T) {
 	p := &fakePublisher{unknown: true}
 	r, task := publicTask(t, func(context.Context, string) (bool, error) { return false, errors.New("github: 502") }, p)
@@ -89,7 +140,7 @@ func TestARepositoryOfUnknownVisibilityIsPublic(t *testing.T) {
 
 	// A publisher that cannot say whether its repository is public publishes for anyone to read.
 	var open struct{ Publisher }
-	if !PublicOn(context.Background(), open) {
+	if !PublicOn(context.Background(), open, false) {
 		t.Error("a publisher with no visibility counts as private")
 	}
 }

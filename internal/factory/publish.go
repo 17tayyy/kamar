@@ -96,7 +96,7 @@ func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher)
 	if !r.Publishable() {
 		return github.Opened{}, "", ErrNotDone
 	}
-	public := PublicOn(ctx, p)
+	public := PublicOn(ctx, p, t.MarkedPublic)
 	if public && !r.Public {
 		return github.Opened{}, "", ErrMadePrivate
 	}
@@ -111,16 +111,34 @@ func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher)
 	return opened, written, err
 }
 
-// PublicOn says whether anyone may read what kamar writes through p: when its repository is public, as GitHub says
-// now, or when p cannot tell.
-func PublicOn(ctx context.Context, p Publisher) bool {
-	v, ok := p.(interface {
-		Public(ctx context.Context) (bool, error)
+// PublicOn says whether anyone may read what kamar writes through p, as WritesPublic does with what p's repository's
+// GitHub says now: a p that cannot tell counts as public.
+func PublicOn(ctx context.Context, p Publisher, marked bool) bool {
+	return WritesPublic(marked, func() (bool, error) {
+		v, ok := p.(interface {
+			Public(ctx context.Context) (bool, error)
+		})
+		if !ok {
+			return true, nil
+		}
+		return v.Public(ctx)
 	})
-	if !ok {
+}
+
+// WritesPublic is the one place that says whether anyone may read what kamar writes on GitHub in a repository: its
+// tasks' branches, commits and pull requests, the pull requests that revert them and the drafts of the comments on
+// decisions. It is when kamar.yaml marks the repository public (marked), whatever GitHub says, as for one about to be
+// opened; or else when GitHub says it is public now, or cannot tell. onGitHub asks GitHub, only when marked does not
+// settle it; nil when kamar has no way to ask, which counts as private. What depends on who may really read the
+// repository or open pull requests in it, such as briefing them on its own, asks GitHub instead.
+func WritesPublic(marked bool, onGitHub func() (bool, error)) bool {
+	if marked {
 		return true
 	}
-	public, err := v.Public(ctx)
+	if onGitHub == nil {
+		return false
+	}
+	public, err := onGitHub()
 	return err != nil || public
 }
 

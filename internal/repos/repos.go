@@ -138,6 +138,8 @@ type Edit struct {
 	Setup   *string
 	Base    *string
 	Project *string
+	// Public, when set, marks the repository public for what kamar writes on GitHub, or unmarks it.
+	Public *bool
 }
 
 // Apply makes the change in c, for Config.Update. An empty project keeps the one the repository is in.
@@ -160,6 +162,9 @@ func (e Edit) Apply(c *config.Config) error {
 	}
 	if e.Setup != nil {
 		rp.Setup = strings.TrimSpace(*e.Setup)
+	}
+	if e.Public != nil {
+		rp.Public = *e.Public
 	}
 	return nil
 }

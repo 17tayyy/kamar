@@ -115,6 +115,8 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 			w.Closed(ctx, task)
 		}
 	}
+	// Only a repository GitHub says is public, or does not say, has the open pull requests of its tasks rewritten:
+	// marking one public in kamar.yaml changes what kamar writes from then on, not what it wrote before.
 	if public || verr != nil {
 		if err := w.publicTexts(ctx, gr, client); err != nil {
 			return err

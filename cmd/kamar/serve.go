@@ -193,6 +193,14 @@ func newServeCmd() *cobra.Command {
 				}
 				return true
 			}
+			w.Exec.PublicFor = func(source string) bool {
+				for _, rp := range cfg.Get().Repos {
+					if rp.Source == source {
+						return rp.Public
+					}
+				}
+				return false
+			}
 			w.Exec.VerifyFor = func(source string) string {
 				for _, rp := range cfg.Get().Repos {
 					if rp.Source == source {

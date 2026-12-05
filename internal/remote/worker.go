@@ -423,6 +423,7 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 	}
 	exec.Factory.Address = func() string { return w.address(ct) }
 	exec.FixesFor = func(string) bool { return !ct.NoFixes }
+	exec.PublicFor = func(string) bool { return ct.Public }
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.
 		fresh := func(ctx context.Context) string {
