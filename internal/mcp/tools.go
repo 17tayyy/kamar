@@ -2593,7 +2593,7 @@ func (s *Server) configured(ctx context.Context, ref string) (config.Repo, error
 		return config.Repo{}, fmt.Errorf("the project %s has no repositories", s.Project)
 	}
 	if len(repos) == 0 {
-		return config.Repo{}, errors.New("kamar has no repositories yet: the user adds them in kamar's Settings")
+		return config.Repo{}, errors.New("kamar has no repositories yet: add one with add_repo, once the user agrees, or in kamar's Settings")
 	}
 	var found []config.Repo
 	var names []string
@@ -2606,7 +2606,7 @@ func (s *Server) configured(ctx context.Context, ref string) (config.Repo, error
 	}
 	switch len(found) {
 	case 0:
-		return config.Repo{}, fmt.Errorf("%q is not one of kamar's repositories, which are %s; the user can add it in kamar's Settings", ref, strings.Join(names, ", "))
+		return config.Repo{}, fmt.Errorf("%q is not one of kamar's repositories, which are %s; add it with add_repo, once the user agrees, or in kamar's Settings", ref, strings.Join(names, ", "))
 	case 1:
 		return found[0], nil
 	}

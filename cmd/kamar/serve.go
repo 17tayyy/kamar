@@ -240,6 +240,7 @@ func newServeCmd() *cobra.Command {
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
 			apps.Tools.Issues = apps.Issues
+			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
