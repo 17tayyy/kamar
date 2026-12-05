@@ -39,7 +39,7 @@ func init() {
 			Description: "Add a repository to kamar, as Settings › Repositories in its app does and with the same checks: a GitHub " +
 				"repository, as owner/name or its URL, which kamar's GitHub access must reach, or the folder of a git checkout " +
 				"on the computer kamar's server runs on. It goes to a project of its owner's or folder's, and an agent then " +
-				"reads it and proposes its setup and gates, which list_repos shows and edit_repo accepts. Before calling it, " +
+				"reads it and proposes its setup and gates, which list_repos shows and edit_repo accepts; when the answer says proposing is false, none comes yet. Before calling it, " +
 				"show the user the repository you will add and add it only once they agree; never on your own. Removing a " +
 				"repository and its secrets stay in kamar's app.",
 			InputSchema: object([]string{"repo"}, map[string]any{
@@ -171,19 +171,13 @@ func addRepo(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return nil, fmt.Errorf("%s is one of kamar's repositories already: list_repos shows it", s.repoOf(ctx, src))
 	}
 	rp := added[0]
-	if s.Project != "" && rp.InProject() != s.Project {
-		project := s.Project
-		if err := s.Config.Update(repos.Edit{Source: src, Project: &project}.Apply); err != nil {
-			return nil, err
-		}
-		rp.Project = project
+	if s.Detect == nil {
+		return map[string]any{"added": s.settingsOf(ctx, rp), "proposing": false,
+			"note": "This kamar mcp serves this computer's kamar by itself and runs no agent to propose the repository's setup and " +
+				"gates: kamar serve proposes them once it next starts. Set them now with edit_repo if the user wants."}, nil
 	}
-	detecting := false
-	if s.Detect != nil {
-		s.Detect(rp)
-		detecting = true
-	}
-	return map[string]any{"added": s.settingsOf(ctx, rp), "proposing": detecting}, nil
+	s.Detect(rp)
+	return map[string]any{"added": s.settingsOf(ctx, rp), "proposing": true}, nil
 }
 
 func editRepo(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

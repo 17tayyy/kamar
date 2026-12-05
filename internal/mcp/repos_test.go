@@ -184,3 +184,21 @@ func TestEditRepoAcceptsTheProposalKamarDetected(t *testing.T) {
 		t.Errorf("the proposal is %s", sg.State)
 	}
 }
+
+func TestAddRepoKeepsTheProjectSettingsWouldGiveIt(t *testing.T) {
+	s := reposWorld(t)
+	s.Project = "api"
+	dir := checkout(t)
+	var added struct {
+		Added     repoSettings
+		Proposing bool
+		Note      string
+	}
+	callOK(t, s, "add_repo", `{"repo":"`+dir+`"}`, &added)
+	if added.Added.Project != filepath.Base(dir) {
+		t.Errorf("a session of the project api put it in %q, not in its own", added.Added.Project)
+	}
+	if added.Proposing || !strings.Contains(added.Note, "kamar serve proposes them") {
+		t.Errorf("without an agent to propose, add_repo says %+v", added)
+	}
+}
