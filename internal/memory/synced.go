@@ -9,10 +9,10 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/secrets"
 )
 
-// MaxFileSize is the largest file of the brain kamar's server keeps; a bigger one stays on its computer.
+// MaxFileSize is the largest file of the brain the server keeps; a bigger one stays on its computer.
 const MaxFileSize = 1 << 20
 
-// Synced says whether a file of a computer's brain folder travels to kamar's server: the shelves, the skills and the
+// Synced says whether a file of a computer's brain folder travels to the server: the shelves, the skills and the
 // map of repositories to projects, without anything of the computer's own, which lives in folders starting with a dot.
 func Synced(rel string) bool {
 	for _, part := range strings.Split(rel, "/") {

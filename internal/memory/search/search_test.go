@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 func TestWords(t *testing.T) {
@@ -28,8 +29,8 @@ func TestWords(t *testing.T) {
 }
 
 func TestMentioned(t *testing.T) {
-	if got := mentioned("See https://example.com/a/b.go, `internal/x/y.go:12`, kamar.yaml and docs/."); fmt.Sprint(got) !=
-		"[{internal/x/y.go false} {kamar.yaml false} {docs true}]" {
+	if got := mentioned("See https://example.com/a/b.go, `internal/x/y.go:12`, acme.yaml and docs/."); fmt.Sprint(got) !=
+		"[{internal/x/y.go false} {acme.yaml false} {docs true}]" {
 		t.Errorf("mentioned %v", got)
 	}
 }
@@ -78,7 +79,7 @@ func TestTheCacheOfAFolderFollowsItsNotes(t *testing.T) {
 	if err != nil || strings.Join(names(got), ", ") != "alpha: first, beta: second" {
 		t.Fatalf("Folder = %v, %v", names(got), err)
 	}
-	if ignore, _ := os.ReadFile(filepath.Join(brain, ".kamar", ".gitignore")); !strings.Contains(string(ignore), "search/") {
+	if ignore, _ := os.ReadFile(filepath.Join(brain, product.StateDir, ".gitignore")); !strings.Contains(string(ignore), "search/") {
 		t.Errorf("the cache is not kept out of the brain's git: %q", ignore)
 	}
 
@@ -101,7 +102,7 @@ func TestTheCacheOfAFolderFollowsItsNotes(t *testing.T) {
 }
 
 func TestAWordBeingTypedFindsTheWordsItBegins(t *testing.T) {
-	ix := Notes([]*note.Note{{Name: "servidor-de-kamar", Description: "La VM"}, {Name: "otra", Description: "Nada"}})
+	ix := Notes([]*note.Note{{Name: "servidor-de-acme", Description: "La VM"}, {Name: "otra", Description: "Nada"}})
 	if hits := ix.Search(Query{Text: "servi"}); len(hits) != 1 || hits[0].I != 0 {
 		t.Errorf("hits %v", hits)
 	}

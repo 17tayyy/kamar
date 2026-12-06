@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/memory/shelfindex"
 )
@@ -107,7 +108,7 @@ func Write(brain, folder string, n *note.Note) (string, error) {
 	rel := filepath.Join(folder, stem+".md")
 	path := filepath.Join(brain, rel)
 	if _, err := os.Stat(path); err == nil {
-		return "", fmt.Errorf("%s already exists: edit it and run kamar note verify", rel)
+		return "", fmt.Errorf("%s already exists: edit it and run %s note verify", rel, product.Name)
 	}
 	n.Alias(stem)
 	data, err := n.Marshal()
@@ -332,7 +333,7 @@ func Reindex(dir string) error {
 			return err
 		}
 		// A note that holds what looks like a secret stays on this computer, as one kept local, and so out of the index
-		// kamar's server and the other computers have.
+		// the server and the other computers have.
 		if len(secrets.Scan(content)) > 0 {
 			continue
 		}
@@ -436,9 +437,9 @@ func notesIn(dir string) ([]string, error) {
 	return slices.DeleteFunc(paths, func(p string) bool { return filepath.Base(p) == indexName }), nil
 }
 
-// IgnoreState keeps files of kamar's own state in the brain's .kamar folder, matched by pattern, out of the brain's git.
+// IgnoreState keeps files of the product's own state in the brain's state folder, matched by pattern, out of the brain's git.
 func IgnoreState(brain, pattern string) error {
-	path := filepath.Join(brain, ".kamar", ".gitignore")
+	path := filepath.Join(brain, product.StateDir, ".gitignore")
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

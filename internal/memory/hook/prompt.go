@@ -8,6 +8,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/link"
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 	"github.com/17tayyy/kamar/internal/memory/repos"
 	"github.com/17tayyy/kamar/internal/memory/search"
 )
@@ -88,6 +89,6 @@ func PromptNotes(in Input, env Env, pick Pick) string {
 	}
 	remember(env.Brain, in.SessionID, given)
 	keep(env.Brain, promptedDir, in.SessionID, given)
-	return fmt.Sprintf("kamar: notes of the brain's project %q that may bear on this message; read the ones that do before you answer:\n", project) +
+	return fmt.Sprintf("%s: notes of the brain's project %q that may bear on this message; read the ones that do before you answer:\n", product.Name, project) +
 		strings.TrimRight(b.String(), "\n")
 }

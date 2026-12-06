@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 	"github.com/17tayyy/kamar/internal/memory/search"
 )
 
@@ -45,8 +46,8 @@ type Options struct {
 	// Ref, when set, is the ref whose files count as each repo's, such as origin/HEAD for a clone whose working tree
 	// nobody keeps up to date; empty, the working tree's.
 	Ref string
-	// Confused are the notes a task of kamar's said lately confused it, by path in the brain, with why; nil reads
-	// them from what this computer last had from kamar, in the brain's own state.
+	// Confused are the notes a task said lately confused it, by path in the brain, with why; nil reads
+	// them from what this computer last had from the server, in the brain's own state.
 	Confused map[string]string
 	// Cache, when set, keeps when each cited file last changed in git, from one check to the next.
 	Cache *Cache
@@ -504,9 +505,9 @@ func day(t time.Time) string {
 	return t.Format(time.DateOnly)
 }
 
-// confusedFinding says a task of kamar's said lately that the note confused it, and why, for someone to read it again.
+// confusedFinding says a task said lately that the note confused it, and why, for someone to read it again.
 func confusedFinding(rel, why string) Finding {
-	msg := "a task of kamar's said this note confused it"
+	msg := "a task of " + product.Name + "'s said this note confused it"
 	if why != "" {
 		msg += ": " + why
 	}

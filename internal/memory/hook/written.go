@@ -12,9 +12,10 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/memory/graph"
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
-// NoteWritten answers PostToolUse on files of the brain with what kamar needs to check them and sync them, for the agent to fix at once.
+// NoteWritten answers PostToolUse on files of the brain with what the brain's tool needs to check them and sync them, for the agent to fix at once.
 func NoteWritten(in Input, env Env) string {
 	if env.Brain == "" {
 		return answer(env.Agent, "PostToolUse", "")
@@ -29,7 +30,7 @@ func NoteWritten(in Input, env Env) string {
 	return answer(env.Agent, "PostToolUse", strings.Join(reasons, "\n"))
 }
 
-// noteFixes says what a file of the brain lacks for kamar to check it and sync it, or "" when it lacks nothing.
+// noteFixes says what a file of the brain lacks for the brain's tool to check it and sync it, or "" when it lacks nothing.
 func noteFixes(file string, created bool, env Env) string {
 	rel, err := filepath.Rel(filepath.Clean(env.Brain), filepath.Clean(file))
 	rel = filepath.ToSlash(rel)
@@ -46,11 +47,11 @@ func noteFixes(file string, created bool, env Env) string {
 		fixes = append(fixes, err.Error())
 	}
 	if leak := memory.Leaks(rel, data); leak != "" && !kept {
-		fixes = append(fixes, "kamar will not send this file to its server while "+leak)
+		fixes = append(fixes, product.Name+" will not send this file to its server while "+leak)
 	}
 	if project, scope, ok := shelfOf(rel); ok {
 		if n, err := note.Parse(data); err != nil {
-			fixes = append(fixes, fmt.Sprintf("its frontmatter does not parse (%v), so kamar leaves it out", err))
+			fixes = append(fixes, fmt.Sprintf("its frontmatter does not parse (%v), so %s leaves it out", err, product.Name))
 		} else {
 			fixes = append(fixes, lint(n, rel, scope, project, created, env)...)
 		}
@@ -58,8 +59,8 @@ func noteFixes(file string, created bool, env Env) string {
 	if len(fixes) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("kamar: %s is saved, but needs this so kamar can check it and sync it. Fix it now, in one edit; these fields go at the top level "+
-		"of the frontmatter, beside name and description, not under metadata:\n- %s\n", rel, strings.Join(fixes, "\n- "))
+	return fmt.Sprintf("%[1]s: %[2]s is saved, but needs this so %[1]s can check it and sync it. Fix it now, in one edit; these fields go at the top level "+
+		"of the frontmatter, beside name and description, not under metadata:\n- %[3]s\n", product.Name, rel, strings.Join(fixes, "\n- "))
 }
 
 // shelfOf returns the project and scope of a note on a shelf, me or a project's folder, and false for any other file.
@@ -95,12 +96,12 @@ func lint(n *note.Note, rel, scope, project string, created bool, env Env) []str
 		fixes = append(fixes, err.Error())
 	}
 	if note.Cited(n.Kind) && len(n.Sources) == 0 {
-		fixes = append(fixes, fmt.Sprintf("add `sources`: a %s needs what it relies on, so kamar notices when it stops being true; kamar's server "+
-			"does not take a new one without them", n.Kind))
+		fixes = append(fixes, fmt.Sprintf("add `sources`: a %[1]s needs what it relies on, so %[2]s notices when it stops being true; %[2]s's server "+
+			"does not take a new one without them", n.Kind, product.Name))
 	}
 	if says := note.State(n); says != "" {
-		fixes = append(fixes, fmt.Sprintf("it reads as how work stands (%s), with no sources: that lives in the issue tracker, git and kamar, not in "+
-			"the brain. Keep only what outlasts it, as a pitfall or a decision with its sources, or delete the note", says))
+		fixes = append(fixes, fmt.Sprintf("it reads as how work stands (%s), with no sources: that lives in the issue tracker, git and %s, not in "+
+			"the brain. Keep only what outlasts it, as a pitfall or a decision with its sources, or delete the note", says, product.Name))
 	}
 	g, err := graph.Load(env.Brain)
 	if err != nil {
@@ -130,7 +131,7 @@ func lint(n *note.Note, rel, scope, project string, created bool, env Env) []str
 		declared = append(declared, o.Sources...)
 	}
 	if sources := check.Undeclared(n, env.Repos[project], env.Home, check.KnownTeams(env.Brain, declared)); len(sources) > 0 {
-		fixes = append(fixes, "declare what it cites in `sources`, so kamar notices when it changes: "+strings.Join(sources, ", "))
+		fixes = append(fixes, "declare what it cites in `sources`, so "+product.Name+" notices when it changes: "+strings.Join(sources, ", "))
 	}
 	return fixes
 }
