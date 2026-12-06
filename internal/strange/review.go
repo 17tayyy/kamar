@@ -13,10 +13,12 @@ import (
 	"strings"
 	"time"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/secrets"
+
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -34,7 +36,7 @@ func notePath(it store.Item) string {
 	if it.Path != "" {
 		return it.Path
 	}
-	folder, err := memory.Folder(it.Shelf)
+	folder, err := wongmemory.Folder(it.Shelf)
 	name, _ := NoteHead(it)
 	stem, err2 := memory.Stem(name)
 	if err != nil || err2 != nil {

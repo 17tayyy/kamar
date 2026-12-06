@@ -7,8 +7,10 @@ import (
 	"path"
 	"slices"
 
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/shelfindex"
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/shelfindex"
+
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -83,7 +85,7 @@ func (b Brain) ArchiveNotes(machine, kind string, paths []string) (string, map[s
 // SetMap writes a shelf's map of its subjects into its index as an operation of kind, and returns it; "" when the
 // index already had that map.
 func (b Brain) SetMap(machine, kind, shelf string, topics []shelfindex.Topic, maxBytes int) (string, error) {
-	folder, err := Folder(shelf)
+	folder, err := wongmemory.Folder(shelf)
 	if err != nil {
 		return "", err
 	}
@@ -119,7 +121,7 @@ func (b Brain) SetMap(machine, kind, shelf string, topics []shelfindex.Topic, ma
 // most first; between notes of the same figure, as the index had them. It returns the operation, "" when the index already had
 // them so, how many notes the core has and how many of the most read the index lists.
 func (b Brain) OrderIndex(machine, kind, shelf string, score, read func(path string) float64, most, maxBytes int) (string, int, int, error) {
-	folder, err := Folder(shelf)
+	folder, err := wongmemory.Folder(shelf)
 	if err != nil {
 		return "", 0, 0, err
 	}
@@ -188,7 +190,7 @@ func (b Brain) indexAfter(ws []store.BrainWrite) ([]store.BrainWrite, error) {
 			files[w.Path] = w.Content
 		}
 		shelf, _ := ShelfOf(w.Path)
-		if folder, err := Folder(shelf); err == nil && IsNote(w.Path) && !slices.Contains(folders, folder) {
+		if folder, err := wongmemory.Folder(shelf); err == nil && IsNote(w.Path) && !slices.Contains(folders, folder) {
 			folders = append(folders, folder)
 		}
 	}

@@ -16,14 +16,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/wong/memory/check"
+	"github.com/17tayyy/wong/memory/graph"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/secrets"
+	"github.com/17tayyy/wong/memory/shelfindex"
+
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/check"
-	"github.com/17tayyy/kamar/internal/memory/graph"
-	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
-	"github.com/17tayyy/kamar/internal/memory/secrets"
-	"github.com/17tayyy/kamar/internal/memory/shelfindex"
 	"github.com/17tayyy/kamar/internal/store"
 )
 

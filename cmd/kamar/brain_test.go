@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+
 	"github.com/17tayyy/kamar/internal/api"
-	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -148,7 +150,7 @@ func TestTheBrainSyncLeavesFilesTooLargeHereAndSaysSoOnce(t *testing.T) {
 	}
 	big := "skills/k/data/index.json"
 	warning := big + " stays only on this computer"
-	write(big, strings.Repeat("x", memory.MaxFileSize+10))
+	write(big, strings.Repeat("x", wongmemory.MaxFileSize+10))
 	write("skills/k/SKILL.md", "first\n")
 
 	out, err := execute(t, "brain", "sync", "--dir", brain)
@@ -171,7 +173,7 @@ func TestTheBrainSyncLeavesFilesTooLargeHereAndSaysSoOnce(t *testing.T) {
 		t.Fatalf("a second sync with the same file: %v\n%s", err, out)
 	}
 
-	write(big, strings.Repeat("y", memory.MaxFileSize+20))
+	write(big, strings.Repeat("y", wongmemory.MaxFileSize+20))
 	out, err = execute(t, "brain", "sync", "--dir", brain)
 	if err != nil || strings.Count(out, warning) != 1 || !strings.Contains(out, "0 down, 0 up") {
 		t.Fatalf("a sync after the file changed and is still too large: %v\n%s", err, out)
@@ -286,7 +288,12 @@ func TestTheBrainSyncWritesTheIndexOfAShelfWhoseNotesChangedHere(t *testing.T) {
 func TestBrainEvalSaysWhatTheSearchFinds(t *testing.T) {
 	conf, brain := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", conf)
-	sample := filepath.Join("..", "..", "internal", "memory", "testdata", "eval")
+	// The invented brain of the search's evaluation lives with the brain's core, in the module of github.com/17tayyy/wong.
+	mod, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/17tayyy/wong").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := filepath.Join(strings.TrimSpace(string(mod)), "memory", "testdata", "eval")
 	if err := os.CopyFS(brain, os.DirFS(filepath.Join(sample, "brain"))); err != nil {
 		t.Fatal(err)
 	}

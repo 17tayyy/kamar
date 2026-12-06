@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/wong/memory/note"
 )
 
 func TestRenamingANoteRewritesTheLinksToItAndUndoesAsOne(t *testing.T) {

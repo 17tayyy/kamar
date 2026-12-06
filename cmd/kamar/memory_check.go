@@ -8,9 +8,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/17tayyy/wong/memory/check"
 	"github.com/spf13/cobra"
-
-	"github.com/17tayyy/kamar/internal/memory/check"
 )
 
 func newCheckCmd(brain *string) *cobra.Command {

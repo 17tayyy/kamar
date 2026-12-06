@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -35,7 +37,7 @@ var preferencia = strings.Replace(servidor, "kind: reference", "kind: preference
 
 func index(t *testing.T, b Brain, shelf string) string {
 	t.Helper()
-	folder, _ := Folder(shelf)
+	folder, _ := wongmemory.Folder(shelf)
 	f, err := b.Store.BrainFile(folder + "/" + Index)
 	if err != nil {
 		return ""

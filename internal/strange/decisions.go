@@ -8,9 +8,11 @@ import (
 	"strings"
 	"unicode"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/note"
+
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -152,7 +154,7 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 	}
 	stem, _ := memory.Stem(name)
 	it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + l.Description}
-	folder, _ := memory.Folder(shelf)
+	folder, _ := wongmemory.Folder(shelf)
 	if f, err := s.Store.BrainFile(folder + "/" + stem + ".md"); err == nil {
 		it.Path, it.Sha = f.Path, f.Sha
 	}

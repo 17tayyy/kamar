@@ -9,11 +9,13 @@ import (
 	"strings"
 	"time"
 
-	memcheck "github.com/17tayyy/kamar/internal/memory/check"
-	"github.com/17tayyy/kamar/internal/memory/graph"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/secrets"
-	"github.com/17tayyy/kamar/internal/memory/shelfindex"
+	wongmemory "github.com/17tayyy/wong/memory"
+	memcheck "github.com/17tayyy/wong/memory/check"
+	"github.com/17tayyy/wong/memory/graph"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/secrets"
+	"github.com/17tayyy/wong/memory/shelfindex"
+
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -382,7 +384,7 @@ func (b Brain) commit(machine, op string, ws []store.BrainWrite) error {
 
 // shelfFolder is the folder and scope of me or a project id.
 func shelfFolder(to string) (string, string, error) {
-	folder, err := Folder(to)
+	folder, err := wongmemory.Folder(to)
 	if err != nil {
 		return "", "", refuse(ErrInvalid, "%q is not a shelf: use me or a project id.", to)
 	}

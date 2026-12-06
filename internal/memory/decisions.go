@@ -3,7 +3,7 @@ package memory
 import (
 	"slices"
 
-	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/wong/memory/note"
 )
 
 // DecisionNote is a note of kind decision of the brain: what the user decided for a project, where it is kept, and the

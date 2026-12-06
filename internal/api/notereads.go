@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/17tayyy/wong/memory/hook"
+
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )

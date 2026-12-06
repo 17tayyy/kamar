@@ -14,13 +14,14 @@ import (
 	"strings"
 	"time"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/graph"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/search"
+	"github.com/17tayyy/wong/memory/secrets"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/graph"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/search"
-	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -299,7 +300,7 @@ func (b Brain) Create(shelf string, content []byte, machine string) (string, err
 	if err != nil {
 		return "", err
 	}
-	folder, _ := Folder(shelf)
+	folder, _ := wongmemory.Folder(shelf)
 	ws := sn.withIndex([]store.BrainWrite{{Path: p, Content: content}}, folder)
 	return p, b.commit(machine, store.NewOp("create"), ws)
 }
@@ -312,7 +313,7 @@ func (b Brain) Vet(shelf string, content []byte) (string, []string, error) {
 }
 
 func (b Brain) vet(shelf string, content []byte) (*Snapshot, string, []byte, []string, error) {
-	folder, err := Folder(shelf)
+	folder, err := wongmemory.Folder(shelf)
 	if err != nil {
 		return nil, "", nil, nil, err
 	}
@@ -512,7 +513,7 @@ func (b Brain) ShelvesOf(repos []string) []string {
 
 // IndexOf is the index of a shelf, as it is now; empty when it has none.
 func (b Brain) IndexOf(shelf string) string {
-	folder, err := Folder(shelf)
+	folder, err := wongmemory.Folder(shelf)
 	if err != nil {
 		return ""
 	}

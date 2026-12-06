@@ -9,10 +9,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/search"
+
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 

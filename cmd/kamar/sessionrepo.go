@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/wong/memory/hook"
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/plugin"
 )
