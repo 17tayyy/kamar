@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 func entry(name, description string, kind note.Kind, tags ...string) Entry {
@@ -21,7 +22,7 @@ func search(rest int) string {
 	if rest == 1 {
 		more = "1 more note"
 	}
-	return "## Search\n" + more + ": search_notes or `kamar note search <words>`; those on a file come as you touch it.\n"
+	return "## Search\n" + more + ": search_notes or `" + product.Name + " note search <words>`; those on a file come as you touch it.\n"
 }
 
 const coreLead = "## Core\n"
@@ -42,13 +43,13 @@ func TestTheIndexHasTheCoreTheShelfsTagsAndHowToSearchIt(t *testing.T) {
 		scoped,
 		entry("ask-first", "Ask before   deploying", note.Preference),
 	}, 0)
-	want := mark(DefaultMaxBytes) + "\n" + coreLead +
+	want := writeMark(DefaultMaxBytes) + "\n" + coreLead +
 		"- ask-first — Ask before deploying\n- Python: use uv (python-use-uv.md) — Run Python with uv\n" +
 		"## Tags\nThe other notes, by tag: billing (2), deploy (1), sql (1)\n" + search(4)
 	if got != want {
 		t.Errorf("index =\n%s\nwant\n%s", got, want)
 	}
-	if again := Build(got, []Entry{entry("retries", "Charges are not retried", note.Pitfall)}, 0); again != mark(DefaultMaxBytes)+"\n"+search(1) {
+	if again := Build(got, []Entry{entry("retries", "Charges are not retried", note.Pitfall)}, 0); again != writeMark(DefaultMaxBytes)+"\n"+search(1) {
 		t.Errorf("the index of a shelf left with one pitfall =\n%s", again)
 	}
 	if empty := Build(got, nil, 0); empty != "" {
@@ -64,7 +65,7 @@ func TestTheCoreKeepsTheOrderItsIndexGivesIt(t *testing.T) {
 		t.Fatalf("a new core is not by name:\n%s", index)
 	}
 	ordered := Build(WithCore(index, []Entry{second, first}, nil), notes, 0)
-	if names(Core(ordered, notes)) != "use-uv ask-first short-commits" || !strings.HasPrefix(ordered, "# Mine\n\nWritten by hand.\n\n"+mark(DefaultMaxBytes)+"\n"+coreLead+"- use-uv — Run Python with uv\n- ask-first") {
+	if names(Core(ordered, notes)) != "use-uv ask-first short-commits" || !strings.HasPrefix(ordered, "# Mine\n\nWritten by hand.\n\n"+writeMark(DefaultMaxBytes)+"\n"+coreLead+"- use-uv — Run Python with uv\n- ask-first") {
 		t.Errorf("the core does not take the order given, the notes it leaves out after:\n%s", ordered)
 	}
 	if Build(ordered, notes, 0) != ordered {
@@ -102,7 +103,7 @@ func TestTheIndexListsTheNotesTheSessionsReadMostAsFarAsTheyFit(t *testing.T) {
 	if len(listed) < 30 || len(listed) == len(read) || names(listed) != names(read[:len(listed)]) {
 		t.Fatalf("the most read are not listed in their order, as far as they fit (%d of %d):\n%s", len(listed), len(read), index)
 	}
-	if !strings.HasPrefix(index, "# Mine\n\nWritten by hand.\n\n"+mark(DefaultMaxBytes)+"\n## Core\n- ask-first — Ask before deploying\n## Most read\n- pitfall-399\n- pitfall-397\n") ||
+	if !strings.HasPrefix(index, "# Mine\n\nWritten by hand.\n\n"+writeMark(DefaultMaxBytes)+"\n## Core\n- ask-first — Ask before deploying\n## Most read\n- pitfall-399\n- pitfall-397\n") ||
 		!strings.Contains(index, search(400-len(listed))) {
 		t.Errorf("index =\n%s", index)
 	}
@@ -170,16 +171,16 @@ func TestWhatAPersonWroteInTheIndexStaysOnTop(t *testing.T) {
 	notes := []Entry{entry("use-uv", "Run Python with uv", note.Preference), entry("deploy-flow", "How it ships", note.Project)}
 	got := Build(old, notes, 0)
 	want := "# Memory Index\n\nRead [the guide](https://example.com/guide.md) before a deploy.\n\n## Team\n- Ana reviews the billing code\n\n" +
-		mark(DefaultMaxBytes) + "\n" + coreLead + "- use-uv — Run Python with uv\n" + search(1)
+		writeMark(DefaultMaxBytes) + "\n" + coreLead + "- use-uv — Run Python with uv\n" + search(1)
 	if got != want {
 		t.Errorf("index =\n%s\nwant\n%s", got, want)
 	}
 	if again := Build(got, notes, 0); again != got {
 		t.Errorf("written again, the index changed:\n%s", again)
 	}
-	edited := strings.Replace(got, "## Team\n", "## Team\n- Luis owns the deploys\n", 1) + "- [Added by hand](added.md) — under kamar's part\n"
+	edited := strings.Replace(got, "## Team\n", "## Team\n- Luis owns the deploys\n", 1) + "- [Added by hand](added.md) — under the generated part\n"
 	if again := Build(edited, notes, 0); again != strings.Replace(got, "## Team\n", "## Team\n- Luis owns the deploys\n", 1) {
-		t.Errorf("a line added above kamar's part does not stay, or one below it does:\n%s", again)
+		t.Errorf("a line added above the generated part does not stay, or one below it does:\n%s", again)
 	}
 }
 
@@ -194,13 +195,13 @@ func TestWhatAPersonWroteIsCutWhenItLeavesNoRoomWithinTheSize(t *testing.T) {
 	if len(got) > DefaultMaxBytes || strings.Count(got, "\n") > MaxLines {
 		t.Fatalf("the index takes %d bytes and %d lines, over %d and %d:\n%s", len(got), strings.Count(got, "\n"), DefaultMaxBytes, MaxLines, got)
 	}
-	if !strings.HasPrefix(got, "# My notes\nLine 0 written by hand") || !regexp.MustCompile(`\n<!-- kamar cut \d+ lines written here`).MatchString(got) {
+	if !strings.HasPrefix(got, "# My notes\nLine 0 written by hand") || !regexp.MustCompile(`\n<!-- `+regexp.QuoteMeta(product.Name)+` cut \d+ lines written here`).MatchString(got) {
 		t.Errorf("the start of what a person wrote is not kept, or the cut is not said:\n%s", got)
 	}
 	if !strings.Contains(got, "\n"+coreLead+"- ask-first — Ask before deploying\n") || !strings.Contains(got, search(1)) {
 		t.Errorf("the notes have no room left:\n%s", got)
 	}
-	if hand := got[:strings.Index(got, "<!-- kamar writes")]; len(hand) > DefaultMaxBytes/2 {
+	if hand := got[:strings.Index(got, "<!-- "+product.Name+" writes")]; len(hand) > DefaultMaxBytes/2 {
 		t.Errorf("what a person wrote takes %d bytes, over half the index", len(hand))
 	}
 	if again := Build(got, notes, 0); again != got {
@@ -208,7 +209,7 @@ func TestWhatAPersonWroteIsCutWhenItLeavesNoRoomWithinTheSize(t *testing.T) {
 	}
 	if more := Build(got, append(notes, entry("use-uv", "Run Python with uv", note.Preference, "python")), 0); len(more) > DefaultMaxBytes {
 		t.Errorf("with one more note the cut index takes %d bytes", len(more))
-	} else if n := strings.Count(more, "<!-- kamar cut "); n != 1 {
+	} else if n := strings.Count(more, "<!-- "+product.Name+" cut "); n != 1 {
 		t.Errorf("the cut is said %d times:\n%s", n, more)
 	}
 }
@@ -221,7 +222,7 @@ func TestAMidSizedTextByHandStaysWholeWhileTheNotesFit(t *testing.T) {
 	}
 	notes := []Entry{entry("ask-first", "Ask before deploying", note.Preference), entry("use-uv", "Run Python with uv", note.Preference)}
 	got := Build(hand.String(), notes, 0)
-	if !strings.HasPrefix(got, strings.TrimSpace(hand.String())+"\n\n<!-- kamar writes") || strings.Contains(got, "kamar cut") {
+	if !strings.HasPrefix(got, strings.TrimSpace(hand.String())+"\n\n<!-- "+product.Name+" writes") || strings.Contains(got, product.Name+" cut") {
 		t.Errorf("a text by hand of %d bytes, over half the index, was cut though the notes fit:\n%s", hand.Len(), got)
 	}
 	if len(got) > DefaultMaxBytes || !strings.Contains(got, "\n- ask-first — Ask before deploying\n") || !strings.Contains(got, "\n- use-uv — Run Python with uv\n") {
@@ -236,7 +237,7 @@ func TestTheMapOfTheShelfStaysAsTheIndexIsWrittenAgain(t *testing.T) {
 	}
 	notes := []Entry{entry("ask-first", "Ask before deploying", note.Preference), entry("retries", "Charges are not retried", note.Pitfall)}
 	index := Build(WithMap("# Mine\n\nWritten by hand.\n", topics), notes, 0)
-	if index != "# Mine\n\nWritten by hand.\n\n"+mark(DefaultMaxBytes)+"\n"+coreLead+"- ask-first — Ask before deploying\n"+mapStart+"\n"+topics+"\n"+mapEnd+"\n"+search(1) {
+	if index != "# Mine\n\nWritten by hand.\n\n"+writeMark(DefaultMaxBytes)+"\n"+coreLead+"- ask-first — Ask before deploying\n"+mark().mapStart+"\n"+topics+"\n"+mapEnd+"\n"+search(1) {
 		t.Errorf("index =\n%s", index)
 	}
 	if Hand(index) != "# Mine\n\nWritten by hand." || Map(index) != topics {
@@ -250,15 +251,35 @@ func TestTheMapOfTheShelfStaysAsTheIndexIsWrittenAgain(t *testing.T) {
 		t.Error("the index is not the same from the same notes")
 	}
 	other := WithMap(again, "## Map\n- **Billing** (1 note): Why Stripe")
-	if Map(other) != "## Map\n- **Billing** (1 note): Why Stripe" || strings.Count(other, mapStart) != 1 {
+	if Map(other) != "## Map\n- **Billing** (1 note): Why Stripe" || strings.Count(other, mark().mapStart) != 1 {
 		t.Errorf("a new map =\n%s", other)
 	}
-	if gone := Build(WithMap(again, ""), notes, 0); strings.Contains(gone, mapStart) || strings.Contains(gone, "Deploys") || strings.Contains(gone, "## Tags") {
+	if gone := Build(WithMap(again, ""), notes, 0); strings.Contains(gone, mark().mapStart) || strings.Contains(gone, "Deploys") || strings.Contains(gone, "## Tags") {
 		t.Errorf("without its map, and with no tags to show =\n%s", gone)
 	}
 	tagged := append(notes, entry("refunds", "Refunds go by hand", note.Pitfall, "billing"))
 	tight := Build(WithMap("", strings.Repeat("- **x** (1 note): y\n", 200)), tagged, MinMaxBytes)
-	if strings.Contains(tight, mapStart) || !strings.Contains(tight, "- ask-first") || !strings.Contains(tight, "## Tags\nThe other notes, by tag: billing (1), no tag (1)\n") {
+	if strings.Contains(tight, mark().mapStart) || !strings.Contains(tight, "- ask-first") || !strings.Contains(tight, "## Tags\nThe other notes, by tag: billing (1), no tag (1)\n") {
 		t.Errorf("a map that leaves no room for the core stayed, or the tags do not stand in for it:\n%s", tight)
+	}
+}
+
+func TestAnotherProductWritesAndReadsItsOwnMarks(t *testing.T) {
+	was := product.Name
+	product.Name = "acme-notes"
+	defer func() { product.Name = was }()
+
+	notes := []Entry{entry("ask-first", "Ask before deploying", note.Preference), entry("retries", "Charges are not retried", note.Pitfall)}
+	got := Build("# Mine\n\nWritten by hand.\n", notes, 3000)
+	if !strings.Contains(got, "\n<!-- acme-notes writes the rest of this file from the notes, up to 3000 bytes;") ||
+		!strings.Contains(got, "`acme-notes note search <words>`") || MaxOf(got) != 3000 {
+		t.Fatalf("the index does not carry the product's marks, or they are not read back (%d):\n%s", MaxOf(got), got)
+	}
+	if again := Build(got, notes, 0); again != got {
+		t.Errorf("written again, the index changed:\n%s", again)
+	}
+	with := WithMap(got, "## Map\n- **Deploys** (1 note): Ask first")
+	if !strings.Contains(with, "<!-- acme-notes's librarian writes this map") || Map(with) != "## Map\n- **Deploys** (1 note): Ask first" {
+		t.Errorf("the map is not the product's:\n%s", with)
 	}
 }

@@ -1,4 +1,4 @@
-// Package search is how kamar finds the notes of the brain for a text: BM25 over a note's name, description, tags,
+// Package search is how the brain's tool finds the notes of the brain for a text: BM25 over a note's name, description, tags,
 // keys, paths and body, each weighed apart, plus how closely its paths reach the files the text names. Every search
 // of the brain goes through it, so that they all find and order the same.
 package search
@@ -31,7 +31,7 @@ var (
 
 const (
 	k1 = 1.2
-	// scale puts BM25 on the scale of pathScore and of the thresholds of kamar.yaml: a rare word of the text in a
+	// scale puts BM25 on the scale of pathScore and of the thresholds of the configuration: a rare word of the text in a
 	// note's name scores about 10, as the same file does.
 	scale = 4
 )

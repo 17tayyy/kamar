@@ -13,6 +13,7 @@ import (
 	"time"
 
 	brainfs "github.com/17tayyy/kamar/internal/memory/brain"
+	"github.com/17tayyy/kamar/internal/memory/product"
 	"github.com/17tayyy/kamar/internal/memory/search"
 )
 
@@ -46,7 +47,7 @@ type UtilityServer interface {
 	NoteUtility(ctx context.Context) (search.Utilities, error)
 }
 
-// keepUtility keeps in the brain's own state the utilities of its notes as kamar has them now.
+// keepUtility keeps in the brain's own state the utilities of its notes as the server has them now.
 func keepUtility(ctx context.Context, brain string, from UtilityServer) error {
 	u, err := from.NoteUtility(ctx)
 	if err != nil {
@@ -55,7 +56,7 @@ func keepUtility(ctx context.Context, brain string, from UtilityServer) error {
 	return search.SaveUtilities(brain, u)
 }
 
-// ReadsServer keeps the notes the sessions read: kamar's server, or this computer's kamar without one.
+// ReadsServer keeps the notes the sessions read: the server, or this computer's store without one.
 type ReadsServer interface {
 	NoteReads(ctx context.Context, reads []Read) error
 }
@@ -69,7 +70,7 @@ const (
 
 // NoteRead keeps the notes of the brain the session reads with the tool it is about to use, each once in the
 // session, with how each reached it, and that it searched the brain when it does. It says whether the tool only
-// looks something up, a search or a note of kamar's, for the hook to tell the agent nothing of files.
+// looks something up, a search or a note of the brain's tool, for the hook to tell the agent nothing of files.
 func NoteRead(in Input, env Env) (lookup bool) {
 	tool := in.ToolName
 	var paths []string
@@ -129,7 +130,7 @@ func NoteRead(in Input, env Env) (lookup bool) {
 	return lookup
 }
 
-// TaskShown are the notes the hook on files told the agent of a kamar task whose brain is in brain, by path in it.
+// TaskShown are the notes the hook on files told the agent of a task whose brain is in brain, by path in it.
 func TaskShown(brain string) []string {
 	var out []string
 	for p := range seen(brain, taskSession) {
@@ -144,7 +145,7 @@ func TaskShown(brain string) []string {
 // endedMark is the line of a session's reads that says it ended before all of them were kept.
 const endedMark = "ended"
 
-// sentMark starts the line of a session's reads that says kamar's store kept the read of the note that follows it.
+// sentMark starts the line of a session's reads that says the store kept the read of the note that follows it.
 const sentMark = "sent "
 
 // pendingReads are the notes a session read that no store kept yet.
@@ -177,7 +178,7 @@ func sendReads(ctx context.Context, brain, ended string, stays bool, to ReadsSer
 		return nil
 	}
 	defer unlock()
-	entries, _ := os.ReadDir(filepath.Join(brain, ".kamar", readsDir))
+	entries, _ := os.ReadDir(filepath.Join(brain, product.StateDir, readsDir))
 	var errs []error
 	for _, e := range entries {
 		session := e.Name()
@@ -220,9 +221,9 @@ const (
 	readsStale = time.Minute
 )
 
-// lockReads takes the lock of the brain's reads, a file under brain/.kamar/reads that one end at a time makes.
+// lockReads takes the lock of the brain's reads, a file under the brain's state folder, reads/, that one end at a time makes.
 func lockReads(brain string) (unlock func(), ok bool) {
-	dir := filepath.Join(brain, ".kamar", readsDir)
+	dir := filepath.Join(brain, product.StateDir, readsDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, false
 	}
@@ -284,7 +285,7 @@ func prefixed(prefix string, ids []string) []string {
 	return out
 }
 
-// indexed says whether the index of the shelf of the note at rel lists it: by a link to its file, or, as kamar
+// indexed says whether the index of the shelf of the note at rel lists it: by a link to its file, or, as shelfindex
 // writes the index, as an item that starts with its name.
 func indexed(brain, rel string) bool {
 	data, err := os.ReadFile(filepath.Join(brain, filepath.FromSlash(filepath.Dir(rel)), "MEMORY.md"))
@@ -321,7 +322,7 @@ func within(dir, file string) bool {
 }
 
 func statePath(brain, kind, session string) string {
-	return filepath.Join(brain, ".kamar", kind, session)
+	return filepath.Join(brain, product.StateDir, kind, session)
 }
 
 func readState(brain, kind, session string) []string {
@@ -342,7 +343,7 @@ func readState(brain, kind, session string) []string {
 	return out
 }
 
-// keep adds lines to what kamar keeps of a session under kind, out of the brain's history, and drops what it kept of
+// keep adds lines to what the hooks keep of a session under kind, out of the brain's history, and drops what it kept of
 // sessions untouched for two days.
 func keep(brain, kind, session string, lines []string) {
 	if len(lines) == 0 || !sessionRE.MatchString(session) {

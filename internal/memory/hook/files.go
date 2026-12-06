@@ -15,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/memory/link"
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 	"github.com/17tayyy/kamar/internal/memory/repos"
 )
 
@@ -41,11 +42,11 @@ func FileNotes(in Input, env Env) string {
 	return answer(env.Agent, "PreToolUse", strings.Join(blocks, "\n"))
 }
 
-// taskSession is the key under which the hook of a kamar task remembers the notes it showed, once in the task, whatever
+// taskSession is the key under which the hook of a task remembers the notes it showed, once in the task, whatever
 // the session: each task has a brain folder of its own.
 const taskSession = "task"
 
-// TaskNotes answers PreToolUse for the agent of a kamar task, working in the worktree dir, with the notes of shelves in
+// TaskNotes answers PreToolUse for the agent of a task, working in the worktree dir, with the notes of shelves in
 // brain, the task's own, that cite or apply to the files it is about to read or change, each once in the task. name,
 // when set, is the name of the folder the notes cite the repository's files by, as the brain's remotes.yaml says it.
 func TaskNotes(in Input, brain, dir, name string, shelves []string) string {
@@ -153,7 +154,7 @@ type marker struct {
 	names map[string]bool
 }
 
-// changedState is the file in the brain's .kamar folder where the hooks keep when each cited file last changed.
+// changedState is the file in the brain's state folder where the hooks keep when each cited file last changed.
 const changedState = "changed.json"
 
 // newMarker marks the notes of project, the files of whose repositories are read where they are, or, for the
@@ -177,7 +178,7 @@ func newMarker(env Env, project, here string) *marker {
 	}
 	path := ""
 	if brainfs.IgnoreState(env.Brain, changedState) == nil {
-		path = filepath.Join(env.Brain, ".kamar", changedState)
+		path = filepath.Join(env.Brain, product.StateDir, changedState)
 	}
 	m.cache = check.OpenCache(path)
 	return m
@@ -240,14 +241,14 @@ func fileNotes(file, session string, env Env) string {
 	m := newMarker(env, project, file)
 	defer m.save()
 	var b strings.Builder
-	fmt.Fprintf(&b, "kamar: notes of the brain's project %q cite %s or its folder, or apply to it. Read the ones that bear on what you are about to do:\n", project, rel)
+	fmt.Fprintf(&b, "%s: notes of the brain's project %q cite %s or its folder, or apply to it. Read the ones that bear on what you are about to do:\n", product.Name, project, rel)
 	var paths []string
 	doubts := false
 	for _, h := range hits {
 		b.WriteString(Line(h, env))
 		for i, d := range m.doubts(h.Path, h.note) {
 			if i == maxNoteFindings {
-				fmt.Fprintf(&b, "  - and more (`kamar note show %s`)\n", h.Name)
+				fmt.Fprintf(&b, "  - and more (`%s note show %s`)\n", product.Name, h.Name)
 				break
 			}
 			fmt.Fprintf(&b, "  - %s\n", d)
@@ -282,7 +283,7 @@ func Line(h Hit, env Env) string {
 }
 
 func shownPath(brain, session string) string {
-	return filepath.Join(brain, ".kamar", "shown", session)
+	return filepath.Join(brain, product.StateDir, "shown", session)
 }
 
 // seen returns the notes already shown in a session, so each one comes up once.

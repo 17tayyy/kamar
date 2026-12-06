@@ -6,7 +6,7 @@ import (
 )
 
 // Cited reports whether a note of this kind must say in sources what it relies on: a pitfall, a decision or a
-// reference is only worth keeping while it is true, and kamar can only tell that from its sources.
+// reference is only worth keeping while it is true, and the brain's tool can only tell that from its sources.
 func Cited(k Kind) bool {
 	return k == Pitfall || k == Decision || k == Reference
 }
@@ -25,7 +25,7 @@ var (
 		`scheduled for|scheduled on|planned for|due on|due by|will ship|will land|will be (?:deployed|released|done|merged))(?:[^\p{L}]|$)`)
 )
 
-// State says how a note without sources tells how work stands, which lives in the issue tracker, git and kamar,
+// State says how a note without sources tells how work stands, which lives in the issue tracker, git and the server,
 // not in the brain: the phrase that gives it away, or "" when it does not, or has sources to check it by.
 func State(n *Note) string {
 	if n == nil || len(n.Sources) > 0 {

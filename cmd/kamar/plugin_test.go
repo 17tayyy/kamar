@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,4 +92,35 @@ func TestAnOlderPluginIsWrittenAgain(t *testing.T) {
 	if !pluginStale() {
 		t.Error("the plugin of an older kamar is not stale")
 	}
+}
+
+func TestThePluginRunsTheFileHookOnEveryToolThatTouchesAFile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "plugin", "hooks", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hooks struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &hooks); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hooks.Hooks["PreToolUse"] {
+		if !strings.HasSuffix(h.Hooks[0].Command, "hook pre-tool-use") {
+			continue
+		}
+		tools := strings.Split(strings.SplitN(h.Matcher, "|mcp", 2)[0], "|")
+		for _, want := range []string{"Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"} {
+			if !slices.Contains(tools, want) {
+				t.Errorf("the plugin's pre-tool-use hook does not run on %s: %q", want, h.Matcher)
+			}
+		}
+		return
+	}
+	t.Fatal("the plugin has no pre-tool-use hook")
 }

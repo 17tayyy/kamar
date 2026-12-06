@@ -1,5 +1,5 @@
 // Package shelfindex writes a shelf's MEMORY.md, which every turn loads, from its notes' frontmatter: what a person
-// wrote by hand on top, the core of preferences that hold on every turn, the map of the shelf's subjects kamar's
+// wrote by hand on top, the core of preferences that hold on every turn, the map of the shelf's subjects the
 // librarian draws, and how to search the shelf for the rest, which is not listed.
 package shelfindex
 
@@ -10,9 +10,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 // Claude Code loads the first 200 lines or about 25 KB of MEMORY.md and cuts the rest.
@@ -33,23 +35,56 @@ type Entry struct {
 	Note *note.Note
 }
 
-// cutMark is the line that says how many lines a person wrote were cut to keep the index within its size.
-const cutMark = "<!-- kamar cut %d lines written here, past the index's size; its history keeps them -->"
-
 var (
-	cutRE      = regexp.MustCompile(`^<!-- kamar cut (\d+) lines written here, .*-->$`)
-	markRE     = regexp.MustCompile(`(?m)^<!-- kamar writes the rest of this file from the notes, up to (\d+) bytes;.*-->[ \t]*$`)
 	noteLineRE = regexp.MustCompile(`^\s*[-*+] .*\]\(([^)/:]+/)?[^)/:]+\.md\)`)
 	headingRE  = regexp.MustCompile(`^(#{1,6})\s`)
 )
 
-// The lines around the map of the shelf's subjects, which kamar's librarian writes and the index keeps as it is.
-const (
-	mapStart = "<!-- kamar's librarian writes this map of the shelf's subjects -->"
-	mapEnd   = "<!-- end of the map -->"
+// mapEnd is the line after the map of the shelf's subjects.
+const mapEnd = "<!-- end of the map -->"
+
+// marks are the lines of the index that name the product, and the expressions that find them: built from product.Name
+// the first time they are needed after it changes, so that a binary that sets its own name when it starts writes and
+// reads its own.
+type marks struct {
+	name string
+	// cut is the line that says how many lines a person wrote were cut to keep the index within its size.
+	cut   string
+	cutRE *regexp.Regexp
+	// write is the line below which the index is written from the notes, up to a size, and markRE finds it.
+	write  string
+	markRE *regexp.Regexp
+	// mapStart is the line before the map of the shelf's subjects, which the librarian writes and the index keeps as
+	// it is, and mapRE finds the map.
+	mapStart string
+	mapRE    *regexp.Regexp
+}
+
+var (
+	marksMu sync.Mutex
+	current *marks
 )
 
-var mapRE = regexp.MustCompile(`(?s)` + regexp.QuoteMeta(mapStart) + `\n(.*?)\n?` + regexp.QuoteMeta(mapEnd) + `[ \t]*\n?`)
+// mark are the marks of the product as it is named now.
+func mark() *marks {
+	marksMu.Lock()
+	defer marksMu.Unlock()
+	if current != nil && current.name == product.Name {
+		return current
+	}
+	name := regexp.QuoteMeta(product.Name)
+	m := &marks{
+		name:     product.Name,
+		cut:      "<!-- " + product.Name + " cut %d lines written here, past the index's size; its history keeps them -->",
+		cutRE:    regexp.MustCompile(`^<!-- ` + name + ` cut (\d+) lines written here, .*-->$`),
+		write:    "<!-- " + product.Name + " writes the rest of this file from the notes, up to %d bytes; your own lines go above -->",
+		markRE:   regexp.MustCompile(`(?m)^<!-- ` + name + ` writes the rest of this file from the notes, up to (\d+) bytes;.*-->[ \t]*$`),
+		mapStart: "<!-- " + product.Name + "'s librarian writes this map of the shelf's subjects -->",
+	}
+	m.mapRE = regexp.MustCompile(`(?s)` + regexp.QuoteMeta(m.mapStart) + `\n(.*?)\n?` + regexp.QuoteMeta(mapEnd) + `[ \t]*\n?`)
+	current = m
+	return m
+}
 
 // Topic is a subject of a shelf for its map: what the shelf knows of it, in a line, and how many notes say it.
 type Topic struct {
@@ -60,7 +95,7 @@ type Topic struct {
 
 // Map is the map an index holds, as its lines, or "" for none.
 func Map(index string) string {
-	if m := mapRE.FindStringSubmatch(strings.ReplaceAll(index, "\r\n", "\n")); m != nil {
+	if m := mark().mapRE.FindStringSubmatch(strings.ReplaceAll(index, "\r\n", "\n")); m != nil {
 		return strings.TrimSpace(m[1])
 	}
 	return ""
@@ -93,24 +128,24 @@ func MapOf(topics []Topic, maxBytes int) string {
 
 // WithMap is index with lines as its map in place of the one it had; empty lines take the map out.
 func WithMap(index, lines string) string {
-	index = mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
+	index = mark().mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
 	if lines = strings.TrimSpace(lines); lines == "" {
 		return index
 	}
-	block := mapStart + "\n" + lines + "\n" + mapEnd + "\n"
-	if loc := markRE.FindStringIndex(index); loc != nil {
+	block := mark().mapStart + "\n" + lines + "\n" + mapEnd + "\n"
+	if loc := mark().markRE.FindStringIndex(index); loc != nil {
 		return index[:loc[0]] + block + index[loc[0]:]
 	}
 	return strings.TrimRight(index, "\n") + "\n\n" + block
 }
 
-func mark(maxBytes int) string {
-	return fmt.Sprintf("<!-- kamar writes the rest of this file from the notes, up to %d bytes; your own lines go above -->", maxBytes)
+func writeMark(maxBytes int) string {
+	return fmt.Sprintf(mark().write, maxBytes)
 }
 
-// MaxOf is the size the index was last written to, or DefaultMaxBytes for one kamar did not write.
+// MaxOf is the size the index was last written to, or DefaultMaxBytes for one that was not written from its notes.
 func MaxOf(index string) int {
-	if m := markRE.FindStringSubmatch(index); m != nil {
+	if m := mark().markRE.FindStringSubmatch(index); m != nil {
 		if n, err := strconv.Atoi(m[1]); err == nil {
 			return Clamp(n)
 		}
@@ -126,11 +161,11 @@ func Clamp(maxBytes int) int {
 	return min(max(maxBytes, MinMaxBytes), MaxMaxBytes)
 }
 
-// Hand is what a person wrote in the index: what is above kamar's mark, without the lines of notes and the headings
+// Hand is what a person wrote in the index: what is above the mark, without the lines of notes and the headings
 // left with nothing under them.
 func Hand(index string) string {
-	index = mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
-	if loc := markRE.FindStringIndex(index); loc != nil {
+	index = mark().mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
+	if loc := mark().markRE.FindStringIndex(index); loc != nil {
 		index = index[:loc[0]]
 	}
 	var lines []string
@@ -166,7 +201,7 @@ func Hand(index string) string {
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
-// kindOf is a note's kind, from the type Claude Code gives it when it has none of kamar's.
+// kindOf is a note's kind, from the type Claude Code gives it when it has none of the brain's.
 func kindOf(n *note.Note) note.Kind {
 	if n.Kind != "" {
 		return n.Kind
@@ -186,10 +221,10 @@ const (
 	readHeading = "## Most read"
 )
 
-// order is the section of index under heading, below kamar's mark, by each note's label.
+// order is the section of index under heading, below the mark, by each note's label.
 func order(index, heading string) []string {
-	index = mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
-	loc := markRE.FindStringIndex(index)
+	index = mark().mapRE.ReplaceAllString(strings.ReplaceAll(index, "\r\n", "\n"), "")
+	loc := mark().markRE.FindStringIndex(index)
 	if loc == nil {
 		return nil
 	}
@@ -250,20 +285,20 @@ func MostRead(index string, entries []Entry) []Entry {
 }
 
 // WithCore is index with its core in the order of core and read as the notes the sessions read most, for Build to
-// keep as many as fit: kamar's librarian picks and orders them by how the notes serve, and the index keeps that order
-// itself, so that every computer and kamar's server write the same.
+// keep as many as fit: the librarian picks and orders them by how the notes serve, and the index keeps that order
+// itself, so that every computer and the server write the same.
 func WithCore(index string, core, read []Entry) string {
 	index = strings.ReplaceAll(index, "\r\n", "\n")
 	topics, size := Map(index), MaxOf(index)
-	index = mapRE.ReplaceAllString(index, "")
-	if loc := markRE.FindStringIndex(index); loc != nil {
+	index = mark().mapRE.ReplaceAllString(index, "")
+	if loc := mark().markRE.FindStringIndex(index); loc != nil {
 		index = index[:loc[0]]
 	}
 	var b strings.Builder
 	if index = strings.TrimSpace(index); index != "" {
 		b.WriteString(index + "\n\n")
 	}
-	b.WriteString(mark(size) + "\n" + coreHeading + "\n")
+	b.WriteString(writeMark(size) + "\n" + coreHeading + "\n")
 	for _, e := range core {
 		b.WriteString("- " + label(e) + "\n")
 	}
@@ -279,9 +314,9 @@ func WithCore(index string, core, read []Entry) string {
 // Build is the index of a shelf with these notes, keeping what a person wrote in index on top and within maxBytes and
 // MaxLines; maxBytes 0 keeps the size index was written to. Below what a person wrote it has the shelf's core, the
 // preferences that hold on every turn, in the order the index had them; as many of the notes it lists as the ones the
-// sessions read most as fit, in its order; the map of its subjects kamar's librarian
+// sessions read most as fit, in its order; the map of its subjects the librarian
 // draws, or without one its tags; and how to search the shelf for the rest. Notes kept on their computer are left out,
-// so that every computer and kamar's server write the same index. A shelf with neither notes nor lines of a person's
+// so that every computer and the server write the same index. A shelf with neither notes nor lines of a person's
 // has it empty.
 func Build(index string, entries []Entry, maxBytes int) string {
 	if maxBytes <= 0 {
@@ -298,7 +333,7 @@ func Build(index string, entries []Entry, maxBytes int) string {
 	// What the shelf is about: its map, or, without one or past the room the core leaves, its tags.
 	var abouts []string
 	if topics != "" {
-		abouts = append(abouts, mapStart+"\n"+topics+"\n"+mapEnd)
+		abouts = append(abouts, mark().mapStart+"\n"+topics+"\n"+mapEnd)
 	}
 	if slices.ContainsFunc(others, func(e Entry) bool { return len(e.Note.Tags) > 0 }) {
 		abouts = append(abouts, "## Tags\nThe other notes, by tag: "+byTag(others))
@@ -346,7 +381,7 @@ func Build(index string, entries []Entry, maxBytes int) string {
 	return r(hand, about, k, 0)
 }
 
-// fitHand cuts what a person wrote from its end, by lines, until fits takes it, and says so in its last line: kamar's
+// fitHand cuts what a person wrote from its end, by lines, until fits takes it, and says so in its last line: the
 // history of the file keeps what was cut.
 func fitHand(hand string, fits func(string) bool) string {
 	if fits(hand) {
@@ -355,7 +390,7 @@ func fitHand(hand string, fits func(string) bool) string {
 	var lines []string
 	cut := 0
 	for _, line := range strings.Split(hand, "\n") {
-		if m := cutRE.FindStringSubmatch(line); m != nil {
+		if m := mark().cutRE.FindStringSubmatch(line); m != nil {
 			n, _ := strconv.Atoi(m[1])
 			cut += n
 			continue
@@ -363,7 +398,7 @@ func fitHand(hand string, fits func(string) bool) string {
 		lines = append(lines, line)
 	}
 	for keep := len(lines) - 1; keep >= 0; keep-- {
-		text := fmt.Sprintf(cutMark, cut+len(lines)-keep)
+		text := fmt.Sprintf(mark().cut, cut+len(lines)-keep)
 		if kept := strings.TrimSpace(strings.Join(lines[:keep], "\n")); kept != "" {
 			text = kept + "\n" + text
 		}
@@ -385,7 +420,7 @@ func render(hand, about string, maxBytes int, core []Entry, k, width int, read [
 	if hand != "" {
 		b.WriteString(hand + "\n\n")
 	}
-	b.WriteString(mark(maxBytes) + "\n")
+	b.WriteString(writeMark(maxBytes) + "\n")
 	if len(core) > 0 {
 		b.WriteString(coreHeading + "\n")
 		for _, e := range core[:k] {
@@ -406,7 +441,7 @@ func render(hand, about string, maxBytes int, core []Entry, k, width int, read [
 		if rest == 1 {
 			more = "1 more note"
 		}
-		fmt.Fprintf(&b, "## Search\n%s: search_notes or `kamar note search <words>`; those on a file come as you touch it.\n", more)
+		fmt.Fprintf(&b, "## Search\n%s: search_notes or `%s note search <words>`; those on a file come as you touch it.\n", more, product.Name)
 	}
 	return b.String()
 }
