@@ -20,13 +20,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/wong/memory/hook"
+	"github.com/17tayyy/wong/memory/search"
+
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/hook"
-	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
 )
 

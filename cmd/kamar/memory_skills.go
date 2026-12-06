@@ -3,10 +3,9 @@ package main
 import (
 	"fmt"
 
+	"github.com/17tayyy/wong/memory/repos"
+	"github.com/17tayyy/wong/memory/skills"
 	"github.com/spf13/cobra"
-
-	"github.com/17tayyy/kamar/internal/memory/repos"
-	"github.com/17tayyy/kamar/internal/memory/skills"
 )
 
 func newSkillsCmd(home string, brain *string) *cobra.Command {

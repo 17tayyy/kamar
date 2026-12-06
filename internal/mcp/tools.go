@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -2633,7 +2635,7 @@ func (s *Server) shelves(ctx context.Context) []string {
 	}
 	out := append([]string{}, memory.Brain{Store: s.Store}.ShelvesOf(names)...)
 	if id, err := memory.Stem(strings.ToLower(s.Project)); err == nil && !slices.Contains(out, id) {
-		if _, err := memory.Folder(id); err == nil {
+		if _, err := wongmemory.Folder(id); err == nil {
 			out = append(out, id)
 		}
 	}

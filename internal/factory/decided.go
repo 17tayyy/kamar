@@ -8,8 +8,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/17tayyy/wong/memory/note"
+
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 

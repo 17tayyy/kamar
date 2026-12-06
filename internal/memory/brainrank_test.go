@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	wongmemory "github.com/17tayyy/wong/memory"
 )
 
 type shelfNote struct {
@@ -130,7 +132,9 @@ func TestRankScoresFilesAndWords(t *testing.T) {
 	}
 }
 
-func shopRank(b Brain, text string) []Ranked { return b.Rank(text, []string{"shop"}, "shop") }
+func shopRank(b Brain, text string) []wongmemory.Ranked {
+	return b.Rank(text, []string{"shop"}, "shop")
+}
 
 func TestAWordInTheBodyCounts(t *testing.T) {
 	b := brain(t)

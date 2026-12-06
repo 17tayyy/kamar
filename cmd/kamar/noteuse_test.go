@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/wong/memory/search"
+
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )

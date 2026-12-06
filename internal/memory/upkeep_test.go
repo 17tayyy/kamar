@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/shelfindex"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/shelfindex"
+
 	"github.com/17tayyy/kamar/internal/store"
 )
 

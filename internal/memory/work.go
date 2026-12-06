@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/memory/note"
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/note"
 )
 
 // What the brain tells kamar's agents: before a task, what the user prefers and what the project's notes say; after
@@ -298,7 +299,7 @@ func (l Lesson) Note(project string) (shelf string, content []byte, err error) {
 			return "", nil, err
 		}
 	}
-	if _, err := Folder(shelf); err != nil {
+	if _, err := wongmemory.Folder(shelf); err != nil {
 		return "", nil, err
 	}
 	stem, err := Stem(strings.TrimSpace(l.Name))

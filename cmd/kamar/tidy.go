@@ -8,12 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/wong/memory/brain"
+	"github.com/17tayyy/wong/memory/graph"
+	"github.com/17tayyy/wong/memory/repos"
+	"github.com/17tayyy/wong/memory/tidy"
 	"github.com/spf13/cobra"
-
-	"github.com/17tayyy/kamar/internal/memory/brain"
-	"github.com/17tayyy/kamar/internal/memory/graph"
-	"github.com/17tayyy/kamar/internal/memory/repos"
-	"github.com/17tayyy/kamar/internal/memory/tidy"
 )
 
 func newTidyCmd(brainDir *string) *cobra.Command {

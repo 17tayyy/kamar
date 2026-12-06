@@ -16,13 +16,14 @@ import (
 	"strings"
 	"time"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/brain"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/secrets"
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/brain"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -150,7 +151,7 @@ func (st brainState) save(brain string) error {
 	return os.Rename(tmp, p)
 }
 
-func syncedFile(rel string) bool { return memory.Synced(rel) }
+func syncedFile(rel string) bool { return wongmemory.Synced(rel) }
 
 func brainDir() (string, error) {
 	if dir := os.Getenv("WONG_BRAIN"); dir != "" {
@@ -298,8 +299,8 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 			return nil
 		}
 		sha := store.Sha(data)
-		if len(data) > memory.MaxFileSize || st.TooLarge[rel] == sha {
-			b.tooLarge(st, rel, sha, len(data), fmt.Sprintf("a file of up to %d bytes", memory.MaxFileSize))
+		if len(data) > wongmemory.MaxFileSize || st.TooLarge[rel] == sha {
+			b.tooLarge(st, rel, sha, len(data), fmt.Sprintf("a file of up to %d bytes", wongmemory.MaxFileSize))
 			return nil
 		}
 		delete(st.TooLarge, rel)
@@ -489,7 +490,7 @@ func newBrainEvalCmd() *cobra.Command {
 		Short: "Measure whether the brain's search finds the notes it should",
 		Long: "Measure whether the brain's search finds the notes it should, for a file of cases: each a text, and\n" +
 			"if it wants the files it is about, on a shelf, with the names of the notes it should find. It prints,\n" +
-			"for each case and in total, how many of those came among the first " + strconv.Itoa(memory.EvalTop) + " notes and at what place the\n" +
+			"for each case and in total, how many of those came among the first " + strconv.Itoa(wongmemory.EvalTop) + " notes and at what place the\n" +
 			"first of them came. It searches as the hook of each message does, on this computer's copy of the\n" +
 			"brain (~/.wong, or WONG_BRAIN, or --dir). Without a file it reads brain-eval.yaml in kamar's config\n" +
 			"folder, so that your cases, which name your notes, stay out of any repository. The README says the\n" +
@@ -512,11 +513,11 @@ func newBrainEvalCmd() *cobra.Command {
 				}
 				path = filepath.Join(conf, "brain-eval.yaml")
 			}
-			cases, err := memory.ReadEvalCases(path)
+			cases, err := wongmemory.ReadEvalCases(path)
 			if err != nil {
 				return err
 			}
-			results, err := memory.Eval(dir, cases)
+			results, err := wongmemory.Eval(dir, cases)
 			if err != nil {
 				return err
 			}
@@ -528,20 +529,20 @@ func newBrainEvalCmd() *cobra.Command {
 	return cmd
 }
 
-func printEval(out io.Writer, results []memory.EvalResult) {
-	fmt.Fprintf(out, "%-4s %-7s %-5s %s\n", "case", "top "+strconv.Itoa(memory.EvalTop), "first", "text")
+func printEval(out io.Writer, results []wongmemory.EvalResult) {
+	fmt.Fprintf(out, "%-4s %-7s %-5s %s\n", "case", "top "+strconv.Itoa(wongmemory.EvalTop), "first", "text")
 	for i, r := range results {
 		first := "-"
 		if r.First > 0 {
 			first = strconv.Itoa(r.First)
 		}
-		fmt.Fprintf(out, "%-4d %-7s %-5s %s\n", i+1, fmt.Sprintf("%d/%d", r.Found, min(len(r.Case.Want), memory.EvalTop)), first,
+		fmt.Fprintf(out, "%-4d %-7s %-5s %s\n", i+1, fmt.Sprintf("%d/%d", r.Found, min(len(r.Case.Want), wongmemory.EvalTop)), first,
 			shorten(strings.Join(strings.Fields(r.Case.Text+" "+strings.Join(r.Case.Paths, " ")), " "), 90))
-		if r.Found < min(len(r.Case.Want), memory.EvalTop) {
+		if r.Found < min(len(r.Case.Want), wongmemory.EvalTop) {
 			fmt.Fprintf(out, "     wanted %s; came %s\n", strings.Join(r.Case.Want, ", "), strings.Join(r.Top, ", "))
 		}
 	}
-	t := memory.Total(results)
+	t := wongmemory.Total(results)
 	fmt.Fprintf(out, "\ntotal: %d/%d of the notes wanted among the first %d (%.0f%%), at least one in %d/%d cases, mean 1/first %.2f\n",
-		t.Found, t.Wanted, memory.EvalTop, 100*float64(t.Found)/float64(max(t.Wanted, 1)), t.AnyFound, t.Cases, t.MRR)
+		t.Found, t.Wanted, wongmemory.EvalTop, 100*float64(t.Found)/float64(max(t.Wanted, 1)), t.AnyFound, t.Cases, t.MRR)
 }

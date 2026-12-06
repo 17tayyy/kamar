@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -403,7 +405,7 @@ func (s *Server) releaseNotes(r config.Repo, name string) ([]memory.Summary, err
 	shelves := b.ShelvesOf([]string{name})
 	for _, n := range []string{s.Config.Get().ProjectOf(r.Source), repo.Name(r.Source)} {
 		if id, err := memory.Stem(strings.ToLower(n)); err == nil && !slices.Contains(shelves, id) {
-			if _, err := memory.Folder(id); err == nil {
+			if _, err := wongmemory.Folder(id); err == nil {
 				shelves = append(shelves, id)
 			}
 		}

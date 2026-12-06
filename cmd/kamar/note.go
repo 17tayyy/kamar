@@ -11,15 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/wong/memory/brain"
+	"github.com/17tayyy/wong/memory/check"
+	"github.com/17tayyy/wong/memory/graph"
+	"github.com/17tayyy/wong/memory/link"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/repos"
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/linear"
-	"github.com/17tayyy/kamar/internal/memory/brain"
-	"github.com/17tayyy/kamar/internal/memory/check"
-	"github.com/17tayyy/kamar/internal/memory/graph"
-	"github.com/17tayyy/kamar/internal/memory/link"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/repos"
 	"github.com/17tayyy/kamar/internal/remote"
 )
 

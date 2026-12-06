@@ -246,7 +246,7 @@ notify:
       want: [manual-migrations]                  # the names of the notes it should find
   ```
 
-  `internal/memory/testdata/eval/` has an invented brain and cases in this format.
+  `memory/testdata/eval/` in [wong](https://github.com/17tayyy/wong) has an invented brain and cases in this format.
 - Settings › Performance, under Notes, says whether the notes serve, by shelf: those most tasks received, in the
   block their prompt began with or as they touched a file; those no task received in
   `note_use.unused_weeks` (4) weeks; the reviewer's findings that repeat a note their task had
@@ -516,7 +516,8 @@ The download is a zip, which loses the binaries' executable bit.
   ran into. The next agents read it, and the learn step turns what lasts
   into tests, rules or notes in the memory.
 - **Memory.** Notes tied to the code, commits and issues they cite, checked against
-  them, from [wong](https://github.com/17tayyy/wong).
+  them, from [wong](https://github.com/17tayyy/wong). The brain's core, `github.com/17tayyy/wong/memory/...`,
+  is changed in 17tayyy/wong, and kamar takes the change by raising its version of `github.com/17tayyy/wong`.
 
 Everything goes through an API, so the desktop app is one more client.
 

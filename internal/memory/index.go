@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -19,7 +21,7 @@ func (b Brain) Reindex(machine string, maxBytes int) (int, error) {
 	folders := map[string]bool{}
 	for p := range sn.Files {
 		shelf, _ := ShelfOf(p)
-		if folder, err := Folder(shelf); err == nil && folder == path.Dir(p) && strings.HasSuffix(p, ".md") {
+		if folder, err := wongmemory.Folder(shelf); err == nil && folder == path.Dir(p) && strings.HasSuffix(p, ".md") {
 			folders[folder] = true
 		}
 	}

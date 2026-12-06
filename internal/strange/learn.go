@@ -13,10 +13,12 @@ import (
 	"strings"
 	"time"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/check"
+	"github.com/17tayyy/wong/memory/note"
+
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/check"
-	"github.com/17tayyy/kamar/internal/memory/note"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -130,7 +132,7 @@ func (s *Strange) shelfFor(ctx context.Context, source string) (shelf string, kn
 	}
 	for _, name := range []string{s.Config.Get().ProjectOf(source), repo.Name(source)} {
 		if id, err := memory.Stem(strings.ToLower(name)); err == nil {
-			if _, err := memory.Folder(id); err == nil {
+			if _, err := wongmemory.Folder(id); err == nil {
 				return id, false
 			}
 		}
@@ -238,7 +240,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				if !judged {
 					continue
 				}
-				folder, _ := memory.Folder(shelf)
+				folder, _ := wongmemory.Folder(shelf)
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
 				s.rewrite(&it, &ln, folder+"/"+stem+".md", content)
 				items = append(items, it)
@@ -413,7 +415,7 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 			if it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote")) {
 				notes[i].Outcome = store.NoteAccepted
 				if notes[i].Path == "" {
-					folder, _ := memory.Folder(shelf)
+					folder, _ := wongmemory.Folder(shelf)
 					notes[i].Path = folder + "/" + stem + ".md"
 				}
 			}
