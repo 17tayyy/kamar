@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/17tayyy/kamar/internal/memory/brain"
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 // Nudge moves each score above 0 by the utility of its note, from -1 to 1, by at most weight of the score: a note
@@ -23,7 +24,7 @@ func Nudge(scores, utility []float64, weight float64) {
 	}
 }
 
-// Utilities are what kamar knows of how the notes of the brain serve, as a computer keeps it in the brain's own state:
+// Utilities are what the server knows of how the notes of the brain serve, as a computer keeps it in the brain's own state:
 // how much the search moves a note for its utility, each note's utility by path in the brain, from -1 to 1, and why
 // the notes that confused a task did.
 type Utilities struct {
@@ -41,9 +42,11 @@ func (u Utilities) For(paths []string) []float64 {
 	return out
 }
 
-func utilitiesPath(brainDir string) string { return filepath.Join(brainDir, ".kamar", "utility.json") }
+func utilitiesPath(brainDir string) string {
+	return filepath.Join(brainDir, product.StateDir, "utility.json")
+}
 
-// LoadUtilities are the utilities this computer last had from kamar, none when it never had them.
+// LoadUtilities are the utilities this computer last had from the server, none when it never had them.
 func LoadUtilities(brainDir string) Utilities {
 	var u Utilities
 	if data, err := os.ReadFile(utilitiesPath(brainDir)); err == nil {
@@ -52,7 +55,7 @@ func LoadUtilities(brainDir string) Utilities {
 	return u
 }
 
-// SaveUtilities keeps the utilities kamar gave, in the brain's own state, out of its git.
+// SaveUtilities keeps the utilities the server gave, in the brain's own state, out of its git.
 func SaveUtilities(brainDir string, u Utilities) error {
 	data, err := json.Marshal(u)
 	if err != nil {

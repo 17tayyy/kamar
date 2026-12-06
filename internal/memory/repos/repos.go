@@ -12,21 +12,23 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 // Registry maps a project id to the directories of its local repos.
 type Registry map[string][]string
 
-// DefaultPath is where kamar keeps which local repos each project has on this machine.
+// DefaultPath is where the product keeps which local repos each project has on this machine.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "kamar", "repos.yaml"), nil
+	return filepath.Join(dir, product.ConfigDir, "repos.yaml"), nil
 }
 
-// LoadDefault reads this machine's registry, or wong's on a machine that used wong and has none of kamar's yet, and
+// LoadDefault reads this machine's registry, or wong's on a machine that used wong and has none of its own yet, and
 // says where to save it.
 func LoadDefault() (Registry, string, error) {
 	path, err := DefaultPath()

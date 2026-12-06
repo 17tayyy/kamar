@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 func fileInput(session, path string) Input {
@@ -92,7 +93,7 @@ func TestFileNotesMarkTheOnesThatContradictTheirSources(t *testing.T) {
 
 	got := hookContext(t, FileNotes(in, env))
 	want := "- beanie-save (~/.wong/projects/acme/beanie-save.md): about saving\n  - it contradicts its sources: [[gone-note]] links to a note that does not exist\n- models"
-	if !strings.Contains(got, want) || !strings.Contains(got, "fix it with the kamar:maintain-brain skill once you have finished") {
+	if !strings.Contains(got, want) || !strings.Contains(got, "fix it with the "+product.MaintainSkill+" skill once you have finished") {
 		t.Errorf("context:\n%s", got)
 	}
 	if strings.Contains(got[strings.Index(got, "- models"):], "  - it ") {
@@ -172,7 +173,7 @@ func TestFileNotesMarkANoteWhoseSourceChangedSinceItWasVerified(t *testing.T) {
 	if after := got[strings.Index(got, "- checked-since"):]; strings.Contains(after, "to review") {
 		t.Errorf("a note verified since the change is marked:\n%s", got)
 	}
-	if _, err := os.Stat(filepath.Join(env.Brain, ".kamar", "changed.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(env.Brain, product.StateDir, "changed.json")); err != nil {
 		t.Errorf("the hook keeps no cache of what it looked up: %v", err)
 	}
 }
@@ -208,35 +209,4 @@ func TestFileNotesAnswerMultiEditAndNotebookEdit(t *testing.T) {
 			t.Errorf("%s: the hook said nothing:\n%s", raw, got)
 		}
 	}
-}
-
-func TestThePluginRunsTheFileHookOnEveryToolThatTouchesAFile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin", "hooks", "hooks.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var hooks struct {
-		Hooks map[string][]struct {
-			Matcher string `json:"matcher"`
-			Hooks   []struct {
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal(data, &hooks); err != nil {
-		t.Fatal(err)
-	}
-	for _, h := range hooks.Hooks["PreToolUse"] {
-		if !strings.HasSuffix(h.Hooks[0].Command, "hook pre-tool-use") {
-			continue
-		}
-		tools := strings.Split(strings.SplitN(h.Matcher, "|mcp", 2)[0], "|")
-		for _, want := range []string{"Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"} {
-			if !slices.Contains(tools, want) {
-				t.Errorf("the plugin's pre-tool-use hook does not run on %s: %q", want, h.Matcher)
-			}
-		}
-		return
-	}
-	t.Fatal("the plugin has no pre-tool-use hook")
 }

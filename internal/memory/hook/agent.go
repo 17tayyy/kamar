@@ -9,9 +9,11 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
-// Agent is the coding agent whose hooks kamar answers.
+// Agent is the coding agent whose hooks the brain's tool answers.
 type Agent string
 
 const (
@@ -90,7 +92,7 @@ func clip(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	const tail = "\n(kamar cut this short to fit what the agent takes from a hook)"
+	tail := "\n(" + product.Name + " cut this short to fit what the agent takes from a hook)"
 	cut := text[:limit-len(tail)]
 	if i := strings.LastIndexByte(cut, '\n'); i > 0 {
 		cut = cut[:i]
@@ -101,7 +103,7 @@ func clip(text string, limit int) string {
 	return cut + tail
 }
 
-// hasMemory says whether the agent keeps a memory of its own that kamar links to the brain, as Claude Code does.
+// hasMemory says whether the agent keeps a memory of its own that the brain's tool links to the brain, as Claude Code does.
 func (a Agent) hasMemory() bool {
 	return a == Claude || a == ""
 }
@@ -111,7 +113,7 @@ func skill(agent Agent) string {
 	if agent == Cursor || agent == OpenCode {
 		return "maintain-brain"
 	}
-	return "kamar:maintain-brain"
+	return product.MaintainSkill
 }
 
 // ReadInput reads a hook's JSON input, taking the workspace for the working directory when the agent sends none

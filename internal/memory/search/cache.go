@@ -10,6 +10,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/memory/brain"
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 // Entry is a note of a folder of the brain on disk as the search keeps it between runs: what the hooks show of it and
@@ -41,11 +42,11 @@ type cache struct {
 }
 
 // CacheDir is where the brain keeps the search's cache of each folder, in its own state, out of the brain's git.
-func CacheDir(brainDir string) string { return filepath.Join(brainDir, ".kamar", "search") }
+func CacheDir(brainDir string) string { return filepath.Join(brainDir, product.StateDir, "search") }
 
 // Folder is the notes of a folder of the brain on disk, such as projects/<id>, but its index and those whose
 // frontmatter does not parse, by file name. It reads only the notes that changed since it last did, and keeps the
-// rest in the brain's .kamar/search, so that a hook on every message does not read and parse the whole folder.
+// rest in the brain's state folder, under search/, so that a hook on every message does not read and parse the whole folder.
 func Folder(brainDir, folder string) ([]Entry, error) {
 	dir := filepath.Join(brainDir, folder)
 	files, err := os.ReadDir(dir)

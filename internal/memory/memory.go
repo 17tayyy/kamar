@@ -28,9 +28,8 @@ import (
 const Index = "MEMORY.md"
 
 var (
-	stemRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	slugRE    = regexp.MustCompile(`[^a-z0-9._-]+`)
-	projectRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	stemRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	slugRE = regexp.MustCompile(`[^a-z0-9._-]+`)
 
 	fenceRE    = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 	listItemRE = regexp.MustCompile(`^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)`)
@@ -66,17 +65,6 @@ type Summary struct {
 	Pending     string    `json:"pending,omitempty"`
 	Local       bool      `json:"local,omitempty"`
 	Error       string    `json:"error,omitempty"`
-}
-
-// Folder is the folder of a shelf: me, or projects/<id>.
-func Folder(shelf string) (string, error) {
-	if shelf == "me" {
-		return "me", nil
-	}
-	if !projectRE.MatchString(shelf) {
-		return "", fmt.Errorf("%q is not a shelf of the brain: me, or a project's id", shelf)
-	}
-	return "projects/" + shelf, nil
 }
 
 // ShelfOf is the shelf a path of the brain is on, and whether it is archived there; empty for a path on none.

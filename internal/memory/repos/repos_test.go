@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 func TestLoadDefaultStartsFromWongsRegistry(t *testing.T) {
@@ -15,16 +17,16 @@ func TestLoadDefaultStartsFromWongsRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, path, err := LoadDefault()
-	if err != nil || path != filepath.Join(cfg, "kamar", "repos.yaml") || !slices.Equal(r["acme"], []string{"/home/dev/acme/acme-api"}) {
+	if err != nil || path != filepath.Join(cfg, product.ConfigDir, "repos.yaml") || !slices.Equal(r["acme"], []string{"/home/dev/acme/acme-api"}) {
 		t.Fatalf("LoadDefault() = %v, %s, %v", r, path, err)
 	}
 	mine := Registry{}
-	mine.Add("kamar", "/home/dev/kamar")
+	mine.Add("tools", "/home/dev/tools")
 	if err := mine.Save(path); err != nil {
 		t.Fatal(err)
 	}
 	if r, _, _ := LoadDefault(); len(r) != 1 || r["acme"] != nil {
-		t.Errorf("kamar's own registry = %v", r)
+		t.Errorf("the own registry = %v", r)
 	}
 }
 

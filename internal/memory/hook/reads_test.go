@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 	"github.com/17tayyy/kamar/internal/memory/shelfindex"
 )
 
@@ -61,7 +62,7 @@ func TestReadsASendFailedKeepsGoAtALaterEnd(t *testing.T) {
 	if len(sink.got) != 2 {
 		t.Fatalf("the reads of both sessions once each: %+v", sink.got)
 	}
-	if left, _ := os.ReadDir(filepath.Join(brain, ".kamar", "reads")); len(left) != 0 {
+	if left, _ := os.ReadDir(filepath.Join(brain, product.StateDir, "reads")); len(left) != 0 {
 		t.Errorf("reads left after both sent: %v", left)
 	}
 	if err := SessionEnd(context.Background(), Input{SessionID: "s3"}, Env{Agent: Claude, Brain: brain, Reads: sink}); err != nil || len(sink.got) != 2 {
@@ -120,7 +121,7 @@ func TestANoteTheIndexListsCountsAsReachedByTheIndex(t *testing.T) {
 			t.Errorf("index %q lists alpha: %v, want %v", index, got, want)
 		}
 	}
-	// The index kamar writes lists its core, the preferences, and not the notes on its map.
+	// The index shelfindex writes lists its core, the preferences, and not the notes on its map.
 	pref, pit := note.New("alpha", "d", note.Preference, "project:shop", "B.\n"), note.New("alpha", "d", note.Pitfall, "project:shop", "B.\n")
 	for n, want := range map[*note.Note]bool{pref: true, pit: false} {
 		index := shelfindex.Build(shelfindex.WithMap("", "## Map\n- **alpha** (1 note): what alpha says"), []shelfindex.Entry{{File: "alpha.md", Note: n}}, 0)
@@ -134,7 +135,7 @@ func TestANoteTheIndexListsCountsAsReachedByTheIndex(t *testing.T) {
 	read(brain, "s1", "alpha", Claude)
 	SessionEnd(context.Background(), Input{SessionID: "s1"}, Env{Agent: Claude, Brain: brain, Reads: sink})
 	if len(sink.got) != 1 || sink.got[0].Via != ViaIndex {
-		t.Errorf("a note of the index kamar writes: %+v", sink.got)
+		t.Errorf("a note of the index shelfindex writes: %+v", sink.got)
 	}
 }
 
@@ -172,14 +173,14 @@ func TestTwoEndsAtOnceSendEachReadOnce(t *testing.T) {
 	if len(sink.got) != 2 {
 		t.Errorf("three ends at once sent %d reads, want the two once each: %+v", len(sink.got), sink.got)
 	}
-	if _, err := os.Stat(filepath.Join(brain, ".kamar", "reads", ".lock")); err == nil {
+	if _, err := os.Stat(filepath.Join(brain, product.StateDir, "reads", ".lock")); err == nil {
 		t.Error("the lock stays after the ends")
 	}
 }
 
 func TestAnEndTakesTheLockADeadEndLeft(t *testing.T) {
 	brain := readsBrain(t)
-	lock := filepath.Join(brain, ".kamar", "reads", ".lock")
+	lock := filepath.Join(brain, product.StateDir, "reads", ".lock")
 	os.MkdirAll(filepath.Dir(lock), 0o755)
 	os.WriteFile(lock, nil, 0o644)
 	old := time.Now().Add(-2 * readsStale)

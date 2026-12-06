@@ -46,7 +46,7 @@ type Graph struct {
 	names      map[string]string
 	tags       map[string]int
 	superseded map[string][]string
-	// Utility, when set, moves each note in a search by its utility, as kamar last gave it.
+	// Utility, when set, moves each note in a search by its utility, as the server last gave it.
 	Utility search.Utilities
 }
 

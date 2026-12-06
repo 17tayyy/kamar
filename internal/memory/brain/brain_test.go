@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/kamar/internal/memory/product"
 )
 
 func write(t *testing.T, path, content string) {
@@ -248,7 +249,7 @@ func TestIgnoreStateAddsAPatternOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".kamar", ".gitignore"), []byte("shown/\nlocal*"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, product.StateDir, ".gitignore"), []byte("shown/\nlocal*"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := IgnoreState(dir, "local*"); err != nil {
@@ -257,7 +258,7 @@ func TestIgnoreStateAddsAPatternOnce(t *testing.T) {
 	if err := IgnoreState(dir, "other"); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(dir, ".kamar", ".gitignore")); string(data) != "shown/\nlocal*\nother\n" {
+	if data, _ := os.ReadFile(filepath.Join(dir, product.StateDir, ".gitignore")); string(data) != "shown/\nlocal*\nother\n" {
 		t.Errorf(".gitignore = %q", data)
 	}
 }
@@ -274,7 +275,7 @@ func TestTheShelfsIndexIsWrittenFromItsNotesWithoutTheArchivedOnes(t *testing.T)
 		t.Fatal(err)
 	}
 	want := "# Acme\n\nAsk Ana about billing.\n\n" +
-		"<!-- kamar writes the rest of this file from the notes, up to 6144 bytes; your own lines go above -->\n" +
+		"<!-- " + product.Name + " writes the rest of this file from the notes, up to 6144 bytes; your own lines go above -->\n" +
 		"## Core\n- use-uv — Run Python with uv\n" +
 		"## Search\n2 more notes:"
 	if got := read(t, filepath.Join(acme, "MEMORY.md")); !strings.HasPrefix(got, want) {
