@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/graph"
+	"github.com/17tayyy/wong/memory/search"
+
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/graph"
-	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -67,7 +69,7 @@ func TestTheFourSearchesOfTheBrainOrderAlike(t *testing.T) {
 		fromCLI = append(fromCLI, h.Name)
 	}
 
-	ranked, err := memory.RankFolder(dir, "projects/shop", search.Query{Text: query, Repo: "shop"})
+	ranked, err := wongmemory.RankFolder(dir, "projects/shop", search.Query{Text: query, Repo: "shop"})
 	if err != nil {
 		t.Fatal(err)
 	}

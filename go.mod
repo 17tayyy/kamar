@@ -3,11 +3,12 @@ module github.com/17tayyy/kamar
 go 1.27
 
 require (
+	github.com/17tayyy/wong v1.0.6-0.20261206190345-0c37cd6ed354
 	github.com/coder/websocket v1.8.15
 	github.com/mattn/go-isatty v0.0.24
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.5
-	golang.org/x/term v0.37.0
+	golang.org/x/term v0.47.0
 	modernc.org/sqlite v1.61.0
 )
 

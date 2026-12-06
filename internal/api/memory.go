@@ -10,10 +10,12 @@ import (
 	"strings"
 	"time"
 
+	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/secrets"
+
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
-	"github.com/17tayyy/kamar/internal/memory/secrets"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -268,9 +270,9 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case !synced(u.Path):
 			res.Error = "kamar keeps no file at " + u.Path
-		case len(content) > memory.MaxFileSize:
+		case len(content) > wongmemory.MaxFileSize:
 			res.TooLarge = true
-			res.Error = fmt.Sprintf("a file of up to %d bytes", memory.MaxFileSize)
+			res.Error = fmt.Sprintf("a file of up to %d bytes", wongmemory.MaxFileSize)
 		case len(secrets.Scan(content)) > 0:
 			res.Error = "it holds what looks like a secret: " + secrets.List(secrets.Scan(content))
 		case refused[u.Path] != nil:

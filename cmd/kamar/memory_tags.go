@@ -3,9 +3,8 @@ package main
 import (
 	"fmt"
 
+	"github.com/17tayyy/wong/memory/graph"
 	"github.com/spf13/cobra"
-
-	"github.com/17tayyy/kamar/internal/memory/graph"
 )
 
 func newTagsCmd(brainDir *string) *cobra.Command {

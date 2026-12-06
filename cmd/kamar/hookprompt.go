@@ -5,8 +5,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/17tayyy/wong/memory/hook"
+
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/hook"
 )
 
 func promptNotesFile() (string, error) {

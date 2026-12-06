@@ -9,8 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/wong/memory/check"
+
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/check"
 	"github.com/17tayyy/kamar/internal/store"
 )
 

@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/wong/memory/check"
+	"github.com/17tayyy/wong/memory/hook"
+	"github.com/17tayyy/wong/memory/repos"
+	"github.com/17tayyy/wong/memory/search"
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/check"
-	"github.com/17tayyy/kamar/internal/memory/hook"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
-	"github.com/17tayyy/kamar/internal/memory/repos"
-	"github.com/17tayyy/kamar/internal/memory/search"
 	"github.com/17tayyy/kamar/internal/store"
 )
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/wong/memory/note"
 )
 
 // Entry is a note as wong's library shows it: what it says of itself, and the notes it links to and that link to it.

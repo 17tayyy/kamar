@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/memory/note"
+	"github.com/17tayyy/wong/memory/note"
 )
 
 func put(t *testing.T, b Brain, path, name, kind, body string) {

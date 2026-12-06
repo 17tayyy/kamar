@@ -12,11 +12,10 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/17tayyy/wong/memory/link"
+	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/repos"
 	"github.com/spf13/cobra"
-
-	"github.com/17tayyy/kamar/internal/memory/link"
-	"github.com/17tayyy/kamar/internal/memory/note"
-	"github.com/17tayyy/kamar/internal/memory/repos"
 )
 
 type linkTarget struct {
