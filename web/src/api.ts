@@ -730,6 +730,8 @@ export interface Settings {
   learn_notes: number;
   review_notes: boolean;
   ci_fix: boolean;
+  // rounds is the most rounds of a task before it needs a person.
+  rounds: number;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
   // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.

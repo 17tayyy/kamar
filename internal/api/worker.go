@@ -120,6 +120,8 @@ type ClaimedTask struct {
 	LiveLimit int           `json:"live_limit,omitempty"`
 	// Agents are the model and effort each agent of the task runs with, as kamar.yaml says, defaults filled in.
 	Agents *config.Agents `json:"agents,omitempty"`
+	// Rounds is the most rounds of the task before it needs a person, as kamar.yaml says, default filled in.
+	Rounds int `json:"rounds,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -330,6 +332,7 @@ func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 		}
 		agents := c.AgentRuns()
 		ct.Agents = &agents
+		ct.Rounds = c.ReviewRounds()
 	}
 	return ct
 }

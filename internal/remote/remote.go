@@ -84,6 +84,9 @@ type ClaimedTask struct {
 	// Agents are the model and effort each agent of the task runs with, as the server's kamar.yaml says; nil from a
 	// server of before, whose tasks run with kamar's defaults.
 	Agents *config.Agents `json:"agents,omitempty"`
+	// Rounds is the most rounds of the task before it needs a person, as the server's kamar.yaml says; 0 from a server
+	// of before, whose tasks take kamar's default. The worker's --rounds goes over it.
+	Rounds int `json:"rounds,omitempty"`
 	// LearnNotes is the most notes its agent proposes from what it learned.
 	LearnNotes int `json:"learn_notes,omitempty"`
 	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project

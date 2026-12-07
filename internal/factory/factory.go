@@ -129,7 +129,10 @@ type Factory struct {
 	Model  string
 	Effort string
 	// Agents, when set, is the model and effort of each agent, read on each run; kamar's defaults otherwise.
-	Agents   func() config.Agents
+	Agents func() config.Agents
+	// Rounds, when set and Limits.Rounds is not, is the most rounds of a task before it needs a person, read as each
+	// task starts its rounds.
+	Rounds   func() int
 	Limits   Limits
 	Identity repo.Identity
 	Review   bool
@@ -658,7 +661,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// A report changes no line for a work map to point at.
 		todo = nil
 	}
-	for n := 1; n <= f.rounds(); n++ {
+	limit := f.rounds()
+	for n := 1; n <= limit; n++ {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
 		}
@@ -886,7 +890,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				n--
 				continue
 			}
-			if n == f.rounds() {
+			if n == limit {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds: %s", n, strings.Join(failedGates(round.Gates), ", "))
 				r.Decision = GatesStop(n, failedGates(round.Gates), feedback)
 			}
@@ -922,7 +926,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				n--
 				continue
 			}
-			if n == f.rounds() {
+			if n == limit {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)+lacking(round.Unproven)
 				if len(round.Unproven) == 0 {
 					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", n) + lacking(round.Undone)
@@ -966,7 +970,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			extra++
 			n--
 			continue
-		case !review.Approved() && n == f.rounds():
+		case !review.Approved() && n == limit:
 			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
 			if f, ok := firstBlocker(review.Findings); ok {
 				r.Why += ": " + f
@@ -1528,11 +1532,18 @@ func (f Factory) maxTurns() int {
 	return max(f.Limits.MaxTurns, 0)
 }
 
+// rounds is the most rounds of a task before it needs a person: Limits.Rounds when set, as --rounds sets it; else
+// what Rounds says, as kamar.yaml's rounds does; else 2.
 func (f Factory) rounds() int {
 	if f.Limits.Rounds > 0 {
 		return f.Limits.Rounds
 	}
-	return 2
+	if f.Rounds != nil {
+		if n := f.Rounds(); n > 0 {
+			return n
+		}
+	}
+	return config.DefaultRounds
 }
 
 func firstLine(s string) string {

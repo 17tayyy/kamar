@@ -61,6 +61,9 @@ type Config struct {
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
+	// Rounds is the most rounds of implementing, checking and reviewing before a task needs a person, from 1 to
+	// MaxRounds; DefaultRounds unless set. kamar's --rounds flag goes over it.
+	Rounds int `yaml:"rounds,omitempty" json:"rounds,omitempty"`
 	// Diff is how the web shows the changes of a task or a pull request.
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
@@ -458,6 +461,21 @@ func (c Config) ReadyInterval() time.Duration {
 		return DefaultReadyEvery
 	}
 	return min(max(d, MinReadyEvery), MaxReadyEvery)
+}
+
+// DefaultRounds is the most rounds of a task before it needs a person unless kamar.yaml says otherwise, and MaxRounds
+// the most it may say.
+const (
+	DefaultRounds = 2
+	MaxRounds     = 10
+)
+
+// ReviewRounds is the most rounds of implementing, checking and reviewing before a task needs a person.
+func (c Config) ReviewRounds() int {
+	if c.Rounds <= 0 {
+		return DefaultRounds
+	}
+	return min(c.Rounds, MaxRounds)
 }
 
 // DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.
@@ -1326,6 +1344,9 @@ func (c *Config) check() error {
 	}
 	if d, err := time.ParseDuration(c.ReadyEvery); c.ReadyEvery != "" && (err != nil || d < MinReadyEvery || d > MaxReadyEvery) {
 		return fmt.Errorf("ready_every %q: say a time from 1m to 24h, such as 10m", c.ReadyEvery)
+	}
+	if c.Rounds < 0 || c.Rounds > MaxRounds {
+		return fmt.Errorf("rounds goes from 1 to %d", MaxRounds)
 	}
 	seen := map[string]bool{}
 	for i, r := range c.Repos {
