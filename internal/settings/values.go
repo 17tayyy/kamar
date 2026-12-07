@@ -24,6 +24,8 @@ type Values struct {
 	ReviewNotes bool `json:"review_notes"`
 	// CIFix says whether a task's agent fixes its pull request's failing CI on its own.
 	CIFix bool `json:"ci_fix"`
+	// Rounds is the most rounds of a task before it needs a person.
+	Rounds int `json:"rounds"`
 	// Brain is how kamar keeps the brain true: on its own unless off, with at most so many fixes a day.
 	Brain BrainView `json:"brain"`
 	// ReadyEvery is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
@@ -157,7 +159,7 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 
 // Of is kamar's own settings in c, defaults filled in.
 func Of(c config.Config) Values {
-	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(),
+	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(), Rounds: c.ReviewRounds(),
 		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: fixesPerDay(c.Brain), IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),

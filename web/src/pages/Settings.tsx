@@ -1536,6 +1536,7 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
           <Opt k="ci_fix">
             <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
           </Opt>
+          <NumberOpt k="rounds" now={s.rounds} lo={1} hi={10} set={(n) => save("/settings", { rounds: n }, t("settings.saved"))} />
           <Opt k="pull_decisions.on">
             <input
               type="checkbox"

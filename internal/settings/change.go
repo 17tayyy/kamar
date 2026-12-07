@@ -21,6 +21,7 @@ type Change struct {
 	LearnN  *int                   `json:"learn_notes"`
 	Review  *bool                  `json:"review_notes"`
 	CIFix   *bool                  `json:"ci_fix"`
+	Rounds  *int                   `json:"rounds"`
 	Brain   *BrainView             `json:"brain"`
 	Chat    *ChatView              `json:"chat"`
 	OOM     *int                   `json:"oom_score_adj"`
@@ -153,6 +154,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			return err
 		}
 	}
+	if in.Rounds != nil && (*in.Rounds < 1 || *in.Rounds > config.MaxRounds) {
+		return fmt.Errorf("rounds goes from 1 to %d", config.MaxRounds)
+	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		return errors.New("oom_score_adj goes from 0, for none, to 1000")
 	}
@@ -241,6 +245,12 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			c.Update.MachineHold = *u.MachineHold
 			if d, err := time.ParseDuration(*u.MachineHold); err == nil && d == config.DefaultMachineHold {
 				c.Update.MachineHold = ""
+			}
+		}
+		if in.Rounds != nil {
+			c.Rounds = *in.Rounds
+			if *in.Rounds == config.DefaultRounds {
+				c.Rounds = 0
 			}
 		}
 		if in.OOM != nil {

@@ -90,12 +90,16 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 	if got.Before != "mon" || got.After != "fri" {
 		t.Errorf("notify.release.day = %+v", got)
 	}
+	callOK(t, s, "set_setting", `{"key":"rounds","value":4}`, &got)
+	if got.Before != float64(config.DefaultRounds) || got.After != float64(4) || live.Get().ReviewRounds() != 4 {
+		t.Errorf("rounds = %+v", got)
+	}
 	callOK(t, s, "set_setting", `{"key":"update.max_hold","value":"20m"}`, &got)
 	if got.Before != "15m" || got.After != "20m" {
 		t.Errorf("update.max_hold = %+v", got)
 	}
 	yaml, _ := os.ReadFile(path)
-	for _, want := range []string{"learn: false", "prompt_notes:\n  max: 7", "notify:\n  release:\n    day: fri", "update:\n  max_hold: 20m"} {
+	for _, want := range []string{"learn: false", "prompt_notes:\n  max: 7", "notify:\n  release:\n    day: fri", "update:\n  max_hold: 20m", "rounds: 4"} {
 		if !strings.Contains(string(yaml), want) {
 			t.Errorf("kamar.yaml has no %q:\n%s", want, yaml)
 		}
@@ -114,6 +118,7 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 		`{"key":"librarian.at","value":"25:00"}`:       "write a time of day",
 		`{"key":"pull_decisions.kinds","value":[]}`:    "at least one kind",
 		`{"key":"update.machine_hold","value":"3d"}`:   "0 to 24h",
+		`{"key":"rounds","value":0}`:                   "rounds goes from 1 to",
 		`{"key":"no_such","value":1}`:                  "no setting",
 		`{"key":"repos","value":[]}`:                   "no setting",
 		`{"key":"learn"}`:                              "new value",
