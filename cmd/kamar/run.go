@@ -52,6 +52,7 @@ func newRunCmd() *cobra.Command {
 				return err
 			}
 			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
+			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
 			e := k.exec(f)
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

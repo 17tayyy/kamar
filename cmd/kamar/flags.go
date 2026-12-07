@@ -69,7 +69,7 @@ func (f *agentFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&f.maxTurns, "max-turns", 0, "the most turns an agent may take (default: no limit but --timeout)")
 	cmd.Flags().DurationVar(&f.agentTime, "timeout", 0, "the most time an agent may take (default 30m)")
 	cmd.Flags().DurationVar(&f.gateTime, "gate-timeout", 0, "the most time each gate may take (default 15m)")
-	cmd.Flags().IntVar(&f.rounds, "rounds", 0, "the most rounds of implementing, checking and reviewing before a task needs a human (default 2)")
+	cmd.Flags().IntVar(&f.rounds, "rounds", 0, "the most rounds of implementing, checking and reviewing before a task needs a human (default: kamar.yaml's rounds, or 2)")
 	cmd.Flags().BoolVar(&f.noReview, "no-review", false, "skip the reviewer: a task is done once the gates pass")
 	cmd.Flags().StringVar(&f.model, "model", "", "the model every agent uses, over kamar.yaml's agents block (default: each agent's own there)")
 	cmd.Flags().StringVar(&f.effort, "effort", "", "the effort every agent uses, over kamar.yaml's agents block (default: each agent's own there)")

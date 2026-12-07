@@ -60,3 +60,23 @@ func TestMarkingARepositoryPublicIsASettingOfEachRepository(t *testing.T) {
 		t.Error("unmarking it did not")
 	}
 }
+
+func TestAComputerRunsATaskWithTheRoundsOfTheSettings(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	source := k.s.Config.Get().Repos[0].Source
+	if ct := k.s.claimed(context.Background(), store.Task{Source: source}); ct.Rounds != 2 {
+		t.Fatalf("by default a computer is told %d rounds", ct.Rounds)
+	}
+	if code, body := k.do("POST", "/api/settings", `{"rounds":4}`); code != 200 {
+		t.Fatalf("setting 4 rounds: %d %s", code, body)
+	}
+	if ct := k.s.claimed(context.Background(), store.Task{Source: source}); ct.Rounds != 4 {
+		t.Errorf("a computer that runs a task is told %d rounds, not 4", ct.Rounds)
+	}
+	for _, body := range []string{`{"rounds":0}`, `{"rounds":11}`} {
+		if code, _ := k.do("POST", "/api/settings", body); code != 400 {
+			t.Errorf("%s: %d", body, code)
+		}
+	}
+}

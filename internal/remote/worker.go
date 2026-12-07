@@ -337,6 +337,9 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		agents := *ct.Agents
 		exec.Factory.Agents = func() config.Agents { return agents }
 	}
+	if ct.Rounds > 0 {
+		exec.Factory.Rounds = func() int { return ct.Rounds }
+	}
 	if ct.Brain != nil {
 		exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
 	}

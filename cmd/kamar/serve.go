@@ -125,6 +125,7 @@ func newServeCmd() *cobra.Command {
 			f.LearnNotes = func() int { return cfg.Get().LearnsNotes() }
 			f.ReviewNotes = func() bool { return cfg.Get().ReviewsNotes() }
 			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
+			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
 			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 			e := k.exec(f)
 			e.Steer = true

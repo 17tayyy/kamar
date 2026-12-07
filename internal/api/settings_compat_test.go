@@ -183,6 +183,8 @@ var oldValues = map[string]any{
 	"agents.learn.model": "claude-opus-5-5", "agents.learn.effort": "medium", "agents.notes.model": "claude-opus-5-5", "agents.notes.effort": "xhigh",
 	"agents.librarian.model": "sonnet", "agents.librarian.effort": "low", "agents.fix_notes.model": "sonnet", "agents.fix_notes.effort": "medium",
 	"agents.briefs.model": "claude-opus-5-5", "agents.briefs.effort": "medium", "agents.strange.model": "claude-opus-5-5", "agents.strange.effort": "medium",
+	// Nor has it rounds: its tasks take the 2 they took.
+	"rounds": 2,
 }
 
 func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
