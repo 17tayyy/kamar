@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	guards "github.com/17tayyy/kamar/internal/guard"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -112,5 +113,54 @@ func TestSettingsKeepTheErrorTrackers(t *testing.T) {
 	}
 	if got := k.s.Config.Get().Errors; len(got) != 1 || got[0].Environment != "production" {
 		t.Fatalf("kamar.yaml has %+v", got)
+	}
+}
+
+// A guard kamar stopped after it failed again and again shows in the status with what to do, and in the guard; trying it
+// again clears it, and so does editing the guard.
+func TestAStoppedGuardReachesTheInboxAndTryingAgainClearsIt(t *testing.T) {
+	k, _ := summaryKit(t)
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Errors = []config.ErrorTracker{{Name: "prod", URL: "https://errors.example", Token: "ERRORS_TOKEN"}}
+		return nil
+	})
+	code, body := k.do("POST", "/api/guards", `{"name":"New error","kind":"errors","repos":["api"],"source":"prod"}`)
+	if code != 200 {
+		t.Fatalf("making it: %d %s", code, body)
+	}
+	var g struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal([]byte(body), &g)
+	key := guards.AlertKey(g.ID)
+	at := time.Now().UTC().Truncate(time.Second)
+	raise := func() {
+		if err := k.s.Store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertGuard, Ref: g.ID, Name: "New error", Fix: guards.FixSecret,
+			Why: "the repository has no secret ERRORS_TOKEN with prod's token", Times: 3, Since: at.Add(-time.Hour), At: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raise()
+	if code, body = k.do("GET", "/api/status", ""); code != 200 || !strings.Contains(body, `"alerts":[{"key":"`+key+`"`) || !strings.Contains(body, `"fix":"secret"`) {
+		t.Fatalf("the inbox does not see it: %d %s", code, body)
+	}
+	if code, body = k.do("GET", "/api/guards/"+g.ID, ""); code != 200 || !strings.Contains(body, `"stopped":{`) {
+		t.Fatalf("the guard does not say it stopped: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/alerts/retry", `{"key":"`+key+`"}`); code != 200 || !strings.Contains(body, `"cleared":true`) {
+		t.Fatalf("trying again: %d %s", code, body)
+	}
+	if code, body = k.do("GET", "/api/status", ""); strings.Contains(body, `"alerts"`) {
+		t.Fatalf("still in the status: %s", body)
+	}
+	if code, body = k.do("POST", "/api/alerts/retry", `{"key":"`+key+`"}`); code == 200 {
+		t.Fatalf("trying again what runs: %d %s", code, body)
+	}
+	raise()
+	if code, body = k.do("POST", "/api/guards/"+g.ID+"/edit", `{"name":"New error in prod"}`); code != 200 || strings.Contains(body, `"stopped"`) {
+		t.Fatalf("editing it: %d %s", code, body)
+	}
+	if a, _ := k.s.Store.AlertOf(key); a != nil {
+		t.Fatalf("editing the guard kept its alert: %+v", a)
 	}
 }

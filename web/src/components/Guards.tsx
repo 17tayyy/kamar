@@ -1,6 +1,6 @@
 import { Pencil, Power, ShieldAlert, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, changed, useData, type Guard, type GuardKind, type GuardRun, type Machine, type Settings, type Status } from "../api";
+import { api, changed, retryAlert, useData, type Alert, type Guard, type GuardKind, type GuardRun, type Machine, type Settings, type Status } from "../api";
 import { at as clockAt, shortRepo } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
@@ -69,6 +69,24 @@ export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }
       return { title: t("inbox.guard.ciTold", { repo }), detail: n.detail || n.subject, tone: "red" };
   }
   return { title: t("inbox.guard.ciRed", { repo }), detail: [n.detail, after].filter(Boolean).join(" · "), tone: "red" };
+}
+
+// alertSays is what an alert of a guard kamar stopped tells: its title, what happened, what to do step by step, and
+// where in the app to do it.
+export function alertSays(a: Alert): { title: string; what: string; steps: string[]; to: string } {
+  const guard = "/tasks?tab=schedules&guard=" + (a.ref || "");
+  const to = { tracker: "/settings/errors", search: "/settings/errors", secret: "/settings/repos", token: "/settings/repos", github: "/settings/github" }[a.fix as string] || guard;
+  return {
+    title: t("alert.guard.title", { name: a.name || "" }),
+    what: t("alert.guard.what", { n: a.times, since: clockAt(a.since), why: a.why }),
+    steps: [t(("alert.fix." + a.fix) as "alert.fix.retry"), t("alert.then")],
+    to,
+  };
+}
+
+// tryAgain has kamar try again what it stopped, and says so.
+export function tryAgain(a: Alert) {
+  return act(() => retryAlert(a.key), t("alert.retried", { name: a.name || "" }));
 }
 
 function StartChip({ start }: { start: Guard["start"] }) {
@@ -156,7 +174,12 @@ function GuardRow({ g, on, onEdit, zone }: { g: Guard; on: boolean; onEdit: () =
         </div>
       </div>
       <div className="sch-end">
-        {g.problem ? (
+        {g.stopped ? (
+          <span className="sch-last red" title={g.stopped.why}>
+            <span className="ui-dot" style={{ background: "var(--red)" }} />
+            {t("guard.stopped", { n: g.stopped.times })}
+          </span>
+        ) : g.problem ? (
           <span className="sch-last red" title={g.problem}>
             <span className="ui-dot" style={{ background: "var(--red)" }} />
             {t("guard.problem", { why: g.problem })}
@@ -435,7 +458,17 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
             <Switch on={draft.on} label={t("sched.f.on")} onChange={(v) => set({ on: v })} />
           </dd>
         </dl>
-        {shown?.problem && <div className="error">{t("guard.problem", { why: shown.problem })}</div>}
+        {shown?.stopped ? (
+          <div className="error">
+            {t("alert.guard.what", { n: shown.stopped.times, since: clockAt(shown.stopped.since), why: shown.stopped.why })}{" "}
+            {t(("alert.fix." + shown.stopped.fix) as "alert.fix.retry")}{" "}
+            <button className="btn quiet" onClick={() => tryAgain(shown.stopped!).then(() => reload())}>
+              {t("alert.retry")}
+            </button>
+          </div>
+        ) : (
+          shown?.problem && <div className="error">{t("guard.problem", { why: shown.problem })}</div>
+        )}
         {err && <div className="error">{err}</div>}
         <div className="sch-actions">
           {!fresh && guard && (

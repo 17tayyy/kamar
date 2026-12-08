@@ -50,7 +50,7 @@ import { askOf, askTool, type ClaudeChat } from "../chat";
 import { AskCard, askTitle } from "../components/ChatAsk";
 import { Chip, type Tone } from "../components/Chip";
 import { Decide } from "../components/Decision";
-import { guardNoticeText } from "../components/Guards";
+import { alertSays, guardNoticeText, tryAgain } from "../components/Guards";
 import { librarianWords } from "../components/Librarian";
 import { DoneWhen } from "../components/DoneWhen";
 import { Reply } from "../components/GoOn";
@@ -328,6 +328,24 @@ function noticesOf(
       place: [n.repo && shortRepo(n.repo), n.name].filter(Boolean).join(" · "),
       at: n.at,
       to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/tasks?tab=schedules&guard=" + n.guard,
+    });
+  }
+  // What kamar stopped trying on its own, as it failed again and again, waits for the user until they see to it.
+  for (const a of status.alerts || []) {
+    if (a.repo && !kept(a.repo)) continue;
+    const said = alertSays(a);
+    out.push({
+      key: `notice:alert:${a.key}:${a.at}`,
+      kind: "kamar",
+      group: "alert",
+      tone: "red",
+      icon: ShieldAlert,
+      title: said.title,
+      detail: a.why,
+      place: a.name,
+      at: a.at,
+      to: said.to,
+      asks: { what: said.what, steps: said.steps, act: { label: t("alert.retry"), run: () => tryAgain(a) } },
     });
   }
   // What the librarian did with the brain, once a run.
