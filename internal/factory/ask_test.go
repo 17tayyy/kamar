@@ -93,8 +93,9 @@ func TestTheUserTellsATaskThatNeedsAPersonHowToGoOn(t *testing.T) {
 	if !r2.Done() || r2.NeedsHuman || r2.Why != "" || len(r2.Rounds) != 3 {
 		t.Fatalf("after going on: %+v", r2)
 	}
-	if !strings.Contains(fk.get(t, "prompt-5"), "tells you how to go on:\n\nThat problem is fine: leave it.") {
-		t.Errorf("prompt = %q", fk.get(t, "prompt-5"))
+	// Its implementer and reviewer twice, and the pull request's title and description, before it goes on.
+	if !strings.Contains(fk.get(t, "prompt-6"), "tells you how to go on:\n\nThat problem is fine: leave it.") {
+		t.Errorf("prompt = %q", fk.get(t, "prompt-6"))
 	}
 }
 
@@ -146,7 +147,8 @@ func TestASecretReachesTheRunAndNeverItsReport(t *testing.T) {
 		}
 	}
 
-	fk.set(t, "says-2", `I need to call Stripe.\nSECRET FOR THE USER\nSTRIPE_WEBHOOK_SECRET — to check the signature of Stripe's webhooks`)
+	// The first task's agent and the run that writes its pull request's title and description ran before.
+	fk.set(t, "says-3", `I need to call Stripe.\nSECRET FOR THE USER\nSTRIPE_WEBHOOK_SECRET — to check the signature of Stripe's webhooks`)
 	r, err = f.Run(context.Background(), Task{Source: src, Text: "Check Stripe's webhooks"})
 	if err != nil || r.Secret != "STRIPE_WEBHOOK_SECRET" || r.Question != "to check the signature of Stripe's webhooks" || r.Done() {
 		t.Fatalf("asking for a secret: %+v, %v", r, err)

@@ -24,6 +24,10 @@ S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 ` + takePrompt(`"$S/prompt-$n"`) + `; printf '%s\n' "$@" > "$S/args-$n"
 echo '{"type":"system","subtype":"init","session_id":"impl-'$n'"}'
+if grep -q "write the pull request's description" "$S/prompt-$n"; then
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"TITLE: Add work.txt\nDESCRIPTION\nAdds work.txt.\nEND DESCRIPTION","session_id":"impl-'$n'","num_turns":1}'
+	exit 0
+fi
 case $(cat "$S/plan-$n" 2>/dev/null) in
 turns) echo "stretch $n" >> work.txt
 	echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"impl-'$n'","num_turns":5,"total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000}}' ;;
@@ -52,7 +56,8 @@ func TestAnAgentThatRunsOutOfTurnsWhileChangingGoesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Done() || len(r.Rounds) != 1 || fk.get(t, "count") != "2\n" {
+	// The agent, going on, and the pull request's title and description.
+	if !r.Done() || len(r.Rounds) != 1 || fk.get(t, "count") != "3\n" {
 		t.Fatalf("report = %+v, calls = %s", r, fk.get(t, "count"))
 	}
 	if a := r.Rounds[0].Agent; a.Turns != 7 || a.CostUSD != 0.75 || a.IsError ||
@@ -104,7 +109,8 @@ func TestAnAgentThatRunsOutOfTimeGoesOnInItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Done() || fk.get(t, "count") != "2\n" {
+	// The agent, going on, and the pull request's title and description.
+	if !r.Done() || fk.get(t, "count") != "3\n" {
 		t.Fatalf("report = %+v", r)
 	}
 	if args := fk.get(t, "args-1"); strings.Contains(args, "--max-turns") {

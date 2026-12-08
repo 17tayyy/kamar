@@ -32,10 +32,10 @@ func TestAReviewerJudgesTheNotesOfTheProjectAgainstTheCodeAndTheBrain(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fk.get(t, "count") != "3\n" {
-		t.Fatalf("runs = %s, want the agent, learn and the reviewer of the notes", fk.get(t, "count"))
+	if fk.get(t, "count") != "4\n" {
+		t.Fatalf("runs = %s, want the agent, the pull request's title and description, learn and the reviewer of the notes", fk.get(t, "count"))
 	}
-	prompt, args := fk.get(t, "prompt-3"), fk.get(t, "args-3")
+	prompt, args := fk.get(t, "prompt-4"), fk.get(t, "args-4")
 	if !strings.Contains(prompt, `"work-file"`) || !strings.Contains(prompt, `"work-log"`) || strings.Contains(prompt, `"no-mocks"`) {
 		t.Errorf("the reviewer of the notes judges those of the project, not the user's preferences:\n%s", prompt)
 	}
@@ -48,7 +48,7 @@ func TestAReviewerJudgesTheNotesOfTheProjectAgainstTheCodeAndTheBrain(t *testing
 		!strings.Contains(args, "--setting-sources\nuser\n") || !strings.Contains(args, "Bash(git log *)") || strings.Contains(args, "curl") {
 		t.Errorf("the reviewer of the notes does not run apart, reading only:\n%s", args)
 	}
-	got := fk.get(t, "brain-3")
+	got := fk.get(t, "brain-4")
 	if !strings.Contains(got, "== ./projects/x/work.md\n") || !strings.Contains(got, "work.txt is a log.") || !strings.Contains(got, "== ./waiting/other.md\n") {
 		t.Errorf("the reviewer did not get the brain of the shelf and the notes that wait:\n%s", got)
 	}
@@ -85,7 +85,8 @@ func TestNoReviewerOfTheNotesWhenTheSettingIsOffOrNothingIsTheProjects(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fk.get(t, "count") != "2\n" || r.NoteReview != nil || r.NoteVerdicts != nil {
+			// The agent, the pull request's title and description, and learn.
+			if fk.get(t, "count") != "3\n" || r.NoteReview != nil || r.NoteVerdicts != nil {
 				t.Errorf("a reviewer of the notes ran: %s runs, %+v", fk.get(t, "count"), r.NoteVerdicts)
 			}
 		})
