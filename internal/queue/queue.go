@@ -625,8 +625,17 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		}
-		// A hold of the server that began while the worker waited for a slot counts before it takes a task.
+		// A pause of the queue, a hold of the server or the plan's limit that began while the worker waited for a slot
+		// counts before it takes a task: it gives the slot back and the next turn says why it waits.
+		if p, _, err := w.Exec.Store.Paused(); err == nil && p {
+			<-slots
+			continue
+		}
 		if on, _, _, err := w.Exec.Store.ServerHeld(); err == nil && on {
+			<-slots
+			continue
+		}
+		if until, _, _ := w.hold(); !until.IsZero() {
 			<-slots
 			continue
 		}

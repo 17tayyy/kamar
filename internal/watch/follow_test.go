@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -417,5 +419,110 @@ func TestACatchUpQueuedBeforeKamarKeptWhenItEndedIsGivenBackAtWhenItWentOn(t *te
 	replies, _ := c.store.RepliesOf(c.taskID)
 	if task.State != store.Done || task.Finished.IsZero() || len(replies) != 0 {
 		t.Fatalf("the task is not done again: %s finished %s, replies %+v", task.State, task.Finished, replies)
+	}
+}
+
+// endedUnpushed has #7's task, queued to catch up, run its round and end as kamar leaves one whose push was refused:
+// needing a person, with what its round was told, after a round of review. It returns the task as it ended.
+func (c *conflictWorld) endedUnpushed(t *testing.T) store.Task {
+	t.Helper()
+	queued, _ := c.store.Get(c.taskID)
+	if err := c.store.Start(c.taskID); err != nil {
+		t.Fatal(err)
+	}
+	r := factory.Report{Worktree: repo.Worktree{Dir: "/w", Branch: c.branch7}, Commits: []string{"abc"},
+		Rounds: []factory.Round{{Number: 1}, {Number: 2, Told: queued.Reply}, {Number: 3}}}
+	r.MarkUnpushed("updating its pull request: pushing " + c.branch7 + ": stale info")
+	data, _ := json.Marshal(r)
+	if err := c.store.Finish(c.taskID, store.NeedsHuman, data, "updating its pull request: pushing "+c.branch7+": stale info"); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := c.store.Get(c.taskID)
+	return task
+}
+
+func TestACatchUpWhosePullRequestWasMergedWhileItRanIsDoneAndWhatGoesAfterItStartsAlone(t *testing.T) {
+	for _, how := range []string{"heard as it ends", "found by the watcher"} {
+		t.Run(how, func(t *testing.T) {
+			c := newConflictWorld(t)
+			c.queuedToCatchUp(t)
+			next, err := c.store.Add(store.Task{Source: c.src, Text: "Page the webhooks", State: store.Backlog, Start: store.Auto,
+				After: []string{c.taskID}, WantsPR: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			auto := &queue.Autostart{Store: c.store, Agents: 1, Settings: func() config.Autostart { return config.Autostart{On: true} }}
+			ended := c.endedUnpushed(t)
+			if ended.State != store.NeedsHuman {
+				t.Fatalf("the round ended %s", ended.State)
+			}
+			// The user merges #7 while the round runs.
+			c.gone[7] = "merged"
+			if how == "heard as it ends" {
+				if !c.watcher.Settle(context.Background(), c.taskID) {
+					t.Fatal("Settle did not close the task")
+				}
+			} else {
+				c.closed7 = true
+				if err := c.watcher.Sync(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				// Until the watcher looks, the task needs a person, and what goes after it does not start.
+				if _, err := auto.Pass(time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := c.store.Get(next.ID); got.State != store.Backlog {
+					t.Fatalf("before the watcher looked, the task that goes after it is %s", got.State)
+				}
+				c.follow(t)
+			}
+			task, _ := c.store.Get(c.taskID)
+			var r factory.Report
+			json.Unmarshal(task.Report, &r)
+			if task.State != store.Done || task.Error != "" || task.Stopped != nil || r.NeedsHuman || r.Unpushed != nil || r.Why != "" {
+				t.Fatalf("the task is not done: %s %q, stopped %+v, report needs a person %v, unpushed %+v, why %q",
+					task.State, task.Error, task.Stopped, r.NeedsHuman, r.Unpushed, r.Why)
+			}
+			if len(r.Rounds) != 3 {
+				t.Errorf("the rounds that ran are not kept: %d", len(r.Rounds))
+			}
+			if replies, _ := c.store.RepliesOf(c.taskID); len(replies) != 1 || replies[0].By != store.ByKamar {
+				t.Errorf("replies = %+v", replies)
+			}
+			m := c.measure(t)
+			if m.Interventions.Total != 0 || m.Interventions.Kamar != 1 {
+				t.Errorf("trust counts a person: %+v", m.Interventions)
+			}
+			said := strings.Join(*c.said, "\n")
+			if !strings.Contains(said, "#7 was merged while task "+c.taskID+" brought it up to date: the task is done, and what its round changed is left out") {
+				t.Errorf("kamar does not say it:\n%s", said)
+			}
+			c.closed7 = true
+			if err := c.watcher.Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := auto.Pass(time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := c.store.Get(next.ID); got.State != store.Queued || got.Start != store.Auto {
+				t.Errorf("the task that goes after it is %s, started %s", got.State, got.Start)
+			}
+			if again := c.follow(t); again.State != store.Done {
+				t.Errorf("following again, the task is %s", again.State)
+			}
+			t.Logf("ended: %s %q; after: %s; kamar said:\n%s", ended.State, ended.Error, task.State, said)
+		})
+	}
+}
+
+func TestACatchUpThatEndedNeedingAPersonWhileItsPullRequestIsOpenWaitsForThem(t *testing.T) {
+	c := newConflictWorld(t)
+	c.queuedToCatchUp(t)
+	c.endedUnpushed(t)
+	if c.watcher.Settle(context.Background(), c.taskID) {
+		t.Error("Settle closed a task whose pull request is open")
+	}
+	if task := c.follow(t); task.State != store.NeedsHuman {
+		t.Errorf("the task is %s", task.State)
 	}
 }

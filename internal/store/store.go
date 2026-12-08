@@ -812,6 +812,29 @@ func (s *Store) Next(machine string) (Task, bool, error) {
 	return t, err == nil, err
 }
 
+// EndedShortWith returns the tasks with a pull request that ended without being done, waiting for an answer, needing a
+// person, not done or failed, with a round in their report that what kamar or the user told started with prefix,
+// oldest first. Which round it was is the caller's to read.
+func (s *Store) EndedShortWith(prefix string) ([]Task, error) {
+	told, err := json.Marshal(prefix)
+	if err != nil {
+		return nil, err
+	}
+	// The report is JSON as Go writes it, without spaces: the opening quote of the text is kept, not the closing one.
+	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state IN (?, ?, ?, ?) AND pr_number != 0 AND instr(report, ?) > 0
+		ORDER BY created_at, rowid`, scan, Waiting, NeedsHuman, NotDone, Failed, `"Told":`+strings.TrimSuffix(string(told), `"`))
+}
+
+// Settle has a task that ended in state from without being done be done, with report, as when the pull request its
+// last round was to bring up to date was merged while it ran: nobody has to look at it. It reports whether the task
+// was still so.
+func (s *Store) Settle(id string, from State, report json.RawMessage) (bool, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = '', stopped = '', finished_at = ? WHERE id = ? AND state = ?`,
+		Done, string(report), stamp(time.Now()), id, from)
+	n, err := rows(res, err)
+	return n > 0, err
+}
+
 // QueuedWith returns the queued tasks whose reply starts with prefix, oldest first.
 func (s *Store) QueuedWith(prefix string) ([]Task, error) {
 	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND substr(reply, 1, ?) = ? ORDER BY created_at, rowid`, scan,
