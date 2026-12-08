@@ -474,3 +474,42 @@ func TestStartsAloneOnlyWhatTheFactoryWillStart(t *testing.T) {
 		}
 	}
 }
+
+// TestAskTaskNeverStartsAlone has a task that waits for the user's OK go through every way the factory starts a task
+// on its own, with every switch on and room for it: none starts it, and it says it waits for the OK.
+func TestAskTaskNeverStartsAlone(t *testing.T) {
+	set := config.Autostart{On: true, Manual: true, Linear: true}
+	s, a := autostart(t, &set)
+	a.Agents = 4
+	ask, err := s.Add(store.Task{Source: "/src", Text: "asks", State: store.Backlog, Start: store.Ask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto := backlogTask(t, s, "auto", store.Auto)
+	end(t, s, auto.ID, store.Done)
+	afterDone, err := s.Add(store.Task{Source: "/src", Text: "asks after one in", State: store.Backlog, Start: store.Ask, After: []string{auto.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range []store.Task{ask, afterDone} {
+		if a.StartsAlone(stateOf(t, s, task.ID)) {
+			t.Errorf("%q starts alone", task.Text)
+		}
+	}
+	look, err := a.Look(fakeNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		look = pass(t, a, fakeNow.Add(time.Duration(i)*time.Minute))
+	}
+	for _, task := range []store.Task{ask, afterDone} {
+		if got := stateOf(t, s, task.ID).State; got != store.Backlog {
+			t.Errorf("%q started on its own: %s", task.Text, got)
+		}
+		i := slices.IndexFunc(look.Tasks, func(o Outlook) bool { return o.Task == task.ID })
+		if i < 0 || look.Tasks[i].Now || look.Tasks[i].Waits != WaitsOK {
+			t.Errorf("%q is not waiting for the OK: %+v", task.Text, look.Tasks)
+		}
+	}
+}

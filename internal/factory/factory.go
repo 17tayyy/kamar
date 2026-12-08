@@ -430,7 +430,7 @@ var (
 // when they stay the same from run to run.
 func workSpec(t Task, session, evidence string) agent.Spec {
 	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Writable: []string{skillsDir}, Resume: session,
-		Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
+		Trusted: true, Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}
@@ -1270,7 +1270,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if s.Settings == "" {
 		s.Settings = agentSettings
 	}
-	if s.Untrusted {
+	if !s.Trusted {
 		s.Settings = untrustedSettings
 	}
 	who, phase, round := runOf(name)

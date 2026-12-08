@@ -258,11 +258,23 @@ func (s *Server) instructions() string { return instructions }
 // tools are the ones this server offers.
 func (s *Server) tools() []tool { return tools }
 
-// Writes reports whether a tool of this server's may change what kamar keeps: false for those that only read, as
-// their readOnlyHint says, and for those it does not offer.
+// Writes reports whether a tool of this server's may change what kamar keeps, as its readOnlyHint says: false for those
+// that only read and for those it does not offer. Every tool says it, true or false, and a test fails for one that
+// does not: one that says nothing counts as one that writes, which tells every app and kamar watch that something
+// changed each time a session calls it.
 func (s *Server) Writes(name string) bool {
 	i := slices.IndexFunc(s.tools(), func(t tool) bool { return t.Name == name })
-	return i >= 0 && s.tools()[i].Annotations["readOnlyHint"] != true
+	if i < 0 {
+		return false
+	}
+	readOnly, said := declaresWrites(s.tools()[i])
+	return !said || !readOnly
+}
+
+// declaresWrites is what a tool's readOnlyHint says, and said whether it says it at all, as a true or false.
+func declaresWrites(t tool) (readOnly, said bool) {
+	readOnly, said = t.Annotations["readOnlyHint"].(bool)
+	return readOnly, said
 }
 
 // ErrUnknownTool marks a tool this server does not offer.

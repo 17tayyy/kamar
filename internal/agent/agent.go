@@ -43,9 +43,11 @@ type Spec struct {
 	// Dirs are folders outside Dir the agent's tools may reach too.
 	Dirs []string
 	Log  io.Writer
-	// Untrusted says the run reads code kamar did not write nor the user chose, such as someone's pull request: the
-	// project's own Claude Code settings, which that code carries, are not loaded, so its hooks and env never run.
-	Untrusted bool
+	// Trusted says the run works on code the user chose to have kamar work on, such as the task's own worktree, and
+	// so loads the project's own Claude Code settings, which that code carries, hooks and env with them. A run not
+	// marked so reads code kamar did not write nor the user chose, such as someone's pull request: those settings are
+	// not loaded, so its hooks and env never run. Leaving it out is the safe choice: only mark a run that needs them.
+	Trusted bool
 	// Partial has Claude Code send what it writes as it writes it, in stream events, besides each whole message.
 	Partial bool
 	// Inbox, when set, is asked every second while the agent works for what the user says to it meanwhile, which
@@ -259,9 +261,9 @@ func (r Runner) grace() time.Duration {
 }
 
 func (s Spec) args() []string {
-	sources := "project"
-	if s.Untrusted {
-		sources = "user"
+	sources := "user"
+	if s.Trusted {
+		sources = "project"
 	}
 	mode := "dontAsk"
 	switch {

@@ -84,7 +84,7 @@ func (f Factory) reviewNotes(ctx context.Context, t Task, id string, learned []m
 	prompt := strings.NewReplacer("{{brain}}", brain, "{{notes}}", string(shown), "{{language}}", language).Replace(noteReviewPrompt)
 	head, herr := w.Head(ctx)
 	res, _, err := f.run(ctx, t, id, "notes", agent.Spec{Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied,
-		Schema: noteReviewSchema, Dirs: []string{brain}, MaxTurns: noteReviewTurns, Untrusted: true}, w)
+		Schema: noteReviewSchema, Dirs: []string{brain}, MaxTurns: noteReviewTurns}, w)
 	if herr == nil {
 		after, aerr := w.Head(ctx)
 		dirty, derr := w.Dirty(ctx)

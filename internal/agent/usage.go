@@ -22,7 +22,7 @@ func (r Runner) ReadUsage(ctx context.Context, dir string) (Usage, Result, error
 		return Usage{}, Result{}, err
 	}
 	r.OnEvent = nil
-	spec := Spec{Dir: dir, Prompt: "/usage", Untrusted: true, Ephemeral: true, Settings: `{"disableAllHooks":true}`, MaxTurns: 1}
+	spec := Spec{Dir: dir, Prompt: "/usage", Ephemeral: true, Settings: `{"disableAllHooks":true}`, MaxTurns: 1}
 	res, err := r.Run(ctx, spec)
 	if err != nil {
 		return Usage{}, res, err
