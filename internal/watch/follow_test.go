@@ -526,3 +526,50 @@ func TestACatchUpThatEndedNeedingAPersonWhileItsPullRequestIsOpenWaitsForThem(t 
 		t.Errorf("the task is %s", task.State)
 	}
 }
+
+func TestARoundThatFixedWhatItsBaseBrokeWhosePullRequestWasMergedSaysTheBaseMayBeBrokenAndWaits(t *testing.T) {
+	c := newConflictWorld(t)
+	c.queuedToCatchUp(t)
+	// As checkBases has the task go on when the gates fail on #7 merged into main, without a conflict.
+	if _, err := c.store.DB().Exec(`UPDATE tasks SET reply = ? WHERE id = ?`, BaseBroke+" #7: the gates failed on it merged into main.", c.taskID); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := c.store.Add(store.Task{Source: c.src, Text: "Page the webhooks", State: store.Backlog, Start: store.Auto, After: []string{c.taskID}, WantsPR: true})
+	auto := &queue.Autostart{Store: c.store, Agents: 1, Settings: func() config.Autostart { return config.Autostart{On: true} }}
+	c.endedUnpushed(t)
+	c.gone[7], c.closed7 = "merged", true
+	if err := c.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if c.watcher.Settle(context.Background(), c.taskID) {
+		t.Fatal("Settle closed as done a round that fixed what its base broke")
+	}
+	task := c.follow(t)
+	want := "its pull request #7 was merged while its agent fixed what main broke in it: main may be broken now, and what the round did, on branch " +
+		c.branch7 + ", is in no pull request"
+	var r factory.Report
+	json.Unmarshal(task.Report, &r)
+	if task.State != store.NeedsHuman || task.Error != want || !r.NeedsHuman || r.Why != want || r.Unpushed != nil {
+		t.Fatalf("the task is %s %q, report needs a person %v, why %q, unpushed %+v", task.State, task.Error, r.NeedsHuman, r.Why, r.Unpushed)
+	}
+	if task.Stopped == nil || task.Stopped.By != "kamar" || task.Stopped.Reason != want {
+		t.Errorf("stopped = %+v", task.Stopped)
+	}
+	c.follow(t)
+	n := 0
+	for _, s := range *c.said {
+		if strings.Contains(s, "may be broken, and the fix is in no pull request: task "+c.taskID+" waits for you") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("kamar said it %d times, not once: %q", n, *c.said)
+	}
+	if _, err := auto.Pass(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.store.Get(next.ID); got.State != store.Backlog {
+		t.Errorf("the task that goes after it, on a base that may be broken, is %s", got.State)
+	}
+	t.Logf("the task waits with: %s\nkamar said: %q", task.Error, *c.said)
+}

@@ -835,6 +835,17 @@ func (s *Store) Settle(id string, from State, report json.RawMessage) (bool, err
 	return n > 0, err
 }
 
+// Leave has a task that ended in state from without being done need a person for why, with report, as when the pull
+// request its last round fixed was merged while it ran and what the round did is in no pull request. It reports
+// whether the task was still so.
+func (s *Store) Leave(id string, from State, report json.RawMessage, why string) (bool, error) {
+	now := stamp(time.Now())
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, stopped = `+kamarStop+` WHERE id = ? AND state = ?`,
+		NeedsHuman, string(report), why, now, PartPull, now, why, id, from)
+	n, err := rows(res, err)
+	return n > 0, err
+}
+
 // QueuedWith returns the queued tasks whose reply starts with prefix, oldest first.
 func (s *Store) QueuedWith(prefix string) ([]Task, error) {
 	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND substr(reply, 1, ?) = ? ORDER BY created_at, rowid`, scan,

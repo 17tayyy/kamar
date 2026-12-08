@@ -377,9 +377,10 @@ func (w *Watcher) staleBaseFixes(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Settle closes as done a task whose round to bring its pull request up to date ended short, needing a person, asking,
-// not done or failed, as when kamar could not push what it did, because the pull request was merged while it ran: what
-// the round changed has nowhere to go, nobody has to look at it, and the tasks that go after it go on. It asks GitHub
+// Settle closes as done a task whose round to settle its pull request's conflict with its base ended short, needing a
+// person, asking, not done or failed, as when kamar could not push what it did, because the pull request was merged
+// while it ran: what the round changed has nowhere to go, nobody has to look at it, and the tasks that go after it go
+// on. A round that fixed what its base broke is not done so: the base may be broken, and leaveBroken says it. It asks GitHub
 // when what kamar keeps of the pull request does not say it was merged, and reports whether it closed it.
 func (w *Watcher) Settle(ctx context.Context, id string) bool {
 	t, err := w.Store.Get(id)
@@ -446,7 +447,11 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 	if !merged {
 		return false
 	}
-	// What the round changed is left out, with the person a failed push asked for, and any question or why it stopped.
+	if strings.HasPrefix(told, BaseBroke) {
+		w.leaveBroken(t, r)
+		return false
+	}
+	// A conflict a merged pull request no longer has: what the round changed is left out, with the person a failed push asked for, and any question or why it stopped.
 	r.Pushed()
 	r.NeedsHuman, r.Question, r.Why = false, "", ""
 	data, err := json.Marshal(r)
@@ -463,6 +468,44 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 			repo.Name(t.Source), t.PRNumber, t.ID)
 	}
 	return done
+}
+
+// leaveBroken leaves to the user a task whose round fixed what its base broke in its pull request, merged while it
+// ran: its gates failed on the pull request merged into the base, so the base may be broken now, and what the round
+// did is in no pull request. The task is not done, and what goes after it waits; it says so once.
+func (w *Watcher) leaveBroken(t store.Task, r factory.Report) {
+	base := t.Base
+	if gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok {
+		if p, err := w.Store.GetPull(gr.String(), t.PRNumber); err == nil {
+			base = cmp.Or(p.Pull.Base, base)
+		}
+	}
+	base = cmp.Or(base, "its base")
+	where := "in its worktree"
+	if r.Worktree.Branch != "" {
+		where = "on branch " + r.Worktree.Branch
+	}
+	why := fmt.Sprintf("its pull request #%d was merged while its agent fixed what %s broke in it: %s may be broken now, and what the round did, %s, is in no pull request",
+		t.PRNumber, base, base, where)
+	if t.State == store.NeedsHuman && t.Error == why {
+		return
+	}
+	// The failed push is behind: the pull request is merged, and pushing to it again would not reach the base.
+	r.Pushed()
+	r.NeedsHuman, r.Question, r.Why = true, "", why
+	data, err := json.Marshal(r)
+	if err != nil {
+		return
+	}
+	left, err := w.Store.Leave(t.ID, t.State, data, why)
+	if err != nil {
+		w.say("leaving task %s to you: %v", t.ID, err)
+		return
+	}
+	if left {
+		w.say("%s#%d was merged while task %s fixed what %s broke in it: %s may be broken, and the fix is in no pull request: task %s waits for you",
+			repo.Name(t.Source), t.PRNumber, t.ID, base, base, t.ID)
+	}
 }
 
 // baseNews is what kamar's clone of the repository, fetched now, knows of a pull request that conflicts with its base:
