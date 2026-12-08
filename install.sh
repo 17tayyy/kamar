@@ -125,12 +125,12 @@ if [ -z "$cosign" ]; then
 	fi
 fi
 
-# SHA256SUMS has to be signed by release.yml of the repository, run for this tag, or on one of its branches as
-# workflow_dispatch does: those who can push a tag can run it there too, and no one else can.
+# SHA256SUMS has to be signed by release.yml of the repository, run for this tag or, as workflow_dispatch runs it, on
+# main. Only main: a release.yml changed on another branch could sign any version.
 quoted=$(printf '%s' "$version" | sed 's/[.+]/\\&/g')
 workflow=$(printf '%s' "https://github.com/$repo/.github/workflows/release.yml" | sed 's/[.+]/\\&/g')
-identity="^$workflow@refs/(tags/$quoted|heads/.+)\$"
-say "checking the signature of SHA256SUMS: signed by release.yml of $repo, at $version or on one of its branches"
+identity="^$workflow@refs/(tags/$quoted|heads/main)\$"
+say "checking the signature of SHA256SUMS: signed by release.yml of $repo, at $version or on main"
 if ! "$cosign" verify-blob --bundle "$tmp/SHA256SUMS.sigstore.json" \
 	--certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" \
 	"$tmp/SHA256SUMS" >"$tmp/cosign.log" 2>&1; then

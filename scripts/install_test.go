@@ -170,7 +170,7 @@ func TestInstallChecksTheSignatureAndTheChecksum(t *testing.T) {
 		}
 	}
 	// The signature is checked for the release's workflow at the tag, with GitHub's issuer, wherever the files come from.
-	identity := `^https://github\.com/owner/kamar/\.github/workflows/release\.yml@refs/(tags/v1\.2\.3|heads/.+)$`
+	identity := `^https://github\.com/owner/kamar/\.github/workflows/release\.yml@refs/(tags/v1\.2\.3|heads/main)$`
 	if log := r.cosignLog(); !strings.Contains(log, "--certificate-identity-regexp "+identity+" --certificate-oidc-issuer https://token.actions.githubusercontent.com") {
 		t.Errorf("cosign was called as:\n%s", log)
 	}
@@ -194,8 +194,8 @@ func TestInstallTakesTheReleaseAsked(t *testing.T) {
 	}
 }
 
-// A workflow_dispatch release is signed by release.yml on a branch, and is installed too.
-func TestInstallTakesAReleaseSignedOnABranch(t *testing.T) {
+// A workflow_dispatch release is signed by release.yml on main, and is installed too.
+func TestInstallTakesAReleaseSignedOnMain(t *testing.T) {
 	r := newRelease(t)
 	r.sign(t, "https://github.com/owner/kamar/.github/workflows/release.yml@refs/heads/main")
 	if out, err := r.run(t); err != nil || r.installed(t) != "kamar "+tag {
@@ -242,6 +242,8 @@ func TestInstallRefusesAnotherSigner(t *testing.T) {
 		"https://github.com/owner/kamar/.github/workflows/ci.yml@refs/tags/" + tag,        // another workflow
 		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/tags/v1.2.4",   // another tag
 		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/pull/7/merge",  // a pull request
+		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/heads/other",   // another branch
+		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/heads/main2",   // a branch named like main
 	} {
 		r := newRelease(t)
 		r.sign(t, identity)

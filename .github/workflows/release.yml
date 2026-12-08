@@ -5,7 +5,8 @@ name: release
 # key: Sigstore certifies that this workflow, in this repository and at this tag, signed, and logs it in its public
 # transparency log, so there is no key to keep or leak, and a fork that runs it signs as itself, never as this
 # repository. install.sh checks that signature before the checksums. workflow_dispatch publishes a pre-release of the
-# tag it is given, at the commit it runs on, to try this workflow without pushing a tag.
+# tag it is given, at the commit of main it runs on, to try this workflow without pushing a tag; it runs on main only,
+# the one branch install.sh takes a signature from.
 #
 # The server's own updates do not come from here: they keep taking the artifacts of ci.yml's build on main.
 
@@ -40,6 +41,9 @@ jobs:
           persist-credentials: false
       - name: Check the tag
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::run it on main: install.sh takes no release signed on $GITHUB_REF"; exit 1
+          fi
           case $TAG in
           v*) ;;
           *) echo "::error::the tag must start with v, not $TAG"; exit 1 ;;
