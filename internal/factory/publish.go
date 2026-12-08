@@ -300,8 +300,9 @@ func nested(text string) string {
 var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 
 // kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
-// task's report, which change from one round to the next: the task, below the agent's description, whether it needs a
-// person, what its agent says and verified, what it chose not to fix, its review and its checks.
+// task's report, which change from one round to the next: the task, below the agent's description, under a heading no
+// template for pull requests would have, whether it needs a person, what its agent says and verified, what it chose
+// not to fix, its review and its checks.
 func kamarHeading(line string) bool {
 	for _, w := range []prWords{english, spanish} {
 		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks} {
@@ -405,12 +406,12 @@ type prWords struct {
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
 	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
 	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix",
-	"skipped: the change touches none of %s", "The task"}
+	"skipped: the change touches none of %s", "The task, as it was asked"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
 	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar",
-	"no se pasa: el cambio no toca %s", "La tarea"}
+	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {

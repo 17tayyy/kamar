@@ -504,8 +504,8 @@ func TestOnAPrivateRepositoryWithoutTemplateThePullRequestSaysWhatTheLastRoundLe
 	if opened.pr.Title != "Greet in greet.txt" || p.edited.Title != "Say farewell in farewell.txt" {
 		t.Errorf("the title went from %q to %q", opened.pr.Title, p.edited.Title)
 	}
-	want := "Adds a farewell in farewell.txt, in place of the greeting.\n\nFixes ENG-7\n\n## The task\n\nAdd a greeting\n"
-	if !strings.HasPrefix(p.edited.Body, want) || strings.Contains(p.edited.Body, "Adds a greeting in greet.txt") || strings.Count(p.edited.Body, "## The task") != 1 {
+	want := "Adds a farewell in farewell.txt, in place of the greeting.\n\nFixes ENG-7\n\n## The task, as it was asked\n\nAdd a greeting\n"
+	if !strings.HasPrefix(p.edited.Body, want) || strings.Contains(p.edited.Body, "Adds a greeting in greet.txt") || strings.Count(p.edited.Body, "## The task, as it was asked") != 1 {
 		t.Errorf("the description after the second round:\n%s", p.edited.Body)
 	}
 }
@@ -514,7 +514,31 @@ func TestATaskThatEndsWithItsIssuesLineDoesNotHaveItTwice(t *testing.T) {
 	r := doneReport()
 	r.Description = "Adds x."
 	body := Factory{}.PullRequest(r, Task{ID: "ab12", Issue: "ENG-9", Text: "Add x\n\nFixes ENG-9"}, false).Body
-	if strings.Count(body, "Fixes ENG-9") != 1 || !strings.HasPrefix(body, "Adds x.\n\n## The task\n\nAdd x\n\nFixes ENG-9\n") {
+	if strings.Count(body, "Fixes ENG-9") != 1 || !strings.HasPrefix(body, "Adds x.\n\n## The task, as it was asked\n\nAdd x\n\nFixes ENG-9\n") {
 		t.Errorf("the body:\n%s", body)
+	}
+}
+
+func TestATemplatesOwnTaskSectionStaysWhereItIs(t *testing.T) {
+	r := doneReport()
+	r.Template = true
+	r.Description = "## La tarea\n\nAñadir x.\n\n## Qué cambia\n\nAñade x."
+	task := Task{ID: "ab12", Text: "Add x"}
+	f := Factory{Language: func() string { return "español" }}
+	opened := &fakePublisher{}
+	_, text, err := f.PublishText(context.Background(), r, task, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.PRText = text
+	r.Rounds = append(r.Rounds, Round{Number: 2, Agent: r.Rounds[0].Agent, Gates: r.Rounds[0].Gates, Review: &Review{Summary: "Hecho."}})
+	p := &editingPublisher{body: opened.pr.Body}
+	kept, err := f.UpdatePR(context.Background(), r, task, 9, false, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("after the second round:\n%s", p.edited.Body)
+	if !strings.HasPrefix(p.edited.Body, r.Description+"\n") || !strings.HasPrefix(kept, "## La tarea\n\nAñadir x.") || strings.Count(p.edited.Body, "## La tarea") != 1 {
+		t.Errorf("the template's own section moved, or is taken for kamar's:\n%s\nkept: %q", p.edited.Body, kept)
 	}
 }

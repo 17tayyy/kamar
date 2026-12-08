@@ -154,7 +154,7 @@ func TestATaskOnAPrivateRepositoryIsPublishedWithItsDescriptionAndItsTask(t *tes
 	// The agent's description of the branch goes on top, with the task as it was asked below it; with no title from the
 	// agent, the pull request's is its main commit.
 	if p.pushed != "kamar/c0ffee12-eng-7" || p.pr.Title != "Greet readers in the README" ||
-		!strings.HasPrefix(p.pr.Body, "The README now greets its readers.\n\nFixes ENG-7\n\n## The task\n\nMake the README say hello\n\nAcme's onboarding needs it, as Bob said.\n") {
+		!strings.HasPrefix(p.pr.Body, "The README now greets its readers.\n\nFixes ENG-7\n\n## The task, as it was asked\n\nMake the README say hello\n\nAcme's onboarding needs it, as Bob said.\n") {
 		t.Errorf("published %q as %+v", p.pushed, p.pr)
 	}
 	if others, _ := kamarParts(p.pr.Body); others != "The README now greets its readers.\n\nFixes ENG-7" {
