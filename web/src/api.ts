@@ -224,6 +224,17 @@ export interface Machine {
   this?: boolean;
   // last is the task it ended last.
   last?: { id: string; task: string; state: TaskState; ended: string };
+  // memory is how it holds its tasks to a memory limit, as it last said; an older kamar does not say.
+  memory?: MemoryState;
+  // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
+  settings?: { slots: number; memory: string };
+}
+
+// MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
+// one asked, such as 10G, none when empty, and problem, when set, why they run with no limit, all or some.
+export interface MemoryState {
+  limit?: string;
+  problem?: { kind: "os" | "manager" | "systemd" | "size"; detail?: string; user?: string };
 }
 
 export interface Finding {
@@ -769,6 +780,8 @@ export interface Settings {
   chat: ChatSettings;
   // oom_score_adj is how soon Linux kills the agents kamar starts when memory runs out, from 0 to 1000.
   oom_score_adj: number;
+  // memory, such as 4G, is the most memory the tasks kamar's server runs take together; empty for no limit.
+  memory: string;
 }
 
 // SettingText is a setting in one language: its name, what changes when it is touched, its unit, and its default in

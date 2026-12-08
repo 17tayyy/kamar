@@ -261,6 +261,13 @@ func newServeCmd() *cobra.Command {
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
 			apps.Update = up.Status
+			// The agents, setups and gates of the server's tasks take at most the memory kamar.yaml gives them, out of
+			// kamar serve's own.
+			mem := &memoryLimit{say: say}
+			if limit := cfg.Get().Memory; limit != "" {
+				mem.set(cmd.Context(), limit)
+			}
+			apps.Memory = mem.state
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
 				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
 			apps.Autostart = auto
@@ -284,6 +291,7 @@ func newServeCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			interrupted = func() bool { return ctx.Err() != nil }
+			go mem.keep(ctx, func() string { return cfg.Get().Memory })
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
 			say(fmt.Sprintf("kamar's settings live in %s: the apps change them, and so can you by hand", cfg.Path()))

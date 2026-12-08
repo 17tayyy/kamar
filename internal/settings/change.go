@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // Change is a change of kamar's own settings, as POST /api/settings takes it: each block or setting it carries
@@ -27,6 +28,7 @@ type Change struct {
 	Brain   *BrainView             `json:"brain"`
 	Chat    *ChatView              `json:"chat"`
 	OOM     *int                   `json:"oom_score_adj"`
+	Memory  *string                `json:"memory"`
 	Fold    *int                   `json:"fold_lines"`
 	Gen     *[]string              `json:"generated"`
 	Live    *LiveView              `json:"live_changes"`
@@ -116,6 +118,18 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			"its marks weigh half after 1 to %d weeks, the search moves it by %g to %g of its score, and it is ignored after 1 to %d tasks",
 			config.MaxUnusedWeeks, config.MinRepeatScore, config.MaxRepeatScore, config.MaxHalfLifeWeeks, config.MinSearchWeight,
 			config.MaxSearchWeight, config.MaxIgnoredAfter)
+	}
+	if m := in.Memory; m != nil {
+		*m = strings.ToUpper(strings.TrimSpace(*m))
+		if *m != "" {
+			n, err := proc.ParseSize(*m)
+			if err != nil {
+				return err
+			}
+			if n < config.MinMemory {
+				return errors.New("give the tasks at least 512M of memory")
+			}
+		}
 	}
 	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
 		return fmt.Errorf("worktrees kept ready are looked at every %d to %d minutes",
@@ -272,6 +286,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if *in.BPerDay == config.DefaultBriefsPerDay {
 				c.BriefsPerDay = 0
 			}
+		}
+		if in.Memory != nil {
+			c.Memory = *in.Memory
 		}
 		if in.OOM != nil {
 			c.OOMScore = in.OOM

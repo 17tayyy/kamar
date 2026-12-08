@@ -64,6 +64,8 @@ type Server struct {
 	Version string
 	// Update, when set, says what version runs and how kamar's updates of itself went.
 	Update func() upgrade.Status
+	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
+	Memory func() MemoryState
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
 	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.
@@ -274,6 +276,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/decisions", s.openDecisions)
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)
+	paired("POST /api/machines/settings", s.setMachine)
+	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
 	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)

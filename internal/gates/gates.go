@@ -107,6 +107,9 @@ type Outcome struct {
 	Flaky bool `json:",omitempty"`
 	// Skipped, when set, says why the gate did not run: the change touched none of its paths. It counts as passed.
 	Skipped string `json:",omitempty"`
+	// OutOfMemory says the kernel killed it for going over the memory limit kamar holds its tasks to, which kamar
+	// itself is out of.
+	OutOfMemory bool `json:",omitempty"`
 }
 
 // Parse reads gates written as NAME=COMMAND, NAME[GLOB,GLOB]=COMMAND for one that checks only those paths, or as a
@@ -180,6 +183,7 @@ func run(ctx context.Context, dir string, g Gate, timeout time.Duration, env []s
 	cmd.Stdout, cmd.Stderr = &out, &out
 	proc.OwnGroup(cmd)
 	start := time.Now()
+	kills := proc.OOMKills()
 	if err := proc.Start(cmd); err != nil {
 		o.Output = err.Error()
 		return o
@@ -207,6 +211,10 @@ func run(ctx context.Context, dir string, g Gate, timeout time.Duration, env []s
 		o.OK, o.ExitCode = true, 0
 	case errors.As(err, &exit) && !o.TimedOut:
 		o.ExitCode = exit.ExitCode()
+		if signaled(exit) && kills >= 0 && proc.OOMKills() > kills {
+			o.OutOfMemory = true
+			o.Output = strings.TrimSpace(o.Output + "\nkamar: the kernel killed this gate, or something it ran, for going over the memory limit of the task's processes")
+		}
 	}
 	return o
 }

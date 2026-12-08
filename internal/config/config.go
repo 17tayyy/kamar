@@ -61,6 +61,9 @@ type Config struct {
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
+	// Memory, such as 4G, is the most memory the agents, setups and gates of the tasks kamar serve runs take together,
+	// out of kamar serve's own; empty for no limit. It needs systemd's user manager, kept running with linger.
+	Memory string `yaml:"memory,omitempty" json:"memory,omitempty"`
 	// Rounds is the most rounds of implementing, checking and reviewing before a task needs a person, from 1 to
 	// MaxRounds; DefaultRounds unless set. kamar's --rounds flag goes over it.
 	Rounds int `yaml:"rounds,omitempty" json:"rounds,omitempty"`
@@ -510,6 +513,10 @@ func (c Config) BriefsADay() int {
 	}
 	return min(c.BriefsPerDay, MaxBriefsPerDay)
 }
+
+// MinMemory is the least memory limit kamar takes for the tasks of a computer or of its server: less would kill any
+// agent.
+const MinMemory = 512 << 20
 
 // DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.
 const DefaultOOMScore = 500

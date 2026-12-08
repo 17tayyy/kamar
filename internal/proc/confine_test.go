@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -173,5 +174,38 @@ func TestSliceDir(t *testing.T) {
 	}
 	if _, ok := sliceDir("0::/init.scope\n", "kamar.slice"); ok {
 		t.Error("a process out of the slice is in it")
+	}
+}
+
+// With no systemd user manager to ask, as in a WSL without linger, the tasks run with no limit, and kamar keeps why,
+// for the apps to say how to fix it.
+func TestWithNoSystemdTheTasksRunUnlimitedAndKamarSaysWhy(t *testing.T) {
+	empty := t.TempDir()
+	was := runtimeDirs
+	runtimeDirs = func() []string { return []string{empty} }
+	t.Cleanup(func() { runtimeDirs = was; Unconfine(context.Background()) })
+	err := Confine(context.Background(), 1<<30, nil)
+	var p *Problem
+	if !errors.As(err, &p) {
+		t.Fatalf("Confine with no systemd: %v, want a Problem", err)
+	}
+	want := ProblemManager
+	if runtime.GOOS != "linux" {
+		want = ProblemOS
+	}
+	if p.Kind != want || p.User == "" {
+		t.Errorf("the problem: %+v, want kind %s and the user to fix it for", p, want)
+	}
+	st := Memory()
+	if st.Limit != 0 || st.Problem == nil || st.Problem.Kind != want {
+		t.Errorf("Memory() = %+v, want no limit and the problem", st)
+	}
+	cmd := Command("sh", "-c", "exit 3")
+	if held(cmd) {
+		t.Error("a process is held for a slice that is not there")
+	}
+	Unconfine(context.Background())
+	if st := Memory(); st.Problem != nil || st.Limit != 0 {
+		t.Errorf("with no limit asked, Memory() = %+v", st)
 	}
 }

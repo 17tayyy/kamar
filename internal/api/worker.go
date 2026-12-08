@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -60,6 +61,17 @@ type Claimed struct {
 	ReadyEvery time.Duration `json:"ready_every,omitempty"`
 	// Updating says the computer gets no new tasks for now: it is to end those it runs and update kamar there.
 	Updating bool `json:"updating,omitempty"`
+	// Settings, when set, are how many tasks the computer runs at once and the most memory they take, as the user set
+	// them in Settings, over what its worker.yaml says.
+	Settings *store.MachineSettings `json:"settings,omitempty"`
+}
+
+// MemoryState is how a computer holds the processes of its tasks to a memory limit: Limit is the one asked, such as
+// 10G, empty for none, and Problem, when set, why they run with no limit, all or some, for the apps to say how to fix
+// it.
+type MemoryState struct {
+	Limit   string        `json:"limit,omitempty"`
+	Problem *proc.Problem `json:"problem,omitempty"`
 }
 
 // Cleanup is a task whose worktree and branch a computer can remove, with the repository they are of.
@@ -139,6 +151,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Running  []string `json:"running"`
 		Wait     int      `json:"wait"`
 		Ready    bool     `json:"ready"`
+		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
+		Memory *MemoryState `json:"memory"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -161,6 +175,17 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	memory := ""
+	if in.Memory != nil {
+		data, _ := json.Marshal(in.Memory)
+		memory = string(data)
+	}
+	if changed, err := s.Store.SetMachineMemory(d.ID, memory); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
 	if _, err := s.Store.Lapse(machineQuiet); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -176,6 +201,12 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Config != nil {
 		out.ReadyEvery = s.Config.Get().ReadyInterval()
+	}
+	if ms, ok, err := s.Store.MachineSettingsOf(in.Machine); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if ok {
+		out.Settings = &ms
 	}
 	if in.Ready && len(in.Running) == 0 {
 		out.Ready = s.ReadyRepos(r.Context(), true)
@@ -697,6 +728,10 @@ type machineView struct {
 	This     bool       `json:"this,omitempty"`
 	// Last is the task it ended last.
 	Last *machineTask `json:"last,omitempty"`
+	// Memory is how it holds its tasks to a memory limit, as it last said, and Settings what Settings say of how
+	// it runs tasks, when they say anything.
+	Memory   *MemoryState           `json:"memory,omitempty"`
+	Settings *store.MachineSettings `json:"settings,omitempty"`
 }
 
 type machineTask struct {
@@ -728,6 +763,15 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 			seen := m.Seen
 			v.Seen = &seen
 		}
+		if m.Memory != "" {
+			var ms MemoryState
+			if json.Unmarshal([]byte(m.Memory), &ms) == nil {
+				v.Memory = &ms
+			}
+		}
+		if ms, ok, err := s.Store.MachineSettingsOf(m.Name); err == nil && ok {
+			v.Settings = &ms
+		}
 		for _, t := range tasks {
 			if t.Machine != m.Name {
 				continue
@@ -746,6 +790,61 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// setMachine keeps how one of the user's computers runs tasks, as Settings say: how many at once and the most memory
+// they take together, empty for no limit. Its kamar worker takes them the next time it asks for work, with no restart.
+func (s *Server) setMachine(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string `json:"name"`
+		Slots  int    `json:"slots"`
+		Memory string `json:"memory"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !slices.ContainsFunc(ms, func(m store.Machine) bool { return m.Name == in.Name }) {
+		fail(w, http.StatusNotFound, fmt.Errorf("no computer is called %q", in.Name))
+		return
+	}
+	if in.Slots < 1 || in.Slots > 32 {
+		fail(w, http.StatusBadRequest, errors.New("slots go from 1 to 32"))
+		return
+	}
+	in.Memory = strings.ToUpper(strings.TrimSpace(in.Memory))
+	if in.Memory != "" {
+		n, err := proc.ParseSize(in.Memory)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if n < config.MinMemory {
+			fail(w, http.StatusBadRequest, errors.New("give the tasks at least 512M of memory"))
+			return
+		}
+	}
+	set := store.MachineSettings{Slots: in.Slots, Memory: in.Memory}
+	if err := s.Store.SetMachineSettings(in.Name, set); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, set)
+}
+
+// serverMemory says how kamar's server holds the processes of its tasks to the memory limit its settings give.
+func (s *Server) serverMemory(w http.ResponseWriter, r *http.Request) {
+	var ms MemoryState
+	if s.Memory != nil {
+		ms = s.Memory()
+	}
+	reply(w, http.StatusOK, map[string]any{"memory": ms})
 }
 
 // connectMachine pairs kamar on the computer of the device that asks, such as the desktop app, so that the computer
