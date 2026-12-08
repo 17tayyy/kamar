@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -120,7 +121,7 @@ func (d doctor) check(ctx context.Context) []checked {
 	if git {
 		fs = append(fs, gitIdentity(ctx))
 	}
-	fs = append(fs, d.gitHub(ctx), ghFound(ctx), d.service(ctx), d.dataFolder(), configFile(), d.port())
+	fs = append(fs, d.gitHub(ctx), ghFound(ctx), d.service(ctx), d.dataFolder(), configFile(), d.port(ctx))
 	return fs
 }
 
@@ -360,17 +361,51 @@ func configFile() checked {
 	return f
 }
 
-func (d doctor) port() checked {
+func (d doctor) port(ctx context.Context) checked {
 	f := checked{Name: "port"}
 	ln, err := net.Listen("tcp", d.Listen)
-	if err != nil {
-		f.Status, f.Detail = checkFail, d.Listen+" is taken, by a kamar serve that runs already or another program: "+errText(errors.Unwrap(err))
-		f.Fix = "stop what holds it, or start kamar serve with --listen at another address, such as 127.0.0.1:7474"
+	if err == nil {
+		ln.Close()
+		f.Status, f.Detail = checkOK, d.Listen+" is free for kamar serve"
 		return f
 	}
-	ln.Close()
-	f.Status, f.Detail = checkOK, d.Listen+" is free for kamar serve"
+	if kamarAt(ctx, d.Listen) {
+		f.Status, f.Detail = checkOK, "kamar serve runs at "+d.Listen+" already"
+		return f
+	}
+	f.Status, f.Detail = checkFail, d.Listen+" is taken by another program: "+errText(errors.Unwrap(err))
+	f.Fix = "stop what holds it, or start kamar serve with --listen at another address, such as 127.0.0.1:7474"
 	return f
+}
+
+// kamarProbe is a path of kamar's API no route has, which kamar serve answers, with no pairing, with its own error.
+const kamarProbe = "/api/kamar-doctor"
+
+// kamarAt says whether what listens at addr is a kamar serve: it answers kamarProbe as kamar answers a path it lacks.
+func kamarAt(ctx context.Context, addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+kamarProbe, nil)
+	if err != nil {
+		return false
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	var body struct {
+		Error string `json:"error"`
+	}
+	return res.StatusCode == http.StatusNotFound && json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&body) == nil &&
+		body.Error == "no such endpoint: GET "+kamarProbe
 }
 
 func errText(err error) string {

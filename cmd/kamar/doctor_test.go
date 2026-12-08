@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/api"
 )
 
 // doctorWorld is a computer where every check of kamar doctor passes: programs that answer as the real ones do on
@@ -126,6 +128,8 @@ func TestDoctorFindsEachFailure(t *testing.T) {
 			}},
 		{"no git", "git", checkFail, "cannot find git", "package manager",
 			func(t *testing.T, w *doctorWorld) { os.Remove(filepath.Join(w.bin, "git")) }},
+		{"a git that does not run", "git", checkFail, "does not run", "install git again",
+			func(t *testing.T, w *doctorWorld) { w.program(t, "git", "echo broken >&2; exit 2") }},
 		{"no git identity", "who commits", checkFail, "no user.name or user.email", "git config --global user.name",
 			func(t *testing.T, w *doctorWorld) { os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), nil, 0o644) }},
 		{"a token others can read", "GitHub", checkFail, "can be read by others", "chmod 600",
@@ -164,11 +168,20 @@ func TestDoctorFindsEachFailure(t *testing.T) {
 				os.Chmod(parent, 0o500)
 				t.Cleanup(func() { os.Chmod(parent, 0o700) })
 			}},
+		{"a data folder kamar cannot look into", "data folder", checkFail, "permission denied", "KAMAR_DATA",
+			func(t *testing.T, w *doctorWorld) {
+				if os.Getuid() == 0 {
+					t.Skip("root looks anywhere")
+				}
+				parent := filepath.Dir(w.data)
+				os.Chmod(parent, 0o000)
+				t.Cleanup(func() { os.Chmod(parent, 0o700) })
+			}},
 		{"a kamar.yaml kamar cannot read", "kamar.yaml", checkFail, "kamar.yaml", "move",
 			func(t *testing.T, w *doctorWorld) {
 				os.WriteFile(filepath.Join(w.config, "kamar", "kamar.yaml"), []byte("repos: [{source: x, nonsense: 1}]\n"), 0o600)
 			}},
-		{"a port in use", "port", checkFail, "is taken", "--listen",
+		{"a port another program holds", "port", checkFail, "is taken by another program", "--listen",
 			func(t *testing.T, w *doctorWorld) {
 				ln, err := net.Listen("tcp", "127.0.0.1:0")
 				if err != nil {
@@ -192,6 +205,24 @@ func TestDoctorFindsEachFailure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDoctorTakesThePortOfAKamarServeThatRuns checks that a kamar serve already on the port, as one that runs as a
+// service, is no failure: doctor knows it by how kamar's API answers, and only another program fails the check.
+func TestDoctorTakesThePortOfAKamarServeThatRuns(t *testing.T) {
+	w := newDoctorWorld(t)
+	srv := httptest.NewServer((&api.Server{}).Handler())
+	defer srv.Close()
+	w.d.Listen = srv.Listener.Addr().String()
+	if f := found(t, w.d.check(context.Background()), "port"); f.Status != checkOK || !strings.Contains(f.Detail, "kamar serve runs at") {
+		t.Errorf("a kamar serve on the port = %s %q", f.Status, f.Detail)
+	}
+	other := httptest.NewServer(http.NotFoundHandler())
+	defer other.Close()
+	w.d.Listen = other.Listener.Addr().String()
+	if f := found(t, w.d.check(context.Background()), "port"); f.Status != checkFail {
+		t.Errorf("another web server on the port = %s %q", f.Status, f.Detail)
 	}
 }
 
