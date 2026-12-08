@@ -110,7 +110,8 @@ func TestAReportOfBeforeIsCorrectedWhenRead(t *testing.T) {
 }
 
 // keepsSession is a claude that, like Claude Code going on with --resume, keeps its session and reports what the whole
-// session cost: its first call runs out of turns after changing work.txt, its second finishes.
+// session cost: its first call runs out of turns after changing work.txt, its second finishes, and asked for the pull
+// request's title and description it gives them.
 func keepsSession(t *testing.T) fake {
 	t.Helper()
 	state := t.TempDir()
@@ -118,9 +119,11 @@ func keepsSession(t *testing.T) fake {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-` + takePrompt("/dev/null") + `
+` + takePrompt(`"$S/prompt-$n"`) + `
 echo '{"type":"system","subtype":"init","session_id":"same"}'
-if [ $n = 1 ]; then echo "stretch" >> work.txt
+if grep -q "write the pull request's description" "$S/prompt-$n"; then
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"TITLE: Add work.txt\nDESCRIPTION\nAdds work.txt.\nEND DESCRIPTION","session_id":"same","num_turns":1,"total_cost_usd":0.8}'
+elif [ $n = 1 ]; then echo "stretch" >> work.txt
 	echo '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"","session_id":"same","num_turns":5,"total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000}}'
 else echo "done" >> work.txt && git add work.txt && git commit --quiet -m work
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"same","num_turns":2,"total_cost_usd":0.75,"usage":{"input_tokens":5,"output_tokens":50,"cache_creation_input_tokens":500,"cache_read_input_tokens":10000}}'
@@ -142,7 +145,7 @@ func TestGoingOnInTheSameSessionIsNotCountedTwice(t *testing.T) {
 	a := r.Rounds[0].Agent
 	t.Logf("implement-1 total_cost_usd 0.50, implement-1-2 total_cost_usd 0.75: the round's agent keeps $%.2f and costs $%.2f",
 		a.CostUSD, Spent(&r)[&r.Rounds[0].Agent])
-	if fk.get(t, "count") != "2\n" || a.CostUSD != 0.75 || Spent(&r)[&r.Rounds[0].Agent] != 0.75 ||
+	if fk.get(t, "count") != "3\n" || a.CostUSD != 0.75 || Spent(&r)[&r.Rounds[0].Agent] != 0.75 ||
 		a.Tokens != (agent.Tokens{Input: 15, Output: 150, CacheWrite: 1500, CacheRead: 30000}) || a.Turns != 7 {
 		t.Errorf("the round's agent = %+v, calls = %s", a, fk.get(t, "count"))
 	}

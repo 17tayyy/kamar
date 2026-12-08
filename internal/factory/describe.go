@@ -20,6 +20,12 @@ const describePrompt = `Your work goes to a public repository, where anyone can 
 ` + titleAsk + `
 Answer from what you already know, without using any tool: run, read and change nothing. Reply with the title's line, and then the description alone, between a line that says only ` + describeStart + ` and one that says only ` + describeEnd + `.`
 
+// privatePrompt asks the agent for its pull request's description on a private repository without a template: the
+// task goes below it, for whoever reviews the change.
+const privatePrompt = `Apart from your summary, write the pull request's description: what the change does and why, in a few lines, in the language the task is in, for whoever reviews it. No headings and no list of checks: the task, your summary and the checks go below it.
+` + titleAsk + `
+Answer from what you already know, without using any tool: run, read and change nothing. Reply with the title's line, and then the description alone, between a line that says only ` + describeStart + ` and one that says only ` + describeEnd + `.`
+
 // templatePrompt asks the agent to fill the repository's template for pull requests, which follows it; publicOnes says
 // what it must leave out of it on a public repository.
 const templatePrompt = `Apart from your summary, write the pull request's description, starting from the repository's template for pull requests, which comes below: keep its headings and their order, and fill each section with what you did and saw, in the language the template is in. Where a section asks for something that does not apply or that you did not do, say so in one line rather than leave it empty or make it up. Leave out the template's own instructions and comments once you have filled their section. Do not add a review or a list of checks: they go below it.
@@ -42,16 +48,20 @@ Both describe the branch as it stands now, after all its rounds, as its commits 
 `
 
 // describePromptFor is what the agent is asked for its pull request's title and description: to fill the repository's
-// template, when it has one, or else a few lines, for anyone to read on a public repository. branch is the branch as it
+// template, when it has one, or else a few lines, for anyone to read on a public repository or for whoever reviews the
+// change on a private one. branch is the branch as it
 // stands, which both describe.
 func describePromptFor(public bool, template, branch string) string {
-	prompt := describePrompt
-	if template != "" {
+	prompt := privatePrompt
+	switch {
+	case template != "":
 		note := ""
 		if public {
 			note = publicOnes
 		}
 		prompt = fmt.Sprintf(templatePrompt, note, template)
+	case public:
+		prompt = describePrompt
 	}
 	if branch == "" {
 		return prompt

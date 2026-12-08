@@ -1011,27 +1011,25 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// Each round writes the pull request's title and description anew from the branch as it ends up, so that they
 		// do not go on saying what an earlier round did and a later one changed.
 		public, template := f.public(ctx, t), prTemplate(r.Worktree.Dir)
-		if public || template != "" {
-			if lastEvidence == "" && len(r.Rounds) > 0 {
-				lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
-			}
-			title, description := r.Title, r.Description
-			prompt := describePromptFor(public, template, branchNow(r))
-			r.Title, r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, prompt)
-			r.Template = template != ""
-			if r.Title == "" {
-				// A round whose agent wrote none keeps the title of the round before.
-				r.Title = title
-			}
-			switch {
-			case r.Description == "" && description != "":
-				// Or the description of the round before.
-				r.Description = description
-			case r.Description == "" && r.Template && !public:
-				// With no description from the agent yet, the pull request starts from the template as it is, for a
-				// person to fill.
-				r.Description = template
-			}
+		if lastEvidence == "" && len(r.Rounds) > 0 {
+			lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
+		}
+		title, description := r.Title, r.Description
+		prompt := describePromptFor(public, template, branchNow(r))
+		r.Title, r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, prompt)
+		r.Template = template != ""
+		if r.Title == "" {
+			// A round whose agent wrote none keeps the title of the round before.
+			r.Title = title
+		}
+		switch {
+		case r.Description == "" && description != "":
+			// Or the description of the round before.
+			r.Description = description
+		case r.Description == "" && r.Template && !public:
+			// With no description from the agent yet, the pull request starts from the template as it is, for a
+			// person to fill.
+			r.Description = template
 		}
 	}
 	return r, ctx.Err()

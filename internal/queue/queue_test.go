@@ -51,7 +51,11 @@ func setup(t *testing.T, body string) (*store.Store, factory.Factory) {
 	}
 	t.Cleanup(func() { s.Close() })
 	bin := filepath.Join(t.TempDir(), "claude")
-	script := "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r _ ;; *) cat > /dev/null ;; esac\n" + body + "\necho '" + usage + "'\necho '" + result + "'\n"
+	// Asked for the pull request's title and description, as at the end of every task, it answers at once and changes
+	// nothing, as the agent is told to: body is what it does as the task's agent.
+	script := "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r prompt ;; *) prompt=$(cat) ;; esac\n" +
+		"case $prompt in *\"write the pull request's description\"*) echo '" + usage + "'; echo '" + result + "'; exit 0 ;; esac\n" +
+		body + "\necho '" + usage + "'\necho '" + result + "'\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -274,7 +274,8 @@ func TestMinorFindingsGoBackToTheAgentOnce(t *testing.T) {
 	if again := fk.get(t, "prompt-4"); !strings.Contains(again, "already read this change") || !strings.Contains(again, "..HEAD") {
 		t.Errorf("the review after the minor round was asked as:\n%s", again)
 	}
-	if n := strings.TrimSpace(fk.get(t, "count")); n != "4" {
+	// Two rounds with their reviews, and the pull request's title and description.
+	if n := strings.TrimSpace(fk.get(t, "count")); n != "5" {
 		t.Errorf("the minor findings of the second review opened another round: %s runs", n)
 	}
 
@@ -481,7 +482,7 @@ func TestAReviewWithoutAVerdictNeedsAHuman(t *testing.T) {
 func TestWithoutReviewTheGatesAreEnough(t *testing.T) {
 	fk := newFake(t)
 	r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
-	if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Review != nil || fk.get(t, "count") != "1\n" {
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Review != nil || fk.get(t, "count") != "2\n" {
 		t.Errorf("report = %+v, %v", r, err)
 	}
 }

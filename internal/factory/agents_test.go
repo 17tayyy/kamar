@@ -104,8 +104,8 @@ func TestWithoutAConfigurationTheAgentsRunAsBefore(t *testing.T) {
 	if err != nil || !r.Done() || r.NoteReview == nil {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
-	// The agent, the reviewer, learning and the reviewer of the notes.
-	for n, effort := range []string{"medium", "medium", "medium", "xhigh"} {
+	// The agent, the reviewer, the pull request's title and description, learning and the reviewer of the notes.
+	for n, effort := range []string{"medium", "medium", "medium", "medium", "xhigh"} {
 		args := fk.get(t, "args-"+strconv.Itoa(n+1))
 		if flag(lines(args), "--model") != "claude-opus-5-5" || flag(lines(args), "--effort") != effort {
 			t.Errorf("run %d ran with --model %q --effort %q, want claude-opus-5-5 %s", n+1, flag(lines(args), "--model"), flag(lines(args), "--effort"), effort)

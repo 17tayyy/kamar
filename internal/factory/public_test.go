@@ -145,14 +145,20 @@ func TestARepositoryOfUnknownVisibilityIsPublic(t *testing.T) {
 	}
 }
 
-func TestATaskOnAPrivateRepositoryIsPublishedAsBefore(t *testing.T) {
+func TestATaskOnAPrivateRepositoryIsPublishedWithItsDescriptionAndItsTask(t *testing.T) {
 	p := &fakePublisher{}
 	r, _ := publicTask(t, func(context.Context, string) (bool, error) { return false, nil }, p)
-	if r.Public || r.Description != "" || r.Describe != nil {
-		t.Errorf("report: public %v, description %q", r.Public, r.Description)
+	if r.Public || r.Template || r.Description != "The README now greets its readers." || r.Describe == nil {
+		t.Errorf("report: public %v, template %v, description %q", r.Public, r.Template, r.Description)
 	}
-	if p.pushed != "kamar/c0ffee12-eng-7" || p.pr.Title != "Greet readers in the README" {
+	// The agent's description of the branch goes on top, with the task as it was asked below it; with no title from the
+	// agent, the pull request's is its main commit.
+	if p.pushed != "kamar/c0ffee12-eng-7" || p.pr.Title != "Greet readers in the README" ||
+		!strings.HasPrefix(p.pr.Body, "The README now greets its readers.\n\nFixes ENG-7\n\n## The task\n\nMake the README say hello\n\nAcme's onboarding needs it, as Bob said.\n") {
 		t.Errorf("published %q as %+v", p.pushed, p.pr)
+	}
+	if others, _ := kamarParts(p.pr.Body); others != "The README now greets its readers.\n\nFixes ENG-7" {
+		t.Errorf("of what kamar wrote, %q is not its own", others)
 	}
 	for _, want := range []string{"Make the README say hello", "Fixes ENG-7", "## What the agent says", "- readme: `grep -q hello README.md` passed",
 		"kamar task c0ffee12", "https://kamar.example.com/tasks/c0ffee12"} {

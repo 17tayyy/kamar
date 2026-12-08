@@ -154,7 +154,8 @@ func TestAReviewerThatStillFindsProblemsStopsWithADecision(t *testing.T) {
 	if !r2.Done() || r2.Decision != nil || len(r2.Rounds) != 3 {
 		t.Fatalf("after another round: %+v", r2)
 	}
-	p := fk.get(t, "prompt-5")
+	// Two rounds with their reviews and the pull request's title and description ran before it.
+	p := fk.get(t, "prompt-6")
 	if !strings.Contains(p, "The user chose: Another round with what the reviewer asks") || !strings.Contains(p, "the major problem") {
 		t.Errorf("the next round's agent heard:\n%s", p)
 	}

@@ -85,7 +85,7 @@ func TestATemplateTheAgentDidNotFillStillStartsThePullRequest(t *testing.T) {
 	if !strings.HasPrefix(body, repoTemplate) || strings.Contains(body, "Add x\n") {
 		t.Errorf("the body:\n%s", body)
 	}
-	if prTemplate(t.TempDir()) != "" || describePromptFor(true, "", "") != describePrompt {
+	if prTemplate(t.TempDir()) != "" || describePromptFor(true, "", "") != describePrompt || describePromptFor(false, "", "") != privatePrompt {
 		t.Error("a repository without a template has one")
 	}
 	if p := describePromptFor(true, repoTemplate, ""); !strings.Contains(p, "public repository") || !strings.Contains(p, "## Cómo se probó") {
@@ -450,5 +450,71 @@ func TestATitleIsWhatTheAgentMarked(t *testing.T) {
 	r.NeedsHuman = true
 	if got := (Factory{}).PullRequest(r, Task{Text: "Greet"}, false).Title; got != "[needs human] Say farewell to the reader" {
 		t.Errorf("needing a person: %q", got)
+	}
+}
+
+func TestOnAPrivateRepositoryWithoutTemplateThePullRequestSaysWhatTheLastRoundLeft(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", `echo hello > greet.txt && git add greet.txt && git commit --quiet -m "Greet in greet.txt"`)
+	fk.set(t, "title", "Greet in greet.txt")
+	fk.set(t, "description", "Adds a greeting in greet.txt.")
+	f := fk.factory(t, false)
+	f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
+	task := Task{ID: "c0ffee12", Issue: "ENG-7", Source: source(t), Text: "Add a greeting", Gates: []gates.Gate{{Name: "file", Command: "test -f greet.txt"}}}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || r.Template || r.Title != "Greet in greet.txt" {
+		t.Fatalf("the first round: title %q, %+v, %v", r.Title, r, err)
+	}
+	opened := &fakePublisher{}
+	_, text, err := f.PublishText(context.Background(), r, task, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.PRText = text
+
+	fk.set(t, "implementer", `git rm --quiet greet.txt && echo bye > farewell.txt && git add farewell.txt && git commit --quiet -m "Address the review"`)
+	fk.set(t, "title", "Say farewell in farewell.txt")
+	fk.set(t, "description", "Adds a farewell in farewell.txt, in place of the greeting.")
+	task.Gates = []gates.Gate{{Name: "file", Command: "test -f farewell.txt"}}
+	task.Prior, task.Reply = &r, "No greeting: say farewell instead, in farewell.txt."
+	again, err := f.Run(context.Background(), task)
+	if err != nil || !again.Done() || len(again.Rounds) != 2 {
+		t.Fatalf("the second round: %+v, %v", again, err)
+	}
+	var asked string
+	for n := 1; ; n++ {
+		data, err := os.ReadFile(filepath.Join(fk.state, "prompt-"+itoa(n)))
+		if err != nil {
+			break
+		}
+		if p := promptText(data); strings.Contains(p, "write the pull request's description") {
+			asked = p
+		}
+	}
+	if !strings.Contains(asked, "in the language the task is in") || strings.Contains(asked, "public repository") ||
+		!strings.Contains(asked, "- Greet in greet.txt\n- Address the review") || !strings.Contains(asked, "+bye") {
+		t.Errorf("the second round's agent was asked:\n%s", asked)
+	}
+
+	p := &editingPublisher{body: opened.pr.Body}
+	if _, err := f.UpdatePR(context.Background(), again, task, 9, false, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("opened as %q:\n%s\nafter the second round, as %q:\n%s", opened.pr.Title, opened.pr.Body, p.edited.Title, p.edited.Body)
+	if opened.pr.Title != "Greet in greet.txt" || p.edited.Title != "Say farewell in farewell.txt" {
+		t.Errorf("the title went from %q to %q", opened.pr.Title, p.edited.Title)
+	}
+	want := "Adds a farewell in farewell.txt, in place of the greeting.\n\nFixes ENG-7\n\n## The task\n\nAdd a greeting\n"
+	if !strings.HasPrefix(p.edited.Body, want) || strings.Contains(p.edited.Body, "Adds a greeting in greet.txt") || strings.Count(p.edited.Body, "## The task") != 1 {
+		t.Errorf("the description after the second round:\n%s", p.edited.Body)
+	}
+}
+
+func TestATaskThatEndsWithItsIssuesLineDoesNotHaveItTwice(t *testing.T) {
+	r := doneReport()
+	r.Description = "Adds x."
+	body := Factory{}.PullRequest(r, Task{ID: "ab12", Issue: "ENG-9", Text: "Add x\n\nFixes ENG-9"}, false).Body
+	if strings.Count(body, "Fixes ENG-9") != 1 || !strings.HasPrefix(body, "Adds x.\n\n## The task\n\nAdd x\n\nFixes ENG-9\n") {
+		t.Errorf("the body:\n%s", body)
 	}
 }
