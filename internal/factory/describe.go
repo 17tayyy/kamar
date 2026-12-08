@@ -36,7 +36,7 @@ Your work goes to a public repository, where anyone can read its pull request: w
 
 // titleAsk asks the agent for its pull request's title, which kamar writes anew with each round, as the description.
 const titleAsk = `
-Write too the pull request's title, on a line of its own that starts with ` + titleMark + ` : one line of at most 72 characters that says what the branch changes, in the form of the repository's commit messages and under the same rules as the description.
+Write too the pull request's title, on a line of its own that starts with ` + titleMark + `, in one line of at most 72 characters that says what the branch changes, in the form of the repository's commit messages and under the same rules as the description.
 
 Both describe the branch as it stands now, after all its rounds, as its commits and its diff below show: not what you set out to do at first, nor only what the last round did. What a later round changed or undid counts as it ended up.
 `
