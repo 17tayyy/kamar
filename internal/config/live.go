@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // Live is kamar.yaml as it is now, for a program that runs for long: it reads the file again when it changes on
@@ -130,37 +127,6 @@ func (l *Live) Update(change func(*Config) error) error {
 	}
 	l.c = c
 	return nil
-}
-
-const header = "# kamar's settings. Its apps change them in Settings; what you write here by hand counts too.\n"
-
-func save(path string, c Config) error {
-	c = c.clone()
-	if c.Linear.Label == "kamar" {
-		c.Linear.Label = ""
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		for i, r := range c.Repos {
-			if rest, ok := strings.CutPrefix(r.Source, home+string(filepath.Separator)); ok {
-				c.Repos[i].Source = "~/" + filepath.ToSlash(rest)
-			}
-		}
-	}
-	var buf bytes.Buffer
-	buf.WriteString(header)
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(c); err != nil {
-		return err
-	}
-	if err := enc.Close(); err != nil {
-		return err
-	}
-	data := buf.Bytes()
-	if bytes.Equal(bytes.TrimSpace(data[len(header):]), []byte("{}")) {
-		data = []byte(header)
-	}
-	return WriteFile(path, data, 0o600)
 }
 
 // WriteFile replaces the file at path with data in one step, so that a reader never sees half of it, creating
