@@ -505,7 +505,10 @@ The download is a zip, which loses the binaries' executable bit.
   stream-json output, a session id and narrow permissions. Lint, types and tests run
   outside the agent, and the agent that implements cannot touch the tests that judge it.
   Agents commit locally; kamar pushes the branch and opens the pull request, so agents
-  never hold a token that writes to GitHub.
+  never hold a token that writes to GitHub in their environment.
+- **The agents' boundary.** What each agent may read, write, run and reach today, what
+  text others wrote reaches them, what the Claude Code sandbox closes as tried, and the
+  plan to close the rest: [docs/agent-boundary.md](docs/agent-boundary.md).
 - **You talk to it from Claude Code.** Kamar keeps no chat of its own: any Claude Code
   session with kamar's plugin reads the tasks, the pull requests, what reached production
   and the brain, and hands ready work to the factory, which you confirm before it runs.
