@@ -492,6 +492,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	var lastInbox bool
 	var reviewed *Review
 	before, answered, cut := 0, false, false
+	// again is what the user said to go on with a task that starts again once Claude Code runs.
+	var again string
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
 	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
 	extra, minors, minorsHad := 0, false, false
@@ -617,8 +619,23 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, err
 		}
 		t.Prior, t.Reply = nil, ""
+	} else if p, ok := unblocked(t.Prior); ok && !hasSession(p.Rounds) {
+		// Claude Code could not run, missing or signed out, before its agent did anything to go on from: once the user
+		// fixed it, the task starts again in its worktree, as a new one would.
+		if _, serr := os.Stat(p.Worktree.Dir); p.Worktree.Dir == "" || serr != nil {
+			r.Lost = "its worktree, " + p.Worktree.Dir + ", is gone from the computer that ran it"
+			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %v", serr)
+		}
+		r = p
+		again = strings.TrimSpace(t.Reply)
+		t.Prior, t.Reply = nil, ""
 	} else if t.Prior != nil {
-		if r, session, err = goOn(*t.Prior, t.Reply); err != nil {
+		prior := *t.Prior
+		if ok {
+			// The round Claude Code could not run left no session to go on in: the agent goes on from the one before.
+			prior = p
+		}
+		if r, session, err = goOn(prior, t.Reply); err != nil {
 			return r, err
 		}
 		before, answered, cut = len(r.Rounds), t.Prior.Question != "", r.Last().Cut
@@ -709,6 +726,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if perr != nil {
 			return r, perr
+		}
+		if n+extra == 1 && again != "" {
+			prompt += "\n\nWhat the user said when they had the task start again:\n\n" + again + "\n"
+			round.Told = again
+			heardMu.Lock()
+			said = append(said, again)
+			heardMu.Unlock()
 		}
 		if minorsHad && !round.Minors {
 			prompt += minorsReminder(minorFindings(r.Rounds))
@@ -1145,6 +1169,26 @@ func touchedFiles(ctx context.Context, w repo.Worktree) ([]string, bool) {
 
 // goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in
 // the session of its last run.
+// unblocked is the report of a task that stopped because Claude Code was not installed or not signed in, without the
+// round that stopped there, which ran no agent to go on from, and so needs no person any longer; false for any other.
+func unblocked(prior *Report) (Report, bool) {
+	if prior == nil || !prior.NeedsHuman || !agent.Said(prior.Why) {
+		return Report{}, false
+	}
+	r := *prior
+	r.Rounds = slices.Clone(prior.Rounds)
+	if n := len(r.Rounds); n > 0 {
+		r.Rounds = r.Rounds[:n-1]
+	}
+	r.NeedsHuman, r.Why, r.Question, r.Decision = false, "", "", nil
+	return r, true
+}
+
+// hasSession says one of the rounds left a session of its agent.
+func hasSession(rounds []Round) bool {
+	return slices.ContainsFunc(rounds, func(rd Round) bool { return rd.Agent.SessionID != "" })
+}
+
 func goOn(prior Report, reply string) (Report, string, error) {
 	if strings.TrimSpace(reply) == "" {
 		return prior, "", errors.New("say how the task goes on")
