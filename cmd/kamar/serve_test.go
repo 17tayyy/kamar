@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -104,5 +105,32 @@ func TestOnlyWhatRunsOnTheServerHoldsItsUpdate(t *testing.T) {
 	done()
 	if here, _ := q.Here(); len(here) != 1 {
 		t.Errorf("once the summary is written, the server runs %v", here)
+	}
+}
+
+// TestServeStartsWithNothingSetUp starts kamar serve as on a computer kamar has just reached: no kamar.yaml, no Linear
+// key, no GitHub, nothing in front of it such as Tailscale or Cloudflare Access. It serves its apps all the same.
+func TestServeStartsWithNothingSetUp(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("KAMAR_DATA", filepath.Join(home, "data"))
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := executeUntil(t, "pair one with kamar pair", "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--listen", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("kamar serve with nothing set up: %v\n%s", err, out)
+	}
+	for _, want := range []string{"serving the queue with up to", "kamar's apps reach it at http://127.0.0.1:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("kamar serve's output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"Linear", "Cloudflare"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("kamar serve asks for %s, which nothing set up:\n%s", unwanted, out)
+		}
 	}
 }
