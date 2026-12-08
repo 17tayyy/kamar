@@ -460,8 +460,8 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
         </dl>
         {shown?.stopped ? (
           <div className="error">
-            {t("alert.guard.what", { n: shown.stopped.times, since: clockAt(shown.stopped.since), why: shown.stopped.why })}{" "}
-            {t(("alert.fix." + shown.stopped.fix) as "alert.fix.retry")}{" "}
+            <p>{t("alert.guard.what", { n: shown.stopped.times, since: clockAt(shown.stopped.since), why: shown.stopped.why })}</p>
+            <p>{t(("alert.fix." + shown.stopped.fix) as "alert.fix.retry")}</p>
             <button className="btn quiet" onClick={() => tryAgain(shown.stopped!).then(() => reload())}>
               {t("alert.retry")}
             </button>
