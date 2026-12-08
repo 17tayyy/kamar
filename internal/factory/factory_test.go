@@ -41,8 +41,9 @@ func source(t *testing.T) string {
 	return dir
 }
 
-// fake is a claude that is the implementer, or the reviewer when it gets a schema. It keeps each call's prompt and
-// arguments in its state folder. The implementer commits a change to work.txt, unless state/implementer says to do
+// fake is a claude that is the implementer, or the reviewer when it gets a schema. Asked for the pull request's
+// description, it gives the one in state/description and, when state/title has one, that title. It keeps each call's
+// prompt and arguments in its state folder. The implementer commits a change to work.txt, unless state/implementer says to do
 // something else, and says what state/says-<n> holds, as JSON string content, for the n-th call, which ends in error
 // with the subtype in state/error-<n> when there is one. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
 // "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict, or the verdict
@@ -73,7 +74,8 @@ if grep -q "The work is over" "$S/prompt-$n"; then
 fi
 if grep -q "write the pull request's description" "$S/prompt-$n"; then
 	d=$(cat "$S/description" 2>/dev/null || echo 'The README now greets its readers.')
-	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Here it is.\nDESCRIPTION\n'"$d"'\nEND DESCRIPTION","session_id":"impl-1"}'
+	h=""; if [ -s "$S/title" ]; then h='TITLE: '$(cat "$S/title")'\n'; fi
+	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Here it is.\n'"$h"'DESCRIPTION\n'"$d"'\nEND DESCRIPTION","session_id":"impl-1"}'
 	exit 0
 fi
 if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
@@ -272,7 +274,8 @@ func TestMinorFindingsGoBackToTheAgentOnce(t *testing.T) {
 	if again := fk.get(t, "prompt-4"); !strings.Contains(again, "already read this change") || !strings.Contains(again, "..HEAD") {
 		t.Errorf("the review after the minor round was asked as:\n%s", again)
 	}
-	if n := strings.TrimSpace(fk.get(t, "count")); n != "4" {
+	// Two rounds with their reviews, and the pull request's title and description.
+	if n := strings.TrimSpace(fk.get(t, "count")); n != "5" {
 		t.Errorf("the minor findings of the second review opened another round: %s runs", n)
 	}
 
@@ -479,7 +482,7 @@ func TestAReviewWithoutAVerdictNeedsAHuman(t *testing.T) {
 func TestWithoutReviewTheGatesAreEnough(t *testing.T) {
 	fk := newFake(t)
 	r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
-	if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Review != nil || fk.get(t, "count") != "1\n" {
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Review != nil || fk.get(t, "count") != "2\n" {
 		t.Errorf("report = %+v, %v", r, err)
 	}
 }
