@@ -170,9 +170,9 @@ func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
 		return i
 	}
 	held := []map[string]any{
-		issue("INT-1", "INT", "Me", "Ann"),   // the user's
-		issue("INT-2", "INT", "", "Bob"),     // nobody's, with a long body
-		issue("INT-3", "INT", "Carol", "Me"), // someone else's
+		issue("ENG-1", "ENG", "Me", "Ann"),   // the user's
+		issue("ENG-2", "ENG", "", "Bob"),     // nobody's, with a long body
+		issue("ENG-3", "ENG", "Carol", "Me"), // someone else's
 		issue("OPS-1", "OPS", "Me", "Dan"),   // the user's, in a team kamar.yaml does not tie
 		issue("OPS-2", "OPS", "", "Eve"),     // nobody's, in that team
 	}
@@ -214,26 +214,26 @@ func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
 	}
 
 	k.s.Config.Update(func(c *config.Config) error {
-		c.Repos = []config.Repo{{Source: "https://github.com/acme/intake.git", Linear: config.LinearRepo{Team: "INT"}}}
+		c.Repos = []config.Repo{{Source: "https://github.com/acme/api.git", Linear: config.LinearRepo{Team: "ENG"}}}
 		return nil
 	})
 	got := list("")
-	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["INT-2"].Creator != "Bob" || got["INT-2"].Assignee != "" {
-		t.Errorf("with the team INT: %+v", got)
+	if len(got) != 2 || got["ENG-1"].Creator != "Ann" || got["ENG-2"].Creator != "Bob" || got["ENG-2"].Assignee != "" {
+		t.Errorf("with the team ENG: %+v", got)
 	}
-	if n := len([]rune(got["INT-2"].Body)); n != issueBodyMost {
+	if n := len([]rune(got["ENG-2"].Body)); n != issueBodyMost {
 		t.Errorf("a long body in the list is %d characters long", n)
 	}
-	if got = list("?whole=int-2"); got["INT-2"].Body != long || got["INT-1"].Body != "About INT-1" {
-		t.Errorf("INT-2 asked whole: %d characters", len(got["INT-2"].Body))
+	if got = list("?whole=eng-2"); got["ENG-2"].Body != long || got["ENG-1"].Body != "About ENG-1" {
+		t.Errorf("ENG-2 asked whole: %d characters", len(got["ENG-2"].Body))
 	}
 
 	k.s.Config.Update(func(c *config.Config) error {
-		c.Repos = []config.Repo{{Source: "https://github.com/acme/intake.git"}}
+		c.Repos = []config.Repo{{Source: "https://github.com/acme/api.git"}}
 		return nil
 	})
 	got = list("")
-	if len(got) != 2 || got["INT-1"].Creator != "Ann" || got["OPS-1"].Creator != "Dan" {
+	if len(got) != 2 || got["ENG-1"].Creator != "Ann" || got["OPS-1"].Creator != "Dan" {
 		t.Errorf("with no team: %+v", got)
 	}
 }

@@ -131,6 +131,49 @@ func TestAQuestionOfClaudesIsAskedAndAnsweredThroughKamar(t *testing.T) {
 	}
 }
 
+// An answer Claude Code cannot be given leaves the question asked, for the user to answer again once it can.
+func TestAQuestionWhoseAnswerCannotReachClaudeIsAskedStill(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	t.Setenv("HOME", t.TempDir())
+	c := k.newChat(`{"where":"server","text":"QUESTION about the way"}`)
+	k.waitChat(c.ID, "the question", func(c store.ClaudeChat, _ []chat.Event) bool { return c.State == store.ChatWaiting })
+
+	host := k.s.chatHost()
+	k.s.mu.Lock()
+	k.s.chats = nil
+	k.s.mu.Unlock()
+	path := "/api/chats/" + c.ID + "/permissions/q-1"
+	body := `{"decision":"answer","answers":{"Which way?":"Left (Recommended)"}}`
+	if code, out := k.do("POST", path, body); code == http.StatusOK {
+		t.Fatalf("answering with no Claude Code to read it = %d %s", code, out)
+	}
+	if got := k.chatState(c.ID); got.State != store.ChatWaiting {
+		t.Errorf("after the failed answer the conversation is %s", got.State)
+	}
+	if item := k.listed(c.ID); item.Asks == nil || item.Asks.Request != "q-1" {
+		t.Errorf("after the failed answer the list says it asks %+v", item.Asks)
+	}
+	if keys := k.s.chatWaitKeys(); !slices.Equal(keys, []string{"chat:" + c.ID + ":q-1"}) {
+		t.Errorf("after the failed answer the summary counts %v", keys)
+	}
+
+	k.s.mu.Lock()
+	k.s.chats = host
+	k.s.mu.Unlock()
+	if code, out := k.do("POST", path, body); code != http.StatusOK {
+		t.Fatalf("answering again = %d %s", code, out)
+	}
+	evs := k.waitChat(c.ID, "the turn's end", turns(1))
+	if !slices.ContainsFunc(evs, func(e chat.Event) bool { return e.Kind == chat.Text && e.Text == "Going Left (Recommended)." }) {
+		t.Errorf("Claude did not take the second answer: %+v", evs)
+	}
+	if item := k.listed(c.ID); item.Asks != nil {
+		t.Errorf("still asks after the second answer: %+v", item.Asks)
+	}
+}
+
 func TestAPermissionAskedTellsTheUserWhatItIsFor(t *testing.T) {
 	k := setup(t)
 	k.pair()
