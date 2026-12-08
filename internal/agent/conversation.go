@@ -69,7 +69,7 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	}
 	cmd := proc.Command(bin, c.Args()...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(chatEnv(), c.Env...)
+	cmd.Env = append(chatEnv(), proc.WithoutClaudeAccount(c.Env)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
