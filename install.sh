@@ -138,6 +138,11 @@ if ! "$cosign" verify-blob --bundle "$tmp/SHA256SUMS.sigstore.json" \
 	fail "the signature of SHA256SUMS does not match: this is not what $repo published as $version"
 fi
 
+# The signature does not say the version when release.yml ran on main, and that of a tag does not stop a release from
+# carrying another tag's files: SHA256SUMS names its version in its first line, and it has to be the one asked for.
+[ "$(sed -n 1p "$tmp/SHA256SUMS" | tr -d '\r')" = "# kamar $version" ] ||
+	fail "SHA256SUMS was signed for another version: its first line is not \"# kamar $version\""
+
 want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
 [ -n "$want" ] || fail "SHA256SUMS of $version does not name $file"
 got=$(sha256 "$tmp/$file")

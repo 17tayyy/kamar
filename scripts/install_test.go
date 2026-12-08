@@ -61,6 +61,7 @@ func newRelease(t *testing.T) *release {
 		t.Fatal(err)
 	}
 	var sums strings.Builder
+	sums.WriteString("# kamar " + tag + "\n")
 	for _, p := range []string{"linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"} {
 		body := "#!/bin/sh\necho kamar " + tag + "\n"
 		r.write(t, "kamar-"+p, body)
@@ -194,6 +195,28 @@ func TestInstallTakesTheReleaseAsked(t *testing.T) {
 	}
 }
 
+// The files of a release signed for another version, such as a pre-release of workflow_dispatch, which release.yml
+// signs on main, are not taken for the version asked.
+func TestInstallRefusesAnotherVersionsFiles(t *testing.T) {
+	for _, identity := range []string{
+		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/heads/main",
+		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/tags/" + tag,
+	} {
+		r := newRelease(t)
+		r.old(t)
+		r.write(t, "SHA256SUMS", strings.Replace(r.read(t, "SHA256SUMS"), "# kamar "+tag, "# kamar v0.0.0-test.1", 1))
+		r.sign(t, identity)
+		out, err := r.run(t)
+		if err == nil || !strings.Contains(out, `SHA256SUMS was signed for another version: its first line is not "# kamar `+tag+`"`) ||
+			!strings.Contains(out, "nothing was installed") {
+			t.Errorf("signed by %s for v0.0.0-test.1: %v\n%s", identity, err, out)
+		}
+		if got := r.installed(t); got != "kamar old" {
+			t.Errorf("after refusing, kamar says %q, want kamar old", got)
+		}
+	}
+}
+
 // A workflow_dispatch release is signed by release.yml on main, and is installed too.
 func TestInstallTakesAReleaseSignedOnMain(t *testing.T) {
 	r := newRelease(t)
@@ -225,7 +248,7 @@ func TestInstallRefusesABadSignature(t *testing.T) {
 	file := "kamar-" + runtime.GOOS + "-" + runtime.GOARCH
 	body := "#!/bin/sh\necho kamar tampered\n"
 	r.write(t, file, body)
-	r.write(t, "SHA256SUMS", digest(body)+"  "+file+"\n")
+	r.write(t, "SHA256SUMS", "# kamar "+tag+"\n"+digest(body)+"  "+file+"\n")
 	out, err := r.run(t)
 	if err == nil || !strings.Contains(out, "the signature of SHA256SUMS does not match") ||
 		!strings.Contains(out, "invalid signature") || !strings.Contains(out, "nothing was installed") {

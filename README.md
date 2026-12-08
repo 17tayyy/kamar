@@ -51,7 +51,9 @@ The first says `Verified OK` when this repository's release workflow signed `SHA
 tag; the second, `kamar-<os>-<arch>: OK` for each file you downloaded. A pre-release made with
 the workflow's Run workflow button, which runs only on `main`, is signed by the workflow there:
 `…/release.yml@refs/heads/main` in place of `…@refs/tags/v0.1.0`. `install.sh` takes no other
-branch, since a `release.yml` changed on one could sign any version.
+branch, since a `release.yml` changed on one could sign any version. As such a signature does not
+say the version, the first line of `SHA256SUMS`, a comment the checks skip, does: check that it
+is `# kamar v0.1.0`, the version you meant to download, as `install.sh` does.
 
 From a clone of this repository, `make build` makes kamar with its interface, and
 `go build -o ~/.local/bin/kamar ./cmd/kamar` makes it without; `make release` makes what a
