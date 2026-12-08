@@ -433,7 +433,7 @@ func (s *Strange) fixNote(ctx context.Context, f store.BrainFile, findings []che
 	actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	res, err := s.Runner.Run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: fixSchema, Model: ran.Model, Effort: ran.Effort,
-		MaxTurns: 4, Settings: settings, Untrusted: true})
+		MaxTurns: 4, Settings: settings})
 	if err != nil || res.IsError || len(res.Structured) == 0 {
 		why := "the agent gave no answer"
 		if err != nil {

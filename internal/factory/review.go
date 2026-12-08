@@ -159,6 +159,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	}
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+		Trusted: true,
 	}, w)
 	if after, herr := w.Head(ctx); herr == nil {
 		dirty, derr := w.Dirty(ctx)

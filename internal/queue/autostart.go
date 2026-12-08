@@ -127,7 +127,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 	known := map[string]store.Task{}
 	for _, t := range backlog {
 		o := Outlook{Task: t.ID, Auto: t.Start == store.Auto, Machine: t.Machine}
-		pulls := t.Start == store.Auto || (set.Manual && t.Start != store.Ask)
+		pulls := t.Start.Alone(set.Manual)
 		failed := ""
 		var failedState store.State
 		for _, id := range t.After {
@@ -230,7 +230,7 @@ func (a *Autostart) alone(set config.Autostart, t store.Task, known map[string]b
 		return v
 	}
 	known[t.ID] = false
-	if t.State != store.Backlog || !(t.Start == store.Auto || (set.Manual && t.Start != store.Ask)) {
+	if t.State != store.Backlog || !t.Start.Alone(set.Manual) {
 		return false
 	}
 	for _, id := range t.After {

@@ -218,6 +218,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", round.Number), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+		Trusted: true,
 	}, w)
 	if after, serr := w.Snapshot(ctx); serr != nil || after != before {
 		v.Tampered = true
