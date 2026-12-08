@@ -47,6 +47,43 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
 
+  # commits fails a pull request with a commit whose subject is not type(scope): description, the repository's
+  # convention, and names those that break it.
+  commits:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go run ./scripts/commits "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
+
+  # app builds the desktop app for Windows as make server does, and tests its packages that build on Linux: app/ is a
+  # module of its own, which go vet ./... and go test ./... at the root do not reach.
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: app/go.mod
+          cache: true
+          cache-dependency-path: app/go.sum
+      - run: make app
+      - run: GOWORK=off go test $(GOWORK=off go list ./... | grep -v '^github.com/17tayyy/kamar/app$')
+        working-directory: app
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -72,7 +109,7 @@ jobs:
   # build makes on every push to main what make server makes, once the checks pass, and keeps it as an artifact.
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go, web]
+    needs: [go, web, app]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
