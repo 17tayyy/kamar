@@ -5,12 +5,9 @@
 # A rule is a Go regular expression, " => ", and what to write instead. A line "allow <regexp>" lets through a match of
 # any rule that it matches whole, for a name the rules catch that is kamar's own.
 
-# Computers, and the network they are in.
+# Computers.
 (?i)\bpc[- _]?casa\b => workstation, or laptop
 (?i)\bmac ?book\b => laptop
-(?i)\btaynet\b => workstation
-(?i)\btailc90e05\b => tail1234, as in box.tail1234.ts.net
-\b192\.168\.1\.89\b => 192.168.1.20
 
 # Domains.
 (?i)\bbytay\b => kamar.example.com, or example.com

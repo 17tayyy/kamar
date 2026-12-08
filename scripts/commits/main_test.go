@@ -33,7 +33,7 @@ func repo(t *testing.T, subjects ...string) string {
 }
 
 func TestCommitsThatFollowTheConventionPass(t *testing.T) {
-	dir := repo(t, "feat(api): the pager waits", "fix: one more", "refactor(web)!: drop the old page", "Merge branch 'main' into work",
+	dir := repo(t, "feat(api): the pager waits", "fix: `make app` builds again", "refactor(web)!: drop the old page", "Merge branch 'main' into work",
 		"Uncommitted work of the agent", "Add remaining changes")
 	msg, err := check(dir, "main")
 	if err != nil || msg != "the 6 commits since main follow the convention" {
@@ -48,12 +48,12 @@ func TestAnEmptyBranchPasses(t *testing.T) {
 }
 
 func TestCommitsOutsideTheConventionFailAndAreNamed(t *testing.T) {
-	dir := repo(t, "feat(api): fine", "Fix the pager", "feature: not a type", "fix(api):no space", "fix(api): ", "[needs human] fix: a prefix")
+	dir := repo(t, "feat(api): fine", "Fix the pager", "feature: not a type", "fix(api):no space", "fix(api): ", "[needs human] fix: a prefix", "fix(api): The pager")
 	_, err := check(dir, "main")
 	if err == nil {
 		t.Fatal("passed")
 	}
-	for _, want := range []string{"5 of the 6 commits since main", " Fix the pager", " feature: not a type", " fix(api):no space", " [needs human] fix: a prefix",
+	for _, want := range []string{"6 of the 7 commits since main", " Fix the pager", " feature: not a type", " fix(api):no space", " [needs human] fix: a prefix", " fix(api): The pager",
 		"type(scope): description"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("no %q in:\n%v", want, err)

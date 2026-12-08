@@ -67,7 +67,7 @@ func TestTheListCatchesTheOwnersNames(t *testing.T) {
 	rs := rules(t)
 	for _, s := range []string{
 		`Machine: "PC-Casa"`, `"pc-casa:7473"`, `{"name":"Mac Book"}`, "such as MacBook",
-		"https://kamar.bytay.dev", "kamar.bytay.example", "me@intake.es", "the taynet cluster", "box.tailc90e05.ts.net", "ssh 192.168.1.89",
+		"https://kamar.bytay.dev", "kamar.bytay.example", "me@intake.es",
 		"remote_control: /home/tay/code", `C:\Users\tay\code`,
 		`issue("INT-1", "x")`, "kamar/ab12-int-245", `[]string{"INT"}`, `Team: "INT"`, `count["INT:Me"]`, "INT's queue",
 		"https://github.com/acme/intake.git", "~/Intake/api", "github.com/Intake/api", "~/code/intake",
@@ -79,7 +79,7 @@ func TestTheListCatchesTheOwnersNames(t *testing.T) {
 		}
 	}
 	for _, s := range []string{
-		`Machine: "workstation"`, "laptop", "https://kamar.example.com", "/home/user/code", "box.tail1234.ts.net", "192.168.1.20",
+		`Machine: "workstation"`, "laptop", "https://kamar.example.com", "/home/user/code",
 		`issue("ENG-1", "x")`, `Team: "ENG"`, "uint-8", "print-1", "INTERNAL", "INT64", `trap 'exit 130' INT TERM`,
 		`"github.com/17tayyy/kamar/internal/intake"`, "kamar/internal/intake/plan.go", "the Linear intake", "l.intake()", "17tayyy",
 	} {

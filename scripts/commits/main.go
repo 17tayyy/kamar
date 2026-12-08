@@ -1,7 +1,7 @@
 // Command commits fails when a commit of the branch, between where it left base and HEAD, has a subject that is not
-// type(scope): description, the repository's convention; the scope and a ! after it are optional. Merge commits pass,
-// and so do the two subjects kamar gives to what an agent left uncommitted. Run it from the repository's root; the base
-// is origin/main unless one is given:
+// type(scope): description, with the description in lower case, the repository's convention; the scope and a ! after
+// it are optional. Merge commits pass, and so do the two subjects kamar gives to what an agent left uncommitted. Run
+// it from the repository's root; the base is origin/main unless one is given:
 //
 //	go run ./scripts/commits [base]
 package main
@@ -16,8 +16,8 @@ import (
 
 const defaultBase = "origin/main"
 
-// convention is a subject the repository takes.
-var convention = regexp.MustCompile(`^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert)(\([^)]+\))?!?: \S.*$` +
+// convention is a subject the repository takes: its description starts in lower case.
+var convention = regexp.MustCompile(`^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert)(\([^)]+\))?!?: [^A-Z\s].*$` +
 	`|^Uncommitted work of the agent$|^Add remaining changes$|^Merge `)
 
 func main() {
@@ -54,7 +54,7 @@ func check(root, base string) (string, error) {
 	if len(bad) > 0 {
 		return "", fmt.Errorf("%d of the %d commits since %s do not follow the convention:\n%s\n"+
 			"write each subject as type(scope): description, such as \"fix(api): the pager waits for its answer\", "+
-			"with a type of feat, fix, docs, chore, refactor, test, perf, build, ci, style or revert; the scope is optional. "+
+			"with a type of feat, fix, docs, chore, refactor, test, perf, build, ci, style or revert and the description in lower case; the scope is optional. "+
 			"git rebase -i %s lets you reword them", len(bad), n, base, strings.Join(bad, "\n"), base)
 	}
 	return fmt.Sprintf("the %d commits since %s follow the convention", n, base), nil

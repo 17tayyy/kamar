@@ -939,6 +939,13 @@ func (s *Server) answerChat(w http.ResponseWriter, r *http.Request) {
 		s.chatChanged(c.ID)
 	}
 	if err := s.writeChat(c, line); err != nil {
+		// Claude Code never read the answer: the request is asked again, with an event of its own, since events are only
+		// ever added, and the conversation waits for it as before, for the user to answer once more.
+		again := pending[i]
+		again.Seq, again.At = 0, time.Time{}
+		s.addChatEvent(c.ID, again)
+		s.setChatState(c.ID, store.ChatWaiting)
+		s.chatChanged(c.ID)
 		chatFail(w, err)
 		return
 	}
