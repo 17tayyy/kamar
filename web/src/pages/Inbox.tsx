@@ -230,7 +230,9 @@ export function useInbox(on: boolean): InboxData {
           at: pq.updated,
           decisions: pq,
         });
-      for (const setup of (suggestions || []).filter((x) => x.state === "ready" && kept(x.repo)))
+      // A proposal waits for the user when it is ready, or when Claude Code could not read the repository, for the
+      // user to install it or sign in.
+      for (const setup of (suggestions || []).filter((x) => (x.state === "ready" || (x.state === "failed" && x.blocked)) && kept(x.repo)))
         all.push({ key: `setup:${setup.source}:${setup.at}`, type: "questions", repo: setup.repo, kind: "setup", at: setup.at, setup });
       for (const pull of (open || status.pending_merge.newest).filter((p) => kept(repoOf(p.pull))))
         all.push({
@@ -1091,7 +1093,7 @@ function titleOf(w: Wait): string {
     case "chat":
       return askTitle(askOf(w.chat.asks));
     case "setup":
-      return t("suggest.title", { repo: w.setup.repo });
+      return w.setup.state === "failed" ? t("suggest.blocked", { repo: w.setup.repo }) : t("suggest.title", { repo: w.setup.repo });
     case "decisions":
       return w.decisions.title;
   }
@@ -1270,7 +1272,18 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
     case "proposal":
       return <Row id={w.key} on={on} icon={Sparkle} tone="accent" title={w.proposal.why} sub={tn("inbox.why.proposal", w.proposal.items.length)} at={w.at} onPick={pick} />;
     case "setup":
-      return <Row id={w.key} on={on} icon={Settings2} tone="blue" title={titleOf(w)} sub={tn("inbox.why.setup", w.setup.gates?.length || 0)} at={w.at} onPick={pick} />;
+      return (
+        <Row
+          id={w.key}
+          on={on}
+          icon={Settings2}
+          tone={w.setup.state === "failed" ? "red" : "blue"}
+          title={titleOf(w)}
+          sub={w.setup.state === "failed" ? whyText(w.setup.error) : tn("inbox.why.setup", w.setup.gates?.length || 0)}
+          at={w.at}
+          onPick={pick}
+        />
+      );
     case "decisions": {
       const pq = w.decisions;
       const open = pq.questions.filter((q) => !q.answer || q.answer.choice === "talk").length;

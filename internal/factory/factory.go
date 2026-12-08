@@ -452,6 +452,11 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
 	r, err := f.runTask(ctx, t)
 	r.PlanWait = time.Time{}
+	// Claude Code missing or signed out stops every task alike, and only a person can fix it: the task waits for them,
+	// with what to do, rather than failing with what claude or exec said.
+	if why := agent.Unavailable(err); why != nil && ctx.Err() == nil {
+		r.NeedsHuman, r.Why, r.Question, r.Decision, err = true, why.Error(), "", nil, nil
+	}
 	if r.ID != "" && f.Data != "" {
 		r.received(nil, hook.TaskShown(TaskBrainDir(f.Data, r.ID)))
 	}
