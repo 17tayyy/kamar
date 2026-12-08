@@ -929,15 +929,18 @@ func (s *Server) answerChat(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, chat.ErrNotRunning)
 		return
 	}
-	if err := s.writeChat(c, line); err != nil {
-		chatFail(w, err)
-		return
-	}
+	// The answer is kept, and the conversation answering, before Claude Code reads it, as sayToChat does with a message:
+	// a Claude Code that ends its turn at once would have its turn's end come first, and the conversation would stay
+	// answering after it, with nothing more to come.
 	s.addChatEvent(c.ID, chat.Event{Kind: chat.PermissionAnswer, Request: p.ID, Tool: p.Tool, Decision: in.Decision, Text: message, Answers: answers})
 	if len(pending) == 1 {
 		s.setChatState(c.ID, store.ChatAnswering)
 	} else {
 		s.chatChanged(c.ID)
+	}
+	if err := s.writeChat(c, line); err != nil {
+		chatFail(w, err)
+		return
 	}
 	reply(w, http.StatusOK, s.chatOrZero(c.ID))
 }
