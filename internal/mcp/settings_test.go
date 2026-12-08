@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/settings"
@@ -94,12 +95,20 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 	if got.Before != float64(config.DefaultRounds) || got.After != float64(4) || live.Get().ReviewRounds() != 4 {
 		t.Errorf("rounds = %+v", got)
 	}
+	callOK(t, s, "set_setting", `{"key":"brief_wait","value":45}`, &got)
+	if got.Before != float64(config.DefaultBriefWait) || got.After != float64(45) || live.Get().BriefQuiet() != 45*time.Minute {
+		t.Errorf("brief_wait = %+v", got)
+	}
+	callOK(t, s, "set_setting", `{"key":"briefs_per_day","value":5}`, &got)
+	if got.Before != float64(config.DefaultBriefsPerDay) || got.After != float64(5) || live.Get().BriefsADay() != 5 {
+		t.Errorf("briefs_per_day = %+v", got)
+	}
 	callOK(t, s, "set_setting", `{"key":"update.max_hold","value":"20m"}`, &got)
 	if got.Before != "15m" || got.After != "20m" {
 		t.Errorf("update.max_hold = %+v", got)
 	}
 	yaml, _ := os.ReadFile(path)
-	for _, want := range []string{"learn: false", "prompt_notes:\n  max: 7", "notify:\n  release:\n    day: fri", "update:\n  max_hold: 20m", "rounds: 4"} {
+	for _, want := range []string{"learn: false", "prompt_notes:\n  max: 7", "notify:\n  release:\n    day: fri", "update:\n  max_hold: 20m", "rounds: 4", "brief_wait: 45", "briefs_per_day: 5"} {
 		if !strings.Contains(string(yaml), want) {
 			t.Errorf("kamar.yaml has no %q:\n%s", want, yaml)
 		}
@@ -119,6 +128,8 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 		`{"key":"pull_decisions.kinds","value":[]}`:    "at least one kind",
 		`{"key":"update.machine_hold","value":"3d"}`:   "0 to 24h",
 		`{"key":"rounds","value":0}`:                   "rounds goes from 1 to",
+		`{"key":"brief_wait","value":0}`:               "brief_wait goes from 1 to",
+		`{"key":"briefs_per_day","value":51}`:          "briefs_per_day goes from 1 to",
 		`{"key":"no_such","value":1}`:                  "no setting",
 		`{"key":"repos","value":[]}`:                   "no setting",
 		`{"key":"learn"}`:                              "new value",

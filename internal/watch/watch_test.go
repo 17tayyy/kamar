@@ -63,6 +63,8 @@ type world struct {
 	merge7  string
 	// extra answers what the world does not, when it says it did.
 	extra func(http.ResponseWriter, *http.Request) bool
+	// updated is when GitHub says #8 last moved: an hour before the world was made unless a test moves it.
+	updated time.Time
 }
 
 func newWorld(t *testing.T) *world {
@@ -99,11 +101,17 @@ func newWorld(t *testing.T) *world {
 	w.taskID = task.ID
 	w.branch7 = "kamar/" + task.ID
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	made := time.Now().UTC().Truncate(time.Second)
+	now := made.Format(time.RFC3339)
+	w.updated = made.Add(-time.Hour)
 	pull := func(n int, state, head, sha, merged, mergeCommit string) string {
+		updated := now
+		if n == 8 {
+			updated = w.updated.UTC().Format(time.RFC3339)
+		}
 		return fmt.Sprintf(`{"number":%d,"title":"Pull %d","body":"Body of %d","user":{"login":"bob"},"state":%q,"draft":false,`+
 			`"head":{"ref":%q,"sha":%q},"base":{"ref":"main","sha":%q},"html_url":"u","merge_commit_sha":%s,`+
-			`"created_at":%q,"updated_at":%q,"merged_at":%s}`, n, n, n, state, head, sha, w.base, mergeCommit, now, now, merged)
+			`"created_at":%q,"updated_at":%q,"merged_at":%s}`, n, n, n, state, head, sha, w.base, mergeCommit, now, updated, merged)
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if w.extra != nil && w.extra(rw, r) {
@@ -113,8 +121,8 @@ func newWorld(t *testing.T) *world {
 		case r.URL.Path == "/repos/acme/api":
 			fmt.Fprintf(rw, `{"private":%v,"visibility":%q}`, !w.public, map[bool]string{true: "public", false: "private"}[w.public])
 		case strings.HasSuffix(r.URL.Path, "/pulls"):
-			rw.Write([]byte("[" + strings.Join([]string{
-				pull(8, "open", "b8", w.head8, "null", "null"),
+			// As GitHub does, the most recently updated first: kamar stops reading at the first older than it asked for.
+			listed := []string{
 				func() string {
 					if w.closed7 {
 						return pull(7, "closed", w.branch7, w.head7, fmt.Sprintf("%q", now), fmt.Sprintf("%q", cmp.Or(w.merge7, w.head7)))
@@ -122,7 +130,13 @@ func newWorld(t *testing.T) *world {
 					return pull(7, "open", w.branch7, w.head7, "null", "null")
 				}(),
 				pull(6, "closed", "six", w.head6, fmt.Sprintf("%q", now), fmt.Sprintf("%q", w.merge6)),
-			}, ",") + "]"))
+			}
+			if eight := pull(8, "open", "b8", w.head8, "null", "null"); w.updated.Truncate(time.Second).Before(made) {
+				listed = append(listed, eight)
+			} else {
+				listed = append([]string{eight}, listed...)
+			}
+			rw.Write([]byte("[" + strings.Join(listed, ",") + "]"))
 		case strings.HasSuffix(r.URL.Path, "/pulls/7/files"):
 			rw.Write([]byte(`[{"filename":"retry.go","status":"added"},{"filename":"webhooks.go","status":"modified"}]`))
 		case strings.HasSuffix(r.URL.Path, "/pulls/8/files"):

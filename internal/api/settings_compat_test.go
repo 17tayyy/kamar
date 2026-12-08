@@ -185,6 +185,8 @@ var oldValues = map[string]any{
 	"agents.briefs.model": "claude-opus-5-5", "agents.briefs.effort": "medium", "agents.strange.model": "claude-opus-5-5", "agents.strange.effort": "medium",
 	// Nor has it rounds: its tasks take the 2 they took.
 	"rounds": 2,
+	// Nor the quiet time and the daily cap of the briefs of someone else's pull requests.
+	"brief_wait": 30, "briefs_per_day": 3,
 }
 
 func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
