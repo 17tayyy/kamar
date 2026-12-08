@@ -226,7 +226,7 @@ func (f Factory) ReviewInbox(ctx context.Context, in ReviewInput) (InboxReview, 
 	defer os.RemoveAll(dir)
 	ran := f.agentRun(config.AgentStrange)
 	res, err := f.Runner.Run(ctx, agent.Spec{Dir: dir, Prompt: prompt, Schema: inboxReviewSchema, Model: ran.Model, Effort: ran.Effort, MaxTurns: 3,
-		Settings: untrustedSettings, Untrusted: true})
+		Settings: untrustedSettings})
 	if err != nil {
 		return InboxReview{}, err
 	}

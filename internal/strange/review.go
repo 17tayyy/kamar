@@ -414,7 +414,7 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 	defer cancel()
 	ran := s.Config.Get().AgentRuns().Notes
 	res, err := s.Runner.Run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: keepReviewSchema, Model: ran.Model, Effort: ran.Effort,
-		MaxTurns: keepReviewTurns, Settings: settings, Untrusted: true, Tools: keepReviewTools, Allowed: keepReviewAllowed,
+		MaxTurns: keepReviewTurns, Settings: settings, Tools: keepReviewTools, Allowed: keepReviewAllowed,
 		Denied: keepReviewDenied, Dirs: clones})
 	switch {
 	case err != nil:

@@ -88,7 +88,7 @@ func (f Factory) DetectSetup(ctx context.Context, source, base string) (RepoSetu
 	}()
 	prompt := detectPrompt + f.writeIn("Write the notes and each why in %s, keeping commands, files and names as they are.")
 	res, _, err := f.run(ctx, Task{}, name, "detect", agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: detectSchema, Untrusted: true,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: detectSchema,
 	}, w)
 	if err != nil {
 		return RepoSetup{}, err

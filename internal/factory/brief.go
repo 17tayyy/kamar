@@ -177,7 +177,7 @@ func (f Factory) Brief(ctx context.Context, pr PullRequest) (Brief, error) {
 	prompt += f.writeIn("Write every text of the brief in %s, keeping the names of code, files and functions as they are.")
 	b := Brief{SHA: pr.HeadSHA}
 	b.Agent, _, err = f.run(ctx, Task{}, name, "brief", agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: briefSchema, Untrusted: true,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: briefSchema,
 	}, w)
 	if err != nil {
 		return b, err

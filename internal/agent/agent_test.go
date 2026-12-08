@@ -58,6 +58,7 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	res, err := r.Run(context.Background(), Spec{
 		Dir: work, Prompt: "Read hello.txt", Tools: []string{"Read", "Grep"}, Allowed: []string{"Read"}, Denied: []string{"Bash(git push *)"},
 		Model: "claude-opus-5-5", MaxTurns: 3, Env: []string{"STRIPE_KEY=k", "CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=sk"}, Log: &log,
+		Trusted: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,6 +99,25 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 		!strings.Contains(env, "STRIPE_KEY=k") ||
 		!strings.Contains(env, "CLAUDE_CONFIG_DIR=/home/someone/.claude-agents") {
 		t.Errorf("the agent's environment:\n%s", env)
+	}
+}
+
+// TestAnUnmarkedSpecLoadsNoProjectSettings has a run nobody marked trusted load only the user's settings, so that the
+// hooks and env of the code it works on never run; only one marked trusted loads the project's.
+func TestAnUnmarkedSpecLoadsNoProjectSettings(t *testing.T) {
+	sources := func(s Spec) string {
+		a := s.args()
+		i := slices.Index(a, "--setting-sources")
+		if i < 0 || i+1 >= len(a) {
+			t.Fatalf("no --setting-sources in %v", a)
+		}
+		return a[i+1]
+	}
+	if got := sources(Spec{Prompt: "go"}); got != "user" {
+		t.Errorf("an unmarked spec loads the settings of %q", got)
+	}
+	if got := sources(Spec{Prompt: "go", Trusted: true}); got != "project" {
+		t.Errorf("a trusted spec loads the settings of %q", got)
 	}
 }
 

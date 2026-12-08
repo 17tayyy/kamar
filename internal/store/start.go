@@ -20,6 +20,19 @@ const (
 	Ask Start = "ask"
 )
 
+// Alone says whether the factory may start a task of this mode on its own, without anyone starting it: an automatic
+// one, or a manual one while manual is on, as autostart.manual says; never one that waits for the user's OK. Every
+// place that starts a task of the backlog without the user asks this, and only this.
+func (s Start) Alone(manual bool) bool {
+	switch s {
+	case Auto:
+		return true
+	case Manual, "":
+		return manual
+	}
+	return false
+}
+
 // ParseStart reads a start mode as the apps and tools give it; empty is manual.
 func ParseStart(s string) (Start, error) {
 	switch Start(strings.ToLower(strings.TrimSpace(s))) {
