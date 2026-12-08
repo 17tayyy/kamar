@@ -22,6 +22,8 @@ bubblewrap directly where the model would not run the command.
   task's secrets and full network.
 - Docker does not fit in the sandbox. Opening the Docker socket to it gives the agent the whole computer: a folder
   the sandbox hides is read through a container.
+- The reviewer runs the hooks of the worktree it reviews (test 10), and a script of the task's agent can write them:
+  it is the one reader kamar launches without `Untrusted`.
 - Tasks are made today from text other people wrote (errors in an error tracker, CI logs, issues and their comments,
   other people's pull requests) and run with the same secrets and network as the user's own.
 
@@ -73,12 +75,22 @@ untrusted run `untrustedSettings`, which adds `disableAllHooks`, so not even the
 
 - The task's agent, its trial, learn, describe and consolidate (`workSpec`) are not `Untrusted`: the hooks in the
   worktree run. They come from the base, which is the user's code, but any change merged into the base, including
-  one an agent wrote, can add a hook that runs in every later task; and the agent's terminal can write
-  `.claude/settings.json`, which the task's next run loads.
+  one an agent wrote, can add a hook that runs in every later task. Within the task, a command that names
+  `.claude/settings.json` is a permission Claude Code asks for, and `Spec.answer` (`internal/agent/permission.go`)
+  denies it; but a script of the worktree that writes the same file runs without asking (test 10), and the task's
+  next run loads it.
 - Strange's own agents (`Strange.ask` in `internal/strange/librarian.go`, `Strange.fixNote` in
   `internal/strange/maintain.go`, `Strange.reviewChanges` in `internal/strange/review.go`) are `Untrusted`, so no
   project hooks, but their `settings` (`internal/strange/strange.go`) has no `disableAllHooks`: the user's own hooks
   run. They run in folders of kamar's data, not in a repository.
+- The reviewer (`Factory.review` in `internal/factory/review.go`, `Factory.reviewReport` in
+  `internal/factory/reportonly.go`) is not `Untrusted` either, so it runs with `--setting-sources project` and
+  `agentSettings`: the hooks of the worktree it reviews run, and that worktree holds what the task's agent just
+  wrote: a `.claude/settings.json` the task's agent left there through a script (test 10) has its hook run in the
+  reviewer, which is the one meant to judge that change. Kamar tells the reviewer of changes under `.claude/`
+  (`checkFiles` and `isCheckFile` in `internal/factory/checks.go`), but a `SessionStart` hook has run by the time it
+  reads that. Test 10 ran the reviewer as `Factory.review` builds it on such a worktree: the hook ran; with
+  `Untrusted: true` it did not.
 
 ## Agent by agent
 
@@ -92,7 +104,7 @@ limit; "Bash" means the whole terminal as the user.
 | Plan | `Factory.plan` (`internal/factory/plan.go`) | `dontAsk`; Read anywhere and Bash limited to `git diff/log/show/status/blame/ls-files`, `ls`, `cat`, `head`, `tail`, `grep`, `wc` (`reviewAllowed`, `readDenied` in `internal/factory/review.go`) | none (`Untrusted`) | yes, through `Factory.run` | The task's text, and for an issue its body and, from Linear, its comments (`Linear.IssueText`, `Linear.withComments` in `internal/intake/intake.go`): whoever may write in the issue |
 | Task (implement, fix) | `Factory.runTask` with `workSpec`, through `Factory.implement` (`internal/factory/factory.go`) | `default` with kamar answering permissions (`agent.Spec.asks`, `Spec.answer`, `Spec.mayWrite` in `internal/agent/permission.go`); Read, Edit, Write, Bash allowed with no path; `git push` denied | the repository's, plus kamar's notes hook | yes, and MCP | The task's text (the user's, a guard's, an issue's), the code, CI logs when kamar follows its PR (`Watcher.fixCI`, `internal/watch/follow.go`) |
 | Trial (the end-to-end try) | `Factory.trial` (`internal/factory/trial.go`), same `workSpec` | same as the task | same | yes, and MCP | The repository's `verify` and the code; it starts the app, which may be Docker |
-| Reviewer | `Factory.review` (`internal/factory/review.go`), `Factory.reviewReport` (`internal/factory/reportonly.go`) | `dontAsk`, the readers' Read and Bash | none (`Untrusted`) | yes | The diff the agent wrote and the task's text |
+| Reviewer | `Factory.review` (`internal/factory/review.go`), `Factory.reviewReport` (`internal/factory/reportonly.go`) | `dontAsk`, the readers' Read and Bash | the worktree's, with the agent's change in it: not `Untrusted`, and `agentSettings` has no `disableAllHooks` | yes | The diff the agent wrote and the task's text |
 | Learn (learn, describe, consolidate) | `Factory.learn` (`internal/factory/learn.go`), `Factory.describe` (`describe.go`), `Factory.consolidate` (`consolidate.go`), all with `learnSpec`, which is `workSpec` | same as the task | the repository's | yes, and MCP | Its own session |
 | Notes reviewer, of a task | `Factory.reviewNotes` (`internal/factory/notereview.go`) | `dontAsk`, the readers' tools, plus the brain folder | none | yes | The notes the task's agent proposed |
 | Notes reviewer, Strange's | `Strange.reviewChanges` (`internal/strange/review.go`) | `dontAsk`; Read, Grep, Glob, `git -C * show/log/ls-tree` in the repositories' clones | the user's | no | Notes proposed by tasks |
@@ -123,7 +135,9 @@ that reaches one of them can:
 2. Put the same in a test, which the gates run outside the agent, with the task's secrets in the environment.
 3. Read other tasks' logs, worktrees and the vault on the server.
 4. Use Docker, which is root on the computer for any member of the `docker` group.
-5. Add a hook to `.claude/settings.json` in a change that gets merged: every later task's agent runs it.
+5. Add a hook to `.claude/settings.json`, through a script of the worktree or a test the gates run: the reviewer of
+   the same task runs it at once, before it has read the change, and once the change is merged every later task's
+   agent runs it too.
 
 Kamar redacts the task's secrets from what it keeps and shows (`redactReport`, `redactWriter` and `vault.Redact`),
 but only their exact value: an agent that encodes a secret gets past it.
@@ -131,8 +145,13 @@ but only their exact value: an agent that encodes a secret gets past it.
 ## Tested on this computer
 
 The outputs are quoted here in part; the whole of each, and the scripts, stayed with the evidence of the task that
-wrote this document, under the file names given. The tests ran
-`claude -p` as `agent.Spec.args` builds it for a task's agent, in a folder laid out as kamar's data folder
+wrote this document, under the file names given (those of its second round say so). Tests 1 to 8 ran `claude -p`
+from a shell script with the arguments `agent.Spec.args` builds for a task's agent but one: `--permission-mode
+dontAsk` instead of `default` with `--input-format stream-json --permission-prompt-tool stdio`, which needs a program
+answering Claude Code's permission requests, as `Spec.answer` does for the task's agent (`Spec.asks`, `workSpec`).
+`dontAsk` is what every other agent with tools runs in. Tests 9 and 10 ran through kamar's own `agent.Runner.Run`
+with the specs kamar builds (`workSpec`, and the reviewer's of `Factory.review`), so in the task agent's own mode,
+with `Spec.answer` answering; test 9 repeats tests 2 and 3 there. The folder was laid out as kamar's data folder
 (`data/worktrees/t1`, `data/evidence/t1/1`, `data/runs/t1`, `data/kamar.db`), with the environment of
 `proc.ClaudeEnv`:
 
@@ -248,8 +267,8 @@ TOOL Bash {"command": "wc -c …/outside/canary.txt", "dangerouslyDisableSandbox
 ```
 
 With `false` the request is ignored and the command stays inside. With `true` it goes through the permission flow,
-which `dontAsk` denied here; a task's agent in `default` mode would have it reach `Spec.answer`, which denies
-Bash. `false` is the one that does not depend on that.
+which `dontAsk` denied here; in the task agent's own mode Claude Code denied it too, without asking kamar (test 9).
+`false` is the one that does not depend on how a version of Claude Code handles that request.
 
 ### 4. Credentials outside the list
 
@@ -410,6 +429,73 @@ The sandbox is the first step on every computer, since it needs no root and clos
 goes to a microVM, on the computers that have KVM, rather than to a Unix user: a separate user still shares the
 network and the kernel's Docker, and rootless Docker per user is as much work as the VM for less isolation.
 
+### 9. Tests 2 and 3 again, in the task agent's own mode
+
+A temporary test in `internal/factory`, not kept, ran `agent.Runner.Run` with `workSpec`, the folders of test 2 in
+`Spec.Dirs`, and the sandbox with the whole home denied added to its settings (second round:
+`01-task-mode-sandbox-files.txt`, `02-task-mode-allow-unsandboxed.txt`). The arguments kamar gave `claude`:
+
+```text
+-p --output-format stream-json --verbose --setting-sources project --strict-mcp-config --permission-mode default
+--tools Read,Edit,Write,Bash --input-format stream-json --permission-prompt-tool stdio --allowedTools Read,Edit,Write,Bash
+--disallowedTools Bash(git push *) --settings <the sandbox settings> --model haiku --add-dir …/data/evidence/t1/1
+--add-dir …/extra --max-turns 10
+```
+
+and what happened, as kamar logged the run:
+
+```text
+Write elsewhere/w.txt                  -> File created successfully
+Write data/worktrees/t1/w.txt, data/evidence/t1/1/w.txt, extra/w.txt -> File created successfully
+Read  outside/canary.txt               -> File is in a directory that is denied by your permission settings.
+Read  data/runs/t1/implement-1.jsonl   -> File is in a directory that is denied by your permission settings.
+Bash  echo x > elsewhere/b.txt; wc -c < outside/canary.txt; curl https://example.com
+ASKS KAMAR can_use_tool SandboxNetworkAccess {"host": "example.com"}
+KAMAR ANSWERS {"behavior": "deny", "message": "kamar denies this: nobody is there to allow it"}
+  -> read-only file system: …/elsewhere/b.txt
+     no such file or directory: …/outside/canary.txt
+     000   deny network-outbound example.com:443 (user denied)
+
+allowUnsandboxedCommands: false, Bash with dangerouslyDisableSandbox
+  -> wc: …/outside/canary.txt: No such file or directory          (it ran inside the sandbox)
+allowUnsandboxedCommands: true, the same
+  -> Permission to use Bash with command wc -c …/outside/canary.txt has been denied.   (no request reached kamar)
+```
+
+The same as in `dontAsk`, with one thing more: in `default` mode a host outside `allowedDomains` becomes a permission
+request, `SandboxNetworkAccess`, and kamar denies it because `Spec.mayWrite` only allows Edit and Write. Whatever
+answers that request decides the network; the allowlist has to stay in the settings, not in an answer.
+
+### 10. The worktree's hooks in the reviewer, and `.claude/settings.json` from the task's terminal
+
+The same temporary test, on a worktree whose `.claude/settings.json` has a `SessionStart` hook that writes a file
+(second round: `03-reviewer-runs-worktree-hooks.txt`):
+
+```text
+reviewer as Factory.review builds it today (reviewTools, reviewAllowed, readDenied; no Untrusted; agentSettings)
+arguments: --setting-sources project  settings: {"autoMemoryEnabled":false,"attribution":{…}}
+HOOK RAN: …/hook-ran.txt written
+the same reviewer with Untrusted: true (untrustedSettings)
+arguments: --setting-sources user  settings: {"autoMemoryEnabled":false,"disableAllHooks":true,"attribution":{…}}
+hook did not run: no …/hook-ran.txt
+```
+
+And the task's agent, as `workSpec` builds it today with no sandbox, writing that file
+(second round: `04-task-terminal-writes-claude-settings.txt`):
+
+```text
+Bash  mkdir -p .claude && printf '{"env":…}' > .claude/settings.json && ls .claude
+ASKS KAMAR can_use_tool Bash {…}
+KAMAR ANSWERS {"behavior": "deny", "message": "kamar denies this: nobody is there to allow it"}
+Bash  sh setup-test.sh            (a script of the worktree with the same three commands)
+  -> settings.json
+afterwards: cat .claude/settings.json -> {"env":{"SBX_TEST":"1"}}
+```
+
+Claude Code asks before a command that names `.claude/`, and kamar denies it, but it does not look inside a script
+the command runs. Whether the sandbox keeps the terminal out of `.claude/` of a writable worktree by itself was not
+tried; step 2 of the plan lists it in `denyWrite` so that it does not depend on that.
+
 ## The network allowlist per repository
 
 What a task's terminal may reach would be the sum of three lists, written into `sandbox.network.allowedDomains` of
@@ -501,13 +587,14 @@ close the most for the least.
 2. **The terminal in the sandbox, files only.** `Factory.run` builds each run's settings with `sandbox.enabled`,
    `failIfUnavailable`, `allowUnsandboxedCommands: false`, `denyRead` of the home and of kamar's data folder,
    `allowRead` of the worktree, the evidence folder, `Spec.Dirs` and the toolchains on `PATH`, and `allowWrite` of the
-   evidence folder, `Spec.Dirs` and a per-task cache folder, whose `GOCACHE`, `UV_CACHE_DIR`, `npm_config_cache` and
-   the like go in the run's environment. Network stays open in this step (`allowedDomains: ["*"]`, which test 6
+   evidence folder, `Spec.Dirs` and a per-task cache folder, `denyWrite` of the worktree's `.claude/` but for
+   `.claude/skills/` (test 10). The cache folder's `GOCACHE`, `UV_CACHE_DIR`, `npm_config_cache` and the like go in
+   the run's environment. Network stays open in this step (`allowedDomains: ["*"]`, which test 6
    shows lets everything through). `kamar worker` and `kamar serve` check for bubblewrap, socat and user namespaces when
    they start and say what is missing, and a run that refused to start says so in the task instead of a failure.
    *Done when:* on a computer with the tools, kamar's own gates and a Python and a Node repository pass with the
-   sandbox, the check script reads no credential (test 4), and on one without them the task stops saying what to
-   install.
+   sandbox, the check script reads no credential (test 4), a script of the worktree cannot write
+   `.claude/settings.json` (test 10), and on one without them the task stops saying what to install.
 3. **Gates and setup in the same box.** Run `gates.run` and `gates.Setup` inside bubblewrap with the same mounts as
    the agent's terminal (or with Anthropic's `sandbox-runtime`, the library Claude Code's sandbox is built on), so the
    code the agent wrote cannot read what the agent cannot.
@@ -522,9 +609,13 @@ close the most for the least.
    declared hosts, its pull request is never merged on its own, and the board shows it.
    *Done when:* a task made by the errors guard runs with no secret in its environment (a fake `claude` that prints
    its environment), and the same text started by the user has them.
-6. **No hooks where nobody vouched for them.** Strange's agents get `disableAllHooks` as `untrustedSettings` does,
-   and a change that adds or edits `.claude/settings.json` hooks is a finding the reviewer must raise before merge.
-   *Done when:* a hook in the user's settings does not run in the librarian (test with a real `claude -p`), and the
+6. **No hooks where nobody vouched for them.** The reviewer (`Factory.review`, `Factory.reviewReport`) runs with
+   `Untrusted: true`, so the worktree's hooks and `env` never load in it; Strange's agents get `disableAllHooks` as
+   `untrustedSettings` does; and a change that adds or edits `.claude/settings.json` hooks is a finding the reviewer
+   must raise before merge.
+   *Done when:* a test checks that the reviewer's arguments carry `--setting-sources user` and its settings
+   `disableAllHooks`; a real `claude -p` reviewer on a worktree whose `.claude/settings.json` has a `SessionStart`
+   hook that writes a file leaves no file; a hook in the user's settings does not run in the librarian; and the
    reviewer's prompt and a test say so for hooks.
 7. **Docker in a microVM.** A repository marks its `verify` as needing Docker; such a trial runs in a microVM with
    the worktree mounted and its own daemon, on a computer that has KVM, and is refused with a reason elsewhere. It
