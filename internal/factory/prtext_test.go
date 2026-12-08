@@ -85,10 +85,10 @@ func TestATemplateTheAgentDidNotFillStillStartsThePullRequest(t *testing.T) {
 	if !strings.HasPrefix(body, repoTemplate) || strings.Contains(body, "Add x\n") {
 		t.Errorf("the body:\n%s", body)
 	}
-	if prTemplate(t.TempDir()) != "" || describePromptFor(true, "") != describePrompt {
+	if prTemplate(t.TempDir()) != "" || describePromptFor(true, "", "") != describePrompt {
 		t.Error("a repository without a template has one")
 	}
-	if p := describePromptFor(true, repoTemplate); !strings.Contains(p, "public repository") || !strings.Contains(p, "## Cómo se probó") {
+	if p := describePromptFor(true, repoTemplate, ""); !strings.Contains(p, "public repository") || !strings.Contains(p, "## Cómo se probó") {
 		t.Errorf("on a public repository with a template the agent is asked:\n%s", p)
 	}
 }
@@ -338,5 +338,117 @@ func TestARoundWhoseAgentWritesNoDescriptionKeepsTheOneBefore(t *testing.T) {
 	first, err := f.Run(context.Background(), Task{ID: "c0ffee13", Source: src, Text: "Add work.txt", Gates: task.Gates})
 	if err != nil || first.Description != repoTemplate {
 		t.Errorf("a first round with no description: %q, %v", first.Description, err)
+	}
+}
+
+// templateRepo is a source repository with a template for pull requests.
+func templateRepo(t *testing.T) string {
+	t.Helper()
+	src := source(t)
+	if err := os.MkdirAll(filepath.Join(src, ".github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".github", "pull_request_template.md"), []byte(repoTemplate+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "add", ".")
+	git(t, src, "commit", "--quiet", "-m", "template")
+	return src
+}
+
+func TestThePullRequestSaysWhatTheLastRoundLeft(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", `echo hello > greet.txt && git add greet.txt && git commit --quiet -m "Greet in greet.txt"`)
+	fk.set(t, "title", "Greet in greet.txt")
+	fk.set(t, "description", `## Qué cambia\n\nAñade un saludo en greet.txt.\n\n## Cómo se probó\n\nRonda 1.\n\n## Textos que cambian\n\nNinguno.`)
+	f := fk.factory(t, false)
+	f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
+	task := Task{ID: "c0ffee12", Issue: "ENG-7", Source: templateRepo(t), Text: "Add a greeting", Gates: []gates.Gate{{Name: "file", Command: "test -f greet.txt"}}}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || r.Title != "Greet in greet.txt" {
+		t.Fatalf("the first round: title %q, %+v, %v", r.Title, r, err)
+	}
+	opened := &fakePublisher{}
+	_, text, err := f.PublishText(context.Background(), r, task, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.PRText = text
+
+	// The second round changes what the branch does: the greeting becomes a farewell, in another file.
+	fk.set(t, "implementer", `git rm --quiet greet.txt && echo bye > farewell.txt && git add farewell.txt && git commit --quiet -m "Address the review"`)
+	fk.set(t, "title", "Say farewell in farewell.txt")
+	fk.set(t, "description", `## Qué cambia\n\nAñade una despedida en farewell.txt, en lugar del saludo.\n\n## Cómo se probó\n\nRonda 2.\n\n## Textos que cambian\n\nNinguno.`)
+	task.Gates = []gates.Gate{{Name: "file", Command: "test -f farewell.txt"}}
+	task.Prior, task.Reply = &r, "No greeting: say farewell instead, in farewell.txt."
+	again, err := f.Run(context.Background(), task)
+	if err != nil || !again.Done() || len(again.Rounds) != 2 {
+		t.Fatalf("the second round: %+v, %v", again, err)
+	}
+
+	// The agent was asked for both from the branch as it ended up, with every commit and the diff of the two rounds.
+	var asked string
+	for n := 1; ; n++ {
+		data, err := os.ReadFile(filepath.Join(fk.state, "prompt-"+itoa(n)))
+		if err != nil {
+			break
+		}
+		if p := promptText(data); strings.Contains(p, "write the pull request's description") {
+			asked = p
+		}
+	}
+	t.Logf("the second round's agent was asked:\n%s", asked)
+	for _, want := range []string{titleMark, "as it stands now, after all its rounds", "- Greet in greet.txt\n- Address the review",
+		"- added farewell.txt, +1 -0", "+bye"} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(asked, "+hello") {
+		t.Error("the prompt shows the greeting the second round took out as part of the branch")
+	}
+
+	p := &editingPublisher{body: opened.pr.Body}
+	if _, err := f.UpdatePR(context.Background(), again, task, 9, false, p); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("opened as %q:\n%s\nafter the second round, as %q:\n%s", opened.pr.Title, opened.pr.Body, p.edited.Title, p.edited.Body)
+	if opened.pr.Title != "Greet in greet.txt" || p.edited.Title != "Say farewell in farewell.txt" {
+		t.Errorf("the title went from %q to %q", opened.pr.Title, p.edited.Title)
+	}
+	if !strings.HasPrefix(p.edited.Body, "## Qué cambia\n\nAñade una despedida en farewell.txt") || strings.Contains(p.edited.Body, "saludo en greet.txt") ||
+		strings.Contains(p.edited.Body, "Ronda 1") || !strings.Contains(p.edited.Body, "Fixes ENG-7") {
+		t.Errorf("the description after the second round:\n%s", p.edited.Body)
+	}
+}
+
+func TestATitleIsWhatTheAgentMarked(t *testing.T) {
+	for in, want := range map[string]string{
+		"Here.\nTITLE: Say farewell\nDESCRIPTION\nIt says farewell.\nEND DESCRIPTION": "Say farewell",
+		"**TITLE:** `fix(pager): skip no page`\nDESCRIPTION\nx\nEND DESCRIPTION":      "fix(pager): skip no page",
+		"DESCRIPTION\nTITLE: inside it\nEND DESCRIPTION":                              "",
+		"No title at all.": "",
+	} {
+		if got := titleIn(in); got != want {
+			t.Errorf("titleIn(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	// A title from the agent goes before the branch's first commit, on a private repository and on a public one, and
+	// a report without one, as one made before kamar asked for it, keeps its title from that commit.
+	r := doneReport()
+	r.Commits = []string{"Greet the reader", "Address the review"}
+	if got := (Factory{}).PullRequest(r, Task{Text: "Greet"}, false).Title; got != "Greet the reader" {
+		t.Errorf("with no title from the agent: %q", got)
+	}
+	r.Title = "Say farewell to the reader"
+	for _, public := range []bool{false, true} {
+		if got := (Factory{}).PullRequest(r, Task{Text: "Greet"}, public).Title; got != "Say farewell to the reader" {
+			t.Errorf("public %v: the title is %q", public, got)
+		}
+	}
+	r.NeedsHuman = true
+	if got := (Factory{}).PullRequest(r, Task{Text: "Greet"}, false).Title; got != "[needs human] Say farewell to the reader" {
+		t.Errorf("needing a person: %q", got)
 	}
 }

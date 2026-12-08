@@ -310,9 +310,11 @@ type Report struct {
 	// Public says the task's repository was public, or kamar could not tell, when its worktree was made: its branch
 	// and the commits kamar makes name neither kamar nor the task.
 	Public bool `json:",omitempty"`
-	// Description is what the agent wrote, at the end, for anyone who reads the pull request on a public repository,
-	// or, when Template says so, the repository's template for pull requests as the agent filled it; Describe is the
-	// run that asked it.
+	// Description is what the agent wrote, at the end of its last round, for whoever reads the pull request: for anyone
+	// on a public repository, or, when Template says so, the repository's template for pull requests as the agent filled
+	// it. Title is the pull request's title the agent wrote with it. Both describe the branch as it stands after its
+	// last round. Describe is the run that asked them.
+	Title       string        `json:",omitempty"`
 	Description string        `json:",omitempty"`
 	Describe    *agent.Result `json:",omitempty"`
 	Template    bool          `json:",omitempty"`
@@ -1006,18 +1008,25 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		return r, err
 	}
 	if session != "" && ctx.Err() == nil && r.Publishable() {
+		// Each round writes the pull request's title and description anew from the branch as it ends up, so that they
+		// do not go on saying what an earlier round did and a later one changed.
 		public, template := f.public(ctx, t), prTemplate(r.Worktree.Dir)
 		if public || template != "" {
 			if lastEvidence == "" && len(r.Rounds) > 0 {
 				lastEvidence = EvidenceDir(f.Data, r.ID, r.Last().Number)
 			}
-			before := r.Description
-			r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, describePromptFor(public, template))
+			title, description := r.Title, r.Description
+			prompt := describePromptFor(public, template, branchNow(r))
+			r.Title, r.Description, r.Describe = f.describe(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, prompt)
 			r.Template = template != ""
+			if r.Title == "" {
+				// A round whose agent wrote none keeps the title of the round before.
+				r.Title = title
+			}
 			switch {
-			case r.Description == "" && before != "":
-				// A round whose agent wrote none keeps the description of the round before.
-				r.Description = before
+			case r.Description == "" && description != "":
+				// Or the description of the round before.
+				r.Description = description
 			case r.Description == "" && r.Template && !public:
 				// With no description from the agent yet, the pull request starts from the template as it is, for a
 				// person to fill.

@@ -326,10 +326,14 @@ func kamarFooter(line string) bool {
 	return false
 }
 
-// prTitle is the subject of the branch's first commit, the one of its main change, whole: the next ones tend to be
-// fixes. Commits kamar made of what an agent left uncommitted do not count; with no other, it is the first line of the
-// task.
+// prTitle is the title the agent wrote at the end of its last round, of the branch as it stands. Without one, as for a
+// task done before kamar asked for it, it is the subject of the branch's first commit, the one of its main change,
+// whole: the next ones tend to be fixes. Commits kamar made of what an agent left uncommitted do not count; with no
+// other, it is the first line of the task.
 func prTitle(r Report, t Task) string {
+	if title := strings.TrimSpace(r.Title); title != "" {
+		return title
+	}
 	if c := mainCommit(r, false); c != "" {
 		return c
 	}
@@ -349,6 +353,9 @@ func mainCommit(r Report, public bool) string {
 
 // publicTitle is prTitle for a public repository: with only kamar's commits, the first line of the agent's description.
 func publicTitle(r Report) string {
+	if title := strings.TrimSpace(r.Title); title != "" {
+		return title
+	}
 	if c := mainCommit(r, true); c != "" {
 		return c
 	}
@@ -418,9 +425,9 @@ func wordsFor(language string) prWords {
 var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
 
 // prBody is the text of a task's pull request: the task, or the repository's template for pull requests as its agent
-// filled it, and, unless its repository says not to, the line that links its issue, of Linear or GitHub, when it has
-// one. Its evidence stays in kamar, which address links to: the pull request carries only what the agent says it
-// verified.
+// filled it after its last round, and, unless its repository says not to, the line that links its issue, of Linear or
+// GitHub, when it has one. Its evidence stays in kamar, which address links to: the pull request carries only what the
+// agent says it verified.
 func prBody(r Report, t Task, language, address string) string {
 	w := wordsFor(language)
 	var b strings.Builder
