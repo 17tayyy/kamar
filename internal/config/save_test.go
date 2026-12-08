@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,5 +174,43 @@ func TestSavingTakesOutAFalseThatMeantSomething(t *testing.T) {
 	}
 	if !l.Get().Repos[0].KeepsReady() {
 		t.Error("ready: false is still there")
+	}
+}
+
+func TestWritingTheFileAnewKeepsItAsItWasAndSaysSo(t *testing.T) {
+	content := "# My settings.\n{chat: {idle: 10m}}\n"
+	path := write(t, content)
+	var said strings.Builder
+	log.SetOutput(&said)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	l, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Update(func(c *Config) error { c.Chat.Idle = "30m"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); !strings.Contains(string(data), "idle: 30m") || strings.Contains(string(data), "My settings") {
+		t.Errorf("kamar.yaml =\n%s", data)
+	}
+	if data, _ := os.ReadFile(path + ".bak"); string(data) != content {
+		t.Errorf("kamar.yaml.bak =\n%s", data)
+	}
+	if !strings.Contains(said.String(), "wrote it anew") || !strings.Contains(said.String(), path+".bak") {
+		t.Errorf("the log says %q", said.String())
+	}
+}
+
+func TestEditingInPlaceLeavesNoCopy(t *testing.T) {
+	path := write(t, "# My settings.\nchat:\n  idle: 10m\n")
+	l, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Update(func(c *Config) error { c.Chat.Idle = "30m"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".bak"); err == nil {
+		t.Error("kamar.yaml.bak was written for a change made in place")
 	}
 }

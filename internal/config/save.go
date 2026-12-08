@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,7 +16,8 @@ import (
 const header = "# kamar's settings. Its apps change them in Settings; what you write here by hand counts too.\n"
 
 // save keeps c in kamar.yaml. When the file is there it changes only the lines of what changed, on the YAML tree of
-// the file, so that comments, order and format of the rest stay as they were; when it cannot, it writes the file anew.
+// the file, so that comments, order and format of the rest stay as they were; when it cannot, it writes the file anew,
+// keeps the file as it was beside it, in kamar.yaml.bak, and says so in the log.
 func save(path string, c Config) error {
 	old, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -32,6 +34,12 @@ func save(path string, c Config) error {
 	data, err := fresh(written(c, old))
 	if err != nil {
 		return err
+	}
+	if len(bytes.TrimSpace(old)) > 0 {
+		if err := WriteFile(path+".bak", old, 0o600); err != nil {
+			return err
+		}
+		log.Printf("%s could not be changed line by line, so kamar wrote it anew: its comments and its format are gone, and the file as it was is in %s", path, path+".bak")
 	}
 	return WriteFile(path, data, 0o600)
 }
