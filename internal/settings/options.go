@@ -77,6 +77,16 @@ var Options = []Option{
 		Es: Text{Label: "Qué decisiones", Desc: "De qué tipos son las decisiones por las que pregunta: producto, diseño, técnicas. Las demás se quedan como texto en el resumen del pull request."}},
 
 	// Where it works.
+	{Key: "brief_wait", Page: PageFactory,
+		En: Text{Label: "Quiet time before briefing someone else's pull request", Unit: "minutes",
+			Desc: "A pull request no task of kamar's made is briefed on its own once it has gone this long without moving, so that a run of pushes gets one brief and not one each. Briefs you ask for and those of kamar's pull requests do not wait."},
+		Es: Text{Label: "Calma antes de resumir un pull request ajeno", Unit: "minutos",
+			Desc: "Un pull request que no hizo una tarea de kamar se resume solo cuando lleva este rato sin moverse, para que una tanda de pushes dé un resumen y no uno por push. Los resúmenes que pides tú y los de los pull requests de kamar no esperan."}},
+	{Key: "briefs_per_day", Page: PageFactory,
+		En: Text{Label: "Briefs of someone else's pull request a day", Unit: "briefs",
+			Desc: "The most briefs kamar writes on its own of each pull request no task of kamar's made in a day; each one is a run of Claude on your plan. Past it, the pull request waits for the next day, or for you to ask."},
+		Es: Text{Label: "Resúmenes al día de un pull request ajeno", Unit: "resúmenes",
+			Desc: "Cuántos resúmenes escribe kamar solo, como mucho, de cada pull request que no hizo una tarea de kamar en un día; cada uno es una ejecución de Claude con tu plan. Pasado el tope, el pull request espera al día siguiente, o a que lo pidas tú."}},
 	{Key: "machine", Page: PageComputers,
 		En: Text{Label: "New tasks run on", Desc: "Where a new task goes, also those from Claude Code and Linear, unless it says otherwise.", Default: "kamar's server"},
 		Es: Text{Label: "Las tareas nuevas van a", Desc: "Dónde va una tarea nueva, también las de Claude Code y Linear, salvo que diga otra cosa.", Default: "El servidor de kamar"}},

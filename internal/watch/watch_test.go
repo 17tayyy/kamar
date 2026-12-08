@@ -63,6 +63,8 @@ type world struct {
 	merge7  string
 	// extra answers what the world does not, when it says it did.
 	extra func(http.ResponseWriter, *http.Request) bool
+	// updated is when GitHub says #8 last moved: an hour before the world was made unless a test moves it.
+	updated time.Time
 }
 
 func newWorld(t *testing.T) *world {
@@ -100,10 +102,15 @@ func newWorld(t *testing.T) *world {
 	w.branch7 = "kamar/" + task.ID
 
 	now := time.Now().UTC().Format(time.RFC3339)
+	w.updated = time.Now().Add(-time.Hour)
 	pull := func(n int, state, head, sha, merged, mergeCommit string) string {
+		updated := now
+		if n == 8 {
+			updated = w.updated.UTC().Format(time.RFC3339)
+		}
 		return fmt.Sprintf(`{"number":%d,"title":"Pull %d","body":"Body of %d","user":{"login":"bob"},"state":%q,"draft":false,`+
 			`"head":{"ref":%q,"sha":%q},"base":{"ref":"main","sha":%q},"html_url":"u","merge_commit_sha":%s,`+
-			`"created_at":%q,"updated_at":%q,"merged_at":%s}`, n, n, n, state, head, sha, w.base, mergeCommit, now, now, merged)
+			`"created_at":%q,"updated_at":%q,"merged_at":%s}`, n, n, n, state, head, sha, w.base, mergeCommit, now, updated, merged)
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if w.extra != nil && w.extra(rw, r) {

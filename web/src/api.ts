@@ -732,6 +732,10 @@ export interface Settings {
   ci_fix: boolean;
   // rounds is the most rounds of a task before it needs a person.
   rounds: number;
+  // brief_wait is how many minutes a pull request of someone else's goes without moving before kamar briefs it.
+  brief_wait: number;
+  // briefs_per_day is how many briefs of each pull request of someone else's kamar writes on its own a day.
+  briefs_per_day: number;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
   // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.
