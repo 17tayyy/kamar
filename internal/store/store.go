@@ -812,6 +812,37 @@ func (s *Store) Next(machine string) (Task, bool, error) {
 	return t, err == nil, err
 }
 
+// EndedShortWith returns the tasks with a pull request that ended without being done, waiting for an answer, needing a
+// person, not done or failed, with a round in their report that what kamar or the user told started with prefix,
+// oldest first. Which round it was is the caller's to read.
+func (s *Store) EndedShortWith(prefix string) ([]Task, error) {
+	// The report is read as JSON, whoever wrote it and however it is spaced.
+	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state IN (?, ?, ?, ?) AND pr_number != 0 AND json_valid(report)
+		AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE substr(COALESCE(json_extract(value, '$.Told'), ''), 1, ?) = ?)
+		ORDER BY created_at, rowid`, scan, Waiting, NeedsHuman, NotDone, Failed, len(prefix), prefix)
+}
+
+// Settle has a task that ended in state from without being done be done, with report, as when the pull request its
+// last round was to bring up to date was merged while it ran: nobody has to look at it. It reports whether the task
+// was still so.
+func (s *Store) Settle(id string, from State, report json.RawMessage) (bool, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = '', stopped = '', finished_at = ? WHERE id = ? AND state = ?`,
+		Done, string(report), stamp(time.Now()), id, from)
+	n, err := rows(res, err)
+	return n > 0, err
+}
+
+// Leave has a task that ended in state from without being done need a person for why, with report, as when the pull
+// request its last round fixed was merged while it ran and what the round did is in no pull request. It reports
+// whether the task was still so.
+func (s *Store) Leave(id string, from State, report json.RawMessage, why string) (bool, error) {
+	now := stamp(time.Now())
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, stopped = `+kamarStop+` WHERE id = ? AND state = ?`,
+		NeedsHuman, string(report), why, now, PartPull, now, why, id, from)
+	n, err := rows(res, err)
+	return n > 0, err
+}
+
 // QueuedWith returns the queued tasks whose reply starts with prefix, oldest first.
 func (s *Store) QueuedWith(prefix string) ([]Task, error) {
 	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND substr(reply, 1, ?) = ? ORDER BY created_at, rowid`, scan,

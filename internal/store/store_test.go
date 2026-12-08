@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -291,5 +292,36 @@ func TestAnAnswerQueuesATaskAgainWhereItRan(t *testing.T) {
 	}
 	if err := s.Answer("nope", "x"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("answering no task: %v", err)
+	}
+}
+
+func TestEndedShortWithReadsTheRoundsOfAReportHoweverItIsSpaced(t *testing.T) {
+	s, _ := open(t)
+	add := func(state State, pr int, report string) string {
+		task, err := s.Add(Task{Source: "/src", Text: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`UPDATE tasks SET state = ?, pr_number = ?, report = ? WHERE id = ?`, state, pr, report, task.ID); err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	compact := add(NeedsHuman, 7, `{"Rounds":[{"Number":1},{"Number":2,"Told":"Kamar: catch up #7"},{"Number":3}]}`)
+	spaced := add(Failed, 8, `{"Rounds": [{"Number": 1, "Told": "Kamar: catch up #8"}]}`)
+	add(Done, 9, `{"Rounds":[{"Told":"Kamar: catch up #9"}]}`)
+	add(NeedsHuman, 0, `{"Rounds":[{"Told":"Kamar: catch up"}]}`)
+	add(NeedsHuman, 10, `{"Rounds":[{"Told":"Please, Kamar: catch up #10"}]}`)
+	add(NeedsHuman, 11, `not json`)
+	ts, err := s.EndedShortWith("Kamar: catch up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, task := range ts {
+		ids = append(ids, task.ID)
+	}
+	if want := []string{compact, spaced}; !slices.Equal(ids, want) {
+		t.Errorf("EndedShortWith = %v, not %v", ids, want)
 	}
 }

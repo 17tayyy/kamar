@@ -246,6 +246,13 @@ func newServeCmd() *cobra.Command {
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
 				Secrets: w.Exec.SecretsFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
+			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
+			finished := w.Exec.OnFinish
+			settled := func(ctx context.Context, id string) {
+				wt.Settle(ctx, id)
+				finished(ctx, id)
+			}
+			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
 			apps.Tools.Issues = apps.Issues
