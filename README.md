@@ -2,6 +2,29 @@
 
 A self-hosted system that runs coding agents on your issues.
 
+```sh
+kamar demo                 # an example task from issue to pull request: no network, none of your plan
+kamar doctor               # checks what kamar needs on this computer, and says how to fix what fails
+kamar init ~/code/myproject   # adds a repository to kamar.yaml, with the gates its files call for
+```
+
+`kamar demo` runs one task through the whole pipeline on an example repository it makes:
+a planner turns an issue into a task, an agent works it in rounds judged by a gate, it
+tries its change end to end, a reviewer reads it, and it ends in a draft pull request,
+written as a file. Every agent there is a scripted claude, so you see what kamar does
+before it spends any of your Claude plan, and it needs neither Claude Code nor GitHub.
+
+`kamar doctor` checks Claude Code and its sign-in, git and who commits, GitHub and its
+token, systemd (or launchd on macOS), kamar's data folder, `kamar.yaml` and the port
+`kamar serve` listens on, and says how to fix each thing that fails.
+
+`kamar init` reads a repository's `go.mod`, `package.json`, `pyproject.toml`,
+`Cargo.toml` or `Makefile`, at its root and in the folders right under it, shows the
+entry it would add to `kamar.yaml`, with the setup and the gates, and saves it once you
+say yes; `--agent` has a Claude Code agent read its CI and docs instead. Then `kamar run`
+or `kamar serve`, below, take tasks on it. None of this needs Linear, Tailscale or
+Cloudflare: they are for later, if you want them.
+
 You talk to kamar from Claude Code, in its desktop app, a terminal or on your phone: kamar's
 plugin gives any session its tools and Strange, the orchestrator, who reads what is going on
 and hands ready work to the factory. The factory runs several Claude Code agents in parallel,
