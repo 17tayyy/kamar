@@ -1,0 +1,28 @@
+# Names of the environment kamar's owner works in, which kamar's tree must not carry: kamar is public, and its code,
+# tests, fixtures and texts use made-up names in their place. The test of scripts/neutral fails on any line of a file
+# of the repository that one of these rules matches, and says what to write instead.
+#
+# A rule is a Go regular expression, " => ", and what to write instead. A line "allow <regexp>" lets through a match of
+# any rule that it matches whole, for a name the rules catch that is kamar's own.
+
+# Computers, and the network they are in.
+(?i)\bpc[- _]?casa\b => workstation, or laptop
+(?i)\bmac ?book\b => laptop
+(?i)\btaynet\b => workstation
+(?i)\btailc90e05\b => tail1234, as in box.tail1234.ts.net
+\b192\.168\.1\.89\b => 192.168.1.20
+
+# Domains.
+(?i)\bbytay\b => kamar.example.com, or example.com
+(?i)\bintake\.es\b => example.com
+
+# Home folders.
+(?i)(/home/|/Users/|\\Users\\)tay\b => /home/user
+
+# Linear teams and their issues.
+(?i)\bint-[0-9]+\b => ENG-1, ENG-2…
+["'`]INT\b|\bINT['’:] => "ENG"
+
+# The owner's product, as a repository or a folder.
+(?i)[\w.~-]+/intake\b => acme/api, acme/web or me/blog
+allow internal/intake

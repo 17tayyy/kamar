@@ -234,14 +234,14 @@ func TestTheQueueOfTheTeamsIsTheOwnersAndTheUnassignedOnes(t *testing.T) {
 			held = append(held, i)
 		}
 	}
-	add("INT", 130, "")
-	add("INT", 7, "Me")
-	add("INT", 4, "Bob")
+	add("ENG", 130, "")
+	add("ENG", 7, "Me")
+	add("ENG", 4, "Bob")
 	add("OPS", 3, "Me")
 	add("OPS", 5, "")
 	c, calls := queueLinear(t, held)
 
-	issues, err := c.Queue(context.Background(), []string{"INT"})
+	issues, err := c.Queue(context.Background(), []string{"ENG"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +252,8 @@ func TestTheQueueOfTheTeamsIsTheOwnersAndTheUnassignedOnes(t *testing.T) {
 			t.Errorf("%s has no creator: %+v", i.Identifier, i)
 		}
 	}
-	if len(issues) != 137 || count["INT:"] != 130 || count["INT:Me"] != 7 || len(*calls) != 2 {
-		t.Errorf("INT's queue: %d issues %v in %d calls", len(issues), count, len(*calls))
+	if len(issues) != 137 || count["ENG:"] != 130 || count["ENG:Me"] != 7 || len(*calls) != 2 {
+		t.Errorf("ENG's queue: %d issues %v in %d calls", len(issues), count, len(*calls))
 	}
 	if !slices.IsSortedFunc(issues, func(a, b Issue) int { return b.Updated.Compare(a.Updated) }) {
 		t.Error("the queue is not the most recently updated first")
