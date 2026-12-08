@@ -732,7 +732,7 @@ export interface Settings {
   ci_fix: boolean;
   // rounds is the most rounds of a task before it needs a person.
   rounds: number;
-  // brief_wait is how many minutes a pull request of someone else's goes without moving before kamar briefs it.
+  // brief_wait is how many minutes a pull request of someone else's goes without a push before kamar briefs it.
   brief_wait: number;
   // briefs_per_day is how many briefs of each pull request of someone else's kamar writes on its own a day.
   briefs_per_day: number;

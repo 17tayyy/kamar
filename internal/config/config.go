@@ -64,7 +64,7 @@ type Config struct {
 	// Rounds is the most rounds of implementing, checking and reviewing before a task needs a person, from 1 to
 	// MaxRounds; DefaultRounds unless set. kamar's --rounds flag goes over it.
 	Rounds int `yaml:"rounds,omitempty" json:"rounds,omitempty"`
-	// BriefWait is how many minutes a pull request no task of kamar's made has to go without moving before kamar
+	// BriefWait is how many minutes a pull request no task of kamar's made has to go without a push before kamar
 	// briefs it on its own, from 1 to MaxBriefWait; DefaultBriefWait unless set.
 	BriefWait int `yaml:"brief_wait,omitempty" json:"brief_wait,omitempty"`
 	// BriefsPerDay is how many briefs kamar writes on its own of each such pull request a day, from 1 to
@@ -484,7 +484,7 @@ func (c Config) ReviewRounds() int {
 	return min(c.Rounds, MaxRounds)
 }
 
-// DefaultBriefWait is how many minutes a pull request of someone else's goes without moving before kamar briefs it,
+// DefaultBriefWait is how many minutes a pull request of someone else's goes without a push before kamar briefs it,
 // unless kamar.yaml says otherwise, and MaxBriefWait the most it may say. DefaultBriefsPerDay is how many briefs of
 // each such pull request kamar writes on its own a day, and MaxBriefsPerDay the most it may say.
 const (
@@ -494,7 +494,7 @@ const (
 	MaxBriefsPerDay     = 50
 )
 
-// BriefQuiet is how long a pull request no task of kamar's made has to go without moving before kamar briefs it on
+// BriefQuiet is how long a pull request no task of kamar's made has to go without a push before kamar briefs it on
 // its own, so that a run of pushes gets one brief and not one each.
 func (c Config) BriefQuiet() time.Duration {
 	if c.BriefWait <= 0 {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,9 +36,15 @@ func (w *world) briefedAt(heads []string) []string {
 	return out
 }
 
+// yesterday is that hour of the day before today, in UTC: before the pull requests the world says moved now, as
+// GitHub would have them, and far enough from midnight for a test's hours to stay in one day.
+func yesterday(hour int) time.Time {
+	return time.Now().UTC().Truncate(24 * time.Hour).Add(-24*time.Hour + time.Duration(hour)*time.Hour)
+}
+
 func TestTenPushesInARowGetOneBrief(t *testing.T) {
 	w := newWorld(t)
-	clock := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	clock := yesterday(10)
 	w.watcher.now = func() time.Time { return clock }
 	w.watcher.Config = config.Fixed(config.Config{Strange: config.Strange{Zone: "UTC"}, Repos: []config.Repo{{Source: w.src}}})
 	ctx := context.Background()
@@ -78,7 +85,8 @@ func TestTenPushesInARowGetOneBrief(t *testing.T) {
 
 func TestTheBriefsOfAPullRequestADayStopAtTheCap(t *testing.T) {
 	w := newWorld(t)
-	clock := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	clock := yesterday(9)
+	day, next := clock.Format(time.DateOnly), clock.Add(24*time.Hour).Format(time.DateOnly)
 	w.watcher.now = func() time.Time { return clock }
 	w.watcher.Config = config.Fixed(config.Config{BriefsPerDay: 2, Strange: config.Strange{Zone: "UTC"}, Repos: []config.Repo{{Source: w.src}}})
 	ctx := context.Background()
@@ -92,12 +100,13 @@ func TestTheBriefsOfAPullRequestADayStopAtTheCap(t *testing.T) {
 	// Each push waits out the quiet time: the cap is what stops the third.
 	for i, want := range []int{1, 0, 0} {
 		clock = clock.Add(time.Hour)
-		w.push(t, clock.Add(-time.Hour+time.Minute), fmt.Sprintf("later%d.go", i))
+		w.push(t, clock, fmt.Sprintf("later%d.go", i))
+		clock = clock.Add(config.DefaultBriefWait*time.Minute + time.Minute)
 		if n, err := w.watcher.BriefNext(ctx, 10); err != nil || n != want {
 			t.Fatalf("push %d after the quiet time: briefed %d, want %d (%v)", i+1, n, want, err)
 		}
 	}
-	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != "2026-12-08 2" {
+	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != day+" 2" {
 		t.Errorf("briefs of #8 counted as %q", v)
 	}
 	if eight, _ := w.store.GetPull("acme/api", 8); !eight.Stale() {
@@ -110,27 +119,28 @@ func TestTheBriefsOfAPullRequestADayStopAtTheCap(t *testing.T) {
 	if n, err := w.watcher.BriefNext(ctx, 10); err != nil || n != 1 {
 		t.Fatalf("a brief the user asked for past the cap = %d, %v", n, err)
 	}
-	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != "2026-12-08 2" {
+	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != day+" 2" {
 		t.Errorf("the brief the user asked for counted against the cap: %q", v)
 	}
 
 	clock = clock.Add(time.Hour)
-	w.push(t, clock.Add(-time.Hour), "evening.go")
+	w.push(t, clock, "evening.go")
+	clock = clock.Add(time.Hour)
 	if n, _ := w.watcher.BriefNext(ctx, 10); n != 0 {
 		t.Fatalf("briefed past the cap the same day: %d", n)
 	}
-	clock = time.Date(2026, 12, 9, 0, 0, 1, 0, time.UTC)
+	clock = yesterday(24).Add(time.Second)
 	if n, err := w.watcher.BriefNext(ctx, 10); err != nil || n != 1 {
 		t.Fatalf("the next day = %d, %v", n, err)
 	}
-	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != "2026-12-09 1" {
+	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != next+" 1" {
 		t.Errorf("the next day's briefs of #8 counted as %q", v)
 	}
 }
 
 func TestTheBriefsOfATasksPullRequestDoNotWait(t *testing.T) {
 	w := newWorld(t)
-	clock := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	clock := yesterday(9)
 	w.watcher.now = func() time.Time { return clock }
 	w.watcher.Config = config.Fixed(config.Config{BriefsPerDay: 1, Repos: []config.Repo{{Source: w.src}}})
 	ctx := context.Background()
@@ -146,5 +156,43 @@ func TestTheBriefsOfATasksPullRequestDoNotWait(t *testing.T) {
 		if seven, _ := w.store.GetPull("acme/api", 7); seven.BriefSHA != w.head7 {
 			t.Fatalf("push %d of #7, a task's, was not briefed: %+v", i+1, seven)
 		}
+	}
+}
+
+func TestOnlyPushesMakeABriefWaitAndOnlyBriefsThatWorkedCount(t *testing.T) {
+	w := newWorld(t)
+	clock := yesterday(9)
+	day := clock.Format(time.DateOnly)
+	w.watcher.now = func() time.Time { return clock }
+	w.watcher.Config = config.Fixed(config.Config{BriefsPerDay: 1, Strange: config.Strange{Zone: "UTC"}, Repos: []config.Repo{{Source: w.src}}})
+	ctx := context.Background()
+	w.updated = clock.Add(-time.Hour)
+	if err := w.watcher.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.prompts, "fail"), nil, 0o644)
+	if n, err := w.watcher.BriefNext(ctx, 10); err != nil || n != 3 {
+		t.Fatalf("first briefs, all failing = %d, %v", n, err)
+	}
+	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != "" {
+		t.Errorf("a brief that failed counted against the cap: %q", v)
+	}
+	os.Remove(filepath.Join(w.prompts, "fail"))
+
+	w.push(t, clock, "pushed.go")
+	clock = clock.Add(config.DefaultBriefWait*time.Minute + time.Minute)
+	// A comment moves the pull request on GitHub, but pushes nothing.
+	w.updated = clock
+	if err := w.watcher.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.watcher.BriefNext(ctx, 10); err != nil || n != 1 {
+		t.Fatalf("a comment after the quiet time held the brief: %d, %v", n, err)
+	}
+	if eight, _ := w.store.GetPull("acme/api", 8); eight.BriefSHA != w.head8 || strings.Contains(string(eight.Brief), `"error"`) {
+		t.Errorf("#8 = %+v", eight)
+	}
+	if v, _, _ := w.store.Flag(BriefsOnDay("acme/api", 8)); v != day+" 1" {
+		t.Errorf("the brief that worked counted as %q", v)
 	}
 }
