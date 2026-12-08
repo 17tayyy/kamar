@@ -45,6 +45,13 @@ func source(t *testing.T) string {
 // setup makes a store and a factory whose agent runs body and then reports a result and the plan's usage.
 func setup(t *testing.T, body string) (*store.Store, factory.Factory) {
 	t.Helper()
+	return reporting(t, body, usage)
+}
+
+// reporting is setup with the plan's usage that every run of claude reports, the task's agent and the run that writes
+// the pull request's title and description alike, as both run on the same plan.
+func reporting(t *testing.T, body, usage string) (*store.Store, factory.Factory) {
+	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -457,13 +464,14 @@ func TestAHoldThatBeganWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
 	<-done
 }
 
-// whileAllAgentsWork runs a worker of two agents on two tasks whose agents wait for a gate and then run after, and has
-// hold begin once both run and the worker waits for a slot. It opens the gate and checks that the next task, queued
-// meanwhile, does not start once both ended; then it has free end the hold, and checks the next task runs.
-func whileAllAgentsWork(t *testing.T, w func(s *store.Store, f factory.Factory) *Worker, after string, hold, free func(s *store.Store)) {
+// whileAllAgentsWork runs a worker of two agents on two tasks whose agents wait for a gate and report the plan's usage
+// as reports says, and has hold begin once both run and the worker waits for a slot. It opens the gate and checks that
+// the next task, queued meanwhile, does not start once both ended; then it has free end the hold, and checks the next
+// task runs.
+func whileAllAgentsWork(t *testing.T, w func(s *store.Store, f factory.Factory) *Worker, reports string, hold, free func(s *store.Store)) {
 	t.Helper()
 	gate := filepath.Join(t.TempDir(), "go")
-	s, f := setup(t, "while [ ! -e '"+gate+"' ]; do sleep 0.05; done\necho hi > done.txt\n"+after)
+	s, f := reporting(t, "while [ ! -e '"+gate+"' ]; do sleep 0.05; done\necho hi > done.txt", reports)
 	first, _ := s.Add(store.Task{Source: source(t), Text: "first"})
 	second, _ := s.Add(store.Task{Source: source(t), Text: "second"})
 	worker := w(s, f)
@@ -519,7 +527,7 @@ func whileAllAgentsWork(t *testing.T, w func(s *store.Store, f factory.Factory) 
 func TestAPauseThatBeganWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
 	whileAllAgentsWork(t, func(s *store.Store, f factory.Factory) *Worker {
 		return &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 2, Every: 20 * time.Millisecond}
-	}, "", func(s *store.Store) {
+	}, usage, func(s *store.Store) {
 		if err := s.SetPaused(true); err != nil {
 			t.Fatal(err)
 		}
@@ -527,11 +535,12 @@ func TestAPauseThatBeganWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
 }
 
 func TestThePlansLimitReachedWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
-	// The agents report the plan at 95% of its five-hour window as they end.
+	// The agents, and the runs that write their pull requests' text after them, report the plan at 95% of its five-hour
+	// window as they end.
 	full := strings.Replace(usage, `"five_hour":{"utilization":0.2`, `"five_hour":{"utilization":0.95`, 1)
 	whileAllAgentsWork(t, func(s *store.Store, f factory.Factory) *Worker {
 		return &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 2, Every: 20 * time.Millisecond, Pause: plan.Limits{FiveHour: 0.9}}
-	}, "echo '"+full+"'; echo '"+result+"'; exit 0", func(*store.Store) {}, func(s *store.Store) {
+	}, full, func(*store.Store) {}, func(s *store.Store) {
 		if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.2, ResetsAt: time.Now().Add(time.Hour)}}); err != nil {
 			t.Fatal(err)
 		}
