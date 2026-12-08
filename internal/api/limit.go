@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/access"
 )
 
 // pairsPerOrigin is how many pairings one origin may ask for while a pairing waits, store.PairingLife: a device that
@@ -60,24 +62,41 @@ func (s *Server) limited(l *limiter, n int, per time.Duration, h http.HandlerFun
 }
 
 // clientOf is the address a request comes from: the peer's, or, when a proxy on this machine passed it on, the
-// client's as that proxy says, Cloudflare's tunnel in CF-Connecting-IP and others last in X-Forwarded-For, which the
-// proxy adds to what the client sent.
+// client's as that proxy says. Cloudflare's tunnel says it in CF-Connecting-IP, which Cloudflare sets whatever the
+// client sent: it counts only when Cloudflare Access let the request in, and so it came through Cloudflare. Any other
+// proxy says it last in X-Forwarded-For, which it adds to what the client sent. An IPv6 address counts as its /64,
+// the least a network is given, so that one network cannot take a new place with each of its addresses.
 func clientOf(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	if !fromLoopback(r) {
-		return host
+		return network(host)
 	}
-	if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); ip != "" {
-		return ip
+	if _, through := access.From(r.Context()); through {
+		if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); ip != "" {
+			return network(ip)
+		}
 	}
 	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
 		hops := strings.Split(fwd, ",")
 		if ip := strings.TrimSpace(hops[len(hops)-1]); ip != "" {
-			return ip
+			return network(ip)
 		}
 	}
-	return host
+	return network(host)
+}
+
+// network is the origin an address counts as: an IPv4 address whole, an IPv6 one by its /64, and anything that is no
+// address as it is.
+func network(addr string) string {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return addr
+	}
+	if ip.To4() != nil {
+		return ip.String()
+	}
+	return (&net.IPNet{IP: ip.Mask(net.CIDRMask(64, 128)), Mask: net.CIDRMask(64, 128)}).String()
 }

@@ -564,6 +564,10 @@ func (s *Store) Add(t Task) (Task, error) {
 	if t.State != Backlog {
 		t.State = Queued
 	}
+	// One that waits for the user's OK waits for it in the backlog, whatever state it was asked for.
+	if t.Start == Ask {
+		t.State = Backlog
+	}
 	if t.Start != Auto && t.Start != Ask {
 		t.Start = Manual
 	}

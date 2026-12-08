@@ -925,12 +925,26 @@ func TestClientOfTrustsOnlyAProxyOnThisMachine(t *testing.T) {
 		t.Errorf("a request from afar is from %s", got)
 	}
 	r.RemoteAddr = "127.0.0.1:5000"
-	if got := clientOf(r); got != "203.0.113.8" {
-		t.Errorf("through the tunnel, a request is from %s", got)
+	if got := clientOf(r); got != "203.0.113.7" {
+		t.Errorf("through a proxy that is not Cloudflare's, a request that says CF-Connecting-IP is from %s", got)
+	}
+	through := r.WithContext(access.WithIdentity(r.Context(), access.Identity{Email: "someone@example.com"}))
+	if got := clientOf(through); got != "203.0.113.8" {
+		t.Errorf("through Cloudflare Access, a request is from %s", got)
 	}
 	r.Header.Del("CF-Connecting-IP")
 	r.Header.Set("X-Forwarded-For", "198.51.100.1, 203.0.113.7")
 	if got := clientOf(r); got != "203.0.113.7" {
 		t.Errorf("through a proxy, a request is from %s", got)
+	}
+	r.Header.Set("X-Forwarded-For", "2001:db8:1:2:aaaa::1")
+	a := clientOf(r)
+	r.Header.Set("X-Forwarded-For", "2001:db8:1:2:bbbb::9")
+	if b := clientOf(r); a != b || a != "2001:db8:1:2::/64" {
+		t.Errorf("two addresses of one IPv6 /64 are %s and %s", a, b)
+	}
+	r.Header.Set("X-Forwarded-For", "2001:db8:1:3::1")
+	if c := clientOf(r); c == a {
+		t.Errorf("another /64 counts as the same origin, %s", c)
 	}
 }
