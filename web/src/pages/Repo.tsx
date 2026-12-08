@@ -4,12 +4,14 @@ import { api, changed, useData, type RepoSetting, type Settings as SettingsData 
 import { Chip } from "../components/Chip";
 import { Markdown } from "../components/Markdown";
 import { Field, Section } from "../components/SetField";
+import { HiddenSecret } from "../components/HiddenSecret";
 import { decideSuggestion } from "../components/SetupSuggestion";
 import { Skeleton } from "../components/Skeleton";
 import { StatusIcon } from "../components/Status";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
 import { ago } from "../format";
+import { hiddenFromAgent } from "../claudeenv";
 import { gateSpec, parseGate, splitPaths } from "../gate";
 import { t, type Key } from "../i18n";
 import { mcpServer, retype, rowOf, secretsOf, type McpRow as McpRowData, type McpServer } from "../mcp";
@@ -805,6 +807,11 @@ function RepoSecrets({ source }: { source: string }) {
           <KeyRound size={13} className="faint" />
           <code>{x.name}</code>
           <span className="faint">••••••••</span>
+          {hiddenFromAgent(x.name) && (
+            <span className="rp-secret-hidden" title={t("secrets.hidden", { name: x.name })}>
+              {t("secrets.checksOnly")}
+            </span>
+          )}
           {x.updated && <span className="faint rp-secret-when">{ago(x.updated)}</span>}
           <button className="icon-btn" onClick={() => forget(x.name)} title={t("common.remove")} aria-label={t("common.remove")}>
             <X size={13} />
@@ -832,6 +839,7 @@ function RepoSecrets({ source }: { source: string }) {
           <Plus size={13} /> {t("secrets.add")}
         </button>
       </div>
+      <HiddenSecret name={name.trim()} onRename={setName} />
     </div>
   );
 }

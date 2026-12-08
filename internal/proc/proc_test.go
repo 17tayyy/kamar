@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -33,5 +34,25 @@ func TestAlive(t *testing.T) {
 	}
 	if Alive(0) || Alive(-1) {
 		t.Error("no process has pid 0 or -1")
+	}
+}
+
+func TestWithoutClaudeAccountKeepsAllButWhatChangesClaudeCodesAccount(t *testing.T) {
+	env := []string{"ANTHROPIC_API_KEY=a", "ANTHROPIC_BASE_URL=b", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_USE_VERTEX=1",
+		"CLAUDE_CODE_OAUTH_TOKEN=t", "CLAUDE_CONFIG_DIR=/x", "AWS_BEARER_TOKEN_BEDROCK=b", "CLOUD_ML_REGION=r", "VERTEX_REGION_CLAUDE_4_0_OPUS=r",
+		"TRIAL_ANTHROPIC_API_KEY=k", "AWS_ACCESS_KEY_ID=i", "CLAUDE=1", "PATH=/usr/bin", "BROKEN"}
+	want := []string{"TRIAL_ANTHROPIC_API_KEY=k", "AWS_ACCESS_KEY_ID=i", "CLAUDE=1", "PATH=/usr/bin", "BROKEN"}
+	if got := WithoutClaudeAccount(env); !slices.Equal(got, want) {
+		t.Errorf("WithoutClaudeAccount() = %q, want %q", got, want)
+	}
+}
+
+func TestClaudeEnvNeverCarriesKamarsOwnAccountVariables(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "sk")
+	t.Setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+	for _, kv := range ClaudeEnv() {
+		if name, _, _ := strings.Cut(kv, "="); ClaudeAccountVar(name) && name != "CLAUDE_CONFIG_DIR" {
+			t.Errorf("ClaudeEnv() carries %s", kv)
+		}
 	}
 }

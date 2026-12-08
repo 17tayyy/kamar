@@ -2,6 +2,7 @@ import { KeyRound, Lock } from "lucide-react";
 import { useState } from "react";
 import { api, changed } from "../api";
 import { whyText } from "../format";
+import { HiddenSecret } from "./HiddenSecret";
 import { t } from "../i18n";
 import { toast } from "./Toast";
 
@@ -51,6 +52,7 @@ export function SecretForm({ name, why, path, onDone }: { name: string; why?: st
           <Lock size={13} /> {t("secret.save")}
         </button>
       </div>
+      <HiddenSecret name={name} />
       <div className="faint secret-note">{t("secret.note")}</div>
     </div>
   );

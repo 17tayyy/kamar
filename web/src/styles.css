@@ -16561,3 +16561,32 @@ a.ch-said-chip:hover {
     display: none;
   }
 }
+
+.hidden-secret {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--sunk);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.hidden-secret-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--orange);
+}
+
+.hidden-secret .faint {
+  margin-top: 2px;
+}
+
+.hidden-secret-use {
+  margin-top: 8px;
+}
+
+.rp-secret-hidden {
+  color: var(--orange);
+  font-size: 12px;
+}

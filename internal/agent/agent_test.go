@@ -57,7 +57,7 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	r := Runner{Binary: bin, OnEvent: func(e Event) { types = append(types, e.Type) }}
 	res, err := r.Run(context.Background(), Spec{
 		Dir: work, Prompt: "Read hello.txt", Tools: []string{"Read", "Grep"}, Allowed: []string{"Read"}, Denied: []string{"Bash(git push *)"},
-		Model: "claude-opus-5-5", MaxTurns: 3, Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=t"}, Log: &log,
+		Model: "claude-opus-5-5", MaxTurns: 3, Env: []string{"STRIPE_KEY=k", "CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=sk"}, Log: &log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,8 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 		t.Errorf("ran in %s", got)
 	}
 	env := read(t, filepath.Join(dir, "env"))
-	if strings.Contains(env, "CLAUDECODE") || !strings.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN=t") ||
+	if strings.Contains(env, "CLAUDECODE") || strings.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN") || strings.Contains(env, "ANTHROPIC_API_KEY") ||
+		!strings.Contains(env, "STRIPE_KEY=k") ||
 		!strings.Contains(env, "CLAUDE_CONFIG_DIR=/home/someone/.claude-agents") {
 		t.Errorf("the agent's environment:\n%s", env)
 	}

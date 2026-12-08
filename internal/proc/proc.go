@@ -16,7 +16,8 @@ func CleanEnv() []string {
 }
 
 // ClaudeEnv is CleanEnv for a Claude Code kamar starts, with CLAUDE_CONFIG_DIR, so that it runs with the configuration
-// and login kamar runs with; gates and setups never get it.
+// and login kamar runs with; gates and setups never get it. When the user can choose the account the agents run with,
+// its variables go here, after what WithoutClaudeAccount takes from a run's environment.
 func ClaudeEnv() []string {
 	env := CleanEnv()
 	if v := os.Getenv("CLAUDE_CONFIG_DIR"); v != "" {
