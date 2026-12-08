@@ -816,13 +816,10 @@ func (s *Store) Next(machine string) (Task, bool, error) {
 // person, not done or failed, with a round in their report that what kamar or the user told started with prefix,
 // oldest first. Which round it was is the caller's to read.
 func (s *Store) EndedShortWith(prefix string) ([]Task, error) {
-	told, err := json.Marshal(prefix)
-	if err != nil {
-		return nil, err
-	}
-	// The report is JSON as Go writes it, without spaces: the opening quote of the text is kept, not the closing one.
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state IN (?, ?, ?, ?) AND pr_number != 0 AND instr(report, ?) > 0
-		ORDER BY created_at, rowid`, scan, Waiting, NeedsHuman, NotDone, Failed, `"Told":`+strings.TrimSuffix(string(told), `"`))
+	// The report is read as JSON, whoever wrote it and however it is spaced.
+	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state IN (?, ?, ?, ?) AND pr_number != 0 AND json_valid(report)
+		AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE substr(COALESCE(json_extract(value, '$.Told'), ''), 1, ?) = ?)
+		ORDER BY created_at, rowid`, scan, Waiting, NeedsHuman, NotDone, Failed, len(prefix), prefix)
 }
 
 // Settle has a task that ended in state from without being done be done, with report, as when the pull request its
