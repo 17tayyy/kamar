@@ -27,6 +27,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -1567,10 +1568,14 @@ func secretEnv(secrets map[string]string) []string {
 	return env
 }
 
+// secretNames are the names of a run's secrets its agent finds in its environment: all but those that would change
+// the account of its Claude Code, which only its gates and setup get.
 func secretNames(secrets map[string]string) []string {
 	names := make([]string, 0, len(secrets))
 	for name := range secrets {
-		names = append(names, name)
+		if !proc.ClaudeAccountVar(name) {
+			names = append(names, name)
+		}
 	}
 	sort.Strings(names)
 	return names
