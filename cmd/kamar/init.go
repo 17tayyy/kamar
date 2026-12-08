@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/term"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
@@ -80,7 +81,13 @@ func newInitCmd() *cobra.Command {
 			}
 			if !yes {
 				fmt.Fprint(out, "\nSave it? [y/N] ")
-				if !confirmed(cmd.InOrStdin()) {
+				in := cmd.InOrStdin()
+				save := confirmed(in)
+				if f, ok := in.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {
+					// What was typed did not show: the answer goes on a line of its own.
+					fmt.Fprintln(out)
+				}
+				if !save {
 					fmt.Fprintln(out, "Not saved.")
 					return nil
 				}
