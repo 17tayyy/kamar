@@ -1,0 +1,253 @@
+package scripts
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// fakeCosign stands in for cosign verify-blob. Its bundles are two lines, the identity that signed and the sha256 of
+// what it signed; it accepts one when that identity matches --certificate-identity-regexp, the issuer is GitHub's and
+// the sha256 is that of the blob, and logs how it was called.
+const fakeCosign = `#!/bin/sh
+echo "cosign $*" >> "$FAKE/cosign.log"
+[ "$1" = verify-blob ] || exit 2
+shift
+while [ $# -gt 1 ]; do
+	case $1 in
+	--bundle) bundle=$2; shift 2 ;;
+	--certificate-identity-regexp) identity=$2; shift 2 ;;
+	--certificate-oidc-issuer) issuer=$2; shift 2 ;;
+	*) echo "unknown flag $1"; exit 2 ;;
+	esac
+done
+[ "$issuer" = https://token.actions.githubusercontent.com ] || { echo "error: wrong issuer $issuer"; exit 1; }
+sed -n 1p "$bundle" | grep -Eq "$identity" || { echo "error: none of the expected identities matched"; exit 1; }
+[ "$(sed -n 2p "$bundle")" = "$(sha256sum "$1" | cut -d ' ' -f 1)" ] || { echo "error: invalid signature when validating ASN.1 encoded signature"; exit 1; }
+echo Verified OK`
+
+const tag = "v1.2.3"
+
+// release is a fake GitHub with one release of owner/kamar, whose files are in dir: kamar for every system, a kamar
+// that prints its version, SHA256SUMS and its bundle, signed by release.yml at the tag.
+type release struct {
+	dir, fake, install string
+	server             *httptest.Server
+}
+
+func newRelease(t *testing.T) *release {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("install.sh runs on a Unix shell")
+	}
+	// Reading the script makes go test's cache depend on it, since it does not see what a test runs.
+	if _, err := os.ReadFile("../install.sh"); err != nil {
+		t.Fatal(err)
+	}
+	r := &release{dir: t.TempDir(), fake: t.TempDir()}
+	r.install = filepath.Join(r.fake, "home", "bin")
+	download := filepath.Join(r.dir, "owner", "kamar", "releases", "download", tag)
+	os.MkdirAll(download, 0o755)
+	os.MkdirAll(filepath.Join(r.fake, "bin"), 0o755)
+	if err := os.WriteFile(filepath.Join(r.fake, "bin", "cosign"), []byte(fakeCosign+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var sums strings.Builder
+	for _, p := range []string{"linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"} {
+		body := "#!/bin/sh\necho kamar " + tag + "\n"
+		r.write(t, "kamar-"+p, body)
+		fmt.Fprintf(&sums, "%s  kamar-%s\n", digest(body), p)
+	}
+	r.write(t, "SHA256SUMS", sums.String())
+	r.sign(t, "https://github.com/owner/kamar/.github/workflows/release.yml@refs/tags/"+tag)
+
+	files := http.FileServer(http.Dir(r.dir))
+	r.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/owner/kamar/releases/latest":
+			http.Redirect(w, req, "/owner/kamar/releases/tag/"+tag, http.StatusFound)
+		case "/owner/kamar/releases/tag/" + tag:
+			fmt.Fprintln(w, "release "+tag)
+		default:
+			files.ServeHTTP(w, req)
+		}
+	}))
+	t.Cleanup(r.server.Close)
+	return r
+}
+
+func digest(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// write leaves name among the files of the release.
+func (r *release) write(t *testing.T, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(r.dir, "owner", "kamar", "releases", "download", tag, name), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *release) read(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.dir, "owner", "kamar", "releases", "download", tag, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// sign signs the release's SHA256SUMS as identity, the workflow that ran.
+func (r *release) sign(t *testing.T, identity string) {
+	t.Helper()
+	r.write(t, "SHA256SUMS.sigstore.json", identity+"\n"+digest(r.read(t, "SHA256SUMS"))+"\n")
+}
+
+func (r *release) run(t *testing.T, env ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("sh", "../install.sh")
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(r.fake, "bin")+":"+os.Getenv("PATH"), "FAKE="+r.fake,
+		"HOME="+filepath.Join(r.fake, "home"), "KAMAR_GITHUB="+r.server.URL, "KAMAR_REPO=owner/kamar",
+		"KAMAR_INSTALL_DIR="+r.install, "KAMAR_VERSION=", "KAMAR_COSIGN=")
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (r *release) cosignLog() string {
+	b, _ := os.ReadFile(filepath.Join(r.fake, "cosign.log"))
+	return string(b)
+}
+
+// installed returns what kamar in the install folder says it is, or "" when there is none.
+func (r *release) installed(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(r.install, "kamar")
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return versionOf(t, path)
+}
+
+// old leaves a kamar that says it is kamar old in the install folder, which a refused install has to leave alone.
+func (r *release) old(t *testing.T) {
+	t.Helper()
+	os.MkdirAll(r.install, 0o755)
+	if err := os.WriteFile(filepath.Join(r.install, "kamar"), []byte("#!/bin/sh\necho kamar old\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallChecksTheSignatureAndTheChecksum(t *testing.T) {
+	r := newRelease(t)
+	r.old(t)
+	out, err := r.run(t)
+	if err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if got := r.installed(t); got != "kamar "+tag {
+		t.Errorf("installed kamar says %q, want kamar %s\n%s", got, tag, out)
+	}
+	for _, want := range []string{
+		"downloading kamar-" + runtime.GOOS + "-",
+		"checking the signature of SHA256SUMS: signed by release.yml of owner/kamar, at " + tag,
+		"checking the checksum of kamar-",
+		"installed owner/kamar " + tag + " for " + runtime.GOOS + "-",
+		"as " + filepath.Join(r.install, "kamar") + ", its signature and checksum checked",
+		"is not on your PATH",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+	// The signature is checked for the release's workflow at the tag, with GitHub's issuer, wherever the files come from.
+	identity := `^https://github\.com/owner/kamar/\.github/workflows/release\.yml@refs/(tags/v1\.2\.3|heads/.+)$`
+	if log := r.cosignLog(); !strings.Contains(log, "--certificate-identity-regexp "+identity+" --certificate-oidc-issuer https://token.actions.githubusercontent.com") {
+		t.Errorf("cosign was called as:\n%s", log)
+	}
+	if _, err := os.Stat(filepath.Join(r.install, ".kamar.new")); err == nil {
+		t.Error("install.sh left .kamar.new behind")
+	}
+}
+
+func TestInstallTakesTheReleaseAsked(t *testing.T) {
+	r := newRelease(t)
+	if out, err := r.run(t, "KAMAR_VERSION="+tag); err != nil || r.installed(t) != "kamar "+tag {
+		t.Fatalf("install %s: %v\n%s", tag, err, out)
+	}
+	out, err := r.run(t, "KAMAR_VERSION=v9.9.9")
+	if err == nil || !strings.Contains(out, "could not download") || !strings.Contains(out, "nothing was installed") {
+		t.Errorf("a release that does not exist: %v\n%s", err, out)
+	}
+	out, err = r.run(t, "KAMAR_VERSION=v1;rm")
+	if err == nil || !strings.Contains(out, "has characters a release tag does not take") {
+		t.Errorf("a tag with a ;: %v\n%s", err, out)
+	}
+}
+
+// A workflow_dispatch release is signed by release.yml on a branch, and is installed too.
+func TestInstallTakesAReleaseSignedOnABranch(t *testing.T) {
+	r := newRelease(t)
+	r.sign(t, "https://github.com/owner/kamar/.github/workflows/release.yml@refs/heads/main")
+	if out, err := r.run(t); err != nil || r.installed(t) != "kamar "+tag {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+}
+
+func TestInstallRefusesABadChecksum(t *testing.T) {
+	r := newRelease(t)
+	r.old(t)
+	file := "kamar-" + runtime.GOOS + "-" + runtime.GOARCH
+	r.write(t, file, "#!/bin/sh\necho kamar tampered\n")
+	out, err := r.run(t)
+	if err == nil || !strings.Contains(out, "the checksum of "+file+" does not match SHA256SUMS") ||
+		!strings.Contains(out, "nothing was installed") {
+		t.Errorf("a build that is not the one SHA256SUMS names: %v\n%s", err, out)
+	}
+	if got := r.installed(t); got != "kamar old" {
+		t.Errorf("after refusing, kamar says %q, want kamar old", got)
+	}
+}
+
+func TestInstallRefusesABadSignature(t *testing.T) {
+	r := newRelease(t)
+	r.old(t)
+	// Someone who replaces a build and its line in SHA256SUMS cannot sign it again.
+	file := "kamar-" + runtime.GOOS + "-" + runtime.GOARCH
+	body := "#!/bin/sh\necho kamar tampered\n"
+	r.write(t, file, body)
+	r.write(t, "SHA256SUMS", digest(body)+"  "+file+"\n")
+	out, err := r.run(t)
+	if err == nil || !strings.Contains(out, "the signature of SHA256SUMS does not match") ||
+		!strings.Contains(out, "invalid signature") || !strings.Contains(out, "nothing was installed") {
+		t.Errorf("SHA256SUMS changed after it was signed: %v\n%s", err, out)
+	}
+	if got := r.installed(t); got != "kamar old" {
+		t.Errorf("after refusing, kamar says %q, want kamar old", got)
+	}
+}
+
+func TestInstallRefusesAnotherSigner(t *testing.T) {
+	for _, identity := range []string{
+		"https://github.com/someone/kamar/.github/workflows/release.yml@refs/tags/" + tag, // a fork
+		"https://github.com/owner/kamar/.github/workflows/ci.yml@refs/tags/" + tag,        // another workflow
+		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/tags/v1.2.4",   // another tag
+		"https://github.com/owner/kamar/.github/workflows/release.yml@refs/pull/7/merge",  // a pull request
+	} {
+		r := newRelease(t)
+		r.sign(t, identity)
+		out, err := r.run(t)
+		if err == nil || !strings.Contains(out, "the signature of SHA256SUMS does not match") || r.installed(t) != "" {
+			t.Errorf("signed by %s: %v\n%s", identity, err, out)
+		}
+	}
+}

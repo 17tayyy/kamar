@@ -13,14 +13,55 @@ app shows what needs you, the tasks, the pull requests and what reached producti
 its MCP server, the API and a first desktop app work; mobile is the same interface opened
 from the phone.
 
+## Install
+
+On Linux or macOS, amd64 or arm64:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/17tayyy/kamar/main/install.sh | sh
+```
+
+It downloads kamar's latest release for your system, with the interface inside, checks its
+signature and its checksum, installs it as `~/.local/bin/kamar` and says what it did. It
+installs nothing when either does not match. `KAMAR_VERSION=v0.1.0` picks a release and
+`KAMAR_INSTALL_DIR` another folder; pass them to `sh`, as in `curl … | KAMAR_VERSION=v0.1.0 sh`.
+It checks the signature with `cosign` when you have it, and otherwise with
+[cosign](https://github.com/sigstore/cosign)'s own release, whose checksum `install.sh` carries.
+
+### Checking a release by hand
+
+Each [release](https://github.com/17tayyy/kamar/releases) has a `kamar-<os>-<arch>` for
+each system, `SHA256SUMS` with their checksums, and `SHA256SUMS.sigstore.json`, the signature of
+`SHA256SUMS`. `.github/workflows/release.yml` builds them from the tag and signs with
+[Sigstore](https://www.sigstore.dev/) without a key: Sigstore certifies which workflow, of which
+repository and at which tag, signed, and its public log keeps the record, so there is no key that
+could leak, and nobody else, a fork included, can sign as this repository. With
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), in a folder with the files
+of a release, here `v0.1.0`:
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/17tayyy/kamar/.github/workflows/release.yml@refs/tags/v0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS     # shasum -a 256 --ignore-missing -c SHA256SUMS on macOS
+```
+
+The first says `Verified OK` when this repository's release workflow signed `SHA256SUMS` for that
+tag; the second, `kamar-<os>-<arch>: OK` for each file you downloaded. A pre-release made with
+the workflow's Run workflow button is signed by the workflow on its branch:
+`…/release.yml@refs/heads/main` in place of `…@refs/tags/v0.1.0`.
+
+From a clone of this repository, `make build` makes kamar with its interface, and
+`go build -o ~/.local/bin/kamar ./cmd/kamar` makes it without; `make release` makes what a
+release publishes, in `build/release`.
+
 ## Try it
 
 `kamar run` takes one task through an agent and the gates, in a clone and worktree of
 its own, so your checkout is never touched:
 
 ```sh
-go build -o ~/.local/bin/kamar ./cmd/kamar    # from a clone of this repository
-
 kamar run --repo ~/code/myproject \
   --task "Fix the off-by-one in the pager" \
   --gate vet="go vet ./..." --gate test="go test ./..." \
@@ -420,7 +461,7 @@ them with `kamar tasks` there and deploy with `FORCE=1`.
 With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for the newest
 run of CI on a push to `main` of `17tayyy/kamar` that passed and kept the build as an artifact,
 and installs it when GitHub's comparison says its commit comes after the one that runs; it never
-goes back that way. `repo`, `branch`, `every` and `wait` change where and how often it looks.
+goes back that way. It follows `main`, not the releases `install.sh` installs. `repo`, `branch`, `every` and `wait` change where and how often it looks.
 It waits only for what a restart of `kamar serve` cuts: the tasks and the conversations that run
 on the server itself, and what the server is doing, such as a merge, a publication or a summary.
 The tasks of your computers go on there while it restarts and report to it once it answers, so
