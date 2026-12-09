@@ -45,10 +45,12 @@ func TestTheChecksOnAMovedBaseRunHeldToTheTasksMemoryLimit(t *testing.T) {
 	if err := proc.ConfineSlice(context.Background(), slice, 128<<20, func(err error) { t.Errorf("warned: %v", err) }); err != nil {
 		t.Fatal(err)
 	}
-	// The limit gives the slice no swap; without MemoryHigh too, what goes over it is killed at once rather than
-	// slowed down first.
-	if err := systemctl("set-property", "--runtime", slice, "MemoryHigh=infinity"); err != nil {
-		t.Fatal(err)
+	// The limit as kamar sets it, with no swap nor MemoryHigh, has what goes over it killed at once: nothing here
+	// changes the slice's properties.
+	show := exec.Command("systemctl", "--user", "show", slice, "-p", "MemoryHigh", "-p", "MemorySwapMax")
+	show.Env = append(proc.CleanEnv(), "XDG_RUNTIME_DIR="+dir)
+	if out, err := show.Output(); err != nil || !strings.Contains(string(out), "MemoryHigh=infinity") || !strings.Contains(string(out), "MemorySwapMax=0") {
+		t.Errorf("the slice is held to %q, %v: want no MemoryHigh and no swap", out, err)
 	}
 
 	src, head := pullSeven(t)

@@ -278,7 +278,7 @@ func memoryMax(dir string) int64 {
 }
 
 // Confine has every process Command makes and Start starts from now on run in SliceName, which holds them together to
-// limit bytes of memory, and reclaims memory from them past 85% of it; warn hears when systemd cannot take one, which
+// limit bytes of memory, with no swap; warn hears when systemd cannot take one, which
 // then runs with no limit. Called again, it holds them to the new limit. It fails with a *Problem, and leaves them
 // unconfined, when this computer has no systemd user manager to ask or the manager will not take the limit.
 func Confine(ctx context.Context, limit int64, warn func(error)) error {
@@ -383,11 +383,12 @@ func pageLimit(limit int64) int64 {
 	return limit / page * page
 }
 
-// MemoryProperties are the systemd properties that hold a slice to limit bytes, reclaiming from it past 85% of them,
-// with no swap: on a computer with swap, what goes over the limit would otherwise go on into swap, filling it and
-// slowing down the whole computer, rather than die.
+// MemoryProperties are the systemd properties that hold a slice to limit bytes, with no swap: on a computer with swap,
+// what goes over the limit would otherwise go on into swap, filling it and slowing down the whole computer, rather than
+// die. With no swap, MemoryHigh would not reclaim what a process holds either, only stall it below the limit until its
+// timeout, so the slice has none: what goes over the limit is killed at once.
 func MemoryProperties(limit int64) []string {
-	return []string{fmt.Sprintf("MemoryHigh=%d", limit*85/100), fmt.Sprintf("MemoryMax=%d", limit), "MemorySwapMax=0"}
+	return []string{"MemoryHigh=infinity", fmt.Sprintf("MemoryMax=%d", limit), "MemorySwapMax=0"}
 }
 
 // runtimeDirs are where the user's systemd manager may listen: XDG_RUNTIME_DIR, or /run/user/<uid> when kamar was
