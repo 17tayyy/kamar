@@ -860,12 +860,20 @@ function TrackersSection({ s, save }: { s: SettingsData; save: Save }) {
       {list.length === 0 && <div className="boxed tracker-none">{t("trackers.none")}</div>}
       {list.map((tr, i) => (
         <div className="boxed set-fields tracker-box" key={i}>
+          <Field label={t("trackers.f.kind")}>
+            <Select
+              value={tr.kind || ""}
+              onChange={(v) => put(i, { kind: v || undefined })}
+              label={t("trackers.f.kind")}
+              options={["", ...s.tracker_kinds].map((k) => ({ value: k, label: t(("trackers.kind." + (k || "auto")) as "trackers.kind.auto") }))}
+            />
+          </Field>
           {trackerFields.map((f) => (
             <Field key={f.key} label={t(f.label)}>
               <input
                 className="input"
                 value={tr[f.key] || ""}
-                placeholder={f.key === "name" ? t("trackers.f.nameHint") : f.hint}
+                placeholder={f.key === "name" ? t("trackers.f.nameHint") : f.key === "query" && tr.kind === "other" ? t("trackers.f.queryNone") : f.hint}
                 aria-label={t(f.label)}
                 onChange={(e) => put(i, { [f.key]: e.target.value })}
               />

@@ -649,7 +649,9 @@ type statusView struct {
 	// Asking are the tasks scheduled tasks and guards made that wait for the user's OK to start.
 	Asking []taskLine `json:"asking_ok,omitempty"`
 	// Guarded are the times the guards went off in the last week, newest first.
-	Guarded   []guardNotice  `json:"guard_notices,omitempty"`
+	Guarded []guardNotice `json:"guard_notices,omitempty"`
+	// Alerts are what kamar stopped trying on its own after it failed again and again, until the user sees to it.
+	Alerts    []store.Alert  `json:"alerts,omitempty"`
 	Ended     []taskLine     `json:"ended_last_day"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
@@ -899,6 +901,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return v.short(a.Whole), nil
 	}
 	if v.Guarded, err = s.guardNotices(ctx, now.Add(-7*24*time.Hour)); err != nil {
+		return nil, err
+	}
+	if v.Alerts, err = s.alerts(ctx); err != nil {
 		return nil, err
 	}
 	shelves := s.shelves(ctx)
