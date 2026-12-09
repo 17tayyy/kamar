@@ -36,7 +36,7 @@ bubblewrap directly where the model would not run the command.
 | Environment of a task's runs | The above, plus `Factory.Env`, the commit identity and the task's secrets | `Factory.run` (`internal/factory/factory.go`): `slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)` |
 | Files | Everything the user may read and write | No sandbox nor path rules: `agentSettings` and `untrustedSettings` (`internal/factory/factory.go`) carry no `sandbox` key |
 | Network | Any host | Same: no `sandbox.network` anywhere |
-| Processes | Its own process group, inside `kamar.slice` with a memory limit when the worker set it up | `proc.OwnGroup` (`internal/proc/proc_unix.go`), `proc.Command` and `proc.Start` (`internal/proc/confine.go`) |
+| Processes | Its own process group, inside `kamar.slice` with a memory limit when the worker or the server set it up | `proc.OwnGroup` (`internal/proc/proc_unix.go`), `proc.Command` and `proc.Start` (`internal/proc/confine.go`) |
 | GitHub write token | Never in an agent's environment; kamar's own git gets it through a credential helper that reads `KAMAR_PUSH_TOKEN` | `pushHelper` (`internal/repo/repo.go`); the worktree's push URL is `DISABLED` |
 
 What sits in files that every agent can read today:

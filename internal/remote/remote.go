@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/wong/memory/search"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -67,6 +68,9 @@ type Claimed struct {
 	ReadyEvery time.Duration `json:"ready_every"`
 	// Updating says the server hands this computer no new tasks for now, for it to end those it runs and update.
 	Updating bool `json:"updating"`
+	// Settings, when set, are how many tasks this computer runs at once and the most memory they take, as the user
+	// set them in kamar's Settings, over worker.yaml; nil when Settings say nothing of it, or from a server of before.
+	Settings *store.MachineSettings `json:"settings,omitempty"`
 }
 
 // ClaimedTask is a task the server hands this computer, with who its commits are by when its project says, the
@@ -213,6 +217,8 @@ type Ask struct {
 	Running  []string
 	Wait     time.Duration
 	Ready    bool
+	// Memory, when set, is how this computer holds its tasks to a memory limit, for kamar's Settings to show.
+	Memory *api.MemoryState
 }
 
 // Claim asks for work as a says.
@@ -221,9 +227,13 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	if a.Running == nil {
 		a.Running = []string{}
 	}
-	err := c.post(ctx, "/api/worker/claim", map[string]any{"machine": a.Machine, "version": a.Version, "platform": a.Platform,
+	ask := map[string]any{"machine": a.Machine, "version": a.Version, "platform": a.Platform,
 		"slots": a.Slots, "capacity": a.Capacity, "draining": a.Draining, "updates": a.Updates, "running": a.Running,
-		"wait": int(a.Wait.Seconds()), "ready": a.Ready}, &out)
+		"wait": int(a.Wait.Seconds()), "ready": a.Ready}
+	if a.Memory != nil {
+		ask["memory"] = a.Memory
+	}
+	err := c.post(ctx, "/api/worker/claim", ask, &out)
 	return out, err
 }
 

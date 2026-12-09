@@ -32,6 +32,8 @@ import {
   TriangleAlert,
   X,
   Copy,
+  Pencil,
+  RotateCcw,
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import {
@@ -41,6 +43,7 @@ import {
   type Device,
   type Guard,
   type Machine,
+  type MemoryState,
   type KeyState,
   type LiveChanges,
   type ProjectSetting,
@@ -58,6 +61,7 @@ import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { MachinePicker } from "../components/MachinePicker";
+import { contextMenu } from "../components/ContextMenu";
 import { Field, Section } from "../components/SetField";
 import { serverWork } from "../components/Queue";
 import { whenText } from "../components/Schedules";
@@ -1718,37 +1722,21 @@ function AutoMergeSection({ s }: { s: SettingsData }) {
 
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
+  const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 10 }}>
         <Opt k="machine">
           <MachinePicker value={s.machine} align="right" onChange={(m) => save("/settings", { machine: m || "server" }, t("settings.saved"))} />
         </Opt>
+        <TextOpt k="memory" now={s.memory || ""} placeholder="4G" mono ok={(v) => v === "" || memoryOK(v)} set={(v) => save("/settings", { memory: v }, t("settings.saved"))} />
+        {server?.memory.problem && <MemoryProblem m={server.memory} who={t("mem.theServer")} />}
       </div>
       {desktop && <ThisComputer machines={data} />}
       <div className="boxed">
         {!data && <Skeleton rows={1} />}
         {data?.map((m) => (
-          <div className="row tall" key={m.name}>
-            <Monitor size={15} className="lead faint" />
-            <span className="lines">
-              <span className="title">
-                {m.name}
-                <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
-              </span>
-              <span className="sub">
-                {m.updating
-                  ? t("where.updating")
-                  : m.slots === 0
-                    ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
-                    : m.online
-                      ? t("where.on", { slots: m.slots })
-                      : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
-                {m.running > 0 && " · " + tn("where.running", m.running)}
-                {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
-              </span>
-            </span>
-          </div>
+          <MachineRow key={m.name} m={m} />
         ))}
         <ConnectOther />
       </div>
@@ -1757,6 +1745,180 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         <NumberOpt k="oom_score_adj" now={s.oom_score_adj} lo={0} hi={1000} step={50} set={(n) => save("/settings", { oom_score_adj: n }, t("settings.saved"))} />
       </Advanced>
     </Section>
+  );
+}
+
+// memoryOK says whether v is an amount of memory kamar takes, such as 10G or 512M: at least 512M.
+function memoryOK(v: string): boolean {
+  const m = /^(\d+(?:\.\d+)?)\s*([KMGT]?)B?$/i.exec(v.trim());
+  if (!m) return false;
+  const bytes = Number(m[1]) * 1024 ** " KMGT".indexOf((m[2] || " ").toUpperCase());
+  return bytes >= 512 * 1024 ** 2;
+}
+
+// MachineRow is one of the user's computers: whether it is on, what it runs, how its tasks are held to a memory
+// limit, why they are not when they cannot be, and, for one that runs tasks, its slots and memory to change, which its
+// kamar worker takes with no restart.
+function MachineRow({ m }: { m: Machine }) {
+  const [open, setOpen] = useState(false);
+  const [slots, setSlots] = useState("");
+  const [memory, setMemory] = useState("");
+  const [busy, setBusy] = useState(false);
+  const runs = m.worker || m.slots > 0 || !!m.settings;
+  const limit = m.memory?.limit;
+  function edit() {
+    setSlots(String(m.settings?.slots || m.slots || 1));
+    setMemory(m.settings ? m.settings.memory : limit || "");
+    setOpen(true);
+  }
+  const n = Number(slots);
+  const ok = Number.isInteger(n) && n >= 1 && n <= 32 && (memory.trim() === "" || memoryOK(memory));
+  async function forget() {
+    try {
+      await api("/machines/settings/forget", { name: m.name });
+      toast(t("mem.forgotten", { name: m.name }));
+      setOpen(false);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    }
+  }
+  async function store() {
+    setBusy(true);
+    try {
+      await api("/machines/settings", { name: m.name, slots: n, memory: memory.trim() });
+      toast(t("mem.saved", { name: m.name }));
+      setOpen(false);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div
+      className="row tall machine-row"
+      {...contextMenu(
+        runs
+          ? (close) => (
+              <>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    edit();
+                  }}
+                >
+                  <Pencil size={13} /> {t("mem.editMenu")}
+                </button>
+                {m.settings && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      forget();
+                    }}
+                  >
+                    <RotateCcw size={13} /> {t("mem.forget")}
+                  </button>
+                )}
+              </>
+            )
+          : null,
+      )}
+    >
+      <Monitor size={15} className="lead faint" />
+      <span className="lines">
+        <span className="title">
+          {m.name}
+          <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
+        </span>
+        <span className="sub">
+          {m.updating
+            ? t("where.updating")
+            : m.slots === 0
+              ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
+              : m.online
+                ? t("where.on", { slots: m.slots })
+                : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
+          {m.running > 0 && " · " + tn("where.running", m.running)}
+          {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
+          {m.memory && " · " + (limit ? t("mem.limit", { limit }) : t("mem.none"))}
+        </span>
+        {m.memory?.problem && <MemoryProblem m={m.memory} who={m.name} />}
+        {open && (
+          <span className="machine-form">
+            <label className="machine-field">
+              <span className="faint">{t("mem.slots")}</span>
+              <input className="input live-number" type="number" min={1} max={32} value={slots} onChange={(e) => setSlots(e.target.value)} />
+            </label>
+            <label className="machine-field">
+              <span className="faint">{t("mem.memory")}</span>
+              <input
+                className="input live-number mono"
+                value={memory}
+                placeholder={t("mem.noLimit")}
+                onChange={(e) => setMemory(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && ok && store()}
+              />
+            </label>
+            <button className="btn primary" disabled={busy || !ok} onClick={store}>
+              {t("mem.save")}
+            </button>
+            <button className="btn" onClick={() => setOpen(false)}>
+              {t("mem.cancel")}
+            </button>
+            {m.settings && (
+              <button className="btn" onClick={forget}>
+                {t("mem.forget")}
+              </button>
+            )}
+          </span>
+        )}
+        {open && <span className="sub wrap">{t("mem.formNote")}</span>}
+      </span>
+      {runs && !open && (
+        <span className="end">
+          <button className="btn" onClick={edit}>
+            {t("mem.edit")}
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+// MemoryProblem says why the tasks of a computer, or of kamar's server, run with no memory limit, and how to fix it.
+function MemoryProblem({ m, who }: { m: MemoryState; who: string }) {
+  const p = m.problem;
+  if (!p) return null;
+  const command = p.kind === "manager" ? "sudo loginctl enable-linger " + (p.user || "$USER") : p.kind === "systemd" ? "systemctl --user status kamar.slice" : "";
+  return (
+    <span className="mem-problem">
+      <TriangleAlert size={14} />
+      <span className="lines">
+        <b>{t(("mem.problem." + p.kind) as Key, { who, limit: m.limit || "" })}</b>
+        <span>{t(("mem.fix." + p.kind) as Key)}</span>
+        {command && (
+          <span className="connect-command">
+            <code className="mono">{command}</code>
+            <button
+              className="icon-btn"
+              title={t("task.resumeCopy")}
+              aria-label={t("task.resumeCopy")}
+              onClick={() =>
+                navigator.clipboard?.writeText(command).then(
+                  () => toast(t("task.resumeCopied")),
+                  () => {},
+                )
+              }
+            >
+              <Copy size={13} />
+            </button>
+          </span>
+        )}
+        {p.detail && <span className="faint mono mem-detail">{p.detail}</span>}
+      </span>
+    </span>
   );
 }
 

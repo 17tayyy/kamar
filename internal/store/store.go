@@ -507,7 +507,13 @@ CREATE TABLE note_marks (
 );
 CREATE INDEX note_marks_task ON note_marks(task);`, `
 ALTER TABLE tasks ADD COLUMN report_only INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE schedules ADD COLUMN report INTEGER NOT NULL DEFAULT 0;`}
+ALTER TABLE schedules ADD COLUMN report INTEGER NOT NULL DEFAULT 0;`, `
+ALTER TABLE devices ADD COLUMN memory TEXT NOT NULL DEFAULT '';
+CREATE TABLE machine_settings (
+	name   TEXT PRIMARY KEY,
+	slots  INTEGER NOT NULL,
+	memory TEXT NOT NULL DEFAULT ''
+);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

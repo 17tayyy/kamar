@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -107,6 +108,9 @@ type Outcome struct {
 	Flaky bool `json:",omitempty"`
 	// Skipped, when set, says why the gate did not run: the change touched none of its paths. It counts as passed.
 	Skipped string `json:",omitempty"`
+	// OutOfMemory says the kernel killed it for going over the memory limit kamar holds its tasks to, which kamar
+	// itself is out of.
+	OutOfMemory bool `json:",omitempty"`
 }
 
 // Parse reads gates written as NAME=COMMAND, NAME[GLOB,GLOB]=COMMAND for one that checks only those paths, or as a
@@ -174,6 +178,12 @@ func Setup(ctx context.Context, dir, command string, timeout time.Duration, env 
 func run(ctx context.Context, dir string, g Gate, timeout time.Duration, env []string) Outcome {
 	o := Outcome{Gate: g, ExitCode: -1}
 	cmd := proc.Command("sh", "-c", g.Command)
+	// Held to a memory limit, the gate runs in a scope of its own: a shell around it says, before the scope goes, how
+	// many of its processes the kernel killed for memory, and no other task's.
+	counted := proc.Memory().Limit > 0
+	if counted {
+		cmd = proc.Command("sh", "-c", countKills, "kamar-gate", g.Command)
+	}
 	cmd.Dir = dir
 	cmd.Env = append(proc.CleanEnv(), env...)
 	var out tail
@@ -201,14 +211,40 @@ func run(ctx context.Context, dir string, g Gate, timeout time.Duration, env []s
 	}
 	o.Duration = time.Since(start)
 	o.Output = out.String()
+	kills := 0
+	if counted {
+		o.Output, kills = cutKills(o.Output)
+	}
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
 		o.OK, o.ExitCode = true, 0
 	case errors.As(err, &exit) && !o.TimedOut:
 		o.ExitCode = exit.ExitCode()
+		if signaled(exit) && kills > 0 {
+			o.OutOfMemory = true
+			o.Output = strings.TrimSpace(o.Output + "\nkamar: the kernel killed this gate, or something it ran, for going over the memory limit of the task's processes")
+		}
 	}
 	return o
+}
+
+// countKills runs the gate in $1, then writes, last, how many processes of its own scope the kernel killed for going
+// over the memory limit, as the scope's memory.events says while the gate's shell still keeps it.
+const countKills = `sh -c "$1"; s=$?; e="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/memory.events"; ` +
+	`printf '\n%s %s\n' ` + killsMark + ` "$(sed -n 's/^oom_kill //p' "$e" 2>/dev/null)" >&2; exit $s`
+
+const killsMark = "kamar-oom-kills"
+
+// cutKills takes from a gate's output the line countKills wrote, and returns the output without it and the kills it
+// says.
+func cutKills(output string) (string, int) {
+	i := strings.LastIndex(output, killsMark)
+	if i < 0 || (i > 0 && output[i-1] != '\n') {
+		return output, 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(output[i+len(killsMark):]))
+	return strings.TrimSpace(output[:i]), n
 }
 
 // tail keeps the last 8 KB written to it.

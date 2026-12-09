@@ -271,19 +271,16 @@ func newWorkerCmd() *cobra.Command {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
 			rc := &remoteControl{say: say}
+			// When memory runs out, the kernel kills the agents, gates and conversations before kamar worker.
+			proc.SetOOMScore(func() int { return config.DefaultOOMScore })
 			if wc.Memory != "" {
-				limit, err := proc.ParseSize(wc.Memory)
-				if err != nil {
+				if _, err := proc.ParseSize(wc.Memory); err != nil {
 					return fmt.Errorf("memory in worker.yaml: %w", err)
 				}
-				warn := func(err error) {
-					say("a task's process runs with no memory limit, since this computer's systemd could not take it: " + err.Error())
-				}
-				if err := proc.Confine(cmd.Context(), limit, warn); err != nil {
-					say(fmt.Sprintf("the tasks run with no memory limit, since this computer's systemd cannot hold them to %s: %v", wc.Memory, err))
-				} else {
-					say(fmt.Sprintf("the tasks take at most %s of memory together, in systemd's %s", wc.Memory, proc.Slice))
-				}
+			}
+			mem := &memoryLimit{say: say}
+			if wc.Memory != "" {
+				mem.set(cmd.Context(), wc.Memory)
 			}
 			update := selfUpdate(wc.client(), rc.pause, rc.resume)
 			w := &remote.Worker{
@@ -294,7 +291,9 @@ func newWorkerCmd() *cobra.Command {
 					id, err := identity(author)
 					return id, err == nil
 				},
-				Drain: drainSignal(),
+				Drain:  drainSignal(),
+				Memory: wc.Memory, MemoryState: mem.state,
+				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
 				Running: func(ids []string, draining bool) {
 					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining}).save(); err != nil {
 						say("keeping this worker's state for the desktop app: " + err.Error())
@@ -314,6 +313,7 @@ func newWorkerCmd() *cobra.Command {
 			}()
 			w.Update = update
 			go keepBrain(ctx, wc, say)
+			go mem.keep(ctx, nil)
 			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data}, Say: say}
 			talked := make(chan struct{})
 			go func() {

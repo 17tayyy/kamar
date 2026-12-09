@@ -391,7 +391,12 @@ server or one of your computers, and waits for that computer while it is off; Se
 where new tasks go. A computer runs the setup and the checks of one task at a time, and gives
 each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `worker.yaml`,
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
-user slice. With `claude_config: ~/.claude-agents`, its agents, conversations and Remote Control
+user slice. What goes over it dies, and kamar, out of the slice, goes on. Settings, Computers
+changes how many tasks each computer runs at once and its memory limit, over its `worker.yaml`,
+and its `kamar worker` takes them the next time it asks for work, with no restart. When systemd
+cannot hold a computer's tasks to the limit, as without `loginctl enable-linger` for its user,
+they run with none, and Settings, Computers says why and how to fix it; kamar tries again every
+minute. With `claude_config: ~/.claude-agents`, its agents, conversations and Remote Control
 run with the Claude Code configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so
 they can spend another account's plan than the one you use yourself on that computer.
 
@@ -413,7 +418,10 @@ never answers one for you. It stops its Claude Code after `chat.idle` (30m)
 waiting for you, to go on in the same session with your next message. If the computer it runs
 on goes off in the middle, the conversation goes on on the server from a summary of it. On the
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
-out the kernel kills them before kamar serve.
+out the kernel kills them before kamar serve, and so do they on your computers. With `memory: 4G`
+in `kamar.yaml`, or in Settings, Computers, the agents, setups and checks of the server's tasks
+share at most that much, in the slice of the systemd user manager of kamar's user, which
+`sudo loginctl enable-linger <user>` keeps running for a service.
 
 The Changes tab of a task or a pull request draws the lines near the screen first and the rest
 while the browser is idle. It comes with the files that match `diff.generated` closed (globs, by
