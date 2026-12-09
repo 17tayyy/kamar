@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -139,6 +140,43 @@ func TestCheckPatchRefusesASecretOneCommitAddsAndTheNextTakesOut(t *testing.T) {
 	p := &fakePublisher{}
 	if _, err := (Factory{}).Publish(context.Background(), doneReportIn(r), Task{Text: "Add the config"}, p); !errors.As(err, &refused) || p.pushed != "" {
 		t.Errorf("Publish = %v, pushed %q", err, p.pushed)
+	}
+}
+
+func TestCheckPatchRefusesASecretAMergeBringsIn(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"\"\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "start")
+	git(t, dir, "checkout", "--quiet", "-b", "task")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"branch\"\n"})
+	git(t, dir, "commit", "--quiet", "-am", "the branch's token")
+	git(t, dir, "checkout", "--quiet", "main")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"main\"\n"})
+	git(t, dir, "commit", "--quiet", "-am", "main's token")
+	git(t, dir, "checkout", "--quiet", "task")
+	// Bringing the branch up to date with main, the conflict is resolved with a credential that no commit adds.
+	cmd := exec.Command("git", "merge", "--quiet", "main")
+	cmd.Dir = dir
+	cmd.Run()
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"gh" + "p_" + tokenTail + "\"\n"})
+	git(t, dir, "commit", "--quiet", "-am", "merge main")
+	r := Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}}
+	if commits, _ := r.Worktree.CommitPatches(context.Background()); strings.Contains(commits, tokenTail) {
+		t.Fatalf("a commit shows the token: the test does not test what it says")
+	}
+	err := CheckPatch(context.Background(), &r)
+	var refused SecretInPatch
+	if !errors.As(err, &refused) || !slices.Equal(refused.Found, []string{"config.go:3 (GitHub token)"}) {
+		t.Fatalf("CheckPatch = %v: a push would take the token a merge brought in", err)
+	}
+}
+
+func TestEachSecretIsListedOnce(t *testing.T) {
+	got := mergeSecrets([]string{"a.go:3 (GitHub token)", "b.go:1 (Slack token)"}, []string{"a.go:3 (GitHub token) in commit abc1234"})
+	if want := []string{"a.go:3 (GitHub token) in commit abc1234", "b.go:1 (Slack token)"}; !slices.Equal(got, want) {
+		t.Errorf("mergeSecrets = %q, want %q", got, want)
 	}
 }
 

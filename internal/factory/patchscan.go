@@ -52,7 +52,8 @@ func CheckPatch(ctx context.Context, r *Report) error {
 
 // ScanBranch keeps in r.Scan what kamar finds in the branch of r's worktree, for its pull request to say: the
 // credentials each of its commits adds, since a push takes every commit to the remote's history, even one a later
-// commit took out; and the files of CI, the dependencies and the URLs its whole change adds, from its diff over its
+// commit took out, and those its whole diff adds that no commit shows, as one a merge brought in resolving a conflict,
+// since git shows no diff of a merge; and the files of CI, the dependencies and the URLs its whole change adds, from its diff over its
 // base. A report with no worktree folder is left as it is.
 func ScanBranch(ctx context.Context, r *Report) error {
 	if r.Worktree.Dir == "" {
@@ -67,7 +68,7 @@ func ScanBranch(ctx context.Context, r *Report) error {
 		return err
 	}
 	scan := ScanPatch(diff)
-	scan.Secrets = commitSecrets(commits)
+	scan.Secrets = mergeSecrets(scan.Secrets, commitSecrets(commits))
 	r.Scan = &scan
 	return nil
 }
@@ -80,6 +81,18 @@ func commitSecrets(patches string) []string {
 		hash, diff, _ := strings.Cut(part, "\n")
 		for _, f := range ScanPatch(diff).Secrets {
 			found = append(found, f+" in commit "+strings.TrimSpace(hash))
+		}
+	}
+	return found
+}
+
+// mergeSecrets are the credentials each commit adds, and those of the whole diff that none of them shows at the same
+// file and line, once each.
+func mergeSecrets(whole, byCommit []string) []string {
+	found := slices.Clone(byCommit)
+	for _, w := range whole {
+		if !slices.ContainsFunc(byCommit, func(c string) bool { return strings.HasPrefix(c, w+" in commit ") }) {
+			found = append(found, w)
 		}
 	}
 	return found
