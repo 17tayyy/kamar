@@ -1,0 +1,162 @@
+package factory
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+// tokenTail is the part of a GitHub token the tests below put after its prefix themselves, so that this file holds
+// no credential's shape.
+const tokenTail = "R7kQ2mX9vL4pT8wN3bY6cJ1hF5dS0aZeUiOq"
+
+// scannedDiff is a diff of no context, as repo.Worktree.Patch gives: a token added on line 12 of a file, a workflow
+// removed, a dependency and a script added to a manifest, a URL moved from one file to another, a new one, and one
+// that reaches nothing outside the computer.
+var scannedDiff = strings.Join([]string{
+	"diff --git a/internal/app/config.go b/internal/app/config.go",
+	"index 1111111..2222222 100644",
+	"--- a/internal/app/config.go",
+	"+++ b/internal/app/config.go",
+	"@@ -10,0 +11,2 @@ package app",
+	"+// the token of the API",
+	`+const token = "gh` + `p_` + tokenTail + `"`,
+	"diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml",
+	"deleted file mode 100644",
+	"index 3333333..0000000",
+	"--- a/.github/workflows/release.yml",
+	"+++ /dev/null",
+	"@@ -1,2 +0,0 @@",
+	"-on: push",
+	"-jobs: {}",
+	"diff --git a/web/package.json b/web/package.json",
+	"index 4444444..5555555 100644",
+	"--- a/web/package.json",
+	"+++ b/web/package.json",
+	"@@ -5,0 +6,3 @@",
+	`+    "left-pad": "^1.3.0",`,
+	"+  },",
+	`+  // a comment`,
+	"diff --git a/docs/old.md b/docs/new.md",
+	"similarity 90%",
+	"rename from docs/old.md",
+	"rename to docs/new.md",
+	"index 6666666..7777777 100644",
+	"--- a/docs/old.md",
+	"+++ b/docs/new.md",
+	"@@ -3 +3 @@",
+	"-See https://docs.acme.dev/start for more.",
+	"+See https://docs.acme.dev/start, or https://status.acme.dev.",
+	"+Run it at http://localhost:3000 or https://app.example.com/x.",
+}, "\n")
+
+func TestTheScanOfAPatchFindsWhatItAdds(t *testing.T) {
+	s := ScanPatch(scannedDiff)
+	if want := []string{"internal/app/config.go:12 (GitHub token)"}; !slices.Equal(s.Secrets, want) {
+		t.Errorf("secrets = %q, want %q", s.Secrets, want)
+	}
+	if want := []string{".github/workflows/release.yml"}; !slices.Equal(s.CI, want) {
+		t.Errorf("CI = %q, want %q", s.CI, want)
+	}
+	if want := []string{`web/package.json: "left-pad": "^1.3.0",`}; !slices.Equal(s.Dependencies, want) {
+		t.Errorf("dependencies = %q, want %q", s.Dependencies, want)
+	}
+	if want := []string{"https://status.acme.dev"}; !slices.Equal(s.URLs, want) {
+		t.Errorf("URLs = %q, want %q: the moved one and those that reach no one stay out", s.URLs, want)
+	}
+	for _, f := range s.Secrets {
+		if strings.Contains(f, tokenTail) {
+			t.Errorf("a finding holds the secret: %q", f)
+		}
+	}
+}
+
+func TestAPatchWithNothingToSayWarnsOfNothing(t *testing.T) {
+	s := ScanPatch("diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-package a\n+package b")
+	if s.Warns() || len(s.Secrets) > 0 {
+		t.Errorf("scan = %+v", s)
+	}
+	if lookAt(&s, english) != "" || lookAt(nil, english) != "" {
+		t.Error("a pull request of a plain change has a section to look at")
+	}
+}
+
+func TestCheckPatchRefusesABranchWithASecret(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main")
+	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "start")
+	git(t, dir, "checkout", "--quiet", "-b", "task")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"gh" + "p_" + tokenTail + "\"\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "add the config")
+	r := Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}, Commits: []string{"add the config"}}
+	err := CheckPatch(context.Background(), &r)
+	var refused SecretInPatch
+	if !errors.As(err, &refused) || !slices.Equal(refused.Found, []string{"config.go:3 (GitHub token)"}) {
+		t.Fatalf("CheckPatch = %v", err)
+	}
+	p := &fakePublisher{}
+	if _, err := (Factory{}).Publish(context.Background(), doneReportIn(r), Task{Text: "Add the config"}, p); !errors.As(err, new(PushFailed)) ||
+		!errors.As(err, &refused) || p.pushed != "" {
+		t.Errorf("Publish = %v, pushed %q", err, p.pushed)
+	}
+
+	// Once the secret is gone from the branch, it goes.
+	git(t, dir, "reset", "--quiet", "--hard", "main")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"\"\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "add the config")
+	if _, err := (Factory{}).Publish(context.Background(), doneReportIn(r), Task{Text: "Add the config"}, p); err != nil || p.pushed != "task" {
+		t.Errorf("Publish of a clean branch = %v, pushed %q", err, p.pushed)
+	}
+}
+
+func TestCheckPatchRefusesABranchItCannotRead(t *testing.T) {
+	r := Report{Worktree: repo.Worktree{Dir: t.TempDir(), Branch: "task", Base: "main"}}
+	if err := CheckPatch(context.Background(), &r); err == nil {
+		t.Error("kamar would push a branch it could not read")
+	}
+}
+
+// doneReportIn is doneReport on the worktree of r.
+func doneReportIn(r Report) Report {
+	d := doneReport()
+	d.Worktree = r.Worktree
+	return d
+}
+
+func TestWhatToLookAtIsInEveryPullRequestAndWrittenAnewEachRound(t *testing.T) {
+	r := doneReport()
+	r.Scan = &PatchScan{CI: []string{".github/workflows/ci.yml"}, URLs: []string{"https://api.acme.dev/x`y"}}
+	private := Factory{}.PullRequest(r, Task{Text: "Call the API"}, false).Body
+	public := Factory{}.PullRequest(r, Task{Text: "Call the API"}, true).Body
+	for _, body := range []string{private, public} {
+		for _, want := range []string{"## Before merging, look at\n\n- CI it changes:\n  - `.github/workflows/ci.yml`\n",
+			"- URLs it adds:\n  - `` https://api.acme.dev/x`y ``\n"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the pull request lacks %q:\n%s", want, body)
+			}
+		}
+		if strings.Contains(body, "dependencies") {
+			t.Errorf("the pull request names a kind it found nothing of:\n%s", body)
+		}
+	}
+	spanish := Factory{Language: func() string { return "español" }}.PullRequest(r, Task{Text: "Llama a la API"}, false).Body
+	if !strings.Contains(spanish, "## Antes de mergear, mira\n\n- Lo que cambia del CI:") {
+		t.Errorf("the pull request in Spanish:\n%s", spanish)
+	}
+	// The section is kamar's: the next round writes it anew, and once the branch has nothing to look at, it goes.
+	others, ours := kamarParts(private)
+	if strings.Contains(others, "Before merging") || !strings.Contains(ours, "Before merging") {
+		t.Errorf("the section is not one of kamar's: others %q", others)
+	}
+	r.Scan = &PatchScan{}
+	body, _ := keepWritten(private, Factory{}.PullRequest(r, Task{Text: "Call the API"}, false).Body, "")
+	if strings.Contains(body, "Before merging") {
+		t.Errorf("the section stayed once the branch had nothing to look at:\n%s", body)
+	}
+}

@@ -659,6 +659,12 @@ func (w Worktree) Changes(ctx context.Context, limit int) ([]Change, error) {
 	return parseDiff(out, limit), nil
 }
 
+// Patch is the branch's diff over its base with no lines of context, with the paths as they are, unquoted: what the
+// branch adds and removes, line by line.
+func (w Worktree) Patch(ctx context.Context) (string, error) {
+	return git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", w.Base+"...HEAD")
+}
+
 // Lines is a run of lines of a file, from First to Last. A run with Last before First is a place where the branch
 // removed lines, between the line before and First.
 type Lines struct{ First, Last int }
