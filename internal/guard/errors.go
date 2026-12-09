@@ -39,10 +39,23 @@ type Tracker interface {
 // case here.
 func NewTracker(t config.ErrorTracker, token string, hc *http.Client) (Tracker, error) {
 	switch t.Kind {
-	case "", config.TrackerSentry:
+	case "", config.TrackerSentry, config.TrackerOther:
 		return sentry{t: t, token: token, http: hc}, nil
 	}
-	return nil, fmt.Errorf("kamar does not read error trackers of kind %q", t.Kind)
+	return nil, fix(FixTracker, fmt.Errorf("kamar does not read error trackers of kind %q", t.Kind))
+}
+
+// trackerStatus is a tracker that answered with an HTTP error: Code is its status.
+type trackerStatus struct {
+	Code int
+	msg  string
+}
+
+func (e trackerStatus) Error() string { return e.msg }
+
+// refusedSearch says whether the tracker refused what kamar asked, as it does with a search it does not take.
+func (e trackerStatus) refusedSearch() bool {
+	return e.Code == http.StatusBadRequest || e.Code == http.StatusUnprocessableEntity
 }
 
 // sentry reads the issues API that trackers compatible with Sentry have, the newest first seen first.
@@ -53,7 +66,16 @@ type sentry struct {
 }
 
 func (s sentry) Issues(ctx context.Context) ([]Issue, error) {
-	q := url.Values{"query": {s.t.Search()}, "sort": {"first_seen"}, "limit": {"50"}}
+	issues, _, err := s.read(ctx)
+	return issues, err
+}
+
+// read reads the tracker's issues, and says whether they came inside {"data": [...]}, as no Sentry sends them.
+func (s sentry) read(ctx context.Context) ([]Issue, bool, error) {
+	q := url.Values{"sort": {"first_seen"}, "limit": {"50"}}
+	if search := s.t.Search(); search != "" {
+		q.Set("query", search)
+	}
 	if s.t.Project != "" {
 		q.Set("project", s.t.Project)
 	}
@@ -62,7 +84,7 @@ func (s sentry) Issues(ctx context.Context) ([]Issue, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.t.URL, "/")+"/api/0/issues/?"+q.Encode(), nil)
 	if err != nil {
-		return nil, err
+		return nil, false, fix(FixTracker, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+s.token)
 	req.Header.Set("Accept", "application/json")
@@ -72,24 +94,61 @@ func (s sentry) Issues(ctx context.Context) ([]Issue, error) {
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", s.t.Name, err)
+		return nil, false, fmt.Errorf("%s: %w", s.t.Name, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", s.t.Name, err)
+		return nil, false, fmt.Errorf("%s: %w", s.t.Name, err)
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return nil, fmt.Errorf("%s does not take the token in %s: %d", s.t.Name, s.t.Token, resp.StatusCode)
+		return nil, false, fix(FixToken, trackerStatus{resp.StatusCode, fmt.Sprintf("%s does not take the token in %s: %d", s.t.Name, s.t.Token, resp.StatusCode)})
 	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("%s: reading its issues: %d %s", s.t.Name, resp.StatusCode, clip(strings.TrimSpace(string(data)), 200))
+		st := trackerStatus{resp.StatusCode, fmt.Sprintf("%s: reading its issues: %d %s", s.t.Name, resp.StatusCode, clip(strings.TrimSpace(string(data)), 200))}
+		if st.refusedSearch() {
+			return nil, false, fix(FixSearch, st)
+		}
+		return nil, false, st
 	}
 	issues, err := readIssues(data, strings.TrimSuffix(s.t.URL, "/"))
 	if err != nil {
-		return nil, fmt.Errorf("%s: its issues are not what kamar reads: %w", s.t.Name, err)
+		return nil, false, fix(FixTracker, fmt.Errorf("%s: its issues are not what kamar reads: %w", s.t.Name, err))
 	}
-	return issues, nil
+	return issues, strings.HasPrefix(strings.TrimSpace(string(data)), "{"), nil
+}
+
+// issues reads the latest issues of t, with token. A tracker of no kind is taken for Sentry and asked with Sentry's
+// search, unless it has its own; if it answers in another tracker's form, or refuses that search, kamar asks it again
+// without one, as a tracker of kind TrackerOther, and from then on while kamar runs.
+func (r *Runner) issues(ctx context.Context, t config.ErrorTracker, token string) ([]Issue, error) {
+	guess := t.Kind == "" && strings.TrimSpace(t.Query) == ""
+	id := t.Name + "\x00" + t.URL
+	r.mu.Lock()
+	other := r.other[id]
+	r.mu.Unlock()
+	if guess && !other {
+		issues, wrapped, err := sentry{t: t, token: token, http: r.HTTP}.read(ctx)
+		var st trackerStatus
+		if !wrapped && !(errors.As(err, &st) && st.refusedSearch()) {
+			return issues, err
+		}
+		r.mu.Lock()
+		if r.other == nil {
+			r.other = map[string]bool{}
+		}
+		r.other[id] = true
+		r.mu.Unlock()
+		r.say("error tracker %s is not Sentry: kamar asks it for its latest issues with no search", t.Name)
+	}
+	if guess {
+		t.Kind = config.TrackerOther
+	}
+	tr, err := NewTracker(t, token, r.HTTP)
+	if err != nil {
+		return nil, err
+	}
+	return tr.Issues(ctx)
 }
 
 // rawIssue is an issue as trackers send it. Sentry sends a list of them in camelCase, with its id and count as text, its
@@ -178,10 +237,10 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 	cfg := r.config()
 	t, ok := cfg.Tracker(g.Source)
 	if !ok {
-		return fmt.Errorf("kamar.yaml has no error tracker called %q", g.Source)
+		return fix(FixTracker, fmt.Errorf("kamar.yaml has no error tracker called %q", g.Source))
 	}
 	if len(g.Repos) == 0 {
-		return errors.New("it names no repository for the tasks of its errors")
+		return fix(FixGuard, errors.New("it names no repository for the tasks of its errors"))
 	}
 	source := g.Repos[0]
 	r.mu.Lock()
@@ -191,7 +250,7 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 	last, polled := r.polled[g.ID]
 	if polled && now.Sub(last) < t.Interval() {
 		r.mu.Unlock()
-		return nil
+		return errNotYet
 	}
 	r.polled[g.ID] = now
 	r.mu.Unlock()
@@ -200,13 +259,9 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 		token = r.Secrets(source)[t.Token]
 	}
 	if token == "" {
-		return fmt.Errorf("the repository has no secret %s with %s's token", t.Token, t.Name)
+		return fix(FixSecret, fmt.Errorf("the repository has no secret %s with %s's token", t.Token, t.Name))
 	}
-	tr, err := NewTracker(t, token, r.HTTP)
-	if err != nil {
-		return err
-	}
-	issues, err := tr.Issues(ctx)
+	issues, err := r.issues(ctx, t, token)
 	if err != nil {
 		return err
 	}

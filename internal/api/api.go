@@ -258,6 +258,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/guards/{id}/edit", s.tool("edit_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/switch", s.tool("switch_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/delete", s.tool("delete_guard", pathAndMaybe("id")))
+	paired("POST /api/alerts/retry", s.tool("retry_alert", body))
 	paired("POST /api/tasks/{id}/publish", s.doing(busy.Publish, s.tool("publish_task", path("id"))))
 	paired("POST /api/tasks/{id}/answer", s.tool("answer_task", pathAnd("id")))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))

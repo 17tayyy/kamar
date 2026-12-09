@@ -143,9 +143,36 @@ export interface Guard {
   days?: number;
   plan_percent?: number;
   problem?: string;
+  // stopped is the alert that stops it after it failed again and again, until the user sees to it.
+  stopped?: Alert;
   last?: GuardRun;
   runs?: GuardRun[];
   created: string;
+}
+
+// AlertFix is what the user can do about something kamar stopped trying: add the error tracker, the secret with its
+// token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, or look at the
+// error and try again.
+export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry";
+
+// Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
+// stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when.
+export interface Alert {
+  key: string;
+  kind: "guard";
+  ref?: string;
+  name?: string;
+  repo?: string;
+  fix: AlertFix;
+  why: string;
+  times: number;
+  since: string;
+  at: string;
+}
+
+// retryAlert has kamar try again what it stopped.
+export function retryAlert(key: string): Promise<unknown> {
+  return api("/alerts/retry", { key });
 }
 
 // GuardNotice is a time a guard went off in the last week, as the Inbox tells it.
@@ -636,6 +663,8 @@ export interface Status {
   asking_ok?: TaskLine[];
   // guard_notices are the times the guards went off in the last week, newest first.
   guard_notices?: GuardNotice[];
+  // alerts are what kamar stopped trying on its own after it failed again and again, until the user sees to it.
+  alerts?: Alert[];
   // librarian_runs are the times the librarian kept the brain in the last week, newest first.
   librarian_runs?: LibrarianRun[];
   ended_last_day: TaskLine[];

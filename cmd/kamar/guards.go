@@ -13,20 +13,24 @@ import (
 )
 
 type guardLine struct {
-	ID      string         `json:"id"`
-	Name    string         `json:"name"`
-	Kind    string         `json:"kind"`
-	Repos   []string       `json:"repos"`
-	Start   string         `json:"start"`
-	Cap     int            `json:"cap"`
-	Machine string         `json:"machine"`
-	On      bool           `json:"on"`
-	Source  string         `json:"source"`
-	Days    int            `json:"days"`
-	Plan    int            `json:"plan_percent"`
-	Problem string         `json:"problem"`
-	Last    *guardRunLine  `json:"last"`
-	Runs    []guardRunLine `json:"runs"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	Repos   []string `json:"repos"`
+	Start   string   `json:"start"`
+	Cap     int      `json:"cap"`
+	Machine string   `json:"machine"`
+	On      bool     `json:"on"`
+	Source  string   `json:"source"`
+	Days    int      `json:"days"`
+	Plan    int      `json:"plan_percent"`
+	Problem string   `json:"problem"`
+	Stopped *struct {
+		Times int       `json:"times"`
+		Since time.Time `json:"since"`
+	} `json:"stopped"`
+	Last *guardRunLine  `json:"last"`
+	Runs []guardRunLine `json:"runs"`
 }
 
 type guardRunLine struct {
@@ -80,6 +84,10 @@ func describeGuard(out io.Writer, g guardLine) {
 	fmt.Fprintln(out)
 	if g.Problem != "" {
 		fmt.Fprintf(out, "  cannot look: %s\n", g.Problem)
+	}
+	if g.Stopped != nil {
+		fmt.Fprintf(out, "  stopped: it failed %d times in a row since %s; once you fix it, edit it or turn it off and on to try again\n",
+			g.Stopped.Times, g.Stopped.Since.Local().Format("Jan 2 15:04"))
 	}
 	if g.Last != nil && len(g.Runs) == 0 {
 		fmt.Fprintf(out, "  last: %s\n", g.Last)
