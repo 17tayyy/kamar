@@ -1447,6 +1447,10 @@ span.lines {
   font-size: 12.5px;
 }
 
+.banner > svg {
+  flex: none;
+}
+
 .verdict {
   padding: 16px 18px;
   border-radius: 12px;
@@ -2747,6 +2751,22 @@ button.wb-card {
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 16px 12px;
+}
+
+.new-task-note {
+  padding: 0 16px 12px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.new-task-note a {
+  color: var(--text-2);
+  text-decoration: underline;
+}
+
+.pill:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .pill {

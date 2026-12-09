@@ -211,7 +211,10 @@ func TestEachConditionKeepsKamarFromMergingBySelf(t *testing.T) {
 			w.files = `[{"filename":"retry.go","status":"added","additions":10},{"filename":".github/workflows/ci.yml","status":"modified","additions":1}]`
 			w.watcher.Sync(context.Background())
 		}},
-		{"it adds a migration", Missing{Code: MissProtected, Detail: "internal/store/testdata/migrations.sha256"}, func(t *testing.T, w *safeWorld) {
+		{"it adds a migration its repository protects", Missing{Code: MissProtected, Detail: "internal/store/testdata/migrations.sha256"}, func(t *testing.T, w *safeWorld) {
+			// The paths of one repository, such as the sums of its migrations, are its own to name in kamar.yaml.
+			w.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src, AutoMerge: config.AutoMergeSafe,
+				AutoMergeProtected: []string{".github/**", "internal/store/testdata/migrations.sha256"}}}})
 			w.files = `[{"filename":"internal/store/testdata/migrations.sha256","status":"modified","additions":1}]`
 			w.watcher.Sync(context.Background())
 		}},

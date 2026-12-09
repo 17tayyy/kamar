@@ -10,7 +10,7 @@ import { Skeleton } from "../components/Skeleton";
 import { StatusIcon } from "../components/Status";
 import { later, toast } from "../components/Toast";
 import { Topbar } from "../components/Topbar";
-import { ago } from "../format";
+import { ago, whyText } from "../format";
 import { hiddenFromAgent } from "../claudeenv";
 import { gateSpec, parseGate, splitPaths } from "../gate";
 import { t, type Key } from "../i18n";
@@ -887,7 +887,7 @@ function RepoSuggestion({ r }: { r: RepoSetting }) {
       <>
         <div className="rp-suggest-what">
           <b>{t("repo.proposeTitle", { repo: r.name })}</b>
-          <div className="faint">{sg?.state === "failed" ? <span className="red">{t("suggest.failed", { why: sg.error || "" })}</span> : t("suggest.detectHint")}</div>
+          <div className="faint">{sg?.state === "failed" ? <span className="red">{t("suggest.failed", { why: whyText(sg.error) })}</span> : t("suggest.detectHint")}</div>
         </div>
         <div className="repo-suggest-acts">
           <button className="btn" onClick={detect}>

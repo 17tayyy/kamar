@@ -1,0 +1,38 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+)
+
+func TestRunSaysClaudeCodeIsNotInstalled(t *testing.T) {
+	for _, bin := range []string{filepath.Join(t.TempDir(), "claude"), "kamar-no-such-claude"} {
+		_, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "hi"})
+		if !errors.Is(err, ErrNotInstalled) || Unavailable(err) != ErrNotInstalled {
+			t.Errorf("%s: %v", bin, err)
+		}
+	}
+	// A folder that is gone is not a missing Claude Code.
+	bin, _ := fakeClaude(t, `cat "$(dirname "$0")/stream"`)
+	_, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: filepath.Join(t.TempDir(), "gone"), Prompt: "hi"})
+	if err == nil || Unavailable(err) != nil {
+		t.Errorf("a run in a folder that is gone: %v", err)
+	}
+}
+
+func TestRunSaysClaudeCodeIsNotSignedIn(t *testing.T) {
+	for _, text := range []string{"Not logged in · Please run /login", "Invalid API key · Please run /login"} {
+		bin, _ := fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":true,"result":"`+text+`","session_id":"s-1","num_turns":1}'`)
+		res, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "hi"})
+		if !errors.Is(err, ErrSignedOut) || Unavailable(err) != ErrSignedOut || res.Text != text || res.SessionID != "s-1" {
+			t.Errorf("%q: %+v, %v", text, res, err)
+		}
+	}
+	// An agent that only speaks of signing in, with no error, is no signed-out Claude Code.
+	bin, _ := fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"The page asks you: please run /login","session_id":"s-1","num_turns":4}'`)
+	if _, err := (Runner{Binary: bin}).Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "hi"}); err != nil {
+		t.Errorf("an agent that answered: %v", err)
+	}
+}

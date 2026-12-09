@@ -109,6 +109,9 @@ type Server struct {
 	// Watching, when set, says whether a session has a kamar watch running, for the tools that hand it a task to
 	// remind it to start one when it has none.
 	Watching func(session string) bool
+	// GitHub, when set, says whether kamar reaches GitHub: a task that does not say whether it wants a pull request
+	// wants one only then, since without GitHub there is nowhere to open it.
+	GitHub func() bool
 	// Data is kamar's data folder, where the evidence of tasks' trials is, and Address, when set, where the user opens
 	// kamar, for the evidence's links.
 	Data    string

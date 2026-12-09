@@ -1,6 +1,7 @@
 import { Check, ScanSearch, Settings2, X } from "lucide-react";
 import { useState } from "react";
 import { api, changed } from "../api";
+import { whyText } from "../format";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { Markdown } from "./Markdown";
@@ -13,6 +14,8 @@ export interface Suggestion {
   verify?: string;
   notes?: string;
   error?: string;
+  // blocked says it failed because Claude Code is not installed or not signed in, which error says how to fix.
+  blocked?: boolean;
   at: string;
 }
 
@@ -44,6 +47,43 @@ export function SetupSuggestion({ s, onAdjust }: { s: SuggestionLine; onAdjust?:
         <div className="suggest-head">
           <ScanSearch size={15} className="suggest-icon pulse-soft" />
           <span>{t("suggest.reading", { repo: s.repo })}</span>
+        </div>
+      </div>
+    );
+  // Claude Code could not read the repository, missing or signed out: the card says how to fix it and asks again.
+  if (s.state === "failed")
+    return (
+      <div className="card suggest">
+        <div className="suggest-head">
+          <ScanSearch size={15} className="suggest-icon" />
+          <span>
+            <b>{t("suggest.blocked", { repo: s.repo })}</b>
+          </span>
+        </div>
+        <div className="suggest-body">
+          <p>{whyText(s.error)}</p>
+        </div>
+        <div className="suggest-foot">
+          <button className="btn quiet" disabled={busy} onClick={() => decideSuggestion(s.source, "dismiss")}>
+            <X size={13} /> {t("suggest.dismiss")}
+          </button>
+          <span className="spacer" />
+          <button
+            className="btn primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await api("/settings/repos/detect", { source: s.source });
+                changed();
+              } catch (e) {
+                toast((e as Error).message, { kind: "error" });
+              }
+              setBusy(false);
+            }}
+          >
+            <ScanSearch size={13} /> {t("suggest.again")}
+          </button>
         </div>
       </div>
     );

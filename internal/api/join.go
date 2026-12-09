@@ -106,6 +106,8 @@ func (s *Server) startJoin(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{
 		"command": "curl -fsSL" + headers + " " + shellQuote(url) + " | sh",
 		"expires": time.Now().Add(joinFor),
+		// access says the command carries the Access key of the user's computers, which the app warns of.
+		"access": headers != "",
 	})
 }
 

@@ -127,16 +127,24 @@ notify:
   `kamar guard add|edit|on|off|show|rm`; and the `*_guard` tools of `kamar mcp`. Error
   trackers go in `kamar.yaml`, or in Settings, Error trackers; kamar asks them every few
   minutes, as their webhooks may not reach a server behind a login, with the issues API of
-  trackers compatible with Sentry, and reads their token from a secret of the repository:
+  trackers compatible with Sentry, and reads their token from a secret of the repository. Its
+  kind sets the search kamar asks unless it has its own: `is:unresolved` for `sentry`, none for
+  `other`; with no kind, kamar asks Sentry's and, if the tracker answers as another does or
+  refuses it, asks with none from then on:
 
   ```yaml
   error_trackers:
     - name: production
+      kind: other              # sentry, or another tracker with Sentry's issues API
       url: https://errors.example.com
       token: ERRORS_TOKEN      # a secret of the repository the guard's tasks work on
-      project: "1"             # optional, as are environment, query (is:unresolved) and every (5m)
+      project: "1"             # optional, as are environment, query and every (5m)
       environment: production
   ```
+
+  A guard that fails three times in a row over an hour, such as one whose tracker does not take
+  its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
+  you try it again there, edit it, or turn it off and on.
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
   command, on the server and on your computers alike; nothing else reaches them. Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
@@ -420,6 +428,26 @@ while the browser is idle. It comes with the files that match `diff.generated` c
 default lockfiles, snapshots, minified, vendored and built files), and any file of more than
 `diff.fold_lines` lines of diff (600 by default, 0 for none) behind a button; Settings,
 Appearance changes both.
+
+### Kamar's own repository
+
+A pull request merged on its own (`automerge: safe`) may not touch the files of any
+repository's CI and deploy: `.github/**`, `.gitlab-ci.yml`, `.circleci/**` and
+`scripts/deploy*`. A repository names its own paths in `automerge_protected`, which replaces
+those. A kamar that works on this repository names, in its `kamar.yaml`, where kamar keeps its
+secrets and its Access and the sums of its published migrations:
+
+```yaml
+repos:
+  - source: <this repository>
+    automerge: safe
+    automerge_protected:
+      - .github/**
+      - scripts/deploy*
+      - internal/vault/**
+      - internal/access/**
+      - internal/store/testdata/migrations.sha256
+```
 
 ### Deploying the server
 

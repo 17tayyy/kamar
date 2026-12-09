@@ -84,6 +84,15 @@ func init() {
 			run:         switchGuard,
 		},
 		tool{
+			Name:  "retry_alert",
+			Title: "Try again what kamar stopped",
+			Description: "Clear an alert: something of kamar's that runs on its own, such as a guard, failed again and again and kamar stopped " +
+				"trying it; this has kamar try it again now. The alerts are in the status, under alerts. Only when the user asks, once they saw to its cause.",
+			InputSchema: object([]string{"key"}, map[string]any{"key": str("The alert's key, as the status gives it, such as guard:<id>.")}),
+			Annotations: idempotent,
+			run:         retryAlert,
+		},
+		tool{
 			Name:        "delete_guard",
 			Title:       "Remove a guard",
 			Description: "Remove a guard and its history; the tasks it made stay. Only when the user asks.",
@@ -97,18 +106,20 @@ func init() {
 // guardView is a guard as the user reads it: its repositories as owner/name, and the plan's threshold its tasks never
 // pass.
 type guardView struct {
-	ID      string         `json:"id"`
-	Name    string         `json:"name"`
-	Kind    string         `json:"kind"`
-	Repos   []string       `json:"repos"`
-	Start   string         `json:"start"`
-	Cap     int            `json:"cap,omitempty"`
-	Machine string         `json:"machine"`
-	On      bool           `json:"on"`
-	Source  string         `json:"source,omitempty"`
-	Days    int            `json:"days,omitempty"`
-	Plan    int            `json:"plan_percent,omitempty"`
-	Problem string         `json:"problem,omitempty"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	Repos   []string `json:"repos"`
+	Start   string   `json:"start"`
+	Cap     int      `json:"cap,omitempty"`
+	Machine string   `json:"machine"`
+	On      bool     `json:"on"`
+	Source  string   `json:"source,omitempty"`
+	Days    int      `json:"days,omitempty"`
+	Plan    int      `json:"plan_percent,omitempty"`
+	Problem string   `json:"problem,omitempty"`
+	// Stopped is the alert that stops it after it failed again and again, until the user sees to it.
+	Stopped *store.Alert   `json:"stopped,omitempty"`
 	Last    *guardRunView  `json:"last,omitempty"`
 	Runs    []guardRunView `json:"runs,omitempty"`
 	Created time.Time      `json:"created"`
@@ -162,6 +173,7 @@ func (s *Server) guardView(ctx context.Context, g store.Guard, runs int) (guardV
 	}
 	if g.On {
 		v.Problem, _, _ = s.Store.Flag(guard.Problem(g.ID))
+		v.Stopped, _ = s.Store.AlertOf(guard.AlertKey(g.ID))
 	}
 	list, err := s.Store.GuardRuns(g.ID, max(runs, 1))
 	if err != nil {
@@ -347,6 +359,10 @@ func editGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err := s.Store.UpdateGuard(g); err != nil {
 		return nil, err
 	}
+	// A change may be what the guard needed: it looks again.
+	if _, err := s.Store.ClearAlert(guard.AlertKey(g.ID)); err != nil {
+		return nil, err
+	}
 	return s.guardView(ctx, g, 1)
 }
 
@@ -376,6 +392,9 @@ func deleteGuard(ctx context.Context, s *Server, args json.RawMessage) (any, err
 		return nil, err
 	}
 	if err := s.Store.DeleteGuard(g.ID); err != nil {
+		return nil, err
+	}
+	if _, err := s.Store.ClearAlert(guard.AlertKey(g.ID)); err != nil {
 		return nil, err
 	}
 	return map[string]any{"id": g.ID, "removed": true}, nil
@@ -412,6 +431,49 @@ func (s *Server) guardNotices(ctx context.Context, since time.Time) ([]guardNoti
 			continue
 		}
 		out = append(out, guardNotice{guardRunView: s.guardRunView(r), Guard: g.ID, Name: g.Name, Kind: g.Kind, Days: g.Days})
+	}
+	return out, nil
+}
+
+func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Key string `json:"key"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	was, err := s.Store.AlertOf(a.Key)
+	if err != nil {
+		return nil, err
+	}
+	if was == nil {
+		return nil, fmt.Errorf("no alert %q: what it named runs already", a.Key)
+	}
+	if was.Kind == store.AlertGuard {
+		if _, err := s.guard(ctx, was.Ref); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := s.Store.ClearAlert(a.Key); err != nil {
+		return nil, err
+	}
+	return map[string]any{"key": a.Key, "cleared": true}, nil
+}
+
+// alerts are the alerts raised, of the guards of the server's project.
+func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
+	all, err := s.Store.Alerts()
+	if err != nil {
+		return nil, err
+	}
+	out := []store.Alert{}
+	for _, a := range all {
+		if a.Kind == store.AlertGuard {
+			if _, err := s.guard(ctx, a.Ref); err != nil {
+				continue
+			}
+		}
+		out = append(out, a)
 	}
 	return out, nil
 }

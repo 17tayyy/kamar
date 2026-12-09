@@ -191,7 +191,7 @@ var tools = []tool{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
-			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true."},
+			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not."},
 			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers, which " +
 				"runs it when it is on. Default the one kamar's settings give."),
 			"start": map[string]any{"type": "boolean", "description": "Start it at once. Default false: it goes to the backlog, " +
@@ -649,7 +649,9 @@ type statusView struct {
 	// Asking are the tasks scheduled tasks and guards made that wait for the user's OK to start.
 	Asking []taskLine `json:"asking_ok,omitempty"`
 	// Guarded are the times the guards went off in the last week, newest first.
-	Guarded   []guardNotice  `json:"guard_notices,omitempty"`
+	Guarded []guardNotice `json:"guard_notices,omitempty"`
+	// Alerts are what kamar stopped trying on its own after it failed again and again, until the user sees to it.
+	Alerts    []store.Alert  `json:"alerts,omitempty"`
 	Ended     []taskLine     `json:"ended_last_day"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
@@ -899,6 +901,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return v.short(a.Whole), nil
 	}
 	if v.Guarded, err = s.guardNotices(ctx, now.Add(-7*24*time.Hour)); err != nil {
+		return nil, err
+	}
+	if v.Alerts, err = s.alerts(ctx); err != nil {
 		return nil, err
 	}
 	shelves := s.shelves(ctx)
@@ -1376,8 +1381,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if base == "" {
 		base = r.Base
 	}
+	wantsPR := a.PR == nil || *a.PR
+	if a.PR == nil && s.GitHub != nil && !s.GitHub() {
+		wantsPR = false
+	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: a.PR == nil || *a.PR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
+		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
@@ -1727,6 +1736,10 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		return nil
 	case r.Worktree.Dir == "":
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID)
+	case r.NeedsHuman && agent.Said(r.Why):
+		// Claude Code could not run, missing or signed out: once the user fixed it, the task starts again in its
+		// worktree, or goes on in the session a round before left.
+		return nil
 	case !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }):
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
 	}

@@ -158,6 +158,8 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
         summary: w.proposal.items.map((i) => `${i.kind}: ${firstLine(i.task || i.note || i.path || "")}`).join("; "),
       };
     case "setup":
+      if (w.setup.state === "failed")
+        return { ...base, title: "setup of " + w.setup.repo, why: "Claude Code could not read the repository to propose its setup: " + (w.setup.error || "") };
       return { ...base, title: "setup of " + w.setup.repo, facts: (w.setup.gates || []).map((g) => "check: " + g.name) };
     case "chat":
       return { ...base, title: w.chat.title, why: "a conversation with Claude Code waits for the user's answer, in the chat" };
