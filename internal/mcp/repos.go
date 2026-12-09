@@ -92,6 +92,9 @@ type repoProposal struct {
 	Verify string              `json:"verify,omitempty"`
 	Notes  string              `json:"notes,omitempty"`
 	Error  string              `json:"error,omitempty"`
+	// Blocked says Claude Code could not read the repository, not installed or not signed in, as Error says with how to
+	// fix it; the proposal waits for the user in the inbox.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 type repoSettings struct {
@@ -114,7 +117,7 @@ func (s *Server) settingsOf(ctx context.Context, rp config.Repo) repoSettings {
 		v.Gates = append(v.Gates, repoGate{Name: g.Name, Command: strings.TrimSpace(g.Command), Paths: g.Paths, Spec: rp.Gates[i]})
 	}
 	if sg, ok := repos.SuggestionOf(s.Store, rp.Source); ok && sg.Pending() {
-		v.Proposal = &repoProposal{State: sg.State, Setup: sg.Setup, Gates: sg.Gates, Verify: sg.Verify, Notes: sg.Notes, Error: sg.Error}
+		v.Proposal = &repoProposal{State: sg.State, Setup: sg.Setup, Gates: sg.Gates, Verify: sg.Verify, Notes: sg.Notes, Error: sg.Error, Blocked: sg.Blocked}
 	}
 	return v
 }

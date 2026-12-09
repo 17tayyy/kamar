@@ -9,6 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -147,6 +150,49 @@ type Runner struct {
 // ErrNoResult marks a run that ended without its result event.
 var ErrNoResult = errors.New("claude ended without a result")
 
+// ErrNotInstalled marks a run that could not start because Claude Code is not on kamar's PATH, and ErrSignedOut one
+// that Claude Code ended at once because it has no account signed in. Neither is the task's fault, nor goes away by
+// running it again: a person fixes it, as their text says.
+var (
+	ErrNotInstalled = errors.New("Claude Code is not installed: kamar cannot find claude on its PATH; install it with " +
+		"curl -fsSL https://claude.ai/install.sh | bash, make sure claude is on the PATH kamar runs with, and try again")
+	ErrSignedOut = errors.New("Claude Code is not signed in: run claude and sign in with /login, with the account whose " +
+		"plan kamar's agents use, and try again")
+)
+
+// Unavailable is ErrNotInstalled or ErrSignedOut when err is one of them, and nil otherwise: why Claude Code could not
+// run at all, in words that say how to fix it.
+func Unavailable(err error) error {
+	for _, e := range []error{ErrNotInstalled, ErrSignedOut} {
+		if errors.Is(err, e) {
+			return e
+		}
+	}
+	return nil
+}
+
+// Said says why is what ErrNotInstalled or ErrSignedOut say, as a task that stopped for one keeps it.
+func Said(why string) bool {
+	return why != "" && (why == ErrNotInstalled.Error() || why == ErrSignedOut.Error())
+}
+
+// notFound says err is that the program at path, or by its name on the PATH, does not exist; not that the folder the
+// run starts in is gone, which starting it says in the same words.
+func notFound(err error, path string) bool {
+	if errors.Is(err, exec.ErrNotFound) {
+		return true
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	_, serr := os.Stat(path)
+	return errors.Is(serr, fs.ErrNotExist)
+}
+
+// signedOutText is what Claude Code answers, as an error result, when it has no account to run with, such as "Not
+// logged in · Please run /login" or "Invalid API key · Please run /login".
+var signedOutText = regexp.MustCompile(`(?i)^\s*(not logged in|invalid api key)\b|please run /login\s*$`)
+
 // Run runs the spec until Claude Code ends or ctx does. A run that ends with an error result, such as running out of
 // turns, returns that result and no error; a run cut short before its result returns ctx's error, with the session it
 // started, to go on in.
@@ -178,6 +224,9 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	proc.OwnGroup(cmd)
 	start := time.Now()
 	if err := proc.Start(cmd); err != nil {
+		if notFound(err, cmd.Path) {
+			return Result{}, fmt.Errorf("%w (%v)", ErrNotInstalled, err)
+		}
 		return Result{}, err
 	}
 	stopped, resulted := make(chan struct{}), make(chan struct{})
@@ -230,6 +279,8 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	res.Duration = time.Since(start)
 	res.limited(found, time.Now())
 	switch {
+	case found && res.IsError && !res.Limited && signedOutText.MatchString(res.Text):
+		return res, ErrSignedOut
 	case found && early.Load():
 		return res, nil
 	case cut.Load():
