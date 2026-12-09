@@ -40,9 +40,26 @@ func (m MergeChecked) Passed() bool {
 	return len(m.Conflicts) == 0 && (m.Setup == nil || m.Setup.OK) && gates.Passed(m.Gates)
 }
 
+// OutOfMemory names the setup or the gates the kernel killed for going over the memory limit kamar holds the processes of
+// its tasks to, none when it killed none: such a check did not fit, and says nothing of the pull request.
+func (m MergeChecked) OutOfMemory() []string {
+	var names []string
+	if m.Setup != nil && m.Setup.OutOfMemory {
+		names = append(names, m.Setup.Gate.Name)
+	}
+	for _, o := range m.Gates {
+		if o.OutOfMemory {
+			names = append(names, o.Gate.Name)
+		}
+	}
+	return names
+}
+
 // CheckMerged runs a pull request's gates on its head merged into its base as kamar's clone, fetched now, has it,
 // without an agent: in a worktree of its own, which it removes after. The gates it runs are those the merge touches,
-// on either side, and they run in this computer's heavy turn, as a task's do.
+// on either side, and they run in this computer's heavy turn, as a task's do. The setup and the gates run as a task's
+// do too: in kamar's slice, held to the memory limit of the tasks' processes when there is one, with their
+// oom_score_adj, out of kamar's own memory.
 func (f Factory) CheckMerged(ctx context.Context, c MergeCheck) (MergeChecked, error) {
 	var out MergeChecked
 	dir := repo.CloneDir(f.Data, c.Source)

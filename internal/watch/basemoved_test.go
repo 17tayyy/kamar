@@ -555,3 +555,71 @@ func TestWhatTheGatesFoundIsLeftWhenTheTaskOrItsPullRequestMovedOnMeanwhile(t *t
 		})
 	}
 }
+
+// A check whose gate the kernel killed for going over the memory limit of the tasks' processes did not fit: it says
+// nothing of the pull request, which is left unchecked, with no stale checks nor round, and kamar says so.
+func TestACheckWhoseGateRanOutOfMemoryLeavesThePullRequestUncheckedWithNoRound(t *testing.T) {
+	for _, what := range []string{"gate", "setup"} {
+		t.Run(what, func(t *testing.T) {
+			m := newMovedWorld(t)
+			m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+			// #9 breaks #7, but its check runs out of memory before it can tell.
+			m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+			tip := git(t, m.src, "rev-parse", "main")
+			killed := "vet"
+			m.watcher.checkMerge = func(ctx context.Context, c factory.MergeCheck) (factory.MergeChecked, error) {
+				res, err := m.watcher.Factory.CheckMerged(ctx, c)
+				if what == "setup" {
+					killed = "setup"
+					res.Setup = &gates.Outcome{Gate: gates.Gate{Name: "setup", Command: "npm ci"}, ExitCode: 137, OutOfMemory: true}
+					res.Gates = nil
+					return res, err
+				}
+				for i := range res.Gates {
+					res.Gates[i].OK, res.Gates[i].ExitCode, res.Gates[i].OutOfMemory = false, 137, true
+				}
+				return res, err
+			}
+
+			task := m.follow(t)
+			if task.State != store.Done || task.Reply != "" {
+				t.Errorf("the task goes on for a check that did not fit: %s %q", task.State, task.Reply)
+			}
+			if replies, _ := m.store.RepliesOf(m.taskID); len(replies) != 0 {
+				t.Errorf("replies = %+v", replies)
+			}
+			for _, flag := range []string{"basefix:" + m.taskID, StaleChecks("acme/api", 7), BasePending("acme/api", 7)} {
+				if v, _, _ := m.store.Flag(flag); v != "" {
+					t.Errorf("%s = %q", flag, v)
+				}
+			}
+			if checked, _, _ := m.store.Flag(BaseChecked("acme/api", 7)); checked == "" {
+				t.Errorf("#7's check does not end: the next look would run it out of memory again")
+			}
+			if method, _, _ := m.store.Flag(AutoMerge("acme/api", 7)); method != "squash" {
+				t.Errorf("#7 no longer merges as asked: %q", method)
+			}
+			p, _ := m.store.GetPull("acme/api", 7)
+			if v := Assess(m.store, m.repo, p); slices.Contains(v.Missing, Missing{Code: MissChecks, Detail: "stale"}) {
+				t.Errorf("automerge says #7's checks are stale: %+v", v)
+			}
+			said := strings.Join(*m.said, "\n")
+			want := "acme/api#7 could not be checked merged into main as it is now (" + tip[:7] + "), after #9: " + killed +
+				" did not fit in the memory limit of the tasks' processes, and the kernel killed it"
+			if !strings.Contains(said, want) {
+				t.Errorf("kamar does not say %q:\n%s", want, said)
+			}
+			if strings.Contains(said, "stale") || strings.Contains(said, "goes on") {
+				t.Errorf("kamar says the check found something:\n%s", said)
+			}
+			t.Logf("kamar said:\n%s", said)
+
+			// The next look, with no new merge, does not run it again.
+			m.watcher.checkMerge = func(context.Context, factory.MergeCheck) (factory.MergeChecked, error) {
+				t.Errorf("#7 is checked again with no new merge")
+				return factory.MergeChecked{}, nil
+			}
+			m.follow(t)
+		})
+	}
+}
