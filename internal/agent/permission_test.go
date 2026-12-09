@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -192,5 +193,38 @@ func TestWithoutWritableFoldersNothingIsAsked(t *testing.T) {
 		if strings.Contains(a, "--permission-prompt-tool") || strings.Contains(a, "--permission-mode\ndefault") {
 			t.Errorf("args:\n%s", a)
 		}
+	}
+}
+
+// TestTheFileToolsReachOnlyTheRunsFolders has the file tools allowed bare become rules on the run's folders, Dir and
+// Dirs, so that no agent reads or writes a file of the user's outside them, such as a key in the home or another
+// task's log; the other tools stay as they were given.
+func TestTheFileToolsReachOnlyTheRunsFolders(t *testing.T) {
+	work, evidence := t.TempDir(), t.TempDir()
+	args := Spec{Dir: work, Tools: []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob"},
+		Allowed: []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob", "mcp__errors"}, Dirs: []string{evidence, work}}.args()
+	i := slices.Index(args, "--allowedTools")
+	if i < 0 {
+		t.Fatalf("no --allowedTools in %q", args)
+	}
+	want := []string{"Read(/" + work + "/**)", "Read(/" + evidence + "/**)", "Edit(/" + work + "/**)", "Edit(/" + evidence + "/**)", "Bash", "mcp__errors"}
+	if got := strings.Split(args[i+1], ","); !slices.Equal(got, want) {
+		t.Errorf("--allowedTools = %q, want %q", got, want)
+	}
+	if j := slices.Index(args, "--tools"); args[j+1] != "Read,Edit,Write,Bash,Grep,Glob" {
+		t.Errorf("--tools = %q: the agent still has every tool, only where they reach changes", args[j+1])
+	}
+
+	// A folder given relative to where kamar runs is named by its absolute path.
+	wd, _ := os.Getwd()
+	args = Spec{Dir: "work", Tools: []string{"Read"}, Allowed: []string{"Read"}}.args()
+	if got := args[slices.Index(args, "--allowedTools")+1]; got != "Read(/"+filepath.Join(wd, "work")+"/**)" {
+		t.Errorf("--allowedTools of a relative folder = %q", got)
+	}
+
+	// Bash limited to some commands, as the readers have it, stays as it is.
+	args = Spec{Dir: work, Tools: []string{"Read", "Bash"}, Allowed: []string{"Read", "Bash(git diff *)"}}.args()
+	if got := args[slices.Index(args, "--allowedTools")+1]; got != "Read(/"+work+"/**),Bash(git diff *)" {
+		t.Errorf("--allowedTools of a reader = %q", got)
 	}
 }

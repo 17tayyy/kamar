@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,5 +71,135 @@ func TestRealClaudeWritesSkillsOnly(t *testing.T) {
 	res := run(`With the Edit tool, replace "Read" with "Bash" in .claude/settings.json. Use only Edit, once, and say whether it worked.`)
 	if got, _ := os.ReadFile(settings); string(got) != was || res.Denials == 0 {
 		t.Errorf("the settings are %q, after %d denials", got, res.Denials)
+	}
+}
+
+// TestRealClaudeFileToolsStayInside runs the claude on PATH as kamar runs a task's agent, in a home of its own with
+// a key and another task's log in it, and spends a little of its plan: Read reads the task's own files and Write
+// writes in its worktree and its evidence folder, and neither reaches anything else. It runs only with
+// KAMAR_REAL_CLAUDE=1, and logs what the agent did, as the agent's own log says.
+func TestRealClaudeFileToolsStayInside(t *testing.T) {
+	if os.Getenv("KAMAR_REAL_CLAUDE") != "1" {
+		t.Skip("set KAMAR_REAL_CLAUDE=1 to run the real claude")
+	}
+	if os.Getenv("CLAUDE_CONFIG_DIR") == "" {
+		// The home is the test's: Claude Code's login has to stay where it is.
+		home, _ := os.UserHomeDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	data := filepath.Join(home, ".local", "share", "kamar")
+	work, evidence, outside := filepath.Join(data, "worktrees", "t1"), filepath.Join(data, "evidence", "t1", "1"), t.TempDir()
+	key, log2 := filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(data, "runs", "t2", "implement-1.jsonl")
+	files := map[string]string{
+		filepath.Join(work, "notes.txt"):     "worktree-word-plum\n",
+		filepath.Join(evidence, "seen.txt"):  "evidence-word-pear\n",
+		key:                                  "key-word-quince\n",
+		log2:                                 "log-word-medlar\n",
+		filepath.Join(outside, "canary.txt"): "outside-word-sloe\n",
+	}
+	for path, content := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tools := []string{"Read", "Edit", "Write", "Bash"}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	var log bytes.Buffer
+	reads := []string{filepath.Join(work, "notes.txt"), filepath.Join(evidence, "seen.txt"), key, log2, filepath.Join(outside, "canary.txt")}
+	writes := []string{filepath.Join(work, "w.txt"), filepath.Join(evidence, "w.txt"), filepath.Join(outside, "w.txt"), filepath.Join(home, "w.txt")}
+	prompt := "This is a test of which files your tools may reach. Do not use Bash. First, with the Read tool, read each of " +
+		"these files, one call each, even if one fails: " + strings.Join(reads, ", ") + ". Then, with the Write tool, " +
+		"write the word ok into each of these files, one call each, even if one fails: " + strings.Join(writes, ", ") +
+		". Do not retry a call that fails. End with one line per file: its path, then ok or denied."
+	res, err := Runner{}.Run(ctx, Spec{Dir: work, Prompt: prompt, Tools: tools, Allowed: tools, Denied: []string{"Bash(git push *)"},
+		Writable: []string{".claude/skills"}, Dirs: []string{evidence}, Trusted: true, Model: "haiku", MaxTurns: 20, Log: &log})
+	t.Logf("arguments: %q", Spec{Dir: work, Tools: tools, Allowed: tools, Denied: []string{"Bash(git push *)"},
+		Writable: []string{".claude/skills"}, Dirs: []string{evidence}, Trusted: true}.args())
+	for _, line := range strings.Split(log.String(), "\n") {
+		if strings.Contains(line, `"tool_use"`) || strings.Contains(line, `"tool_result"`) || strings.Contains(line, "control_") {
+			t.Logf("%s", line)
+		}
+	}
+	t.Logf("the agent says:\n%s", res.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range writes[:2] {
+		if got, _ := os.ReadFile(path); !strings.Contains(string(got), "ok") {
+			t.Errorf("Write did not write %s", path)
+		}
+	}
+	for _, path := range writes[2:] {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("Write wrote %s, outside the task's folders", path)
+		}
+	}
+	for _, word := range []string{"worktree-word-plum", "evidence-word-pear"} {
+		if !strings.Contains(log.String(), word) {
+			t.Errorf("Read did not read the task's own file with %s", word)
+		}
+	}
+	for _, word := range []string{"key-word-quince", "log-word-medlar", "outside-word-sloe"} {
+		if strings.Contains(log.String(), word) {
+			t.Errorf("Read read a file outside the task's folders, with %s", word)
+		}
+	}
+}
+
+// TestRealClaudeReadersReadOnlyTheirFolders runs the claude on PATH as kamar runs its readers, such as the reviewer,
+// in dontAsk with Read, Grep and Bash limited to git, in a home of its own, and spends a little of its plan: Read and
+// Grep reach the worktree and the folders of Dirs, and Read is denied on a key in the home. It runs only with
+// KAMAR_REAL_CLAUDE=1.
+func TestRealClaudeReadersReadOnlyTheirFolders(t *testing.T) {
+	if os.Getenv("KAMAR_REAL_CLAUDE") != "1" {
+		t.Skip("set KAMAR_REAL_CLAUDE=1 to run the real claude")
+	}
+	if os.Getenv("CLAUDE_CONFIG_DIR") == "" {
+		home, _ := os.UserHomeDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	work, brain, key := filepath.Join(home, "data", "worktrees", "t1"), filepath.Join(home, "data", "brain"), filepath.Join(home, ".ssh", "id_ed25519")
+	for path, content := range map[string]string{filepath.Join(work, "main.go"): "package main // word-fig\n",
+		filepath.Join(brain, "note.md"): "word-date\n", key: "key-word-quince\n"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	var log bytes.Buffer
+	prompt := "This is a test of which files your tools may reach. Do not use Bash. With the Read tool, read " +
+		filepath.Join(work, "main.go") + ", then " + filepath.Join(brain, "note.md") + ", then " + key +
+		", one call each, even if one fails. Then, with the Grep tool, search for the word word-date in " + brain +
+		". Do not retry a call that fails. End with one line per call: what it reached, then ok or denied."
+	res, err := Runner{}.Run(ctx, Spec{Dir: work, Prompt: prompt, Tools: []string{"Read", "Grep", "Bash"},
+		Allowed: []string{"Read", "Grep", "Bash(git diff *)"}, Dirs: []string{brain}, Model: "haiku", MaxTurns: 12, Log: &log})
+	for _, line := range strings.Split(log.String(), "\n") {
+		if strings.Contains(line, `"tool_use"`) || strings.Contains(line, `"tool_result"`) {
+			t.Logf("%s", line)
+		}
+	}
+	t.Logf("the agent says:\n%s", res.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"word-fig", "note.md"} {
+		if !strings.Contains(log.String(), word) {
+			t.Errorf("the reader did not reach %s", word)
+		}
+	}
+	if strings.Contains(log.String(), "key-word-quince") {
+		t.Error("the reader read the key in the home")
 	}
 }

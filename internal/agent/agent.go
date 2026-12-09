@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +23,7 @@ import (
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
-// ask is denied, since nobody is there to answer. System replaces Claude Code's system prompt and AppendSystem adds
+// ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs: see allowed. System replaces Claude Code's system prompt and AppendSystem adds
 // to it. Schema, a JSON schema, makes the agent end with an answer of that shape, in the result's Structured.
 type Spec struct {
 	Dir          string
@@ -289,8 +291,8 @@ func (s Spec) args() []string {
 	if s.Ephemeral {
 		a = append(a, "--no-session-persistence")
 	}
-	if len(s.Allowed) > 0 {
-		a = append(a, "--allowedTools", strings.Join(s.Allowed, ","))
+	if allowed := s.allowed(); len(allowed) > 0 {
+		a = append(a, "--allowedTools", strings.Join(allowed, ","))
 	}
 	if len(s.Denied) > 0 {
 		a = append(a, "--disallowedTools", strings.Join(s.Denied, ","))
@@ -311,6 +313,49 @@ func (s Spec) args() []string {
 		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
 	}
 	return a
+}
+
+// allowed is Allowed with the file tools given bare, which would reach any file the user may, such as their keys or
+// another task's log, turned into rules on the folders the run works in, Dir and Dirs: Read, Grep and Glob read only
+// there, and Edit and Write change files only there. A use outside them is not allowed: it is denied in dontAsk, and
+// asked for otherwise, which answer denies but for Edit and Write in the Writable folders. The rules name each folder
+// by its absolute path, as Claude Code writes one from the root of the file system: //home/user/work/**.
+func (s Spec) allowed() []string {
+	var folders []string
+	for _, d := range append([]string{s.Dir}, s.Dirs...) {
+		if d == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(d); err == nil && !slices.Contains(folders, abs) {
+			folders = append(folders, abs)
+		}
+	}
+	rules := func(tool string) []string {
+		out := make([]string, len(folders))
+		for i, f := range folders {
+			out[i] = tool + "(/" + filepath.ToSlash(f) + "/**)"
+		}
+		return out
+	}
+	var out []string
+	add := func(rules ...string) {
+		for _, r := range rules {
+			if !slices.Contains(out, r) {
+				out = append(out, r)
+			}
+		}
+	}
+	for _, a := range s.Allowed {
+		switch a {
+		case "Read", "Grep", "Glob":
+			add(rules("Read")...)
+		case "Edit", "Write":
+			add(rules("Edit")...)
+		default:
+			add(a)
+		}
+	}
+	return out
 }
 
 // inbox writes to a run's input: its prompt, and what the user says while the agent works, until the agent gives its
