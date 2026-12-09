@@ -102,7 +102,11 @@ func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher)
 	if public && !r.Public {
 		return github.Opened{}, "", ErrMadePrivate
 	}
-	if !pushed(ctx, r, p) {
+	if pushed(ctx, r, p) {
+		// The branch went out already, as when only opening its pull request failed: the scan only says what the pull
+		// request has to, and a worktree that is not here leaves the report's as it was.
+		_ = ScanBranch(ctx, &r)
+	} else {
 		if err := CheckPatch(ctx, &r); err != nil {
 			return github.Opened{}, "", PushFailed{Branch: r.Worktree.Branch, Err: err}
 		}

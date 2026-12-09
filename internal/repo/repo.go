@@ -665,6 +665,17 @@ func (w Worktree) Patch(ctx context.Context) (string, error) {
 	return git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", w.Base+"...HEAD")
 }
 
+// CommitMark starts, in CommitPatches, the diff of each commit, followed by its short hash.
+const CommitMark = "kamar-commit "
+
+// CommitPatches are the diffs of each commit the branch has over its base, oldest first, with no lines of context and
+// the paths unquoted, each after a line of CommitMark and the commit's short hash: what a push of the branch takes to
+// the remote's history, line added by line added, even what a later commit took out again. Merges show no diff.
+func (w Worktree) CommitPatches(ctx context.Context) (string, error) {
+	return git(ctx, w.Dir, "-c", "core.quotePath=false", "log", "--reverse", "-p", "--unified=0", "--no-color", "--no-ext-diff",
+		"-M", "--format="+CommitMark+"%h", w.Base+"..HEAD")
+}
+
 // Lines is a run of lines of a file, from First to Last. A run with Last before First is a place where the branch
 // removed lines, between the line before and First.
 type Lines struct{ First, Last int }

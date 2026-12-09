@@ -96,7 +96,8 @@ func TestCheckPatchRefusesABranchWithASecret(t *testing.T) {
 	r := Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}, Commits: []string{"add the config"}}
 	err := CheckPatch(context.Background(), &r)
 	var refused SecretInPatch
-	if !errors.As(err, &refused) || !slices.Equal(refused.Found, []string{"config.go:3 (GitHub token)"}) {
+	added := git(t, dir, "rev-parse", "--short", "HEAD")
+	if !errors.As(err, &refused) || !slices.Equal(refused.Found, []string{"config.go:3 (GitHub token) in commit " + added}) {
 		t.Fatalf("CheckPatch = %v", err)
 	}
 	p := &fakePublisher{}
@@ -112,6 +113,57 @@ func TestCheckPatchRefusesABranchWithASecret(t *testing.T) {
 	git(t, dir, "commit", "--quiet", "-m", "add the config")
 	if _, err := (Factory{}).Publish(context.Background(), doneReportIn(r), Task{Text: "Add the config"}, p); err != nil || p.pushed != "task" {
 		t.Errorf("Publish of a clean branch = %v, pushed %q", err, p.pushed)
+	}
+}
+
+func TestCheckPatchRefusesASecretOneCommitAddsAndTheNextTakesOut(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main")
+	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "start")
+	git(t, dir, "checkout", "--quiet", "-b", "task")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"gh" + "p_" + tokenTail + "\"\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "add the config")
+	added := git(t, dir, "rev-parse", "--short", "HEAD")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"\"\n"})
+	git(t, dir, "commit", "--quiet", "-am", "take the token out")
+	r := Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}}
+	if diff, _ := r.Worktree.Patch(context.Background()); strings.Contains(diff, tokenTail) {
+		t.Fatalf("the branch's whole diff still has the token: the test does not test what it says")
+	}
+	err := CheckPatch(context.Background(), &r)
+	var refused SecretInPatch
+	if !errors.As(err, &refused) || !slices.Equal(refused.Found, []string{"config.go:3 (GitHub token) in commit " + added}) {
+		t.Fatalf("CheckPatch = %v: a push would take the token to the remote's history", err)
+	}
+	p := &fakePublisher{}
+	if _, err := (Factory{}).Publish(context.Background(), doneReportIn(r), Task{Text: "Add the config"}, p); !errors.As(err, &refused) || p.pushed != "" {
+		t.Errorf("Publish = %v, pushed %q", err, p.pushed)
+	}
+}
+
+// pushedPublisher is fakePublisher on a repository whose branch has the report's last commit already, as when opening
+// the pull request failed once the push went.
+type pushedPublisher struct{ fakePublisher }
+
+func (p *pushedPublisher) Pushed(context.Context, string, string) (bool, error) { return true, nil }
+
+func TestAPullRequestOpenedAfterItsPushSaysWhatToLookAt(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main")
+	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "start")
+	git(t, dir, "checkout", "--quiet", "-b", "task")
+	writeFiles(t, dir, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "add the workflow")
+	r := doneReportIn(Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}})
+	r.Log = []repo.Made{{SHA: git(t, dir, "rev-parse", "HEAD")}}
+	p := &pushedPublisher{}
+	if _, err := (Factory{}).Publish(context.Background(), r, Task{Text: "Add the workflow"}, p); err != nil {
+		t.Fatal(err)
+	}
+	if p.pushed != "" || !strings.Contains(p.pr.Body, "- CI it changes:\n  - `.github/workflows/ci.yml`") {
+		t.Errorf("pushed %q; the pull request:\n%s", p.pushed, p.pr.Body)
 	}
 }
 

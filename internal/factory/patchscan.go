@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/wong/memory/secrets"
 )
 
@@ -35,24 +36,53 @@ func (e SecretInPatch) Error() string {
 		"; take it out of the branch's history, or start the task again once it is gone"
 }
 
-// CheckPatch scans the branch of r's worktree as it is before kamar pushes it, and keeps what it found in r.Scan for
-// its pull request to say. A branch that adds a credential is refused with SecretInPatch, as one kamar cannot read is
-// with that error: kamar never pushes what it has not looked at. A report with no worktree folder, which has no branch
-// kamar could push, is left as it is.
+// CheckPatch scans the branch of r's worktree as it is before kamar pushes it, as ScanBranch does, and refuses a branch
+// that adds a credential in any of its commits with SecretInPatch, as one kamar cannot read with that error: kamar
+// never pushes what it has not looked at. A report with no worktree folder, which has no branch kamar could push, is
+// left as it is.
 func CheckPatch(ctx context.Context, r *Report) error {
+	if err := ScanBranch(ctx, r); err != nil {
+		return fmt.Errorf("reading the branch to check it before pushing: %w", err)
+	}
+	if r.Scan != nil && len(r.Scan.Secrets) > 0 {
+		return SecretInPatch{Found: r.Scan.Secrets}
+	}
+	return nil
+}
+
+// ScanBranch keeps in r.Scan what kamar finds in the branch of r's worktree, for its pull request to say: the
+// credentials each of its commits adds, since a push takes every commit to the remote's history, even one a later
+// commit took out; and the files of CI, the dependencies and the URLs its whole change adds, from its diff over its
+// base. A report with no worktree folder is left as it is.
+func ScanBranch(ctx context.Context, r *Report) error {
 	if r.Worktree.Dir == "" {
 		return nil
 	}
 	diff, err := r.Worktree.Patch(ctx)
 	if err != nil {
-		return fmt.Errorf("reading the branch to check it before pushing: %w", err)
+		return err
+	}
+	commits, err := r.Worktree.CommitPatches(ctx)
+	if err != nil {
+		return err
 	}
 	scan := ScanPatch(diff)
+	scan.Secrets = commitSecrets(commits)
 	r.Scan = &scan
-	if len(scan.Secrets) > 0 {
-		return SecretInPatch{Found: scan.Secrets}
-	}
 	return nil
+}
+
+// commitSecrets are the credentials each commit of patches, as repo.Worktree.CommitPatches gives them, adds, by file,
+// line and commit.
+func commitSecrets(patches string) []string {
+	var found []string
+	for _, part := range strings.Split("\n"+patches, "\n"+repo.CommitMark)[1:] {
+		hash, diff, _ := strings.Cut(part, "\n")
+		for _, f := range ScanPatch(diff).Secrets {
+			found = append(found, f+" in commit "+strings.TrimSpace(hash))
+		}
+	}
+	return found
 }
 
 // patchFile is what a diff adds to and removes from one file: its added lines with their line numbers in the file as
