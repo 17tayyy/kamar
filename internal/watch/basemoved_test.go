@@ -54,6 +54,13 @@ func newMovedWorld(t *testing.T) *movedWorld {
 // newMovedWorldWith is newMovedWorld with the gate command given.
 func newMovedWorldWith(t *testing.T, gate string) *movedWorld {
 	t.Helper()
+	return newMovedWorldOn(t, gate, "")
+}
+
+// newMovedWorldOn is newMovedWorldWith with the task run on the computer called machine, or on kamar's server when it
+// is empty.
+func newMovedWorldOn(t *testing.T, gate, machine string) *movedWorld {
+	t.Helper()
 	m := &movedWorld{src: t.TempDir(), said: &[]string{}}
 	write := func(file, text string) {
 		t.Helper()
@@ -79,7 +86,7 @@ func newMovedWorldWith(t *testing.T, gate string) *movedWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.store.Close() })
-	task, _ := m.store.Add(store.Task{Source: m.src, Text: "Retry the webhooks", Gates: []gates.Gate{{Name: "vet", Command: gate}}})
+	task, _ := m.store.Add(store.Task{Source: m.src, Text: "Retry the webhooks", Gates: []gates.Gate{{Name: "vet", Command: gate}}, Machine: machine})
 	m.taskID = task.ID
 	m.store.SetPR(task.ID, 7, "https://github.com/acme/api/pull/7")
 	m.done(t)
