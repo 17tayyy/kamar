@@ -989,8 +989,14 @@ function Keys({ s, save }: { s: SettingsData; save: Save }) {
   const [owner, setOwner] = useState("");
   const anyToken = owners.length > 0 || (s.keys.github && s.keys.github.state !== "missing");
   const [tokens, setTokens] = useState(false);
+  const { data: me } = useData<{ github?: boolean }>("/me");
   return (
     <Section title="GitHub" desc={t("settings.githubPageDesc")}>
+      {me?.github === false && (
+        <div className="banner">
+          <TriangleAlert size={14} /> {t("gh.off")}
+        </div>
+      )}
       <div className="boxed">
         <GitHubConnect />
       </div>
@@ -1753,11 +1759,14 @@ function ConnectOther() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [command, setCommand] = useState("");
+  // withAccess says the command carries the Access key of the user's computers, behind Cloudflare Access.
+  const [withAccess, setWithAccess] = useState(false);
   async function create() {
     setBusy(true);
     try {
-      const got = await api<{ command: string }>("/machines/join", { name: name.trim() });
+      const got = await api<{ command: string; access?: boolean }>("/machines/join", { name: name.trim() });
       setCommand(got.command);
+      setWithAccess(!!got.access);
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
     } finally {
@@ -1803,7 +1812,7 @@ function ConnectOther() {
             </button>
           </span>
         )}
-        {command && <span className="sub wrap faint">{t("where.connectNote")}</span>}
+        {command && <span className="sub wrap faint">{t(withAccess ? "where.connectNoteAccess" : "where.connectNote")}</span>}
       </span>
       {!open && (
         <span className="end">
@@ -1914,7 +1923,22 @@ function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
 // in is up to date; the app updates itself from here.
 function DesktopSection() {
   const { data, error } = useData<DesktopApp>("/app/windows");
-  if (error && !data) return null;
+  // Without the app, the page says so and why rather than stay blank: built without it, as the server's 404 says, or
+  // whatever else its server answered.
+  if (error && !data)
+    return (
+      <Section title={t("app.title")} desc={t("app.desc")}>
+        <div className="boxed">
+          <div className="row tall">
+            <Monitor size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("app.none")}</span>
+              <span className="sub wrap">{error.includes("without the desktop app") ? t("app.notBuilt") : t("app.noneWhy", { why: error })}</span>
+            </span>
+          </div>
+        </div>
+      </Section>
+    );
   const behind = desktop && data && desktop.version !== data.version && desktop.version !== "dev";
   return (
     <Section title={t("app.title")} desc={t("app.desc")}>
