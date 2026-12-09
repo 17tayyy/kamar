@@ -53,8 +53,8 @@ func CheckPatch(ctx context.Context, r *Report) error {
 // ScanBranch keeps in r.Scan what kamar finds in the branch of r's worktree, for its pull request to say: the
 // credentials each of its commits adds, since a push takes every commit to the remote's history, even one a later
 // commit took out, and those its whole diff adds that no commit shows, as one a merge brought in resolving a conflict,
-// since git shows no diff of a merge; and the files of CI, the dependencies and the URLs its whole change adds, from its diff over its
-// base. A report with no worktree folder is left as it is.
+// since git shows no diff of a merge; and the files of CI, the dependencies and the URLs its whole change adds, from
+// its diff over its base. A report with no worktree folder is left as it is.
 func ScanBranch(ctx context.Context, r *Report) error {
 	if r.Worktree.Dir == "" {
 		return nil

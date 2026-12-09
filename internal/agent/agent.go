@@ -26,8 +26,9 @@ import (
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
-// ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs: see allowed. System replaces Claude Code's system prompt and AppendSystem adds
-// to it. Schema, a JSON schema, makes the agent end with an answer of that shape, in the result's Structured.
+// ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs: see allowed.
+// System replaces Claude Code's system prompt and AppendSystem adds to it. Schema, a JSON schema, makes the agent end
+// with an answer of that shape, in the result's Structured.
 type Spec struct {
 	Dir          string
 	Prompt       string

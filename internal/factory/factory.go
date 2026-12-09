@@ -332,13 +332,13 @@ type Report struct {
 	// ReportOnly says the task ended with its agent's report instead of a change: Written is that report, Issues the
 	// issues of Linear it proposes, for the user to approve each, and Unpublished the files the agent changed in the
 	// repository all the same, which kamar does not publish.
-	// Scan is what kamar found in the branch the last time it checked it before pushing it, for its pull request to
-	// say: see CheckPatch.
-	Scan        *PatchScan   `json:",omitempty"`
 	ReportOnly  bool         `json:",omitempty"`
 	Written     string       `json:",omitempty"`
 	Issues      []IssueDraft `json:",omitempty"`
 	Unpublished []string     `json:",omitempty"`
+	// Scan is what kamar found in the branch the last time it checked it before pushing it, for its pull request to
+	// say: see CheckPatch.
+	Scan *PatchScan `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
