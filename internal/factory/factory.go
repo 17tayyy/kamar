@@ -990,6 +990,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		review.At = time.Now().UTC()
 		round.Review = &review
+		if agent.Unavailable(rerr) != nil {
+			// Claude Code could not run the reviewer: there is no review, and an empty one would read as approved.
+			round.Review = nil
+		}
 		round.Cut = rerr != nil && cutShort(ctx)
 		end(round)
 		if rerr != nil {

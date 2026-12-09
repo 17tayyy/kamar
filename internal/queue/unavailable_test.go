@@ -164,7 +164,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","sessi
 	got, _ := s.Get(task.ID)
 	var r factory.Report
 	json.Unmarshal(got.Report, &r)
-	if got.State != store.NeedsHuman || got.Error != agent.ErrSignedOut.Error() || len(r.Rounds) != 1 || len(r.Rounds[0].Changes) == 0 || r.Rounds[0].Agent.SessionID != "s" {
+	if got.State != store.NeedsHuman || got.Error != agent.ErrSignedOut.Error() || len(r.Rounds) != 1 || len(r.Rounds[0].Changes) == 0 || r.Rounds[0].Agent.SessionID != "s" ||
+		r.Rounds[0].Review != nil {
 		t.Fatalf("signed out at the review: %s %q, rounds %+v", got.State, got.Error, r.Rounds)
 	}
 
