@@ -22,6 +22,10 @@ import (
 // merged into the base as it is now, which costs no agent. When they fail, the task's agent brings it up to date, as
 // fixBase has it do, within the same BaseFixes tries, and automerge says its checks are stale; when they pass, nothing
 // else. The gates run apart from Follow, which goes on meanwhile.
+//
+// They run on kamar serve's computer, held to the memory limit of its tasks' processes: one that does not fit there
+// leaves its pull request unchecked. They are meant to run, instead, on the computer that runs the repository's tasks,
+// where its gates fit; until then, a repository whose gates do not fit on the server goes unchecked on a moved base.
 
 // BaseBroke starts what kamar tells a task's agent to bring its pull request up to date with a base that breaks it
 // without conflicting. It must not start as BaseFix does: Stale gives those back when nothing conflicts, and these only
