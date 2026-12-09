@@ -55,8 +55,14 @@ type Worker struct {
 	// ReadyEvery is how often, while no task runs here, the worker asks the server for its repositories and keeps a
 	// worktree of each ready, as the factory's KeepReady does; as the server says when zero, never when negative.
 	ReadyEvery time.Duration
-	reporting  sync.Mutex
-	now        func() time.Time
+	// Memory is the most memory, such as 10G, the tasks here take together as this computer's worker.yaml says, empty
+	// for no limit; Limit, when set, holds them to another, as kamar's Settings say, without a restart; and
+	// MemoryState, when set, says how they are held now, for Settings to show.
+	Memory      string
+	Limit       func(memory string)
+	MemoryState func() api.MemoryState
+	reporting   sync.Mutex
+	now         func() time.Time
 }
 
 func (w *Worker) readyEvery(c Claimed) time.Duration {
@@ -102,6 +108,9 @@ func (w *Worker) Run(ctx context.Context) error {
 	askReady := false
 	// held says the server hands no new tasks for now, for kamar here to update first.
 	held := false
+	// own is how this computer runs tasks as it was started, and set how it runs them now, as Settings may say.
+	own := store.MachineSettings{Slots: w.Slots, Memory: w.Memory}
+	set := own
 	for ctx.Err() == nil {
 		if !draining.Load() && w.Drain != nil {
 			select {
@@ -126,8 +135,14 @@ func (w *Worker) Run(ctx context.Context) error {
 		// A drain does not cut short a claim that waits for work: the server may have given it a task already, which
 		// would be lost. The worker runs what it brings, and asks with no slots from then on.
 		updates := w.Update != nil && w.Version != "dev" && (tried.IsZero() || w.clock().Sub(tried) >= wait)
+		var memory *api.MemoryState
+		if w.MemoryState != nil {
+			ms := w.MemoryState()
+			memory = &ms
+		}
 		c, err := w.Client.Claim(ctx, Ask{Machine: w.Machine, Version: w.Version, Platform: w.Platform, Slots: slots,
-			Capacity: w.Slots, Draining: draining.Load(), Updates: updates, Running: ids, Wait: claimWait, Ready: askReady})
+			Capacity: w.Slots, Draining: draining.Load(), Updates: updates, Running: ids, Wait: claimWait, Ready: askReady,
+			Memory: memory})
 		if ctx.Err() != nil {
 			break
 		}
@@ -153,6 +168,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			failing = false
 		}
 		backoff = time.Second
+		set = w.settle(c.Settings, own, set)
 		if c.Updating && !held && !draining.Load() && len(ids) > 0 {
 			w.say("takes no new tasks until kamar here is updated to the server's version, " + c.Version + ": " + waitingFor(ids))
 		}
@@ -263,6 +279,28 @@ func (w *Worker) Run(ctx context.Context) error {
 	wg.Wait()
 	w.report(nil, draining.Load())
 	return nil
+}
+
+// settle has the worker run tasks as Settings now say, over own, how it was started, when that is not how it runs
+// them already, as set: how many at once, from the next claim on, and the most memory they take, from the next
+// process on. It returns how it runs them then.
+func (w *Worker) settle(settings *store.MachineSettings, own, set store.MachineSettings) store.MachineSettings {
+	want, from := own, "as it was started"
+	if settings != nil {
+		want, from = *settings, "as kamar's Settings say"
+		want.Slots = min(max(want.Slots, 1), 32)
+	}
+	if want == set {
+		return set
+	}
+	if want.Slots != set.Slots {
+		w.Slots = want.Slots
+		w.say(fmt.Sprintf("runs up to %d at once, %s", w.Slots, from))
+	}
+	if want.Memory != set.Memory && w.Limit != nil {
+		w.Limit(want.Memory)
+	}
+	return want
 }
 
 // WorkerStopped is why a task ends cancelled when kamar worker, which ran it, is stopped while it runs, as by SIGTERM:

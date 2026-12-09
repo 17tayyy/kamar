@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -26,13 +27,75 @@ type confinement struct {
 	slice string
 	limit int64
 	warn  func(error)
+	// cgroup is the slice's cgroup folder, once a process went into it.
+	cgroup atomic.Pointer[string]
 }
 
 var (
 	current atomic.Pointer[confinement]
 	failing atomic.Bool
 	scopes  atomic.Uint64
+	problem atomic.Pointer[Problem]
 )
+
+// The kinds of Problem, which say how to fix it.
+const (
+	// ProblemOS is a system with no systemd, as any but Linux: nothing holds the tasks to a limit there.
+	ProblemOS = "os"
+	// ProblemManager is a Linux with no systemd user manager or user bus to ask, as without linger for a user with no
+	// session open, or without dbus-user-session.
+	ProblemManager = "manager"
+	// ProblemSystemd is a systemd that would not take the limit or a process.
+	ProblemSystemd = "systemd"
+	// ProblemSize is a limit that is no amount of memory.
+	ProblemSize = "size"
+)
+
+// Problem is why the tasks kamar starts run with no memory limit: Kind says what is wrong, for the apps to say how to
+// fix it, Detail what failed, and User the user kamar runs as, whom the fix names.
+type Problem struct {
+	Kind   string `json:"kind"`
+	Detail string `json:"detail,omitempty"`
+	User   string `json:"user,omitempty"`
+}
+
+func (p *Problem) Error() string {
+	if p.Detail == "" {
+		return p.Kind
+	}
+	return p.Detail
+}
+
+func newProblem(kind string, err error) *Problem {
+	p := &Problem{Kind: kind, User: userName()}
+	if err != nil {
+		p.Detail = err.Error()
+	}
+	return p
+}
+
+func userName() string {
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
+	}
+	return os.Getenv("USER")
+}
+
+// Status is how the processes Command makes run now: held together to Limit bytes of memory, 0 for no limit, and
+// Problem, when there is one, why they run with no limit, all or some.
+type Status struct {
+	Limit   int64
+	Problem *Problem
+}
+
+// Memory is how the processes Command makes run now.
+func Memory() Status {
+	st := Status{Problem: problem.Load()}
+	if c := current.Load(); c != nil {
+		st.Limit = c.limit
+	}
+	return st
+}
 
 // Command is exec.Command, for a process Start moves into the slice Confine set up, when it did, before it runs, so
 // that it and all it starts share its memory limit.
@@ -68,9 +131,14 @@ func Start(cmd *exec.Cmd) error {
 		return err
 	}
 	if aerr == nil {
-		failing.Store(false)
-	} else if !failing.Swap(true) && c.warn != nil {
-		c.warn(aerr)
+		if failing.Swap(false) {
+			problem.Store(nil)
+		}
+	} else {
+		problem.Store(newProblem(ProblemSystemd, aerr))
+		if !failing.Swap(true) && c.warn != nil {
+			c.warn(aerr)
+		}
 	}
 	return nil
 }
@@ -100,13 +168,32 @@ func (c *confinement) start(cmd *exec.Cmd) (aerr, err error) {
 func (c *confinement) attach(pid int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	unit := fmt.Sprintf("kamar-%d-%d.scope", pid, scopes.Add(1))
-	call := exec.CommandContext(ctx, "busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
-		"org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail",
-		"3", "Slice", "s", c.slice, "PIDs", "au", "1", strconv.Itoa(pid), "CollectMode", "s", "inactive-or-failed", "0")
-	call.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
-	if out, err := call.CombinedOutput(); err != nil {
-		return fmt.Errorf("systemd's user manager did not take it: %v: %s", err, strings.TrimSpace(string(out)))
+	// OOMPolicy=continue keeps systemd from stopping the whole scope, such as an agent, when the kernel kills one of
+	// its processes, such as a command the agent ran, for going over the limit. A systemd older than 243 knows no
+	// OOMPolicy, and gets the scope without it.
+	props := [][]string{
+		{"4", "Slice", "s", c.slice, "PIDs", "au", "1", strconv.Itoa(pid), "CollectMode", "s", "inactive-or-failed", "OOMPolicy", "s", "continue"},
+		{"3", "Slice", "s", c.slice, "PIDs", "au", "1", strconv.Itoa(pid), "CollectMode", "s", "inactive-or-failed"},
+	}
+	var failed error
+	for _, p := range props {
+		unit := fmt.Sprintf("kamar-%d-%d.scope", pid, scopes.Add(1))
+		args := append([]string{"--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+			"org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail"}, p...)
+		call := exec.CommandContext(ctx, "busctl", append(args, "0")...)
+		call.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
+		out, err := call.CombinedOutput()
+		if err == nil {
+			failed = nil
+			break
+		}
+		failed = fmt.Errorf("systemd's user manager did not take it: %v: %s", err, strings.TrimSpace(string(out)))
+		if !strings.Contains(string(out), "OOMPolicy") {
+			break
+		}
+	}
+	if failed != nil {
+		return failed
 	}
 	for {
 		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
@@ -114,6 +201,7 @@ func (c *confinement) attach(pid int) error {
 			return err
 		}
 		if dir, ok := sliceDir(string(data), c.slice); ok {
+			c.cgroup.Store(&dir)
 			return c.limited(ctx, dir)
 		}
 		select {
@@ -178,28 +266,48 @@ func memoryMax(dir string) int64 {
 
 // Confine has every process Command makes and Start starts from now on run in Slice, which holds them together to
 // limit bytes of memory, and reclaims memory from them past 85% of it; warn hears when systemd cannot take one, which
-// then runs with no limit. It fails, and leaves them unconfined, when this computer has no systemd user manager to ask.
+// then runs with no limit. Called again, it holds them to the new limit. It fails with a *Problem, and leaves them
+// unconfined, when this computer has no systemd user manager to ask or the manager will not take the limit.
 func Confine(ctx context.Context, limit int64, warn func(error)) error {
 	return confine(ctx, Slice, limit, warn)
 }
 
+// ConfineSlice is Confine with a slice of its own, such as a test's, which leaves kamar.slice alone.
+func ConfineSlice(ctx context.Context, slice string, limit int64, warn func(error)) error {
+	return confine(ctx, slice, limit, warn)
+}
+
 func confine(ctx context.Context, slice string, limit int64, warn func(error)) error {
+	err := confineTo(ctx, slice, limit, warn)
+	if err != nil {
+		current.Store(nil)
+		problem.Store(err)
+		return err
+	}
+	return nil
+}
+
+func confineTo(ctx context.Context, slice string, limit int64, warn func(error)) *Problem {
 	if runtime.GOOS != "linux" {
-		return errors.New("only Linux has systemd")
+		return newProblem(ProblemOS, errors.New("only Linux has systemd"))
 	}
 	limit = pageLimit(limit)
 	if limit <= 0 {
-		return errors.New("the memory limit must be at least a page of memory")
+		return newProblem(ProblemSize, errors.New("the memory limit must be at least a page of memory"))
 	}
 	dir, err := runtimeDir()
 	if err != nil {
-		return err
+		return newProblem(ProblemManager, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	c := &confinement{dir: dir, slice: slice, limit: limit, warn: warn}
 	if err := c.limitSlice(ctx); err != nil {
-		return err
+		// A bus left behind by a manager that went, or one systemctl cannot reach, is no manager to ask.
+		if strings.Contains(err.Error(), "Failed to connect to bus") {
+			return newProblem(ProblemManager, err)
+		}
+		return newProblem(ProblemSystemd, err)
 	}
 	try := exec.Command("sh", "-c", hold, "kamar-held", "true")
 	aerr, err := c.start(try)
@@ -207,11 +315,53 @@ func confine(ctx context.Context, slice string, limit int64, warn func(error)) e
 		err = try.Wait()
 	}
 	if err = errors.Join(aerr, err); err != nil {
-		return err
+		return newProblem(ProblemSystemd, err)
 	}
 	failing.Store(false)
+	problem.Store(nil)
 	current.Store(c)
 	return nil
+}
+
+// Unconfine has the processes Command makes from now on run with no memory limit, and lifts the limit of the slice
+// Confine set up, if any, from those that run in it.
+func Unconfine(ctx context.Context) {
+	problem.Store(nil)
+	failing.Store(false)
+	c := current.Swap(nil)
+	if c == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	set := exec.CommandContext(ctx, "systemctl", "--user", "set-property", "--runtime", c.slice, "MemoryHigh=infinity", "MemoryMax=infinity")
+	set.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
+	_ = set.Run()
+}
+
+// OOMKills is how many processes the kernel has killed in the slice Confine set up for going over its limit, or -1
+// when there is no such slice or kamar cannot read it.
+func OOMKills() int64 {
+	c := current.Load()
+	if c == nil {
+		return -1
+	}
+	dir := c.cgroup.Load()
+	if dir == nil {
+		return -1
+	}
+	events, err := os.ReadFile(filepath.Join(*dir, "memory.events"))
+	if err != nil {
+		return -1
+	}
+	for _, line := range strings.Split(string(events), "\n") {
+		if n, ok := strings.CutPrefix(line, "oom_kill "); ok {
+			if v, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64); err == nil {
+				return v
+			}
+		}
+	}
+	return -1
 }
 
 // pageLimit is limit rounded down to a whole page, as the kernel writes it in memory.max.
@@ -225,13 +375,19 @@ func MemoryProperties(limit int64) []string {
 	return []string{fmt.Sprintf("MemoryHigh=%d", limit*85/100), fmt.Sprintf("MemoryMax=%d", limit)}
 }
 
-// runtimeDir is where the user's systemd manager listens: XDG_RUNTIME_DIR, or /run/user/<uid> when kamar was started
-// without it, as when Windows starts it in WSL.
-func runtimeDir() (string, error) {
+// runtimeDirs are where the user's systemd manager may listen: XDG_RUNTIME_DIR, or /run/user/<uid> when kamar was
+// started without it, as when Windows starts it in WSL.
+var runtimeDirs = func() []string {
 	dirs := []string{fmt.Sprintf("/run/user/%d", os.Getuid())}
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
 		dirs = append([]string{d}, dirs...)
 	}
+	return dirs
+}
+
+// runtimeDir is the first of runtimeDirs where the user's systemd manager listens.
+func runtimeDir() (string, error) {
+	dirs := runtimeDirs()
 	for _, d := range dirs {
 		if _, err := os.Stat(filepath.Join(d, "bus")); err == nil {
 			return d, nil

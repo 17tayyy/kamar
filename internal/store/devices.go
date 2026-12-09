@@ -219,6 +219,8 @@ type Machine struct {
 	Seen     time.Time
 	Version  string
 	Updating bool
+	// Memory is how its kamar worker said it holds its tasks to a memory limit, as JSON; empty when it did not say.
+	Memory string
 }
 
 // Worker says whether a kamar worker runs on the machine, as one updating does though it takes no tasks for now.
@@ -300,12 +302,54 @@ func (s *Store) TouchMachine(device string) error {
 	return err
 }
 
+// SetMachineMemory records how the paired device's kamar worker holds its tasks to a memory limit, as JSON, and
+// reports whether that changed.
+func (s *Store) SetMachineMemory(device, memory string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE devices SET memory = ? WHERE id = ? AND memory != ?`, memory, device, memory)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// MachineSettings are how a computer of the user's runs tasks as Settings say, over its worker.yaml: how many at once,
+// and the most memory they take together, such as 10G, or none when empty.
+type MachineSettings struct {
+	Slots  int    `json:"slots"`
+	Memory string `json:"memory"`
+}
+
+// MachineSettingsOf returns what Settings say of the computer called name, if they say anything.
+func (s *Store) MachineSettingsOf(name string) (MachineSettings, bool, error) {
+	var ms MachineSettings
+	err := s.db.QueryRow(`SELECT slots, memory FROM machine_settings WHERE name = ?`, name).Scan(&ms.Slots, &ms.Memory)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ms, false, nil
+	}
+	return ms, err == nil, err
+}
+
+// SetMachineSettings keeps what Settings say of the computer called name.
+func (s *Store) SetMachineSettings(name string, ms MachineSettings) error {
+	_, err := s.db.Exec(`INSERT INTO machine_settings (name, slots, memory) VALUES (?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET slots = excluded.slots, memory = excluded.memory`, name, ms.Slots, ms.Memory)
+	return err
+}
+
+// ForgetMachineSettings drops what Settings say of the computer called name, which then runs tasks as its worker.yaml
+// says.
+func (s *Store) ForgetMachineSettings(name string) error {
+	_, err := s.db.Exec(`DELETE FROM machine_settings WHERE name = ?`, name)
+	return err
+}
+
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
-	return many(s.db, `SELECT machine, id, slots, worked_at, version, updating FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
+	return many(s.db, `SELECT machine, id, slots, worked_at, version, updating, memory FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
 		var m Machine
 		var seen string
-		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version, &m.Updating)
+		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version, &m.Updating, &m.Memory)
 		m.Seen = parse(seen)
 		return m, err
 	})
