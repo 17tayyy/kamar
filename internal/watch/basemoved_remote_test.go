@@ -352,3 +352,130 @@ func TestACheckLeftToAComputerWithAnOldKamarSaysItWaitsForAnUpdate(t *testing.T)
 		t.Errorf("kamar says %d times %q:\n%s", n, want, said)
 	}
 }
+
+// failOnDesk has the desk take the check left to it and say it could not run it.
+func (m *movedWorld) failOnDesk(t *testing.T, why string) {
+	t.Helper()
+	cs, _ := m.store.TakeMergeChecks(desk, "desk-device", 1)
+	if len(cs) != 1 {
+		t.Fatalf("the desk took %d checks", len(cs))
+	}
+	if err := m.store.EndMergeCheck(cs[0].ID, "desk-device", nil, why); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A computer that cannot run the check again and again has it stop, with an alert in the Inbox, until the user tries
+// it again; meanwhile the pull request waits to merge.
+func TestACheckTheComputerCannotRunAgainAndAgainStopsWithAnAlert(t *testing.T) {
+	m := newMovedWorldOn(t, "go vet ./...", desk)
+	m.connect(t, desk)
+	m.noServerCheck(t)
+	m.watcher.Streak = &store.Streak{Times: 2}
+	m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	key := MergeCheckAlert("acme/api", 7)
+	for i := range 2 {
+		m.follow(t) // asks
+		m.failOnDesk(t, "setup: npm ci: exit status 1")
+		m.follow(t) // reads the failure
+		if a, _ := m.store.AlertOf(key); (a != nil) != (i == 1) {
+			t.Fatalf("after %d failures the alert is %+v", i+1, a)
+		}
+	}
+	a, _ := m.store.AlertOf(key)
+	if a.Kind != store.AlertMergeCheck || a.Name != "acme/api#7" || a.Repo != "acme/api" || a.Ref != m.taskID || a.Times != 2 || a.Fix != "retry" ||
+		!strings.Contains(a.Why, "setup: npm ci: exit status 1") {
+		t.Errorf("the alert = %+v", a)
+	}
+	// Stopped: no check is asked again, and #7 does not merge.
+	m.follow(t)
+	m.follow(t)
+	if c, ok, _ := m.store.MergeCheckOf(m.taskID); ok {
+		t.Errorf("a stopped check is asked again: %+v", c)
+	}
+	if m.merges != 0 {
+		t.Errorf("kamar merged #7, never checked: %d times", m.merges)
+	}
+	if !strings.Contains(strings.Join(*m.said, "\n"), "failed 2 times in a row: kamar stops trying it, and it waits to merge, until you see to it in the Inbox") {
+		t.Errorf("kamar does not say it stops:\n%s", strings.Join(*m.said, "\n"))
+	}
+	// The user tries it again: it is asked again, and runs.
+	if _, err := m.store.ClearAlert(key); err != nil {
+		t.Fatal(err)
+	}
+	m.follow(t)
+	if n := m.runOnDesk(t, t.TempDir()); n != 1 {
+		t.Fatalf("the desk ran %d checks once tried again", n)
+	}
+	if task := m.follow(t); task.State != store.Queued {
+		t.Errorf("the task does not go on once the check ran: %s", task.State)
+	}
+	// Its pull request closed, the alert would go too.
+	m.store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertMergeCheck})
+	p, _ := m.store.GetPull("acme/api", 7)
+	p.Pull.State = "closed"
+	m.store.SavePull(p)
+	m.follow(t)
+	if a, _ := m.store.AlertOf(key); a != nil {
+		t.Errorf("the alert of a closed pull request stays: %+v", a)
+	}
+}
+
+// connect has the computer called name known to kamar, as one paired that asked for work, on or off.
+func (m *movedWorld) connect(t *testing.T, name string) {
+	t.Helper()
+	d, _, err := m.store.AddDevice(name + " (worker)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.store.SetMachine(d.ID, name, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A check left to a computer kamar does not know, as one renamed or removed, would wait forever: the Inbox says which
+// pull request waits for which computer. One that is only off waits with no alert.
+func TestACheckLeftToAComputerKamarDoesNotKnowSaysSoInTheInbox(t *testing.T) {
+	m := newMovedWorldOn(t, "go vet ./...", desk)
+	m.noServerCheck(t)
+	m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	m.follow(t)
+	m.follow(t)
+	key := NoComputerAlert("acme/api", 7)
+	a, _ := m.store.AlertOf(key)
+	if a == nil || a.Kind != store.AlertNoComputer || a.Name != "acme/api#7" || a.Machine != desk || a.Repo != "acme/api" || a.Fix != "computer" {
+		t.Fatalf("the alert = %+v", a)
+	}
+	if !strings.Contains(a.Why, "acme/api#7 waits to be checked merged into main on desk") {
+		t.Errorf("the alert does not say what waits for what: %q", a.Why)
+	}
+	if n := strings.Count(strings.Join(*m.said, "\n"), "kamar knows no computer called so"); n != 1 {
+		t.Errorf("kamar says %d times it knows no such computer", n)
+	}
+	if m.merges != 0 {
+		t.Errorf("kamar merged #7, never checked: %d times", m.merges)
+	}
+	// The desk connects again under its name, though off: the alert goes, and the check still waits for it.
+	m.connect(t, desk)
+	m.follow(t)
+	if a, _ := m.store.AlertOf(key); a != nil {
+		t.Errorf("the alert stays once the desk is known: %+v", a)
+	}
+	if c, ok, _ := m.store.MergeCheckOf(m.taskID); !ok || c.Done {
+		t.Errorf("the check no longer waits for the desk: %+v %v", c, ok)
+	}
+}
+
+func TestACheckLeftToAComputerThatIsOnlyOffRaisesNoAlert(t *testing.T) {
+	m := newMovedWorldOn(t, "go vet ./...", desk)
+	m.connect(t, desk)
+	m.noServerCheck(t)
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	m.follow(t)
+	m.follow(t)
+	if all, _ := m.store.Alerts(); len(all) != 0 {
+		t.Errorf("a check waiting for a computer that is off raised %+v", all)
+	}
+}

@@ -460,7 +460,7 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	return map[string]any{"key": a.Key, "cleared": true}, nil
 }
 
-// alerts are the alerts raised, of the guards of the server's project.
+// alerts are the alerts raised, of the guards and the repositories of the server's project.
 func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 	all, err := s.Store.Alerts()
 	if err != nil {
@@ -472,6 +472,8 @@ func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 			if _, err := s.guard(ctx, a.Ref); err != nil {
 				continue
 			}
+		} else if a.Repo != "" && !s.inScope(ctx, "", a.Repo) {
+			continue
 		}
 		out = append(out, a)
 	}

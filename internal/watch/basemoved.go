@@ -46,6 +46,18 @@ func BasePending(name string, number int) string {
 	return fmt.Sprintf("base-pending:%s#%d", name, number)
 }
 
+// MergeCheckAlert is the key of the alert that stops the check of a pull request on its moved base, which could not
+// run again and again, until the user tries it again.
+func MergeCheckAlert(name string, number int) string {
+	return fmt.Sprintf("%s:%s#%d", store.AlertMergeCheck, name, number)
+}
+
+// NoComputerAlert is the key of the alert that says the check of a pull request waits for a computer kamar does not
+// know, as one renamed or removed.
+func NoComputerAlert(name string, number int) string {
+	return fmt.Sprintf("%s:%s#%d", store.AlertNoComputer, name, number)
+}
+
 // StaleChecks is the flag that keeps the head of a pull request whose gates failed on it merged into its base as it is
 // now: its checks are stale while it is its head.
 func StaleChecks(name string, number int) string {
@@ -99,11 +111,29 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 	if err != nil {
 		return nil, err
 	}
+	alerts, err := w.Store.Alerts()
+	if err != nil {
+		return nil, err
+	}
+	raised := map[string]bool{}
+	for _, a := range alerts {
+		raised[a.Key] = true
+	}
 	var checks []baseCheck
 	for _, p := range pulls {
 		if p.TaskID != "" && !p.Pull.Open() && slices.Contains(left, p.TaskID) {
 			if err := w.Store.DropMergeCheckOf(p.TaskID); err != nil {
 				return nil, err
+			}
+		}
+		if !p.Pull.Open() {
+			// Nor does what it waited for: its alerts go.
+			for _, key := range []string{MergeCheckAlert(name, p.Pull.Number), NoComputerAlert(name, p.Pull.Number)} {
+				if raised[key] {
+					if _, err := w.Store.ClearAlert(key); err != nil {
+						return nil, err
+					}
+				}
 			}
 		}
 		if p.TaskID == "" || !p.Pull.Open() || !(fixes || w.automerging(r, name, p)) {
@@ -162,7 +192,8 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 // their gates, and only when the checks of an earlier look ended: the next look finds again those it did not run. A
 // check that ends moves its pull request's BaseChecked up to the merge it was asked for, which may be older than the
 // look's when it ran on another computer, and lets it merge when no newer merge waits to be checked; one that fails,
-// or that has to wait for its task, does not.
+// or that has to wait for its task, does not. A check that fails again and again, as Streak says, raises an alert and
+// is not tried again until the user does so from the Inbox; meanwhile its pull request waits to merge.
 func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 	if len(checks) == 0 || !w.checking.TryLock() {
 		return
@@ -178,16 +209,21 @@ func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 				return
 			}
 			name := c.gr.String()
+			key := MergeCheckAlert(name, c.pull.Pull.Number)
+			if a, err := w.Store.AlertOf(key); err != nil || a != nil {
+				continue
+			}
 			upTo, ended, err := w.checkMerged(ctx, c.repo, c.client, c.gr, c.pull, c.touched, c.upTo, c.fixes)
 			if err != nil {
 				if ctx.Err() == nil {
-					w.say("checking %s#%d on its moved base, to try again: %v", name, c.pull.Pull.Number, err)
+					w.checkFailed(name, c.pull, err)
 				}
 				continue
 			}
 			if !ended {
 				continue
 			}
+			w.streak().Clear(key)
 			if err := w.Store.SetFlag(BaseChecked(name, c.pull.Pull.Number), upTo.Format(time.RFC3339Nano)); err != nil {
 				w.say("keeping that %s#%d was checked on its moved base: %v", name, c.pull.Pull.Number, err)
 				continue
@@ -202,6 +238,36 @@ func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 			}
 		}
 	}()
+}
+
+// checkFailed says that the check of a task's pull request on its moved base failed with err, to try again, and counts
+// it: one that failed too many times in a row raises its alert, which stops it until the user tries it again.
+func (w *Watcher) checkFailed(name string, p store.Pull, err error) {
+	key := MergeCheckAlert(name, p.Pull.Number)
+	now := w.clock()
+	times, since, due := w.streak().Fail(key, now)
+	if !due {
+		w.say("checking %s#%d on its moved base, to try again: %v", name, p.Pull.Number, err)
+		return
+	}
+	w.streak().Clear(key)
+	a := store.Alert{Key: key, Kind: store.AlertMergeCheck, Ref: p.TaskID, Name: fmt.Sprintf("%s#%d", name, p.Pull.Number), Repo: name,
+		Fix: "retry", Why: clip(err.Error(), 1000), Times: times, Since: since, At: now}
+	if rerr := w.Store.RaiseAlert(a); rerr != nil {
+		w.say("checking %s#%d on its moved base: %v; keeping that it failed too many times: %v", name, p.Pull.Number, err, rerr)
+		return
+	}
+	w.say("checking %s#%d on its moved base failed %d times in a row: kamar stops trying it, and it waits to merge, until you see to it in the Inbox: %v",
+		name, p.Pull.Number, times, err)
+}
+
+func (w *Watcher) streak() *store.Streak {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.Streak == nil {
+		w.Streak = store.DefaultStreak()
+	}
+	return w.Streak
 }
 
 // Wait waits for the checks of pull requests on their moved base that are running, as before closing the store.
@@ -356,7 +422,7 @@ func (w *Watcher) checkElsewhere(name string, p store.Pull, t store.Task, gone i
 	if ok && c.Mark == mark && c.Machine == t.Machine {
 		if !c.Done {
 			w.sayOldWorker(name, p, t)
-			return res, upTo, false, nil
+			return res, upTo, false, w.noComputer(name, p, t)
 		}
 		if err := w.Store.DropMergeCheck(c.ID); err != nil {
 			return res, upTo, false, err
@@ -380,7 +446,42 @@ func (w *Watcher) checkElsewhere(name string, p store.Pull, t store.Task, gone i
 	}
 	w.say("%s#%d is to be checked merged into %s as it is now on %s, where task %s ran, once it asks for work", name, p.Pull.Number, p.Pull.Base, t.Machine, t.ID)
 	w.sayOldWorker(name, p, t)
-	return res, upTo, false, nil
+	return res, upTo, false, w.noComputer(name, p, t)
+}
+
+// noComputer raises, for the user to see in the Inbox, that the check of the pull request of a task waits for the
+// computer the task ran on when kamar knows no computer of that name, as when it was renamed or removed: it would wait
+// forever. A computer that is only off is known, and the check waits for it with no alert. The alert goes once a
+// computer of that name is known again.
+func (w *Watcher) noComputer(name string, p store.Pull, t store.Task) error {
+	key := NoComputerAlert(name, p.Pull.Number)
+	ms, err := w.Store.Machines()
+	if err != nil {
+		return err
+	}
+	was, err := w.Store.AlertOf(key)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(ms, func(m store.Machine) bool { return m.Name == t.Machine }) {
+		if was != nil {
+			_, err = w.Store.ClearAlert(key)
+		}
+		return err
+	}
+	if was != nil && was.Machine == t.Machine {
+		return nil
+	}
+	now := w.clock()
+	why := fmt.Sprintf("%s#%d waits to be checked merged into %s on %s, where task %s ran, and kamar knows no computer called so", name,
+		p.Pull.Number, p.Pull.Base, t.Machine, t.ID)
+	a := store.Alert{Key: key, Kind: store.AlertNoComputer, Ref: t.ID, Name: fmt.Sprintf("%s#%d", name, p.Pull.Number), Repo: name,
+		Machine: t.Machine, Fix: "computer", Why: why, Times: 1, Since: now, At: now}
+	if err := w.Store.RaiseAlert(a); err != nil {
+		return err
+	}
+	w.say("%s: it waits, and so does its merge, until a computer of that name asks for work", why)
+	return nil
 }
 
 // sayOldWorker says, once for each task and computer, that the check of the task's pull request waits for kamar on

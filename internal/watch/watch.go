@@ -52,6 +52,9 @@ type Watcher struct {
 	forbidden map[string]bool
 	// oldWorkers are the checks, by task and computer, said to wait for kamar on that computer to be updated.
 	oldWorkers map[string]bool
+	// Streak is how many failures in a row of the check of a pull request on its moved base stop it until the user sees
+	// to it in the Inbox, store.DefaultStreak unless set.
+	Streak *store.Streak
 	// undoing keeps the user from undoing a pull request twice at once.
 	undoing sync.Mutex
 	// Work, when set, counts the checks of pull requests on their moved base as merges kamar serve is doing.

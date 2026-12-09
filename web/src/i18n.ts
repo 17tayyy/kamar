@@ -2724,6 +2724,13 @@ const en = {
   "alert.then": "Then try it again: kamar looks at once.",
   "alert.retry": "Try again",
   "alert.retried": "{name} looks again",
+  "alert.mergeCheck.title": "The check of {name} stopped",
+  "alert.mergeCheck.what":
+    "Checking it merged into its base as it is now failed {n} times in a row since {since}, so kamar stopped trying it, and it waits to merge, until you see to it. The last error: {why}",
+  "alert.noComputer.title": "{name} waits for a computer kamar does not know",
+  "alert.noComputer.what":
+    "Its task ran on {machine}, which checks it merged into its base as it is now, and it waits to merge until it is checked. No computer called {machine} is connected to kamar now: it was renamed or removed.",
+  "alert.fix.computer": "Connect {machine} again in Settings › Computers, under that name.",
   "trackers.f.kind": "Kind",
   "trackers.kind.auto": "Sentry, or found out",
   "trackers.kind.sentry": "Sentry",
@@ -5525,6 +5532,13 @@ const es: Record<Key, string> = {
   "alert.then": "Luego vuelve a intentarlo: kamar mira en el momento.",
   "alert.retry": "Reintentar",
   "alert.retried": "{name} vuelve a mirar",
+  "alert.mergeCheck.title": "La comprobación de {name} se ha parado",
+  "alert.mergeCheck.what":
+    "Comprobarlo unido a su base tal como está falló {n} veces seguidas desde {since}, así que kamar ha dejado de intentarlo, y no se mergea, hasta que lo mires. El último error: {why}",
+  "alert.noComputer.title": "{name} espera a un ordenador que kamar no conoce",
+  "alert.noComputer.what":
+    "Su tarea corrió en {machine}, que es quien lo comprueba unido a su base tal como está, y no se mergea hasta comprobarlo. Ahora no hay ningún ordenador llamado {machine} conectado a kamar: se renombró o se quitó.",
+  "alert.fix.computer": "Vuelve a conectar {machine} en Ajustes › Ordenadores, con ese nombre.",
   "trackers.f.kind": "Tipo",
   "trackers.kind.auto": "Sentry, o lo averigua",
   "trackers.kind.sentry": "Sentry",
