@@ -191,7 +191,7 @@ var tools = []tool{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
-			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true."},
+			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not."},
 			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers, which " +
 				"runs it when it is on. Default the one kamar's settings give."),
 			"start": map[string]any{"type": "boolean", "description": "Start it at once. Default false: it goes to the backlog, " +
@@ -1376,8 +1376,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if base == "" {
 		base = r.Base
 	}
+	wantsPR := a.PR == nil || *a.PR
+	if a.PR == nil && s.GitHub != nil && !s.GitHub() {
+		wantsPR = false
+	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: a.PR == nil || *a.PR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
+		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err

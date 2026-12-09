@@ -31,7 +31,8 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
   useEffect(() => area.current?.focus(), []);
 
   async function queue(start: boolean) {
-    if (!text.trim() || !repo || busy) return;
+    // Until /me says whether kamar reaches GitHub, the task cannot say whether it wants a pull request.
+    if (!text.trim() || !repo || busy || !me) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -130,10 +131,10 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
             <button className="btn quiet" onClick={onClose}>
               {t("common.cancel")}
             </button>
-            <button className="btn" disabled={busy || !text.trim() || !repo} onClick={() => queue(true)} title={t("task.createStartHint")}>
+            <button className="btn" disabled={busy || !me || !text.trim() || !repo} onClick={() => queue(true)} title={t("task.createStartHint")}>
               {t("task.createStart")}
             </button>
-            <button className="btn primary" disabled={busy || !text.trim() || !repo} onClick={() => queue(false)}>
+            <button className="btn primary" disabled={busy || !me || !text.trim() || !repo} onClick={() => queue(false)}>
               {t("task.create")}
             </button>
           </div>
