@@ -75,7 +75,7 @@ func TestStartLeavesCommandsItDidNotHoldAlone(t *testing.T) {
 
 func TestMemoryProperties(t *testing.T) {
 	got := MemoryProperties(10 << 30)
-	want := []string{"MemoryHigh=9126805504", "MemoryMax=10737418240"}
+	want := []string{"MemoryHigh=9126805504", "MemoryMax=10737418240", "MemorySwapMax=0"}
 	if !slices.Equal(got, want) {
 		t.Errorf("MemoryProperties(10G) = %q, want %q", got, want)
 	}

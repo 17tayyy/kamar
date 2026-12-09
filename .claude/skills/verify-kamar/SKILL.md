@@ -299,8 +299,7 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 - The worker runs with `slots: 1` and no memory limit, so it never touches systemd's `kamar.slice` of the user's worker.
 - The run's kamar has `KAMAR_SLICE` set to a slice of its own, `kamar_verify_<run>.slice`: a memory limit given to it,
   such as the server's from Settings, Computers, goes there and never on the user's `kamar.slice`, and cleanup lifts it.
-  The limit sets no `MemorySwapMax`: on a computer with swap, a gate over it swaps rather than dies. To see the kernel
-  kill it, set `MemorySwapMax=0` and `MemoryHigh=infinity` on that slice of the run only.
+  The limit gives the slice no swap (`MemorySwapMax=0`), so a gate over it dies rather than filling this computer's swap.
 - A seeded task has a report but no worktree: answered or told to go on, it is queued again where it ran and then
   fails with `the task's worktree is gone`, as any task whose worktree was removed. For a real round trip, make a
   task with `[ask]` on the worker (features/worker-end-to-end.md).

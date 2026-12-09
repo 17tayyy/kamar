@@ -347,7 +347,7 @@ func Unconfine(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	set := exec.CommandContext(ctx, "systemctl", "--user", "set-property", "--runtime", c.slice, "MemoryHigh=infinity", "MemoryMax=infinity")
+	set := exec.CommandContext(ctx, "systemctl", "--user", "set-property", "--runtime", c.slice, "MemoryHigh=infinity", "MemoryMax=infinity", "MemorySwapMax=infinity")
 	set.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
 	_ = set.Run()
 }
@@ -383,9 +383,11 @@ func pageLimit(limit int64) int64 {
 	return limit / page * page
 }
 
-// MemoryProperties are the systemd properties that hold a slice to limit bytes, reclaiming from it past 85% of them.
+// MemoryProperties are the systemd properties that hold a slice to limit bytes, reclaiming from it past 85% of them,
+// with no swap: on a computer with swap, what goes over the limit would otherwise go on into swap, filling it and
+// slowing down the whole computer, rather than die.
 func MemoryProperties(limit int64) []string {
-	return []string{fmt.Sprintf("MemoryHigh=%d", limit*85/100), fmt.Sprintf("MemoryMax=%d", limit)}
+	return []string{fmt.Sprintf("MemoryHigh=%d", limit*85/100), fmt.Sprintf("MemoryMax=%d", limit), "MemorySwapMax=0"}
 }
 
 // runtimeDirs are where the user's systemd manager may listen: XDG_RUNTIME_DIR, or /run/user/<uid> when kamar was

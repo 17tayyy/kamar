@@ -623,3 +623,25 @@ func TestACheckWhoseGateRanOutOfMemoryLeavesThePullRequestUncheckedWithNoRound(t
 		})
 	}
 }
+
+// A gate the kernel killed for memory beside one that fails on its own still says the pull request fails: its checks
+// are stale and its task goes on to bring it up to date.
+func TestACheckWithAGateOutOfMemoryAndAnotherRedLeavesItsChecksStale(t *testing.T) {
+	m := newMovedWorld(t)
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	m.watcher.checkMerge = func(ctx context.Context, c factory.MergeCheck) (factory.MergeChecked, error) {
+		res, err := m.watcher.Factory.CheckMerged(ctx, c)
+		res.Gates = append(res.Gates, gates.Outcome{Gate: gates.Gate{Name: "test", Command: "npm test"}, ExitCode: 137, OutOfMemory: true})
+		return res, err
+	}
+	task := m.follow(t)
+	if task.State != store.Queued || !strings.HasPrefix(task.Reply, BaseBroke) {
+		t.Errorf("the task does not go on to bring #7 up to date: %s %q", task.State, task.Reply)
+	}
+	if stale, _, _ := m.store.Flag(StaleChecks("acme/api", 7)); stale != m.head7 {
+		t.Errorf("#7's checks are not stale: %q", stale)
+	}
+	if said := strings.Join(*m.said, "\n"); strings.Contains(said, "did not fit") {
+		t.Errorf("kamar says the check did not fit:\n%s", said)
+	}
+}

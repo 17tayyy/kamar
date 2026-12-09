@@ -45,7 +45,7 @@ type Watcher struct {
 	Secrets func(source string) map[string]string
 	now     func() time.Time
 	fetch   func(github.Repo) string
-	// merged, when set, stands for Factory.CheckMerged, as in tests.
+	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
 	checkMerge func(context.Context, factory.MergeCheck) (factory.MergeChecked, error)
 	mu         sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.

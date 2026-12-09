@@ -45,22 +45,13 @@ func TestTheChecksOnAMovedBaseRunHeldToTheTasksMemoryLimit(t *testing.T) {
 	if err := proc.ConfineSlice(context.Background(), slice, 128<<20, func(err error) { t.Errorf("warned: %v", err) }); err != nil {
 		t.Fatal(err)
 	}
-	// Without swap nor MemoryHigh, what goes over the limit is killed at once rather than paged out or slowed down.
-	if err := systemctl("set-property", "--runtime", slice, "MemorySwapMax=0", "MemoryHigh=infinity"); err != nil {
+	// The limit gives the slice no swap; without MemoryHigh too, what goes over it is killed at once rather than
+	// slowed down first.
+	if err := systemctl("set-property", "--runtime", slice, "MemoryHigh=infinity"); err != nil {
 		t.Fatal(err)
 	}
 
-	src := source(t)
-	git(t, src, "switch", "--quiet", "-c", "b7")
-	if err := os.WriteFile(filepath.Join(src, "notes.md"), []byte("notes\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git(t, src, "add", ".")
-	git(t, src, "commit", "--quiet", "-m", "notes")
-	head := git(t, src, "rev-parse", "HEAD")
-	git(t, src, "update-ref", "refs/pull/7/head", head)
-	git(t, src, "switch", "--quiet", "main")
-
+	src, head := pullSeven(t)
 	seen := t.TempDir()
 	where := func(name string) string {
 		return fmt.Sprintf("cat /proc/self/cgroup > %s/%s.cgroup && cat /proc/self/oom_score_adj > %s/%s.oom", seen, name, seen, name)
@@ -104,4 +95,45 @@ func TestTheChecksOnAMovedBaseRunHeldToTheTasksMemoryLimit(t *testing.T) {
 	}
 	t.Logf("the greedy gate: exit %d, %s; kamar (pid %d) goes on in %s at %s", greedy.ExitCode, greedy.Output, os.Getpid(),
 		strings.TrimSpace(string(own)), time.Now().Format(time.TimeOnly))
+}
+
+// pullSeven is a repository with an open pull request, #7, that adds a file to main, and its head.
+func pullSeven(t *testing.T) (string, string) {
+	t.Helper()
+	src := source(t)
+	git(t, src, "switch", "--quiet", "-c", "b7")
+	if err := os.WriteFile(filepath.Join(src, "notes.md"), []byte("notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "add", ".")
+	git(t, src, "commit", "--quiet", "-m", "notes")
+	head := git(t, src, "rev-parse", "HEAD")
+	git(t, src, "update-ref", "refs/pull/7/head", head)
+	git(t, src, "switch", "--quiet", "main")
+	return src, head
+}
+
+// With no systemd to ask, the setup and the gates of a check on a moved base still start as a task's do, through
+// what holds them to the tasks' limit: with the oom_score_adj kamar gives them, so that when memory runs out the
+// kernel kills them before kamar.
+func TestTheChecksOnAMovedBaseRunWithTheTasksOOMScore(t *testing.T) {
+	t.Cleanup(func() { proc.SetOOMScore(nil) })
+	proc.SetOOMScore(func() int { return 777 })
+	src, head := pullSeven(t)
+	seen := t.TempDir()
+	score := func(name string) string { return fmt.Sprintf("cat /proc/self/oom_score_adj > %s/%s.oom", seen, name) }
+	f := Factory{Data: t.TempDir()}
+	res, err := f.CheckMerged(context.Background(), MergeCheck{Source: src, FetchURL: src, Number: 7, Base: "main", Head: head,
+		Setup: score("setup"), Gates: []gates.Gate{{Name: "score", Command: score("gate")}}})
+	if err != nil || !res.Passed() {
+		t.Fatalf("the check: %+v, %v", res, err)
+	}
+	for _, name := range []string{"setup", "gate"} {
+		oom, _ := os.ReadFile(filepath.Join(seen, name+".oom"))
+		if strings.TrimSpace(string(oom)) != "777" {
+			t.Errorf("the %s runs with oom_score_adj %q, not kamar's 777", name, oom)
+		}
+	}
+	own, _ := os.ReadFile("/proc/self/oom_score_adj")
+	t.Logf("the setup and the gate ran with oom_score_adj 777; kamar keeps its own, %s", strings.TrimSpace(string(own)))
 }

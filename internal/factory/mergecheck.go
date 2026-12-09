@@ -41,15 +41,21 @@ func (m MergeChecked) Passed() bool {
 }
 
 // OutOfMemory names the setup or the gates the kernel killed for going over the memory limit kamar holds the processes of
-// its tasks to, none when it killed none: such a check did not fit, and says nothing of the pull request.
+// its tasks to, when every one that failed was killed so: such a check did not fit, and says nothing of the pull
+// request. It names none when none was, or when another failed otherwise, which says the pull request fails.
 func (m MergeChecked) OutOfMemory() []string {
 	var names []string
-	if m.Setup != nil && m.Setup.OutOfMemory {
-		names = append(names, m.Setup.Gate.Name)
+	failed := m.Gates
+	if m.Setup != nil {
+		failed = append([]gates.Outcome{*m.Setup}, failed...)
 	}
-	for _, o := range m.Gates {
-		if o.OutOfMemory {
+	for _, o := range failed {
+		switch {
+		case o.OK:
+		case o.OutOfMemory:
 			names = append(names, o.Gate.Name)
+		default:
+			return nil
 		}
 	}
 	return names
