@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -156,12 +157,20 @@ func TestCheckPatchRefusesASecretAMergeBringsIn(t *testing.T) {
 	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"main\"\n"})
 	git(t, dir, "commit", "--quiet", "-am", "main's token")
 	git(t, dir, "checkout", "--quiet", "task")
-	// Bringing the branch up to date with main, the conflict is resolved with a credential that no commit adds.
+	// Bringing the branch up to date with main, the conflict is resolved with a credential that no commit adds. The
+	// merge stops on the conflict, so it runs without git's helper, but with its identity: without one, newer versions
+	// of git refuse to start the merge at all.
 	cmd := exec.Command("git", "merge", "--quiet", "main")
 	cmd.Dir = dir
-	cmd.Run()
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); !strings.Contains(string(out), "CONFLICT") {
+		t.Fatalf("git merge = %v, without a conflict:\n%s", err, out)
+	}
 	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"gh" + "p_" + tokenTail + "\"\n"})
 	git(t, dir, "commit", "--quiet", "-am", "merge main")
+	if parents := strings.Fields(git(t, dir, "rev-list", "--parents", "-n1", "HEAD")); len(parents) != 3 {
+		t.Fatalf("the last commit has parents %q: it is not a merge, and the test does not test what it says", parents[1:])
+	}
 	r := Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}}
 	if commits, _ := r.Worktree.CommitPatches(context.Background()); strings.Contains(commits, tokenTail) {
 		t.Fatalf("a commit shows the token: the test does not test what it says")
