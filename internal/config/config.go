@@ -1221,8 +1221,9 @@ const (
 )
 
 // DefaultProtected are the paths a pull request merged on its own may not touch, unless the repository says others:
-// its CI, its deploy scripts, kamar's secrets and access, and the sums of its published migrations.
-var DefaultProtected = []string{".github/**", "scripts/deploy*", "internal/vault/**", "internal/access/**", "internal/store/testdata/migrations.sha256"}
+// the files of its CI and of its deploy, whatever the repository is. The paths that matter to one repository only, such
+// as where it keeps its secrets, go in its automerge_protected in kamar.yaml.
+var DefaultProtected = []string{".github/**", ".gitlab-ci.yml", ".circleci/**", "scripts/deploy*"}
 
 // DefaultAutoMergeLines is how many lines, added and removed, a pull request merged on its own may change at most.
 const DefaultAutoMergeLines = 400

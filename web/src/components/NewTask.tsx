@@ -17,7 +17,10 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const { data: machines } = useData<Machine[]>("/machines");
-  const { data: me } = useData<{ machine?: string }>("/me");
+  const { data: me } = useData<{ machine?: string; github?: boolean }>("/me");
+  // Without GitHub there is nowhere to open a pull request: the change stays in its branch.
+  const noGitHub = me?.github === false;
+  const wantsPR = pr && !noGitHub;
   const [where, setWhere] = useState<string>();
   const [auto, setAuto] = useState(false);
   const [after, setAfter] = useState("");
@@ -35,7 +38,7 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
       const added = await api<{ id: string }>("/tasks", {
         repo,
         task: text,
-        pr,
+        pr: wantsPR,
         start,
         machine: machine || "server",
         start_mode: auto ? "auto" : "manual",
@@ -85,9 +88,9 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
                 <input placeholder={t("task.baseHint")} value={base} onChange={(e) => setBase(e.target.value)} />
               </label>
               {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} />}
-              <button className={"pill" + (pr ? " on" : "")} onClick={() => setPR(!pr)}>
-                <GitPullRequest size={13} color={pr ? "var(--green)" : undefined} />
-                {pr ? t("task.wantsPR") : t("task.noPR")}
+              <button className={"pill" + (wantsPR ? " on" : "")} disabled={noGitHub} onClick={() => setPR(!pr)} title={noGitHub ? t("task.prNeedsGitHub") : undefined}>
+                <GitPullRequest size={13} color={wantsPR ? "var(--green)" : undefined} />
+                {wantsPR ? t("task.wantsPR") : t("task.noPR")}
               </button>
               <button className={"pill" + (auto ? " on" : "")} onClick={() => setAuto(!auto)} title={t("start.autoHint")}>
                 <Zap size={13} color={auto ? "var(--green)" : undefined} />
@@ -104,6 +107,14 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
                 />
               )}
             </div>
+            {noGitHub && (
+              <div className="new-task-note">
+                {t("task.prNeedsGitHub")}{" "}
+                <a href="/settings/github" onClick={onClose}>
+                  {t("task.connectGitHub")}
+                </a>
+              </div>
+            )}
             {error && (
               <div style={{ padding: "0 16px 12px" }}>
                 <div className="error">{error}</div>

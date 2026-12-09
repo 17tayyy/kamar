@@ -2749,6 +2749,17 @@ button.wb-card {
   padding: 0 16px 12px;
 }
 
+.new-task-note {
+  padding: 0 16px 12px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.pill:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
