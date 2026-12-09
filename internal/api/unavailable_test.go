@@ -85,12 +85,23 @@ func TestWhatClaudeCodeCannotRunWaitsInTheInbox(t *testing.T) {
 		t.Errorf("the tasks that need the user: %s", body)
 	}
 
+	// The task can go on, for the user to have it start again once Claude Code is fixed, though its agent never ran.
+	if _, body := k.do("GET", "/api/tasks/"+task.ID, ""); !strings.Contains(body, `"can_go_on":true`) {
+		t.Errorf("the task cannot go on: %s", body)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/answer", `{"answer":"Claude Code is installed now"}`); code != 200 {
+		t.Errorf("going on = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.State != store.Queued {
+		t.Errorf("the task went on to %s", got.State)
+	}
+
 	// Once the user dismisses the proposal it no longer waits; asked again, Claude Code reads the repository.
 	if code, body := k.do("POST", "/api/settings/repos/suggestion", `{"source":"/code/api","action":"dismiss"}`); code != 200 {
 		t.Errorf("dismissing = %d %s", code, body)
 	}
-	if n := k.s.waitingCount(ctx); n != 1 {
-		t.Errorf("%d wait once the proposal was dismissed", n)
+	if n := k.s.waitingCount(ctx); n != 0 {
+		t.Errorf("%d wait once the task went on and the proposal was dismissed", n)
 	}
 }
 
