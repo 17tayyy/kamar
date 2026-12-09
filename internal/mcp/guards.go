@@ -453,6 +453,9 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		if _, err := s.guard(ctx, was.Ref); err != nil {
 			return nil, err
 		}
+	} else if was.Repo != "" && !s.inScope(ctx, "", was.Repo) {
+		// One of another project's repositories is not this session's to try again, as alerts does not show it.
+		return nil, fmt.Errorf("no alert %q: what it named runs already", a.Key)
 	}
 	if _, err := s.Store.ClearAlert(a.Key); err != nil {
 		return nil, err
