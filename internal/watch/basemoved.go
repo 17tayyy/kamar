@@ -244,7 +244,10 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		// What the kernel killed for memory failed for want of room, not for what the pull request does: it is not
 		// checked, its checks stay as they were and its task does not go on. It ends, so that the next merge that
 		// touches it, not the next look, tries again.
-		w.say("%s#%d could not be checked merged into %s as it is now (%s), after %s: %s did not fit in the memory limit of the tasks' processes, and the kernel killed it",
+		// Until these checks run on the computer that runs the repository's tasks, kamar says that the pull request
+		// goes unchecked for now, and why.
+		w.say("%s#%d could not be checked merged into %s as it is now (%s), after %s: %s did not fit in the memory limit of the tasks' processes, and the kernel killed it. "+
+			"It stays unchecked: these checks run on kamar's server for now, not yet on the computer that runs the repository's tasks",
 			name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched), strings.Join(oom, ", "))
 		return true, nil
 	}
