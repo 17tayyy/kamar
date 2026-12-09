@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -248,5 +249,106 @@ func TestTheCheckOfATaskThatRanOnTheServerStillRunsThere(t *testing.T) {
 	}
 	if _, ok, _ := m.store.MergeCheckOf(m.taskID); ok {
 		t.Errorf("the check is left to another computer")
+	}
+}
+
+// A merge that comes in while the computer runs the check, or before kamar reads how it went, is not taken for
+// checked: the pull request waits to merge and is checked again against it.
+func TestAMergeAfterTheCheckLeftToTheComputerIsCheckedApart(t *testing.T) {
+	m := newMovedWorldOn(t, "go vet ./...", desk)
+	m.noServerCheck(t)
+	m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+	handler, _ := os.ReadFile(filepath.Join(m.src, "handler.go"))
+	m.merge(t, 10, "Say what Handle answers", map[string]string{
+		"handler.go": strings.Replace(string(handler), "// Handle answers a webhook.", "// Handle answers a webhook, once.", 1),
+	})
+	m.follow(t)
+	if n := m.runOnDesk(t, t.TempDir()); n != 1 {
+		t.Fatalf("the desk ran %d checks", n)
+	}
+	// #9 breaks #7, merged after the desk checked #7 against #10 and before kamar read it.
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	m.follow(t)
+	if pending, _, _ := m.store.Flag(BasePending("acme/api", 7)); pending == "" {
+		t.Errorf("#7 no longer waits for a check against #9")
+	}
+	m.follow(t)
+	if m.merges != 0 {
+		t.Fatalf("kamar merged #7, never checked against #9: %d times", m.merges)
+	}
+	c, ok, _ := m.store.MergeCheckOf(m.taskID)
+	if !ok || c.Done {
+		t.Fatalf("no check against #9 is left to the desk: %+v %v", c, ok)
+	}
+	if n := m.runOnDesk(t, t.TempDir()); n != 1 {
+		t.Fatalf("the desk ran %d checks", n)
+	}
+	task := m.follow(t)
+	if v, _, _ := m.store.Flag(StaleChecks("acme/api", 7)); v != m.head7 {
+		t.Errorf("#7's checks are not stale after #9: %q", v)
+	}
+	if task.State != store.Queued {
+		t.Errorf("the task does not go on to bring #7 up to date: %s", task.State)
+	}
+	if m.merges != 0 {
+		t.Errorf("kamar merged #7 broken: %d times", m.merges)
+	}
+	said := strings.Join(*m.said, "\n")
+	for _, want := range []string{"acme/api#7 still passes its gates merged into main as it is now", "after #10\n",
+		"acme/api#7's checks are stale: its gates fail on it merged into main"} {
+		if !strings.Contains(said+"\n", want) {
+			t.Errorf("kamar does not say %q:\n%s", want, said)
+		}
+	}
+	t.Logf("kamar said:\n%s", said)
+}
+
+// A check left to a computer goes when the pull request is no longer open, or when the task runs again.
+func TestACheckLeftToTheComputerGoesWhenItNoLongerMatters(t *testing.T) {
+	for _, how := range []string{"merged", "closed", "task runs again"} {
+		t.Run(how, func(t *testing.T) {
+			m := newMovedWorldOn(t, "go vet ./...", desk)
+			m.noServerCheck(t)
+			m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+			m.follow(t)
+			cs, _ := m.store.TakeMergeChecks(desk, "desk-device", 1)
+			if len(cs) != 1 {
+				t.Fatalf("the desk took %d checks", len(cs))
+			}
+			if how == "task runs again" {
+				m.store.GoOnForKamar(m.taskID, "Kamar: the CI of your pull request #7 failed")
+			} else {
+				p, _ := m.store.GetPull("acme/api", 7)
+				p.Pull.State = "closed"
+				if how == "merged" {
+					at := time.Now().UTC().Add(time.Hour)
+					p.Pull.Merged = &at
+				}
+				if err := m.store.SavePull(p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.follow(t)
+			if c, ok, _ := m.store.MergeCheckOf(m.taskID); ok {
+				t.Errorf("the check is still left to the desk: %+v", c)
+			}
+			if stop, _ := m.store.RenewMergeChecks("desk-device", []int64{cs[0].ID}); len(stop) != 1 {
+				t.Errorf("the desk is not told to stop it: %v", stop)
+			}
+		})
+	}
+}
+
+func TestACheckLeftToAComputerWithAnOldKamarSaysItWaitsForAnUpdate(t *testing.T) {
+	m := newMovedWorldOn(t, "go vet ./...", desk)
+	m.noServerCheck(t)
+	m.store.SetFlag(store.OldWorker(desk), "v1.40.0")
+	m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+	m.follow(t)
+	m.follow(t)
+	said := strings.Join(*m.said, "\n")
+	want := "acme/api#7's check waits for kamar on desk to be updated: kamar v1.40.0 there runs no checks of pull requests"
+	if n := strings.Count(said, want); n != 1 {
+		t.Errorf("kamar says %d times %q:\n%s", n, want, said)
 	}
 }

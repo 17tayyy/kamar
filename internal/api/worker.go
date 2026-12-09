@@ -162,7 +162,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Draining bool     `json:"draining"`
 		Updates  bool     `json:"updates"`
 		Running  []string `json:"running"`
-		// Checks are the checks of pull requests it runs; an older kamar runs none.
+		// Checks are the checks of pull requests it runs; nil from a kamar of before them, which runs none.
 		Checks []int64 `json:"checks"`
 		Wait   int     `json:"wait"`
 		Ready  bool    `json:"ready"`
@@ -214,6 +214,20 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update.
+	old := ""
+	if in.Checks == nil {
+		old = strings.TrimSpace(in.Version)
+		if old == "" {
+			old = "of before"
+		}
+	}
+	if was, _, _ := s.Store.Flag(store.OldWorker(in.Machine)); was != old {
+		if err := s.Store.SetFlag(store.OldWorker(in.Machine), old); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, StopChecks: stopChecks, Version: s.Version, Platform: platform, Platforms: s.platforms()}
 	if out.Stop == nil {
@@ -277,8 +291,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		for _, t := range ts {
 			out.Publish = append(out.Publish, s.claimed(r.Context(), t))
 		}
-		// A check costs no agent, so it does not wait for the plan nor for the queue; it waits for a free slot.
-		cs, err := s.Store.TakeMergeChecks(in.Machine, d.ID, free)
+		// A check costs no agent, so it does not wait for the plan nor for the queue; it waits for a free slot, and for
+		// a kamar there that runs checks.
+		takes := free
+		if in.Checks == nil {
+			takes = 0
+		}
+		cs, err := s.Store.TakeMergeChecks(in.Machine, d.ID, takes)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return

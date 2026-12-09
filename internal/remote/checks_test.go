@@ -40,7 +40,7 @@ func checkWorld(t *testing.T, gate string) (st *store.Store, url, token, src str
 	st.Finish(task.ID, store.Done, nil, "")
 	ask, _ := json.Marshal(factory.MergeCheck{Source: src, FetchURL: src, Number: 3, Base: "main", Head: head,
 		Gates: []gates.Gate{{Name: "ok", Command: gate}}})
-	c, err := st.AskMergeCheck(task.ID, "desk", ask, "mark")
+	c, err := st.AskMergeCheck(task.ID, "desk", ask, "mark", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,11 +146,39 @@ func TestACheckNoLongerTheComputersIsStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The server asked for another check of the task meanwhile, as when its pull request moved on.
-	if _, err := st.AskMergeCheck(c.Task, "desk", c.Ask, "another mark"); err != nil {
+	if _, err := st.AskMergeCheck(c.Task, "desk", c.Ask, "another mark", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 2, Checks: []int64{c.ID}})
 	if err != nil || len(got.StopChecks) != 1 || got.StopChecks[0] != c.ID || len(got.Checks) != 1 || got.Checks[0].ID == c.ID {
 		t.Fatalf("the desk is not told to stop the old check and run the new one: %+v, %v", got, err)
+	}
+}
+
+// A kamar worker of before the checks does not say which it runs: it is handed none, and the server keeps that it waits
+// for an update.
+func TestAComputerWithAKamarOfBeforeChecksIsHandedNone(t *testing.T) {
+	st, url, token, _, c := checkWorld(t, "true")
+	client := Client{Server: url, Token: token}
+	var got Claimed
+	old := map[string]any{"machine": "desk", "version": "v1.40.0", "slots": 1, "running": []string{}, "wait": 0}
+	if err := client.post(context.Background(), "/api/worker/claim", old, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Checks) != 0 {
+		t.Errorf("an old kamar was handed checks: %+v", got.Checks)
+	}
+	if v, _, _ := st.Flag(store.OldWorker("desk")); v != "v1.40.0" {
+		t.Errorf("the server does not keep that the desk runs no checks: %q", v)
+	}
+	if left, _, _ := st.MergeCheckOf(c.Task); left.Worker != "" {
+		t.Errorf("the check was given to the old kamar: %+v", left)
+	}
+	got, err := client.Claim(context.Background(), Ask{Machine: "desk", Version: "v1.41.0", Slots: 1})
+	if err != nil || len(got.Checks) != 1 {
+		t.Fatalf("the updated desk got %+v, %v", got.Checks, err)
+	}
+	if v, _, _ := st.Flag(store.OldWorker("desk")); v != "" {
+		t.Errorf("the server still keeps that the desk runs no checks: %q", v)
 	}
 }

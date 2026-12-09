@@ -50,6 +50,8 @@ type Watcher struct {
 	mu         sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.
 	forbidden map[string]bool
+	// oldWorkers are the checks, by task and computer, said to wait for kamar on that computer to be updated.
+	oldWorkers map[string]bool
 	// undoing keeps the user from undoing a pull request twice at once.
 	undoing sync.Mutex
 	// Work, when set, counts the checks of pull requests on their moved base as merges kamar serve is doing.

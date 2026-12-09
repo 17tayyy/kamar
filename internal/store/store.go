@@ -525,6 +525,7 @@ CREATE TABLE merge_checks (
 	done     INTEGER NOT NULL DEFAULT 0,
 	result   TEXT NOT NULL DEFAULT '',
 	failure  TEXT NOT NULL DEFAULT '',
+	up_to    TEXT NOT NULL DEFAULT '',
 	asked_at TEXT NOT NULL
 );
 CREATE INDEX merge_checks_machine ON merge_checks(machine, done);`}

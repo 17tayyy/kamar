@@ -3,15 +3,17 @@ package store
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestACheckLeftToAComputerIsHandedToItAloneAndSettledByWhoTookIt(t *testing.T) {
 	s, _ := open(t)
-	c, err := s.AskMergeCheck("t1", "desk", []byte(`{"Number":3}`), "m1")
+	upTo := time.Date(2026, 12, 9, 10, 0, 0, 123456789, time.UTC)
+	c, err := s.AskMergeCheck("t1", "desk", []byte(`{"Number":3}`), "m1", upTo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok, _ := s.MergeCheckOf("t1"); !ok || got.ID != c.ID || got.Machine != "desk" || got.Mark != "m1" || got.Done {
+	if got, ok, _ := s.MergeCheckOf("t1"); !ok || got.ID != c.ID || got.Machine != "desk" || got.Mark != "m1" || got.Done || !got.UpTo.Equal(upTo) {
 		t.Fatalf("the check kept = %+v %v", got, ok)
 	}
 	if cs, _ := s.TakeMergeChecks("laptop", "d2", 4); len(cs) != 0 {
@@ -41,7 +43,7 @@ func TestACheckLeftToAComputerIsHandedToItAloneAndSettledByWhoTookIt(t *testing.
 		t.Errorf("the check ended = %+v", got)
 	}
 	// Asking anew replaces it, and the computer can no longer settle the old one.
-	n, _ := s.AskMergeCheck("t1", "desk", []byte(`{}`), "m2")
+	n, _ := s.AskMergeCheck("t1", "desk", []byte(`{}`), "m2", upTo)
 	if n.ID == c.ID {
 		t.Errorf("the new check has the old one's id")
 	}
@@ -53,5 +55,15 @@ func TestACheckLeftToAComputerIsHandedToItAloneAndSettledByWhoTookIt(t *testing.
 	}
 	if _, ok, _ := s.MergeCheckOf("t1"); ok {
 		t.Errorf("the check dropped is still kept")
+	}
+	s.AskMergeCheck("t2", "desk", []byte(`{}`), "m", upTo)
+	if tasks, _ := s.MergeCheckTasks(); len(tasks) != 1 || tasks[0] != "t2" {
+		t.Errorf("tasks with a check = %v", tasks)
+	}
+	if err := s.DropMergeCheckOf("t2"); err != nil {
+		t.Fatal(err)
+	}
+	if tasks, _ := s.MergeCheckTasks(); len(tasks) != 0 {
+		t.Errorf("tasks with a check after dropping it = %v", tasks)
 	}
 }

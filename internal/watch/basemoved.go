@@ -93,8 +93,19 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 		return nil, w.Store.SetFlag(BaseMoved(name), newest.Format(time.RFC3339Nano))
 	}
 	slices.SortFunc(merged, func(a, b store.Pull) int { return a.Pull.Merged.Compare(*b.Pull.Merged) })
+	// A check left to a computer for a pull request no longer open says nothing any more: it goes, and the computer
+	// that runs it is told to stop.
+	left, err := w.Store.MergeCheckTasks()
+	if err != nil {
+		return nil, err
+	}
 	var checks []baseCheck
 	for _, p := range pulls {
+		if p.TaskID != "" && !p.Pull.Open() && slices.Contains(left, p.TaskID) {
+			if err := w.Store.DropMergeCheckOf(p.TaskID); err != nil {
+				return nil, err
+			}
+		}
 		if p.TaskID == "" || !p.Pull.Open() || !(fixes || w.automerging(r, name, p)) {
 			continue
 		}
@@ -130,6 +141,14 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 				return nil, err
 			}
 		}
+		if len(touched) == 0 {
+			// A check that ended short of a merge that touches nothing of it left it waiting: it waits no more.
+			if pending, _, _ := w.Store.Flag(BasePending(name, p.Pull.Number)); pending != "" {
+				if err := w.Store.SetFlag(BasePending(name, p.Pull.Number), ""); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	if !newest.Equal(from) {
 		if err := w.Store.SetFlag(BaseMoved(name), newest.Format(time.RFC3339Nano)); err != nil {
@@ -141,7 +160,9 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 
 // checkBases runs the checks one after the other, on its own, so that following the pull requests does not wait for
 // their gates, and only when the checks of an earlier look ended: the next look finds again those it did not run. A
-// check that ends moves its pull request's BaseChecked; one that fails, or that has to wait for its task, does not.
+// check that ends moves its pull request's BaseChecked up to the merge it was asked for, which may be older than the
+// look's when it ran on another computer, and lets it merge when no newer merge waits to be checked; one that fails,
+// or that has to wait for its task, does not.
 func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 	if len(checks) == 0 || !w.checking.TryLock() {
 		return
@@ -157,7 +178,7 @@ func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 				return
 			}
 			name := c.gr.String()
-			ended, err := w.checkMerged(ctx, c.repo, c.client, c.gr, c.pull, c.touched, c.fixes)
+			upTo, ended, err := w.checkMerged(ctx, c.repo, c.client, c.gr, c.pull, c.touched, c.upTo, c.fixes)
 			if err != nil {
 				if ctx.Err() == nil {
 					w.say("checking %s#%d on its moved base, to try again: %v", name, c.pull.Pull.Number, err)
@@ -167,8 +188,13 @@ func (w *Watcher) checkBases(ctx context.Context, checks []baseCheck) {
 			if !ended {
 				continue
 			}
-			if err := w.Store.SetFlag(BaseChecked(name, c.pull.Pull.Number), c.upTo.Format(time.RFC3339Nano)); err != nil {
+			if err := w.Store.SetFlag(BaseChecked(name, c.pull.Pull.Number), upTo.Format(time.RFC3339Nano)); err != nil {
 				w.say("keeping that %s#%d was checked on its moved base: %v", name, c.pull.Pull.Number, err)
+				continue
+			}
+			// A merge after the one checked waits for a check of its own, which the next look asks for.
+			raw, _, _ := w.Store.Flag(BasePending(name, c.pull.Pull.Number))
+			if pending, err := time.Parse(time.RFC3339Nano, raw); err == nil && pending.After(upTo) {
 				continue
 			}
 			if err := w.Store.SetFlag(BasePending(name, c.pull.Pull.Number), ""); err != nil {
@@ -204,15 +230,19 @@ func overlap(a, b []github.File) bool {
 // task waits for the user. A check whose setup or gates the kernel killed for memory did not fit, and leaves the pull
 // request unchecked, with no stale checks nor round. The check runs where the task ran, as checkElsewhere has it for
 // a task of another computer. A task that ended otherwise, as one that waits for the user, is checked with no round. It
-// says whether the check ended: not while the task is queued or runs, nor when the task ran or the pull request moved
-// on while the gates ran, since what they found is of a head that may no longer be its.
-func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull, fixes bool) (bool, error) {
+// says whether the check ended, and up to which merge into the base, upTo unless the check ran on another computer
+// for an older one: not while the task is queued or runs, nor when the task ran or the pull request moved on while the
+// gates ran, since what they found is of a head that may no longer be its.
+func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull,
+	upTo time.Time, fixes bool) (time.Time, bool, error) {
 	t, err := w.Store.Get(p.TaskID)
 	if err != nil || len(t.Gates) == 0 {
-		return true, nil
+		// A check left to a computer for a task kamar no longer has, or with no gates, says nothing.
+		return upTo, true, w.Store.DropMergeCheckOf(p.TaskID)
 	}
 	if t.State == store.Queued || t.State == store.Running {
-		return false, nil
+		// The task's own round brings the pull request up to date, on the computer a check would run on too.
+		return upTo, false, w.Store.DropMergeCheckOf(t.ID)
 	}
 	var rep factory.Report
 	round := fixes && t.State == store.Done && json.Unmarshal(t.Report, &rep) == nil && rep.Worktree.Dir != ""
@@ -227,24 +257,25 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 	var res factory.MergeChecked
 	if t.Machine != "" {
 		var ended bool
-		if res, ended, err = w.checkElsewhere(name, p, t, before, ask); err != nil || !ended {
-			return false, err
+		if res, upTo, ended, err = w.checkElsewhere(name, p, t, before, ask, upTo); err != nil || !ended {
+			return upTo, false, err
 		}
+		touched = slices.DeleteFunc(slices.Clone(touched), func(m store.Pull) bool { return m.Pull.Merged.After(upTo) })
 	} else {
 		check := w.Factory.CheckMerged
 		if w.checkMerge != nil {
 			check = w.checkMerge
 		}
 		if res, err = check(ctx, ask); err != nil {
-			return false, err
+			return upTo, false, err
 		}
 	}
 	if !w.unmoved(name, p, t, before) {
-		return false, nil
+		return upTo, false, nil
 	}
 	if len(res.Conflicts) > 0 {
 		// GitHub says so, and fixBase has the task bring it up to date.
-		return true, nil
+		return upTo, true, nil
 	}
 	if oom := res.OutOfMemory(); len(oom) > 0 {
 		// What the kernel killed for memory failed for want of room, not for what the pull request does: it is not
@@ -252,26 +283,26 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		// touches it, not the next look, tries again.
 		w.say("%s#%d could not be checked merged into %s as it is now (%s), after %s: %s did not fit in the memory limit of the tasks' processes, and the kernel killed it",
 			name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched), strings.Join(oom, ", "))
-		return true, nil
+		return upTo, true, nil
 	}
 	stale := StaleChecks(name, p.Pull.Number)
 	if res.Passed() {
 		if was, _, _ := w.Store.Flag(stale); was != "" {
 			if err := w.Store.SetFlag(stale, ""); err != nil {
-				return false, err
+				return upTo, false, err
 			}
 		}
 		w.say("%s#%d still passes its gates merged into %s as it is now (%s), after %s", name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched))
-		return true, nil
+		return upTo, true, nil
 	}
 	if err := w.Store.SetFlag(stale, p.Pull.HeadSHA); err != nil {
-		return false, err
+		return upTo, false, err
 	}
 	w.say("%s#%d's checks are stale: its gates fail on it merged into %s as it is now (%s), after %s", name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched))
 	if method, _, _ := w.Store.Flag(AutoMerge(name, p.Pull.Number)); method != "" {
 		if mark := w.markedAt(name, p.Pull.Number); mark != "" {
 			if err := w.unmark(name, p.Pull.Number); err != nil {
-				return false, err
+				return upTo, false, err
 			}
 			w.say("%s#%d no longer merges by itself: %s", name, p.Pull.Number, Missing{Code: MissChecks, Detail: "stale"})
 		} else {
@@ -279,74 +310,94 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		}
 	}
 	if !round {
-		return true, nil
+		return upTo, true, nil
 	}
 	key := baseFixFlag(t.ID)
 	last, _, _ := w.Store.Flag(key)
 	n, pair, _ := baseFixed(last)
 	at := p.Pull.HeadSHA + " " + res.Tip
 	if pair == at {
-		return true, nil
+		return upTo, true, nil
 	}
 	if n >= BaseFixes {
 		why := fmt.Sprintf("its pull request #%d still fails its gates merged into %s after kamar had its agent bring it up to date with its base %d times", p.Pull.Number, p.Pull.Base, n)
 		if err := w.Store.Hold(t.ID, why); err != nil {
-			return false, err
+			return upTo, false, err
 		}
 		if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", n, at)); err != nil {
-			return false, err
+			return upTo, false, err
 		}
 		w.say("%s#%d fails its gates merged into %s again: task %s waits for you", name, p.Pull.Number, p.Pull.Base, t.ID)
-		return true, nil
+		return upTo, true, nil
 	}
 	if err := w.Store.GoOnForKamar(t.ID, baseBrokeReply(p, touched, res)); err != nil {
-		return false, err
+		return upTo, false, err
 	}
 	if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s %s", n+1, at, t.Finished.UTC().Format(time.RFC3339))); err != nil {
-		return false, err
+		return upTo, false, err
 	}
 	w.say("%s#%d fails its gates merged into %s: task %s goes on to bring it up to date (%d of %d)", name, p.Pull.Number, p.Pull.Base, t.ID, n+1, BaseFixes)
-	return true, nil
+	return upTo, true, nil
 }
 
 // checkElsewhere leaves the check of the pull request of a task that ran on another of the user's computers to that
 // computer, which runs it in one of its slots, with its own clone and memory limit, once it asks for work: while it is
-// off, the check waits for it, and so does the pull request to merge. It says whether the check ended, with how it went,
-// and, when it could not run, why, for the next look to ask again. A check that ended for a head, a task or a round of
-// the task that are no longer as they are now says nothing of them: it asks for another.
-func (w *Watcher) checkElsewhere(name string, p store.Pull, t store.Task, gone int, ask factory.MergeCheck) (factory.MergeChecked, bool, error) {
+// off, the check waits for it, and so does the pull request to merge. It says whether the check ended, with how it went
+// and the merge into the base, upTo when it asked, it was asked for: merges after it are checked apart. When it could
+// not run, it says why, for the next look to ask again. A check that ended for a head, a task or a round of the task
+// that are no longer as they are now says nothing of them: it asks for another.
+func (w *Watcher) checkElsewhere(name string, p store.Pull, t store.Task, gone int, ask factory.MergeCheck, upTo time.Time) (factory.MergeChecked, time.Time, bool, error) {
 	var res factory.MergeChecked
 	mark := fmt.Sprintf("%s#%d %s %s %s %d", name, p.Pull.Number, p.Pull.HeadSHA, t.State, t.Finished.UTC().Format(time.RFC3339Nano), gone)
 	c, ok, err := w.Store.MergeCheckOf(t.ID)
 	if err != nil {
-		return res, false, err
+		return res, upTo, false, err
 	}
 	if ok && c.Mark == mark && c.Machine == t.Machine {
 		if !c.Done {
-			return res, false, nil
+			w.sayOldWorker(name, p, t)
+			return res, upTo, false, nil
 		}
 		if err := w.Store.DropMergeCheck(c.ID); err != nil {
-			return res, false, err
+			return res, upTo, false, err
 		}
 		if c.Failure != "" {
-			return res, false, fmt.Errorf("%s could not run it: %s", t.Machine, c.Failure)
+			return res, upTo, false, fmt.Errorf("%s could not run it: %s", t.Machine, c.Failure)
 		}
 		if err := json.Unmarshal(c.Result, &res); err != nil {
-			return res, false, fmt.Errorf("reading how %s's check went: %w", t.Machine, err)
+			return res, upTo, false, fmt.Errorf("reading how %s's check went: %w", t.Machine, err)
 		}
-		return res, true, nil
+		return res, c.UpTo, true, nil
 	}
 	// What the computer gets to fetch with and the secrets go with the check when it takes it, not in the store.
 	ask.Token, ask.Secrets = "", nil
 	data, err := json.Marshal(ask)
 	if err != nil {
-		return res, false, err
+		return res, upTo, false, err
 	}
-	if _, err := w.Store.AskMergeCheck(t.ID, t.Machine, data, mark); err != nil {
-		return res, false, err
+	if _, err := w.Store.AskMergeCheck(t.ID, t.Machine, data, mark, upTo); err != nil {
+		return res, upTo, false, err
 	}
 	w.say("%s#%d is to be checked merged into %s as it is now on %s, where task %s ran, once it asks for work", name, p.Pull.Number, p.Pull.Base, t.Machine, t.ID)
-	return res, false, nil
+	w.sayOldWorker(name, p, t)
+	return res, upTo, false, nil
+}
+
+// sayOldWorker says, once for each task and computer, that the check of the task's pull request waits for kamar on
+// that computer to be updated, when the kamar worker there runs no checks.
+func (w *Watcher) sayOldWorker(name string, p store.Pull, t store.Task) {
+	version, _, _ := w.Store.Flag(store.OldWorker(t.Machine))
+	key := t.ID + " " + t.Machine
+	w.mu.Lock()
+	if w.oldWorkers == nil {
+		w.oldWorkers = map[string]bool{}
+	}
+	told := w.oldWorkers[key]
+	w.oldWorkers[key] = version != ""
+	w.mu.Unlock()
+	if version != "" && !told {
+		w.say("%s#%d's check waits for kamar on %s to be updated: kamar %s there runs no checks of pull requests", name, p.Pull.Number, t.Machine, version)
+	}
 }
 
 // unmoved says whether, as the gates ran, neither the task ran nor its pull request moved on: the task is in the same
