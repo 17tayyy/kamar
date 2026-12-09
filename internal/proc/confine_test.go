@@ -209,3 +209,26 @@ func TestWithNoSystemdTheTasksRunUnlimitedAndKamarSaysWhy(t *testing.T) {
 		t.Errorf("with no limit asked, Memory() = %+v", st)
 	}
 }
+
+// A bus whose manager is gone, as systemctl says it, is no manager to ask either.
+func TestASystemctlThatReachesNoBusIsNoManager(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has systemd")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bus"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was := runtimeDirs
+	runtimeDirs = func() []string { return []string{dir} }
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Cleanup(func() { runtimeDirs = was; Unconfine(context.Background()) })
+	var p *Problem
+	if err := Confine(context.Background(), 1<<30, nil); !errors.As(err, &p) || p.Kind != ProblemManager {
+		t.Errorf("Confine with a bus no manager answers: %v", err)
+	}
+}

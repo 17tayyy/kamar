@@ -303,6 +303,10 @@ func confineTo(ctx context.Context, slice string, limit int64, warn func(error))
 	defer cancel()
 	c := &confinement{dir: dir, slice: slice, limit: limit, warn: warn}
 	if err := c.limitSlice(ctx); err != nil {
+		// A bus left behind by a manager that went, or one systemctl cannot reach, is no manager to ask.
+		if strings.Contains(err.Error(), "Failed to connect to bus") {
+			return newProblem(ProblemManager, err)
+		}
 		return newProblem(ProblemSystemd, err)
 	}
 	try := exec.Command("sh", "-c", hold, "kamar-held", "true")
