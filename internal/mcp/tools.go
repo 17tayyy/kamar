@@ -1727,6 +1727,10 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		return nil
 	case r.Worktree.Dir == "":
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID)
+	case r.NeedsHuman && agent.Said(r.Why):
+		// Claude Code could not run, missing or signed out: once the user fixed it, the task starts again in its
+		// worktree, or goes on in the session a round before left.
+		return nil
 	case !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }):
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
 	}

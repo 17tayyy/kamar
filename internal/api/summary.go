@@ -174,7 +174,7 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Config != nil {
 		for _, rp := range s.Config.Get().Repos {
 			sg, ok := s.suggestionOf(rp.Source)
-			if !ok || sg.State != "ready" || !kept(s.Tools.RepoOf(ctx, rp.Source)) {
+			if !ok || !sg.Waits() || !kept(s.Tools.RepoOf(ctx, rp.Source)) {
 				continue
 			}
 			at, _ := json.Marshal(sg.At)
