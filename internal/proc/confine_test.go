@@ -232,3 +232,14 @@ func TestASystemctlThatReachesNoBusIsNoManager(t *testing.T) {
 		t.Errorf("Confine with a bus no manager answers: %v", err)
 	}
 }
+
+// A kamar run apart from the user's, with the same user, holds its tasks to a slice of its own, not the user's.
+func TestKamarSliceNamesASliceOfItsOwn(t *testing.T) {
+	for env, want := range map[string]string{"": Slice, "kamar_verify.slice": "kamar_verify.slice", "kamar_verify": Slice,
+		"a/b.slice": Slice, "a b.slice": Slice} {
+		t.Setenv(SliceEnv, env)
+		if got := SliceName(); got != want {
+			t.Errorf("with %s=%q, the slice is %q, not %q", SliceEnv, env, got, want)
+		}
+	}
+}
