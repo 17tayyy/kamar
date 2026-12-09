@@ -200,7 +200,8 @@ func overlap(a, b []github.File) bool {
 // checkMerged runs the gates of a task's pull request on its head merged into its base as it is now, after the pull
 // requests touched merged into it. When they fail, its checks are stale and, with fixes and the task done, its agent goes
 // on to bring it up to date, once for each head and base, within the BaseFixes tries fixBase counts too, after which the
-// task waits for the user. A task that ended otherwise, as one that waits for the user, is checked with no round. It
+// task waits for the user. A check whose setup or gates the kernel killed for memory did not fit, and leaves the pull
+// request unchecked, with no stale checks nor round. A task that ended otherwise, as one that waits for the user, is checked with no round. It
 // says whether the check ended: not while the task is queued or runs, nor when the task ran or the pull request moved
 // on while the gates ran, since what they found is of a head that may no longer be its.
 func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull, fixes bool) (bool, error) {
@@ -219,7 +220,11 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 	if w.Secrets != nil {
 		secrets = w.Secrets(r.Source)
 	}
-	res, err := w.Factory.CheckMerged(ctx, factory.MergeCheck{Source: r.Source, FetchURL: w.fetchURL(gr), Token: client.Token,
+	check := w.Factory.CheckMerged
+	if w.checkMerge != nil {
+		check = w.checkMerge
+	}
+	res, err := check(ctx, factory.MergeCheck{Source: r.Source, FetchURL: w.fetchURL(gr), Token: client.Token,
 		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: t.Gates, Setup: r.Setup, Secrets: secrets})
 	if err != nil {
 		return false, err
@@ -229,6 +234,14 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 	}
 	if len(res.Conflicts) > 0 {
 		// GitHub says so, and fixBase has the task bring it up to date.
+		return true, nil
+	}
+	if oom := res.OutOfMemory(); len(oom) > 0 {
+		// What the kernel killed for memory failed for want of room, not for what the pull request does: it is not
+		// checked, its checks stay as they were and its task does not go on. It ends, so that the next merge that
+		// touches it, not the next look, tries again.
+		w.say("%s#%d could not be checked merged into %s as it is now (%s), after %s: %s did not fit in the memory limit of the tasks' processes, and the kernel killed it",
+			name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched), strings.Join(oom, ", "))
 		return true, nil
 	}
 	stale := StaleChecks(name, p.Pull.Number)

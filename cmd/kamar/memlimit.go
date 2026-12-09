@@ -68,7 +68,7 @@ func (m *memoryLimit) apply(ctx context.Context) {
 		m.tell(fmt.Sprintf("the tasks run with no memory limit, since this computer's systemd cannot hold them to %s: %v%s", m.want, err, fixOf(err)))
 		return
 	}
-	m.tell(fmt.Sprintf("the tasks take at most %s of memory together, in systemd's %s", m.want, proc.Slice))
+	m.tell(fmt.Sprintf("the tasks take at most %s of memory together, in systemd's %s", m.want, proc.SliceName()))
 }
 
 // fixOf is how to fix a problem of the limit, for the log.

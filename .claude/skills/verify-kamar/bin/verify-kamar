@@ -8,6 +8,8 @@ REPO="$(git -C "$SKILL" rev-parse --show-toplevel)"
 REAL_HOME="$HOME"
 RUN="${VERIFY_KAMAR_RUN:-/tmp/verify-kamar-$(id -u)/$(printf %s "$REPO" | sha1sum | cut -c1-10)}"
 STATE="$RUN/state.env"
+# SLICE is the systemd user slice a memory limit given to this run's kamar goes on, apart from the user's kamar.slice.
+SLICE="kamar_verify_$(basename "$RUN").slice"
 MACHINE="verify-worker"
 AUTHOR="Kamar Verify <verify@kamar.invalid>"
 
@@ -42,7 +44,7 @@ iso() {
 		LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" \
 		XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" XDG_CACHE_HOME="$h/.cache" \
 		KAMAR_DATA="$RUN/$role/data" WONG_BRAIN="$RUN/$role/brain" TMPDIR="$RUN/$role/tmp" \
-		GIT_CONFIG_NOSYSTEM=1 VERIFY_KAMAR_RUN="$RUN" ${LINEAR_API:+KAMAR_LINEAR_API="$LINEAR_API"} \
+		GIT_CONFIG_NOSYSTEM=1 VERIFY_KAMAR_RUN="$RUN" KAMAR_SLICE="$SLICE" ${LINEAR_API:+KAMAR_LINEAR_API="$LINEAR_API"} \
 		"$@"
 }
 
@@ -467,6 +469,10 @@ cmd_cleanup() {
 	stop_group "${CHROME_PID:-}"
 	stop_group "${LINEAR_PID:-}"
 	stop_group "${MCP_PID:-}"
+	# A memory limit given to this run's kamar went on its own slice, never the user's kamar.slice: lift it.
+	local xdg="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+	XDG_RUNTIME_DIR="$xdg" systemctl --user revert "$SLICE" >/dev/null 2>&1 || true
+	XDG_RUNTIME_DIR="$xdg" systemctl --user stop "$SLICE" >/dev/null 2>&1 || true
 	# What kamar or Chromium started in process groups of their own still carries this run's marker.
 	local p left ports="" port guard=same
 	for p in $(ours_left); do kill -KILL "$p" 2>/dev/null || true; done

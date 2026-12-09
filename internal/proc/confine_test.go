@@ -75,7 +75,7 @@ func TestStartLeavesCommandsItDidNotHoldAlone(t *testing.T) {
 
 func TestMemoryProperties(t *testing.T) {
 	got := MemoryProperties(10 << 30)
-	want := []string{"MemoryHigh=9126805504", "MemoryMax=10737418240"}
+	want := []string{"MemoryHigh=infinity", "MemoryMax=10737418240", "MemorySwapMax=0"}
 	if !slices.Equal(got, want) {
 		t.Errorf("MemoryProperties(10G) = %q, want %q", got, want)
 	}
@@ -230,5 +230,16 @@ func TestASystemctlThatReachesNoBusIsNoManager(t *testing.T) {
 	var p *Problem
 	if err := Confine(context.Background(), 1<<30, nil); !errors.As(err, &p) || p.Kind != ProblemManager {
 		t.Errorf("Confine with a bus no manager answers: %v", err)
+	}
+}
+
+// A kamar run apart from the user's, with the same user, holds its tasks to a slice of its own, not the user's.
+func TestKamarSliceNamesASliceOfItsOwn(t *testing.T) {
+	for env, want := range map[string]string{"": Slice, "kamar_verify.slice": "kamar_verify.slice", "kamar_verify": Slice,
+		"a/b.slice": Slice, "a b.slice": Slice} {
+		t.Setenv(SliceEnv, env)
+		if got := SliceName(); got != want {
+			t.Errorf("with %s=%q, the slice is %q, not %q", SliceEnv, env, got, want)
+		}
 	}
 }

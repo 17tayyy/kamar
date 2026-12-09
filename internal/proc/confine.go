@@ -15,8 +15,21 @@ import (
 	"time"
 )
 
-// Slice is the systemd user slice that holds every process Command starts once Confine has set it up.
+// Slice is the systemd user slice that holds every process Command starts once Confine has set it up, unless
+// SliceName says another.
 const Slice = "kamar.slice"
+
+// SliceEnv names a slice of its own for a kamar that runs apart from the user's, with the same user, such as one
+// tried in isolation: without it, its limit would be set on the user's kamar.slice.
+const SliceEnv = "KAMAR_SLICE"
+
+// SliceName is the slice Confine holds the processes to: SliceEnv's, when it names a slice, else Slice.
+func SliceName() string {
+	if s := os.Getenv(SliceEnv); strings.HasSuffix(s, ".slice") && !strings.ContainsAny(s, "/ ") {
+		return s
+	}
+	return Slice
+}
 
 // hold is the shell a confined command starts as: it waits on fd 3 until Start has moved it into its slice, then
 // becomes the command, keeping its pid.
@@ -264,12 +277,12 @@ func memoryMax(dir string) int64 {
 	return n
 }
 
-// Confine has every process Command makes and Start starts from now on run in Slice, which holds them together to
-// limit bytes of memory, and reclaims memory from them past 85% of it; warn hears when systemd cannot take one, which
+// Confine has every process Command makes and Start starts from now on run in SliceName, which holds them together to
+// limit bytes of memory, with no swap; warn hears when systemd cannot take one, which
 // then runs with no limit. Called again, it holds them to the new limit. It fails with a *Problem, and leaves them
 // unconfined, when this computer has no systemd user manager to ask or the manager will not take the limit.
 func Confine(ctx context.Context, limit int64, warn func(error)) error {
-	return confine(ctx, Slice, limit, warn)
+	return confine(ctx, SliceName(), limit, warn)
 }
 
 // ConfineSlice is Confine with a slice of its own, such as a test's, which leaves kamar.slice alone.
@@ -334,7 +347,7 @@ func Unconfine(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	set := exec.CommandContext(ctx, "systemctl", "--user", "set-property", "--runtime", c.slice, "MemoryHigh=infinity", "MemoryMax=infinity")
+	set := exec.CommandContext(ctx, "systemctl", "--user", "set-property", "--runtime", c.slice, "MemoryHigh=infinity", "MemoryMax=infinity", "MemorySwapMax=infinity")
 	set.Env = append(CleanEnv(), "XDG_RUNTIME_DIR="+c.dir)
 	_ = set.Run()
 }
@@ -370,9 +383,12 @@ func pageLimit(limit int64) int64 {
 	return limit / page * page
 }
 
-// MemoryProperties are the systemd properties that hold a slice to limit bytes, reclaiming from it past 85% of them.
+// MemoryProperties are the systemd properties that hold a slice to limit bytes, with no swap: on a computer with swap,
+// what goes over the limit would otherwise go on into swap, filling it and slowing down the whole computer, rather than
+// die. With no swap, MemoryHigh would not reclaim what a process holds either, only stall it below the limit until its
+// timeout, so the slice has none: what goes over the limit is killed at once.
 func MemoryProperties(limit int64) []string {
-	return []string{fmt.Sprintf("MemoryHigh=%d", limit*85/100), fmt.Sprintf("MemoryMax=%d", limit)}
+	return []string{"MemoryHigh=infinity", fmt.Sprintf("MemoryMax=%d", limit), "MemorySwapMax=0"}
 }
 
 // runtimeDirs are where the user's systemd manager may listen: XDG_RUNTIME_DIR, or /run/user/<uid> when kamar was
