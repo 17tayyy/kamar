@@ -3376,14 +3376,14 @@ const es: Record<Key, string> = {
   "mem.formNote":
     "Por ejemplo 10G: cuánta memoria usan como mucho entre todos sus agentes, setups y gates; lo que se pasa muere, y kamar sigue. Su kamar worker lo aplica la próxima vez que pida trabajo, sin reiniciarse, por encima de su worker.yaml.",
   "mem.saved": "Guardado: {name} lo aplica la próxima vez que pida trabajo",
-  "mem.problem.manager": "Las tareas de {who} corren sin tope de memoria: el gestor de usuario de systemd no está en marcha para su usuario",
+  "mem.problem.manager": "Las tareas en {who} corren sin tope de memoria: el gestor de usuario de systemd no está en marcha para su usuario",
   "mem.fix.manager":
     "Ejecuta esto allí, para que el gestor siga en marcha sin ninguna sesión abierta; si aun así falla, instala dbus-user-session. kamar lo vuelve a intentar cada minuto, sin reiniciarse.",
-  "mem.problem.systemd": "Algunas tareas de {who} corren sin tope de memoria: systemd no lo aceptó",
+  "mem.problem.systemd": "Algunas tareas en {who} corren sin tope de memoria: systemd no lo aceptó",
   "mem.fix.systemd": "Mira qué dice systemd de la slice de kamar con este comando allí. kamar lo vuelve a intentar cada minuto, sin reiniciarse.",
-  "mem.problem.os": "Las tareas de {who} corren sin tope de memoria: solo Linux, con systemd, puede ponérselo",
+  "mem.problem.os": "Las tareas en {who} corren sin tope de memoria: solo Linux, con systemd, puede ponérselo",
   "mem.fix.os": "En este sistema, baja las tareas a la vez si se queda corto de memoria.",
-  "mem.problem.size": "Las tareas de {who} corren sin tope de memoria: {limit} no es una cantidad de memoria",
+  "mem.problem.size": "Las tareas en {who} corren sin tope de memoria: {limit} no es una cantidad de memoria",
   "mem.fix.size": "Escribe una como 10G, de 512M o más.",
   "where.this": "Este ordenador",
   "where.thisDesc": "Que ejecute los trabajos que le mandes, con su propio Claude y sus repos, en WSL, mientras la app esté abierta.",
