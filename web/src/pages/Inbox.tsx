@@ -114,6 +114,8 @@ interface Notice {
   to?: string;
   task?: TaskLine;
   asks?: { what: string; steps?: string[]; act: { label: string; to?: string; run?: () => Promise<void> } };
+  // stays says it stays in the inbox, unread, until what it tells is seen to: it cannot be read or taken off.
+  stays?: boolean;
 }
 
 interface Happened {
@@ -250,7 +252,8 @@ export function useInbox(on: boolean): InboxData {
     const alone = (merged || []).filter((p) => p.merged_alone && kept(repoOf(p.pull)) && (thisWeek(p) || (saved && !read.has(aloneKey(p)))));
     const unseen = new Set(saved ? alone.filter((p) => !read.has(aloneKey(p))).map(aloneKey) : []);
     const notices = status ? noticesOf(status, happened, alone.filter(thisWeek), suggestions, all, kept) : [];
-    const shown = notices.filter((n) => !gone.has(n.key));
+    for (const n of notices) if (n.stays) read.delete(n.key);
+    const shown = notices.filter((n) => n.stays || !gone.has(n.key));
     return {
       status,
       error,
@@ -346,6 +349,7 @@ function noticesOf(
       at: a.at,
       to: said.to,
       asks: { what: said.what, steps: said.steps, act: { label: t("alert.retry"), run: () => tryAgain(a) } },
+      stays: true,
     });
   }
   // What the librarian did with the brain, once a run.
@@ -631,7 +635,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
   if (place.view === "alone") for (const p of alone) items.push({ key: aloneKey(p), pull: p });
 
   const current = items.find((i) => i.key === picked) || items[0];
-  const unreadKeys = (i?: Item) => (!i ? [] : "notice" in i ? [i.notice.key] : "bundle" in i ? i.bundle.map((n) => n.key) : []).filter((k) => !read.has(k));
+  const unreadKeys = (i?: Item) => (!i ? [] : "notice" in i ? (i.notice.stays ? [] : [i.notice.key]) : "bundle" in i ? i.bundle.map((n) => n.key) : []).filter((k) => !read.has(k));
 
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
 
@@ -657,6 +661,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
 
   const takeOff = (i: Item) => {
     const next = nextOf(i);
+    if ("notice" in i && i.notice.stays) return;
     if ("notice" in i) inbox.mark({ gone: [i.notice.key], read: [i.notice.key] });
     else if ("bundle" in i) inbox.mark({ gone: i.bundle.map((n) => n.key), read: i.bundle.map((n) => n.key) });
     else if ("wait" in i) inbox.mark({ gone: [i.wait.key] });
@@ -799,7 +804,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
               />
             )}
             {place.view === "notices" ? (
-              <button className="btn" disabled={!unread.length} onClick={() => inbox.mark({ read: unread.map((n) => n.key) })}>
+              <button className="btn" disabled={!unread.some((n) => !n.stays)} onClick={() => inbox.mark({ read: unread.filter((n) => !n.stays).map((n) => n.key) })}>
                 {t("inbox.readAll")}
               </button>
             ) : place.view === "alone" ? (
@@ -2159,13 +2164,17 @@ function NoticeQuick({ x, onClose, onGone }: { x: Notice; onClose: () => void; o
             </a>
           )
         )}
-        <button className="btn ib-foot-btn" onClick={onGone}>
-          {t("inbox.removeNotice")}
-        </button>
+        {!x.stays && (
+          <button className="btn ib-foot-btn" onClick={onGone}>
+            {t("inbox.removeNotice")}
+          </button>
+        )}
         <span className="grow" />
-        <span className="desktop-only">
-          <Kbd k="E" label={t("inbox.keys.hide")} />
-        </span>
+        {!x.stays && (
+          <span className="desktop-only">
+            <Kbd k="E" label={t("inbox.keys.hide")} />
+          </span>
+        )}
       </div>
     </>
   );
