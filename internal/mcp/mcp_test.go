@@ -282,6 +282,27 @@ func TestQueueingWorkOnlyForKamarsRepositories(t *testing.T) {
 	}
 }
 
+// Without GitHub there is nowhere to open a pull request: a task that does not say wants none, and one that asks for
+// it keeps what it asked.
+func TestATaskWantsNoPullRequestWithoutGitHub(t *testing.T) {
+	s, _ := world(t)
+	s.GitHub = func() bool { return false }
+	var added struct{ ID string }
+	callOK(t, s, "add_task", `{"repo":"api","task":"Add a pager"}`, &added)
+	if task, _ := s.Store.Get(added.ID); task.WantsPR {
+		t.Errorf("a task without GitHub = %+v", task)
+	}
+	callOK(t, s, "add_task", `{"repo":"api","task":"Add a pager","pr":true}`, &added)
+	if task, _ := s.Store.Get(added.ID); !task.WantsPR {
+		t.Errorf("a task that asks for a pull request = %+v", task)
+	}
+	s.GitHub = func() bool { return true }
+	callOK(t, s, "add_task", `{"repo":"api","task":"Add a pager"}`, &added)
+	if task, _ := s.Store.Get(added.ID); !task.WantsPR {
+		t.Errorf("a task with GitHub = %+v", task)
+	}
+}
+
 func TestCancellingAndPublishing(t *testing.T) {
 	s, ids := world(t)
 	var got struct{ State string }

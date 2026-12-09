@@ -413,6 +413,26 @@ default lockfiles, snapshots, minified, vendored and built files), and any file 
 `diff.fold_lines` lines of diff (600 by default, 0 for none) behind a button; Settings,
 Appearance changes both.
 
+### Kamar's own repository
+
+A pull request merged on its own (`automerge: safe`) may not touch the files of any
+repository's CI and deploy: `.github/**`, `.gitlab-ci.yml`, `.circleci/**` and
+`scripts/deploy*`. A repository names its own paths in `automerge_protected`, which replaces
+those. A kamar that works on this repository names, in its `kamar.yaml`, where kamar keeps its
+secrets and its Access and the sums of its published migrations:
+
+```yaml
+repos:
+  - source: <this repository>
+    automerge: safe
+    automerge_protected:
+      - .github/**
+      - scripts/deploy*
+      - internal/vault/**
+      - internal/access/**
+      - internal/store/testdata/migrations.sha256
+```
+
 ### Deploying the server
 
 `KAMAR_DEPLOY_SSH=<user@host> make deploy` updates a server that runs kamar as the systemd
