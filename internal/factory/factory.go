@@ -622,17 +622,22 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	} else if p, ok := unblocked(t.Prior); ok && !hasSession(p.Rounds) {
 		// Claude Code could not run, missing or signed out, before its agent did anything to go on from: once the user
 		// fixed it, the task starts again in its worktree, as a new one would.
-		if _, serr := os.Stat(p.Worktree.Dir); p.Worktree.Dir == "" || serr != nil {
-			r.Lost = "its worktree, " + p.Worktree.Dir + ", is gone from the computer that ran it"
-			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %v", serr)
-		}
 		r = p
+		if p.Worktree.Dir == "" {
+			r.Lost = "it has no worktree on the computer that ran it"
+			return r, errors.New("the task has no worktree to start again in, so a new task is the way")
+		}
+		if _, serr := os.Stat(p.Worktree.Dir); serr != nil {
+			r.Lost = "its worktree, " + p.Worktree.Dir + ", is gone from the computer that ran it"
+			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+		}
 		again = strings.TrimSpace(t.Reply)
 		t.Prior, t.Reply = nil, ""
 	} else if t.Prior != nil {
 		prior := *t.Prior
 		if ok {
-			// The round Claude Code could not run left no session to go on in: the agent goes on from the one before.
+			// Without the round Claude Code could not run, if it did no work: the agent goes on in its last session that
+			// worked.
 			prior = p
 		}
 		if r, session, err = goOn(prior, t.Reply); err != nil {
@@ -1167,21 +1172,27 @@ func touchedFiles(ctx context.Context, w repo.Worktree) ([]string, bool) {
 	return files, true
 }
 
-// goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in
-// the session of its last run.
-// unblocked is the report of a task that stopped because Claude Code was not installed or not signed in, without the
-// round that stopped there, which ran no agent to go on from, and so needs no person any longer; false for any other.
+// unblocked is the report of a task that stopped because Claude Code was not installed or not signed in, which needs
+// no person any longer: without its last round when Claude Code could not run its agent there, as that round did no
+// work and left no session to go on in; with it when its agent worked and Claude Code stopped after, at the trial or
+// the review, as the agent goes on in its session with what it did. False for any other task.
 func unblocked(prior *Report) (Report, bool) {
 	if prior == nil || !prior.NeedsHuman || !agent.Said(prior.Why) {
 		return Report{}, false
 	}
 	r := *prior
 	r.Rounds = slices.Clone(prior.Rounds)
-	if n := len(r.Rounds); n > 0 {
+	if n := len(r.Rounds); n > 0 && !worked(r.Rounds[n-1]) {
 		r.Rounds = r.Rounds[:n-1]
 	}
 	r.NeedsHuman, r.Why, r.Question, r.Decision = false, "", "", nil
 	return r, true
+}
+
+// worked says a round's agent did its work: it was judged by the gates, tried or reviewed, or changed the branch,
+// which only follows an implementing run that ended well.
+func worked(rd Round) bool {
+	return rd.Tried || rd.Review != nil || rd.Gates != nil || len(rd.Changes) > 0 || rd.CommittedBy
 }
 
 // hasSession says one of the rounds left a session of its agent.
@@ -1189,6 +1200,8 @@ func hasSession(rounds []Round) bool {
 	return slices.ContainsFunc(rounds, func(rd Round) bool { return rd.Agent.SessionID != "" })
 }
 
+// goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in
+// the session of its last run.
 func goOn(prior Report, reply string) (Report, string, error) {
 	if strings.TrimSpace(reply) == "" {
 		return prior, "", errors.New("say how the task goes on")

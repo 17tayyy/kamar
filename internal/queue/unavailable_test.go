@@ -143,3 +143,49 @@ func touch(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 }
+
+// When Claude Code signs out after the task's agent did its round, at the review, the round is kept, with what it
+// changed, and once the user signs in the agent goes on in that round's session.
+func TestATaskSignedOutAtTheReviewKeepsItsRound(t *testing.T) {
+	state := t.TempDir()
+	s, f := setup(t, `printf '%s\n' "$*" >> "`+state+`/args"
+case " $* " in *" --json-schema "*) if [ -f "`+state+`/broken" ]; then
+echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","session_id":"gone","num_turns":1}'; exit 0; fi
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0 ;;
+*) echo hi >> done.txt ;; esac`)
+	touch(t, state+"/broken")
+	f.Review = true
+	e := Exec{Store: s, Factory: f}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt"})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	var r factory.Report
+	json.Unmarshal(got.Report, &r)
+	if got.State != store.NeedsHuman || got.Error != agent.ErrSignedOut.Error() || len(r.Rounds) != 1 || len(r.Rounds[0].Changes) == 0 || r.Rounds[0].Agent.SessionID != "s" {
+		t.Fatalf("signed out at the review: %s %q, rounds %+v", got.State, got.Error, r.Rounds)
+	}
+
+	os.Remove(state + "/broken")
+	if err := s.Answer(task.ID, "I signed in"); err != nil {
+		t.Fatal(err)
+	}
+	again, ok, err := s.Claim()
+	if err != nil || !ok {
+		t.Fatalf("Claim = %v, %v", ok, err)
+	}
+	if _, err := e.Run(context.Background(), again, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Get(task.ID)
+	r = factory.Report{}
+	json.Unmarshal(got.Report, &r)
+	if got.State != store.Done || len(r.Rounds) != 2 || r.Rounds[0].Number != 1 || len(r.Rounds[0].Changes) == 0 || r.Rounds[1].Number != 2 || r.Rounds[1].Told != "I signed in" {
+		t.Fatalf("after signing in: %s %q, rounds %+v", got.State, got.Error, r.Rounds)
+	}
+	if args, _ := os.ReadFile(state + "/args"); !strings.Contains(string(args), "--resume s") || strings.Contains(string(args), "--resume gone") {
+		t.Errorf("the agent did not go on in its round's session:\n%s", args)
+	}
+}
