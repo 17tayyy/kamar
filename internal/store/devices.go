@@ -337,6 +337,13 @@ func (s *Store) SetMachineSettings(name string, ms MachineSettings) error {
 	return err
 }
 
+// ForgetMachineSettings drops what Settings say of the computer called name, which then runs tasks as its worker.yaml
+// says.
+func (s *Store) ForgetMachineSettings(name string) error {
+	_, err := s.db.Exec(`DELETE FROM machine_settings WHERE name = ?`, name)
+	return err
+}
+
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
 	return many(s.db, `SELECT machine, id, slots, worked_at, version, updating, memory FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {

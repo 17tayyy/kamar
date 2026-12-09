@@ -32,6 +32,8 @@ import {
   TriangleAlert,
   X,
   Copy,
+  Pencil,
+  RotateCcw,
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import {
@@ -59,6 +61,7 @@ import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { MachinePicker } from "../components/MachinePicker";
+import { contextMenu } from "../components/ContextMenu";
 import { Field, Section } from "../components/SetField";
 import { serverWork } from "../components/Queue";
 import { whenText } from "../components/Schedules";
@@ -1756,6 +1759,15 @@ function MachineRow({ m }: { m: Machine }) {
   }
   const n = Number(slots);
   const ok = Number.isInteger(n) && n >= 1 && n <= 32 && (memory.trim() === "" || memoryOK(memory));
+  async function forget() {
+    try {
+      await api("/machines/settings/forget", { name: m.name });
+      toast(t("mem.forgotten", { name: m.name }));
+      setOpen(false);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    }
+  }
   async function store() {
     setBusy(true);
     try {
@@ -1769,7 +1781,37 @@ function MachineRow({ m }: { m: Machine }) {
     }
   }
   return (
-    <div className="row tall machine-row">
+    <div
+      className="row tall machine-row"
+      {...contextMenu(
+        runs
+          ? (close) => (
+              <>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    edit();
+                  }}
+                >
+                  <Pencil size={13} /> {t("mem.editMenu")}
+                </button>
+                {m.settings && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      forget();
+                    }}
+                  >
+                    <RotateCcw size={13} /> {t("mem.forget")}
+                  </button>
+                )}
+              </>
+            )
+          : null,
+      )}
+    >
       <Monitor size={15} className="lead faint" />
       <span className="lines">
         <span className="title">
@@ -1811,6 +1853,11 @@ function MachineRow({ m }: { m: Machine }) {
             <button className="btn" onClick={() => setOpen(false)}>
               {t("mem.cancel")}
             </button>
+            {m.settings && (
+              <button className="btn" onClick={forget}>
+                {t("mem.forget")}
+              </button>
+            )}
           </span>
         )}
         {open && <span className="sub wrap">{t("mem.formNote")}</span>}

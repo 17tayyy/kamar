@@ -277,6 +277,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)
 	paired("POST /api/machines/settings", s.setMachine)
+	paired("POST /api/machines/settings/forget", s.forgetMachine)
 	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)

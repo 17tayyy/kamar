@@ -59,6 +59,22 @@ func TestAGateOverTheMemoryLimitDiesAndKamarGoesOn(t *testing.T) {
 	if !after.OK || after.Output != "still here" {
 		t.Errorf("the gate after it: %+v", after)
 	}
+	// A gate of another task that dies by a signal while this one goes over the limit is not said to: the kills
+	// counted are those of each gate's own scope.
+	other := make(chan Outcome, 1)
+	go func() {
+		other <- Run(context.Background(), t.TempDir(), []Gate{{Name: "killed", Command: "sleep 1; kill -KILL $$"}}, time.Minute)[0]
+	}()
+	time.Sleep(200 * time.Millisecond)
+	again := Run(context.Background(), t.TempDir(), []Gate{{Name: "greedy", Command: "tail /dev/zero"}}, 2*time.Minute)[0]
+	killed := <-other
+	if !again.OutOfMemory {
+		t.Errorf("the greedy gate, beside another: %+v", again)
+	}
+	if killed.OK || killed.OutOfMemory || strings.Contains(killed.Output, "memory limit") {
+		t.Errorf("the gate killed by a signal while another went over the limit: out of memory %v, %q", killed.OutOfMemory, killed.Output)
+	}
+	t.Logf("beside it, the gate killed by a signal ended with exit %d, not said out of memory: %q", killed.ExitCode, killed.Output)
 	own, err := os.ReadFile("/proc/self/cgroup")
 	if err != nil {
 		t.Fatal(err)

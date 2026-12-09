@@ -125,6 +125,21 @@ func TestAComputersSlotsAndMemoryChangeFromSettingsWithNoRestart(t *testing.T) {
 	if ms, ok, err := st.MachineSettingsOf("desk"); err != nil || !ok || ms.Slots != 5 || ms.Memory != "" {
 		t.Errorf("the store keeps %+v, %v, %v", ms, ok, err)
 	}
+
+	// Back to what its worker.yaml says: 2 at once and 10G.
+	if code, err := c.do(context.Background(), http.MethodPost, "/api/machines/settings/forget", "application/json",
+		[]byte(`{"name":"desk"}`), nil); err != nil || code != http.StatusOK {
+		t.Fatalf("forgetting the computer's settings: %d %v", code, err)
+	}
+	waitFor(t, "the computer back to its own 2 slots", func() bool { return slots() == 2 })
+	waitFor(t, "the computer's tasks back to its own 10G", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Equal(limits, []string{"6G", "", "10G"})
+	})
+	if m := machineOf(t, c, "desk"); m["settings"] != nil {
+		t.Errorf("Settings still say %v", m["settings"])
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if !slices.ContainsFunc(said, func(l string) bool { return strings.Contains(l, "up to 5 at once, as kamar's Settings say") }) {

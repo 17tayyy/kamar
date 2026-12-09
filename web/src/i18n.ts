@@ -607,6 +607,9 @@ const en = {
   "mem.noLimit": "No limit",
   "mem.save": "Save",
   "mem.cancel": "Cancel",
+  "mem.editMenu": "Change slots and memory",
+  "mem.forget": "Back to its worker.yaml",
+  "mem.forgotten": "{name} goes back to its worker.yaml the next time it asks for work",
   "mem.formNote":
     "Such as 10G: the most memory its agents, setups and gates take together; what goes over it dies, and kamar goes on. Its kamar worker takes it the next time it asks for work, with no restart, over its worker.yaml.",
   "mem.saved": "Saved: {name} takes it the next time it asks for work",
@@ -3373,6 +3376,9 @@ const es: Record<Key, string> = {
   "mem.noLimit": "Sin tope",
   "mem.save": "Guardar",
   "mem.cancel": "Cancelar",
+  "mem.editMenu": "Cambiar huecos y memoria",
+  "mem.forget": "Volver a su worker.yaml",
+  "mem.forgotten": "{name} vuelve a su worker.yaml la próxima vez que pida trabajo",
   "mem.formNote":
     "Por ejemplo 10G: cuánta memoria usan como mucho entre todos sus agentes, setups y gates; lo que se pasa muere, y kamar sigue. Su kamar worker lo aplica la próxima vez que pida trabajo, sin reiniciarse, por encima de su worker.yaml.",
   "mem.saved": "Guardado: {name} lo aplica la próxima vez que pida trabajo",

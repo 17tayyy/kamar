@@ -838,6 +838,24 @@ func (s *Server) setMachine(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, set)
 }
 
+// forgetMachine drops what Settings say of how one of the user's computers runs tasks: its kamar worker goes back to
+// what its worker.yaml says the next time it asks for work, with no restart.
+func (s *Server) forgetMachine(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.Store.ForgetMachineSettings(in.Name); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{})
+}
+
 // serverMemory says how kamar's server holds the processes of its tasks to the memory limit its settings give.
 func (s *Server) serverMemory(w http.ResponseWriter, r *http.Request) {
 	var ms MemoryState
