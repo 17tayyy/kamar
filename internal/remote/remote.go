@@ -56,6 +56,10 @@ type Claimed struct {
 	} `json:"clean"`
 	// Publish are tasks this computer ran whose branches it pushes, opening their pull requests, with no agent.
 	Publish []ClaimedTask `json:"publish"`
+	// Checks are pull requests of tasks this computer ran to check merged into their bases, with no agent, each in
+	// one of its slots; StopChecks those it runs that are no longer its to run.
+	Checks     []ClaimedCheck `json:"checks"`
+	StopChecks []int64        `json:"stop_checks"`
 	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
@@ -124,6 +128,14 @@ type ClaimedTask struct {
 	// and LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
 	LiveEvery time.Duration `json:"live_every"`
 	LiveLimit int           `json:"live_limit"`
+}
+
+// ClaimedCheck is a check of the pull request of a task this computer ran, merged into its base as it is now, which it
+// runs with its own clone and memory limit and whose outcome it sends back by its id.
+type ClaimedCheck struct {
+	ID    int64              `json:"id"`
+	Task  string             `json:"task"`
+	Check factory.MergeCheck `json:"check"`
 }
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.
@@ -215,8 +227,10 @@ type Ask struct {
 	Draining bool
 	Updates  bool
 	Running  []string
-	Wait     time.Duration
-	Ready    bool
+	// Checks are the checks of pull requests it runs, which take its slots as tasks do.
+	Checks []int64
+	Wait   time.Duration
+	Ready  bool
 	// Memory, when set, is how this computer holds its tasks to a memory limit, for kamar's Settings to show.
 	Memory *api.MemoryState
 }
@@ -227,9 +241,12 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	if a.Running == nil {
 		a.Running = []string{}
 	}
+	if a.Checks == nil {
+		a.Checks = []int64{}
+	}
 	ask := map[string]any{"machine": a.Machine, "version": a.Version, "platform": a.Platform,
 		"slots": a.Slots, "capacity": a.Capacity, "draining": a.Draining, "updates": a.Updates, "running": a.Running,
-		"wait": int(a.Wait.Seconds()), "ready": a.Ready}
+		"checks": a.Checks, "wait": int(a.Wait.Seconds()), "ready": a.Ready}
 	if a.Memory != nil {
 		ask["memory"] = a.Memory
 	}
@@ -528,6 +545,17 @@ func (r Recorder) SetPRText(id string, text string) error {
 func (r Recorder) Published(id, failure string) error {
 	return r.retry(func(ctx context.Context) (int, error) {
 		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/published", map[string]any{"failure": failure}, nil)
+	})
+}
+
+// Checked tells the server how a check it handed went: its result, or, when failure is set, why it could not run.
+func (r Recorder) Checked(id int64, result *factory.MergeChecked, failure string) error {
+	body := map[string]any{"failure": failure}
+	if failure == "" {
+		body["result"] = result
+	}
+	return r.retry(func(ctx context.Context) (int, error) {
+		return r.Client.postStatus(ctx, "/api/worker/checks/"+strconv.FormatInt(id, 10), body, nil)
 	})
 }
 
