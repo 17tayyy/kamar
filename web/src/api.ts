@@ -151,18 +151,21 @@ export interface Guard {
 }
 
 // AlertFix is what the user can do about something kamar stopped trying: add the error tracker, the secret with its
-// token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, or look at the
-// error and try again.
-export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry";
+// token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, look at the
+// error and try again, or connect again the computer a check waits for.
+export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer";
 
 // Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
-// stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when.
+// stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
+// merge_check is the check of a pull request on its moved base, named owner/repo#n, and a no_computer one that waits for
+// machine, a computer kamar does not know.
 export interface Alert {
   key: string;
-  kind: "guard";
+  kind: "guard" | "merge_check" | "no_computer";
   ref?: string;
   name?: string;
   repo?: string;
+  machine?: string;
   fix: AlertFix;
   why: string;
   times: number;

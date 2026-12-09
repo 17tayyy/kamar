@@ -49,6 +49,10 @@ type Claimed struct {
 	Clean []Cleanup `json:"clean,omitempty"`
 	// Publish are tasks the computer ran whose branches it is to push, opening their pull requests, with no agent.
 	Publish []ClaimedTask `json:"publish,omitempty"`
+	// Checks are pull requests of tasks the computer ran to check merged into their bases, with no agent, each in one of
+	// its slots; StopChecks those it runs that are no longer its to run.
+	Checks     []ClaimedCheck `json:"checks,omitempty"`
+	StopChecks []int64        `json:"stop_checks,omitempty"`
 	// Version and Platform are this kamar's, for a computer that runs it too to update itself.
 	Version  string `json:"version,omitempty"`
 	Platform string `json:"platform,omitempty"`
@@ -78,6 +82,15 @@ type MemoryState struct {
 type Cleanup struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`
+}
+
+// ClaimedCheck is a check of the pull request of a task a computer ran, merged into its base as it is now, which it runs
+// with its own clone and memory limit and whose outcome it sends back by its id: what to check, with the GitHub token to
+// fetch the pull request with and the repository's secrets for its setup and gates.
+type ClaimedCheck struct {
+	ID    int64              `json:"id"`
+	Task  string             `json:"task"`
+	Check factory.MergeCheck `json:"check"`
 }
 
 // ClaimedTask is a task a computer is to run, with the GitHub token for its repository, which the computer borrows to
@@ -149,8 +162,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Draining bool     `json:"draining"`
 		Updates  bool     `json:"updates"`
 		Running  []string `json:"running"`
-		Wait     int      `json:"wait"`
-		Ready    bool     `json:"ready"`
+		// Checks are the checks of pull requests it runs; nil from a kamar of before them, which runs none.
+		Checks []int64 `json:"checks"`
+		Wait   int     `json:"wait"`
+		Ready  bool    `json:"ready"`
 		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
 		Memory *MemoryState `json:"memory"`
 	}
@@ -195,7 +210,26 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, Version: s.Version, Platform: platform, Platforms: s.platforms()}
+	stopChecks, err := s.Store.RenewMergeChecks(d.ID, in.Checks)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update.
+	old := ""
+	if in.Checks == nil {
+		old = strings.TrimSpace(in.Version)
+		if old == "" {
+			old = "of before"
+		}
+	}
+	if was, _, _ := s.Store.Flag(store.OldWorker(in.Machine)); was != old {
+		if err := s.Store.SetFlag(store.OldWorker(in.Machine), old); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, StopChecks: stopChecks, Version: s.Version, Platform: platform, Platforms: s.platforms()}
 	if out.Stop == nil {
 		out.Stop = []string{}
 	}
@@ -218,13 +252,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// The computer's conversations take its slots as its tasks do.
+	// The computer's conversations and checks take its slots as its tasks do.
 	chats, err := s.Store.RunningChats(d.ID)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	busy := len(in.Running) - len(stop) + len(chats)
+	busy := len(in.Running) - len(stop) + len(chats) + len(in.Checks) - len(stopChecks)
 	free := in.Slots - busy
 	held, err := s.holdOutdated(d.ID, in.Version, in.Platform, in.Updates, busy)
 	if err != nil {
@@ -256,6 +290,23 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, t := range ts {
 			out.Publish = append(out.Publish, s.claimed(r.Context(), t))
+		}
+		// A check costs no agent, so it does not wait for the plan nor for the queue; it waits for a free slot, and for
+		// a kamar there that runs checks.
+		takes := free
+		if in.Checks == nil {
+			takes = 0
+		}
+		cs, err := s.Store.TakeMergeChecks(in.Machine, d.ID, takes)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		for _, c := range cs {
+			if cc, ok := s.claimedCheck(r.Context(), d.ID, c); ok {
+				out.Checks = append(out.Checks, cc)
+				free--
+			}
 		}
 		for free > 0 && !s.holding() {
 			if s.Stale != nil {
@@ -311,7 +362,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				}(t.ID)
 			}
 		}
-		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || len(out.Publish) > 0 || !time.Now().Before(deadline) {
+		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || len(out.Publish) > 0 || len(out.Checks) > 0 || len(out.StopChecks) > 0 ||
+			!time.Now().Before(deadline) {
 			break
 		}
 		select {
@@ -324,6 +376,52 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// claimedCheck is a check as the computer of the paired device worker gets it, with the GitHub token and the secrets of
+// its repository; one kamar cannot read ends at once, as one that could not run.
+func (s *Server) claimedCheck(ctx context.Context, worker string, c store.MergeCheck) (ClaimedCheck, bool) {
+	var mc factory.MergeCheck
+	if err := json.Unmarshal(c.Ask, &mc); err != nil {
+		_ = s.Store.EndMergeCheck(c.ID, worker, nil, "kamar could not read what to check: "+err.Error())
+		return ClaimedCheck{}, false
+	}
+	mc.Token, mc.Secrets = s.tokenFor(ctx, mc.Source), s.secretsFor(mc.Source)
+	return ClaimedCheck{ID: c.ID, Task: c.Task, Check: mc}, true
+}
+
+// workChecked keeps how a check of a pull request the computer was handed went: how its merge, setup and gates went,
+// or why it could not run.
+func (s *Server) workChecked(w http.ResponseWriter, r *http.Request) {
+	d := r.Context().Value(deviceKey{}).(store.Device)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, fmt.Errorf("no check %s", r.PathValue("id")))
+		return
+	}
+	var in struct {
+		Result  *factory.MergeChecked `json:"result"`
+		Failure string                `json:"failure"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err := dec.Decode(&in); err != nil || (in.Result == nil) == (in.Failure == "") {
+		fail(w, http.StatusBadRequest, errors.New("send how the check went in result, or why it could not run in failure"))
+		return
+	}
+	var result json.RawMessage
+	if in.Result != nil {
+		result, _ = json.Marshal(in.Result)
+	}
+	err = s.Store.EndMergeCheck(id, d.ID, result, clip(in.Failure, 4000))
+	switch {
+	case errors.Is(err, store.ErrNoMergeCheck):
+		fail(w, http.StatusGone, err)
+		return
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{})
 }
 
 // ReadyRepos are the repositories kamar's computers keep a worktree ready for, those with a setup that do not turn it

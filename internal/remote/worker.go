@@ -80,6 +80,18 @@ func (w *Worker) readyEvery(c Claimed) time.Duration {
 func (w *Worker) Run(ctx context.Context) error {
 	var mu sync.Mutex
 	running := map[string]context.CancelCauseFunc{}
+	// checking are the checks of pull requests the worker runs, which take its slots as tasks do.
+	checking := map[int64]context.CancelCauseFunc{}
+	checkIDs := func() []int64 {
+		mu.Lock()
+		defer mu.Unlock()
+		ids := make([]int64, 0, len(checking))
+		for id := range checking {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		return ids
+	}
 	ended := make(chan struct{}, 1)
 	var wg sync.WaitGroup
 	// Tasks outlive ctx so that, when it ends, the worker stops them with a cause the server is told.
@@ -124,7 +136,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 		ids := runningIDs()
-		if draining.Load() && len(ids) == 0 && publishing.Load() == 0 {
+		checks := checkIDs()
+		if draining.Load() && len(ids) == 0 && len(checks) == 0 && publishing.Load() == 0 {
 			w.say("no task runs here any more: stopping")
 			break
 		}
@@ -141,7 +154,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			memory = &ms
 		}
 		c, err := w.Client.Claim(ctx, Ask{Machine: w.Machine, Version: w.Version, Platform: w.Platform, Slots: slots,
-			Capacity: w.Slots, Draining: draining.Load(), Updates: updates, Running: ids, Wait: claimWait, Ready: askReady,
+			Capacity: w.Slots, Draining: draining.Load(), Updates: updates, Running: ids, Checks: checks, Wait: claimWait, Ready: askReady,
 			Memory: memory})
 		if ctx.Err() != nil {
 			break
@@ -173,7 +186,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("takes no new tasks until kamar here is updated to the server's version, " + c.Version + ": " + waitingFor(ids))
 		}
 		held = c.Updating
-		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0
+		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0 && len(checks) == 0 &&
+			len(c.Checks) == 0
 		if askReady {
 			readied = w.clock()
 			if c.Ready != nil && idle && !draining.Load() && !w.outdated(c) && preparing.CompareAndSwap(false, true) {
@@ -205,7 +219,36 @@ func (w *Worker) Run(ctx context.Context) error {
 				cancel(queue.ErrStopped)
 			}
 		}
+		for _, id := range c.StopChecks {
+			if cancel, ok := checking[id]; ok {
+				cancel(queue.ErrStopped)
+			}
+		}
 		mu.Unlock()
+		for _, cc := range c.Checks {
+			cctx, cancel := context.WithCancelCause(tasks)
+			mu.Lock()
+			if _, ok := checking[cc.ID]; ok {
+				mu.Unlock()
+				cancel(nil)
+				continue
+			}
+			checking[cc.ID] = cancel
+			mu.Unlock()
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer cancel(nil)
+				w.check(cctx, cc)
+				mu.Lock()
+				delete(checking, cc.ID)
+				mu.Unlock()
+				select {
+				case ended <- struct{}{}:
+				default:
+				}
+			}()
+		}
 		for _, cl := range c.Clean {
 			wg.Add(1)
 			go func() {
@@ -272,6 +315,14 @@ func (w *Worker) Run(ctx context.Context) error {
 		w.say(fmt.Sprintf("stopped with %s running: %s end cancelled, as kamar worker was stopped", plural(len(ids), "task"), strings.Join(ids, ", ")))
 		mu.Lock()
 		for _, cancel := range running {
+			cancel(WorkerStopped{Machine: w.Machine})
+		}
+		mu.Unlock()
+	}
+	if ctx.Err() != nil {
+		// A check cut short is handed again once the server hears nothing of it.
+		mu.Lock()
+		for _, cancel := range checking {
 			cancel(WorkerStopped{Machine: w.Machine})
 		}
 		mu.Unlock()
@@ -427,6 +478,37 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		w.say(t.ID + " ended: " + err.Error())
 	default:
 		w.say(t.ID + " ended")
+	}
+}
+
+// check runs, with no agent, a check of the pull request of a task this computer ran, merged into its base as it is
+// now, as kamar's server asked: in a worktree of this computer's clone, its setup and gates held to the memory limit
+// of the tasks here. Then it tells the server how that went, unless it was stopped, which leaves it to the server.
+func (w *Worker) check(ctx context.Context, cc ClaimedCheck) {
+	c := cc.Check
+	what := fmt.Sprintf("%s#%d", repo.Name(c.Source), c.Number)
+	w.say(fmt.Sprintf("%s, of task %s: checking it merged into %s as it is now", what, cc.Task, c.Base))
+	res, err := w.Exec.Factory.CheckMerged(ctx, c)
+	if ctx.Err() != nil {
+		w.say(what + ": its check was stopped")
+		return
+	}
+	failure := ""
+	switch {
+	case err != nil:
+		failure = err.Error()
+		w.say(what + ": its check could not run: " + failure)
+	case len(res.Conflicts) > 0:
+		w.say(what + ": it does not merge into " + c.Base)
+	case len(res.OutOfMemory()) > 0:
+		w.say(what + ": " + strings.Join(res.OutOfMemory(), ", ") + " did not fit in the memory limit of the tasks here")
+	case res.Passed():
+		w.say(what + ": it passes its gates merged into " + c.Base)
+	default:
+		w.say(what + ": it fails its gates merged into " + c.Base)
+	}
+	if err := (Recorder{Client: w.Client}).Checked(cc.ID, &res, failure); err != nil {
+		w.say(what + ": telling kamar's server how its check went: " + err.Error())
 	}
 }
 
