@@ -258,6 +258,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/guards/{id}/edit", s.tool("edit_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/switch", s.tool("switch_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/delete", s.tool("delete_guard", pathAndMaybe("id")))
+	paired("POST /api/alerts/retry", s.tool("retry_alert", body))
 	paired("POST /api/tasks/{id}/publish", s.doing(busy.Publish, s.tool("publish_task", path("id"))))
 	paired("POST /api/tasks/{id}/answer", s.tool("answer_task", pathAnd("id")))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))
@@ -599,6 +600,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		out["machine"] = s.Config.Get().Machine
 	}
 	out["access"] = s.Access != nil
+	// github says whether kamar reaches GitHub at all, so that the app leaves off what needs it, such as pull requests.
+	out["github"] = github.Connected()
 	if s.Access != nil {
 		_, kept := readServiceToken()
 		out["accessKept"] = kept
@@ -864,12 +867,15 @@ func (s *Server) askBrief(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusAccepted, map[string]any{"asked": true})
 }
 
+// errNoDesktopApp is why a kamar has no desktop app to give, which the settings show as it is.
+var errNoDesktopApp = errors.New("this kamar was built without the desktop app for Windows, which only a build with make server carries inside it")
+
 // desktopApp says which version of the desktop app for Windows this kamar carries, so that the app can tell it is
 // behind and update itself.
 func (s *Server) desktopApp(w http.ResponseWriter, r *http.Request) {
 	exe, v, ok := desktop.App()
 	if !ok {
-		fail(w, http.StatusNotFound, errors.New("this kamar was built without the desktop app"))
+		fail(w, http.StatusNotFound, errNoDesktopApp)
 		return
 	}
 	sum := sha256.Sum256(exe)
@@ -879,7 +885,7 @@ func (s *Server) desktopApp(w http.ResponseWriter, r *http.Request) {
 func (s *Server) downloadDesktopApp(w http.ResponseWriter, r *http.Request) {
 	exe, _, ok := desktop.App()
 	if !ok {
-		fail(w, http.StatusNotFound, errors.New("this kamar was built without the desktop app"))
+		fail(w, http.StatusNotFound, errNoDesktopApp)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")

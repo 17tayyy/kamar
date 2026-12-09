@@ -94,9 +94,10 @@ type Config struct {
 }
 
 // ErrorTracker is where kamar reads the errors of the user's software, for a guard to act on each new one. Kind is
-// its API: TrackerSentry, the issues API trackers compatible with Sentry have, unless set. Token is the name of a
-// secret of kamar's, of the repository a guard's tasks work on, that holds its token. Project and Environment narrow
-// what it reads, and Query is the search, "is:unresolved" unless set. Every is how often kamar asks, DefaultTrackerEvery
+// its API: TrackerSentry, the issues API trackers compatible with Sentry have, unless set, or TrackerOther, the same API
+// on a tracker that does not take Sentry's search. Token is the name of a secret of kamar's, of the repository a guard's
+// tasks work on, that holds its token. Project and Environment narrow what it reads, and Query is the search, the
+// kind's own unless set (see Search). Every is how often kamar asks, DefaultTrackerEvery
 // unless set: a tracker's webhooks may not reach a server behind a login.
 type ErrorTracker struct {
 	Name        string `yaml:"name" json:"name"`
@@ -109,11 +110,18 @@ type ErrorTracker struct {
 	Every       string `yaml:"every,omitempty" json:"every,omitempty"`
 }
 
-// The kinds of error tracker kamar reads.
-const TrackerSentry = "sentry"
+// The kinds of error tracker kamar reads: Sentry, and any other tracker with Sentry's issues API that does not take
+// Sentry's search, which kamar asks for its latest issues with no search unless one is set.
+const (
+	TrackerSentry = "sentry"
+	TrackerOther  = "other"
+)
 
 // TrackerKinds are the kinds of error tracker kamar reads.
-var TrackerKinds = []string{TrackerSentry}
+var TrackerKinds = []string{TrackerSentry, TrackerOther}
+
+// SentrySearch is what kamar asks Sentry for unless the tracker says: the errors nobody resolved.
+const SentrySearch = "is:unresolved"
 
 // How often kamar asks an error tracker for new errors unless kamar.yaml says, and how often at most.
 const (
@@ -129,12 +137,16 @@ func (e ErrorTracker) Interval() time.Duration {
 	return DefaultTrackerEvery
 }
 
-// Search is what kamar asks the tracker for.
+// Search is what kamar asks the tracker for: its Query, or else its kind's own, Sentry's SentrySearch or no search at
+// all for another tracker, whose search may read Sentry's as words to look for and find nothing.
 func (e ErrorTracker) Search() string {
 	if q := strings.TrimSpace(e.Query); q != "" {
 		return q
 	}
-	return "is:unresolved"
+	if e.Kind == TrackerOther {
+		return ""
+	}
+	return SentrySearch
 }
 
 var secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
@@ -1221,8 +1233,9 @@ const (
 )
 
 // DefaultProtected are the paths a pull request merged on its own may not touch, unless the repository says others:
-// its CI, its deploy scripts, kamar's secrets and access, and the sums of its published migrations.
-var DefaultProtected = []string{".github/**", "scripts/deploy*", "internal/vault/**", "internal/access/**", "internal/store/testdata/migrations.sha256"}
+// the files of its CI and of its deploy, whatever the repository is. The paths that matter to one repository only, such
+// as where it keeps its secrets, go in its automerge_protected in kamar.yaml.
+var DefaultProtected = []string{".github/**", ".gitlab-ci.yml", ".circleci/**", "scripts/deploy*"}
 
 // DefaultAutoMergeLines is how many lines, added and removed, a pull request merged on its own may change at most.
 const DefaultAutoMergeLines = 400

@@ -85,6 +85,8 @@ const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
     (m) => t("why.conflicts", { n: m[1], base: m[2], times: m[3] }),
   ],
   [/^its pull request #(\d+) still conflicts with (.+): its agent did not bring it up to date$/, (m) => t("why.conflictsStill", { n: m[1], base: m[2] })],
+  [/^Claude Code is not installed: /, () => t("why.noClaude")],
+  [/^Claude Code is not signed in: /, () => t("why.signedOut")],
 ];
 
 // whyText is why a task stopped short, in the apps' language when kamar knows the reason.

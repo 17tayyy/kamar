@@ -188,7 +188,15 @@ type Suggestion struct {
 	Verify string              `json:"verify,omitempty"`
 	Notes  string              `json:"notes,omitempty"`
 	Error  string              `json:"error,omitempty"`
-	At     time.Time           `json:"at"`
+	// Blocked says it failed because Claude Code is not installed or not signed in, which Error says how to fix:
+	// it waits for the user, who fixes it and asks again.
+	Blocked bool      `json:"blocked,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// Waits says it waits for the user in the inbox: ready to decide, or stopped by what only they can fix.
+func (sg Suggestion) Waits() bool {
+	return sg.State == "ready" || sg.State == "failed" && sg.Blocked
 }
 
 // Pending says the user has still to hear of it: it is being read, ready to decide, or it failed.
@@ -233,7 +241,8 @@ type Decision struct {
 // Decide applies what the agent proposed, as the user left it, or dismisses it, and says how the proposal stands.
 func Decide(live *config.Live, st *store.Store, d Decision) (Suggestion, error) {
 	sg, ok := SuggestionOf(st, d.Source)
-	if !ok || sg.State != "ready" {
+	// One Claude Code could not read waits for the user too, who may dismiss it.
+	if !ok || !(sg.State == "ready" || sg.Blocked && sg.State == "failed" && d.Action == "dismiss") {
 		return sg, ErrNoSuggestion
 	}
 	switch d.Action {

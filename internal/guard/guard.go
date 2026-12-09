@@ -25,7 +25,8 @@ type GitHub func(ctx context.Context, source string) (github.Repo, github.Client
 
 // Runner looks at each guard that is on every Every, a minute unless set, and acts on what it finds. Secrets are the
 // secrets of a repository, by its source, where an error tracker's token is. Pause is the plan's threshold: while
-// the plan is over it, no guard makes a task, and what would make one waits.
+// the plan is over it, no guard makes a task, and what would make one waits. Streak is how many failures in a row stop
+// a guard until the user sees to it, store.DefaultStreak unless set.
 type Runner struct {
 	Store   *store.Store
 	Config  func() config.Config
@@ -35,10 +36,13 @@ type Runner struct {
 	Every   time.Duration
 	HTTP    *http.Client
 	Say     func(string)
+	Streak  *store.Streak
 	now     func() time.Time
 	mu      sync.Mutex
 	polled  map[string]time.Time
 	logins  map[string]string
+	// other are the error trackers of no kind that turned out not to be Sentry, by their name and address.
+	other map[string]bool
 }
 
 // Day is how long a guard's cap of tasks counts back.
@@ -47,7 +51,55 @@ const Day = 24 * time.Hour
 // Problem is the flag that keeps why a guard cannot look now, such as an error tracker with no token.
 func Problem(id string) string { return "guard-problem:" + id }
 
-// Pass looks at each guard that is on, at now.
+// AlertKey is the key of the alert that stops a guard that kept failing.
+func AlertKey(id string) string { return store.AlertGuard + ":" + id }
+
+// What the user can do about a guard that kept failing, as its alert says: the codes the app turns into words.
+const (
+	// FixTracker: the error tracker is not in Settings, or not as kamar reads it.
+	FixTracker = "tracker"
+	// FixSecret: the repository lacks the secret with the tracker's token.
+	FixSecret = "secret"
+	// FixToken: the tracker does not take the token in its secret.
+	FixToken = "token"
+	// FixGitHub: GitHub does not take kamar's token, or it expired.
+	FixGitHub = "github"
+	// FixSearch: the tracker refuses the search kamar asks it.
+	FixSearch = "search"
+	// FixGuard: the guard itself names what is not there.
+	FixGuard = "guard"
+	// FixRetry: nothing kamar can name; the error says what failed.
+	FixRetry = "retry"
+)
+
+// fixed is an error with what the user can do about it.
+type fixed struct {
+	fix string
+	err error
+}
+
+func (f fixed) Error() string { return f.err.Error() }
+func (f fixed) Unwrap() error { return f.err }
+
+func fix(code string, err error) error { return fixed{code, err} }
+
+// FixOf is what the user can do about err, one of the Fix codes.
+func FixOf(err error) string {
+	var f fixed
+	if errors.As(err, &f) {
+		return f.fix
+	}
+	if strings.Contains(err.Error(), "the token is not valid, or it expired") {
+		return FixGitHub
+	}
+	return FixRetry
+}
+
+// errNotYet is a guard that did not look, as it is not its time: neither a failure nor a success.
+var errNotYet = errors.New("not yet")
+
+// Pass looks at each guard that is on, at now. A guard that fails again and again, as Streak says, raises an alert and
+// is not looked at again until the user clears it, edits the guard or turns it off and on.
 func (r *Runner) Pass(ctx context.Context, now time.Time) error {
 	guards, err := r.Store.Guards()
 	if err != nil {
@@ -56,6 +108,11 @@ func (r *Runner) Pass(ctx context.Context, now time.Time) error {
 	var errs []error
 	for _, g := range guards {
 		if !g.On || ctx.Err() != nil {
+			continue
+		}
+		if a, err := r.Store.AlertOf(AlertKey(g.ID)); err != nil {
+			return err
+		} else if a != nil {
 			continue
 		}
 		var err error
@@ -67,10 +124,22 @@ func (r *Runner) Pass(ctx context.Context, now time.Time) error {
 		case store.GuardStale:
 			err = r.stale(ctx, g, now)
 		}
+		if errors.Is(err, errNotYet) {
+			continue
+		}
 		why := ""
 		if err != nil {
 			why = err.Error()
+			stopped, aerr := r.failed(g, err, now)
+			if aerr != nil {
+				return aerr
+			}
+			if stopped {
+				err = fmt.Errorf("%w; it failed too many times in a row, so kamar stops it until you see to it in the Inbox", err)
+			}
 			errs = append(errs, fmt.Errorf("guard %s: %w", g.Name, err))
+		} else {
+			r.streak().Clear(AlertKey(g.ID))
 		}
 		if was, _, _ := r.Store.Flag(Problem(g.ID)); was != why {
 			if err := r.Store.SetFlag(Problem(g.ID), why); err != nil {
@@ -79,6 +148,28 @@ func (r *Runner) Pass(ctx context.Context, now time.Time) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// failed counts that g failed with err at now, and raises its alert when that makes too many in a row.
+func (r *Runner) failed(g store.Guard, err error, now time.Time) (bool, error) {
+	key := AlertKey(g.ID)
+	times, since, due := r.streak().Fail(key, now)
+	if !due {
+		return false, nil
+	}
+	r.streak().Clear(key)
+	a := store.Alert{Key: key, Kind: store.AlertGuard, Ref: g.ID, Name: g.Name, Fix: FixOf(err), Why: clip(err.Error(), 1000),
+		Times: times, Since: since, At: now}
+	return true, r.Store.RaiseAlert(a)
+}
+
+func (r *Runner) streak() *store.Streak {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Streak == nil {
+		r.Streak = store.DefaultStreak()
+	}
+	return r.Streak
 }
 
 // Run passes every Every until ctx ends.
@@ -128,7 +219,7 @@ func (r *Runner) task(g store.Guard, source, text string) (*store.Task, error) {
 				Machine: queue.MachineOf(cfg, g.Machine)}, nil
 		}
 	}
-	return nil, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(source))
+	return nil, fix(FixGuard, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(source)))
 }
 
 // fire keeps that g went off, and says so.

@@ -50,7 +50,7 @@ import { askOf, askTool, type ClaudeChat } from "../chat";
 import { AskCard, askTitle } from "../components/ChatAsk";
 import { Chip, type Tone } from "../components/Chip";
 import { Decide } from "../components/Decision";
-import { guardNoticeText } from "../components/Guards";
+import { alertSays, guardNoticeText, tryAgain } from "../components/Guards";
 import { librarianWords } from "../components/Librarian";
 import { DoneWhen } from "../components/DoneWhen";
 import { Reply } from "../components/GoOn";
@@ -114,6 +114,8 @@ interface Notice {
   to?: string;
   task?: TaskLine;
   asks?: { what: string; steps?: string[]; act: { label: string; to?: string; run?: () => Promise<void> } };
+  // stays says it stays in the inbox, unread, until what it tells is seen to: it cannot be read or taken off.
+  stays?: boolean;
 }
 
 interface Happened {
@@ -230,7 +232,9 @@ export function useInbox(on: boolean): InboxData {
           at: pq.updated,
           decisions: pq,
         });
-      for (const setup of (suggestions || []).filter((x) => x.state === "ready" && kept(x.repo)))
+      // A proposal waits for the user when it is ready, or when Claude Code could not read the repository, for the
+      // user to install it or sign in.
+      for (const setup of (suggestions || []).filter((x) => (x.state === "ready" || (x.state === "failed" && x.blocked)) && kept(x.repo)))
         all.push({ key: `setup:${setup.source}:${setup.at}`, type: "questions", repo: setup.repo, kind: "setup", at: setup.at, setup });
       for (const pull of (open || status.pending_merge.newest).filter((p) => kept(repoOf(p.pull))))
         all.push({
@@ -250,7 +254,8 @@ export function useInbox(on: boolean): InboxData {
     const alone = (merged || []).filter((p) => p.merged_alone && kept(repoOf(p.pull)) && (thisWeek(p) || (saved && !read.has(aloneKey(p)))));
     const unseen = new Set(saved ? alone.filter((p) => !read.has(aloneKey(p))).map(aloneKey) : []);
     const notices = status ? noticesOf(status, happened, alone.filter(thisWeek), suggestions, all, kept) : [];
-    const shown = notices.filter((n) => !gone.has(n.key));
+    for (const n of notices) if (n.stays) read.delete(n.key);
+    const shown = notices.filter((n) => n.stays || !gone.has(n.key));
     return {
       status,
       error,
@@ -328,6 +333,25 @@ function noticesOf(
       place: [n.repo && shortRepo(n.repo), n.name].filter(Boolean).join(" · "),
       at: n.at,
       to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/tasks?tab=schedules&guard=" + n.guard,
+    });
+  }
+  // What kamar stopped trying on its own, as it failed again and again, waits for the user until they see to it.
+  for (const a of status.alerts || []) {
+    if (a.repo && !kept(a.repo)) continue;
+    const said = alertSays(a);
+    out.push({
+      key: `notice:alert:${a.key}:${a.at}`,
+      kind: "kamar",
+      group: "alert",
+      tone: "red",
+      icon: ShieldAlert,
+      title: said.title,
+      detail: a.why,
+      place: a.name,
+      at: a.at,
+      to: said.to,
+      asks: { what: said.what, steps: said.steps, act: { label: t("alert.retry"), run: () => tryAgain(a) } },
+      stays: true,
     });
   }
   // What the librarian did with the brain, once a run.
@@ -613,7 +637,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
   if (place.view === "alone") for (const p of alone) items.push({ key: aloneKey(p), pull: p });
 
   const current = items.find((i) => i.key === picked) || items[0];
-  const unreadKeys = (i?: Item) => (!i ? [] : "notice" in i ? [i.notice.key] : "bundle" in i ? i.bundle.map((n) => n.key) : []).filter((k) => !read.has(k));
+  const unreadKeys = (i?: Item) => (!i ? [] : "notice" in i ? (i.notice.stays ? [] : [i.notice.key]) : "bundle" in i ? i.bundle.map((n) => n.key) : []).filter((k) => !read.has(k));
 
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
 
@@ -639,6 +663,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
 
   const takeOff = (i: Item) => {
     const next = nextOf(i);
+    if ("notice" in i && i.notice.stays) return;
     if ("notice" in i) inbox.mark({ gone: [i.notice.key], read: [i.notice.key] });
     else if ("bundle" in i) inbox.mark({ gone: i.bundle.map((n) => n.key), read: i.bundle.map((n) => n.key) });
     else if ("wait" in i) inbox.mark({ gone: [i.wait.key] });
@@ -781,7 +806,7 @@ export function Inbox({ inbox, onNewTask }: { inbox: InboxData; onNewTask: () =>
               />
             )}
             {place.view === "notices" ? (
-              <button className="btn" disabled={!unread.length} onClick={() => inbox.mark({ read: unread.map((n) => n.key) })}>
+              <button className="btn" disabled={!unread.some((n) => !n.stays)} onClick={() => inbox.mark({ read: unread.filter((n) => !n.stays).map((n) => n.key) })}>
                 {t("inbox.readAll")}
               </button>
             ) : place.view === "alone" ? (
@@ -1091,7 +1116,7 @@ function titleOf(w: Wait): string {
     case "chat":
       return askTitle(askOf(w.chat.asks));
     case "setup":
-      return t("suggest.title", { repo: w.setup.repo });
+      return w.setup.state === "failed" ? t("suggest.blocked", { repo: w.setup.repo }) : t("suggest.title", { repo: w.setup.repo });
     case "decisions":
       return w.decisions.title;
   }
@@ -1270,7 +1295,18 @@ function WaitRow({ w, on, common, onPick }: { w: Wait; on: boolean; common?: str
     case "proposal":
       return <Row id={w.key} on={on} icon={Sparkle} tone="accent" title={w.proposal.why} sub={tn("inbox.why.proposal", w.proposal.items.length)} at={w.at} onPick={pick} />;
     case "setup":
-      return <Row id={w.key} on={on} icon={Settings2} tone="blue" title={titleOf(w)} sub={tn("inbox.why.setup", w.setup.gates?.length || 0)} at={w.at} onPick={pick} />;
+      return (
+        <Row
+          id={w.key}
+          on={on}
+          icon={Settings2}
+          tone={w.setup.state === "failed" ? "red" : "blue"}
+          title={titleOf(w)}
+          sub={w.setup.state === "failed" ? whyText(w.setup.error) : tn("inbox.why.setup", w.setup.gates?.length || 0)}
+          at={w.at}
+          onPick={pick}
+        />
+      );
     case "decisions": {
       const pq = w.decisions;
       const open = pq.questions.filter((q) => !q.answer || q.answer.choice === "talk").length;
@@ -2141,13 +2177,17 @@ function NoticeQuick({ x, onClose, onGone }: { x: Notice; onClose: () => void; o
             </a>
           )
         )}
-        <button className="btn ib-foot-btn" onClick={onGone}>
-          {t("inbox.removeNotice")}
-        </button>
+        {!x.stays && (
+          <button className="btn ib-foot-btn" onClick={onGone}>
+            {t("inbox.removeNotice")}
+          </button>
+        )}
         <span className="grow" />
-        <span className="desktop-only">
-          <Kbd k="E" label={t("inbox.keys.hide")} />
-        </span>
+        {!x.stays && (
+          <span className="desktop-only">
+            <Kbd k="E" label={t("inbox.keys.hide")} />
+          </span>
+        )}
       </div>
     </>
   );

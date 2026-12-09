@@ -69,3 +69,13 @@ func TestAnotherComputerJoinsWithOneCommand(t *testing.T) {
 		t.Errorf("a code kamar never gave = %d", status)
 	}
 }
+
+// Without Cloudflare Access the command carries no Access key, and says so, so that the app does not warn of one.
+func TestTheCommandToJoinSaysWhetherItCarriesAnAccessKey(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	code, body := k.do("POST", "/api/machines/join", `{"name":"laptop"}`)
+	if code != http.StatusOK || !strings.Contains(body, `"access":false`) || strings.Contains(body, "CF-Access") {
+		t.Errorf("the command without Access = %d %s", code, body)
+	}
+}
