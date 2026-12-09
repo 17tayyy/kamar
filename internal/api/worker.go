@@ -362,7 +362,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				}(t.ID)
 			}
 		}
-		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || len(out.Publish) > 0 || len(out.Checks) > 0 ||
+		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || len(out.Publish) > 0 || len(out.Checks) > 0 || len(out.StopChecks) > 0 ||
 			!time.Now().Before(deadline) {
 			break
 		}

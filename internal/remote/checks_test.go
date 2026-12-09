@@ -182,3 +182,24 @@ func TestAComputerWithAKamarOfBeforeChecksIsHandedNone(t *testing.T) {
 		t.Errorf("the server still keeps that the desk runs no checks: %q", v)
 	}
 }
+
+// A computer asking for work while it runs a check that is no longer its is told to stop it at once, not once its
+// claim stops waiting for work.
+func TestACheckNoLongerTheComputersIsStoppedWithoutWaiting(t *testing.T) {
+	st, url, token, _, c := checkWorld(t, "true")
+	client := Client{Server: url, Token: token}
+	if _, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DropMergeCheckOf(c.Task); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1, Checks: []int64{c.ID}, Wait: 10 * time.Second})
+	if err != nil || len(got.StopChecks) != 1 || got.StopChecks[0] != c.ID {
+		t.Fatalf("the desk is not told to stop the check: %+v, %v", got, err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the desk was told to stop it only after %s", took)
+	}
+}
