@@ -605,7 +605,7 @@ func TestACheckWhoseGateRanOutOfMemoryLeavesThePullRequestUncheckedWithNoRound(t
 			}
 			said := strings.Join(*m.said, "\n")
 			want := "acme/api#7 could not be checked merged into main as it is now (" + tip[:7] + "), after #9: " + killed +
-				" did not fit in the memory limit of the tasks' processes, and the kernel killed it. It stays unchecked: these checks run on kamar's server for now"
+				" did not fit in the memory limit of the tasks' processes, and the kernel killed it"
 			if !strings.Contains(said, want) {
 				t.Errorf("kamar does not say %q:\n%s", want, said)
 			}

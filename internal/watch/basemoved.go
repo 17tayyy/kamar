@@ -22,10 +22,6 @@ import (
 // merged into the base as it is now, which costs no agent. When they fail, the task's agent brings it up to date, as
 // fixBase has it do, within the same BaseFixes tries, and automerge says its checks are stale; when they pass, nothing
 // else. The gates run apart from Follow, which goes on meanwhile.
-//
-// They run on kamar serve's computer, held to the memory limit of its tasks' processes: one that does not fit there
-// leaves its pull request unchecked. They are meant to run, instead, on the computer that runs the repository's tasks,
-// where its gates fit; until then, a repository whose gates do not fit on the server goes unchecked on a moved base.
 
 // BaseBroke starts what kamar tells a task's agent to bring its pull request up to date with a base that breaks it
 // without conflicting. It must not start as BaseFix does: Stale gives those back when nothing conflicts, and these only
@@ -244,10 +240,7 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		// What the kernel killed for memory failed for want of room, not for what the pull request does: it is not
 		// checked, its checks stay as they were and its task does not go on. It ends, so that the next merge that
 		// touches it, not the next look, tries again.
-		// Until these checks run on the computer that runs the repository's tasks, kamar says that the pull request
-		// goes unchecked for now, and why.
-		w.say("%s#%d could not be checked merged into %s as it is now (%s), after %s: %s did not fit in the memory limit of the tasks' processes, and the kernel killed it. "+
-			"It stays unchecked: these checks run on kamar's server for now, not yet on the computer that runs the repository's tasks",
+		w.say("%s#%d could not be checked merged into %s as it is now (%s), after %s: %s did not fit in the memory limit of the tasks' processes, and the kernel killed it",
 			name, p.Pull.Number, p.Pull.Base, short(res.Tip), numbers(touched), strings.Join(oom, ", "))
 		return true, nil
 	}
