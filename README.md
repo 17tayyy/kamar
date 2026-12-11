@@ -118,8 +118,12 @@ notify:
   the failed jobs again once: green again, its history keeps it as flaky, with the test the log
   names; still red, it makes the task to fix it, with the log and the commit that broke it, the
   first red one after the last green. When GitHub did not start the CI for billing, it only
-  tells. A new error in an error tracker makes a task that looks into it and proposes the fix,
-  waiting for your OK by default; and an open pull request of someone else's that sits idle
+  tells. A new error in an error tracker makes a task that investigates it and changes nothing,
+  following the skill `investigate-error` of kamar's plugin, waiting for your OK by default: its
+  report opens with its verdict, and ends with one decision on what kamar does with the error,
+  the task that fixes it, the report as a comment on it, a state in the tracker, or nothing.
+  `kamar guard investigate <tracker> <issue>`, or the `investigate_error` tool, does the same
+  with any issue of a tracker, past ones too; and an open pull request of someone else's that sits idle
   for some days reaches the Inbox with kamar's brief. Each goes off once for the same thing,
   makes as many tasks a day in each repository as its cap at most and none while the plan is
   over kamar's threshold, and tells you in the Inbox and by push. They live with the

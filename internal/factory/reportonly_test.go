@@ -87,3 +87,103 @@ func TestTheReviewerOfAReportHearsWhatTheAgentChanged(t *testing.T) {
 		t.Errorf("report = %+v", r)
 	}
 }
+
+const investigationSays = `Verdict: test, high confidence, no longer happening\n\nThe error came from the smoke test: environment e2e.\n` +
+	`QUESTION FOR THE USER\n{\"question\": \"What does kamar do with this error?\", \"context\": \"It is a test.\", ` +
+	`\"options\": [{\"label\": \"Silence it\", \"effect\": \"I silence it.\", \"do\": \"silence\"}, {\"label\": \"Leave it\", \"do\": \"nothing\"}], \"recommended\": 1}`
+
+// The decision an error's investigation ends with waits for the reviewer to approve the report; then the task waits on
+// it, with what kamar does for each option, whatever the agent wrote.
+func TestAnInvestigationOfAnErrorEndsWithItsDecisionOnceItsReportIsApproved(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "says-1", investigationSays)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Investigate the error.", ReportOnly: true, Investigates: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Rounds) != 1 || r.Rounds[0].Review == nil || !r.Rounds[0].Review.Approved() {
+		t.Fatalf("the report was not reviewed: %+v", r)
+	}
+	if !strings.HasPrefix(r.Written, "Verdict: test") || strings.Contains(r.Written, "QUESTION FOR THE USER") || strings.Contains(r.Written, `"do"`) {
+		t.Errorf("the report kept is %q", r.Written)
+	}
+	d := r.Decision
+	if d == nil || r.Question != d.Text() || r.Closing != nil || d.Recommended != 1 || len(d.Options) != 2 ||
+		d.Options[0].Do != DoSilence || d.Options[0].Effect != closingEffects[DoSilence] || d.Options[1].Do != DoNothing {
+		t.Fatalf("the decision = %+v, question %q", d, r.Question)
+	}
+	if r.Done() {
+		t.Error("a task that waits on its decision reads as done")
+	}
+	rev := fk.get(t, "prompt-2")
+	for _, want := range []string{"Every claim carries its evidence", "The class of its verdict", "no fix on a hypothesis", "It changed nothing",
+		"1. Silence it (recommended): " + closingEffects[DoSilence]} {
+		if !strings.Contains(rev, want) {
+			t.Errorf("the reviewer was not told %q:\n%s", want, rev)
+		}
+	}
+}
+
+func TestAnInvestigationThatTheReviewerSendsBackIsAskedForItsDecisionAgain(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "says-1", `Verdict: our-bug, low confidence, still happening\n\nIt may be the cache.`)
+	fk.set(t, "says-3", investigationSays)
+	fk.set(t, "verdict-1", `{"summary":"No evidence.","findings":[{"file":"report","severity":"major","problem":"the cache is a guess"}]}`)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Investigate the error.", ReportOnly: true, Investigates: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := fk.get(t, "prompt-2"); !strings.Contains(first, "None: it gave none") {
+		t.Errorf("the reviewer of a report with no decision was told:\n%s", first)
+	}
+	if again := fk.get(t, "prompt-3"); !strings.Contains(again, "QUESTION FOR THE USER") || !strings.Contains(again, `"do"`) {
+		t.Errorf("the agent was asked again as:\n%s", again)
+	}
+	if len(r.Rounds) != 2 || r.Decision == nil || r.Decision.Options[0].Do != DoSilence {
+		t.Errorf("report = %+v", r)
+	}
+}
+
+// An investigation whose agent gave no decision on the error still ends with one, kamar's, that picks nothing; and a
+// question whose options are not what kamar does is the agent's own, which waits for the user before any review.
+func TestAnInvestigationWithoutItsDecisionGetsKamarsAndAQuestionStaysOne(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "says-1", `Verdict: unknown, low confidence, still happening\n\nThe logs are not reachable.`)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Investigate the error.", ReportOnly: true, Investigates: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Decision == nil || r.Decision.Options[r.Decision.Recommended-1].Do != DoNothing || !slices.ContainsFunc(r.Decision.Options, func(o Option) bool { return o.Do == DoFix }) {
+		t.Errorf("kamar's decision = %+v", r.Decision)
+	}
+
+	fk = newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "says-1", `Which environment do I read?\nQUESTION FOR THE USER\n{\"question\": \"Which logs?\", \"options\": [{\"label\": \"prod\"}, {\"label\": \"staging\"}], \"recommended\": 1}`)
+	r, err = fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Investigate the error.", ReportOnly: true, Investigates: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Decision == nil || r.Decision.Question != "Which logs?" || r.Decision.Options[0].Do != "" || r.Rounds[0].Review != nil {
+		t.Errorf("the agent's own question = %+v, review %+v", r.Decision, r.Rounds[0].Review)
+	}
+}
+
+func TestClosingDecisionsTakeOnlyWhatKamarDoes(t *testing.T) {
+	for _, bad := range []string{
+		`{"question": "Q?", "options": [{"label": "a", "do": "restart"}, {"label": "b", "do": "nothing"}], "recommended": 1}`,
+		`{"question": "Q?", "options": [{"label": "a", "do": "fix"}, {"label": "b", "do": "fix"}], "recommended": 1}`,
+		`{"question": "Q?", "options": [{"label": "a"}, {"label": "b"}], "recommended": 1}`,
+	} {
+		if d, err := closingOf(bad); err == nil {
+			t.Errorf("%s read as %+v", bad, d)
+		}
+	}
+	d, err := closingOf(`{"question": "Q?", "options": [{"label": "Fix", "do": "FIX"}, {"label": "Comment", "do": "comment"}], "recommended": 2}`)
+	if err != nil || len(d.Options) != 3 || d.Options[0].Do != DoFix || d.Options[2].Do != DoNothing || d.Recommended != 2 || !d.Options[1].Closes() {
+		t.Errorf("closing = %+v, %v", d, err)
+	}
+}

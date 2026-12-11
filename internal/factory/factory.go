@@ -99,6 +99,9 @@ type Task struct {
 	// ReportOnly has the task end with its agent's report instead of a change: no gates, no trial and nothing to
 	// publish; the reviewer judges the report, and what the agent changes in the repository stays where it is.
 	ReportOnly bool
+	// Investigates, with ReportOnly, says the report investigates an error of an error tracker: it ends with the
+	// decision on what kamar does with the error, which kamar gives the user once the reviewer approves the report.
+	Investigates bool
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
 	// planWait, when set, has a run the plan's limit stopped wait for the plan and go on.
@@ -336,6 +339,10 @@ type Report struct {
 	Written     string       `json:",omitempty"`
 	Issues      []IssueDraft `json:",omitempty"`
 	Unpublished []string     `json:",omitempty"`
+	// Closing is the decision on what kamar does with the error a report investigates, as its agent last gave it,
+	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked.
+	Closing *Decision `json:",omitempty"`
+	Closed  string    `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
@@ -708,6 +715,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if t.ReportOnly {
 				prompt += reportReminder
 			}
+			if t.Investigates {
+				prompt += closingAsk
+			}
 			round.Told = strings.TrimSpace(t.Reply)
 			heardMu.Lock()
 			said = append(said, round.Told)
@@ -726,6 +736,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 		case t.ReportOnly:
 			prompt, perr = reportFixPrompt(r.Worktree, feedback)
+			if t.Investigates {
+				prompt += closingAsk
+			}
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
@@ -811,6 +824,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			end(round)
 			break
+		}
+		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError && t.Investigates {
+			if d, derr := closingOf(q); derr == nil {
+				// The decision that closes the investigation waits for the report's review.
+				round.Agent.Text, r.Closing = says, d
+			}
 		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
 			if d, derr := decisionOf(q); derr == nil {
@@ -1032,6 +1051,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			continue
 		}
 		break
+	}
+	if t.Investigates && r.Done() {
+		// The report is approved: the user decides what kamar does with the error.
+		d := r.Closing
+		if d == nil {
+			d = defaultClosing()
+		}
+		r.Decision, r.Question, r.Closing = d, d.Text(), nil
 	}
 	if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 		return r, err

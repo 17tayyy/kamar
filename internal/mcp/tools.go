@@ -1669,8 +1669,11 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 		return nil, fmt.Errorf("task %s's decision has %d options: pick one from 1 to %d", t.ID, len(d.Options), len(d.Options))
 	}
 	o := d.Options[n-1]
-	if note != "" && o.Do != "" && o.Do != factory.DoGoOn {
+	if note != "" && o.Do != "" && o.Do != factory.DoGoOn && o.Do != factory.DoFix {
 		return nil, fmt.Errorf("option %d, %q, has no agent go on, so a note would reach nobody: pick it without one", n, o.Label)
+	}
+	if o.Closes() {
+		return s.closeError(ctx, t, r, o, note)
 	}
 	switch o.Do {
 	case "", factory.DoGoOn:

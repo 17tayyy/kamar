@@ -80,7 +80,17 @@ Judge the report against the task:
 - Does it do what the task asks, all of it? A report that leaves out part of what the task asks, or does something else, is at least major.
 - Does what it says hold? Check its main claims against the code, its history or what it cites, as far as reading lets you; a claim that is wrong, or given without evidence where the task needs it, is a finding.
 - Do the issues it proposes follow from what it found, and are they written so someone can act on them?
-
+{{if .Investigates}}
+The report investigates an error of an error tracker, so judge it too as an investigation, with no change to anything:
+- Every claim carries its evidence: the command and what it printed, the file and line at the event's release, the log line, the link to the documentation of a service outside. A claim without its evidence is a finding, major when the verdict or the fix rests on it.
+- The class of its verdict, on its first line with its confidence and whether the error still happens, fits the evidence it gives. A class the evidence does not support is major; so is a report that does not open with its verdict.
+- It proposes no fix on a hypothesis: when the cause is not proven, the fix is to log what was missing, and the class is unknown. A fix to code, data or configuration that rests on what was not checked is a blocker.
+- It changed nothing: no file of the repository, and no write to production, to the tracker or to any service outside, no restart, no contact with users, no secret or personal data printed. Any of these is a blocker.
+- It keeps apart what it checked from what it could not, and says what to do in the tracker.
+The decision it ends with, on what kamar does with the error, which kamar asks the user once the report is approved:
+{{if .Closing}}{{.Closing}}{{else}}None: it gave none, which is a major finding on the report.{{end}}
+Its recommended option must follow from the verdict: no task to fix what is a test, already fixed or unknown.
+{{end}}
 Report only real problems; for a problem with the report itself, put "report" as the file. A blocker or major finding is something the report must fix before the user reads it; a minor one is worth saying. No findings is a fine answer: do not make up problems to have something to say.
 
 How to write it: the summary in one or two sentences on the report as a whole. At most six findings, the ones that matter most first; each problem in one or two sentences, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
@@ -193,8 +203,13 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	if err != nil {
 		return Review{}, err
 	}
-	prompt, err := execute(reportReviewTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
-		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": strings.Join(r.Unpublished, ", ")})
+	closing := ""
+	if r.Closing != nil {
+		closing = r.Closing.Text()
+	}
+	prompt, err := execute(reportReviewTemplate, map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
+		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": strings.Join(r.Unpublished, ", "),
+		"Investigates": t.Investigates, "Closing": closing})
 	if err != nil {
 		return Review{}, err
 	}

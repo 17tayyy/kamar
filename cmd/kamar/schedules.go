@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/guard"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 type toolCall func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error)
@@ -31,7 +34,12 @@ func scheduleTools(local bool) (toolCall, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return localCall(&mcp.Server{Store: k.store, Config: cfg, Version: release}, ""), func() { k.Close() }, nil
+	secrets := &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
+	errs := &guard.Runner{Store: k.store, Config: cfg.Get, Linear: commentOnLinear, Secrets: func(source string) map[string]string {
+		env, _ := secrets.Env(source)
+		return env
+	}}
+	return localCall(&mcp.Server{Store: k.store, Config: cfg, Version: release, Errors: errs}, ""), func() { k.Close() }, nil
 }
 
 type scheduleLine struct {
