@@ -81,7 +81,7 @@ func investigateError(ctx context.Context, s *Server, args json.RawMessage) (any
 			return nil, err
 		}
 	}
-	return map[string]any{"id": added.ID, "state": added.State, "repo": s.repoOf(ctx, added.Source), "error": added.Investigates.URL,
+	return map[string]any{"id": added.ID, "state": added.State, "repo": s.repoOf(ctx, added.Source), "issue_url": added.Investigates.URL,
 		"note": "it ends with its report and the decision on what kamar does with the error; get_task " + added.ID + " says how it goes"}, nil
 }
 

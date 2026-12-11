@@ -288,12 +288,13 @@ tasks in, unless --repo says.`,
 			return in, nil
 		}, func(out io.Writer, raw json.RawMessage) error {
 			var t struct {
-				ID, State, Repo, Error string
+				ID, State, Repo string
+				IssueURL        string `json:"issue_url"`
 			}
 			if err := json.Unmarshal(raw, &t); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "task %s, %s, on %s: investigates %s\n", t.ID, t.State, t.Repo, t.Error)
+			fmt.Fprintf(out, "task %s, %s, on %s: investigates %s\n", t.ID, t.State, t.Repo, t.IssueURL)
 			return nil
 		}),
 	}
