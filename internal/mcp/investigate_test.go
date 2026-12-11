@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -259,5 +260,27 @@ func TestInvestigatingAnIssueByHandMakesTheTaskAGuardWould(t *testing.T) {
 	s.Errors = nil
 	if text, failed := call(t, s, "investigate_error", `{"tracker":"prod","issue":"17","repo":"acme/api"}`); !failed || !strings.Contains(text, "kamar's server") {
 		t.Errorf("without the trackers: %s", text)
+	}
+}
+
+// A comment that reaches the tracker but not Linear leaves the task done, with what went and, apart, what failed, both
+// on the task as its page reads it.
+func TestACommentThatFailsOnLinearSaysWhatWentAndWhatFailed(t *testing.T) {
+	s, tr, _ := investigating(t, config.TrackerOther)
+	s.Errors.Linear = func(context.Context, string, string) error { return errors.New("linear: 500") }
+	id := investigation(t, s, closing, config.TrackerOther)
+	var out map[string]any
+	callOK(t, s, "answer_task", `{"id":"`+id+`","option":2}`, &out)
+	if len(tr.requests()) != 1 || out["problem"] == nil {
+		t.Fatalf("answer_task = %+v, tracker %v", out, tr.requests())
+	}
+	_, r := closed(t, s, id)
+	if r.Closed != "commented the report on issue 17 of prod" || !strings.Contains(r.ClosedFailed, "not on ENG-12") || !strings.Contains(r.ClosedFailed, "linear: 500") {
+		t.Errorf("closed %q, failed %q", r.Closed, r.ClosedFailed)
+	}
+	var v taskView
+	callOK(t, s, "get_task", `{"id":"`+id+`"}`, &v)
+	if v.Closed != r.Closed || v.ClosedFailed != r.ClosedFailed {
+		t.Errorf("get_task says closed %q, failed %q", v.Closed, v.ClosedFailed)
 	}
 }

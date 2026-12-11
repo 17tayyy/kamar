@@ -167,7 +167,7 @@ func orNone(names []string) string {
 var testWords = regexp.MustCompile(`(?i)(^|[^a-z])(test|tests|testing|e2e|dummy|fake)([^a-z]|$)`)
 
 // testEnvironments are environments that are not production.
-var testEnvironments = []string{"test", "testing", "ci", "e2e", "local", "dev", "development"}
+var testEnvironments = []string{"test", "testing", "ci", "e2e", "local", "dev", "development", "staging"}
 
 // hint is what the tracker's data already point to, before the agent looks: a class of the method, and why.
 type hint struct {
@@ -391,10 +391,10 @@ func (r *Runner) CloseError(ctx context.Context, task store.Task, report, do str
 			return did, nil
 		}
 		if r.Linear == nil {
-			return did, fmt.Errorf("%s, but kamar has no Linear key to comment on %s", did, e.Linear)
+			return did, fmt.Errorf("not on %s: kamar has no Linear key", e.Linear)
 		}
 		if err := r.Linear(ctx, e.Linear, string(body)); err != nil {
-			return did, fmt.Errorf("%s, but not on %s: %w", did, e.Linear, err)
+			return did, fmt.Errorf("not on %s: %w", e.Linear, err)
 		}
 		return did + " and on " + e.Linear, nil
 	case factory.DoResolve, factory.DoResolveNext, factory.DoSilence:

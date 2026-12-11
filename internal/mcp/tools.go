@@ -1109,6 +1109,10 @@ type taskView struct {
 	Report      string               `json:"report,omitempty"`
 	Issues      []factory.IssueDraft `json:"issues,omitempty"`
 	Unpublished []string             `json:"unpublished,omitempty"`
+	// Closed is what kamar did with the error the report investigated once the user picked an option of its decision,
+	// and ClosedFailed what of it failed.
+	Closed       string `json:"closed,omitempty"`
+	ClosedFailed string `json:"closed_failed,omitempty"`
 	// Unpushed says the task needs a person because kamar could not push its branch: publish_task pushes it again.
 	Unpushed bool `json:"unpushed,omitempty"`
 }
@@ -1296,6 +1300,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
+	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
 	v.Unpushed = r.Unpushed != nil
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {

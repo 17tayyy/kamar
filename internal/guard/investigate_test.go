@@ -139,6 +139,10 @@ func TestATestErrorAndAFixedOneComeClassedFromTheirData(t *testing.T) {
 	if strings.Contains(test.Text, "- `already-fixed`:") {
 		t.Errorf("the test error reads as fixed:\n%s", test.Text)
 	}
+	staging, _ := newError(t, "", map[string]any{"environment": "staging"})
+	if !strings.Contains(staging.Text, "- `test`: it happened in the environment \"staging\", which is not production") {
+		t.Errorf("the error from staging:\n%s", staging.Text)
+	}
 	envTest, _ := newError(t, "es", map[string]any{"environment": "test"})
 	if !strings.Contains(envTest.Text, "- `test`: pasó en el entorno \"test\", que no es producción") {
 		t.Errorf("the error from the environment test:\n%s", envTest.Text)

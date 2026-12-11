@@ -116,8 +116,8 @@ func (s *Server) closeError(ctx context.Context, t store.Task, r factory.Report,
 			if did == "" {
 				return nil, err
 			}
-			// Half of it went: the task keeps what did and what failed.
-			did += "; " + err.Error()
+			// Half of it went: the task keeps what did and, apart, what failed, which its page shows.
+			r.ClosedFailed = err.Error()
 			out["problem"] = err.Error()
 		}
 	}

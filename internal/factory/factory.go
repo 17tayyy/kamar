@@ -340,9 +340,11 @@ type Report struct {
 	Issues      []IssueDraft `json:",omitempty"`
 	Unpublished []string     `json:",omitempty"`
 	// Closing is the decision on what kamar does with the error a report investigates, as its agent last gave it,
-	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked.
-	Closing *Decision `json:",omitempty"`
-	Closed  string    `json:",omitempty"`
+	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked,
+	// and ClosedFailed what of it failed, when part of it went and part did not.
+	Closing      *Decision `json:",omitempty"`
+	Closed       string    `json:",omitempty"`
+	ClosedFailed string    `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,

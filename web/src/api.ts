@@ -350,6 +350,10 @@ export interface TaskView extends TaskLine {
   report?: string;
   issues?: IssueDraft[];
   unpublished?: string[];
+  // closed is what kamar did with the error the report investigated once the user picked an option of its decision, and
+  // closed_failed what of it failed.
+  closed?: string;
+  closed_failed?: string;
   // unpushed says the task needs a person because kamar could not push its branch: publishing it pushes it again.
   unpushed?: boolean;
 }
