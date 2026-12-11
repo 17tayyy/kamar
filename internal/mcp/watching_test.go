@@ -81,7 +81,7 @@ func TestTheBridgedAnswerOfTheServerGetsTheReminder(t *testing.T) {
 	request := func(name string) []byte {
 		return []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, name))
 	}
-	for _, name := range []string{"add_task", "start_task", "answer_task", "follow"} {
+	for _, name := range []string{"add_task", "start_task", "answer_task", "follow", "investigate_error"} {
 		got := RemindWatch(request(name), answer, func() bool { return false })
 		var r struct {
 			ID     int `json:"id"`

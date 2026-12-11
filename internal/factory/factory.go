@@ -827,6 +827,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			end(round)
 			break
 		}
+		if t.Investigates {
+			// Each round's report brings its own decision: one an earlier round gave no longer goes with it.
+			r.Closing = nil
+		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError && t.Investigates {
 			if d, derr := closingOf(q); derr == nil {
 				// The decision that closes the investigation waits for the report's review.

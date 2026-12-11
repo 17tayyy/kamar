@@ -187,3 +187,24 @@ func TestClosingDecisionsTakeOnlyWhatKamarDoes(t *testing.T) {
 		t.Errorf("closing = %+v, %v", d, err)
 	}
 }
+
+// A round that the reviewer sent back and that gives no decision this time does not keep the one of the round before:
+// the reviewer hears there is none, and the user gets kamar's own.
+func TestAnInvestigationDoesNotKeepTheDecisionOfAnEarlierRound(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "says-1", investigationSays)
+	fk.set(t, "says-3", `Verdict: unknown, low confidence, still happening\n\nThe smoke test does not explain the events in production.`)
+	fk.set(t, "verdict-1", `{"summary":"Wrong class.","findings":[{"file":"report","severity":"major","problem":"events in production too"}]}`)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Investigate the error.", ReportOnly: true, Investigates: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := fk.get(t, "prompt-4"); !strings.Contains(again, "None: it gave none") || strings.Contains(again, "Silence it") {
+		t.Errorf("the reviewer of the second report was told:\n%s", again)
+	}
+	if len(r.Rounds) != 2 || r.Decision == nil || r.Decision.Context != defaultClosing().Context ||
+		slices.ContainsFunc(r.Decision.Options, func(o Option) bool { return o.Do == DoSilence }) {
+		t.Errorf("the decision after the second round = %+v", r.Decision)
+	}
+}

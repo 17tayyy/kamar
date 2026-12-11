@@ -284,3 +284,16 @@ func TestACommentThatFailsOnLinearSaysWhatWentAndWhatFailed(t *testing.T) {
 		t.Errorf("get_task says closed %q, failed %q", v.Closed, v.ClosedFailed)
 	}
 }
+
+// investigate_error hands a task over to the session, as add_task does: without kamar watch, it reminds to start it.
+func TestInvestigatingAnIssueRemindsToStartAWatch(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		s, _, _ := investigating(t, config.TrackerOther)
+		s.Session = "session-a"
+		s.Watching = func(string) bool { return running }
+		got := texts(t, s, "investigate_error", `{"tracker":"prod","issue":"17","repo":"acme/api"}`)
+		if reminded := len(got) == 2 && got[1] == WatchReminder; reminded == running || (running && len(got) != 1) {
+			t.Errorf("investigate_error with a watch running %v: %q", running, got)
+		}
+	}
+}
