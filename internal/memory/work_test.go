@@ -101,6 +101,53 @@ func TestTheBlockMarksTheNotesToReview(t *testing.T) {
 	}
 }
 
+func TestAPreferenceForTheSessionsStaysOutOfTheTasks(t *testing.T) {
+	b := brain(t)
+	pref := func(path, name, extra string) {
+		t.Helper()
+		content := "---\nname: " + name + "\ndescription: About " + name + "\n" + extra + "kind: preference\nscope: global\n---\n\nBody of " + name + ".\n"
+		if _, err := b.Store.PutBrain(path, []byte(content), "", "pc", "push"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pref("me/commits.md", "commits", "")
+	pref("me/dictation.md", "dictation", "audience: sessions\n")
+	pref("me/chat-replies.md", "chat-replies", "metadata:\n  type: feedback\n  audience: sessions\n")
+	pref("me/review.md", "review", "audience: everyone\n")
+	put(t, b, "projects/api/deploy.md", "deploy", "decision", "Deploys on tags.")
+
+	w := b.ForTask([]string{"api"}, "api", "")
+	for _, want := range []string{"- commits: About commits", "- review: About review", "Deploys on tags."} {
+		if !strings.Contains(w.Text, want) {
+			t.Errorf("the block lacks %q:\n%s", want, w.Text)
+		}
+	}
+	for _, not := range []string{"dictation", "chat-replies", "Left out"} {
+		if strings.Contains(w.Text, not) {
+			t.Errorf("the block names %q:\n%s", not, w.Text)
+		}
+	}
+	for _, p := range w.Paths {
+		if p == "me/dictation.md" || p == "me/chat-replies.md" {
+			t.Errorf("the block counts %s among the notes it names: %v", p, w.Paths)
+		}
+	}
+
+	found, err := b.Notes("", false, "dictation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) == 0 || found[0].Path != "me/dictation.md" {
+		t.Errorf("the search of the sessions does not find the preference for them: %+v", found)
+	}
+	if _, err := b.Reindex("pc", 20000); err != nil {
+		t.Fatal(err)
+	}
+	if ix := b.IndexOf("me"); !strings.Contains(ix, "dictation") || !strings.Contains(ix, "chat-replies") {
+		t.Errorf("the index the sessions load lacks the preferences for them:\n%s", ix)
+	}
+}
+
 func TestALessonBecomesANote(t *testing.T) {
 	l := Lesson{Name: "Retry Budget", Description: "Retries share one budget", Kind: "pitfall", Body: "Do not add a retry loop.",
 		Tags: []string{"Retries", "retries"}, Sources: []string{"file:api/retry.go"}, AppliesTo: []string{"internal/retry/**"}}
