@@ -47,7 +47,8 @@ func source(t *testing.T) string {
 // something else, and says what state/says-<n> holds, as JSON string content, for the n-th call, which ends in error
 // with the subtype in state/error-<n> when there is one. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
 // "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict, or the verdict
-// itself as JSON.
+// itself as JSON; and "major" for any review whose prompt says what state/major-when holds, as a reviewer that takes it
+// for a problem would.
 type fake struct {
 	bin   string
 	state string
@@ -88,6 +89,7 @@ case " $* " in
 *" --json-schema "*)
 	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"
 	v=$(cat "$S/verdict-$r" 2>/dev/null || echo approve)
+	if [ -s "$S/major-when" ] && grep -qF "$(cat "$S/major-when")" "$S/prompt-$n"; then v=major; fi
 	case $v in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;

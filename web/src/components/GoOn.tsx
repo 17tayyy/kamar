@@ -4,7 +4,7 @@ import { api, changed, type TaskLine } from "../api";
 import { ago, whyText } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
-import { Decide } from "./Decision";
+import { closesError, Decide } from "./Decision";
 import { SecretForm } from "./SecretForm";
 import { toast } from "./Toast";
 
@@ -106,7 +106,7 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
   if (task.decision && (asks || task.state === "needs_human"))
     return (
       <div className="block next">
-        <div className="label">{asks ? t("ask.question") : t("pull.next")}</div>
+        <div className="label">{closesError(task.decision) ? t("ask.kamar") : asks ? t("ask.question") : t("pull.next")}</div>
         {why && <div className="go-on-why">{why}</div>}
         <Decide task={task} decision={task.decision} canGoOn={canGoOn} />
       </div>

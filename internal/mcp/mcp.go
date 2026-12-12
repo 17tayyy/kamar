@@ -17,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/guard"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
@@ -135,6 +136,10 @@ type Server struct {
 	// Detect, when set, has an agent read a repository add_repo added and propose how to ready its worktrees and what
 	// its changes must pass, without waiting for it.
 	Detect func(rp config.Repo)
+
+	// Errors, when set, reaches the error trackers of kamar.yaml with the secrets of kamar's repositories: for
+	// investigate_error, and for what the user picks of the decision a task that investigated an error ends with.
+	Errors *guard.Runner
 
 	// PublishWait is how long publish_task waits for another computer that is on to open a task's pull request; a
 	// minute when zero.

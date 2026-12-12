@@ -1185,10 +1185,21 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
         return (
           <Band
             {...band}
-            icon={FileText}
-            tone="green"
+            icon={task.closed_failed ? CircleAlert : FileText}
+            tone={task.closed_failed ? "orange" : "green"}
             title={t("task.next.report")}
-            what={task.issues ? tn("task.next.reportIssues", task.issues.length) : t("task.next.reportWhat")}
+            what={
+              task.closed ? (
+                <>
+                  {t("task.next.reportClosed", { did: task.closed })}
+                  {task.closed_failed && <span className="tk-warn-text"> {t("task.next.reportClosedFailed", { why: task.closed_failed })}</span>}
+                </>
+              ) : task.issues ? (
+                tn("task.next.reportIssues", task.issues.length)
+              ) : (
+                t("task.next.reportWhat")
+              )
+            }
           >
             {askChanges}
           </Band>

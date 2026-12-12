@@ -26,6 +26,12 @@ type countedTracker struct {
 func (c *countedTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	q := r.URL.Query()
+	if r.URL.Path != "/api/0/issues/" {
+		// kamar reads a new error whole too; only its asking for the list counts here.
+		c.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
 	if q.Has("query") {
 		c.queries = append(c.queries, q.Get("query"))
 	} else {

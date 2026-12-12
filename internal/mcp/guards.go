@@ -61,7 +61,7 @@ func init() {
 			Name:  "add_guard",
 			Title: "Add a guard",
 			Description: "Have kamar act on its own when something happens: the CI of main going red (it runs the failed jobs again once, " +
-				"and makes the task to fix it if they fail again), a new error in an error tracker (a task that looks into it and proposes the fix), " +
+				"and makes the task to fix it if they fail again), a new error in an error tracker (a task that investigates it without changing anything and ends with its report and a decision on what kamar does with it), " +
 				"or someone else's pull request sitting idle (a notice in the Inbox with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
 			InputSchema: object([]string{"name", "kind"}, guardProps),
 			Annotations: writes,

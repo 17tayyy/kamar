@@ -37,10 +37,13 @@ type Runner struct {
 	HTTP    *http.Client
 	Say     func(string)
 	Streak  *store.Streak
-	now     func() time.Time
-	mu      sync.Mutex
-	polled  map[string]time.Time
-	logins  map[string]string
+	// Linear, when set, comments body on the issue of Linear issue, for the report on an error the user has kamar
+	// leave on it.
+	Linear func(ctx context.Context, issue, body string) error
+	now    func() time.Time
+	mu     sync.Mutex
+	polled map[string]time.Time
+	logins map[string]string
 	// other are the error trackers of no kind that turned out not to be Sentry, by their name and address.
 	other map[string]bool
 }
