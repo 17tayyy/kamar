@@ -118,7 +118,7 @@ export interface GuardRun {
   seq: number;
   at: string;
   repo?: string;
-  outcome: "task" | "flaky" | "billing" | "told" | "capped";
+  outcome: "task" | "flaky" | "billing" | "told" | "capped" | "waiting" | "added";
   subject?: string;
   detail?: string;
   who?: string;
@@ -127,6 +127,11 @@ export interface GuardRun {
   state?: TaskState | "removed";
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
+  // incident, for an errors guard, is the key of the first run of its incident: the runs that share it are the errors one
+  // investigation looks into. cause is what set it off, and tasked_at when the task of a run that waited for the cap was made.
+  incident?: string;
+  cause?: "new" | "regression" | "burst";
+  tasked_at?: string;
 }
 
 // Guard is what kamar does on its own when something happens; no repos is every repository of kamar's.
@@ -147,6 +152,8 @@ export interface Guard {
   stopped?: Alert;
   last?: GuardRun;
   runs?: GuardRun[];
+  // waiting are the errors an errors guard keeps for when its cap allows, in the order it investigates them.
+  waiting?: GuardRun[];
   created: string;
 }
 

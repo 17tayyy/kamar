@@ -10,13 +10,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/store"
 )
 
 // Issue is an error an error tracker saw: one kind of error, however many times it happened. Users is how many users it
@@ -46,6 +44,9 @@ type Issue struct {
 	Linear       string
 	LinearURL    string
 	Kind         string
+	// History is what the tracker's history of the issue says happened to it, a line each, the oldest first, when
+	// kamar read it.
+	History []string `json:",omitempty"`
 }
 
 // Tracker reads an error tracker's latest errors.
@@ -84,13 +85,21 @@ type sentry struct {
 }
 
 func (s sentry) Issues(ctx context.Context) ([]Issue, error) {
-	issues, _, err := s.read(ctx)
+	issues, _, err := s.read(ctx, byFirstSeen)
 	return issues, err
 }
 
-// read reads the tracker's issues, and says whether they came inside {"data": [...]}, as no Sentry sends them.
-func (s sentry) read(ctx context.Context) ([]Issue, bool, error) {
-	q := url.Values{"sort": {"first_seen"}, "limit": {"50"}}
+// How kamar asks a tracker to sort its issues: the newest first seen first, for the new errors, or the newest last seen
+// first, for the errors that came back or burst.
+const (
+	byFirstSeen = "first_seen"
+	byLastSeen  = "last_seen"
+)
+
+// read reads the tracker's issues, sorted by sort, and says whether they came inside {"data": [...]}, as no Sentry
+// sends them.
+func (s sentry) read(ctx context.Context, sort string) ([]Issue, bool, error) {
+	q := url.Values{"sort": {sort}, "limit": {"50"}}
 	if search := s.t.Search(); search != "" {
 		q.Set("query", search)
 	}
@@ -190,10 +199,13 @@ func (r *Runner) issues(ctx context.Context, t config.ErrorTracker, token string
 	other := r.other[id]
 	r.mu.Unlock()
 	if guess && !other {
-		issues, wrapped, err := sentry{t: t, token: token, http: r.HTTP}.read(ctx)
+		issues, wrapped, err := sentry{t: t, token: token, http: r.HTTP}.read(ctx, byFirstSeen)
 		var st trackerStatus
 		if !wrapped && !(errors.As(err, &st) && st.refusedSearch()) {
-			return issues, err
+			if err != nil {
+				return nil, err
+			}
+			return r.alsoRecent(ctx, t, token, issues), nil
 		}
 		r.mu.Lock()
 		if r.other == nil {
@@ -210,7 +222,32 @@ func (r *Runner) issues(ctx context.Context, t config.ErrorTracker, token string
 	if err != nil {
 		return nil, err
 	}
-	return tr.Issues(ctx)
+	issues, err := tr.Issues(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.alsoRecent(ctx, t, token, issues), nil
+}
+
+// alsoRecent are issues and the issues of t last seen latest, which the newest first seen may leave out: an old error
+// that came back or bursts. A tracker that does not give them still gives its new errors.
+func (r *Runner) alsoRecent(ctx context.Context, t config.ErrorTracker, token string, issues []Issue) []Issue {
+	recent, _, err := sentry{t: t, token: token, http: r.HTTP}.read(ctx, byLastSeen)
+	if err != nil {
+		r.say("error tracker %s: reading the errors last seen latest: %v", t.Name, err)
+		return issues
+	}
+	seen := map[string]bool{}
+	for _, is := range issues {
+		seen[is.ID] = true
+	}
+	for _, is := range recent {
+		if !seen[is.ID] {
+			seen[is.ID] = true
+			issues = append(issues, is)
+		}
+	}
+	return issues
 }
 
 // rawIssue is an issue as trackers send it. Sentry sends a list of them in camelCase, with its id and count as text, its
@@ -245,6 +282,7 @@ type rawIssue struct {
 		InRelease string `json:"inRelease"`
 	} `json:"statusDetails"`
 	Annotations []json.RawMessage `json:"annotations"`
+	Activity    []map[string]any  `json:"activity"`
 	Links       []struct {
 		Provider   string `json:"provider"`
 		Identifier string `json:"identifier"`
@@ -354,6 +392,7 @@ func (r rawIssue) issue(base string, snake bool) (Issue, error) {
 			is.Linear, is.LinearURL = l.Identifier, l.URL
 		}
 	}
+	is.History = historyLines(r.Activity)
 	for _, a := range r.Annotations {
 		var link struct {
 			DisplayName string `json:"displayName"`
@@ -391,76 +430,6 @@ func unquote(v json.RawMessage) string {
 		return t
 	}
 	return ""
-}
-
-// newErrors asks an errors guard's tracker for new errors when it is time, and acts on each it had not seen: a task that
-// investigates it and changes nothing, up to its cap a day, or only a notice. Errors first seen before the guard was
-// made are not new to the user.
-func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) error {
-	cfg := r.config()
-	t, ok := cfg.Tracker(g.Source)
-	if !ok {
-		return fix(FixTracker, fmt.Errorf("kamar.yaml has no error tracker called %q", g.Source))
-	}
-	if len(g.Repos) == 0 {
-		return fix(FixGuard, errors.New("it names no repository for the tasks of its errors"))
-	}
-	source := g.Repos[0]
-	r.mu.Lock()
-	if r.polled == nil {
-		r.polled = map[string]time.Time{}
-	}
-	last, polled := r.polled[g.ID]
-	if polled && now.Sub(last) < t.Interval() {
-		r.mu.Unlock()
-		return errNotYet
-	}
-	r.polled[g.ID] = now
-	r.mu.Unlock()
-	token := ""
-	if r.Secrets != nil {
-		token = r.Secrets(source)[t.Token]
-	}
-	if token == "" {
-		return fix(FixSecret, fmt.Errorf("the repository has no secret %s with %s's token", t.Token, t.Name))
-	}
-	issues, err := r.issues(ctx, t, token)
-	if err != nil {
-		return err
-	}
-	slices.SortStableFunc(issues, func(a, b Issue) int { return a.FirstSeen.Compare(b.FirstSeen) })
-	name := r.name(ctx, source)
-	for _, is := range issues {
-		if is.FirstSeen.Before(g.Created) {
-			continue
-		}
-		key := "error:" + t.Name + ":" + is.ID
-		if seen, err := r.Store.GuardSaw(g.ID, key); err != nil {
-			return err
-		} else if seen {
-			continue
-		}
-		run := store.GuardRun{Repo: name, Key: key, Subject: clip(is.Title, 200), Detail: clip(is.Culprit, 200), Who: t.Name, URL: is.URL}
-		if g.Start == store.Notify {
-			run.Outcome = store.GuardTold
-			if _, _, err := r.fire(g, run, nil, now); err != nil {
-				return err
-			}
-			continue
-		}
-		if why := r.held(now); why != "" {
-			// It is not kept: once the plan allows it, the error makes its task.
-			return nil
-		}
-		task, err := r.investigation(ctx, t, token, is, source, g.Machine)
-		if err != nil {
-			return err
-		}
-		if _, _, err := r.fire(g, run, task, now); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // name is a repository's "owner/name" on GitHub, or its folder's name when kamar does not know it.

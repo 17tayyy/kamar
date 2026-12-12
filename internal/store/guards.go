@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,7 +67,28 @@ type GuardRun struct {
 	Who  string `json:"who,omitempty"`
 	URL  string `json:"url,omitempty"`
 	Task string `json:"task,omitempty"`
+	// Incident groups the runs of an errors guard that one investigation looks into: the key of its first run, for
+	// every run of it. Cause is what set an errors guard off (CauseNew, CauseRegression or CauseBurst), Issue the
+	// tracker's issue as "tracker:id", and Seen when the tracker saw what set it off.
+	Incident string    `json:"incident,omitempty"`
+	Cause    string    `json:"cause,omitempty"`
+	Issue    string    `json:"issue,omitempty"`
+	Seen     time.Time `json:"seen,omitzero"`
+	// Data is what the guard keeps to make the run's task later, as JSON of its own.
+	Data string `json:"-"`
+	// TaskedAt is when its task was made, which is later than At for a run that waited for the cap.
+	TaskedAt time.Time `json:"tasked_at,omitzero"`
 }
+
+// What set an errors guard off.
+const (
+	// CauseNew is an error the tracker had not seen before.
+	CauseNew = "new"
+	// CauseRegression is an error that was resolved and happened again.
+	CauseRegression = "regression"
+	// CauseBurst is an open error that happened more in an hour than in the whole day before.
+	CauseBurst = "burst"
+)
 
 // What a guard did when it went off.
 const (
@@ -80,6 +102,11 @@ const (
 	GuardTold = "told"
 	// GuardCapped would have made a task, but the guard made as many as it makes a day there.
 	GuardCapped = "capped"
+	// GuardWaiting would make a task, but the guard made as many as it makes a day there: it makes it, with the rest of
+	// its incident, once the cap allows, in the order they came.
+	GuardWaiting = "waiting"
+	// GuardAdded joined the task of its incident, Task, which an earlier run made.
+	GuardAdded = "added"
 )
 
 // ErrNoGuard marks a guard the store does not have.
@@ -256,7 +283,10 @@ func (s *Store) DeleteGuard(id string) error {
 	if err := affected(res, err, fmt.Errorf("%w: %s", ErrNoGuard, id)); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`DELETE FROM guard_runs WHERE guard = ?`, id)
+	if _, err = s.db.Exec(`DELETE FROM guard_runs WHERE guard = ?`, id); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`DELETE FROM guard_counts WHERE guard = ?`, id)
 	return err
 }
 
@@ -267,10 +297,12 @@ func (s *Store) GuardSaw(guard, key string) (bool, error) {
 	return n > 0, err
 }
 
-// GuardTasksSince is how many tasks a guard made in a repository since since.
+// GuardTasksSince is how many tasks a guard made in a repository since since: one for each task, however many runs of
+// an incident joined it, counted when it was made.
 func (s *Store) GuardTasksSince(guard, repo string, since time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM guard_runs WHERE guard = ? AND repo = ? AND task != '' AND at >= ?`, guard, repo, stamp(since)).Scan(&n)
+	err := s.db.QueryRow(`SELECT COUNT(DISTINCT task) FROM guard_runs WHERE guard = ? AND repo = ? AND task != ''
+		AND (CASE WHEN tasked_at != '' THEN tasked_at ELSE at END) >= ?`, guard, repo, stamp(since)).Scan(&n)
 	return n, err
 }
 
@@ -280,6 +312,20 @@ func (s *Store) GuardTasksSince(guard, repo string, since time.Time) (int, error
 func (s *Store) FireGuard(g Guard, run GuardRun, task *Task, since time.Time) (GuardRun, bool, error) {
 	s.firing.Lock()
 	defer s.firing.Unlock()
+	return s.fireGuard(g, run, task, since, false)
+}
+
+// OpenIncident keeps that an errors guard went off for the first run of an incident, as FireGuard does, but what is over
+// the cap waits instead of being dropped: it is kept as GuardWaiting, with its Data, and so is every incident that
+// comes while others wait, so that StartIncident makes their tasks in the order they came.
+func (s *Store) OpenIncident(g Guard, run GuardRun, task *Task, since time.Time) (GuardRun, bool, error) {
+	s.firing.Lock()
+	defer s.firing.Unlock()
+	run.Incident = run.Key
+	return s.fireGuard(g, run, task, since, true)
+}
+
+func (s *Store) fireGuard(g Guard, run GuardRun, task *Task, since time.Time, wait bool) (GuardRun, bool, error) {
 	run.Guard = g.ID
 	run.At = run.At.UTC().Truncate(time.Second)
 	if seen, err := s.GuardSaw(g.ID, run.Key); err != nil || seen {
@@ -290,29 +336,190 @@ func (s *Store) FireGuard(g Guard, run GuardRun, task *Task, since time.Time) (G
 		if err != nil {
 			return run, false, err
 		}
-		if made >= g.Cap {
-			run.Outcome = GuardCapped
-		} else {
-			t := *task
-			t.Guard, t.State, t.Start = g.ID, Backlog, g.Start
-			if t, err = s.Add(t); err != nil {
+		waiting := 0
+		if wait {
+			if err := s.db.QueryRow(`SELECT COUNT(*) FROM guard_runs WHERE guard = ? AND repo = ? AND outcome = ?`, g.ID, run.Repo, GuardWaiting).Scan(&waiting); err != nil {
 				return run, false, err
 			}
-			run.Outcome, run.Task = GuardTask, t.ID
+		}
+		switch {
+		case wait && (made >= g.Cap || waiting > 0):
+			run.Outcome = GuardWaiting
+		case made >= g.Cap:
+			run.Outcome = GuardCapped
+		default:
+			if run.Task, err = s.addGuardTask(g, *task); err != nil {
+				return run, false, err
+			}
+			run.Outcome, run.TaskedAt = GuardTask, run.At
 		}
 	}
-	err := s.db.QueryRow(`INSERT INTO guard_runs (guard, at, repo, key, outcome, subject, detail, who, url, task) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
-		run.Guard, stamp(run.At), run.Repo, run.Key, run.Outcome, run.Subject, run.Detail, run.Who, run.URL, run.Task).Scan(&run.Seq)
+	return s.insertRun(run)
+}
+
+func (s *Store) addGuardTask(g Guard, t Task) (string, error) {
+	t.Guard, t.State, t.Start = g.ID, Backlog, g.Start
+	t, err := s.Add(t)
+	return t.ID, err
+}
+
+func (s *Store) insertRun(run GuardRun) (GuardRun, bool, error) {
+	err := s.db.QueryRow(`INSERT INTO guard_runs (guard, at, repo, key, outcome, subject, detail, who, url, task, incident, cause, issue, seen, data, tasked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`,
+		run.Guard, stamp(run.At), run.Repo, run.Key, run.Outcome, run.Subject, run.Detail, run.Who, run.URL, run.Task,
+		run.Incident, run.Cause, run.Issue, stampOrNone(run.Seen), run.Data, stampOrNone(run.TaskedAt)).Scan(&run.Seq)
 	return run, err == nil, err
 }
 
-const guardRunColumns = `seq, guard, at, repo, key, outcome, subject, detail, who, url, task`
+// JoinIncident keeps that an errors guard went off for a run of the incident whose first run is head: it waits with the
+// incident while the incident waits for the cap, and joins its task once it has one. It reports false, keeping
+// nothing, when the key went off before.
+func (s *Store) JoinIncident(g Guard, run GuardRun, head GuardRun) (GuardRun, bool, error) {
+	s.firing.Lock()
+	defer s.firing.Unlock()
+	run.Guard, run.Incident = g.ID, head.Incident
+	run.At = run.At.UTC().Truncate(time.Second)
+	if seen, err := s.GuardSaw(g.ID, run.Key); err != nil || seen {
+		return run, false, err
+	}
+	// The head may have got its task since the caller read it.
+	var outcome, task string
+	if err := s.db.QueryRow(`SELECT outcome, task FROM guard_runs WHERE guard = ? AND key = ?`, g.ID, head.Incident).Scan(&outcome, &task); err != nil {
+		return run, false, err
+	}
+	run.Outcome, run.Task = GuardAdded, task
+	if outcome == GuardWaiting {
+		run.Outcome, run.Task = GuardWaiting, ""
+	}
+	return s.insertRun(run)
+}
+
+// IncidentNear is the first run of the latest incident of a guard with a new error the tracker saw within window of
+// seen, if there is one.
+func (s *Store) IncidentNear(guard string, seen time.Time, window time.Duration) (GuardRun, bool, error) {
+	found, err := many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE guard = ? AND key = (
+		SELECT incident FROM guard_runs WHERE guard = ? AND cause = ? AND incident != '' AND seen != '' AND seen >= ? AND seen <= ?
+		ORDER BY seen DESC, seq DESC LIMIT 1)`, scanGuardRun, guard, guard, CauseNew, stamp(seen.Add(-window)), stamp(seen.Add(window)))
+	if err != nil || len(found) == 0 {
+		return GuardRun{}, false, err
+	}
+	return found[0], true, nil
+}
+
+// IncidentRuns are the runs of a guard's incident, the first first.
+func (s *Store) IncidentRuns(guard, incident string) ([]GuardRun, error) {
+	return many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE guard = ? AND incident = ? ORDER BY seq`, scanGuardRun, guard, incident)
+}
+
+// WaitingIncidents are the incidents of a guard that wait for its cap, by their first run, in the order they came.
+func (s *Store) WaitingIncidents(guard string) ([]GuardRun, error) {
+	return many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE guard = ? AND outcome = ? AND key = incident ORDER BY seq`,
+		scanGuardRun, guard, GuardWaiting)
+}
+
+// GuardWaitingRuns are the runs of a guard that wait for its cap, in the order it makes their tasks.
+func (s *Store) GuardWaitingRuns(guard string) ([]GuardRun, error) {
+	return many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE guard = ? AND outcome = ? ORDER BY seq`, scanGuardRun, guard, GuardWaiting)
+}
+
+// StartIncident makes task for an incident that waits for the cap, when the guard made fewer than its cap of tasks in
+// the incident's repository since since: every run of the incident then has it, the first as GuardTask and the rest as
+// GuardAdded. It says whether it made it.
+func (s *Store) StartIncident(g Guard, head GuardRun, task Task, at, since time.Time) (string, bool, error) {
+	s.firing.Lock()
+	defer s.firing.Unlock()
+	made, err := s.GuardTasksSince(g.ID, head.Repo, since)
+	if err != nil || made >= g.Cap {
+		return "", false, err
+	}
+	var outcome string
+	if err := s.db.QueryRow(`SELECT outcome FROM guard_runs WHERE guard = ? AND key = ?`, g.ID, head.Incident).Scan(&outcome); err != nil || outcome != GuardWaiting {
+		return "", false, err
+	}
+	id, err := s.addGuardTask(g, task)
+	if err != nil {
+		return "", false, err
+	}
+	_, err = s.db.Exec(`UPDATE guard_runs SET outcome = CASE WHEN key = incident THEN ? ELSE ? END, task = ?, tasked_at = ?
+		WHERE guard = ? AND incident = ? AND outcome = ?`, GuardTask, GuardAdded, id, stamp(at), g.ID, head.Incident, GuardWaiting)
+	return id, err == nil, err
+}
+
+// LastGuardRunOf is the latest run of a guard for a tracker's issue, "tracker:id", that cause set off, or any cause
+// when cause is empty.
+func (s *Store) LastGuardRunOf(guard, issue, cause string) (GuardRun, bool, error) {
+	found, err := many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE guard = ? AND issue = ? AND (? = '' OR cause = ?) ORDER BY seq DESC LIMIT 1`,
+		scanGuardRun, guard, issue, cause, cause)
+	if err != nil || len(found) == 0 {
+		return GuardRun{}, false, err
+	}
+	return found[0], true, nil
+}
+
+// SetGuardTaskText rewrites what a task a guard made asks, while it waits to run, when it still asks was: a task the
+// user edited keeps what they wrote. It says whether it did.
+func (s *Store) SetGuardTaskText(id, was, text string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET text = ? WHERE id = ? AND text = ? AND guard != '' AND state IN (?, ?)`, text, id, was, Backlog, Queued)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// AddToGuardTask adds more to what a task a guard made asks, at its end, while it waits to run. It says whether it did.
+func (s *Store) AddToGuardTask(id, more string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET text = text || ? WHERE id = ? AND guard != '' AND state IN (?, ?)`, more, id, Backlog, Queued)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// countsKept is how long a guard keeps how many events each issue had.
+const countsKept = 50 * time.Hour
+
+// KeepGuardCounts keeps how many events each issue of a guard's tracker had at at, by "tracker:id", and forgets the
+// counts older than countsKept.
+func (s *Store) KeepGuardCounts(guard string, at time.Time, counts map[string]int) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for issue, n := range counts {
+		if _, err := tx.Exec(`INSERT INTO guard_counts (guard, issue, at, count) VALUES (?, ?, ?, ?)`, guard, issue, stamp(at), n); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM guard_counts WHERE guard = ? AND at < ?`, guard, stamp(at.Add(-countsKept))); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// GuardCountAt is how many events an issue of a guard's tracker had, as the latest count kept at or before at says,
+// and when that was.
+func (s *Store) GuardCountAt(guard, issue string, at time.Time) (int, time.Time, bool, error) {
+	var n int
+	var when string
+	err := s.db.QueryRow(`SELECT count, at FROM guard_counts WHERE guard = ? AND issue = ? AND at <= ? ORDER BY at DESC LIMIT 1`,
+		guard, issue, stamp(at)).Scan(&n, &when)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, time.Time{}, false, nil
+	}
+	return n, parse(when), err == nil, err
+}
+
+const guardRunColumns = `seq, guard, at, repo, key, outcome, subject, detail, who, url, task, incident, cause, issue, seen, data, tasked_at`
 
 func scanGuardRun(row scanner) (GuardRun, error) {
 	var r GuardRun
-	var at string
-	err := row.Scan(&r.Seq, &r.Guard, &at, &r.Repo, &r.Key, &r.Outcome, &r.Subject, &r.Detail, &r.Who, &r.URL, &r.Task)
-	r.At = parse(at)
+	var at, seen, tasked string
+	err := row.Scan(&r.Seq, &r.Guard, &at, &r.Repo, &r.Key, &r.Outcome, &r.Subject, &r.Detail, &r.Who, &r.URL, &r.Task,
+		&r.Incident, &r.Cause, &r.Issue, &seen, &r.Data, &tasked)
+	r.At, r.Seen, r.TaskedAt = parse(at), parse(seen), parse(tasked)
 	return r, err
 }
 

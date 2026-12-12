@@ -29,8 +29,9 @@ type guardLine struct {
 		Times int       `json:"times"`
 		Since time.Time `json:"since"`
 	} `json:"stopped"`
-	Last *guardRunLine  `json:"last"`
-	Runs []guardRunLine `json:"runs"`
+	Last    *guardRunLine  `json:"last"`
+	Runs    []guardRunLine `json:"runs"`
+	Waiting []guardRunLine `json:"waiting"`
 }
 
 type guardRunLine struct {
@@ -42,13 +43,20 @@ type guardRunLine struct {
 	Who     string    `json:"who"`
 	Task    string    `json:"task"`
 	State   string    `json:"state"`
+	Cause   string    `json:"cause"`
 }
 
 func (r guardRunLine) String() string {
 	what := map[string]string{store.GuardFlaky: "flaky, green when run again", store.GuardBilling: "GitHub did not start it for billing",
-		store.GuardTold: "told you", store.GuardCapped: "no task, past its cap"}[r.Outcome]
+		store.GuardTold: "told you", store.GuardCapped: "no task, past its cap", store.GuardWaiting: "waits for the cap"}[r.Outcome]
 	if r.Task != "" {
 		what = "task " + r.Task + ", " + strings.ReplaceAll(r.State, "_", " ")
+		if r.Outcome == store.GuardAdded {
+			what = "added to " + what
+		}
+	}
+	if r.Cause == store.CauseRegression || r.Cause == store.CauseBurst {
+		what = map[string]string{store.CauseRegression: "came back", store.CauseBurst: "bursts"}[r.Cause] + "; " + what
 	}
 	about := strings.TrimSpace(strings.Join([]string{r.Subject, r.Detail}, " · "))
 	about = strings.Trim(about, " ·")
@@ -230,6 +238,12 @@ this computer's own kamar's.`,
 		describeGuard(out, g)
 		for _, r := range g.Runs {
 			fmt.Fprintf(out, "  %s\n", r)
+		}
+		if len(g.Waiting) > 0 {
+			fmt.Fprintf(out, "  waiting for the cap, in this order:\n")
+			for _, r := range g.Waiting {
+				fmt.Fprintf(out, "    %s\n", r)
+			}
 		}
 		return nil
 	}

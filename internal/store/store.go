@@ -544,7 +544,22 @@ CREATE TABLE merge_checks (
 	asked_at TEXT NOT NULL
 );
 CREATE INDEX merge_checks_machine ON merge_checks(machine, done);`, `
-ALTER TABLE tasks ADD COLUMN investigates TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN investigates TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE guard_runs ADD COLUMN incident TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN cause TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN issue TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN seen TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN data TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN tasked_at TEXT NOT NULL DEFAULT '';
+CREATE INDEX guard_runs_incident ON guard_runs(guard, incident);
+CREATE INDEX guard_runs_issue ON guard_runs(guard, issue);
+CREATE TABLE guard_counts (
+	guard TEXT NOT NULL,
+	issue TEXT NOT NULL,
+	at    TEXT NOT NULL,
+	count INTEGER NOT NULL
+);
+CREATE INDEX guard_counts_issue ON guard_counts(guard, issue, at);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
