@@ -260,3 +260,34 @@ func TestAGuardOfErrorsShowsItsIncidentsAndWhatWaitsForTheCap(t *testing.T) {
 		t.Fatalf("the phone got %v", titles)
 	}
 }
+
+// The messages of a task say which kamar itself told the agent, such as another error of the incident it investigates,
+// so that the page does not show them as the user's.
+func TestATasksMessagesSayWhichKamarToldTheAgent(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, err := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Investigate the errors"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.s.Store.SayToTask(task.ID, "Keep the old flag"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := k.s.Store.TellTaskForKamar(task.ID, "kamar: the tracker saw another error of the same incident."); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	code, body := k.do("GET", "/api/tasks/"+task.ID+"/messages", "")
+	var said []struct {
+		Text   string `json:"text"`
+		Sender string `json:"sender"`
+	}
+	if err := json.Unmarshal([]byte(body), &said); code != 200 || err != nil || len(said) != 2 {
+		t.Fatalf("its messages: %d %s", code, body)
+	}
+	if said[0].Text != "Keep the old flag" || said[0].Sender != "" || said[1].Sender != "kamar" {
+		t.Errorf("its messages: %s", body)
+	}
+}

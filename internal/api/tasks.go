@@ -186,7 +186,7 @@ func (s *Server) sayToTask(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusCreated, m)
 }
 
-// taskMessages is everything the user said to a task's agent while it worked.
+// taskMessages is everything the user, and kamar itself, said to a task's agent while it worked: Sender tells which.
 func (s *Server) taskMessages(w http.ResponseWriter, r *http.Request) {
 	ms, err := s.Store.TaskMessages(r.PathValue("id"))
 	if err != nil {

@@ -1240,7 +1240,6 @@ func scan(row scanner) (Task, error) {
 	return t, nil
 }
 
-// trackedJSON is the column of the error a task looks into: empty for none.
 // AlsoInvestigates adds e to the issues the task id looks into, or, with add false, takes it out of them: an error that
 // joins the incident it investigates, or that kamar takes back from it.
 func (s *Store) AlsoInvestigates(id string, e TrackedError, add bool) error {
@@ -1272,6 +1271,7 @@ func (s *Store) AlsoInvestigates(id string, e TrackedError, add bool) error {
 	return tx.Commit()
 }
 
+// trackedJSON is the column of the error a task looks into: empty for none.
 func trackedJSON(e *TrackedError) string {
 	if e == nil {
 		return ""
@@ -1359,6 +1359,8 @@ type TaskMessage struct {
 	Text      string    `json:"text"`
 	At        time.Time `json:"at"`
 	Delivered time.Time `json:"delivered,omitzero"`
+	// Sender is "kamar" for what kamar itself told the agent, and empty for what the user said.
+	Sender string `json:"sender,omitempty"`
 }
 
 // SayToTask keeps what the user says to a running task's agent, for it to read while it works.
@@ -1442,12 +1444,12 @@ func (s *Store) TakeMessages(id string) ([]string, error) {
 	return texts, tx.Commit()
 }
 
-// TaskMessages is everything the user said to a task's agent while it worked, in order.
+// TaskMessages is everything the user, and kamar itself, said to a task's agent while it worked, in order.
 func (s *Store) TaskMessages(id string) ([]TaskMessage, error) {
-	return many(s.db, `SELECT seq, text, at, delivered FROM task_messages WHERE task = ? ORDER BY seq`, func(row scanner) (TaskMessage, error) {
+	return many(s.db, `SELECT seq, text, at, delivered, sender FROM task_messages WHERE task = ? ORDER BY seq`, func(row scanner) (TaskMessage, error) {
 		var m TaskMessage
 		var at, delivered string
-		err := row.Scan(&m.Seq, &m.Text, &at, &delivered)
+		err := row.Scan(&m.Seq, &m.Text, &at, &delivered, &m.Sender)
 		m.At, m.Delivered = parse(at), parse(delivered)
 		return m, err
 	}, id)
