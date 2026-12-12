@@ -47,6 +47,8 @@ type Issue struct {
 	// History is what the tracker's history of the issue says happened to it, a line each, the oldest first, when
 	// kamar read it.
 	History []string `json:",omitempty"`
+	// history is that history as the tracker sent it, when it came with the issue.
+	history []map[string]any
 }
 
 // Tracker reads an error tracker's latest errors.
@@ -395,7 +397,7 @@ func (r rawIssue) issue(base string, snake bool) (Issue, error) {
 			is.Linear, is.LinearURL = l.Identifier, l.URL
 		}
 	}
-	is.History = historyLines(r.Activity)
+	is.History, is.history = historyLines(r.Activity), r.Activity
 	for _, a := range r.Annotations {
 		var link struct {
 			DisplayName string `json:"displayName"`

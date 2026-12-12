@@ -45,6 +45,10 @@ type trigger struct {
 // that does not say when it came back nor in which release.
 func regressedFlag(guard, id string) string { return "guard-regressed:" + guard + ":" + id }
 
+// unseen marks the value of a regressedFlag of an error kamar lost sight of in a full list since: whether it was resolved
+// meanwhile, only the tracker's history of it says.
+const unseen = " unseen"
+
 // ref is an issue of tracker t as the store keeps it, "tracker:id".
 func ref(t config.ErrorTracker, id string) string { return t.Name + ":" + id }
 
@@ -85,7 +89,7 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 	if err != nil {
 		return err
 	}
-	triggers, err := r.triggers(g, t, issues, now)
+	triggers, err := r.triggers(ctx, g, t, token, issues, now)
 	if err != nil {
 		return err
 	}
@@ -127,7 +131,7 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 
 // triggers are the issues that set g off at now, in the order the tracker saw what did: new errors, errors that came
 // back after they were resolved, and open errors that burst.
-func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, now time.Time) ([]trigger, error) {
+func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTracker, token string, issues []Issue, now time.Time) ([]trigger, error) {
 	var out []trigger
 	// spans are when kamar first saw regressed, with no pause since, the errors the tracker says came back without
 	// saying when nor in which release; still, those it sees so now.
@@ -140,12 +144,28 @@ func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, 
 		id := ref(t, is.ID)
 		listed[id] = true
 		if is.Regressed && is.RegressedAt.IsZero() && is.LastRelease == "" {
-			if _, ok := spans[id]; !ok {
-				spans[id] = stamp(now)
-				if err := r.Store.SetFlag(regressedFlag(g.ID, id), spans[id]); err != nil {
+			span, ok := spans[id]
+			if !ok {
+				span = stamp(now)
+				if err := r.Store.SetFlag(regressedFlag(g.ID, id), span); err != nil {
 					return nil, err
 				}
+			} else if before, lost := strings.CutSuffix(span, unseen); lost {
+				// Out of sight it may have been resolved and come back: then it is another regression, from now.
+				span = before
+				since, _ := time.Parse(time.RFC3339, span)
+				s := sentry{t: t, token: token, http: r.HTTP}
+				// When kamar cannot read its history, the flag stays marked, for the next pass to read it again.
+				if resolved, err := s.resolvedSince(ctx, is.ID, since); err == nil {
+					if resolved {
+						span = stamp(now)
+					}
+					if err := r.Store.SetFlag(regressedFlag(g.ID, id), span); err != nil {
+						return nil, err
+					}
+				}
 			}
+			spans[id] = span
 			still[id] = true
 		}
 		key := "error:" + id
@@ -205,14 +225,23 @@ func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, 
 		out = append(out, trigger{incidentIssue{Issue: is, Cause: store.CauseBurst, LastHour: hour, DayBefore: day},
 			"burst:" + id + "@" + stamp(now), now})
 	}
-	for id := range spans {
+	for id, span := range spans {
 		// Its regression ended when the tracker lists it as not regressed any more, or leaves it out of a list that is
 		// not full, as a tracker that lists the errors nobody resolved does once it is resolved; coming back then is
-		// another regression. Left out of a full list, it may be regressed still, past the issues kamar reads.
-		if !still[id] && (listed[id] || len(issues) < pageSize) {
-			if err := r.Store.SetFlag(regressedFlag(g.ID, id), ""); err != nil {
-				return nil, err
+		// another regression. Left out of a full list, it may be regressed still, past the issues kamar reads, or
+		// resolved: kamar marks that it lost sight of it, for its history to say which once it shows again.
+		value := ""
+		switch {
+		case still[id]:
+			continue
+		case !listed[id] && len(issues) >= pageSize:
+			if strings.HasSuffix(span, unseen) {
+				continue
 			}
+			value = span + unseen
+		}
+		if err := r.Store.SetFlag(regressedFlag(g.ID, id), value); err != nil {
+			return nil, err
 		}
 	}
 	slices.SortStableFunc(out, func(a, b trigger) int { return a.when.Compare(b.when) })
@@ -469,6 +498,36 @@ func (r *Runner) incidentTask(source, machine string, t config.ErrorTracker, ite
 
 // history reads what the tracker's history of issue id says happened to it, a line each, the oldest first.
 func (s sentry) history(ctx context.Context, id string) ([]string, error) {
+	entries, err := s.historyEntries(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return historyLines(entries), nil
+}
+
+// resolvedSince says whether the tracker's history of issue id says it was resolved after since: from its history,
+// or, for a tracker that has none apart, from the activity that comes with the issue, as Sentry's does.
+func (s sentry) resolvedSince(ctx context.Context, id string, since time.Time) (bool, error) {
+	entries, err := s.historyEntries(ctx, id)
+	if err != nil || len(entries) == 0 {
+		is, err := s.Issue(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		entries = is.history
+	}
+	for _, e := range entries {
+		at, err := time.Parse(time.RFC3339, text(e, "at", "date", "dateCreated", "date_created", "created_at", "timestamp", "time"))
+		what := strings.ToLower(text(e, "type", "action", "kind", "event", "status"))
+		if err == nil && at.After(since) && strings.Contains(what, "resolved") && !strings.Contains(what, "unresolved") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// historyEntries are the entries of the tracker's history of issue id, as it sends them.
+func (s sentry) historyEntries(ctx context.Context, id string) ([]map[string]any, error) {
 	data, err := s.send(ctx, http.MethodGet, "/api/0/issues/"+url.PathEscape(id)+"/history/", nil, "reading the history of its issue "+id)
 	if err != nil {
 		return nil, err
@@ -484,7 +543,7 @@ func (s sentry) history(ctx context.Context, id string) ([]string, error) {
 		}
 		list = append(page.Data, page.Results...)
 	}
-	return historyLines(list), nil
+	return list, nil
 }
 
 // maxHistory is how many of the latest entries of an issue's history a task carries.

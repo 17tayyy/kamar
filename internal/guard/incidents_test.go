@@ -671,3 +671,59 @@ func TestARegressionOutOfAFullListIsTheSameWhenItShowsAgain(t *testing.T) {
 		t.Fatalf("runs = %v, want a second regression after it was resolved", outcomes(runs))
 	}
 }
+
+// An error regressed with no date nor release that falls out of a full list may have been resolved meanwhile, as a
+// tracker that lists only the errors nobody resolved does once there are as many as kamar reads: when it shows
+// regressed again and its history says it was resolved after kamar first saw it so, it is another regression. Its
+// history comes apart, or with the issue, as Sentry's activity does.
+func TestARegressionResolvedOutOfAFullListIsAnotherWhenItComesBack(t *testing.T) {
+	for _, apart := range []bool{true, false} {
+		t.Run(fmt.Sprint("history apart ", apart), func(t *testing.T) {
+			made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+			w, tr, g := incidentWorld(t, made, store.Ask, 3)
+			for i := range pageSize {
+				tr.add(100+i, fmt.Sprintf("KeyError: k%d", i), made.Add(-40*24*time.Hour), 1)
+			}
+			others := tr.issues
+			is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
+			tr.set(is, "substatus", "regressed")
+			tr.set(is, "last_release", nil)
+			w.now = made.Add(time.Hour)
+			w.pass(10 * time.Minute)
+			if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+				t.Fatalf("runs = %v, want the regression", outcomes(runs))
+			}
+			// Resolved, it leaves the full list; then it comes back.
+			tr.mu.Lock()
+			tr.issues = others
+			tr.mu.Unlock()
+			resolved := w.now.Add(30 * time.Minute)
+			w.now = w.now.Add(time.Hour)
+			w.pass(10 * time.Minute)
+			entries := []map[string]any{
+				{"type": "set_resolved", "dateCreated": resolved.Format(time.RFC3339)},
+				{"type": "set_regression", "dateCreated": w.now.Add(30 * time.Minute).Format(time.RFC3339)},
+			}
+			tr.mu.Lock()
+			if apart {
+				tr.history = map[string][]map[string]any{"5": entries}
+			} else {
+				is["activity"] = entries
+			}
+			tr.issues = append(tr.issues, is)
+			tr.mu.Unlock()
+			w.now = w.now.Add(time.Hour)
+			w.pass(10 * time.Minute)
+			runs := w.runs(g.ID)
+			if len(runs) != 2 || runs[0].Cause != store.CauseRegression || runs[0].Task == runs[1].Task {
+				t.Fatalf("runs = %v, want a second regression, with its own task, after it was resolved out of sight", outcomes(runs))
+			}
+			// Seen regressed with no pause since, it stays that one.
+			w.now = w.now.Add(time.Hour)
+			w.pass(10 * time.Minute)
+			if runs := w.runs(g.ID); len(runs) != 2 {
+				t.Fatalf("runs = %v, want still two regressions", outcomes(runs))
+			}
+		})
+	}
+}
