@@ -26,9 +26,10 @@ import (
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
-// ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs: see allowed.
-// System replaces Claude Code's system prompt and AppendSystem adds to it. Schema, a JSON schema, makes the agent end
-// with an answer of that shape, in the result's Structured.
+// ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs, and nothing
+// reads the user's home nor kamar's data folder but there: see allowed and denied. System replaces Claude Code's
+// system prompt and AppendSystem adds to it. Schema, a JSON schema, makes the agent end with an answer of that shape,
+// in the result's Structured.
 type Spec struct {
 	Dir          string
 	Prompt       string
@@ -346,8 +347,8 @@ func (s Spec) args() []string {
 	if allowed := s.allowed(); len(allowed) > 0 {
 		a = append(a, "--allowedTools", strings.Join(allowed, ","))
 	}
-	if len(s.Denied) > 0 {
-		a = append(a, "--disallowedTools", strings.Join(s.Denied, ","))
+	if denied := s.denied(); len(denied) > 0 {
+		a = append(a, "--disallowedTools", strings.Join(denied, ","))
 	}
 	for _, f := range []struct{ flag, value string }{
 		{"--mcp-config", s.MCPConfig}, {"--settings", s.Settings}, {"--model", s.Model}, {"--effort", s.Effort},
@@ -373,15 +374,7 @@ func (s Spec) args() []string {
 // asked for otherwise, which answer denies but for Edit and Write in the Writable folders. The rules name each folder
 // by its absolute path, as Claude Code writes one from the root of the file system: //home/user/work/**.
 func (s Spec) allowed() []string {
-	var folders []string
-	for _, d := range append([]string{s.Dir}, s.Dirs...) {
-		if d == "" {
-			continue
-		}
-		if abs, err := filepath.Abs(d); err == nil && !slices.Contains(folders, abs) {
-			folders = append(folders, abs)
-		}
-	}
+	folders := s.folders()
 	rules := func(tool string) []string {
 		out := make([]string, len(folders))
 		for i, f := range folders {
@@ -406,6 +399,114 @@ func (s Spec) allowed() []string {
 		default:
 			add(a)
 		}
+	}
+	return out
+}
+
+// folders are the folders the run works in, Dir and Dirs, by their absolute paths, once each.
+func (s Spec) folders() []string {
+	var folders []string
+	for _, d := range append([]string{s.Dir}, s.Dirs...) {
+		if d == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(d); err == nil && !slices.Contains(folders, abs) {
+			folders = append(folders, abs)
+		}
+	}
+	return folders
+}
+
+// denied is Denied with Read denied, for a run whose tools read files, on what the user's home and kamar's data folder
+// hold but for the run's own folders, Dir and Dirs: the user's keys and settings, and other tasks' worktrees, logs and
+// evidence. A rule that denies wins over every rule that allows, and none can allow back a folder inside one it
+// denies, so the rules deny each entry of those folders that is not one of the run's own nor holds one, down to them,
+// as the folders are when the run starts. Claude Code holds a Read rule against the commands of Bash that read a file
+// too, such as cat. allowed already keeps the file tools in the run's folders; this holds even where a use outside
+// them would be allowed, as by Bash(cat *). A run with bypass permissions is the user's own, and is left as it is.
+func (s Spec) denied() []string {
+	out := slices.Clone(s.Denied)
+	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
+		return out
+	}
+	folders, roots := s.folders(), privateFolders()
+	for _, root := range roots {
+		if slices.ContainsFunc(roots, func(r string) bool { return strings.HasPrefix(root, r+string(filepath.Separator)) }) {
+			// The other holds it, and its rules deny what this one holds already.
+			continue
+		}
+		for _, r := range outside(root, folders) {
+			if !slices.Contains(out, r) {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// privateFolders are the folders whose files no agent reads but for its own: the user's home and kamar's data folder,
+// KAMAR_DATA, or kamar in the user's data folder, as kamar finds it.
+func privateFolders() []string {
+	var out []string
+	home, err := os.UserHomeDir()
+	if err == nil {
+		out = append(out, home)
+	}
+	switch {
+	case os.Getenv("KAMAR_DATA") != "":
+		out = append(out, os.Getenv("KAMAR_DATA"))
+	case os.Getenv("XDG_DATA_HOME") != "":
+		out = append(out, filepath.Join(os.Getenv("XDG_DATA_HOME"), "kamar"))
+	case err == nil:
+		out = append(out, filepath.Join(home, ".local", "share", "kamar"))
+	}
+	for i, f := range out {
+		if abs, err := filepath.Abs(f); err == nil {
+			out[i] = abs
+		}
+	}
+	return out
+}
+
+// outside are the rules that deny Read of what root holds but for the folders kept and what is inside them: root
+// whole, when it holds none of them; otherwise each of its entries that is not one of them, and, in each entry that
+// holds one, the same, down to them. A root that is one of the folders kept, or inside one, or that cannot be read
+// while it holds one, gives none.
+func outside(root string, kept []string) []string {
+	var inside []string
+	for _, k := range kept {
+		if k == root || strings.HasPrefix(root, k+string(filepath.Separator)) {
+			return nil
+		}
+		if strings.HasPrefix(k, root+string(filepath.Separator)) {
+			inside = append(inside, k)
+		}
+	}
+	rule := func(p string, dir bool) string {
+		if dir {
+			return "Read(/" + filepath.ToSlash(p) + "/**)"
+		}
+		return "Read(/" + filepath.ToSlash(p) + ")"
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil
+	}
+	if len(inside) == 0 {
+		return []string{rule(root, info.IsDir())}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		p := filepath.Join(root, e.Name())
+		if slices.ContainsFunc(inside, func(k string) bool { return k == p || strings.HasPrefix(k, p+string(filepath.Separator)) }) {
+			out = append(out, outside(p, inside)...)
+			continue
+		}
+		out = append(out, rule(p, e.IsDir()))
 	}
 	return out
 }

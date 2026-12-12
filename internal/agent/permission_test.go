@@ -228,3 +228,67 @@ func TestTheFileToolsReachOnlyTheRunsFolders(t *testing.T) {
 		t.Errorf("--allowedTools of a reader = %q", got)
 	}
 }
+
+// TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders has a run whose tools read files denied Read of every
+// entry of the user's home and of kamar's data folder that is not one of the run's folders nor holds one, down to
+// them: the keys in the home and the other tasks' worktrees, logs and evidence, with the run's own left alone.
+func TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, ".local", "share", "kamar")
+	t.Setenv("HOME", home)
+	t.Setenv("KAMAR_DATA", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	work, evidence := filepath.Join(data, "worktrees", "t1"), filepath.Join(data, "evidence", "t1", "1")
+	for _, d := range []string{work, evidence, filepath.Join(data, "worktrees", "t2"), filepath.Join(data, "evidence", "t2", "1"),
+		filepath.Join(data, "evidence", "t1", "2"), filepath.Join(data, "runs", "t2"), filepath.Join(home, ".ssh"), filepath.Join(home, ".local", "bin")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(home, ".netrc"), filepath.Join(data, "kamar.db")} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	denied := func(s Spec) []string {
+		args := s.args()
+		i := slices.Index(args, "--disallowedTools")
+		if i < 0 {
+			return nil
+		}
+		return strings.Split(args[i+1], ",")
+	}
+	rule := func(p string) string { return "Read(/" + filepath.ToSlash(p) + ")" }
+	want := []string{"Bash(git push *)", rule(filepath.Join(home, ".netrc")), rule(filepath.Join(home, ".local", "bin") + "/**"),
+		rule(filepath.Join(data, "evidence", "t1", "2") + "/**"), rule(filepath.Join(data, "evidence", "t2") + "/**"),
+		rule(filepath.Join(data, "kamar.db")), rule(filepath.Join(data, "runs") + "/**"), rule(filepath.Join(data, "worktrees", "t2") + "/**"),
+		rule(filepath.Join(home, ".ssh") + "/**")}
+	task := Spec{Dir: work, Dirs: []string{evidence}, Tools: []string{"Read", "Edit", "Write", "Bash"}, Allowed: []string{"Read", "Bash"},
+		Denied: []string{"Bash(git push *)"}}
+	got := denied(task)
+	if !slices.Equal(got[:1], want[:1]) || !sameSet(got, want) {
+		t.Errorf("--disallowedTools =\n%q\nwant, in any order after the run's own,\n%q", got, want)
+	}
+
+	// A reader, with Bash only to read, has the same; a run with no tool that reads, and one with bypass permissions,
+	// the user's own, have only theirs.
+	if got := denied(Spec{Dir: work, Dirs: []string{evidence}, Tools: []string{"Read", "Bash"}, Allowed: []string{"Read", "Bash(cat *)"}}); !sameSet(got, want[1:]) {
+		t.Errorf("the reader's --disallowedTools = %q", got)
+	}
+	if got := denied(Spec{Dir: work, Tools: []string{"Edit"}, Denied: []string{"Bash(git push *)"}}); !slices.Equal(got, want[:1]) {
+		t.Errorf("--disallowedTools of a run that reads nothing = %q", got)
+	}
+	if got := denied(Spec{Dir: work, Tools: []string{"Read"}, Bypass: true}); got != nil {
+		t.Errorf("--disallowedTools with bypass permissions = %q", got)
+	}
+
+	// A run whose folders are all outside them has both denied whole, and kamar's data folder only through the home
+	// that holds it.
+	if got := denied(Spec{Dir: t.TempDir(), Tools: []string{"Read"}}); !slices.Equal(got, []string{rule(home + "/**")}) {
+		t.Errorf("--disallowedTools of a run outside the home = %q", got)
+	}
+}
+
+func sameSet(a, b []string) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(x string) bool { return !slices.Contains(b, x) })
+}
