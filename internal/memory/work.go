@@ -142,9 +142,16 @@ const (
 	Sessions = "sessions"
 )
 
-// SessionsOnly says whether a note says audience: sessions, at the top of its frontmatter or, as an edit of Claude
+// SessionsOnly says whether the note at path p is only for the user's sessions, so that no task gets it: a preference
+// of me/ that says audience: sessions.
+func SessionsOnly(p string, n *note.Note) bool {
+	shelf, archived := ShelfOf(p)
+	return shelf == "me" && !archived && n.Kind == note.Preference && forSessions(n)
+}
+
+// forSessions says whether a note says audience: sessions, at the top of its frontmatter or, as an edit of Claude
 // Code's may leave it, inside its metadata.
-func SessionsOnly(n *note.Note) bool {
+func forSessions(n *note.Note) bool {
 	for i := 0; i+1 < len(n.Extra); i += 2 {
 		key, value := n.Extra[i], n.Extra[i+1]
 		switch {
@@ -161,10 +168,10 @@ func SessionsOnly(n *note.Note) bool {
 	return false
 }
 
-// workNotes are the user's preferences that hold everywhere, but for those only for the user's sessions, those about how code is written first, and the
-// pitfalls, preferences and decisions of these shelves: those about the repository's files first, then those about no
-// files, then those about the project's other repositories, and within each the pitfalls first; and the path of each,
-// and when it was last written.
+// workNotes are the user's preferences that hold everywhere, but those only for the user's sessions, with those about
+// how code is written first; and the pitfalls, preferences and decisions of these shelves: those about the
+// repository's files first, then those about no files, then those about the project's other repositories, and within
+// each the pitfalls first; and the path of each, and when it was last written.
 func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*note.Note, paths map[*note.Note]string, written map[*note.Note]time.Time) {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
@@ -191,7 +198,7 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 		}
 		paths[n], written[n] = f.Path, f.Updated
 		switch {
-		case shelf == "me" && n.Kind == "preference" && SessionsOnly(n):
+		case SessionsOnly(f.Path, n):
 		case shelf == "me" && n.Kind == "preference":
 			mine = append(mine, found{n: n})
 		case slices.Contains(shelves, shelf):

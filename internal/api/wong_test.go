@@ -44,14 +44,14 @@ func TestANoteForTheSessionsSaysSoThroughTheAPI(t *testing.T) {
 	if _, err := b.Create("me", []byte(only), "PC"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Create("acme", []byte(deploy), "PC"); err != nil {
+	if _, err := b.Create("acme", []byte(strings.Replace(deploy, "kind: preference", "kind: preference\naudience: sessions", 1)), "PC"); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := k.do("GET", "/api/wong/note?path=dictation", ""); !strings.Contains(body, `"audience":"sessions"`) {
 		t.Errorf("the note for the sessions does not say so: %s", body)
 	}
 	if _, body := k.do("GET", "/api/wong/note?path=deploy", ""); strings.Contains(body, `"audience"`) {
-		t.Errorf("a note for every task says an audience: %s", body)
+		t.Errorf("a note of a project's shelf, which every task of it gets even marked, says an audience: %s", body)
 	}
 }
 

@@ -446,7 +446,7 @@ func (s *Server) wongNote(w http.ResponseWriter, r *http.Request) {
 	if e.Error == "" {
 		n := e.Note
 		view["body"], view["scope"], view["sources"], view["applies_to"], view["blocks"] = n.Body, n.Scope, n.Sources, n.AppliesTo, memory.Blocks(n.Body)
-		if memory.SessionsOnly(n) {
+		if memory.SessionsOnly(p, n) {
 			view[memory.Audience] = memory.Sessions
 		}
 		var related []noteRef

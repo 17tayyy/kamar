@@ -115,9 +115,13 @@ func TestAPreferenceForTheSessionsStaysOutOfTheTasks(t *testing.T) {
 	pref("me/chat-replies.md", "chat-replies", "metadata:\n  type: feedback\n  audience: sessions\n")
 	pref("me/review.md", "review", "audience: everyone\n")
 	put(t, b, "projects/api/deploy.md", "deploy", "decision", "Deploys on tags.")
+	marked := "---\nname: rollout\ndescription: About rollout\nkind: decision\nscope: project:api\naudience: sessions\n---\n\nRolls out by region.\n"
+	if _, err := b.Store.PutBrain("projects/api/rollout.md", []byte(marked), "", "pc", "push"); err != nil {
+		t.Fatal(err)
+	}
 
 	w := b.ForTask([]string{"api"}, "api", "")
-	for _, want := range []string{"- commits: About commits", "- review: About review", "Deploys on tags."} {
+	for _, want := range []string{"- commits: About commits", "- review: About review", "Deploys on tags.", "Rolls out by region."} {
 		if !strings.Contains(w.Text, want) {
 			t.Errorf("the block lacks %q:\n%s", want, w.Text)
 		}
