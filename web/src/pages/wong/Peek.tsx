@@ -10,9 +10,10 @@ import type { NoteView } from "./Note";
 import { dismiss, toast } from "../../components/Toast";
 import { confuses, day, KindChip, linked, noteOp, pagePath, taskLabel, uses, type WongFinding } from "./shared";
 
-// givenTo says which tasks kamar gives a note to: the ones that touch the paths it applies to, else every task of
-// its project, else every task.
-function givenTo(applies: string[] | undefined, scope: string | undefined) {
+// givenTo says which tasks kamar gives a note to: none when it is only for the user's sessions, the ones that touch
+// the paths it applies to, else every task of its project, else every task.
+function givenTo(applies: string[] | undefined, scope: string | undefined, audience: string | undefined) {
+  if (audience === "sessions") return <span>{t("cb.givenSessions")}</span>;
   if (applies?.length) {
     const path = <code>{applies[0]}</code>;
     const [before, after] = (applies.length > 1 ? t("cb.givenFilesMore", { path: "\u0000", n: applies.length - 1 }) : t("cb.givenFiles", { path: "\u0000" })).split("\u0000");
@@ -226,7 +227,7 @@ export function NotePeek({ path, close }: { path: string; close: string }) {
                 )}
               </dd>
               <dt>{t("cb.givenTo")}</dt>
-              <dd>{givenTo(data.applies_to, data.scope)}</dd>
+              <dd>{givenTo(data.applies_to, data.scope, data.audience)}</dd>
               <dt>{t("wong.sources")}</dt>
               <dd>
                 <Sources sources={data.sources || []} findings={findings} />
