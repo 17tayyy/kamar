@@ -71,9 +71,27 @@ export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }
   return { title: t("inbox.guard.ciRed", { repo }), detail: [n.detail, after].filter(Boolean).join(" · "), tone: "red" };
 }
 
-// alertSays is what an alert of a guard kamar stopped tells: its title, what happened, what to do step by step, and
+// alertSays is what an alert of something kamar stopped tells: its title, what happened, what to do step by step, and
 // where in the app to do it.
 export function alertSays(a: Alert): { title: string; what: string; steps: string[]; to: string } {
+  const [repo, number] = (a.name || "").split("#");
+  const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
+  if (a.kind === "merge_check") {
+    return {
+      title: t("alert.mergeCheck.title", { name: a.name || "" }),
+      what: t("alert.mergeCheck.what", { n: a.times, since: clockAt(a.since), why: a.why }),
+      steps: [t("alert.fix.retry"), t("alert.then")],
+      to: pull,
+    };
+  }
+  if (a.kind === "no_computer") {
+    return {
+      title: t("alert.noComputer.title", { name: a.name || "" }),
+      what: t("alert.noComputer.what", { name: a.name || "", machine: a.machine || "" }),
+      steps: [t("alert.fix.computer", { machine: a.machine || "" }), t("alert.then")],
+      to: "/settings/computers",
+    };
+  }
   const guard = "/tasks?tab=schedules&guard=" + (a.ref || "");
   const to = { tracker: "/settings/errors", search: "/settings/errors", secret: "/settings/repos", token: "/settings/repos", github: "/settings/github" }[a.fix as string] || guard;
   return {

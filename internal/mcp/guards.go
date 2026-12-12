@@ -61,7 +61,7 @@ func init() {
 			Name:  "add_guard",
 			Title: "Add a guard",
 			Description: "Have kamar act on its own when something happens: the CI of main going red (it runs the failed jobs again once, " +
-				"and makes the task to fix it if they fail again), a new error in an error tracker (a task that looks into it and proposes the fix), " +
+				"and makes the task to fix it if they fail again), a new error in an error tracker (a task that investigates it without changing anything and ends with its report and a decision on what kamar does with it), " +
 				"or someone else's pull request sitting idle (a notice in the Inbox with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
 			InputSchema: object([]string{"name", "kind"}, guardProps),
 			Annotations: writes,
@@ -453,6 +453,9 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		if _, err := s.guard(ctx, was.Ref); err != nil {
 			return nil, err
 		}
+	} else if was.Repo != "" && !s.inScope(ctx, "", was.Repo) {
+		// One of another project's repositories is not this session's to try again, as alerts does not show it.
+		return nil, fmt.Errorf("no alert %q: what it named runs already", a.Key)
 	}
 	if _, err := s.Store.ClearAlert(a.Key); err != nil {
 		return nil, err
@@ -460,7 +463,7 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	return map[string]any{"key": a.Key, "cleared": true}, nil
 }
 
-// alerts are the alerts raised, of the guards of the server's project.
+// alerts are the alerts raised, of the guards and the repositories of the server's project.
 func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 	all, err := s.Store.Alerts()
 	if err != nil {
@@ -472,6 +475,8 @@ func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 			if _, err := s.guard(ctx, a.Ref); err != nil {
 				continue
 			}
+		} else if a.Repo != "" && !s.inScope(ctx, "", a.Repo) {
+			continue
 		}
 		out = append(out, a)
 	}

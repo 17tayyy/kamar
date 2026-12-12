@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,7 +75,7 @@ func TestStartLeavesCommandsItDidNotHoldAlone(t *testing.T) {
 
 func TestMemoryProperties(t *testing.T) {
 	got := MemoryProperties(10 << 30)
-	want := []string{"MemoryHigh=9126805504", "MemoryMax=10737418240"}
+	want := []string{"MemoryHigh=infinity", "MemoryMax=10737418240", "MemorySwapMax=0"}
 	if !slices.Equal(got, want) {
 		t.Errorf("MemoryProperties(10G) = %q, want %q", got, want)
 	}
@@ -173,5 +174,72 @@ func TestSliceDir(t *testing.T) {
 	}
 	if _, ok := sliceDir("0::/init.scope\n", "kamar.slice"); ok {
 		t.Error("a process out of the slice is in it")
+	}
+}
+
+// With no systemd user manager to ask, as in a WSL without linger, the tasks run with no limit, and kamar keeps why,
+// for the apps to say how to fix it.
+func TestWithNoSystemdTheTasksRunUnlimitedAndKamarSaysWhy(t *testing.T) {
+	empty := t.TempDir()
+	was := runtimeDirs
+	runtimeDirs = func() []string { return []string{empty} }
+	t.Cleanup(func() { runtimeDirs = was; Unconfine(context.Background()) })
+	err := Confine(context.Background(), 1<<30, nil)
+	var p *Problem
+	if !errors.As(err, &p) {
+		t.Fatalf("Confine with no systemd: %v, want a Problem", err)
+	}
+	want := ProblemManager
+	if runtime.GOOS != "linux" {
+		want = ProblemOS
+	}
+	if p.Kind != want || p.User == "" {
+		t.Errorf("the problem: %+v, want kind %s and the user to fix it for", p, want)
+	}
+	st := Memory()
+	if st.Limit != 0 || st.Problem == nil || st.Problem.Kind != want {
+		t.Errorf("Memory() = %+v, want no limit and the problem", st)
+	}
+	cmd := Command("sh", "-c", "exit 3")
+	if held(cmd) {
+		t.Error("a process is held for a slice that is not there")
+	}
+	Unconfine(context.Background())
+	if st := Memory(); st.Problem != nil || st.Limit != 0 {
+		t.Errorf("with no limit asked, Memory() = %+v", st)
+	}
+}
+
+// A bus whose manager is gone, as systemctl says it, is no manager to ask either.
+func TestASystemctlThatReachesNoBusIsNoManager(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has systemd")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bus"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was := runtimeDirs
+	runtimeDirs = func() []string { return []string{dir} }
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Cleanup(func() { runtimeDirs = was; Unconfine(context.Background()) })
+	var p *Problem
+	if err := Confine(context.Background(), 1<<30, nil); !errors.As(err, &p) || p.Kind != ProblemManager {
+		t.Errorf("Confine with a bus no manager answers: %v", err)
+	}
+}
+
+// A kamar run apart from the user's, with the same user, holds its tasks to a slice of its own, not the user's.
+func TestKamarSliceNamesASliceOfItsOwn(t *testing.T) {
+	for env, want := range map[string]string{"": Slice, "kamar_verify.slice": "kamar_verify.slice", "kamar_verify": Slice,
+		"a/b.slice": Slice, "a b.slice": Slice} {
+		t.Setenv(SliceEnv, env)
+		if got := SliceName(); got != want {
+			t.Errorf("with %s=%q, the slice is %q, not %q", SliceEnv, env, got, want)
+		}
 	}
 }

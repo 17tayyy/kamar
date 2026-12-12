@@ -255,12 +255,22 @@ func newServeCmd() *cobra.Command {
 			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
+			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
+				Secrets: w.Exec.SecretsFor, Linear: commentOnLinear}
+			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
 			apps.Update = up.Status
+			// The agents, setups and gates of the server's tasks take at most the memory kamar.yaml gives them, out of
+			// kamar serve's own.
+			mem := &memoryLimit{say: say}
+			if limit := cfg.Get().Memory; limit != "" {
+				mem.set(cmd.Context(), limit)
+			}
+			apps.Memory = mem.state
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
 				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
 			apps.Autostart = auto
@@ -284,6 +294,7 @@ func newServeCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			interrupted = func() bool { return ctx.Err() != nil }
+			go mem.keep(ctx, func() string { return cfg.Get().Memory })
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
 			say(fmt.Sprintf("kamar's settings live in %s: the apps change them, and so can you by hand", cfg.Path()))
@@ -382,8 +393,7 @@ func newServeCmd() *cobra.Command {
 			guarded := make(chan struct{})
 			go func() {
 				defer close(guarded)
-				(&guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
-					Secrets: w.Exec.SecretsFor}).Run(ctx)
+				guards.Run(ctx)
 			}()
 			readied := make(chan struct{})
 			go func() {
@@ -429,6 +439,15 @@ func sources(cfg *config.Live, data string) map[string]api.Source {
 		"issue":  &api.GitHubIssues{Config: cfg, Access: githubAccess(), Keyed: github.Connected},
 		"linear": api.LinearIssues{Config: cfg, Key: linearKey},
 	}
+}
+
+// commentOnLinear comments body on the issue of Linear issue, with kamar's Linear key.
+func commentOnLinear(ctx context.Context, issue, body string) error {
+	key, err := linearKey()
+	if err != nil {
+		return fmt.Errorf("kamar has no Linear key: %w", err)
+	}
+	return linear.Client{Key: key}.Comment(ctx, issue, body)
 }
 
 func linearKey() (string, error) {

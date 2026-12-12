@@ -89,3 +89,19 @@ func TestTheFilesAGateChecks(t *testing.T) {
 		t.Error("Touched is wrong")
 	}
 }
+
+func TestTheKillsOfAGatesScopeLeaveItsOutput(t *testing.T) {
+	for _, c := range []struct {
+		in, out string
+		kills   int
+	}{
+		{"ok\n\nkamar-oom-kills 0\n", "ok", 0},
+		{"Killed\n\nkamar-oom-kills 2\n", "Killed", 2},
+		{"\nkamar-oom-kills \n", "", 0},
+		{"says kamar-oom-kills 3", "says kamar-oom-kills 3", 0},
+	} {
+		if out, kills := cutKills(c.in); out != c.out || kills != c.kills {
+			t.Errorf("cutKills(%q) = %q, %d", c.in, out, kills)
+		}
+	}
+}

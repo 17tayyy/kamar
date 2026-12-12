@@ -11,22 +11,29 @@ import (
 // kamar stopped trying until the user does what Fix says. Key is what it is, such as "guard:<id>"; Kind its sort and
 // Ref its id among them; Name and Repo how the user knows it. Fix is a code of what to do, which the app says in the
 // user's language, and Why the last error. Times is how many times in a row it failed, since Since; At is when kamar
-// stopped trying.
+// stopped trying. Machine, when set, is the computer it waits for.
 type Alert struct {
-	Key   string    `json:"key"`
-	Kind  string    `json:"kind"`
-	Ref   string    `json:"ref,omitempty"`
-	Name  string    `json:"name,omitempty"`
-	Repo  string    `json:"repo,omitempty"`
-	Fix   string    `json:"fix"`
-	Why   string    `json:"why"`
-	Times int       `json:"times"`
-	Since time.Time `json:"since"`
-	At    time.Time `json:"at"`
+	Key     string    `json:"key"`
+	Kind    string    `json:"kind"`
+	Ref     string    `json:"ref,omitempty"`
+	Name    string    `json:"name,omitempty"`
+	Repo    string    `json:"repo,omitempty"`
+	Machine string    `json:"machine,omitempty"`
+	Fix     string    `json:"fix"`
+	Why     string    `json:"why"`
+	Times   int       `json:"times"`
+	Since   time.Time `json:"since"`
+	At      time.Time `json:"at"`
 }
 
-// The sorts of alert.
-const AlertGuard = "guard"
+// The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
+// not run again and again; and one left to a computer kamar does not know, as one renamed or removed, which waits
+// for it, and its pull request to merge, until a computer of that name asks for work.
+const (
+	AlertGuard      = "guard"
+	AlertMergeCheck = "merge_check"
+	AlertNoComputer = "no_computer"
+)
 
 const alertFlag = "alert:"
 

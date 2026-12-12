@@ -151,18 +151,21 @@ export interface Guard {
 }
 
 // AlertFix is what the user can do about something kamar stopped trying: add the error tracker, the secret with its
-// token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, or look at the
-// error and try again.
-export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry";
+// token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, look at the
+// error and try again, or connect again the computer a check waits for.
+export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer";
 
 // Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
-// stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when.
+// stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
+// merge_check is the check of a pull request on its moved base, named owner/repo#n, and a no_computer one that waits for
+// machine, a computer kamar does not know.
 export interface Alert {
   key: string;
-  kind: "guard";
+  kind: "guard" | "merge_check" | "no_computer";
   ref?: string;
   name?: string;
   repo?: string;
+  machine?: string;
   fix: AlertFix;
   why: string;
   times: number;
@@ -226,11 +229,14 @@ export interface AutostartLook {
 }
 
 // Decision is a short question with 2 to 4 options numbered from 1, of which recommended is the one its asker would
+// ClosingDoes are what an option of the decision that closes an error's investigation does, which kamar does itself.
+export type ClosingDoes = "fix" | "comment" | "resolve" | "resolve_next" | "silence" | "nothing";
+
 // pick. does says what kamar does with an option of its own stops; only one that does nothing or go_on takes a note.
 export interface Decision {
   question: string;
   context?: string;
-  options: { option: number; label: string; effect?: string; does?: "go_on" | "publish" | "look" | "cancel" }[];
+  options: { option: number; label: string; effect?: string; does?: "go_on" | "publish" | "look" | "cancel" | ClosingDoes }[];
   recommended: number;
   // no_agent says the task's agent cannot go on, so only the options that do not reach it can be picked.
   no_agent?: boolean;
@@ -251,6 +257,17 @@ export interface Machine {
   this?: boolean;
   // last is the task it ended last.
   last?: { id: string; task: string; state: TaskState; ended: string };
+  // memory is how it holds its tasks to a memory limit, as it last said; an older kamar does not say.
+  memory?: MemoryState;
+  // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
+  settings?: { slots: number; memory: string };
+}
+
+// MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
+// one asked, such as 10G, none when empty, and problem, when set, why they run with no limit, all or some.
+export interface MemoryState {
+  limit?: string;
+  problem?: { kind: "os" | "manager" | "systemd" | "size"; detail?: string; user?: string };
 }
 
 export interface Finding {
@@ -336,6 +353,10 @@ export interface TaskView extends TaskLine {
   report?: string;
   issues?: IssueDraft[];
   unpublished?: string[];
+  // closed is what kamar did with the error the report investigated once the user picked an option of its decision, and
+  // closed_failed what of it failed.
+  closed?: string;
+  closed_failed?: string;
   // unpushed says the task needs a person because kamar could not push its branch: publishing it pushes it again.
   unpushed?: boolean;
 }
@@ -798,6 +819,8 @@ export interface Settings {
   chat: ChatSettings;
   // oom_score_adj is how soon Linux kills the agents kamar starts when memory runs out, from 0 to 1000.
   oom_score_adj: number;
+  // memory, such as 4G, is the most memory the tasks kamar's server runs take together; empty for no limit.
+  memory: string;
 }
 
 // SettingText is a setting in one language: its name, what changes when it is touched, its unit, and its default in

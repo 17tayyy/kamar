@@ -11,7 +11,7 @@ const WatchReminder = "This session has no kamar watch running: start kamar watc
 	"timeout it allows and again whenever it times out, so that you hear when its tasks end, wait for the user or stop."
 
 // remindsWatch are the tools after which the session has a task to hear of.
-var remindsWatch = []string{"add_task", "start_task", "answer_task", "follow"}
+var remindsWatch = []string{"add_task", "start_task", "answer_task", "follow", "investigate_error"}
 
 // withReminder is a tool's result with WatchReminder added, when the tool hands a task over, it did not fail and
 // watching says the session has no kamar watch running.

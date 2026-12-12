@@ -8890,6 +8890,57 @@ tr.ctx-on > td {
   min-width: 0;
 }
 
+.machine-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.machine-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.mem-problem {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 var(--hair) var(--line);
+  color: var(--text-2);
+  white-space: normal;
+}
+
+.mem-problem > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-3);
+}
+
+.mem-problem b {
+  color: var(--text);
+  font-weight: var(--w-semi);
+}
+
+.mem-problem .lines {
+  gap: 4px;
+}
+
+.mem-problem .connect-command {
+  margin-top: 4px;
+}
+
+.mem-detail {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 .connect-command code {
   flex: 1;
   min-width: 0;

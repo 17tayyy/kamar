@@ -164,3 +164,30 @@ func TestAStoppedGuardReachesTheInboxAndTryingAgainClearsIt(t *testing.T) {
 		t.Fatalf("editing the guard kept its alert: %+v", a)
 	}
 }
+
+// The alerts of the checks of pull requests on their moved base reach the Inbox too, with the computer one waits for,
+// and trying again clears them.
+func TestAnAlertOfACheckOfAPullRequestReachesTheInboxAndTryingAgainClearsIt(t *testing.T) {
+	k, _ := summaryKit(t)
+	at := time.Now().UTC().Truncate(time.Second)
+	for _, a := range []store.Alert{
+		{Key: "merge_check:acme/api#7", Kind: store.AlertMergeCheck, Ref: "t1", Name: "acme/api#7", Fix: "retry", Why: "desk could not run it", Times: 3, Since: at, At: at},
+		{Key: "no_computer:acme/api#8", Kind: store.AlertNoComputer, Ref: "t2", Name: "acme/api#8", Machine: "old-desk", Fix: "computer", Why: "no such computer", Times: 1, Since: at, At: at},
+	} {
+		if err := k.s.Store.RaiseAlert(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, body := k.do("GET", "/api/status", "")
+	for _, want := range []string{`"key":"merge_check:acme/api#7"`, `"kind":"no_computer"`, `"machine":"old-desk"`, `"fix":"computer"`} {
+		if code != 200 || !strings.Contains(body, want) {
+			t.Errorf("the inbox does not see %s: %d %s", want, code, body)
+		}
+	}
+	if code, body = k.do("POST", "/api/alerts/retry", `{"key":"merge_check:acme/api#7"}`); code != 200 || !strings.Contains(body, `"cleared":true`) {
+		t.Fatalf("trying it again: %d %s", code, body)
+	}
+	if a, _ := k.s.Store.AlertOf("merge_check:acme/api#7"); a != nil {
+		t.Errorf("trying it again kept its alert: %+v", a)
+	}
+}

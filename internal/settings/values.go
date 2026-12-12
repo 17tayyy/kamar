@@ -38,6 +38,8 @@ type Values struct {
 	Chat ChatView `json:"chat"`
 	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
 	OOMScore int `json:"oom_score_adj"`
+	// Memory, such as 4G, is the most memory the tasks kamar's server runs take together, empty for no limit.
+	Memory string `json:"memory"`
 	// FoldLines is how many lines a file's diff may have before the web folds it, 0 for no limit.
 	FoldLines int `json:"fold_lines"`
 	// Generated are the globs of the files the web closes by default.
@@ -172,7 +174,7 @@ func Of(c config.Config) Values {
 			Release: releaseNotifyOf(c.Notify.Release)},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
+		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: PromptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},
 		NoteUse: NoteUseView{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),

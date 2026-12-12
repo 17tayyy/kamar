@@ -1109,6 +1109,10 @@ type taskView struct {
 	Report      string               `json:"report,omitempty"`
 	Issues      []factory.IssueDraft `json:"issues,omitempty"`
 	Unpublished []string             `json:"unpublished,omitempty"`
+	// Closed is what kamar did with the error the report investigated once the user picked an option of its decision,
+	// and ClosedFailed what of it failed.
+	Closed       string `json:"closed,omitempty"`
+	ClosedFailed string `json:"closed_failed,omitempty"`
 	// Unpushed says the task needs a person because kamar could not push its branch: publish_task pushes it again.
 	Unpushed bool `json:"unpushed,omitempty"`
 }
@@ -1296,6 +1300,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
+	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
 	v.Unpushed = r.Unpushed != nil
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
@@ -1669,8 +1674,11 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 		return nil, fmt.Errorf("task %s's decision has %d options: pick one from 1 to %d", t.ID, len(d.Options), len(d.Options))
 	}
 	o := d.Options[n-1]
-	if note != "" && o.Do != "" && o.Do != factory.DoGoOn {
+	if note != "" && o.Do != "" && o.Do != factory.DoGoOn && o.Do != factory.DoFix {
 		return nil, fmt.Errorf("option %d, %q, has no agent go on, so a note would reach nobody: pick it without one", n, o.Label)
+	}
+	if o.Closes() {
+		return s.closeError(ctx, t, r, o, note)
 	}
 	switch o.Do {
 	case "", factory.DoGoOn:

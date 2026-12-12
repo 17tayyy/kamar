@@ -91,6 +91,21 @@ type Task struct {
 	// ReportOnly says the task ends with its agent's report instead of a change: it has no gates and no pull request,
 	// and what its agent changes in the repository stays unpublished.
 	ReportOnly bool `json:",omitempty"`
+	// Investigates is the issue of an error tracker the task looks into, for a task that ends with its report on it:
+	// what the user decides of the report, kamar does on that issue.
+	Investigates *TrackedError `json:",omitempty"`
+}
+
+// TrackedError is an issue of an error tracker of kamar.yaml: the tracker's name there and the kind of API it answers
+// with, the issue's id and link, its title, and the issue of Linear linked to it in the tracker, if one is.
+type TrackedError struct {
+	Tracker   string `json:"tracker"`
+	Kind      string `json:"kind,omitempty"`
+	ID        string `json:"id"`
+	URL       string `json:"url,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Linear    string `json:"linear,omitempty"`
+	LinearURL string `json:"linear_url,omitempty"`
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -507,7 +522,29 @@ CREATE TABLE note_marks (
 );
 CREATE INDEX note_marks_task ON note_marks(task);`, `
 ALTER TABLE tasks ADD COLUMN report_only INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE schedules ADD COLUMN report INTEGER NOT NULL DEFAULT 0;`}
+ALTER TABLE schedules ADD COLUMN report INTEGER NOT NULL DEFAULT 0;`, `
+ALTER TABLE devices ADD COLUMN memory TEXT NOT NULL DEFAULT '';
+CREATE TABLE machine_settings (
+	name   TEXT PRIMARY KEY,
+	slots  INTEGER NOT NULL,
+	memory TEXT NOT NULL DEFAULT ''
+);`, `
+CREATE TABLE merge_checks (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	task     TEXT NOT NULL UNIQUE,
+	machine  TEXT NOT NULL,
+	ask      TEXT NOT NULL,
+	mark     TEXT NOT NULL,
+	worker   TEXT NOT NULL DEFAULT '',
+	seen     TEXT NOT NULL DEFAULT '',
+	done     INTEGER NOT NULL DEFAULT 0,
+	result   TEXT NOT NULL DEFAULT '',
+	failure  TEXT NOT NULL DEFAULT '',
+	up_to    TEXT NOT NULL DEFAULT '',
+	asked_at TEXT NOT NULL
+);
+CREATE INDEX merge_checks_machine ON merge_checks(machine, done);`, `
+ALTER TABLE tasks ADD COLUMN investigates TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -583,10 +620,10 @@ func (s *Store) Add(t Task) (Task, error) {
 	}
 	for range 5 {
 		t.ID = newID()
-		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
+		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly).Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates)).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -1128,18 +1165,24 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates`
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
-	var g, report, created, started, finished, stop, lease, publish, first, stopped, after, demoted string
+	var g, report, created, started, finished, stop, lease, publish, first, stopped, after, demoted, investigates string
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates); err != nil {
 		return t, err
+	}
+	if investigates != "" {
+		var e TrackedError
+		if json.Unmarshal([]byte(investigates), &e) == nil {
+			t.Investigates = &e
+		}
 	}
 	_ = json.Unmarshal([]byte(after), &t.After)
 	if demoted != "" {
@@ -1165,6 +1208,15 @@ func scan(row scanner) (Task, error) {
 	}
 	t.Created, t.Started, t.Finished, t.StopAsked = parse(created), parse(started), parse(finished), parse(stop)
 	return t, nil
+}
+
+// trackedJSON is the column of the error a task looks into: empty for none.
+func trackedJSON(e *TrackedError) string {
+	if e == nil {
+		return ""
+	}
+	data, _ := json.Marshal(e)
+	return string(data)
 }
 
 func affected(res sql.Result, err, none error) error {

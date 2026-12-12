@@ -70,7 +70,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 				Watching: func(session string) bool { return watchRunning(session, time.Now()) },
 				Data:     k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
-				Reach:   reachRepo, GitHub: github.Connected}
+				Reach:   reachRepo, GitHub: github.Connected, Errors: k.errorTrackers(cfg)}
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}

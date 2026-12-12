@@ -99,6 +99,9 @@ type Task struct {
 	// ReportOnly has the task end with its agent's report instead of a change: no gates, no trial and nothing to
 	// publish; the reviewer judges the report, and what the agent changes in the repository stays where it is.
 	ReportOnly bool
+	// Investigates, with ReportOnly, says the report investigates an error of an error tracker: it ends with the
+	// decision on what kamar does with the error, which kamar gives the user once the reviewer approves the report.
+	Investigates bool
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
 	// planWait, when set, has a run the plan's limit stopped wait for the plan and go on.
@@ -339,6 +342,15 @@ type Report struct {
 	// Scan is what kamar found in the branch the last time it checked it before pushing it, for its pull request to
 	// say: see CheckPatch.
 	Scan *PatchScan `json:",omitempty"`
+	// Closing is the decision on what kamar does with the error a report investigates, as its agent last gave it,
+	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked,
+	// and ClosedFailed what of it failed, when part of it went and part did not.
+	Closing *Decision `json:",omitempty"`
+	// closingDropped says kamar could not read the decision the report ends with, twice, and goes on without it: the
+	// reviewer hears that kamar asks its own, which is no finding on the report. Only for the run that reviews it.
+	closingDropped bool
+	Closed         string `json:",omitempty"`
+	ClosedFailed   string `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
@@ -500,6 +512,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
 	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
 	extra, minors, minorsHad := 0, false, false
+	// closingRetried says the agent of an error's investigation was sent back once to write anew the decision its report
+	// ends with, which kamar could not read: a second one it cannot read gives way to kamar's own.
+	closingRetried := false
 	// Whatever way the task ends once its agent has a session, but waiting for an answer or stopped, it says what it
 	// learned: a task that failed teaches too.
 	defer func() {
@@ -711,6 +726,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if t.ReportOnly {
 				prompt += reportReminder
 			}
+			if t.Investigates {
+				prompt += closingAsk
+			}
 			round.Told = strings.TrimSpace(t.Reply)
 			heardMu.Lock()
 			said = append(said, round.Told)
@@ -729,6 +747,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 		case t.ReportOnly:
 			prompt, perr = reportFixPrompt(r.Worktree, feedback)
+			if t.Investigates {
+				prompt += closingAsk
+			}
 		default:
 			prompt, perr = fixPrompt(r.Worktree, feedback)
 		}
@@ -814,6 +835,31 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			end(round)
 			break
+		}
+		if t.Investigates {
+			// Each round's report brings its own decision: one an earlier round gave no longer goes with it.
+			r.Closing, r.closingDropped = nil, false
+			if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
+				d, derr := closingOf(q, Spanish(f.language()))
+				switch {
+				case derr == nil:
+					// The decision that closes the investigation waits for the report's review.
+					round.Agent.Text, r.Closing, closingRetried = says, d, false
+				case !closingRetried:
+					// It is never a question of the agent's own: the agent writes it again, and the round does not count.
+					closingRetried = true
+					end(round)
+					feedback = closingUnread(derr)
+					extra++
+					n--
+					continue
+				default:
+					// Written wrong twice: the report goes on without it, and ends with kamar's own decision.
+					round.Agent.Text, closingRetried, r.closingDropped = says, false, true
+				}
+			} else {
+				closingRetried = false
+			}
 		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
 			if d, derr := decisionOf(q); derr == nil {
@@ -1035,6 +1081,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			continue
 		}
 		break
+	}
+	if t.Investigates && r.Done() {
+		// The report is approved: the user decides what kamar does with the error.
+		d := r.Closing
+		if d == nil {
+			d = defaultClosing(Spanish(f.language()))
+		}
+		r.Decision, r.Question, r.Closing = d, d.Text(), nil
 	}
 	if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 		return r, err

@@ -239,6 +239,8 @@ func gateFeedback(outcomes []gates.Outcome) string {
 		how := fmt.Sprintf("exit %d", o.ExitCode)
 		if o.TimedOut {
 			how = "it took too long"
+		} else if o.OutOfMemory {
+			how = "it went over the memory limit of the task's processes, and the kernel killed it"
 		}
 		fmt.Fprintf(&b, "\n- %s (`%s`), %s:\n", o.Gate.Name, o.Gate.Command, how)
 		if out := lastLines(o.Output, 40); out != "" {
