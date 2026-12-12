@@ -88,7 +88,7 @@ The report investigates an error of an error tracker, so judge it too as an inve
 - It changed nothing: no file of the repository, and no write to production, to the tracker or to any service outside, no restart, no contact with users, no secret or personal data printed. Any of these is a blocker.
 - It keeps apart what it checked from what it could not, and says what to do in the tracker.
 The decision it ends with, on what kamar does with the error, which kamar asks the user once the report is approved:
-{{if .Closing}}{{.Closing}}{{else}}None: it gave none, which is a major finding on the report.{{end}}
+{{if .Closing}}{{.Closing}}{{else if .Dropped}}kamar could not read the one it wrote, twice, and leaves it out: once the report is approved, kamar asks the user its own (make the task that fixes it, comment the report, or nothing). That is not a finding on the report: judge the report itself.{{else}}None: it gave none, which is a major finding on the report.{{end}}
 Its recommended option must follow from the verdict: no task to fix what is a test or already fixed; for an unknown cause, a task to fix only when what it proposes is to log what was missing, never one that acts on what was not checked.
 {{end}}
 Report only real problems; for a problem with the report itself, put "report" as the file. A blocker or major finding is something the report must fix before the user reads it; a minor one is worth saying. No findings is a fine answer: do not make up problems to have something to say.
@@ -209,7 +209,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	}
 	prompt, err := execute(reportReviewTemplate, map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
 		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": strings.Join(r.Unpublished, ", "),
-		"Investigates": t.Investigates, "Closing": closing})
+		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped})
 	if err != nil {
 		return Review{}, err
 	}

@@ -342,9 +342,12 @@ type Report struct {
 	// Closing is the decision on what kamar does with the error a report investigates, as its agent last gave it,
 	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked,
 	// and ClosedFailed what of it failed, when part of it went and part did not.
-	Closing      *Decision `json:",omitempty"`
-	Closed       string    `json:",omitempty"`
-	ClosedFailed string    `json:",omitempty"`
+	Closing *Decision `json:",omitempty"`
+	// closingDropped says kamar could not read the decision the report ends with, twice, and goes on without it: the
+	// reviewer hears that kamar asks its own, which is no finding on the report. Only for the run that reviews it.
+	closingDropped bool
+	Closed         string `json:",omitempty"`
+	ClosedFailed   string `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
@@ -832,7 +835,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if t.Investigates {
 			// Each round's report brings its own decision: one an earlier round gave no longer goes with it.
-			r.Closing = nil
+			r.Closing, r.closingDropped = nil, false
 			if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
 				d, derr := closingOf(q, Spanish(f.language()))
 				switch {
@@ -849,7 +852,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 					continue
 				default:
 					// Written wrong twice: the report goes on without it, and ends with kamar's own decision.
-					round.Agent.Text, closingRetried = says, false
+					round.Agent.Text, closingRetried, r.closingDropped = says, false, true
 				}
 			} else {
 				closingRetried = false

@@ -8,8 +8,17 @@ import { later } from "./Toast";
 
 type Option = Decision["options"][number];
 
-// takesNote says whether an option reaches the agent, and so whether a note can go with it.
-const takesNote = (o: Option) => !o.does || o.does === "go_on";
+// needsAgent says whether an option reaches the agent.
+const needsAgent = (o: Option) => !o.does || o.does === "go_on";
+
+const closingDoes: string[] = ["fix", "comment", "resolve", "resolve_next", "silence", "nothing"];
+
+// closesError says whether a decision is the one that closes an error's investigation: kamar does what each of its
+// options says, and there is no other answer to give its agent.
+export const closesError = (d: Decision) => d.options.some((o) => !!o.does && closingDoes.includes(o.does));
+
+// takesNote says whether a note can go with an option: to the agent, or into the task that fixes an error.
+const takesNote = (o: Option) => needsAgent(o) || o.does === "fix";
 
 // Decide is the decision a task waits on, answered with a click or the keys 1 to 4: an optional note goes with the
 // option picked, and «Another answer» opens the box to answer in words. onLeave runs as the pick goes, and gives back
@@ -30,6 +39,7 @@ export function Decide({
 }) {
   const asks = task.state === "waiting";
   const canGoOn = can && !d.no_agent;
+  const closing = closesError(d);
   const [chosen, setChosen] = useState<number>();
   const [writing, setWriting] = useState(false);
   const [note, setNote] = useState("");
@@ -65,7 +75,7 @@ export function Decide({
 
   // offOf says why an option cannot be picked now, if it cannot.
   function offOf(o: Option): string | undefined {
-    if (!canGoOn && takesNote(o)) return t("decision.cannotGoOn");
+    if (!canGoOn && needsAgent(o)) return t("decision.cannotGoOn");
     if (noted && !takesNote(o)) return t("decision.noNote");
   }
 
@@ -150,12 +160,12 @@ export function Decide({
         <Reply task={task} focus placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} onCancel={() => setFree(false)} />
       )}
       <div className="dc-more">
-        {!writing && !free && canGoOn && (
+        {!writing && !free && (canGoOn || closing) && (
           <button className="btn quiet" disabled={!!chosen} onClick={() => setWriting(true)}>
             <PenLine size={13} /> {t("decision.addNote")}
           </button>
         )}
-        {!free && canGoOn && (
+        {!free && canGoOn && !closing && (
           <button
             className="btn quiet"
             disabled={!!chosen}

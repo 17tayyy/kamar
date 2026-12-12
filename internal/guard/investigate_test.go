@@ -159,6 +159,11 @@ func TestATestErrorAndAFixedOneComeClassedFromTheirData(t *testing.T) {
 	if strings.Contains(fixed.Text, "- `test`") {
 		t.Errorf("the fixed error reads as a test:\n%s", fixed.Text)
 	}
+	// A state of resolved alone, as most past issues have, is no class: it only says to check it.
+	resolved, _ := newError(t, "", map[string]any{"status": "resolved"})
+	if strings.Contains(resolved.Text, "- `already-fixed`") || !strings.Contains(resolved.Text, "- `resolved`: the tracker has it as resolved, which does not make it already fixed") {
+		t.Errorf("the resolved error's task:\n%s", resolved.Text)
+	}
 	plain, _ := newError(t, "", nil)
 	if strings.Contains(plain.Text, "- `test`") || strings.Contains(plain.Text, "- `already-fixed`") {
 		t.Errorf("an error with nothing particular reads as a test or fixed:\n%s", plain.Text)

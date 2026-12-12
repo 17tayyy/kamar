@@ -219,7 +219,11 @@ func hintsOf(is Issue, es bool) []hint {
 		say("already-fixed", "the tracker says release %s fixes it: check whether it is deployed and whether the error stopped",
 			"el tracker dice que la release %s lo arregla: comprueba si está desplegada y si el error paró", is.FixedIn)
 	case is.Status == "resolved" || is.Status == "resolved_next":
-		say("already-fixed", "the tracker has it as %s", "el tracker lo tiene como %s", is.Status)
+		// A state alone is no class: past issues are mostly resolved, fixed or not.
+		say("resolved", "the tracker has it as %s, which does not make it already fixed: check whether events came after it "+
+			"was resolved and whether a fix is in the release that resolved it",
+			"el tracker lo tiene como %s, y eso no lo hace ya arreglado: comprueba si hubo eventos después de resolverlo y si "+
+				"la release que lo resolvió trae un arreglo", is.Status)
 	}
 	if is.Regressed {
 		when := ""

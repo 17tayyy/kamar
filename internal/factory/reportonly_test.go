@@ -194,10 +194,12 @@ func TestAnInvestigationWritesAnUnreadableDecisionAgain(t *testing.T) {
 }
 
 // Written wrong twice, even as a question of the agent's own with no "do" at all, the decision gives way to kamar's:
-// the report is kept and reviewed all the same.
+// the report is kept and reviewed all the same, by a reviewer told that kamar asks its own, so that one that takes a
+// missing decision for a major finding does not send it back for it.
 func TestAnInvestigationWhoseDecisionIsUnreadableTwiceGetsKamars(t *testing.T) {
 	fk := newFake(t)
 	fk.set(t, "implementer", "true")
+	fk.set(t, "major-when", "None: it gave none")
 	bad := `Verdict: unknown, low confidence, still happening\n\nThe logs are not reachable.\nQUESTION FOR THE USER\n` +
 		`{\"question\": \"Which logs?\", \"options\": [{\"label\": \"prod\"}, {\"label\": \"staging\"}], \"recommended\": 1}`
 	fk.set(t, "says-1", bad)
@@ -213,8 +215,12 @@ func TestAnInvestigationWhoseDecisionIsUnreadableTwiceGetsKamars(t *testing.T) {
 	if r.Decision == nil || r.Decision.Question == "Which logs?" || r.Decision.Context != defaultClosing(false).Context {
 		t.Errorf("the decision = %+v", r.Decision)
 	}
-	if !strings.Contains(fk.get(t, "prompt-3"), "None: it gave none") {
-		t.Errorf("the reviewer was told:\n%s", fk.get(t, "prompt-3"))
+	if rev := fk.get(t, "prompt-3"); !strings.Contains(rev, "kamar could not read the one it wrote, twice") ||
+		!strings.Contains(rev, "That is not a finding on the report") || strings.Contains(rev, "None: it gave none") {
+		t.Errorf("the reviewer was told:\n%s", rev)
+	}
+	if len(r.Rounds) != 2 || !last.Review.Approved() {
+		t.Errorf("the reviewer sent the report back: %d rounds, last review %+v", len(r.Rounds), last.Review)
 	}
 }
 

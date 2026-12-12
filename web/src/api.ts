@@ -229,11 +229,14 @@ export interface AutostartLook {
 }
 
 // Decision is a short question with 2 to 4 options numbered from 1, of which recommended is the one its asker would
+// ClosingDoes are what an option of the decision that closes an error's investigation does, which kamar does itself.
+export type ClosingDoes = "fix" | "comment" | "resolve" | "resolve_next" | "silence" | "nothing";
+
 // pick. does says what kamar does with an option of its own stops; only one that does nothing or go_on takes a note.
 export interface Decision {
   question: string;
   context?: string;
-  options: { option: number; label: string; effect?: string; does?: "go_on" | "publish" | "look" | "cancel" }[];
+  options: { option: number; label: string; effect?: string; does?: "go_on" | "publish" | "look" | "cancel" | ClosingDoes }[];
   recommended: number;
   // no_agent says the task's agent cannot go on, so only the options that do not reach it can be picked.
   no_agent?: boolean;
