@@ -204,7 +204,7 @@ func TestANewErrorJoinsTheInvestigationOfItsIncidentWhileItWaitsOrRuns(t *testin
 	if task.State != store.Queued {
 		t.Fatalf("the task is %s", task.State)
 	}
-	// Running: it joins the incident, and the task its agent has stays as it is.
+	// Running: it joins the incident, and its agent is told of it as it works, as kamar and not as the user.
 	if err := w.store.Start(head.Task); err != nil {
 		t.Fatal(err)
 	}
@@ -215,6 +215,14 @@ func TestANewErrorJoinsTheInvestigationOfItsIncidentWhileItWaitsOrRuns(t *testin
 	}
 	if now := w.taskOf(head); now.Text != task.Text {
 		t.Errorf("the running task's text changed:\n%s", now.Text)
+	}
+	told, err := w.store.TakeMessages(head.Task)
+	if err != nil || len(told) != 1 || !strings.Contains(told[0], "another error of the same incident") || !strings.Contains(told[0], "«BrokenPipeError: socket»") ||
+		!strings.Contains(told[0], "/issues/4") {
+		t.Fatalf("the running task's agent was told %q, %v", told, err)
+	}
+	if said, _ := w.store.MessageCounts(); said[head.Task] != 0 {
+		t.Errorf("what kamar told the agent counts as the user's: %v", said)
 	}
 	// Ended: the next error, close as it is, opens another investigation.
 	if err := w.store.Finish(head.Task, store.Done, nil, ""); err != nil {
@@ -485,4 +493,64 @@ func TestTheIncidentOfFiveErrorsIn46MinutesIsOneInvestigation(t *testing.T) {
 		}
 	}
 	t.Logf("one task, %s, investigates the incident:\n%s", task.ID, task.Text[:strings.Index(task.Text, "\nTo ask prod")])
+}
+
+// A new error of an incident whose task's agent waits for the user cannot reach it: it opens an investigation of its
+// own instead of being lost.
+func TestANewErrorOfAnIncidentWhoseTaskWaitsForTheUserIsInvestigatedApart(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Auto, 3)
+	tr.add(1, "ConnectionError: db", made.Add(time.Minute), 3)
+	w.now = made.Add(2 * time.Minute)
+	w.pass(10 * time.Minute)
+	head := w.runs(g.ID)[0]
+	if err := w.store.Begin(head.Task, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Start(head.Task); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Finish(head.Task, store.Waiting, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	tr.add(2, "TimeoutError: cache", made.Add(5*time.Minute), 5)
+	w.pass(10 * time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 2 || runs[0].Outcome != store.GuardTask || runs[0].Task == head.Task || runs[0].Incident != "error:prod:2" || len(w.tasks()) != 2 {
+		t.Fatalf("runs = %v, %d tasks; want an investigation of its own", outcomes(runs), len(w.tasks()))
+	}
+}
+
+// An error the tracker says came back, but neither when nor in which release, goes off once while it stays regressed,
+// and again when it comes back after that.
+func TestARegressionWithNoDateNorReleaseComesBackAgain(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 3)
+	is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
+	tr.set(is, "substatus", "regressed")
+	tr.set(is, "first_release", nil)
+	tr.set(is, "last_release", nil)
+	seen := func(at time.Time) { tr.set(is, "last_seen", at.Format(time.RFC3339)) }
+	seen(made.Add(time.Hour))
+	w.now = made.Add(2 * time.Hour)
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+		t.Fatalf("runs = %v, want the regression", outcomes(runs))
+	}
+	// It keeps happening the next days: the same regression.
+	for d := 1; d <= 3; d++ {
+		w.now = made.Add(time.Duration(d)*Day + 2*time.Hour)
+		seen(w.now.Add(-time.Hour))
+		w.pass(10 * time.Minute)
+	}
+	if runs := w.runs(g.ID); len(runs) != 1 {
+		t.Fatalf("runs = %v, want one regression while it stays regressed", outcomes(runs))
+	}
+	// Resolved and back again two weeks later: another.
+	w.now = made.Add(14 * Day)
+	seen(w.now.Add(-time.Hour))
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 2 || runs[0].Cause != store.CauseRegression || runs[0].Key == runs[1].Key {
+		t.Fatalf("runs = %+v, want a second regression", runs)
+	}
 }

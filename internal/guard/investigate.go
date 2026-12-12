@@ -415,6 +415,14 @@ func (r *Runner) joinedText(is Issue) string {
 	return "\n\nAnother error of the same incident, to investigate with the rest:\n" + r.issueLine(is, false)
 }
 
+// toldText is what kamar tells the agent of a running task when another error of its incident comes.
+func (r *Runner) toldText(is Issue) string {
+	if r.spanish() {
+		return "kamar: el tracker ha visto otro error del mismo incidente. Investígalo con los demás y di en tu informe si comparte su causa:\n" + r.issueLine(is, true)
+	}
+	return "kamar: the tracker saw another error of the same incident. Investigate it with the rest, and say in your report whether it shares their cause:\n" + r.issueLine(is, false)
+}
+
 // count is n with the word for one or for many, in English or in Spanish.
 func count(n int, one, many, uno, muchos string, es bool) string {
 	switch {

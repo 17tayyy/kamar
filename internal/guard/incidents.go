@@ -20,6 +20,10 @@ import (
 // incident, which one investigation looks into: each within this of another of the incident.
 const IncidentWindow = 15 * time.Minute
 
+// RegressedFor is how long an error that came back stays regressed in a tracker that says neither when nor in which
+// release: within it, kamar takes it for the same regression.
+const RegressedFor = 7 * Day
+
 // MinBurst is the fewest events in an hour that make an open error a burst, however few it had the day before.
 const MinBurst = 10
 
@@ -140,11 +144,22 @@ func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, 
 		if is.Regressed {
 			when, at := is.RegressedAt, stamp(is.RegressedAt)
 			if when.IsZero() {
-				// The tracker does not say when: the release it came back in tells one coming back from another.
-				when, at = is.LastSeen, cmp.Or(is.LastRelease, "?")
+				// The tracker does not say when: the release it came back in tells one coming back from another, and
+				// without one, the day it was last seen does, so that each time it comes back after its last run of
+				// the guard goes off again.
+				when, at = is.LastSeen, is.LastRelease
+				if at == "" {
+					at = is.LastSeen.UTC().Format(time.DateOnly)
+					// An error the tracker keeps as regressed while it happens is one regression, not one a day.
+					if back, ok, err := r.Store.LastGuardRunOf(g.ID, id, store.CauseRegression); err != nil {
+						return nil, err
+					} else if ok && now.Sub(back.At) < RegressedFor {
+						when = time.Time{}
+					}
+				}
 			}
 			key := "regression:" + id + "@" + at
-			if !when.Before(g.Created) && (!ran || last.At.Before(when)) {
+			if !when.IsZero() && !when.Before(g.Created) && (!ran || last.At.Before(when)) {
 				seen, err := r.Store.GuardSaw(g.ID, key)
 				if err != nil {
 					return nil, err
@@ -237,50 +252,65 @@ func (r *Runner) act(ctx context.Context, g store.Guard, t config.ErrorTracker, 
 }
 
 // join has tr join the incident whose first run is head, while the incident waits for the cap or its task has not
-// ended: the task that waits to run then lists it too. It says whether it joined.
+// started or runs: a task that waits to run then lists it too, and a running task's agent is told of it as it works.
+// It says whether it joined; an error that can reach no task of its incident, such as one whose agent waits for the
+// user, does not join it, and opens an investigation of its own.
 func (r *Runner) join(g store.Guard, t config.ErrorTracker, name string, head store.GuardRun, tr trigger, now time.Time) (bool, error) {
-	var task store.Task
-	if head.Outcome != store.GuardWaiting {
-		if head.Task == "" {
-			return false, nil
-		}
-		var err error
-		if task, err = r.Store.Get(head.Task); errors.Is(err, store.ErrNotFound) {
-			return false, nil
-		} else if err != nil {
-			return false, err
-		}
-		if task.State != store.Backlog && task.State != store.Queued && task.State != store.Running && task.State != store.Waiting {
-			return false, nil
-		}
-	}
-	before, err := r.Store.IncidentRuns(g.ID, head.Incident)
-	if err != nil {
-		return false, err
-	}
 	run := tr.run(t, name)
 	run.At = now
+	if head.Outcome == store.GuardWaiting {
+		got, fresh, err := r.Store.JoinIncident(g, run, head)
+		if err != nil || !fresh {
+			return fresh, err
+		}
+		if got.Outcome == store.GuardWaiting {
+			r.say("guard %s on %s keeps %s with its incident, which waits for the cap", g.Name, got.Repo, got.Subject)
+			return true, nil
+		}
+		// The incident got its task meanwhile: it lists what it had then.
+		return true, nil
+	}
+	if head.Task == "" {
+		return false, nil
+	}
+	task, err := r.Store.Get(head.Task)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	reached := false
+	if task.State == store.Backlog || task.State == store.Queued {
+		before, err := r.Store.IncidentRuns(g.ID, head.Incident)
+		if err != nil {
+			return false, err
+		}
+		items := issuesOf(before)
+		if reached, err = r.Store.SetGuardTaskText(task.ID, r.incidentText(t, items), r.incidentText(t, append(items, tr.incidentIssue))); err != nil {
+			return false, err
+		}
+		if !reached {
+			// The user edited it: what joined goes at its end.
+			if reached, err = r.Store.AddToGuardTask(task.ID, r.joinedText(tr.Issue)); err != nil {
+				return false, err
+			}
+		}
+	}
+	if !reached {
+		// It runs, or it started since kamar read it: its agent reads it as it works.
+		if reached, err = r.Store.TellTaskForKamar(task.ID, r.toldText(tr.Issue)); err != nil {
+			return false, err
+		}
+	}
+	if !reached {
+		return false, nil
+	}
 	got, fresh, err := r.Store.JoinIncident(g, run, head)
 	if err != nil || !fresh {
 		return fresh, err
 	}
-	if got.Outcome == store.GuardWaiting {
-		r.say("guard %s on %s keeps %s with its incident, which waits for the cap", g.Name, got.Repo, got.Subject)
-		return true, nil
-	}
 	r.say("guard %s on %s added %s to task %s, of the same incident", g.Name, got.Repo, got.Subject, got.Task)
-	if task.State == store.Running || task.State == store.Waiting {
-		// Its agent has what it was given: the incident's history in the guard says what joined it since.
-		return true, nil
-	}
-	items := issuesOf(before)
-	was := r.incidentText(t, items)
-	if ok, err := r.Store.SetGuardTaskText(task.ID, was, r.incidentText(t, append(items, tr.incidentIssue))); err != nil || ok {
-		return true, err
-	}
-	// The user edited it: what joined goes at its end.
-	_, err = r.Store.AddToGuardTask(task.ID, r.joinedText(tr.Issue))
-	return true, err
+	return true, nil
 }
 
 // startWaiting makes the tasks of the incidents of g that wait for its cap, the oldest first, as long as the cap allows.

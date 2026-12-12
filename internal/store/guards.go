@@ -477,11 +477,15 @@ func (s *Store) AddToGuardTask(id, more string) (bool, error) {
 	return n > 0, err
 }
 
-// countsKept is how long a guard keeps how many events each issue had.
-const countsKept = 50 * time.Hour
+// countsKept is how long a guard keeps how many events each issue had, and countEvery how often it keeps it: enough
+// to tell an hour from the day before it, however often the guard looks.
+const (
+	countsKept = 50 * time.Hour
+	countEvery = 30 * time.Minute
+)
 
-// KeepGuardCounts keeps how many events each issue of a guard's tracker had at at, by "tracker:id", and forgets the
-// counts older than countsKept.
+// KeepGuardCounts keeps how many events each issue of a guard's tracker had at at, by "tracker:id", unless it kept one
+// of the issue in the last countEvery, and forgets the counts older than countsKept.
 func (s *Store) KeepGuardCounts(guard string, at time.Time, counts map[string]int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -489,7 +493,9 @@ func (s *Store) KeepGuardCounts(guard string, at time.Time, counts map[string]in
 	}
 	defer tx.Rollback()
 	for issue, n := range counts {
-		if _, err := tx.Exec(`INSERT INTO guard_counts (guard, issue, at, count) VALUES (?, ?, ?, ?)`, guard, issue, stamp(at), n); err != nil {
+		if _, err := tx.Exec(`INSERT INTO guard_counts (guard, issue, at, count) SELECT ?, ?, ?, ?
+			WHERE NOT EXISTS (SELECT 1 FROM guard_counts WHERE guard = ? AND issue = ? AND at > ?)`,
+			guard, issue, stamp(at), n, guard, issue, stamp(at.Add(-countEvery))); err != nil {
 			return err
 		}
 	}

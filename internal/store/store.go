@@ -559,7 +559,8 @@ CREATE TABLE guard_counts (
 	at    TEXT NOT NULL,
 	count INTEGER NOT NULL
 );
-CREATE INDEX guard_counts_issue ON guard_counts(guard, issue, at);`}
+CREATE INDEX guard_counts_issue ON guard_counts(guard, issue, at);
+ALTER TABLE task_messages ADD COLUMN sender TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -1324,6 +1325,18 @@ func (s *Store) SayToTask(id, text string) (TaskMessage, error) {
 	}
 	m.Seq, _ = res.LastInsertId()
 	return m, nil
+}
+
+// TellTaskForKamar keeps what kamar itself tells a running task's agent, for it to read while it works, as SayToTask
+// does what the user says; it does not count as the user's. It says whether the task was running.
+func (s *Store) TellTaskForKamar(id, text string) (bool, error) {
+	res, err := s.db.Exec(`INSERT INTO task_messages (task, text, at, sender) SELECT id, ?, ?, 'kamar' FROM tasks WHERE id = ? AND state = ?`,
+		text, stamp(time.Now()), id, Running)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // TakeMessages are what the user said to a task's agent and it has not read yet, which from now on it has.
