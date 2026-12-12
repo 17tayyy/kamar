@@ -1430,7 +1430,8 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		return agent.Result{}, "", err
 	}
 	defer log.Close()
-	actx, cancel := context.WithTimeout(ctx, f.limit(f.Limits.Agent, 30*time.Minute))
+	limit := f.limit(f.Limits.Agent, 30*time.Minute)
+	actx, cancel := context.WithTimeout(ctx, limit)
 	runner := f.Runner
 	if t.OnEvent != nil {
 		runner.OnEvent = t.OnEvent
@@ -1458,6 +1459,14 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if s.MaxTurns == 0 {
 		s.MaxTurns = f.maxTurns()
 	}
+	prompt := s.Prompt
+	// The run is told its limits, those of actx and s that cut it, for it to plan around them.
+	budget := func(actx context.Context) {
+		if until, ok := actx.Deadline(); ok && prompt != "" {
+			s.Prompt = prompt + budgetLine(phase, limit, until, s.MaxTurns)
+		}
+	}
+	budget(actx)
 	res, err := runner.Run(actx, s)
 	cancel()
 	// A run the plan's limit stopped is no failure: the task waits for the plan and the same run goes on in its session.
@@ -1475,10 +1484,11 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		}
 		t.planWait.freed()
 		if res.SessionID != "" && !s.Ephemeral {
-			s.Prompt, s.Resume, s.SessionID = planFreedPrompt, res.SessionID, ""
+			prompt, s.Resume, s.SessionID = planFreedPrompt, res.SessionID, ""
 		}
 		prior := res
-		actx, cancel = context.WithTimeout(ctx, f.limit(f.Limits.Agent, 30*time.Minute))
+		actx, cancel = context.WithTimeout(ctx, limit)
+		budget(actx)
 		res, err = runner.Run(actx, s)
 		cancel()
 		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
