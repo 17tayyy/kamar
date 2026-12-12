@@ -846,7 +846,8 @@ func TestAStopApprovedInTheAppKeepsTheDevice(t *testing.T) {
 func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	report, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Review production", ReportOnly: true})
+	tracked := &store.TrackedError{Tracker: "prod", ID: "17", Linear: "ENG-3"}
+	report, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Review production", ReportOnly: true, Investigates: tracked})
 	code, body := k.do("POST", "/api/tasks/"+report.ID+"/duplicate", `{}`)
 	var out struct{ ID string }
 	json.Unmarshal([]byte(body), &out)
@@ -856,6 +857,9 @@ func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	copied, err := k.s.Store.Get(out.ID)
 	if err != nil || !copied.ReportOnly || copied.WantsPR || len(copied.Gates) != 0 {
 		t.Errorf("the copy = %+v, %v", copied, err)
+	}
+	if copied.Investigates == nil || *copied.Investigates != *tracked {
+		t.Errorf("the copy of an error's investigation looks into %+v, not %+v", copied.Investigates, tracked)
 	}
 }
 

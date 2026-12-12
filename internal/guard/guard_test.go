@@ -247,6 +247,10 @@ func TestRedMainThatStaysRedMakesATaskWithTheLogAndTheCommitThatBrokeIt(t *testi
 	if task.Guard != g.ID || task.State != store.Backlog || task.Start != store.Auto || task.Source != "/src/r" || task.Base != "main" || len(task.Gates) != 1 {
 		t.Errorf("task = %+v", task)
 	}
+	// The task of red main changes the code and opens its pull request, as ever: only errors are investigated.
+	if !task.WantsPR || task.ReportOnly || task.Investigates != nil || strings.Contains(task.Text, "<method>") {
+		t.Errorf("the task of red main is not one that fixes it with a pull request: %+v", task)
+	}
 	for range 3 {
 		w.pass(time.Hour)
 	}
@@ -337,17 +341,20 @@ func TestACIGuardThatOnlyTellsRunsNothingAgain(t *testing.T) {
 type fakeTracker struct {
 	mu     sync.Mutex
 	issues []map[string]any
-	asked  []*http.Request
+	// asked are the times kamar asked for its list of issues, and whole the paths of the issues it read whole.
+	asked []*http.Request
+	whole []string
 }
 
 func (f *fakeTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.asked = append(f.asked, r)
 	if r.URL.Path != "/api/0/issues/" {
+		f.whole = append(f.whole, r.URL.Path)
 		http.NotFound(w, r)
 		return
 	}
+	f.asked = append(f.asked, r)
 	if r.Header.Get("Authorization") != "Bearer sekret" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -438,11 +445,11 @@ func TestANewErrorFromATrackerThatAnswersWithDataMakesItsTask(t *testing.T) {
 	}
 	var asked *http.Request
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		asked = r
 		if r.URL.Path != "/api/0/issues/" || r.Header.Get("Authorization") != "Bearer sekret" {
 			http.NotFound(rw, r)
 			return
 		}
+		asked = r
 		json.NewEncoder(rw).Encode(map[string]any{"data": []map[string]any{
 			issue(13, "TypeError: export", seen),
 			issue(12, "KeyError: old", old),
@@ -465,7 +472,7 @@ func TestANewErrorFromATrackerThatAnswersWithDataMakesItsTask(t *testing.T) {
 		t.Fatalf("runs = %+v, want a task for issue 13 alone, linked to its page", runs)
 	}
 	task, _ := w.store.Get(runs[0].Task)
-	for _, want := range []string{"TypeError: export", "app/views.py in export", "3 times so far", seen[:19], srv.URL + "/issues/13"} {
+	for _, want := range []string{"TypeError: export", "app/views.py in export", "3 events, 2 users", "first 1.4.0, last 1.4.1", seen[:19], srv.URL + "/issues/13"} {
 		if !strings.Contains(task.Text, want) {
 			t.Errorf("task text lacks %q:\n%s", want, task.Text)
 		}

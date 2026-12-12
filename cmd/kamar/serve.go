@@ -255,6 +255,9 @@ func newServeCmd() *cobra.Command {
 			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
+			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
+				Secrets: w.Exec.SecretsFor, Linear: commentOnLinear}
+			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
@@ -390,8 +393,7 @@ func newServeCmd() *cobra.Command {
 			guarded := make(chan struct{})
 			go func() {
 				defer close(guarded)
-				(&guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
-					Secrets: w.Exec.SecretsFor}).Run(ctx)
+				guards.Run(ctx)
 			}()
 			readied := make(chan struct{})
 			go func() {
@@ -437,6 +439,15 @@ func sources(cfg *config.Live, data string) map[string]api.Source {
 		"issue":  &api.GitHubIssues{Config: cfg, Access: githubAccess(), Keyed: github.Connected},
 		"linear": api.LinearIssues{Config: cfg, Key: linearKey},
 	}
+}
+
+// commentOnLinear comments body on the issue of Linear issue, with kamar's Linear key.
+func commentOnLinear(ctx context.Context, issue, body string) error {
+	key, err := linearKey()
+	if err != nil {
+		return fmt.Errorf("kamar has no Linear key: %w", err)
+	}
+	return linear.Client{Key: key}.Comment(ctx, issue, body)
 }
 
 func linearKey() (string, error) {
