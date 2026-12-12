@@ -135,17 +135,10 @@ func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, 
 	if err != nil {
 		return nil, err
 	}
-	still := map[string]bool{}
-	defer func() {
-		for id := range spans {
-			if !still[id] {
-				// Resolved, or not regressed any more: when it comes back, it is another regression.
-				_ = r.Store.SetFlag(regressedFlag(g.ID, id), "")
-			}
-		}
-	}()
+	still, listed := map[string]bool{}, map[string]bool{}
 	for _, is := range issues {
 		id := ref(t, is.ID)
+		listed[id] = true
 		if is.Regressed && is.RegressedAt.IsZero() && is.LastRelease == "" {
 			if _, ok := spans[id]; !ok {
 				spans[id] = stamp(now)
@@ -211,6 +204,16 @@ func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, 
 		}
 		out = append(out, trigger{incidentIssue{Issue: is, Cause: store.CauseBurst, LastHour: hour, DayBefore: day},
 			"burst:" + id + "@" + stamp(now), now})
+	}
+	for id := range spans {
+		// Its regression ended when the tracker lists it as not regressed any more, or leaves it out of a list that is
+		// not full, as a tracker that lists the errors nobody resolved does once it is resolved; coming back then is
+		// another regression. Left out of a full list, it may be regressed still, past the issues kamar reads.
+		if !still[id] && (listed[id] || len(issues) < pageSize) {
+			if err := r.Store.SetFlag(regressedFlag(g.ID, id), ""); err != nil {
+				return nil, err
+			}
+		}
 	}
 	slices.SortStableFunc(out, func(a, b trigger) int { return a.when.Compare(b.when) })
 	return out, nil

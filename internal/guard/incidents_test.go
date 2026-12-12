@@ -628,3 +628,46 @@ func TestAnErrorTheRunningAgentNeverReadIsInvestigatedApart(t *testing.T) {
 		t.Fatalf("it went off again: %d tasks", len(w.tasks()))
 	}
 }
+
+// An error regressed with no date nor release that falls out of a full list, past the issues kamar reads, may be
+// regressed still: when it shows again, it is the same regression. Left out of a list that is not full, it was
+// resolved, and coming back is another.
+func TestARegressionOutOfAFullListIsTheSameWhenItShowsAgain(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 3)
+	regressed := func() map[string]any {
+		is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
+		tr.set(is, "substatus", "regressed")
+		tr.set(is, "last_release", nil)
+		return is
+	}
+	regressed()
+	w.now = made.Add(time.Hour)
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+		t.Fatalf("runs = %v, want the regression", outcomes(runs))
+	}
+	// A full list of other, older errors leaves it out, and then it shows again.
+	tr.issues = nil
+	for i := range pageSize {
+		tr.add(100+i, fmt.Sprintf("KeyError: k%d", i), made.Add(-40*24*time.Hour), 1)
+	}
+	w.now = w.now.Add(time.Hour)
+	w.pass(10 * time.Minute)
+	regressed()
+	w.now = w.now.Add(time.Hour)
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 1 {
+		t.Fatalf("runs = %v, want the same regression after it fell out of a full list", outcomes(runs))
+	}
+	// Left out of a list that is not full, it was resolved: back again, it is another.
+	tr.issues = nil
+	w.now = w.now.Add(time.Hour)
+	w.pass(10 * time.Minute)
+	regressed()
+	w.now = w.now.Add(time.Hour)
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 2 || runs[0].Cause != store.CauseRegression {
+		t.Fatalf("runs = %v, want a second regression after it was resolved", outcomes(runs))
+	}
+}

@@ -96,10 +96,13 @@ const (
 	byLastSeen  = "last_seen"
 )
 
+// pageSize is how many issues kamar asks a tracker for at once, in each order.
+const pageSize = 50
+
 // read reads the tracker's issues, sorted by sort, and says whether they came inside {"data": [...]}, as no Sentry
 // sends them.
 func (s sentry) read(ctx context.Context, sort string) ([]Issue, bool, error) {
-	q := url.Values{"sort": {sort}, "limit": {"50"}}
+	q := url.Values{"sort": {sort}, "limit": {strconv.Itoa(pageSize)}}
 	if search := s.t.Search(); search != "" {
 		q.Set("query", search)
 	}
