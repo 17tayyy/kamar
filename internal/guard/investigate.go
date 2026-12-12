@@ -163,8 +163,16 @@ func orNone(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// testWords are the words that mark an error, a release or an environment as a test.
+// testWords are the words that mark a release or an environment as a test.
 var testWords = regexp.MustCompile(`(?i)(^|[^a-z])(test|tests|testing|e2e|dummy|fake)([^a-z]|$)`)
+
+// testTitle is what marks an error's title as a test beyond doubt: a [test] tag, or a test error, event or exception, a
+// smoke, e2e or canary test, "this is a test", testing the tracker or its alerts, a dummy or fake error, as words of
+// their own. A word test inside a name or a path, such as test_renew or /v1/ab-tests/, is not one: real errors carry
+// them.
+var testTitle = regexp.MustCompile(`(?i)(^|[\s\[(:"'])(\[test\]|test (error|exception|event|message|alert|crash)s?|` +
+	`(smoke|e2e|canary) tests?|this is a test|testing (the )?(tracker|sentry|errors?|alerts?)|(dummy|fake) (error|exception|event)s?)` +
+	`($|[\s\]).,:;!?"'])`)
 
 // testEnvironments are environments that are not production.
 var testEnvironments = []string{"test", "testing", "ci", "e2e", "local", "dev", "development", "staging"}
@@ -192,9 +200,12 @@ func hintsOf(is Issue, es bool) []hint {
 			break
 		}
 	}
-	for _, w := range []struct{ what, es, text string }{{"title", "título", is.Title}, {"first release", "primera release", is.FirstRelease},
-		{"last release", "última release", is.LastRelease}} {
-		if !testWords.MatchString(w.text) {
+	for _, w := range []struct {
+		what, es, text string
+		marks          *regexp.Regexp
+	}{{"title", "título", is.Title, testTitle}, {"first release", "primera release", is.FirstRelease, testWords},
+		{"last release", "última release", is.LastRelease, testWords}} {
+		if !w.marks.MatchString(w.text) {
 			continue
 		}
 		if es {
@@ -316,15 +327,17 @@ func (r *Runner) errorText(t config.ErrorTracker, is Issue) string {
 		`{"question": "...", "context": "...", "options": [{"label": "...", "do": "%s"}, {"label": "...", "do": "%s"}], "recommended": 1}. `+
 		"From 2 to 4 options, each with a short label and in \"do\" one of: %s (kamar makes the task that fixes it, with your report), "+
 		"%s (kamar leaves your report as a comment on the error, and on its Linear issue), %s, %s or %s (kamar sets that state in the "+
-		"tracker), %s. Recommend the one your verdict calls for: never %s for a test, an error already fixed or one whose cause is unknown.\n",
+		"tracker), %s. Recommend the one your verdict calls for: never %s for a test or an error already fixed; for an unknown cause, %s only "+
+		"when its fix is to log what was missing, so that the next event tells the cause.\n",
 		"Acaba tu respuesta, después de todo lo demás, con la decisión de qué hace kamar con el error, que hace kamar cuando el "+
 			"usuario la elige, nunca tú: una línea que diga solo QUESTION FOR THE USER, seguida de un objeto JSON de esta forma: "+
 			`{"question": "...", "context": "...", "options": [{"label": "...", "do": "%s"}, {"label": "...", "do": "%s"}], "recommended": 1}. `+
 			"De 2 a 4 opciones, cada una con una etiqueta corta y en \"do\" una de: %s (kamar crea la tarea que lo arregla, con tu informe), "+
 			"%s (kamar deja tu informe como comentario en el error y en su issue de Linear), %s, %s o %s (kamar pone ese estado en el "+
-			"tracker), %s. Recomienda la que pida tu veredicto: nunca %s para una prueba, un error ya arreglado o uno de causa desconocida.\n",
+			"tracker), %s. Recomienda la que pida tu veredicto: nunca %s para una prueba o un error ya arreglado; para una causa desconocida, %s "+
+			"solo si su arreglo es registrar lo que faltaba, para que el próximo evento diga la causa.\n",
 		factory.DoFix, factory.DoNothing, factory.DoFix, factory.DoComment, factory.DoResolve, factory.DoResolveNext, factory.DoSilence,
-		factory.DoNothing, factory.DoFix)
+		factory.DoNothing, factory.DoFix, factory.DoFix)
 	return b.String()
 }
 
@@ -386,17 +399,22 @@ func (r *Runner) CloseError(ctx context.Context, task store.Task, report, do str
 		if _, err := s.send(ctx, http.MethodPost, path+"comments/", comment, "commenting on its issue "+e.ID); err != nil {
 			return "", err
 		}
+		es := r.spanish()
 		did := fmt.Sprintf("commented the report on issue %s of %s", e.ID, t.Name)
+		notOn := "not on %s: %w"
+		if es {
+			did, notOn = fmt.Sprintf("comentó el informe en el issue %s de %s", e.ID, t.Name), "no en %s: %w"
+		}
 		if e.Linear == "" {
 			return did, nil
 		}
 		if r.Linear == nil {
-			return did, fmt.Errorf("not on %s: kamar has no Linear key", e.Linear)
+			return did, fmt.Errorf(notOn, e.Linear, errors.New(map[bool]string{false: "kamar has no Linear key", true: "kamar no tiene clave de Linear"}[es]))
 		}
 		if err := r.Linear(ctx, e.Linear, string(body)); err != nil {
-			return did, fmt.Errorf("not on %s: %w", e.Linear, err)
+			return did, fmt.Errorf(notOn, e.Linear, err)
 		}
-		return did + " and on " + e.Linear, nil
+		return did + map[bool]string{false: " and on ", true: " y en "}[es] + e.Linear, nil
 	case factory.DoResolve, factory.DoResolveNext, factory.DoSilence:
 		var err error
 		if other {
@@ -410,6 +428,10 @@ func (r *Runner) CloseError(ctx context.Context, task store.Task, report, do str
 		}
 		if err != nil {
 			return "", err
+		}
+		if r.spanish() {
+			what := map[string]string{factory.DoResolve: "como resuelto", factory.DoResolveNext: "como resuelto en la próxima release", factory.DoSilence: "como silenciado"}[do]
+			return fmt.Sprintf("marcó el issue %s de %s %s", e.ID, t.Name, what), nil
 		}
 		what := map[string]string{factory.DoResolve: "resolved", factory.DoResolveNext: "resolved in the next release", factory.DoSilence: "silenced"}[do]
 		return fmt.Sprintf("marked issue %s of %s %s", e.ID, t.Name, what), nil

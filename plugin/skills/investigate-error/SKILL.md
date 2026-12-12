@@ -18,8 +18,10 @@ the logs of a service, propose it as a note at the end of your report, so that t
 
 Answer each of these from the tracker's data before you open the code. Each answer can end the investigation early.
 
-- **Real or a test?** An environment such as test, staging, local or ci; a title, message or release that says test,
-  example or dummy; a user or account that is a known test one. A test error is classed as such, not fixed.
+- **Real or a test?** An environment such as test, staging, local or ci; a title or message that clearly says it is
+  one (a test error, a smoke test, "this is a test", a dummy error) or a release that says test; a user or account
+  that is a known test one. The word test inside a function name or a path (`test_`, `/ab-tests/`) is not a sign: real
+  errors carry them. A test error is classed as such, not fixed.
 - **One incident or several?** Look at the other issues first seen in the same window of time. Several issues that
   start together are often one incident seen at several layers. An issue that only wraps another one (a "task
   failed" or "job error" around the real exception) is that other issue: find it, and investigate it instead.
@@ -33,13 +35,27 @@ Answer each of these from the tracker's data before you open the code. Each answ
 
 ## 2. Evidence, never assumptions
 
+Start from what the event carries:
+
+- **A log message with no stack trace**, as many events are: find in the code of the event's release the line that
+  logs it (`git grep -n '<a fixed part of the message>' <release>`), and read why it logs it there: the condition it
+  checks, what it caught, what it leaves out. That line is where the investigation starts.
+- **A minified frontend stack**: check that the tracker turned it back into the source with the source maps of that
+  release (file names and lines of the source, not of a bundle). If it did not, map it back yourself with the source
+  maps built for that release before you read any code: lines of a bundle point nowhere.
+- **`[Filtered]` or masked fields**: the tracker's scrubber hid them; they are not missing. Find their values, when
+  you need them, in the logs at that time, as the notes say, and keep them out of the report as they are.
+
+Then gather the rest:
+
 - **The tracker's whole context and several events, not only the last.** Read the events' tags, request, user,
   breadcrumbs and stack, and look for what they have in common (one account, one route, one release, one browser, one
   time of day) and for what differs.
 - **The code as it was in the event's release**, not as it is on the base branch: `git show <release>:<path>`, or
   `git log -1 --before=<time of the event>` when releases are not tags. The base branch may already differ.
 - **The logs of each service at that time.** Follow the request id, trace id or correlation id from one service to the
-  next, and read what each one logged around the event. How to reach the logs is in the repository's notes.
+  next, and read what each one logged around the event. How to reach the logs is in the repository's notes. Narrow
+  each query to a few minutes around each event, not hours or days.
 - **Data only to read, and only as the notes say.** Never a query that writes, locks or loads a production database.
 - **A service outside**: when another company's service took part (an API that refused, a payment that failed, a
   message that bounced), read its documentation or its status page for that exact error code and message, and quote
@@ -48,6 +64,13 @@ Answer each of these from the tracker's data before you open the code. Each answ
   dependencies, the infrastructure.
 - **Reproduce it when it pays**, with the repository's verification skill or its tests, on your own machine or a
   staging environment. Never against production.
+
+## Time
+
+A pass of the investigation has 30 minutes. Keep log queries to a few minutes around each event, run the long ones
+in the background while you read the code, and stop gathering once the class is clear with high confidence: what is
+left goes under "Not checked". When the time runs out first, write the report with what you have, at the confidence
+it allows.
 
 ## 3. Class it
 
@@ -67,7 +90,8 @@ Put it in exactly one of these classes, the one the evidence supports:
 | `unknown` | the evidence does not settle it |
 
 When it is `unknown`, the fix is to log what was missing so that next time it is known (the field, the id, the
-response body), never to act on a hypothesis. Say what you would need to settle it.
+reason, the response body), never to act on a hypothesis. That logging is a fix worth a task of its own: propose it
+as the fix. Say what you would need to settle it.
 
 ## 4. Impact and urgency
 

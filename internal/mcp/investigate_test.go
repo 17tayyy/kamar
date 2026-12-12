@@ -297,3 +297,29 @@ func TestInvestigatingAnIssueRemindsToStartAWatch(t *testing.T) {
 		}
 	}
 }
+
+// For a user who reads Spanish, the task that fixes an error and what kamar says it did with it are in Spanish.
+func TestWhatKamarDoesWithAnErrorIsInTheUsersLanguage(t *testing.T) {
+	s, _, _ := investigating(t, config.TrackerOther)
+	cfg := s.Config.Get()
+	cfg.Strange.Language = "es"
+	s.Config = config.Fixed(cfg)
+	s.Errors.Config = config.Fixed(cfg).Get
+	id := investigation(t, s, closing, config.TrackerOther)
+	var out map[string]any
+	callOK(t, s, "answer_task", `{"id":"`+id+`","option":1,"note":"Deja el mensaje antiguo."}`, &out)
+	fix, _ := s.Store.Get(out["task"].(string))
+	for _, want := range []string{"Arregla el error «integrations.upstream_error»", "Si la causa quedó desconocida", "El usuario añade: Deja el mensaje antiguo."} {
+		if !strings.Contains(fix.Text, want) {
+			t.Errorf("its text lacks %q:\n%s", want, fix.Text)
+		}
+	}
+	if _, r := closed(t, s, id); !strings.HasPrefix(r.Closed, "creó la tarea ") || !strings.HasSuffix(r.Closed, ", ligada a ENG-12") {
+		t.Errorf("closed = %q", r.Closed)
+	}
+	id = investigation(t, s, closing, config.TrackerOther)
+	callOK(t, s, "answer_task", `{"id":"`+id+`","option":2}`, &out)
+	if _, r := closed(t, s, id); r.Closed != "comentó el informe en el issue 17 de prod y en ENG-12" {
+		t.Errorf("closed = %q", r.Closed)
+	}
+}

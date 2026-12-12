@@ -506,6 +506,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
 	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
 	extra, minors, minorsHad := 0, false, false
+	// closingRetried says the agent of an error's investigation was sent back once to write anew the decision its report
+	// ends with, which kamar could not read: a second one it cannot read gives way to kamar's own.
+	closingRetried := false
 	// Whatever way the task ends once its agent has a session, but waiting for an answer or stopped, it says what it
 	// learned: a task that failed teaches too.
 	defer func() {
@@ -830,11 +833,26 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if t.Investigates {
 			// Each round's report brings its own decision: one an earlier round gave no longer goes with it.
 			r.Closing = nil
-		}
-		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError && t.Investigates {
-			if d, derr := closingOf(q); derr == nil {
-				// The decision that closes the investigation waits for the report's review.
-				round.Agent.Text, r.Closing = says, d
+			if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
+				d, derr := closingOf(q, Spanish(f.language()))
+				switch {
+				case derr == nil:
+					// The decision that closes the investigation waits for the report's review.
+					round.Agent.Text, r.Closing, closingRetried = says, d, false
+				case !closingRetried:
+					// It is never a question of the agent's own: the agent writes it again, and the round does not count.
+					closingRetried = true
+					end(round)
+					feedback = closingUnread(derr)
+					extra++
+					n--
+					continue
+				default:
+					// Written wrong twice: the report goes on without it, and ends with kamar's own decision.
+					round.Agent.Text, closingRetried = says, false
+				}
+			} else {
+				closingRetried = false
 			}
 		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
@@ -1062,7 +1080,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// The report is approved: the user decides what kamar does with the error.
 		d := r.Closing
 		if d == nil {
-			d = defaultClosing()
+			d = defaultClosing(Spanish(f.language()))
 		}
 		r.Decision, r.Question, r.Closing = d, d.Text(), nil
 	}

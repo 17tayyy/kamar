@@ -89,7 +89,7 @@ The report investigates an error of an error tracker, so judge it too as an inve
 - It keeps apart what it checked from what it could not, and says what to do in the tracker.
 The decision it ends with, on what kamar does with the error, which kamar asks the user once the report is approved:
 {{if .Closing}}{{.Closing}}{{else}}None: it gave none, which is a major finding on the report.{{end}}
-Its recommended option must follow from the verdict: no task to fix what is a test, already fixed or unknown.
+Its recommended option must follow from the verdict: no task to fix what is a test or already fixed; for an unknown cause, a task to fix only when what it proposes is to log what was missing, never one that acts on what was not checked.
 {{end}}
 Report only real problems; for a problem with the report itself, put "report" as the file. A blocker or major finding is something the report must fix before the user reads it; a minor one is worth saying. No findings is a fine answer: do not make up problems to have something to say.
 

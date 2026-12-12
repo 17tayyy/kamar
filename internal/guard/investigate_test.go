@@ -165,6 +165,26 @@ func TestATestErrorAndAFixedOneComeClassedFromTheirData(t *testing.T) {
 	}
 }
 
+// Only a title with clear marks of a test reads as one: a word test inside a name or a path of a real error does not.
+func TestOnlyATitleThatClearlySaysTestReadsAsOne(t *testing.T) {
+	for _, title := range []string{"AssertionError in test_renew_plan", "HTTP 500 on POST /v1/ab-tests/42", "TestCase timed out",
+		"ValueError: tests_dir is not a folder", "Contest closed before its deadline"} {
+		if hints := hintsOf(Issue{Title: title}, false); len(hints) > 0 {
+			t.Errorf("%q reads as %+v", title, hints)
+		}
+	}
+	for _, title := range []string{"RuntimeError: test error from the smoke test", "[test] the tracker works", "This is a test",
+		"Sentry: testing the tracker", "Smoke test failed", "Exception: dummy error"} {
+		if hints := hintsOf(Issue{Title: title}, false); len(hints) != 1 || hints[0].Class != "test" {
+			t.Errorf("%q reads as %+v", title, hints)
+		}
+	}
+	// The release and the environment keep reading as they did.
+	if hints := hintsOf(Issue{Title: "KeyError", FirstRelease: "test-build-7", Environments: []string{"ci"}}, false); len(hints) != 2 {
+		t.Errorf("a test release in ci reads as %+v", hints)
+	}
+}
+
 // A new error kamar cannot read whole still makes its task, with what the list says.
 func TestANewErrorTheTrackerDoesNotGiveWholeStillMakesItsTask(t *testing.T) {
 	w := newWorld(t)

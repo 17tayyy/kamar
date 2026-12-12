@@ -3631,7 +3631,7 @@ const es: Record<Key, string> = {
   "task.next.report": "Su informe está listo",
   "task.next.reportWhat": "Acaba con su informe: no hay pull request que abrir.",
   "task.next.reportIssues": "Propone {n} issues de Linear, que esperan tu OK en la Bandeja.",
-  "task.next.reportClosed": "Como elegiste, kamar: {did}.",
+  "task.next.reportClosed": "Como elegiste, kamar {did}.",
   "task.next.reportClosedFailed": "Lo que falló: {why}. Esa parte hazla tú.",
   "task.next.reportIssues.one": "Propone una issue de Linear, que espera tu OK en la Bandeja.",
   "report.title": "Informe",

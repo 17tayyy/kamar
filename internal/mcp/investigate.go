@@ -101,12 +101,19 @@ func (s *Server) closeError(ctx context.Context, t store.Task, r factory.Report,
 			return nil, err
 		}
 		out["task"] = fix.ID
+		es := factory.Spanish(s.Config.Get().Strange.Language)
 		did = "made task " + fix.ID + ", which fixes it, in the backlog"
+		if es {
+			did = "creó la tarea " + fix.ID + ", que lo arregla, en el backlog"
+		}
 		if fix.Issue != "" {
-			did += ", tied to " + fix.Issue
+			did += map[bool]string{false: ", tied to ", true: ", ligada a "}[es] + fix.Issue
 		}
 	case factory.DoNothing:
 		did = "did nothing more"
+		if factory.Spanish(s.Config.Get().Strange.Language) {
+			did = "no hizo nada más"
+		}
 	default:
 		if s.Errors == nil {
 			return nil, errors.New("this kamar does not reach the error trackers: kamar's server does, with the secrets of its repositories")
@@ -148,9 +155,10 @@ func (s *Server) fixTask(t store.Task, r factory.Report, note string) (store.Tas
 	if rp.Source == "" {
 		return store.Task{}, fmt.Errorf("%s is no longer one of kamar's repositories", t.Source)
 	}
-	text := factory.FixText(e.Title, e.URL, r.Written)
+	es := factory.Spanish(s.Config.Get().Strange.Language)
+	text := factory.FixText(e.Title, e.URL, r.Written, es)
 	if note = strings.TrimSpace(note); note != "" {
-		text += "\nThe user adds: " + note + "\n"
+		text += map[bool]string{false: "\nThe user adds: ", true: "\nEl usuario añade: "}[es] + note + "\n"
 	}
 	wantsPR := s.GitHub == nil || s.GitHub()
 	issue := ""
