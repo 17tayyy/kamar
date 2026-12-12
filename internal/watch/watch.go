@@ -613,6 +613,10 @@ func (w *Watcher) context(p store.Pull) string {
 		if s := strings.TrimSpace(last.Agent.Text); s != "" {
 			b.WriteString("\nWhat its agent said when it finished:\n" + s + "\n")
 		}
+		if verified, _ := r.Verified(); last.Minors && verified != "" {
+			// The round at the minor findings does not try the change again: the trial of the approved change stands.
+			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
+		}
 		if v := last.Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")
 			for _, f := range v.Findings {
