@@ -76,6 +76,15 @@ func (f *timedTracker) set(is map[string]any, key string, v any) {
 	is[key] = v
 }
 
+// resolved has the tracker's history of is say, in the form a tracker of kind other sends it, that it was resolved at at.
+func (f *timedTracker) resolved(is map[string]any, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := fmt.Sprint(is["id"])
+	f.history[id] = append(f.history[id], map[string]any{"type": "status", "at": at.UTC().Format(time.RFC3339), "from": "unresolved", "to": "resolved",
+		"release": nil, "author": map[string]any{"name": "ana", "email": "ana@example.com"}, "body": ""})
+}
+
 // incidentWorld is a world with an errors guard on a timedTracker, of kind other, made at made.
 func incidentWorld(t *testing.T, made time.Time, start store.Start, cap int) (*world, *timedTracker, store.Guard) {
 	t.Helper()
@@ -274,10 +283,12 @@ func TestAResolvedErrorThatComesBackIsInvestigatedAsARegression(t *testing.T) {
 	tr.set(is, "last_regression", back.Format(time.RFC3339))
 	tr.set(is, "last_seen", back.Format(time.RFC3339))
 	tr.set(is, "last_release", "2.4.0")
+	// Its history as a tracker of kind other sends it.
 	tr.history["5"] = []map[string]any{
-		{"at": made.Add(-2 * 24 * time.Hour).Format(time.RFC3339), "type": "resolved", "data": map[string]any{"version": "2.3.0"}, "user": "ana"},
-		{"at": back.Add(-10 * time.Minute).Format(time.RFC3339), "type": "deploy", "data": map[string]any{"version": "2.4.0"}, "message": "totals rounded by the new tax engine"},
-		{"at": back.Format(time.RFC3339), "type": "regression", "data": map[string]any{"version": "2.4.0"}},
+		{"type": "status", "at": made.Add(-2 * 24 * time.Hour).Format(time.RFC3339), "from": "unresolved", "to": "resolved", "release": "2.3.0",
+			"author": map[string]any{"name": "ana", "email": "ana@example.com"}, "body": "rounding moved to the invoice"},
+		{"type": "deploy", "at": back.Add(-10 * time.Minute).Format(time.RFC3339), "release": "2.4.0", "author": nil, "body": "totals rounded by the new tax engine"},
+		{"type": "regression", "at": back.Format(time.RFC3339), "from": "resolved", "to": "unresolved", "release": "2.4.0", "author": nil, "body": ""},
 	}
 	w.now = back.Add(5 * time.Minute)
 	w.pass(10 * time.Minute)
@@ -288,7 +299,8 @@ func TestAResolvedErrorThatComesBackIsInvestigatedAsARegression(t *testing.T) {
 	task := w.taskOf(runs[0])
 	for _, s := range []string{"Investigate the error «ValueError: totals» from prod, which came back", "It is a regression: it was resolved in release 2.3.0",
 		"it came back on " + back.Format(time.RFC3339) + ", in release 2.4.0", "What its history in prod says changed then:",
-		"deploy: 2.4.0 · totals rounded by the new tax engine", "resolved: 2.3.0 · ana"} {
+		"deploy: 2.4.0 · totals rounded by the new tax engine", "status: unresolved → resolved · 2.3.0 · rounding moved to the invoice · ana",
+		"regression: resolved → unresolved · 2.4.0"} {
 		if !strings.Contains(task.Text, s) {
 			t.Errorf("the regression's task does not say %q:\n%s", s, task.Text)
 		}
@@ -531,6 +543,7 @@ func TestARegressionWithNoDateNorReleaseComesBackAgain(t *testing.T) {
 	tr.set(is, "first_release", nil)
 	tr.set(is, "last_release", nil)
 	seen := func(at time.Time) { tr.set(is, "last_seen", at.Format(time.RFC3339)) }
+	tr.resolved(is, made.Add(30*time.Minute))
 	seen(made.Add(time.Hour))
 	w.now = made.Add(2 * time.Hour)
 	w.pass(10 * time.Minute)
@@ -641,7 +654,7 @@ func TestARegressionOutOfAFullListIsTheSameWhenItShowsAgain(t *testing.T) {
 		tr.set(is, "last_release", nil)
 		return is
 	}
-	regressed()
+	tr.resolved(regressed(), made.Add(30*time.Minute))
 	w.now = made.Add(time.Hour)
 	w.pass(10 * time.Minute)
 	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
@@ -688,6 +701,11 @@ func TestARegressionResolvedOutOfAFullListIsAnotherWhenItComesBack(t *testing.T)
 			is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
 			tr.set(is, "substatus", "regressed")
 			tr.set(is, "last_release", nil)
+			if apart {
+				tr.resolved(is, made.Add(30*time.Minute))
+			} else {
+				tr.set(is, "activity", []map[string]any{{"type": "set_resolved", "dateCreated": made.Add(30 * time.Minute).Format(time.RFC3339)}})
+			}
 			w.now = made.Add(time.Hour)
 			w.pass(10 * time.Minute)
 			if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
@@ -725,5 +743,192 @@ func TestARegressionResolvedOutOfAFullListIsAnotherWhenItComesBack(t *testing.T)
 				t.Fatalf("runs = %v, want still two regressions", outcomes(runs))
 			}
 		})
+	}
+}
+
+// An error that comes back with a peak of events makes its regression's investigation, and the peak is no burst too:
+// what set the guard off for an error in the last day is still being looked into.
+func TestAnErrorThatComesBackWithAPeakIsNoBurstToo(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 5)
+	is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 100)
+	// A day of no events: kamar keeps its counts as it looks.
+	w.now = made.Add(time.Minute)
+	for range 25 {
+		w.pass(time.Hour)
+	}
+	// It came back minutes ago, with a peak of events.
+	tr.set(is, "last_regression", w.now.Add(-5*time.Minute).Format(time.RFC3339))
+	tr.set(is, "count", 130)
+	w.pass(30 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+		t.Fatalf("runs = %v, want the regression", outcomes(runs))
+	}
+	for range 4 {
+		tr.set(is, "count", is["count"].(int)+40)
+		w.pass(30 * time.Minute)
+	}
+	if runs := w.runs(g.ID); len(runs) != 1 || len(w.tasks()) != 1 {
+		t.Fatalf("runs = %v, %d tasks; want the regression alone", outcomes(runs), len(w.tasks()))
+	}
+}
+
+// An error that came back and was resolved while kamar did not look, as when it was stopped, is no regression to
+// investigate: the tracker still says when it last came back, but it is resolved, or silenced.
+func TestAResolvedOrSilencedErrorThatCameBackIsNoRegression(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 5)
+	is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
+	w.now = made.Add(time.Minute)
+	w.pass(time.Hour)
+	for _, status := range []string{"resolved", "resolved_next", "silenced", "ignored"} {
+		tr.set(is, "last_regression", w.now.Add(-30*time.Minute).Format(time.RFC3339))
+		tr.set(is, "status", status)
+		w.pass(time.Hour)
+		if runs := w.runs(g.ID); len(runs) != 0 {
+			t.Fatalf("%s: runs = %v, want none", status, outcomes(runs))
+		}
+	}
+	// Open again, it came back: that one is.
+	tr.set(is, "status", "open")
+	tr.set(is, "last_regression", w.now.Add(-time.Minute).Format(time.RFC3339))
+	w.pass(time.Hour)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+		t.Fatalf("runs = %v, want the regression", outcomes(runs))
+	}
+}
+
+// A guard made before kamar looked for errors that come back looks for them since kamar first did: what came back
+// before is no news.
+func TestAGuardOfBeforeLooksForRegressionsFromWhenKamarDid(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 5)
+	since := made.Add(30 * 24 * time.Hour)
+	if err := w.store.SetFlag(watchingFlag(g.ID), since.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
+	tr.set(is, "last_regression", since.Add(-Day).Format(time.RFC3339))
+	w.now = since.Add(time.Minute)
+	w.pass(time.Hour)
+	if runs := w.runs(g.ID); len(runs) != 0 {
+		t.Fatalf("a regression from before kamar looked went off: %v", outcomes(runs))
+	}
+	tr.set(is, "last_regression", w.now.Format(time.RFC3339))
+	w.pass(time.Hour)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+		t.Fatalf("runs = %v, want the regression since", outcomes(runs))
+	}
+}
+
+// An error that came back with no date but in a release is one regression for as long as it stays regressed, however
+// many releases it happens in after.
+func TestARegressionWithAReleaseButNoDateIsOneAcrossDeploys(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 5)
+	is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
+	tr.set(is, "substatus", "regressed")
+	tr.resolved(is, made.Add(30*time.Minute))
+	w.now = made.Add(time.Hour)
+	for i, release := range []string{"2.4.0", "2.4.1", "2.5.0", "2.5.1"} {
+		tr.set(is, "last_release", release)
+		tr.set(is, "last_seen", w.now.Add(-time.Minute).Format(time.RFC3339))
+		w.pass(Day)
+		if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+			t.Fatalf("after deploy %d: runs = %v, want the one regression", i+1, outcomes(runs))
+		}
+	}
+}
+
+// An error the tracker says came back, with no date, when the guard is made came back before it: no investigation.
+// Once kamar sees it end, coming back is a regression, even for a tracker that keeps no history.
+func TestARegressionWithNoDateFromBeforeTheGuardIsNotInvestigated(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 5)
+	is := tr.add(5, "ValueError: totals", made.Add(-30*24*time.Hour), 40)
+	tr.set(is, "substatus", "regressed")
+	tr.set(is, "last_release", nil)
+	w.now = made.Add(time.Minute)
+	for range 3 {
+		w.pass(time.Hour)
+	}
+	if runs := w.runs(g.ID); len(runs) != 0 {
+		t.Fatalf("a regression from before the guard went off: %v", outcomes(runs))
+	}
+	tr.set(is, "substatus", nil)
+	tr.set(is, "status", "resolved")
+	w.pass(time.Hour)
+	tr.set(is, "substatus", "regressed")
+	tr.set(is, "status", "open")
+	w.pass(time.Hour)
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
+		t.Fatalf("runs = %v, want the regression after kamar saw it end", outcomes(runs))
+	}
+}
+
+// An error told to a running task's agent that kamar took back, on a pass that stopped before it made the error's own
+// investigation, is not lost: the next pass makes it.
+func TestAnErrorTakenBackFromTheAgentOnAPassThatStoppedIsNotLost(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Auto, 3)
+	tr.add(1, "ConnectionError: db", made.Add(time.Minute), 3)
+	w.now = made.Add(2 * time.Minute)
+	w.pass(10 * time.Minute)
+	head := w.runs(g.ID)[0]
+	if err := w.store.Begin(head.Task, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Start(head.Task); err != nil {
+		t.Fatal(err)
+	}
+	tr.add(2, "TimeoutError: cache", made.Add(5*time.Minute), 5)
+	w.pass(10 * time.Minute)
+	added := w.runs(g.ID)[0]
+	var is incidentIssue
+	if err := json.Unmarshal([]byte(added.Data), &is); err != nil || added.Outcome != store.GuardAdded || is.Told == 0 {
+		t.Fatalf("the error told: %+v, %v", added, err)
+	}
+	if task := w.taskOf(head); task.Investigates == nil || len(task.Investigates.Also) != 1 || task.Investigates.Also[0].ID != "2" {
+		t.Fatalf("the running task investigates %+v, want the error told too", task.Investigates)
+	}
+	if err := w.store.Finish(head.Task, store.Done, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	// The pass that took it back stopped there.
+	if dropped, err := w.store.DropKamarMessage(is.Told); err != nil || !dropped {
+		t.Fatal(dropped, err)
+	}
+	w.pass(10 * time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 2 || runs[0].Key != "error:prod:2" || runs[0].Outcome != store.GuardTask || runs[0].Task == head.Task || len(w.tasks()) != 2 {
+		t.Fatalf("runs = %+v, %d tasks; want the error investigated apart", runs[0], len(w.tasks()))
+	}
+	if task := w.taskOf(head); task.Investigates == nil || len(task.Investigates.Also) != 0 {
+		t.Errorf("the first task still investigates %+v", task.Investigates)
+	}
+}
+
+// The task of an incident of several errors investigates each, so that what the user decides of it, kamar does on
+// all: those it was made with, and those that join it while it waits to run.
+func TestTheTaskOfAnIncidentInvestigatesEachOfItsErrors(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 1)
+	tr.add(7, "RateLimitError: embeddings", made.Add(time.Minute), 3)
+	tr.add(8, "EmbeddingTimeout: batch", made.Add(4*time.Minute), 3)
+	w.now = made.Add(5 * time.Minute)
+	w.pass(10 * time.Minute)
+	tr.add(9, "RetryError: indexing", made.Add(12*time.Minute), 3)
+	w.pass(10 * time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 3 || len(w.tasks()) != 1 {
+		t.Fatalf("runs = %v, %d tasks; want one incident", outcomes(runs), len(w.tasks()))
+	}
+	e := w.taskOf(runs[2]).Investigates
+	var ids []string
+	for _, one := range e.Each() {
+		ids = append(ids, one.Tracker+":"+one.ID)
+	}
+	if strings.Join(ids, " ") != "prod:7 prod:8 prod:9" {
+		t.Fatalf("the task investigates %v", ids)
 	}
 }

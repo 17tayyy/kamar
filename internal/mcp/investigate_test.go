@@ -323,3 +323,51 @@ func TestWhatKamarDoesWithAnErrorIsInTheUsersLanguage(t *testing.T) {
 		t.Errorf("closed = %q", r.Closed)
 	}
 }
+
+// What the user picks of the report of an incident of several errors, kamar does on each: it resolves them all, or
+// comments the report on each and once on each issue of Linear linked to them.
+func TestClosingAnIncidentOfSeveralErrorsDoesItOnEach(t *testing.T) {
+	for _, c := range []struct {
+		option string
+		want   []string
+		linear []string
+	}{
+		{"1", []string{`POST /api/0/issues/17/status {"status":"resolved"}`, `POST /api/0/issues/18/status {"status":"resolved"}`,
+			`POST /api/0/issues/19/status {"status":"resolved"}`}, nil},
+		{"2", []string{"POST /api/0/issues/17/comments/", "POST /api/0/issues/18/comments/", "POST /api/0/issues/19/comments/"},
+			[]string{"ENG-12", "ENG-13"}},
+	} {
+		s, tr, linear := investigating(t, config.TrackerOther)
+		d := closing
+		d.Options = []factory.Option{{Label: "Resolve them", Do: factory.DoResolve}, {Label: "Comment the report", Do: factory.DoComment},
+			{Label: "Nothing more", Do: factory.DoNothing}}
+		id := investigation(t, s, d, config.TrackerOther)
+		for _, e := range []store.TrackedError{{Tracker: "prod", Kind: config.TrackerOther, ID: "18", Linear: "ENG-12"},
+			{Tracker: "prod", Kind: config.TrackerOther, ID: "19", Linear: "ENG-13"}} {
+			if err := s.Store.AlsoInvestigates(id, e, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out map[string]any
+		callOK(t, s, "answer_task", `{"id":"`+id+`","option":`+c.option+`}`, &out)
+		got := tr.requests()
+		if len(got) != len(c.want) {
+			t.Fatalf("option %s: the tracker was asked %v", c.option, got)
+		}
+		for i, want := range c.want {
+			if !strings.HasPrefix(got[i], want) {
+				t.Errorf("option %s: request %d is %q, want %q", c.option, i, got[i], want)
+			}
+		}
+		var issues []string
+		for _, l := range *linear {
+			issues = append(issues, strings.SplitN(l, ":", 2)[0])
+		}
+		if strings.Join(issues, " ") != strings.Join(c.linear, " ") {
+			t.Errorf("option %s: Linear got %v", c.option, issues)
+		}
+		if _, r := closed(t, s, id); !strings.Contains(r.Closed, "issue 19") {
+			t.Errorf("option %s: closed = %q", c.option, r.Closed)
+		}
+	}
+}

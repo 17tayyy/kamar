@@ -42,8 +42,15 @@ type trigger struct {
 }
 
 // regressedFlag is the flag that keeps since when kamar sees an error of a guard regressed with no pause, for a tracker
-// that does not say when it came back nor in which release.
+// that does not say when it came back.
 func regressedFlag(guard, id string) string { return "guard-regressed:" + guard + ":" + id }
+
+// watchingFlag is the flag that keeps since when a guard made before kamar looked for errors that come back looks for
+// them.
+func watchingFlag(guard string) string { return "guard-watching:" + guard }
+
+// ended is the value of a regressedFlag of an error kamar saw stop being regressed.
+const ended = "ended"
 
 // unseen marks the value of a regressedFlag of an error kamar lost sight of in a full list since: whether it was resolved
 // meanwhile, only the tracker's history of it says.
@@ -130,11 +137,16 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 }
 
 // triggers are the issues that set g off at now, in the order the tracker saw what did: new errors, errors that came
-// back after they were resolved, and open errors that burst.
+// back after they were resolved, and open errors that burst. An error resolved or silenced in the tracker sets nothing
+// off, nor does one that came back before the guard looked for errors that come back.
 func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTracker, token string, issues []Issue, now time.Time) ([]trigger, error) {
 	var out []trigger
+	watching, err := r.watching(g)
+	if err != nil {
+		return nil, err
+	}
 	// spans are when kamar first saw regressed, with no pause since, the errors the tracker says came back without
-	// saying when nor in which release; still, those it sees so now.
+	// saying when; still, those it sees so now.
 	spans, err := r.Store.FlagsWith(regressedFlag(g.ID, ""))
 	if err != nil {
 		return nil, err
@@ -143,29 +155,17 @@ func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTrac
 	for _, is := range issues {
 		id := ref(t, is.ID)
 		listed[id] = true
-		if is.Regressed && is.RegressedAt.IsZero() && is.LastRelease == "" {
-			span, ok := spans[id]
-			if !ok {
-				span = stamp(now)
-				if err := r.Store.SetFlag(regressedFlag(g.ID, id), span); err != nil {
-					return nil, err
-				}
-			} else if before, lost := strings.CutSuffix(span, unseen); lost {
-				// Out of sight it may have been resolved and come back: then it is another regression, from now.
-				span = before
-				since, _ := time.Parse(time.RFC3339, span)
-				s := sentry{t: t, token: token, http: r.HTTP}
-				// When kamar cannot read its history, the flag stays marked, for the next pass to read it again.
-				if resolved, err := s.resolvedSince(ctx, is.ID, since); err == nil {
-					if resolved {
-						span = stamp(now)
-					}
-					if err := r.Store.SetFlag(regressedFlag(g.ID, id), span); err != nil {
-						return nil, err
-					}
-				}
+		quiet := is.Status == "resolved" || is.Status == "resolved_next" || is.Status == "ignored" || is.Status == "silenced"
+		if is.Regressed && is.RegressedAt.IsZero() && !quiet {
+			span, ok, err := r.span(ctx, g, t, token, is, spans[id], watching, now)
+			if err != nil {
+				return nil, err
 			}
-			spans[id] = span
+			if ok {
+				spans[id] = span
+			} else {
+				delete(spans, id)
+			}
 			still[id] = true
 		}
 		key := "error:" + id
@@ -179,6 +179,9 @@ func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTrac
 				continue
 			}
 		}
+		if quiet {
+			continue
+		}
 		last, ran, err := r.Store.LastGuardRunOf(g.ID, id, "")
 		if err != nil {
 			return nil, err
@@ -186,17 +189,14 @@ func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTrac
 		if is.Regressed {
 			when, at := is.RegressedAt, stamp(is.RegressedAt)
 			if when.IsZero() {
-				// The tracker does not say when: the release it came back in tells one coming back from another.
-				when, at = is.LastSeen, is.LastRelease
-				if at == "" {
-					// Nor in which release: it is one regression from when kamar first saw it regressed for as long
-					// as kamar sees it so without a pause, and another once it came back after one.
-					at = spans[id]
-					when, _ = time.Parse(time.RFC3339, at)
-				}
+				// The tracker does not say when, and the release of its last event changes with each deploy: it is one
+				// regression from when kamar first saw it regressed for as long as kamar sees it so without a pause,
+				// and another once it came back after one.
+				at = spans[id]
+				when, _ = time.Parse(time.RFC3339, at)
 			}
 			key := "regression:" + id + "@" + at
-			if !when.IsZero() && !when.Before(g.Created) && (!ran || last.At.Before(when)) {
+			if !when.IsZero() && !when.Before(watching) && (!ran || last.At.Before(when)) {
 				seen, err := r.Store.GuardSaw(g.ID, key)
 				if err != nil {
 					return nil, err
@@ -207,7 +207,9 @@ func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTrac
 				}
 			}
 		}
-		if is.Status == "resolved" || is.Status == "resolved_next" || is.Status == "ignored" || is.Status == "silenced" {
+		if ran && now.Sub(last.At) < Day {
+			// What set the guard off for it in the last day, such as its regression or a burst, is still being looked
+			// into: the peak of events that came with it is no other burst.
 			continue
 		}
 		hour, day, burst, err := r.burst(g, id, is.Count, now)
@@ -217,22 +219,18 @@ func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTrac
 		if !burst {
 			continue
 		}
-		if b, ok, err := r.Store.LastGuardRunOf(g.ID, id, store.CauseBurst); err != nil {
-			return nil, err
-		} else if ok && now.Sub(b.At) < Day {
-			continue
-		}
 		out = append(out, trigger{incidentIssue{Issue: is, Cause: store.CauseBurst, LastHour: hour, DayBefore: day},
 			"burst:" + id + "@" + stamp(now), now})
 	}
 	for id, span := range spans {
 		// Its regression ended when the tracker lists it as not regressed any more, or leaves it out of a list that is
-		// not full, as a tracker that lists the errors nobody resolved does once it is resolved; coming back then is
-		// another regression. Left out of a full list, it may be regressed still, past the issues kamar reads, or
-		// resolved: kamar marks that it lost sight of it, for its history to say which once it shows again.
-		value := ""
+		// not full, as a tracker that lists the errors nobody resolved does once it is resolved: kamar keeps that it
+		// saw it end, and coming back then is another regression. Left out of a full list, it may be regressed still,
+		// past the issues kamar reads, or resolved: kamar marks that it lost sight of it, for its history to say which
+		// once it shows again.
+		value := ended
 		switch {
-		case still[id]:
+		case still[id] || span == ended:
 			continue
 		case !listed[id] && len(issues) >= pageSize:
 			if strings.HasSuffix(span, unseen) {
@@ -246,6 +244,57 @@ func (r *Runner) triggers(ctx context.Context, g store.Guard, t config.ErrorTrac
 	}
 	slices.SortStableFunc(out, func(a, b trigger) int { return a.when.Compare(b.when) })
 	return out, nil
+}
+
+// watching is since when g looks for errors that come back: since it was made or, for a guard made before kamar
+// looked for them, since kamar first did. What came back before is no news to the user.
+func (r *Runner) watching(g store.Guard) (time.Time, error) {
+	v, _, err := r.Store.Flag(watchingFlag(g.ID))
+	if err != nil {
+		return time.Time{}, err
+	}
+	if since, err := time.Parse(time.RFC3339, v); err == nil && since.After(g.Created) {
+		return since, nil
+	}
+	return g.Created, nil
+}
+
+// span is since when kamar takes is, which the tracker says came back without saying when, for regressed, as the flag
+// it keeps of it says, was: it is false when kamar cannot tell yet, and asks again on its next pass. Seen regressed for
+// the first time, it came back now when kamar saw it end, or when its history says it was resolved since kamar watches;
+// else it came back before kamar watched. Lost from sight, it came back again now when its history says it was
+// resolved meanwhile.
+func (r *Runner) span(ctx context.Context, g store.Guard, t config.ErrorTracker, token string, is Issue, was string, watching, now time.Time) (string, bool, error) {
+	id := ref(t, is.ID)
+	s := sentry{t: t, token: token, http: r.HTTP}
+	span := was
+	switch before, lost := strings.CutSuffix(was, unseen); {
+	case was == ended:
+		span = stamp(now)
+	case was == "":
+		resolved, err := s.resolvedSince(ctx, is.ID, watching)
+		if err != nil {
+			return "", false, nil
+		}
+		span = stamp(watching.Add(-time.Second))
+		if resolved {
+			span = stamp(now)
+		}
+	case lost:
+		since, _ := time.Parse(time.RFC3339, before)
+		resolved, err := s.resolvedSince(ctx, is.ID, since)
+		if err != nil {
+			// The flag stays marked, for the next pass to read its history again.
+			return before, true, nil
+		}
+		span = before
+		if resolved {
+			span = stamp(now)
+		}
+	default:
+		return span, true, nil
+	}
+	return span, true, r.Store.SetFlag(regressedFlag(g.ID, id), span)
 }
 
 // burst says whether an issue that has count events at now had more in its last hour than in the whole day before, and
@@ -364,6 +413,10 @@ func (r *Runner) join(g store.Guard, t config.ErrorTracker, name string, head st
 	if !reached {
 		return false, nil
 	}
+	// What the user decides of the incident's report, kamar does on it too.
+	if err := r.Store.AlsoInvestigates(task.ID, tracked(t, tr.Issue), true); err != nil {
+		return false, err
+	}
 	got, fresh, err := r.Store.JoinIncident(g, run, head)
 	if err != nil || !fresh {
 		return fresh, err
@@ -398,11 +451,16 @@ func (r *Runner) settleTold(g store.Guard, t config.ErrorTracker, source string,
 				// Its agent may read it yet.
 				continue
 			}
-			if dropped, err := r.Store.DropKamarMessage(is.Told); err != nil {
+			dropped, err := r.Store.DropKamarMessage(is.Told)
+			if err != nil {
 				return err
-			} else if !dropped {
-				// It read it just now.
-				read = true
+			}
+			if !dropped {
+				// Either the agent read it just now, or it is gone: kamar took it back on a pass that stopped before it
+				// made the error's own investigation, which it makes now.
+				if read, err = r.Store.KamarMessageDelivered(is.Told); err != nil {
+					return err
+				}
 			}
 		}
 		told := is.Told
@@ -413,6 +471,9 @@ func (r *Runner) settleTold(g store.Guard, t config.ErrorTracker, source string,
 				return err
 			}
 			continue
+		}
+		if err := r.Store.AlsoInvestigates(run.Task, tracked(t, is.Issue), false); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
 		task, err := r.incidentTask(source, g.Machine, t, []incidentIssue{is})
 		if err != nil {
@@ -493,6 +554,9 @@ func (r *Runner) incidentTask(source, machine string, t config.ErrorTracker, ite
 		return nil, err
 	}
 	task.Text = r.incidentText(t, items)
+	for _, is := range items[1:] {
+		task.Investigates.Also = append(task.Investigates.Also, tracked(t, is.Issue))
+	}
 	return task, nil
 }
 
@@ -518,9 +582,14 @@ func (s sentry) resolvedSince(ctx context.Context, id string, since time.Time) (
 	}
 	for _, e := range entries {
 		at, err := time.Parse(time.RFC3339, text(e, "at", "date", "dateCreated", "date_created", "created_at", "timestamp", "time"))
-		what := strings.ToLower(text(e, "type", "action", "kind", "event", "status"))
-		if err == nil && at.After(since) && strings.Contains(what, "resolved") && !strings.Contains(what, "unresolved") {
-			return true, nil
+		if err != nil || !at.After(since) {
+			continue
+		}
+		// Sentry says it in the kind of the entry, such as set_resolved_in_release; other trackers, in the state it went to.
+		for _, what := range []string{text(e, "type", "action", "kind", "event", "status"), text(e, "to")} {
+			if what = strings.ToLower(what); strings.Contains(what, "resolved") && !strings.Contains(what, "unresolved") {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
@@ -561,13 +630,24 @@ func historyLines(entries []map[string]any) []string {
 		when := text(e, "at", "date", "dateCreated", "date_created", "created_at", "timestamp", "time")
 		what := text(e, "type", "action", "kind", "event", "status")
 		var details []string
-		for _, keys := range [][]string{{"status", "substatus"}, {"version", "release", "in_release", "inRelease"},
-			{"text", "message", "note", "comment", "description"}, {"user", "actor", "by"}} {
-			for _, m := range []map[string]any{e, sub(e, "data"), sub(e, "release")} {
-				if d := text(m, keys...); d != "" && d != what && !slices.Contains(details, d) {
-					details = append(details, d)
-				}
+		add := func(d string) {
+			if d != "" && d != what && !slices.Contains(details, d) {
+				details = append(details, d)
 			}
+		}
+		// What changed, as trackers that are not Sentry say it: from one state to another.
+		if from, to := text(e, "from"), text(e, "to"); from != "" || to != "" {
+			add(cmp.Or(from, "?") + " → " + cmp.Or(to, "?"))
+		}
+		for _, keys := range [][]string{{"status", "substatus"}, {"version", "release", "in_release", "inRelease"},
+			{"text", "message", "body", "note", "comment", "description"}, {"user", "actor", "by", "author"}} {
+			for _, m := range []map[string]any{e, sub(e, "data"), sub(e, "release")} {
+				add(text(m, keys...))
+			}
+		}
+		// Who did it, when the tracker says it as a person.
+		for _, k := range []string{"author", "user", "actor"} {
+			add(text(sub(e, k), "name", "username", "login", "email"))
 		}
 		if what == "" && len(details) == 0 {
 			continue

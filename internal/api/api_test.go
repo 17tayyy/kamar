@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -858,7 +859,7 @@ func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	if err != nil || !copied.ReportOnly || copied.WantsPR || len(copied.Gates) != 0 {
 		t.Errorf("the copy = %+v, %v", copied, err)
 	}
-	if copied.Investigates == nil || *copied.Investigates != *tracked {
+	if copied.Investigates == nil || !reflect.DeepEqual(*copied.Investigates, *tracked) {
 		t.Errorf("the copy of an error's investigation looks into %+v, not %+v", copied.Investigates, tracked)
 	}
 }

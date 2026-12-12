@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -106,6 +107,15 @@ type TrackedError struct {
 	Title     string `json:"title,omitempty"`
 	Linear    string `json:"linear,omitempty"`
 	LinearURL string `json:"linear_url,omitempty"`
+	// Also are the other issues of the same incident the task looks into with it, on which kamar does the same.
+	Also []TrackedError `json:"also,omitempty"`
+}
+
+// Each is the issue and the others of its incident, the first first.
+func (e TrackedError) Each() []TrackedError {
+	first := e
+	first.Also = nil
+	return append([]TrackedError{first}, e.Also...)
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -560,7 +570,11 @@ CREATE TABLE guard_counts (
 	count INTEGER NOT NULL
 );
 CREATE INDEX guard_counts_issue ON guard_counts(guard, issue, at);
-ALTER TABLE task_messages ADD COLUMN sender TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE task_messages ADD COLUMN sender TEXT NOT NULL DEFAULT '';
+UPDATE guard_runs SET issue = substr(key, 7), cause = 'new'
+	WHERE key LIKE 'error:%' AND issue = '' AND guard IN (SELECT id FROM guards WHERE kind = 'errors');
+INSERT OR IGNORE INTO flags (name, value, updated_at)
+	SELECT 'guard-watching:' || id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM guards WHERE kind = 'errors';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -1227,6 +1241,37 @@ func scan(row scanner) (Task, error) {
 }
 
 // trackedJSON is the column of the error a task looks into: empty for none.
+// AlsoInvestigates adds e to the issues the task id looks into, or, with add false, takes it out of them: an error that
+// joins the incident it investigates, or that kamar takes back from it.
+func (s *Store) AlsoInvestigates(id string, e TrackedError, add bool) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var data string
+	if err := tx.QueryRow(`SELECT investigates FROM tasks WHERE id = ?`, id).Scan(&data); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	var first TrackedError
+	if data == "" || json.Unmarshal([]byte(data), &first) != nil {
+		return nil
+	}
+	same := func(o TrackedError) bool { return o.Tracker == e.Tracker && o.ID == e.ID }
+	first.Also = slices.DeleteFunc(first.Also, same)
+	if add && !same(first) {
+		e.Also = nil
+		first.Also = append(first.Also, e)
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET investigates = ? WHERE id = ?`, trackedJSON(&first), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func trackedJSON(e *TrackedError) string {
 	if e == nil {
 		return ""
