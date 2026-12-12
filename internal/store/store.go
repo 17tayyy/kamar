@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -106,6 +107,15 @@ type TrackedError struct {
 	Title     string `json:"title,omitempty"`
 	Linear    string `json:"linear,omitempty"`
 	LinearURL string `json:"linear_url,omitempty"`
+	// Also are the other issues of the same incident the task looks into with it, on which kamar does the same.
+	Also []TrackedError `json:"also,omitempty"`
+}
+
+// Each is the issue and the others of its incident, the first first.
+func (e TrackedError) Each() []TrackedError {
+	first := e
+	first.Also = nil
+	return append([]TrackedError{first}, e.Also...)
 }
 
 // ErrNotFound marks a task the store does not have.
@@ -544,7 +554,27 @@ CREATE TABLE merge_checks (
 	asked_at TEXT NOT NULL
 );
 CREATE INDEX merge_checks_machine ON merge_checks(machine, done);`, `
-ALTER TABLE tasks ADD COLUMN investigates TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE tasks ADD COLUMN investigates TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE guard_runs ADD COLUMN incident TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN cause TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN issue TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN seen TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN data TEXT NOT NULL DEFAULT '';
+ALTER TABLE guard_runs ADD COLUMN tasked_at TEXT NOT NULL DEFAULT '';
+CREATE INDEX guard_runs_incident ON guard_runs(guard, incident);
+CREATE INDEX guard_runs_issue ON guard_runs(guard, issue);
+CREATE TABLE guard_counts (
+	guard TEXT NOT NULL,
+	issue TEXT NOT NULL,
+	at    TEXT NOT NULL,
+	count INTEGER NOT NULL
+);
+CREATE INDEX guard_counts_issue ON guard_counts(guard, issue, at);
+ALTER TABLE task_messages ADD COLUMN sender TEXT NOT NULL DEFAULT '';
+UPDATE guard_runs SET issue = substr(key, 7), cause = 'new'
+	WHERE key LIKE 'error:%' AND issue = '' AND guard IN (SELECT id FROM guards WHERE kind = 'errors');
+INSERT OR IGNORE INTO flags (name, value, updated_at)
+	SELECT 'guard-watching:' || id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM guards WHERE kind = 'errors';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -1210,6 +1240,37 @@ func scan(row scanner) (Task, error) {
 	return t, nil
 }
 
+// AlsoInvestigates adds e to the issues the task id looks into, or, with add false, takes it out of them: an error that
+// joins the incident it investigates, or that kamar takes back from it.
+func (s *Store) AlsoInvestigates(id string, e TrackedError, add bool) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var data string
+	if err := tx.QueryRow(`SELECT investigates FROM tasks WHERE id = ?`, id).Scan(&data); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	var first TrackedError
+	if data == "" || json.Unmarshal([]byte(data), &first) != nil {
+		return nil
+	}
+	same := func(o TrackedError) bool { return o.Tracker == e.Tracker && o.ID == e.ID }
+	first.Also = slices.DeleteFunc(first.Also, same)
+	if add && !same(first) {
+		e.Also = nil
+		first.Also = append(first.Also, e)
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET investigates = ? WHERE id = ?`, trackedJSON(&first), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // trackedJSON is the column of the error a task looks into: empty for none.
 func trackedJSON(e *TrackedError) string {
 	if e == nil {
@@ -1298,6 +1359,8 @@ type TaskMessage struct {
 	Text      string    `json:"text"`
 	At        time.Time `json:"at"`
 	Delivered time.Time `json:"delivered,omitzero"`
+	// Sender is "kamar" for what kamar itself told the agent, and empty for what the user said.
+	Sender string `json:"sender,omitempty"`
 }
 
 // SayToTask keeps what the user says to a running task's agent, for it to read while it works.
@@ -1309,6 +1372,44 @@ func (s *Store) SayToTask(id, text string) (TaskMessage, error) {
 	}
 	m.Seq, _ = res.LastInsertId()
 	return m, nil
+}
+
+// TellTaskForKamar keeps what kamar itself tells a running task's agent, for it to read while it works, as SayToTask
+// does what the user says; it does not count as the user's. It returns the message's number, and false when the task
+// was not running.
+func (s *Store) TellTaskForKamar(id, text string) (int64, bool, error) {
+	res, err := s.db.Exec(`INSERT INTO task_messages (task, text, at, sender) SELECT id, ?, ?, 'kamar' FROM tasks WHERE id = ? AND state = ?`,
+		text, stamp(time.Now()), id, Running)
+	if err != nil {
+		return 0, false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return 0, false, err
+	}
+	seq, err := res.LastInsertId()
+	return seq, err == nil, err
+}
+
+// KamarMessageDelivered says whether the agent read what kamar told it in message seq; a message that is gone counts
+// as not read.
+func (s *Store) KamarMessageDelivered(seq int64) (bool, error) {
+	var delivered string
+	err := s.db.QueryRow(`SELECT delivered FROM task_messages WHERE seq = ? AND sender = 'kamar'`, seq).Scan(&delivered)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return delivered != "", err
+}
+
+// DropKamarMessage removes what kamar told an agent in message seq, if the agent did not read it yet, and says
+// whether it did; once removed, no agent reads it.
+func (s *Store) DropKamarMessage(seq int64) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM task_messages WHERE seq = ? AND sender = 'kamar' AND delivered = ''`, seq)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // TakeMessages are what the user said to a task's agent and it has not read yet, which from now on it has.
@@ -1343,12 +1444,12 @@ func (s *Store) TakeMessages(id string) ([]string, error) {
 	return texts, tx.Commit()
 }
 
-// TaskMessages is everything the user said to a task's agent while it worked, in order.
+// TaskMessages is everything the user, and kamar itself, said to a task's agent while it worked, in order.
 func (s *Store) TaskMessages(id string) ([]TaskMessage, error) {
-	return many(s.db, `SELECT seq, text, at, delivered FROM task_messages WHERE task = ? ORDER BY seq`, func(row scanner) (TaskMessage, error) {
+	return many(s.db, `SELECT seq, text, at, delivered, sender FROM task_messages WHERE task = ? ORDER BY seq`, func(row scanner) (TaskMessage, error) {
 		var m TaskMessage
 		var at, delivered string
-		err := row.Scan(&m.Seq, &m.Text, &at, &delivered)
+		err := row.Scan(&m.Seq, &m.Text, &at, &delivered, &m.Sender)
 		m.At, m.Delivered = parse(at), parse(delivered)
 		return m, err
 	}, id)

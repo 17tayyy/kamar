@@ -40,18 +40,6 @@ func Method() string {
 	return strings.TrimSpace(text)
 }
 
-// investigation is the task that investigates an issue of tracker t, with token, for the repository source, on the
-// computer machine names: one that ends with its report and changes nothing. kamar reads the issue whole first, for
-// what the list of issues does not say; when it cannot, the task goes with what the list said.
-func (r *Runner) investigation(ctx context.Context, t config.ErrorTracker, token string, is Issue, source, machine string) (*store.Task, error) {
-	if whole, err := (sentry{t: t, token: token, http: r.HTTP}).Issue(ctx, is.ID); err == nil {
-		is = fill(whole, is)
-	} else if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return r.reportTask(source, machine, t, is)
-}
-
 // fill is the issue whole, with what only the list said.
 func fill(whole, listed Issue) Issue {
 	if whole.Title == "" {
@@ -77,14 +65,18 @@ func (r *Runner) reportTask(source, machine string, t config.ErrorTracker, is Is
 	cfg := r.config()
 	for _, rp := range cfg.Repos {
 		if rp.Source == source {
-			kind := cmp.Or(is.Kind, t.Kind, config.TrackerSentry)
+			e := tracked(t, is)
 			return &store.Task{Source: rp.Source, Base: rp.Base, Text: r.errorText(t, is), ReportOnly: true,
-				Machine: queue.MachineOf(cfg, machine),
-				Investigates: &store.TrackedError{Tracker: t.Name, Kind: kind, ID: is.ID, URL: is.URL, Title: clip(is.Title, 200),
-					Linear: is.Linear, LinearURL: is.LinearURL}}, nil
+				Machine: queue.MachineOf(cfg, machine), Investigates: &e}, nil
 		}
 	}
 	return nil, fix(FixGuard, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(source)))
+}
+
+// tracked is the issue is of tracker t, as a task that investigates it keeps it.
+func tracked(t config.ErrorTracker, is Issue) store.TrackedError {
+	return store.TrackedError{Tracker: t.Name, Kind: cmp.Or(is.Kind, t.Kind, config.TrackerSentry), ID: is.ID, URL: is.URL,
+		Title: clip(is.Title, 200), Linear: is.Linear, LinearURL: is.LinearURL}
 }
 
 // Investigate is the task that investigates the issue id of the error tracker of kamar.yaml called tracker, as kamar
@@ -241,6 +233,14 @@ func hintsOf(is Issue, es bool) []hint {
 // errorText is the task that investigates an error of tracker t, with the method of the skill investigate-error, and
 // ends with the decision on what kamar does with it.
 func (r *Runner) errorText(t config.ErrorTracker, is Issue) string {
+	return r.incidentText(t, []incidentIssue{{Issue: is, Cause: store.CauseNew}})
+}
+
+// incidentText is the task that investigates the errors of an incident of tracker t, as errorText does one: it is about
+// the first, says why it came, when it came back or bursts, and lists the rest, which came with it.
+func (r *Runner) incidentText(t config.ErrorTracker, items []incidentIssue) string {
+	head := items[0]
+	is := head.Issue
 	es := r.spanish()
 	var b strings.Builder
 	line := func(en, sp string, args ...any) {
@@ -250,7 +250,17 @@ func (r *Runner) errorText(t config.ErrorTracker, is Issue) string {
 			fmt.Fprintf(&b, en, args...)
 		}
 	}
-	line("Investigate the error «%s» from %s, without fixing it\n\n", "Investiga el error «%s» de %s, sin arreglarlo\n\n", clip(is.Title, 120), t.Name)
+	switch {
+	case len(items) > 1:
+		line("Investigate the errors «%s» and %d more from %s, which came together, without fixing them\n\n",
+			"Investiga los errores «%s» y %d más de %s, que llegaron juntos, sin arreglarlos\n\n", clip(is.Title, 120), len(items)-1, t.Name)
+	case head.Cause == store.CauseRegression:
+		line("Investigate the error «%s» from %s, which came back, without fixing it\n\n", "Investiga el error «%s» de %s, que ha vuelto, sin arreglarlo\n\n", clip(is.Title, 120), t.Name)
+	case head.Cause == store.CauseBurst:
+		line("Investigate the error «%s» from %s, which bursts, without fixing it\n\n", "Investiga el error «%s» de %s, que se ha disparado, sin arreglarlo\n\n", clip(is.Title, 120), t.Name)
+	default:
+		line("Investigate the error «%s» from %s, without fixing it\n\n", "Investiga el error «%s» de %s, sin arreglarlo\n\n", clip(is.Title, 120), t.Name)
+	}
 	line("%s saw this error:\n", "%s ha visto este error:\n", t.Name)
 	line("- Error: %s\n", "- Error: %s\n", is.Title)
 	if is.Culprit != "" {
@@ -302,6 +312,43 @@ func (r *Runner) errorText(t config.ErrorTracker, is Issue) string {
 	if is.URL != "" {
 		line("- Link: %s\n", "- Enlace: %s\n", is.URL)
 	}
+	switch head.Cause {
+	case store.CauseRegression:
+		line("\nIt is a regression: it was resolved", "\nEs una regresión: estaba resuelto")
+		if is.FixedIn != "" {
+			line(" in release %s", " en la release %s", is.FixedIn)
+		}
+		line(", and it came back", ", y ha vuelto")
+		if !is.RegressedAt.IsZero() {
+			line(" on %s", " el %s", stamp(is.RegressedAt))
+		}
+		if is.LastRelease != "" {
+			line(", in release %s", ", en la release %s", is.LastRelease)
+		}
+		b.WriteString(".\n")
+		if len(is.History) > 0 {
+			line("What its history in %s says changed then:\n", "Lo que dice su historial en %s que cambió entonces:\n", t.Name)
+			for _, h := range is.History {
+				b.WriteString("- " + h + "\n")
+			}
+		} else {
+			line("kamar could not read its history in %s: ask it, as below.\n", "kamar no ha podido leer su historial en %s: pídeselo como se dice abajo.\n", t.Name)
+		}
+	case store.CauseBurst:
+		line("\nIt is open and it bursts: %s in the last hour, more than the %d of the whole day before.\n",
+			"\nEstá abierto y se ha disparado: %s en la última hora, más que los %d de todo el día anterior.\n",
+			count(head.LastHour, "event", "events", "evento", "eventos", es), head.DayBefore)
+	}
+	if len(items) > 1 {
+		line("\n%s first saw these errors of the same repository close to it, each within %d minutes of another: kamar takes them "+
+			"for one incident, to investigate together. Say in your report which of them share its cause:\n",
+			"\n%s vio por primera vez estos errores del mismo repositorio cerca de él, cada uno a menos de %d minutos de otro: kamar "+
+				"los toma por un solo incidente, para investigarlos juntos. Di en tu informe cuáles comparten su causa:\n",
+			t.Name, int(IncidentWindow/time.Minute))
+		for _, o := range items[1:] {
+			b.WriteString(r.issueLine(o.Issue, es))
+		}
+	}
 	if hints := hintsOf(is, es); len(hints) > 0 {
 		line("\nWhat its data already point to, to check before anything else:\n", "\nA qué apuntan ya sus datos, para comprobarlo antes que nada:\n")
 		for _, h := range hints {
@@ -345,6 +392,41 @@ func (r *Runner) errorText(t config.ErrorTracker, is Issue) string {
 	return b.String()
 }
 
+// issueLine is an error of an incident, in a line of a list.
+func (r *Runner) issueLine(is Issue, es bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "- «%s»", clip(is.Title, 200))
+	if is.Culprit != "" {
+		fmt.Fprintf(&b, " (%s)", clip(is.Culprit, 200))
+	}
+	fmt.Fprintf(&b, ", %s", count(is.Count, "event", "events", "evento", "eventos", es))
+	if es {
+		fmt.Fprintf(&b, ", primera vez %s", stamp(is.FirstSeen))
+	} else {
+		fmt.Fprintf(&b, ", first seen %s", stamp(is.FirstSeen))
+	}
+	if is.URL != "" {
+		b.WriteString(": " + is.URL)
+	}
+	return b.String() + "\n"
+}
+
+// joinedText is what goes at the end of a task the user edited when another error of its incident joins it.
+func (r *Runner) joinedText(is Issue) string {
+	if r.spanish() {
+		return "\n\nOtro error del mismo incidente, para investigarlo con los demás:\n" + r.issueLine(is, true)
+	}
+	return "\n\nAnother error of the same incident, to investigate with the rest:\n" + r.issueLine(is, false)
+}
+
+// toldText is what kamar tells the agent of a running task when another error of its incident comes.
+func (r *Runner) toldText(is Issue) string {
+	if r.spanish() {
+		return "kamar: el tracker ha visto otro error del mismo incidente. Investígalo con los demás y di en tu informe si comparte su causa:\n" + r.issueLine(is, true)
+	}
+	return "kamar: the tracker saw another error of the same incident. Investigate it with the rest, and say in your report whether it shares their cause:\n" + r.issueLine(is, false)
+}
+
 // count is n with the word for one or for many, in English or in Spanish.
 func count(n int, one, many, uno, muchos string, es bool) string {
 	switch {
@@ -371,11 +453,30 @@ const maxComment = 20000
 // CloseError does on the error task investigates what the user picked of the decision its report ends with: do is
 // factory.DoComment, which leaves report as a comment on the error in its tracker and on its issue of Linear, or
 // factory.DoResolve, DoResolveNext or DoSilence, which set its state in the tracker. It says what it did.
+//
+// A task that investigates an incident of several errors does it on each, the first first; when one fails, it says what
+// it did before it, with the error.
 func (r *Runner) CloseError(ctx context.Context, task store.Task, report, do string) (string, error) {
-	e := task.Investigates
-	if e == nil {
+	if task.Investigates == nil {
 		return "", fmt.Errorf("task %s investigates no error of a tracker", task.ID)
 	}
+	var dids []string
+	linear := map[string]bool{}
+	for _, e := range task.Investigates.Each() {
+		did, err := r.closeOne(ctx, task, e, report, do, linear)
+		if did != "" {
+			dids = append(dids, did)
+		}
+		if err != nil {
+			return strings.Join(dids, "; "), err
+		}
+	}
+	return strings.Join(dids, "; "), nil
+}
+
+// closeOne does on the error e of task what CloseError does; linear are the issues of Linear it already commented on,
+// which it does not comment on again.
+func (r *Runner) closeOne(ctx context.Context, task store.Task, e store.TrackedError, report, do string, linear map[string]bool) (string, error) {
 	t, ok := r.config().Tracker(e.Tracker)
 	if !ok {
 		return "", fmt.Errorf("kamar.yaml no longer has the error tracker %q", e.Tracker)
@@ -409,9 +510,10 @@ func (r *Runner) CloseError(ctx context.Context, task store.Task, report, do str
 		if es {
 			did, notOn = fmt.Sprintf("comentó el informe en el issue %s de %s", e.ID, t.Name), "no en %s: %w"
 		}
-		if e.Linear == "" {
+		if e.Linear == "" || linear[e.Linear] {
 			return did, nil
 		}
+		linear[e.Linear] = true
 		if r.Linear == nil {
 			return did, fmt.Errorf(notOn, e.Linear, errors.New(map[bool]string{false: "kamar has no Linear key", true: "kamar no tiene clave de Linear"}[es]))
 		}

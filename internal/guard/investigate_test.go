@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -96,7 +97,7 @@ func TestANewErrorMakesATaskThatInvestigatesItWithTheTrackersDataAndTheMethod(t 
 		}
 		want := store.TrackedError{Tracker: "prod", Kind: config.TrackerOther, ID: "17", URL: url + "/issues/17", Title: "integrations.upstream_error",
 			Linear: "ENG-12", LinearURL: "https://linear.app/acme/issue/ENG-12"}
-		if task.Investigates == nil || *task.Investigates != want {
+		if task.Investigates == nil || !reflect.DeepEqual(*task.Investigates, want) {
 			t.Errorf("%q: it investigates %+v, want %+v", c.language, task.Investigates, want)
 		}
 		want2 := append(c.want, url+"/issues/17", url+"/api/0/issues/17/", "<method>\n"+Method()+"\n</method>", "QUESTION FOR THE USER",

@@ -341,9 +341,11 @@ func TestACIGuardThatOnlyTellsRunsNothingAgain(t *testing.T) {
 type fakeTracker struct {
 	mu     sync.Mutex
 	issues []map[string]any
-	// asked are the times kamar asked for its list of issues, and whole the paths of the issues it read whole.
-	asked []*http.Request
-	whole []string
+	// asked are the times kamar asked for its list of new issues, recent those it asked for the issues last seen latest,
+	// and whole the paths of the issues it read whole.
+	asked  []*http.Request
+	recent []*http.Request
+	whole  []string
 }
 
 func (f *fakeTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -354,7 +356,11 @@ func (f *fakeTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	f.asked = append(f.asked, r)
+	if r.URL.Query().Get("sort") == byFirstSeen {
+		f.asked = append(f.asked, r)
+	} else {
+		f.recent = append(f.recent, r)
+	}
 	if r.Header.Get("Authorization") != "Bearer sekret" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -369,7 +375,9 @@ func (f *fakeTracker) add(id string, seen time.Time) {
 		"count": "4", "permalink": "https://errors.example/issues/" + id, "firstSeen": seen, "lastSeen": seen}}, f.issues...)
 }
 
-func TestANewErrorMakesItsTaskOnceAndKeepsToTheCap(t *testing.T) {
+// Each new error far from the rest in time is an incident of its own, which makes its task once; past the cap, the
+// rest wait, and make their tasks the next day, before a new one.
+func TestANewErrorMakesItsTaskOnceAndWhatIsOverTheCapWaits(t *testing.T) {
 	w := newWorld(t)
 	tr := &fakeTracker{}
 	srv := httptest.NewServer(tr)
@@ -386,33 +394,36 @@ func TestANewErrorMakesItsTaskOnceAndKeepsToTheCap(t *testing.T) {
 	g = w.guard(g)
 	tr.add("old", g.Created.Add(-time.Hour))
 	for i := range 5 {
-		tr.add(fmt.Sprintf("e%d", i), g.Created.Add(time.Duration(i+1)*time.Second))
+		tr.add(fmt.Sprintf("e%d", i), g.Created.Add(time.Duration(i+1)*(IncidentWindow+5*time.Minute)))
 	}
-	w.now = g.Created.Add(time.Minute)
+	w.now = g.Created.Add(3 * time.Hour)
 	w.pass(time.Minute)
 	runs := w.runs(g.ID)
 	if len(runs) != 5 {
 		t.Fatalf("runs = %+v, want one for each new error", runs)
 	}
-	made := 0
+	outcomes := map[string]string{}
 	for _, r := range runs {
+		outcomes[r.Key] = r.Outcome
 		if r.Outcome == store.GuardTask {
-			made++
 			task, _ := w.store.Get(r.Task)
 			if task.Start != store.Ask || !strings.Contains(task.Text, "TypeError: "+strings.TrimPrefix(r.Key, "error:prod:")) ||
 				!strings.Contains(task.Text, "https://errors.example/issues/") {
 				t.Errorf("task = %+v", task)
 			}
-		} else if r.Outcome != store.GuardCapped {
-			t.Errorf("run = %+v", r)
 		}
 	}
-	if made != store.DefaultErrorsCap || len(w.tasks()) != store.DefaultErrorsCap {
-		t.Fatalf("made %d tasks, %d in all, want the cap of %d", made, len(w.tasks()), store.DefaultErrorsCap)
+	want := map[string]string{"error:prod:e0": store.GuardTask, "error:prod:e1": store.GuardTask, "error:prod:e2": store.GuardTask,
+		"error:prod:e3": store.GuardWaiting, "error:prod:e4": store.GuardWaiting}
+	if fmt.Sprint(outcomes) != fmt.Sprint(want) || len(w.tasks()) != store.DefaultErrorsCap {
+		t.Fatalf("outcomes = %v, %d tasks; want the cap of %d and the rest waiting", outcomes, len(w.tasks()), store.DefaultErrorsCap)
 	}
 	q := tr.asked[0].URL.Query()
 	if q.Get("sort") != "first_seen" || q.Get("query") != "is:unresolved" || q.Get("project") != "7" || q.Get("environment") != "production" {
 		t.Errorf("asked %s", tr.asked[0].URL)
+	}
+	if q := tr.recent[0].URL.Query(); q.Get("sort") != "last_seen" || q.Get("query") != "is:unresolved" || q.Get("project") != "7" {
+		t.Errorf("asked for the errors last seen latest with %s", tr.recent[0].URL)
 	}
 	w.pass(time.Minute)
 	if len(tr.asked) != 1 {
@@ -423,12 +434,18 @@ func TestANewErrorMakesItsTaskOnceAndKeepsToTheCap(t *testing.T) {
 	if len(tr.asked) != 2 || len(w.runs(g.ID)) != 5 || len(w.tasks()) != store.DefaultErrorsCap {
 		t.Fatalf("the same errors went off again: %d runs, %d tasks", len(w.runs(g.ID)), len(w.tasks()))
 	}
-	// The next day a new error makes its task again.
+	// The next day, the errors that waited make their tasks, and then a new error makes its own.
 	w.now = w.now.Add(Day)
 	tr.add("e9", w.now.Add(-time.Minute))
 	w.pass(time.Minute)
-	if runs := w.runs(g.ID); runs[0].Outcome != store.GuardTask || runs[0].Key != "error:prod:e9" || len(w.tasks()) != store.DefaultErrorsCap+1 {
-		t.Fatalf("a new error the next day: %+v", runs[0])
+	runs = w.runs(g.ID)
+	if runs[0].Outcome != store.GuardTask || runs[0].Key != "error:prod:e9" || len(w.tasks()) != store.DefaultErrorsCap+3 {
+		t.Fatalf("a new error the next day: %+v, %d tasks", runs[0], len(w.tasks()))
+	}
+	for _, r := range runs {
+		if r.Outcome != store.GuardTask || r.Task == "" {
+			t.Errorf("%s: %s, want its task", r.Key, r.Outcome)
+		}
 	}
 }
 
