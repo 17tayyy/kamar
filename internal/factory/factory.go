@@ -410,6 +410,16 @@ func (r Report) Verified() (verified, minors string) {
 	return verified, minors
 }
 
+// Proven is the round whose evidence map stands for the change as of the task's last round: that round, or, when it is
+// the one at the minor findings, which neither gives a map nor has one checked, the round the reviewer approved.
+func (r Report) Proven() Round {
+	last, n := r.Last(), len(r.Rounds)
+	if last.Minors && n >= 2 {
+		return r.Rounds[n-2]
+	}
+	return last
+}
+
 // minorsStand tells the agent at the minor findings of an approved change that the trial, the evidence and the maps
 // of the change the reviewer approved stand.
 const minorsStand = "\n\nThe trial of the change the reviewer approved, its evidence and its maps stand: do not try it end to end " +

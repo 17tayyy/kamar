@@ -175,6 +175,33 @@ func TestKamarMergesBySelfAPullRequestThatMeetsEveryCondition(t *testing.T) {
 	}
 }
 
+// minorsRound turns a report into one approved with a minor finding in its first round and closed by its round at the
+// minor findings, which, not tried again, gives no evidence map of its own.
+func minorsRound(r *factory.Report) {
+	first := r.Rounds[0]
+	first.Review = &factory.Review{Summary: "Does what it says.", Findings: []factory.Finding{{File: "retry.go", Severity: "minor", Problem: "a typo"}}}
+	r.Rounds = []factory.Round{first, {Number: 2, Minors: true, Gates: first.Gates, Review: &factory.Review{Summary: "The typo is fixed."}}}
+}
+
+func TestATaskApprovedWithMinorsMergesBySelfOnTheApprovedRoundsEvidence(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, minorsRound)
+	w.follow(t)
+	if len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
+		t.Fatalf("merged = %v, verdict = %+v", w.merged, w.verdict(t))
+	}
+
+	w = newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, func(r *factory.Report) {
+		minorsRound(r)
+		r.Rounds[0].Proofs[0].Files = nil
+	})
+	w.follow(t)
+	if v := w.verdict(t); len(w.merged) != 0 || v.Ready || len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissProofs}) {
+		t.Errorf("merged = %v, verdict = %+v, with the approved round's map lacking a proof", w.merged, v)
+	}
+}
+
 func TestEachConditionKeepsKamarFromMergingBySelf(t *testing.T) {
 	for _, c := range []struct {
 		name string

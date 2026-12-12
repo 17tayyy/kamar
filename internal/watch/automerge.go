@@ -157,7 +157,9 @@ func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, base s
 	if len(last.Gates) == 0 || !gates.Passed(last.Gates) {
 		miss(MissGates, "")
 	}
-	if len(last.Proofs) == 0 || len(last.Unproven) > 0 || slices.ContainsFunc(last.Proofs, func(pr factory.Proof) bool {
+	// The round at the minor findings is not tried again: the evidence map of the round the reviewer approved stands.
+	proven := rep.Proven()
+	if len(proven.Proofs) == 0 || len(proven.Unproven) > 0 || slices.ContainsFunc(proven.Proofs, func(pr factory.Proof) bool {
 		return pr.NotDone == "" && len(pr.Files) == 0
 	}) {
 		miss(MissProofs, "")
