@@ -521,8 +521,8 @@ func TestANewErrorOfAnIncidentWhoseTaskWaitsForTheUserIsInvestigatedApart(t *tes
 	}
 }
 
-// An error the tracker says came back, but neither when nor in which release, goes off once while it stays regressed,
-// and again when it comes back after that.
+// An error the tracker says came back, but neither when nor in which release, goes off once while kamar sees it
+// regressed with no pause, however long, and again when it comes back after it was resolved.
 func TestARegressionWithNoDateNorReleaseComesBackAgain(t *testing.T) {
 	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
 	w, tr, g := incidentWorld(t, made, store.Ask, 3)
@@ -537,8 +537,8 @@ func TestARegressionWithNoDateNorReleaseComesBackAgain(t *testing.T) {
 	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseRegression {
 		t.Fatalf("runs = %v, want the regression", outcomes(runs))
 	}
-	// It keeps happening the next days: the same regression.
-	for d := 1; d <= 3; d++ {
+	// It keeps happening, regressed, for three weeks: the same regression.
+	for d := 1; d <= 21; d++ {
 		w.now = made.Add(time.Duration(d)*Day + 2*time.Hour)
 		seen(w.now.Add(-time.Hour))
 		w.pass(10 * time.Minute)
@@ -546,11 +546,85 @@ func TestARegressionWithNoDateNorReleaseComesBackAgain(t *testing.T) {
 	if runs := w.runs(g.ID); len(runs) != 1 {
 		t.Fatalf("runs = %v, want one regression while it stays regressed", outcomes(runs))
 	}
-	// Resolved and back again two weeks later: another.
-	w.now = made.Add(14 * Day)
+	// Resolved, and back the next day: another.
+	tr.set(is, "substatus", nil)
+	tr.set(is, "status", "resolved")
+	w.now = w.now.Add(Day)
+	w.pass(10 * time.Minute)
+	tr.set(is, "substatus", "regressed")
+	tr.set(is, "status", "open")
+	w.now = w.now.Add(Day)
 	seen(w.now.Add(-time.Hour))
 	w.pass(10 * time.Minute)
 	if runs := w.runs(g.ID); len(runs) != 2 || runs[0].Cause != store.CauseRegression || runs[0].Key == runs[1].Key {
 		t.Fatalf("runs = %+v, want a second regression", runs)
+	}
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 2 {
+		t.Fatalf("the second regression went off twice: %v", outcomes(runs))
+	}
+}
+
+// A new error that had already come back when kamar first saw it makes its investigation as new, and no regression
+// after it while it stays regressed.
+func TestANewErrorThatCameBackIsNoRegressionAfter(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Ask, 3)
+	is := tr.add(6, "IndexError: rows", made.Add(time.Minute), 3)
+	tr.set(is, "substatus", "regressed")
+	tr.set(is, "last_release", nil)
+	w.now = made.Add(5 * time.Minute)
+	for range 3 {
+		w.pass(time.Hour)
+	}
+	if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Cause != store.CauseNew {
+		t.Fatalf("runs = %v, want the new error alone", outcomes(runs))
+	}
+}
+
+// An error told to the agent of a running task that never reads it, as when its last turn already ended, is not lost:
+// while the task runs it stays added, and once the task ends it is taken back from the agent and investigated apart.
+func TestAnErrorTheRunningAgentNeverReadIsInvestigatedApart(t *testing.T) {
+	made := time.Date(2030, 5, 6, 9, 0, 0, 0, time.UTC)
+	w, tr, g := incidentWorld(t, made, store.Auto, 3)
+	tr.add(1, "ConnectionError: db", made.Add(time.Minute), 3)
+	w.now = made.Add(2 * time.Minute)
+	w.pass(10 * time.Minute)
+	head := w.runs(g.ID)[0]
+	if err := w.store.Begin(head.Task, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Start(head.Task); err != nil {
+		t.Fatal(err)
+	}
+	tr.add(2, "TimeoutError: cache", made.Add(5*time.Minute), 5)
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); len(runs) != 2 || runs[0].Outcome != store.GuardAdded || runs[0].Task != head.Task {
+		t.Fatalf("runs = %v, want the error told to the running task", outcomes(runs))
+	}
+	// Its reviewer and gates still run: the agent may read it yet.
+	w.pass(10 * time.Minute)
+	if runs := w.runs(g.ID); runs[0].Outcome != store.GuardAdded || len(w.tasks()) != 1 {
+		t.Fatalf("runs = %v, %d tasks, while the task runs", outcomes(runs), len(w.tasks()))
+	}
+	// It ends without its agent ever reading it.
+	if err := w.store.Finish(head.Task, store.Done, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(10 * time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 2 || runs[0].Key != "error:prod:2" || runs[0].Outcome != store.GuardTask || runs[0].Task == head.Task ||
+		runs[0].Incident != "error:prod:2" || len(w.tasks()) != 2 {
+		t.Fatalf("runs = %+v, %d tasks; want the error investigated apart", runs[0], len(w.tasks()))
+	}
+	if task := w.taskOf(runs[0]); !strings.Contains(task.Text, "«TimeoutError: cache» from prod") {
+		t.Errorf("its task:\n%s", task.Text)
+	}
+	if left, _ := w.store.TaskMessages(head.Task); len(left) != 0 {
+		t.Errorf("the message the agent never read is still there: %+v", left)
+	}
+	w.pass(10 * time.Minute)
+	if len(w.tasks()) != 2 {
+		t.Fatalf("it went off again: %d tasks", len(w.tasks()))
 	}
 }

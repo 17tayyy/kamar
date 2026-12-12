@@ -417,6 +417,44 @@ func (s *Store) WaitingIncidents(guard string) ([]GuardRun, error) {
 		scanGuardRun, guard, GuardWaiting)
 }
 
+// GuardToldRuns are the runs of a guard that joined a running task by telling its agent, in message Told of their Data,
+// and that kamar did not settle yet: whether the agent read it.
+func (s *Store) GuardToldRuns(guard string) ([]GuardRun, error) {
+	return many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE guard = ? AND outcome = ? AND data != '' AND json_valid(data)
+		AND COALESCE(json_extract(data, '$.told'), 0) > 0 ORDER BY seq`, scanGuardRun, guard, GuardAdded)
+}
+
+// SetGuardRunData rewrites what a run keeps to act on it later.
+func (s *Store) SetGuardRunData(seq int64, data string) error {
+	_, err := s.db.Exec(`UPDATE guard_runs SET data = ? WHERE seq = ?`, data, seq)
+	return err
+}
+
+// ReopenIncident makes a run that joined an incident the first of one of its own, as OpenIncident does a new one: it
+// makes task, or waits for the cap, and keeps data as what it acts on.
+func (s *Store) ReopenIncident(g Guard, run GuardRun, task Task, at, since time.Time, data string) (GuardRun, error) {
+	s.firing.Lock()
+	defer s.firing.Unlock()
+	made, err := s.GuardTasksSince(g.ID, run.Repo, since)
+	if err != nil {
+		return run, err
+	}
+	var waiting int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM guard_runs WHERE guard = ? AND repo = ? AND outcome = ?`, g.ID, run.Repo, GuardWaiting).Scan(&waiting); err != nil {
+		return run, err
+	}
+	run.Incident, run.Data, run.Task, run.TaskedAt, run.Outcome = run.Key, data, "", time.Time{}, GuardWaiting
+	if made < g.Cap && waiting == 0 {
+		if run.Task, err = s.addGuardTask(g, task); err != nil {
+			return run, err
+		}
+		run.Outcome, run.TaskedAt = GuardTask, at.UTC().Truncate(time.Second)
+	}
+	_, err = s.db.Exec(`UPDATE guard_runs SET incident = ?, outcome = ?, task = ?, tasked_at = ?, data = ? WHERE seq = ?`,
+		run.Incident, run.Outcome, run.Task, stampOrNone(run.TaskedAt), run.Data, run.Seq)
+	return run, err
+}
+
 // GuardWaitingRuns are the runs of a guard that wait for its cap, in the order it makes their tasks.
 func (s *Store) GuardWaitingRuns(guard string) ([]GuardRun, error) {
 	return many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE guard = ? AND outcome = ? ORDER BY seq`, scanGuardRun, guard, GuardWaiting)

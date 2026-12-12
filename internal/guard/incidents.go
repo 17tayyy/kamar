@@ -20,10 +20,6 @@ import (
 // incident, which one investigation looks into: each within this of another of the incident.
 const IncidentWindow = 15 * time.Minute
 
-// RegressedFor is how long an error that came back stays regressed in a tracker that says neither when nor in which
-// release: within it, kamar takes it for the same regression.
-const RegressedFor = 7 * Day
-
 // MinBurst is the fewest events in an hour that make an open error a burst, however few it had the day before.
 const MinBurst = 10
 
@@ -34,6 +30,8 @@ type incidentIssue struct {
 	Cause     string `json:"cause"`
 	LastHour  int    `json:"last_hour,omitempty"`
 	DayBefore int    `json:"day_before,omitempty"`
+	// Told is the message that told it to the agent of its incident's running task, until kamar knows the agent read it.
+	Told int64 `json:"told,omitempty"`
 }
 
 // trigger is an issue that sets an errors guard off now, by its key, and when the tracker saw what set it off.
@@ -42,6 +40,10 @@ type trigger struct {
 	key  string
 	when time.Time
 }
+
+// regressedFlag is the flag that keeps since when kamar sees an error of a guard regressed with no pause, for a tracker
+// that does not say when it came back nor in which release.
+func regressedFlag(guard, id string) string { return "guard-regressed:" + guard + ":" + id }
 
 // ref is an issue of tracker t as the store keeps it, "tracker:id".
 func ref(t config.ErrorTracker, id string) string { return t.Name + ":" + id }
@@ -109,6 +111,9 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 		// It is not kept: once the plan allows it, what set the guard off makes its task.
 		return nil
 	}
+	if err := r.settleTold(g, t, source, now); err != nil {
+		return err
+	}
 	if err := r.startWaiting(g, t, source, now); err != nil {
 		return err
 	}
@@ -124,8 +129,32 @@ func (r *Runner) newErrors(ctx context.Context, g store.Guard, now time.Time) er
 // back after they were resolved, and open errors that burst.
 func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, now time.Time) ([]trigger, error) {
 	var out []trigger
+	// spans are when kamar first saw regressed, with no pause since, the errors the tracker says came back without
+	// saying when nor in which release; still, those it sees so now.
+	spans, err := r.Store.FlagsWith(regressedFlag(g.ID, ""))
+	if err != nil {
+		return nil, err
+	}
+	still := map[string]bool{}
+	defer func() {
+		for id := range spans {
+			if !still[id] {
+				// Resolved, or not regressed any more: when it comes back, it is another regression.
+				_ = r.Store.SetFlag(regressedFlag(g.ID, id), "")
+			}
+		}
+	}()
 	for _, is := range issues {
 		id := ref(t, is.ID)
+		if is.Regressed && is.RegressedAt.IsZero() && is.LastRelease == "" {
+			if _, ok := spans[id]; !ok {
+				spans[id] = stamp(now)
+				if err := r.Store.SetFlag(regressedFlag(g.ID, id), spans[id]); err != nil {
+					return nil, err
+				}
+			}
+			still[id] = true
+		}
 		key := "error:" + id
 		if !is.FirstSeen.Before(g.Created) {
 			seen, err := r.Store.GuardSaw(g.ID, key)
@@ -144,18 +173,13 @@ func (r *Runner) triggers(g store.Guard, t config.ErrorTracker, issues []Issue, 
 		if is.Regressed {
 			when, at := is.RegressedAt, stamp(is.RegressedAt)
 			if when.IsZero() {
-				// The tracker does not say when: the release it came back in tells one coming back from another, and
-				// without one, the day it was last seen does, so that each time it comes back after its last run of
-				// the guard goes off again.
+				// The tracker does not say when: the release it came back in tells one coming back from another.
 				when, at = is.LastSeen, is.LastRelease
 				if at == "" {
-					at = is.LastSeen.UTC().Format(time.DateOnly)
-					// An error the tracker keeps as regressed while it happens is one regression, not one a day.
-					if back, ok, err := r.Store.LastGuardRunOf(g.ID, id, store.CauseRegression); err != nil {
-						return nil, err
-					} else if ok && now.Sub(back.At) < RegressedFor {
-						when = time.Time{}
-					}
+					// Nor in which release: it is one regression from when kamar first saw it regressed for as long
+					// as kamar sees it so without a pause, and another once it came back after one.
+					at = spans[id]
+					when, _ = time.Parse(time.RFC3339, at)
 				}
 			}
 			key := "regression:" + id + "@" + at
@@ -297,10 +321,13 @@ func (r *Runner) join(g store.Guard, t config.ErrorTracker, name string, head st
 		}
 	}
 	if !reached {
-		// It runs, or it started since kamar read it: its agent reads it as it works.
-		if reached, err = r.Store.TellTaskForKamar(task.ID, r.toldText(tr.Issue)); err != nil {
+		// It runs, or it started since kamar read it: its agent reads it as it works, and until it does, the error is
+		// not settled (see settleTold).
+		if tr.Told, reached, err = r.Store.TellTaskForKamar(task.ID, r.toldText(tr.Issue)); err != nil {
 			return false, err
 		}
+		run = tr.run(t, name)
+		run.At = now
 	}
 	if !reached {
 		return false, nil
@@ -311,6 +338,62 @@ func (r *Runner) join(g store.Guard, t config.ErrorTracker, name string, head st
 	}
 	r.say("guard %s on %s added %s to task %s, of the same incident", g.Name, got.Repo, got.Subject, got.Task)
 	return true, nil
+}
+
+// settleTold settles the errors of g that joined a running task by telling its agent: once the agent read one, it is
+// in that investigation; one the task ended, or stopped running, without its agent reading it, is taken back from the
+// agent and makes an investigation of its own, as a new incident would.
+func (r *Runner) settleTold(g store.Guard, t config.ErrorTracker, source string, now time.Time) error {
+	runs, err := r.Store.GuardToldRuns(g.ID)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		var is incidentIssue
+		if err := json.Unmarshal([]byte(run.Data), &is); err != nil {
+			continue
+		}
+		read, err := r.Store.KamarMessageDelivered(is.Told)
+		if err != nil {
+			return err
+		}
+		if !read {
+			task, err := r.Store.Get(run.Task)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			if err == nil && task.State == store.Running {
+				// Its agent may read it yet.
+				continue
+			}
+			if dropped, err := r.Store.DropKamarMessage(is.Told); err != nil {
+				return err
+			} else if !dropped {
+				// It read it just now.
+				read = true
+			}
+		}
+		told := is.Told
+		is.Told = 0
+		data, _ := json.Marshal(is)
+		if read {
+			if err := r.Store.SetGuardRunData(run.Seq, string(data)); err != nil {
+				return err
+			}
+			continue
+		}
+		task, err := r.incidentTask(source, g.Machine, t, []incidentIssue{is})
+		if err != nil {
+			return err
+		}
+		got, err := r.Store.ReopenIncident(g, run, *task, now, now.Add(-Day), string(data))
+		if err != nil {
+			return err
+		}
+		r.say("guard %s on %s: the agent of task %s did not read %s (message %d), so it is an investigation of its own: %s",
+			g.Name, got.Repo, run.Task, got.Subject, told, got.Outcome)
+	}
+	return nil
 }
 
 // startWaiting makes the tasks of the incidents of g that wait for its cap, the oldest first, as long as the cap allows.

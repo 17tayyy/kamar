@@ -1328,10 +1328,36 @@ func (s *Store) SayToTask(id, text string) (TaskMessage, error) {
 }
 
 // TellTaskForKamar keeps what kamar itself tells a running task's agent, for it to read while it works, as SayToTask
-// does what the user says; it does not count as the user's. It says whether the task was running.
-func (s *Store) TellTaskForKamar(id, text string) (bool, error) {
+// does what the user says; it does not count as the user's. It returns the message's number, and false when the task
+// was not running.
+func (s *Store) TellTaskForKamar(id, text string) (int64, bool, error) {
 	res, err := s.db.Exec(`INSERT INTO task_messages (task, text, at, sender) SELECT id, ?, ?, 'kamar' FROM tasks WHERE id = ? AND state = ?`,
 		text, stamp(time.Now()), id, Running)
+	if err != nil {
+		return 0, false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return 0, false, err
+	}
+	seq, err := res.LastInsertId()
+	return seq, err == nil, err
+}
+
+// KamarMessageDelivered says whether the agent read what kamar told it in message seq; a message that is gone counts
+// as not read.
+func (s *Store) KamarMessageDelivered(seq int64) (bool, error) {
+	var delivered string
+	err := s.db.QueryRow(`SELECT delivered FROM task_messages WHERE seq = ? AND sender = 'kamar'`, seq).Scan(&delivered)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return delivered != "", err
+}
+
+// DropKamarMessage removes what kamar told an agent in message seq, if the agent did not read it yet, and says
+// whether it did; once removed, no agent reads it.
+func (s *Store) DropKamarMessage(seq int64) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM task_messages WHERE seq = ? AND sender = 'kamar' AND delivered = ''`, seq)
 	if err != nil {
 		return false, err
 	}
