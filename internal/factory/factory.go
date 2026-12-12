@@ -394,6 +394,38 @@ func (r Report) Last() Round {
 	return r.Rounds[len(r.Rounds)-1]
 }
 
+// Verified is what the agent says it ran to try the change end to end and what it saw, as of the task's last round.
+// When that round is the one at the minor findings, which does not try the change again, it is what the agent said in
+// the round the reviewer approved, and minors is what it says of the round at the minor findings, when it says
+// something else.
+func (r Report) Verified() (verified, minors string) {
+	last, n := r.Last(), len(r.Rounds)
+	if !last.Minors || n < 2 || r.Rounds[n-2].Verified == "" {
+		return last.Verified, ""
+	}
+	verified = r.Rounds[n-2].Verified
+	if last.Verified != verified {
+		minors = last.Verified
+	}
+	return verified, minors
+}
+
+// Proven is the round whose evidence map stands for the change as of the task's last round: that round, or, when it is
+// the one at the minor findings, which neither gives a map nor has one checked, the round the reviewer approved.
+func (r Report) Proven() Round {
+	last, n := r.Last(), len(r.Rounds)
+	if last.Minors && n >= 2 {
+		return r.Rounds[n-2]
+	}
+	return last
+}
+
+// minorsStand tells the agent at the minor findings of an approved change that the trial, the evidence and the maps
+// of the change the reviewer approved stand.
+const minorsStand = "\n\nThe trial of the change the reviewer approved, its evidence and its maps stand: do not try it end to end " +
+	"again, nor give an evidence map or a work map, in this round. Its \"Verified:\" line says how you checked what you " +
+	"changed in it.\n"
+
 // Usage is the Claude plan's usage as the latest run of the task, its agent's or its reviewer's, reported it.
 func (r Report) Usage() agent.Usage {
 	var u agent.Usage
@@ -767,11 +799,19 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if eerr != nil {
 			return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
 		}
-		if len(points) > 0 {
-			prompt += proofsAsk(points)
-		}
-		if len(todo) > 0 {
-			prompt += workAsk(todo)
+		if round.Minors {
+			// The change was approved with its trial, its evidence and its maps, which stand: this round neither tries
+			// it again nor gives them again.
+			if t.Verify != "" || len(points) > 0 || len(todo) > 0 {
+				prompt += minorsStand
+			}
+		} else {
+			if len(points) > 0 {
+				prompt += proofsAsk(points)
+			}
+			if len(todo) > 0 {
+				prompt += workAsk(todo)
+			}
 		}
 		prompt += evidenceNote(evidence)
 		if t.public {
@@ -909,7 +949,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			round.Gates = nil
 			return cutAt(round)
 		}
-		if gates.Passed(round.Gates) && t.Verify != "" && session != "" && !t.ReportOnly {
+		// The round at the minor findings is not tried again: the trial of the change the reviewer approved stands, and
+		// its review reads only what changed since.
+		if gates.Passed(round.Gates) && t.Verify != "" && session != "" && !t.ReportOnly && !round.Minors {
 			inFlight = &round
 			trial, _, moved, terr := f.trial(ctx, t, r.ID, round.Number, r.Worktree, session, evidence, points, todo)
 			lastInbox = false
@@ -958,10 +1000,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if !round.Tried {
 			keep(&round)
 		}
-		if len(points) > 0 {
+		// In the round at the minor findings the maps of the approved round stand: it keeps only those its agent gave
+		// anyway, which no point of its own leaves empty.
+		if len(points) > 0 && (!round.Minors || given != nil) {
 			round.Proofs = mapProofs(points, given, round, evidence)
 		}
-		if len(todo) > 0 {
+		if len(todo) > 0 && (!round.Minors || work.Map != nil) {
 			round.Work, round.Removes, round.RemovesNothing = mapWork(todo, work.Map, r.Worktree.Dir), work.Removes, work.Nothing
 		}
 		if !gates.Passed(round.Gates) {
@@ -983,9 +1027,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			end(round)
 			break
 		}
-		// What can be checked without judgement goes back to the agent before a reviewer reads the change.
-		round.Unproven = unproven(round.Proofs, round, evidence)
-		if len(todo) > 0 {
+		// What can be checked without judgement goes back to the agent before a reviewer reads the change; not in the
+		// round at the minor findings, which the evidence and the maps of the round the reviewer approved stand for.
+		if !round.Minors {
+			round.Unproven = unproven(round.Proofs, round, evidence)
+		}
+		if len(todo) > 0 && !round.Minors {
 			changed, cerr := r.Worktree.ChangedLines(ctx)
 			if cerr != nil {
 				if cutShort(ctx) {
@@ -1032,7 +1079,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if t.ReportOnly {
 			review, rerr = f.reviewReport(ctx, t, r.ID, r, told, round)
 		} else {
-			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round)
+			var approved string
+			if round.Minors {
+				// The round before is the one whose review approved the change.
+				approved = r.Last().Verified
+			}
+			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round, approved)
 		}
 		review.At = time.Now().UTC()
 		round.Review = &review
