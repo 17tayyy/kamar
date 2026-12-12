@@ -136,3 +136,14 @@ test("mergeLog grows a run read from where it was, replaces one read again, and 
   assert.equal(new Set(seqs).size, seqs.length);
   assert.deepEqual(next[2].events.slice(0, 2), first[2].events);
 });
+
+test("what kamar itself told a task's agent shows as kamar's, not as something the user said", () => {
+  const msgs = taskMessages(task, log(), {
+    running: true,
+    pending: [{ text: "And the docs", queued: "way" }],
+    told: ["kamar: the tracker saw another error of the same incident."],
+  });
+  const shapes = shape(msgs);
+  assert.deepEqual(shapes.slice(-2), ["note kamar:2:kamar: the tracker saw another error of the same incident.", "user text"]);
+  assert.equal(msgs.filter((m) => m.role === "user" && textOf(m).startsWith("kamar:")).length, 0);
+});

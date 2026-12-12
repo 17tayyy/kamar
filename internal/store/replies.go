@@ -54,7 +54,7 @@ func (s *Store) MessageCounts() (map[string]int, error) {
 		task string
 		n    int
 	}
-	all, err := many(s.db, `SELECT task, count(*) FROM task_messages GROUP BY task`, func(row scanner) (count, error) {
+	all, err := many(s.db, `SELECT task, count(*) FROM task_messages WHERE sender = '' GROUP BY task`, func(row scanner) (count, error) {
 		var c count
 		return c, row.Scan(&c.task, &c.n)
 	})

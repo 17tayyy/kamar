@@ -36,9 +36,11 @@ type happening struct {
 	// Waits and Lines are, in a summary, how many things wait for the user and the pull requests that merged alone.
 	Waits int
 	Lines []string
-	// Guard and Outcome are, for a guard that went off, its kind and what it did.
+	// Guard and Outcome are, for a guard that went off, its kind and what it did; Cause, for an errors guard, what set
+	// it off.
 	Guard   string
 	Outcome string
+	Cause   string
 	// release is, in a notice of a repository's next release, the release in short; Subject says why it tells.
 	release *releaseNotice
 }
@@ -126,6 +128,9 @@ var noticeTitles = map[string]map[string]string{
 		hGuard + ":errors": "New error · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
 		hGuard + ":flaky": "Green when run again", hGuard + ":task": "Kamar made the task to fix it", hGuard + ":ask": "Its task waits for your OK in the Inbox",
 		hGuard + ":capped": "No task: it made as many as it makes a day", hGuard + ":by": "by %s",
+		hGuard + ":errors:regression": "An error came back · %s", hGuard + ":errors:burst": "An error bursts · %s",
+		hGuard + ":waiting": "It waits for the cap: kamar investigates it once the cap allows",
+		hGuard + ":added":   "Added to the investigation of its incident",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
@@ -142,6 +147,9 @@ var noticeTitles = map[string]map[string]string{
 		hGuard + ":errors": "Error nuevo · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
 		hGuard + ":flaky": "Verde al relanzar", hGuard + ":task": "Kamar ha creado la tarea que lo arregla", hGuard + ":ask": "Su tarea espera tu OK en la Bandeja",
 		hGuard + ":capped": "Sin tarea: ya creó las de hoy", hGuard + ":by": "de %s",
+		hGuard + ":errors:regression": "Ha vuelto un error · %s", hGuard + ":errors:burst": "Se ha disparado un error · %s",
+		hGuard + ":waiting": "Espera al tope: kamar lo investiga cuando el tope lo permita",
+		hGuard + ":added":   "Añadido a la investigación de su incidente",
 	},
 }
 
@@ -627,11 +635,11 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 		return happening{}, false
 	}
 	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/?view=notices", Repo: r.Repo, Subject: r.Subject, Detail: r.Detail,
-		Guard: g.Kind, Outcome: r.Outcome, Recommended: r.Who}
+		Guard: g.Kind, Outcome: r.Outcome, Cause: r.Cause, Recommended: r.Who}
 	switch {
 	case r.Task != "":
 		h.URL = "/tasks/" + r.Task
-		if g.Start == store.Ask {
+		if g.Start == store.Ask && r.Outcome != store.GuardAdded {
 			h.Outcome = guardAsk
 		}
 	case g.Kind == store.GuardStale:
@@ -645,6 +653,9 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 // guardNotice is the title and body of a guard that went off, in the words of t.
 func (h happening) guardNotice(t map[string]string) (string, string) {
 	title := t[hGuard+":"+h.Guard+":"+h.Outcome]
+	if title == "" && h.Cause != "" {
+		title = t[hGuard+":"+h.Guard+":"+h.Cause]
+	}
 	if title == "" {
 		title = t[hGuard+":"+h.Guard]
 	}
