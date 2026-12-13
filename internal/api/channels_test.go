@@ -129,3 +129,20 @@ func TestWaitingTaskReachesTheWebhookWithItsQuestion(t *testing.T) {
 		t.Fatalf("the webhook got %v", got)
 	}
 }
+
+func TestWorkersHearTheSystemNotification(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.lookForNews(context.Background())
+	if code, body := k.do("POST", "/api/settings", `{"notify":{"desktop":{"on":true,"command":"true"}}}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	next := k.openStream("/api/events")
+	task := finish(t, k.s.Store, "Fix the login", store.Failed, false)
+	k.s.lookForNews(context.Background())
+	events := next(func(e Event) bool { return e.Type == "desktop" })
+	data, _ := json.Marshal(events[len(events)-1].Data)
+	if !strings.Contains(string(data), `"title":"Did not work out · api"`) || !strings.Contains(string(data), task.ID) {
+		t.Errorf("the workers heard %s", data)
+	}
+}

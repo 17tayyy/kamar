@@ -1,0 +1,49 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/remote"
+)
+
+func TestTheWorkerShowsEachSystemNotificationOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"changed\"}\n\n")
+		for range 2 {
+			fmt.Fprint(w, "data: {\"type\":\"desktop\",\"data\":{\"title\":\"Needs you · api\",\"body\":\"Pick one\",\"key\":\"task:1\"}}\n\n")
+		}
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	logf := filepath.Join(dir, "shown")
+	bin := filepath.Join(dir, "notifier")
+	os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> "+logf+"\n"), 0o755)
+	t.Setenv("KAMAR_NOTIFIER", bin)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go showNotices(ctx, remote.Client{Server: srv.URL}, func(string) {})
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, _ := os.ReadFile(logf); len(b) > 0 {
+			time.Sleep(200 * time.Millisecond)
+			b, _ = os.ReadFile(logf)
+			if got := strings.TrimSpace(string(b)); got != "Needs you · api|Pick one" {
+				t.Fatalf("the worker showed %q", got)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the worker showed nothing")
+}
