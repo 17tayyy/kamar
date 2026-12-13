@@ -41,18 +41,9 @@ func (s *Server) repoSource(ref string) (string, bool) {
 
 // listSecrets names a repository's secrets, without their values.
 func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
-	if s.Vault == nil {
-		reply(w, http.StatusOK, []vault.Secret{})
-		return
-	}
-	source, ok := s.repoSource(r.URL.Query().Get("repo"))
-	if !ok {
-		fail(w, http.StatusNotFound, errors.New("kamar does not follow that repository"))
-		return
-	}
-	list, err := s.Vault.List(source)
+	list, status, err := s.Secrets(r.URL.Query().Get("repo"))
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
+		fail(w, status, err)
 		return
 	}
 	reply(w, http.StatusOK, list)
@@ -70,27 +61,11 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if s.Vault == nil {
-		fail(w, http.StatusServiceUnavailable, errors.New("this kamar keeps no secrets"))
-		return
-	}
-	source, ok := s.repoSource(in.Repo)
-	if !ok {
-		fail(w, http.StatusNotFound, errors.New("kamar does not follow that repository"))
-		return
-	}
-	name := strings.TrimSpace(in.Name)
-	var err error
-	if in.Delete {
-		err = s.Vault.Delete(source, name)
-	} else {
-		err = s.Vault.Set(source, name, strings.TrimSpace(in.Value))
-	}
+	name, status, err := s.SetSecret(in.Repo, in.Name, in.Value, in.Delete)
 	if err != nil {
-		fail(w, http.StatusBadRequest, err)
+		fail(w, status, err)
 		return
 	}
-	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"name": name})
 }
 
@@ -104,25 +79,70 @@ func (s *Server) giveTaskSecret(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	t, err := s.Store.Get(r.PathValue("id"))
+	t, status, err := s.GiveTaskSecret(r.PathValue("id"), in.Name, in.Value)
 	if err != nil {
-		fail(w, http.StatusNotFound, err)
+		fail(w, status, err)
 		return
+	}
+	reply(w, http.StatusOK, map[string]any{"id": t.ID, "state": store.Queued})
+}
+
+// SetSecret keeps a secret of a repository, or forgets it, and says its name, or the HTTP status of what went wrong.
+func (s *Server) SetSecret(repo, name, value string, remove bool) (string, int, error) {
+	if s.Vault == nil {
+		return "", http.StatusServiceUnavailable, errors.New("this kamar keeps no secrets")
+	}
+	source, ok := s.repoSource(repo)
+	if !ok {
+		return "", http.StatusNotFound, errors.New("kamar does not follow that repository")
+	}
+	name = strings.TrimSpace(name)
+	var err error
+	if remove {
+		err = s.Vault.Delete(source, name)
+	} else {
+		err = s.Vault.Set(source, name, strings.TrimSpace(value))
+	}
+	if err != nil {
+		return "", http.StatusBadRequest, err
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	return name, http.StatusOK, nil
+}
+
+// Secrets names a repository's secrets, without their values.
+func (s *Server) Secrets(repo string) ([]vault.Secret, int, error) {
+	if s.Vault == nil {
+		return []vault.Secret{}, http.StatusOK, nil
+	}
+	source, ok := s.repoSource(repo)
+	if !ok {
+		return nil, http.StatusNotFound, errors.New("kamar does not follow that repository")
+	}
+	list, err := s.Vault.List(source)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	return list, http.StatusOK, nil
+}
+
+// GiveTaskSecret keeps the secret a task's agent asked for and has the task go on with it in its environment.
+func (s *Server) GiveTaskSecret(id, name, value string) (store.Task, int, error) {
+	t, err := s.Store.Get(id)
+	if err != nil {
+		return t, http.StatusNotFound, err
 	}
 	if s.Vault == nil {
-		fail(w, http.StatusServiceUnavailable, errors.New("this kamar keeps no secrets"))
-		return
+		return t, http.StatusServiceUnavailable, errors.New("this kamar keeps no secrets")
 	}
-	name := strings.TrimSpace(in.Name)
-	if err := s.Vault.Set(t.Source, name, strings.TrimSpace(in.Value)); err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
+	name = strings.TrimSpace(name)
+	if err := s.Vault.Set(t.Source, name, strings.TrimSpace(value)); err != nil {
+		return t, http.StatusBadRequest, err
 	}
 	note := "Kamar: the user stored the secret " + name + ". It is in your environment as $" + name + ": use it through the variable and never print it. Go on with the task."
 	if err := s.Store.Answer(t.ID, note); err != nil && !errors.Is(err, store.ErrNotFound) {
-		fail(w, http.StatusConflict, err)
-		return
+		return t, http.StatusConflict, err
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, map[string]any{"id": t.ID, "state": store.Queued})
+	return t, http.StatusOK, nil
 }

@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/vault"
+)
+
+const plantedValue = "sk-planted-7f3a91c2"
+
+// connectedWithAVault has this computer connected to a kamar server that keeps secrets and a "tracker" key, which
+// works only when it is "good-key".
+func connectedWithAVault(t *testing.T) (*store.Store, *vault.Vault, string) {
+	t.Helper()
+	path := workerHome(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	conf := config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api"}}})
+	server, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Close() })
+	v := &vault.Vault{DB: server.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
+	keyFile := filepath.Join(t.TempDir(), "tracker.key")
+	keys := map[string]api.Key{"tracker": {
+		File: func() (string, error) { return keyFile, nil },
+		Who: func(_ context.Context, key string) (string, error) {
+			if key != "good-key" {
+				return "", errors.New("unauthorized")
+			}
+			return "someone", nil
+		},
+	}}
+	srv := httptest.NewServer((&api.Server{Store: server, Data: t.TempDir(), Config: conf, Vault: v, Keys: keys,
+		Tools: &mcp.Server{Store: server, Config: conf}}).Handler())
+	t.Cleanup(srv.Close)
+	_, token, err := server.AddDevice("desk (worker)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return server, v, keyFile
+}
+
+func TestSecretsSetFromStdinReachTheServerAndAreNeverPrinted(t *testing.T) {
+	_, v, _ := connectedWithAVault(t)
+
+	out, err := executeIn(t, plantedValue+"\n", "secrets", "set", "/code/api", "API_TOKEN")
+	if err != nil || strings.Contains(out, plantedValue) {
+		t.Fatalf("secrets set = %v\n%s", err, out)
+	}
+	env, err := v.Env("/code/api")
+	if err != nil || env["API_TOKEN"] != plantedValue {
+		t.Fatalf("the server keeps %v, %v", env, err)
+	}
+	out, err = executeIn(t, "", "secrets", "list", "/code/api")
+	if err != nil || out != "API_TOKEN\n" {
+		t.Errorf("secrets list = %q, %v", out, err)
+	}
+	out, err = executeIn(t, "", "secrets", "remove", "/code/api", "API_TOKEN")
+	if err != nil || strings.Contains(out, plantedValue) {
+		t.Errorf("secrets remove = %v\n%s", err, out)
+	}
+	if env, _ := v.Env("/code/api"); len(env) != 0 {
+		t.Errorf("the server still keeps %v", env)
+	}
+	if out, err := executeIn(t, "\n", "secrets", "set", "/code/api", "EMPTY"); err == nil {
+		t.Errorf("an empty value was kept: %s", out)
+	}
+}
+
+func TestSecretsAndKeysAreNotTakenAsArguments(t *testing.T) {
+	_, v, keyFile := connectedWithAVault(t)
+	for _, args := range [][]string{
+		{"secrets", "set", "/code/api", "API_TOKEN", plantedValue},
+		{"secrets", "set", "/code/api", "API_TOKEN=" + plantedValue, plantedValue},
+		{"keys", "set", "tracker", plantedValue},
+		{"task", "secret", "abc123", "API_TOKEN", plantedValue},
+		{"secrets", "set", "/code/api", "API_TOKEN", "--value", plantedValue},
+	} {
+		out, err := executeIn(t, "", args...)
+		if err == nil {
+			t.Errorf("%v was accepted: %s", args, out)
+		}
+		if err != nil && strings.Contains(out+err.Error(), plantedValue) {
+			t.Errorf("%v printed the value: %s", args, out)
+		}
+	}
+	if env, _ := v.Env("/code/api"); len(env) != 0 {
+		t.Errorf("the server keeps %v", env)
+	}
+	if _, err := os.Stat(keyFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a key was kept: %v", err)
+	}
+}
+
+func TestKeysSetKeepsOnlyAKeyThatWorks(t *testing.T) {
+	_, _, keyFile := connectedWithAVault(t)
+
+	out, err := executeIn(t, plantedValue+"\n", "keys", "set", "tracker")
+	if err == nil || !strings.Contains(err.Error(), "did not work") || strings.Contains(out+err.Error(), plantedValue) {
+		t.Errorf("keys set with a bad key = %v\n%s", err, out)
+	}
+	if _, err := os.Stat(keyFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a key that does not work was kept: %v", err)
+	}
+	out, err = executeIn(t, "good-key\n", "keys", "set", "tracker")
+	if err != nil || strings.Contains(out, "good-key") {
+		t.Fatalf("keys set = %v\n%s", err, out)
+	}
+	if data, err := os.ReadFile(keyFile); err != nil || strings.TrimSpace(string(data)) != "good-key" {
+		t.Errorf("the key kept = %q, %v", data, err)
+	}
+	if out, err := executeIn(t, "", "keys", "remove", "tracker"); err != nil || strings.Contains(out, "good-key") {
+		t.Errorf("keys remove = %v\n%s", err, out)
+	}
+	if _, err := os.Stat(keyFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the key outlived keys remove: %v", err)
+	}
+}
+
+func TestTaskSecretHasAWaitingTaskGoOn(t *testing.T) {
+	server, v, _ := connectedWithAVault(t)
+	task, err := server.Add(store.Task{Source: "/code/api", Text: "Call the payments API", Machine: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := server.ClaimFor("desk", "dev"); !ok || err != nil {
+		t.Fatalf("claim = %v, %v", ok, err)
+	}
+	if err := server.Finish(task.ID, store.NeedsHuman, nil, "the agent needs a secret: API_TOKEN"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := executeIn(t, plantedValue+"\n", "task", "secret", task.ID, "API_TOKEN")
+	if err != nil || strings.Contains(out, plantedValue) {
+		t.Fatalf("task secret = %v\n%s", err, out)
+	}
+	if env, _ := v.Env("/code/api"); env["API_TOKEN"] != plantedValue {
+		t.Errorf("the server keeps %v", env)
+	}
+	got, err := server.Get(task.ID)
+	if err != nil || got.State != store.Queued {
+		t.Errorf("the task is %s, %v", got.State, err)
+	}
+	if strings.Contains(got.Text, plantedValue) {
+		t.Errorf("the value reached the task's text")
+	}
+	if out, err := executeIn(t, "", "task", task.ID); err != nil || strings.Contains(out, plantedValue) {
+		t.Errorf("task = %v\n%s", err, out)
+	}
+}

@@ -99,7 +99,8 @@ This session hears only of the tasks it queued or follows, never of everything k
     and offer to review it with them;
   - **asks the user**: send them a push notification, then give them the question as its agent put it, word for word,
     with its options, as a decision when it has one (see below); never answer it yourself;
-  - **waits for a secret**: tell them which one and that they store it in kamar's app, on the task;
+  - **waits for a secret**: tell them which one and that they store it in kamar's app, on the task, or with
+    `kamar task secret <id> <NAME>` in a terminal, never in this conversation;
   - **not done, needs a person or failed**: say why it stopped, in plain words; when it has a decision, ask it as
     below, and otherwise propose what to do next, such as an answer that unblocks it, a clearer task, or dropping it;
   - **cancelled**: say so in one line.
@@ -115,8 +116,8 @@ This session hears only of the tasks it queued or follows, never of everything k
   label, and the others in their order. Then pass the option they picked with `answer_task` and `option`, its number
   in the decision and not its place in your list, with what they add in `note`; when they pick none and say something
   else, pass their words in `answer`. Never pick for the user, not even the recommended option.
-- A task may wait for a secret, such as an API key: the user pastes it in kamar's app, on the task, where it is kept
-  sealed and reaches the agent without entering any conversation. Never ask for a secret here.
+- A task may wait for a secret, such as an API key: the user gives it in kamar's app or with `kamar secrets set` in a
+  terminal (`kamar task secret` for a task that waits for one), never in the conversation; it is kept sealed and reaches the agent without entering any conversation. Never ask for a secret here.
 - `publish_task` opens the pull request of a task that has none; it pushes to GitHub, so only when the user asks.
 - `edit_task` changes what a task of the backlog asks and keeps its id: show the user the new text and edit it once
   they agree, instead of cancelling it and adding another.
