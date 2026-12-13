@@ -777,7 +777,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
             {hook.secret && (
-              <button className="btn" onClick={() => put({ webhook: { url: hook.url, secret: "off" } })}>
+              <button className="btn" onClick={() => put({ webhook: { url: hook.url, secret: "", remove_secret: true } })}>
                 {t("notify.secretRemove")}
               </button>
             )}

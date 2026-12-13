@@ -62,8 +62,15 @@ type NotifyIn struct {
 	config.Notify
 	Release *config.ReleaseNotify `json:"release"`
 	// Webhook and Desktop left out keep the ones kamar.yaml has; so does a webhook's empty secret.
-	Webhook *config.Webhook `json:"webhook"`
+	Webhook *WebhookIn      `json:"webhook"`
 	Desktop *config.Desktop `json:"desktop"`
+}
+
+// WebhookIn is the webhook as the apps send it: RemoveSecret takes its secret away, which an empty Secret keeps.
+type WebhookIn struct {
+	URL          string `json:"url"`
+	Secret       string `json:"secret"`
+	RemoveSecret bool   `json:"remove_secret,omitempty"`
 }
 
 // Machines says which of the user's computers takes tasks by a name the user gave, "" for kamar's server.
@@ -430,13 +437,15 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			webhook, desktop := c.Notify.Webhook, c.Notify.Desktop
 			if w := in.Notify.Webhook; w != nil {
 				// The apps never see the secret: an empty one, or the one they were shown, keeps the one there is, unless
-				// the webhook goes; SecretOff takes it away.
+				// the webhook goes or RemoveSecret takes it away.
 				secret := strings.TrimSpace(w.Secret)
 				switch {
-				case secret == config.SecretOff:
+				case w.RemoveSecret || strings.TrimSpace(w.URL) == "":
 					secret = ""
-				case (secret == "" || secret == SecretShown(webhook.Secret)) && strings.TrimSpace(w.URL) != "":
+				case secret == "" || (secret == secretSet && webhook.Secret != ""):
 					secret = webhook.Secret
+				case secret == secretSet:
+					return fmt.Errorf("notify.webhook.secret: %q is how kamar shows that there is a secret; choose another", secretSet)
 				}
 				webhook = config.Webhook{URL: strings.TrimSpace(w.URL), Secret: secret}
 			}

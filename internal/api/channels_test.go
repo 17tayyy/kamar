@@ -218,20 +218,44 @@ func TestTheWebhookSecretIsKeptUntilTakenAway(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	secret := func() string { return k.s.Config.Get().Notify.Webhook.Secret }
-	if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":"s3cret"}}}`); code != 200 || secret() != "s3cret" {
-		t.Fatalf("%d %s, secret %q", code, body, secret())
+	post := func(webhook string) (int, string) {
+		return k.do("POST", "/api/settings", `{"notify":{"webhook":`+webhook+`}}`)
+	}
+	if code, body := post(`{"url":"https://hooks.example.org/k","secret":"set"}`); code != 400 || !strings.Contains(body, "choose another") {
+		t.Fatalf("a secret that reads as the mark of one: %d %s", code, body)
+	}
+	if code, body := post(`{"url":"https://hooks.example.org/k","secret":"off"}`); code != 200 || secret() != "off" {
+		t.Fatalf("off is a secret like any other: %d %s, secret %q", code, body, secret())
 	}
 	for _, kept := range []string{`""`, `"set"`} {
-		if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":`+kept+`}}}`); code != 200 || secret() != "s3cret" {
+		if code, body := post(`{"url":"https://hooks.example.org/k","secret":` + kept + `}`); code != 200 || secret() != "off" {
 			t.Fatalf("saved with secret %s: %d %s, secret %q", kept, code, body, secret())
 		}
 	}
-	if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":"off"}}}`); code != 200 || secret() != "" {
-		t.Fatalf("taking the secret away: %d %s, secret %q", code, body, secret())
+	if code, body := post(`{"url":"https://hooks.example.org/k","secret":"","remove_secret":true}`); code != 200 || secret() != "" ||
+		k.s.Config.Get().Notify.Webhook.URL != "https://hooks.example.org/k" {
+		t.Fatalf("taking the secret away: %d %s, webhook %+v", code, body, k.s.Config.Get().Notify.Webhook)
 	}
-	k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":"s3cret"}}}`)
-	k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"notify.webhook.secret","value":"off"}}}`)
+	post(`{"url":"https://hooks.example.org/k","secret":"s3cret"}`)
+	k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"notify.webhook.secret","value":""}}}`)
 	if secret() != "" || k.s.Config.Get().Notify.Webhook.URL != "https://hooks.example.org/k" {
-		t.Errorf("set_setting off left %+v", k.s.Config.Get().Notify.Webhook)
+		t.Errorf("set_setting with an empty secret left %+v", k.s.Config.Get().Notify.Webhook)
+	}
+}
+
+func TestChannelsSpeakTheUsersLanguage(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	srv, calls := newHookReceiver(t)
+	k.s.lookForNews(context.Background())
+	k.s.Config.Update(func(c *config.Config) error { c.Strange.Language = "es"; return nil })
+	if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"`+srv.URL+`"}}}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	finish(t, k.s.Store, "Añade la opción", store.Failed, false)
+	k.s.lookForNews(context.Background())
+	k.s.news.out.Wait()
+	if got := calls(); len(got) != 1 || !strings.Contains(string(got[0].body), `"title":"No ha salido · api"`) {
+		t.Fatalf("the webhook got %v", got)
 	}
 }

@@ -67,6 +67,10 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 			at = at[part].(map[string]any)
 		}
 		at[parts[len(parts)-1]] = value
+		if key == "notify.webhook.secret" && strings.TrimSpace(strings.Trim(string(value), `"`)) == "" {
+			// Set on its own, an empty secret is taken away rather than kept.
+			at["remove_secret"] = true
+		}
 		body[parts[0]] = tree[parts[0]]
 	}
 	raw, err := json.Marshal(body)
@@ -110,10 +114,12 @@ func short(d string) string {
 }
 
 // SecretShown is how a secret of the settings shows: never itself, only whether there is one; saved back, it keeps
-// the one there is.
+// the one there is, and it cannot be a secret itself.
 func SecretShown(secret string) string {
 	if secret == "" {
 		return ""
 	}
-	return "set"
+	return secretSet
 }
+
+const secretSet = "set"

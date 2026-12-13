@@ -907,14 +907,11 @@ type Notify struct {
 }
 
 // Webhook is where kamar posts each notice as JSON, none when URL is empty; with a Secret, the body is signed with
-// HMAC-SHA256 in the X-Kamar-Signature header. The apps never see the secret, and take it away with SecretOff.
+// HMAC-SHA256 in the X-Kamar-Signature header. The apps never see the secret.
 type Webhook struct {
 	URL    string `yaml:"url,omitempty" json:"url"`
 	Secret string `yaml:"secret,omitempty" json:"secret"`
 }
-
-// SecretOff, saved as a webhook's secret from Settings, takes the secret away.
-const SecretOff = "off"
 
 // Desktop is a notification of the system on each computer that runs kamar worker, when On: notify-send on Linux,
 // osascript on macOS and a toast on Windows, or Command, which gets the title and the body as its two last arguments.

@@ -32,8 +32,14 @@ type hookNotice struct {
 	Text     string `json:"text"`
 }
 
+// hookOf is h as the webhook and the system notifications tell it, in the language the user set for Strange, English
+// when none.
 func (s *Server) hookOf(h happening) hookNotice {
-	n := h.notice("en")
+	lang := ""
+	if s.Config != nil {
+		lang = s.Config.Get().Strange.Language
+	}
+	n := h.notice(lang)
 	out := hookNotice{Kind: h.Kind, Group: h.group(), Key: h.Key, Repo: h.Repo, Title: n.Title, Body: n.Body, Task: h.Task, Pull: h.Pull,
 		Urgent: h.urgent()}
 	if h.Kind == hWaiting || h.Kind == hChatAsk {
