@@ -83,6 +83,12 @@ notify:
     at: "16:00"
     pulls: 4
     days: 3
+  webhook:
+    url: https://hooks.example.com/kamar
+    secret: hook-secret
+  desktop:
+    on: true
+    command: my-notifier
 projects:
   - name: acme
     author: Someone <someone@example.com>
@@ -174,7 +180,9 @@ var oldValues = map[string]any{
 		"project": "web", "environment": "production", "query": "is:unresolved level:error", "every": "10m"}},
 	"notify.off": []any{"chats"}, "notify.summary": "18:00", "notify.release.day": "fri", "notify.release.at": "16:00",
 	"notify.release.pulls": 4.0, "notify.release.days": 3.0, "notify.contact": "mailto:me@example.com",
-	"inbox_review.batch": 4.0, "inbox_review.small_lines": 300.0, "inbox_review.max": 60.0, "inbox_review.notices": 10.0,
+	"notify.webhook.url": "https://hooks.example.com/kamar", "notify.webhook.secret": "hook-secret", "notify.desktop.on": true,
+	"notify.desktop.command": "my-notifier",
+	"inbox_review.batch":     4.0, "inbox_review.small_lines": 300.0, "inbox_review.max": 60.0, "inbox_review.notices": 10.0,
 	"fold_lines": 900.0, "generated": []any{"**/gen/**"},
 	"live_changes.on": false, "live_changes.every": 10.0, "live_changes.max_mb": 4.0,
 	// A kamar.yaml of before has no agents block: they run as they did, the librarian and fixing notes with strange.model.
