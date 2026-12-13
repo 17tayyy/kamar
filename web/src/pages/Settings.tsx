@@ -606,6 +606,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const n = s.notify;
   const hook = n.webhook ?? { url: "", secret: "" };
   const desk = n.desktop ?? { on: false, command: "" };
+  const [secret, setSecret] = useState("");
   const { data: push, reload } = useData<PushState>("/push");
   const [sub, setSub] = useState<PushSubscription | null>();
   const [busy, setBusy] = useState(false);
@@ -759,15 +760,29 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
         </Opt>
       </div>
       <Advanced n={3}>
-        <TextOpt
-          k="notify.webhook.secret"
-          type="password"
-          now=""
-          placeholder={hook.secret ? "••••••••" : ""}
-          mono
-          full
-          set={(secret) => put({ webhook: { url: hook.url, secret } })}
-        />
+        <Opt k="notify.webhook.secret">
+          <span className="release-weekly">
+            <input
+              className="input mono"
+              type="password"
+              value={secret}
+              placeholder={hook.secret ? "••••••••" : ""}
+              aria-label={t("notify.secret")}
+              onChange={(e) => setSecret(e.target.value)}
+              onBlur={() => {
+                const v = secret.trim();
+                setSecret("");
+                if (v) put({ webhook: { url: hook.url, secret: v } });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            {hook.secret && (
+              <button className="btn" onClick={() => put({ webhook: { url: hook.url, secret: "off" } })}>
+                {t("notify.secretRemove")}
+              </button>
+            )}
+          </span>
+        </Opt>
         <TextOpt k="notify.desktop.command" now={desk.command} mono full set={(command) => put({ desktop: { ...desk, command } })} />
         <Opt k="notify.contact" wide>
           <input

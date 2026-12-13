@@ -430,9 +430,12 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			webhook, desktop := c.Notify.Webhook, c.Notify.Desktop
 			if w := in.Notify.Webhook; w != nil {
 				// The apps never see the secret: an empty one, or the one they were shown, keeps the one there is, unless
-				// the webhook goes.
+				// the webhook goes; SecretOff takes it away.
 				secret := strings.TrimSpace(w.Secret)
-				if (secret == "" || secret == SecretShown(webhook.Secret)) && strings.TrimSpace(w.URL) != "" {
+				switch {
+				case secret == config.SecretOff:
+					secret = ""
+				case (secret == "" || secret == SecretShown(webhook.Secret)) && strings.TrimSpace(w.URL) != "":
 					secret = webhook.Secret
 				}
 				webhook = config.Webhook{URL: strings.TrimSpace(w.URL), Secret: secret}

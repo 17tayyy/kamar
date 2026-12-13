@@ -213,3 +213,25 @@ func TestTheWebhookLinksTheSavedAddressAndHoldsNothingUp(t *testing.T) {
 	}
 	t.Fatal("the webhook got nothing")
 }
+
+func TestTheWebhookSecretIsKeptUntilTakenAway(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	secret := func() string { return k.s.Config.Get().Notify.Webhook.Secret }
+	if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":"s3cret"}}}`); code != 200 || secret() != "s3cret" {
+		t.Fatalf("%d %s, secret %q", code, body, secret())
+	}
+	for _, kept := range []string{`""`, `"set"`} {
+		if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":`+kept+`}}}`); code != 200 || secret() != "s3cret" {
+			t.Fatalf("saved with secret %s: %d %s, secret %q", kept, code, body, secret())
+		}
+	}
+	if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":"off"}}}`); code != 200 || secret() != "" {
+		t.Fatalf("taking the secret away: %d %s, secret %q", code, body, secret())
+	}
+	k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"https://hooks.example.org/k","secret":"s3cret"}}}`)
+	k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"notify.webhook.secret","value":"off"}}}`)
+	if secret() != "" || k.s.Config.Get().Notify.Webhook.URL != "https://hooks.example.org/k" {
+		t.Errorf("set_setting off left %+v", k.s.Config.Get().Notify.Webhook)
+	}
+}
