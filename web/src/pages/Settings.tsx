@@ -604,6 +604,8 @@ function Repos({ s, onAdded }: { s: SettingsData; onAdded: (s: SettingsData) => 
 
 function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const n = s.notify;
+  const hook = n.webhook ?? { url: "", secret: "" };
+  const desk = n.desktop ?? { on: false, command: "" };
   const { data: push, reload } = useData<PushState>("/push");
   const [sub, setSub] = useState<PushSubscription | null>();
   const [busy, setBusy] = useState(false);
@@ -739,7 +741,26 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
         <ReleaseNotifyFields n={n} put={put} />
       </div>
       <p className="set-zone faint">{t("settings.zoneIs", { zone: s.strange.zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}</p>
-      <Advanced n={1}>
+      <h3 className="set-sub" id={anchor("notify.webhook.url")}>
+        {t("notify.channels")}
+      </h3>
+      <div className="boxed set-fields">
+        <TextOpt
+          k="notify.webhook.url"
+          now={hook.url}
+          mono
+          full
+          placeholder="https://"
+          ok={(v) => v === "" || /^https?:\/\//.test(v)}
+          set={(url) => put({ webhook: { ...hook, url } })}
+        />
+        <Opt k="notify.desktop.on">
+          <input type="checkbox" className="check" checked={desk.on} aria-label={t("notify.desktop")} onChange={(e) => put({ desktop: { ...desk, on: e.target.checked } })} />
+        </Opt>
+      </div>
+      <Advanced n={3}>
+        <TextOpt k="notify.webhook.secret" type="password" now={hook.secret} mono full set={(secret) => put({ webhook: { ...hook, secret } })} />
+        <TextOpt k="notify.desktop.command" now={desk.command} mono full set={(command) => put({ desktop: { ...desk, command } })} />
         <Opt k="notify.contact" wide>
           <input
             className="input mono"

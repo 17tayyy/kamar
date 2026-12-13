@@ -1033,6 +1033,10 @@ export interface NotifySettings {
   // release is when kamar tells about each repository's next release: each week on day (off for never) at at, and
   // once past pulls pull requests or days days without deploying, never when 0.
   release: { day: string; at: string; pulls: number; days: number };
+  // webhook and desktop are the channels kamar tells the same things on besides the devices: a URL it posts JSON to,
+  // signed when it has a secret, and the system's notifications on kamar's computer.
+  webhook: { url: string; secret: string };
+  desktop: { on: boolean; command: string };
   kinds: string[];
   default_contact: string;
   ready: boolean;
