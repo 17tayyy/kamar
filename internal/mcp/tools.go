@@ -291,7 +291,8 @@ var tools = []tool{
 		Description: "Pass the user's words to the agent of a task: the answer to the question it asked, for a task " +
 			"waiting for the user, whose question status and get_task give; or how to go on, for one that needed a " +
 			"person, was not done, failed or was stopped. The same agent goes on where it was, in its worktree and its " +
-			"session, where the task ran before. When the task waits on a decision, pass the option the user picked, " +
+			"session, where the task ran before. To a task that is running, answer reaches its agent while it works, " +
+			"without stopping it, for it to take into account as it goes on. When the task waits on a decision, pass the option the user picked, " +
 			"with a note when they add something, or their answer in words when they pick none: an option of the agent's " +
 			"own question reaches it as \"The user chose: <label>\"; one of kamar's stops does what its effect says, " +
 			"which may be another round, opening the pull request as it is, leaving the task to the user or cancelling " +
@@ -305,6 +306,26 @@ var tools = []tool{
 		}),
 		Annotations: answers,
 		run:         answerTask,
+	},
+	{
+		Name:  "answer_pull_decision",
+		Title: "Answer a decision of a pull request",
+		Description: "Pass what the user answered to one of the decisions get_pull lists in decisions, by its id: option 1 " +
+			"leaves it as the pull request made it, 2 changes it to what instead says, and 3 leaves it open to talk over. " +
+			"Leaving it or changing it proposes what the user decided as a note of their brain, for them to approve; " +
+			"changing it has the agent of the pull request's task change it, or, on someone else's pull request, drafts a " +
+			"review comment that goes to GitHub only once the user says so in kamar. Show the decision's options as they " +
+			"are, the recommended one first and marked so. Only the user's own choice and words, when they ask you to " +
+			"pass them on: never pick for the user, not even the recommended option.",
+		InputSchema: object([]string{"number", "id", "option"}, map[string]any{
+			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
+			"number": integer("The pull request's number."),
+			"id":     str("The id of the decision, as get_pull gives it in decisions."),
+			"option": integer("The option the user picked: 1 leaves it, 2 changes it, 3 talks it over."),
+			"note":   str("Why, or what the user adds, in their words; optional."),
+		}),
+		Annotations: answers,
+		run:         answerPullDecision,
 	},
 	{
 		Name:  "get_proposal",
@@ -1659,6 +1680,9 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if a.Option != 0 {
 		return s.choose(ctx, t, r, a.Option, a.Note)
 	}
+	if t.State == store.Running {
+		return s.sayTo(t, a.Answer)
+	}
 	return s.goOn(ctx, t, r, a.Answer)
 }
 
@@ -1704,6 +1728,16 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 		return map[string]any{"id": t.ID, "state": store.Cancelled, "chose": o.Label}, nil
 	}
 	return nil, fmt.Errorf("option %d of task %s does what kamar does not know: %s", n, t.ID, o.Do)
+}
+
+// sayTo passes what the user says to the agent of a running task, which reads it as it works, without stopping it.
+func (s *Server) sayTo(t store.Task, say string) (any, error) {
+	m, err := s.Store.SayToTask(t.ID, say)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": t.ID, "state": store.Running, "message": m.Seq,
+		"note": "its agent reads it as it works, and goes on with it in mind"}, nil
 }
 
 // goOn has the agent of a task go on with what the user says.
@@ -2092,13 +2126,15 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 
 type pullView struct {
 	pullLine
-	Body       string        `json:"body"`
-	Head       string        `json:"head"`
-	Base       string        `json:"base"`
-	Touched    []github.File `json:"files_touched"`
-	Brief      *briefView    `json:"brief,omitempty"`
-	ReleasedIn string        `json:"released_in,omitempty"`
-	ReleasedAt *time.Time    `json:"released_at,omitempty"`
+	Body    string        `json:"body"`
+	Head    string        `json:"head"`
+	Base    string        `json:"base"`
+	Touched []github.File `json:"files_touched"`
+	Brief   *briefView    `json:"brief,omitempty"`
+	// Decisions are the decisions of the brief kamar asks the user about, for answer_pull_decision.
+	Decisions  []pullDecisionView `json:"decisions,omitempty"`
+	ReleasedIn string             `json:"released_in,omitempty"`
+	ReleasedAt *time.Time         `json:"released_at,omitempty"`
 }
 
 type briefView struct {
@@ -2152,6 +2188,15 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
 			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}
 	}
+	if s.PullQuestions != nil {
+		qs, err := s.PullQuestions(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, q := range qs {
+			v.Decisions = append(v.Decisions, pullDecisionOf(q))
+		}
+	}
 	v.AutoMerge = s.verdict(ctx, p)
 	undo, err := s.undoFlags()
 	if err != nil {
@@ -2171,6 +2216,94 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	return v, nil
+}
+
+// pullDecisionView is a decision of a pull request's brief as the user is asked about it: its options numbered from 1,
+// as answer_pull_decision takes them, and what the user answered, when they did.
+type pullDecisionView struct {
+	ID          string       `json:"id"`
+	What        string       `json:"what"`
+	Instead     string       `json:"instead,omitempty"`
+	Kind        string       `json:"kind,omitempty"`
+	Question    string       `json:"question"`
+	Options     []optionView `json:"options"`
+	Recommended int          `json:"recommended,omitempty"`
+	Cites       string       `json:"cites_note,omitempty"`
+	Open        bool         `json:"open"`
+	Answered    string       `json:"answered,omitempty"`
+	Note        string       `json:"note,omitempty"`
+	Proposal    string       `json:"proposal,omitempty"`
+	Draft       string       `json:"draft_comment,omitempty"`
+}
+
+func pullDecisionOf(q watch.Question) pullDecisionView {
+	v := pullDecisionView{ID: q.ID, What: q.Decision.What, Instead: q.Decision.Instead, Kind: q.Decision.Kind,
+		Question: q.Ask.Question, Recommended: q.Ask.Recommended, Open: q.Open(), Options: []optionView{}}
+	for i, o := range q.Ask.Options {
+		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect})
+	}
+	if q.Cites != nil {
+		v.Cites = q.Cites.Name
+	}
+	if a := q.Answer; a != nil {
+		v.Answered, v.Note, v.Proposal = string(a.Choice), a.Note, a.Proposal
+		if a.Drafted() {
+			v.Draft = a.Draft
+		}
+	}
+	return v
+}
+
+func answerPullDecision(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Repo   string `json:"repo"`
+		Number int    `json:"number"`
+		ID     string `json:"id"`
+		Option int    `json:"option"`
+		Note   string `json:"note"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if s.AnswerPull == nil {
+		return nil, errors.New("this kamar cannot answer a pull request's decisions: answer it from kamar's server")
+	}
+	all, err := s.Store.Pulls("", false, 5000)
+	if err != nil {
+		return nil, err
+	}
+	var found []store.Pull
+	for _, p := range all {
+		if (a.Repo == "" || refers(a.Repo, p.Repo, p.Repo)) && p.Pull.Number == a.Number {
+			found = append(found, p)
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return nil, fmt.Errorf("kamar follows no pull request #%d%s", a.Number, in(a.Repo))
+	case len(found) > 1:
+		return nil, fmt.Errorf("more than one repository has a pull request #%d: say which in repo", a.Number)
+	}
+	p := found[0]
+	if !s.inScope(ctx, "", p.Repo) {
+		return nil, fmt.Errorf("kamar follows no pull request #%d%s", a.Number, in(a.Repo))
+	}
+	ans, err := s.AnswerPull(ctx, p.Repo, p.Pull.Number, strings.TrimSpace(a.ID), a.Option, a.Note)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"pull": fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), "id": ans.ID, "answered": ans.Choice}
+	if ans.Task != "" {
+		out["task"] = ans.Task
+	}
+	if ans.Proposal != "" {
+		out["proposal"] = ans.Proposal
+	}
+	if ans.Draft != "" {
+		out["draft_comment"] = ans.Draft
+		out["note"] = "the review comment waits for the user's OK in kamar before it goes to GitHub"
+	}
+	return out, nil
 }
 
 type releaseView struct {

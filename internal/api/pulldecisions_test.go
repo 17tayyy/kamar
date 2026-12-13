@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -410,5 +411,55 @@ func TestADraftOutlivesABriefThatWordsItsDecisionOtherwise(t *testing.T) {
 	}
 	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); slices.ContainsFunc(pq.Questions, func(q watch.Question) bool { return q.ID == id }) {
 		t.Errorf("a published draft of a decision the brief no longer has still shows: %+v", pq.Questions)
+	}
+}
+
+func TestADecisionAnsweredFromTheMCPProposesTheNoteTheWebDoes(t *testing.T) {
+	proposed := func(k *kit, id string) string {
+		t.Helper()
+		answers, _ := k.s.Store.PullAnswers("acme/web", 4)
+		a := answers["acme/web#4"][id]
+		p, err := k.s.Store.GetProposal(a.Proposal)
+		if err != nil || len(p.Items) != 1 {
+			t.Fatalf("the proposal of %+v = %+v %v", a, p, err)
+		}
+		return p.Items[0].Path + "\n" + p.Items[0].Note
+	}
+	web, _ := decisionsKit(t)
+	pq := questionsAt(t, web, "/api/pulls/acme/web/4/decisions")
+	id := pq.Questions[0].ID
+	if code, body := web.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":1,"note":"Shouting fits this one."}`); code != http.StatusOK {
+		t.Fatalf("answering from the web = %d %s", code, body)
+	}
+
+	k, _ := decisionsKit(t)
+	k.s.Tools.PullQuestions, k.s.Tools.AnswerPull = k.s.PullQuestions, k.s.AnswerPull
+	text, failed := k.mcpCall("get_pull", `{"repo":"acme/web","number":4}`)
+	var v struct {
+		Decisions []struct {
+			ID          string
+			Options     []struct{ Option int }
+			Recommended int
+			Open        bool
+		}
+	}
+	if failed || json.Unmarshal([]byte(text), &v) != nil || len(v.Decisions) != len(pq.Questions) {
+		t.Fatalf("get_pull = %s", text)
+	}
+	if d := v.Decisions[0]; d.ID != id || len(d.Options) != 3 || d.Options[1].Option != 2 || d.Recommended != pq.Questions[0].Ask.Recommended || !d.Open {
+		t.Errorf("get_pull gives the decision as %+v, the web as %+v", d, pq.Questions[0])
+	}
+	if text, failed := k.mcpCall("answer_pull_decision", fmt.Sprintf(`{"repo":"acme/web","number":4,"id":%q,"option":1,"note":"Shouting fits this one."}`, id)); failed ||
+		!strings.Contains(text, `"answered":"keep"`) || !strings.Contains(text, `"proposal"`) {
+		t.Fatalf("answer_pull_decision = %s", text)
+	}
+	if got, want := proposed(k, id), proposed(web, id); got != want {
+		t.Errorf("from the MCP the note proposed is\n%s\nand from the web\n%s", got, want)
+	}
+	if text, failed := k.mcpCall("answer_pull_decision", fmt.Sprintf(`{"repo":"acme/web","number":4,"id":%q,"option":2}`, id)); !failed || !strings.Contains(text, "already answered") {
+		t.Errorf("answering it again = %s", text)
+	}
+	if text, failed := k.mcpCall("answer_pull_decision", `{"repo":"acme/web","number":4,"id":"nope","option":1}`); !failed || !strings.Contains(text, "no decision") {
+		t.Errorf("answering a decision it does not have = %s", text)
 	}
 }
