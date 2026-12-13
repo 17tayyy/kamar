@@ -75,3 +75,39 @@ func TestTheWorkerUsesTheNotifierOfSettings(t *testing.T) {
 	}
 	t.Fatal("the worker showed nothing")
 }
+
+func TestTheWorkerHandsItsNotificationsToTheApp(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "data: {\"type\":\"desktop\",\"data\":{\"title\":\"Vuelve a manual · Añade la opción\",\"body\":\"¿Sí?\",\"key\":\"task:3\"}}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	t.Setenv("KAMAR_NOTIFIER", "")
+	t.Setenv("KAMAR_NOTICE_LINES", "1")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = stdout }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go showNotices(ctx, remote.Client{Server: srv.URL}, func(string) {})
+	got := make(chan string, 1)
+	go func() {
+		b := make([]byte, 4096)
+		n, _ := r.Read(b)
+		got <- string(b[:n])
+	}()
+	select {
+	case line := <-got:
+		want := `kamar-notice {"body":"¿Sí?","key":"task:3","title":"Vuelve a manual · Añade la opción"}` + "\n"
+		if line != want {
+			t.Fatalf("the worker wrote %q, not %q", line, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the worker handed the app nothing")
+	}
+}
