@@ -165,3 +165,32 @@ func TestTaskSecretHasAWaitingTaskGoOn(t *testing.T) {
 		t.Errorf("task = %v\n%s", err, out)
 	}
 }
+
+func TestSecretsSetWithoutAServerKeepsThemInThisComputersKamar(t *testing.T) {
+	workerHome(t)
+	data := t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	conf := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "kamar", "kamar.yaml")
+	if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conf, []byte("repos:\n  - source: /code/api\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := executeIn(t, plantedValue, "secrets", "set", "/code/api", "API_TOKEN")
+	if err != nil || strings.Contains(out, plantedValue) {
+		t.Fatalf("secrets set = %v\n%s", err, out)
+	}
+	if out, err := executeIn(t, "", "secrets", "list", "/code/api"); err != nil || out != "API_TOKEN\n" {
+		t.Errorf("secrets list = %q, %v", out, err)
+	}
+	here, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer here.Close()
+	v := &vault.Vault{DB: here.DB(), KeyFile: filepath.Join(data, "vault.key")}
+	if env, err := v.Env("/code/api"); err != nil || env["API_TOKEN"] != plantedValue {
+		t.Errorf("this computer's kamar keeps %v, %v", env, err)
+	}
+}
