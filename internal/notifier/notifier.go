@@ -31,7 +31,8 @@ func Show(ctx context.Context, command, title, body string) error {
 	case strings.TrimSpace(command) != "":
 		cmd = append(strings.Fields(command), title, body)
 	case runtime.GOOS == "linux" && inWSL():
-		// The Windows app runs the worker in WSL: the toast is Windows', through its PowerShell.
+		// The Windows app runs the worker in WSL and has no way to show notifications nor to hear the worker but the
+		// commands it runs with wsl.exe: the worker shows Windows' toast itself, through Windows' PowerShell.
 		cmd = []string{wslPowerShell(), "-NoProfile", "-NonInteractive", "-Command", windowsToast}
 	case runtime.GOOS == "darwin":
 		cmd = []string{"osascript", "-e", "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run", title, body}
