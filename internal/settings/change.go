@@ -436,16 +436,14 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			}
 			webhook, desktop := c.Notify.Webhook, c.Notify.Desktop
 			if w := in.Notify.Webhook; w != nil {
-				// The apps never see the secret: an empty one, or the one they were shown, keeps the one there is, unless
-				// the webhook goes or RemoveSecret takes it away.
+				// The apps never see the secret: an empty one keeps the one there is, unless the webhook goes or
+				// RemoveSecret takes it away.
 				secret := strings.TrimSpace(w.Secret)
 				switch {
 				case w.RemoveSecret || strings.TrimSpace(w.URL) == "":
 					secret = ""
-				case secret == "" || (secret == secretSet && webhook.Secret != ""):
+				case secret == "":
 					secret = webhook.Secret
-				case secret == secretSet:
-					return fmt.Errorf("notify.webhook.secret: %q is how kamar shows that there is a secret; choose another", secretSet)
 				}
 				webhook = config.Webhook{URL: strings.TrimSpace(w.URL), Secret: secret}
 			}

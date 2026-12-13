@@ -134,6 +134,7 @@ var noticeTitles = map[string]map[string]string{
 		hGuard + ":errors:regression": "An error came back · %s", hGuard + ":errors:burst": "An error bursts · %s",
 		hGuard + ":waiting": "It waits for the cap: kamar investigates it once the cap allows",
 		hGuard + ":added":   "Added to the investigation of its incident",
+		"task":              "task %s",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
@@ -153,6 +154,7 @@ var noticeTitles = map[string]map[string]string{
 		hGuard + ":errors:regression": "Ha vuelto un error · %s", hGuard + ":errors:burst": "Se ha disparado un error · %s",
 		hGuard + ":waiting": "Espera al tope: kamar lo investiga cuando el tope lo permita",
 		hGuard + ":added":   "Añadido a la investigación de su incidente",
+		"task":              "trabajo %s",
 	},
 }
 

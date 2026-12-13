@@ -74,7 +74,7 @@ func TestNotifyingOnChannels(t *testing.T) {
 		t.Fatalf("turning the channels on: %d %s", code, body)
 	}
 
-	if code, body := k.do("GET", "/api/settings", ""); code != 200 || strings.Contains(body, "s3cret") || !strings.Contains(body, `"secret":"set"`) {
+	if code, body := k.do("GET", "/api/settings", ""); code != 200 || strings.Contains(body, "s3cret") || !strings.Contains(body, `"signed":true`) {
 		t.Fatalf("the settings show the webhook's secret, or not that there is one: %s", body)
 	}
 	task := finish(t, k.s.Store, "Fix the login", store.Failed, false)
@@ -221,16 +221,13 @@ func TestTheWebhookSecretIsKeptUntilTakenAway(t *testing.T) {
 	post := func(webhook string) (int, string) {
 		return k.do("POST", "/api/settings", `{"notify":{"webhook":`+webhook+`}}`)
 	}
-	if code, body := post(`{"url":"https://hooks.example.org/k","secret":"set"}`); code != 400 || !strings.Contains(body, "choose another") {
-		t.Fatalf("a secret that reads as the mark of one: %d %s", code, body)
-	}
-	if code, body := post(`{"url":"https://hooks.example.org/k","secret":"off"}`); code != 200 || secret() != "off" {
-		t.Fatalf("off is a secret like any other: %d %s, secret %q", code, body, secret())
-	}
-	for _, kept := range []string{`""`, `"set"`} {
-		if code, body := post(`{"url":"https://hooks.example.org/k","secret":` + kept + `}`); code != 200 || secret() != "off" {
-			t.Fatalf("saved with secret %s: %d %s, secret %q", kept, code, body, secret())
+	for _, s := range []string{"set", "off"} {
+		if code, body := post(`{"url":"https://hooks.example.org/k","secret":"` + s + `"}`); code != 200 || secret() != s {
+			t.Fatalf("%s is a secret like any other: %d %s, secret %q", s, code, body, secret())
 		}
+	}
+	if code, body := post(`{"url":"https://hooks.example.org/k","secret":""}`); code != 200 || secret() != "off" {
+		t.Fatalf("saved with no secret: %d %s, secret %q", code, body, secret())
 	}
 	if code, body := post(`{"url":"https://hooks.example.org/k","secret":"","remove_secret":true}`); code != 200 || secret() != "" ||
 		k.s.Config.Get().Notify.Webhook.URL != "https://hooks.example.org/k" {
@@ -255,7 +252,8 @@ func TestChannelsSpeakTheUsersLanguage(t *testing.T) {
 	finish(t, k.s.Store, "Añade la opción", store.Failed, false)
 	k.s.lookForNews(context.Background())
 	k.s.news.out.Wait()
-	if got := calls(); len(got) != 1 || !strings.Contains(string(got[0].body), `"title":"No ha salido · api"`) {
+	if got := calls(); len(got) != 1 || !strings.Contains(string(got[0].body), `"title":"No ha salido · api"`) ||
+		!strings.Contains(string(got[0].body), `\ntrabajo `) {
 		t.Fatalf("the webhook got %v", got)
 	}
 }

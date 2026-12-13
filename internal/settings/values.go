@@ -146,10 +146,12 @@ type NotifyView struct {
 	Webhook WebhookView `json:"webhook"`
 }
 
-// WebhookView is the webhook as the apps see it: its address, and its secret as SecretShown says it.
+// WebhookView is the webhook as the apps see it: its address, an empty secret, which saved back keeps the one there
+// is, and whether it signs.
 type WebhookView struct {
 	URL    string `json:"url"`
 	Secret string `json:"secret"`
+	Signed bool   `json:"signed"`
 }
 
 // ReleaseNotifyView is when kamar tells about the next releases: on Day at At each week, none when Day is off, and
@@ -179,7 +181,7 @@ func Of(c config.Config) Values {
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
-			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Secret: SecretShown(c.Notify.Webhook.Secret)}},
+			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),

@@ -55,7 +55,7 @@ func (s *Server) hookOf(h happening) hookNotice {
 		}
 	}
 	if out.Task != "" {
-		lines = append(lines, "task "+out.Task)
+		lines = append(lines, fmt.Sprintf(noticeTitles[langOf(lang)]["task"], out.Task))
 	}
 	out.Text = strings.Join(lines, "\n")
 	return out

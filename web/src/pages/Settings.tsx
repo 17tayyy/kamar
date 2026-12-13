@@ -766,7 +766,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
               className="input mono"
               type="password"
               value={secret}
-              placeholder={hook.secret ? "••••••••" : ""}
+              placeholder={hook.signed ? "••••••••" : ""}
               aria-label={t("notify.secret")}
               onChange={(e) => setSecret(e.target.value)}
               onBlur={() => {
@@ -776,7 +776,7 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
               }}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            {hook.secret && (
+            {hook.signed && (
               <button className="btn" onClick={() => put({ webhook: { url: hook.url, secret: "", remove_secret: true } })}>
                 {t("notify.secretRemove")}
               </button>

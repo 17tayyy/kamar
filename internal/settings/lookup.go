@@ -113,8 +113,7 @@ func short(d string) string {
 	return d
 }
 
-// SecretShown is how a secret of the settings shows: never itself, only whether there is one; saved back, it keeps
-// the one there is, and it cannot be a secret itself.
+// SecretShown is how get_settings tells a secret of the settings: never itself, only whether there is one.
 func SecretShown(secret string) string {
 	if secret == "" {
 		return ""
