@@ -801,3 +801,29 @@ func TestCancellingKeepsWhoAskedAndWhy(t *testing.T) {
 		t.Errorf("a task stopped with a reason too long is %s", task.State)
 	}
 }
+
+func TestAnsweringARunningTaskTellsItsAgentWithoutStoppingIt(t *testing.T) {
+	s, ids := world(t)
+	var out struct {
+		ID      string
+		State   string
+		Message int64
+	}
+	callOK(t, s, "answer_task", `{"id":"`+ids["running"]+`","answer":"Leave the old endpoint as it is."}`, &out)
+	if out.ID != ids["running"] || out.State != string(store.Running) || out.Message == 0 {
+		t.Errorf("answer_task = %+v", out)
+	}
+	if task, _ := s.Store.Get(ids["running"]); task.State != store.Running {
+		t.Errorf("the task is %s", task.State)
+	}
+	ms, err := s.Store.TaskMessages(ids["running"])
+	if err != nil || len(ms) != 1 || ms[0].Text != "Leave the old endpoint as it is." || ms[0].Sender != "" {
+		t.Errorf("the task's messages = %+v %v", ms, err)
+	}
+	if text, failed := call(t, s, "answer_task", `{"id":"`+ids["running"]+`","option":1}`); !failed || !strings.Contains(text, "waits on no decision") {
+		t.Errorf("an option to a running task = %s", text)
+	}
+	if text, failed := call(t, s, "answer_task", `{"id":"`+ids["queued"]+`","answer":"Hurry."}`); !failed || !strings.Contains(text, "queued") {
+		t.Errorf("answering a queued task = %s", text)
+	}
+}

@@ -13,13 +13,30 @@ const WatchReminder = "This session has no kamar watch running: start kamar watc
 // remindsWatch are the tools after which the session has a task to hear of.
 var remindsWatch = []string{"add_task", "start_task", "answer_task", "follow", "investigate_error"}
 
+// remindsWithTask are the tools that hand a task over only sometimes: when their result names it in task.
+var remindsWithTask = []string{"answer_pull_decision"}
+
+// reminds says whether the tool, which gave back text, handed a task over to the session.
+func reminds(tool, text string) bool {
+	if slices.Contains(remindsWatch, tool) {
+		return true
+	}
+	if !slices.Contains(remindsWithTask, tool) {
+		return false
+	}
+	var out struct {
+		Task string `json:"task"`
+	}
+	return json.Unmarshal([]byte(text), &out) == nil && out.Task != ""
+}
+
 // withReminder is a tool's result with WatchReminder added, when the tool hands a task over, it did not fail and
 // watching says the session has no kamar watch running.
 func withReminder(tool string, result map[string]any, watching func() bool) map[string]any {
-	if watching == nil || result["isError"] == true || !slices.Contains(remindsWatch, tool) || watching() {
+	content, _ := result["content"].([]map[string]string)
+	if watching == nil || result["isError"] == true || len(content) == 0 || !reminds(tool, content[0]["text"]) || watching() {
 		return result
 	}
-	content, _ := result["content"].([]map[string]string)
 	result["content"] = append(content, map[string]string{"type": "text", "text": WatchReminder})
 	return result
 }
@@ -33,7 +50,7 @@ func RemindWatch(request, answer []byte, watching func() bool) []byte {
 			Name string `json:"name"`
 		} `json:"params"`
 	}
-	if json.Unmarshal(request, &req) != nil || req.Method != "tools/call" || !slices.Contains(remindsWatch, req.Params.Name) {
+	if json.Unmarshal(request, &req) != nil || req.Method != "tools/call" || !slices.Contains(remindsWatch, req.Params.Name) && !slices.Contains(remindsWithTask, req.Params.Name) {
 		return answer
 	}
 	var res map[string]json.RawMessage
@@ -47,6 +64,9 @@ func RemindWatch(request, answer []byte, watching func() bool) []byte {
 	var content []map[string]any
 	var isError bool
 	if json.Unmarshal(result["content"], &content) != nil || len(content) == 0 || (result["isError"] != nil && json.Unmarshal(result["isError"], &isError) != nil) || isError || watching() {
+		return answer
+	}
+	if text, _ := content[0]["text"].(string); !reminds(req.Params.Name, text) {
 		return answer
 	}
 	content = append(content, map[string]any{"type": "text", "text": WatchReminder})

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -104,5 +105,33 @@ func TestTheBridgedAnswerOfTheServerGetsTheReminder(t *testing.T) {
 	failed := []byte(`{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"no such task"}],"isError":true}}`)
 	if got := RemindWatch(request("start_task"), failed, func() bool { return false }); string(got) != string(failed) {
 		t.Errorf("a failed start_task: %s", got)
+	}
+}
+
+func TestAnsweringAPullDecisionRemindsOnlyWhenItHandsATaskOver(t *testing.T) {
+	s, ids := world(t)
+	s.Session = "session-a"
+	s.Watching = func(string) bool { return false }
+	task := ""
+	s.AnswerPull = func(_ context.Context, repo string, number int, id string, option int, note string) (store.PullAnswer, error) {
+		return store.PullAnswer{Repo: repo, Number: number, ID: id, Choice: store.AnswerChange, Task: task}, nil
+	}
+	args := `{"repo":"acme/api","number":8,"id":"d1","option":2}`
+	if got := texts(t, s, "answer_pull_decision", args); len(got) != 1 {
+		t.Errorf("a decision that hands no task over reminds: %q", got)
+	}
+	task = ids["done"]
+	if got := texts(t, s, "answer_pull_decision", args); len(got) != 2 || got[1] != WatchReminder {
+		t.Errorf("a decision that has a task change it: %q", got)
+	}
+
+	request := []byte(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"answer_pull_decision","arguments":{}}}`)
+	without := []byte(`{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\"answered\":\"keep\"}"}]}}`)
+	if got := RemindWatch(request, without, func() bool { return false }); string(got) != string(without) {
+		t.Errorf("bridged, without a task: %s", got)
+	}
+	with := []byte(`{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\"answered\":\"change\",\"task\":\"abc\"}"}]}}`)
+	if got := RemindWatch(request, with, func() bool { return false }); !strings.Contains(string(got), "no kamar watch running") {
+		t.Errorf("bridged, with a task: %s", got)
 	}
 }

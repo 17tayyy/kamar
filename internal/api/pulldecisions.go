@@ -163,10 +163,16 @@ func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) 
 	return out, nil
 }
 
-// answerPullDecision does what the user answered to a decision of a pull request. Leaving it or changing it proposes
-// what they decided as a note of their brain; changing it also has the agent of the pull request's task change it,
-// or, on someone else's pull request, drafts a review comment that goes to GitHub only once they say so. Talking it
-// over leaves it open.
+// answerError is why a decision of a pull request could not be answered, with the HTTP status that says so.
+type answerError struct {
+	status int
+	err    error
+}
+
+func (e answerError) Error() string { return e.err.Error() }
+func (e answerError) Unwrap() error { return e.err }
+
+// answerPullDecision does what the user answered to a decision of a pull request, as AnswerPull does it.
 func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 	repo, number, err := pullOf(r)
 	if err != nil {
@@ -181,48 +187,70 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	in.Note = strings.TrimSpace(in.Note)
-	switch {
-	case in.Option < watch.OptionKeep || in.Option > watch.OptionTalk:
-		fail(w, http.StatusBadRequest, fmt.Errorf("option %d is not one of the question's: 1 leaves it, 2 changes it, 3 talks it over", in.Option))
-		return
-	case len(in.Note) > 4000:
-		fail(w, http.StatusBadRequest, errors.New("say why in at most 4000 characters"))
+	a, err := s.AnswerPull(r.Context(), repo.String(), number, r.PathValue("id"), in.Option, in.Note)
+	if err != nil {
+		status := http.StatusInternalServerError
+		var ae answerError
+		if errors.As(err, &ae) {
+			status = ae.status
+		}
+		fail(w, status, err)
 		return
 	}
-	p, err := s.Store.GetPull(repo.String(), number)
+	reply(w, http.StatusOK, a)
+}
+
+// PullQuestions are the questions about the decisions of a pull request's brief, with what the user answered, as the
+// web asks them.
+func (s *Server) PullQuestions(ctx context.Context, p store.Pull) ([]watch.Question, error) {
+	answers, err := s.Store.PullAnswers(p.Repo, p.Pull.Number)
 	if err != nil {
-		fail(w, http.StatusNotFound, err)
-		return
+		return nil, err
+	}
+	return s.questionsOf(ctx, p, answers[fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number)], s.publicFor(ctx)(p.Repo)).Questions, nil
+}
+
+// AnswerPull does what the user answered to the decision id of the pull request number of repo, "owner/name". Leaving
+// it or changing it proposes what they decided as a note of their brain; changing it also has the agent of the pull
+// request's task change it, or, on someone else's pull request, drafts a review comment that goes to GitHub only once
+// they say so. Talking it over leaves it open.
+func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id string, option int, note string) (store.PullAnswer, error) {
+	note = strings.TrimSpace(note)
+	switch {
+	case option < watch.OptionKeep || option > watch.OptionTalk:
+		return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("option %d is not one of the question's: 1 leaves it, 2 changes it, 3 talks it over", option)}
+	case len(note) > 4000:
+		return store.PullAnswer{}, answerError{http.StatusBadRequest, errors.New("say why in at most 4000 characters")}
+	}
+	p, err := s.Store.GetPull(repo, number)
+	if err != nil {
+		return store.PullAnswer{}, answerError{http.StatusNotFound, err}
 	}
 	k := fmt.Sprintf("%s#%d", p.Repo, number)
 	answers, err := s.Store.PullAnswers(p.Repo, number)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return store.PullAnswer{}, err
 	}
-	public := s.publicFor(r.Context())(p.Repo)
+	public := s.publicFor(ctx)(p.Repo)
 	var q *watch.Question
-	for _, x := range s.questionsOf(r.Context(), p, answers[k], public).Questions {
-		if x.ID == r.PathValue("id") {
+	for _, x := range s.questionsOf(ctx, p, answers[k], public).Questions {
+		if x.ID == id {
 			q = &x
 			break
 		}
 	}
 	switch {
 	case q == nil:
-		fail(w, http.StatusNotFound, fmt.Errorf("%w: %s has no decision %s to ask about", store.ErrNotFound, k, r.PathValue("id")))
-		return
+		return store.PullAnswer{}, answerError{http.StatusNotFound, fmt.Errorf("%w: %s has no decision %s to ask about", store.ErrNotFound, k, id)}
 	case q.Answer != nil && q.Answer.Choice != store.AnswerTalk:
-		fail(w, http.StatusConflict, fmt.Errorf("you already answered this decision of %s", k))
-		return
+		return store.PullAnswer{}, answerError{http.StatusConflict, fmt.Errorf("you already answered this decision of %s", k)}
 	}
 	d := q.Decision
-	a := store.PullAnswer{Repo: p.Repo, Number: number, ID: q.ID, What: d.What, Instead: d.Instead, Kind: d.Kind, Note: in.Note,
+	a := store.PullAnswer{Repo: p.Repo, Number: number, ID: q.ID, What: d.What, Instead: d.Instead, Kind: d.Kind, Note: note,
 		At: time.Now().UTC().Truncate(time.Second)}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	switch in.Option {
+	switch option {
 	case watch.OptionTalk:
 		a.Choice = store.AnswerTalk
 	case watch.OptionKeep:
@@ -231,8 +259,8 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 		a.Choice = store.AnswerChange
 		if p.TaskID != "" {
 			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
-			if in.Note != "" {
-				say += "\nWhy: " + in.Note
+			if note != "" {
+				say += "\nWhy: " + note
 			}
 			if len(d.Files) > 0 {
 				say += "\nIt lives in: " + strings.Join(d.Files, ", ")
@@ -240,21 +268,18 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 			say += "\nChange that, and leave the rest of the change as it is."
 			args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
 			if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
-				fail(w, http.StatusBadRequest, fmt.Errorf("the task of %s cannot change it: %w", k, err))
-				return
+				return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("the task of %s cannot change it: %w", k, err)}
 			}
 			a.Task = p.TaskID
 		} else {
-			a.Draft = watch.DraftComment(d, in.Note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
+			a.Draft = watch.DraftComment(d, note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
 		}
 	}
 	if err := s.Store.AnswerPull(a); err != nil {
-		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrAnswered) {
-			status = http.StatusConflict
+			return store.PullAnswer{}, answerError{http.StatusConflict, err}
 		}
-		fail(w, status, err)
-		return
+		return store.PullAnswer{}, err
 	}
 	if a.Choice != store.AnswerTalk && s.Strange != nil {
 		kept, rejected := d.What, d.Instead
@@ -262,7 +287,7 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 			kept, rejected = d.Instead, d.What
 		}
 		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Subject: d.What, Kept: kept, Rejected: rejected,
-			Changed: a.Choice == store.AnswerChange, Why: in.Note, Files: d.Files, Cites: q.Cites, Against: q.Against})
+			Changed: a.Choice == store.AnswerChange, Why: note, Files: d.Files, Cites: q.Cites, Against: q.Against})
 		if err != nil {
 			log.Printf("proposing the note of the decision %s of %s: %v", q.ID, k, err)
 		} else if a.Proposal = id; s.Store.SetPullAnswerDone(p.Repo, number, q.ID, a.Proposal, a.Task) != nil {
@@ -270,7 +295,7 @@ func (s *Server) answerPullDecision(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, a)
+	return a, nil
 }
 
 // pullDraft sends to GitHub the review comment kamar drafted for a decision of someone else's pull request, as the

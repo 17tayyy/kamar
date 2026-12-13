@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // Modern versions carry their version on every request; legacy ones open with an initialize handshake.
@@ -52,7 +53,7 @@ Look before you answer: status for what is going on and what waits for the user,
 	`you add it. Work that repeats, such as a review each week, goes in a scheduled task with add_schedule, also only when the user asks; ` +
 	`list_schedules shows them. What kamar does on its own when something happens, the CI of main going red, a new error in an error tracker or someone else's pull request sitting idle, goes in a guard with add_guard, also only when the user asks; list_guards shows them. get_settings lists kamar's own settings, what each changes, its value and its default; change one with set_setting only once you showed the user the change and they agreed. list_repos lists kamar's repositories with their setup, gates and the proposal for them waiting for the user; add one with add_repo, or change its gates, setup, base branch, project or whether it is marked public with edit_repo, also only once you showed the user the repository and the change and they agreed. When a task waits with a question, tell the user the question as its agent put it and never answer ` +
 	`it yourself; pass their answer with answer_task. When it waits on a decision, show its question and options as ` +
-	`they are, the recommended one first and marked so, and pass the option the user picks with answer_task; never pick for them. Each session hears of the tasks it queued or follows: follow and ` +
+	`they are, the recommended one first and marked so, and pass the option the user picks with answer_task; never pick for them. What the user wants to tell a task while it runs also goes with answer_task, which does not stop it. The decisions of a pull request's brief that get_pull lists wait for the user the same way: show them as they are and pass what the user picks with answer_pull_decision. Each session hears of the tasks it queued or follows: follow and ` +
 	`unfollow choose which, and kamar watch prints a line each time one of them ends, waits or stops. After add_task, ` +
 	`start_task, answer_task or follow, start kamar watch with the Monitor tool, unless this session has one running ` +
 	`already: with the longest timeout Monitor allows, and again whenever it times out; their result says so when the ` +
@@ -121,6 +122,11 @@ type Server struct {
 	// Decide, when set, settles a proposal as the user decided it: the items numbered in keep, counting from 1, run;
 	// with none, it is rejected.
 	Decide func(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error)
+
+	// PullQuestions, when set, are the questions about the decisions of a pull request's brief, as the web asks them;
+	// AnswerPull does what the user answered to one of them, as the web does it.
+	PullQuestions func(ctx context.Context, p store.Pull) ([]watch.Question, error)
+	AnswerPull    func(ctx context.Context, repo string, number int, id string, option int, note string) (store.PullAnswer, error)
 
 	// Pause is the share of each window of the Claude plan at which kamar starts no new task, for the status to say.
 	Pause plan.Limits
