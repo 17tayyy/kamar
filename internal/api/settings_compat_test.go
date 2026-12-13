@@ -180,7 +180,7 @@ var oldValues = map[string]any{
 		"project": "web", "environment": "production", "query": "is:unresolved level:error", "every": "10m"}},
 	"notify.off": []any{"chats"}, "notify.summary": "18:00", "notify.release.day": "fri", "notify.release.at": "16:00",
 	"notify.release.pulls": 4.0, "notify.release.days": 3.0, "notify.contact": "mailto:me@example.com",
-	"notify.webhook.url": "https://hooks.example.com/kamar", "notify.webhook.secret": "set", "notify.desktop.on": true,
+	"notify.webhook.url": "https://hooks.example.com/kamar", "notify.webhook.secret": true, "notify.desktop.on": true,
 	"notify.desktop.command": "my-notifier",
 	"inbox_review.batch":     4.0, "inbox_review.small_lines": 300.0, "inbox_review.max": 60.0, "inbox_review.notices": 10.0,
 	"fold_lines": 900.0, "generated": []any{"**/gen/**"},

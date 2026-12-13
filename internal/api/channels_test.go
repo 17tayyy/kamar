@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/settings"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -234,6 +235,13 @@ func TestTheWebhookSecretIsKeptUntilTakenAway(t *testing.T) {
 		t.Fatalf("taking the secret away: %d %s, webhook %+v", code, body, k.s.Config.Get().Notify.Webhook)
 	}
 	post(`{"url":"https://hooks.example.org/k","secret":"s3cret"}`)
+	if got, err := settings.Value(k.s.Config.Get(), "notify.webhook.secret"); err != nil || got != true {
+		t.Fatalf("get_settings tells the secret as %v (%v), not whether there is one", got, err)
+	}
+	k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"notify.webhook.secret","value":true}}}`)
+	if secret() != "s3cret" {
+		t.Fatalf("writing back what get_settings read changed the secret to %q", secret())
+	}
 	k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"notify.webhook.secret","value":""}}}`)
 	if secret() != "" || k.s.Config.Get().Notify.Webhook.URL != "https://hooks.example.org/k" {
 		t.Errorf("set_setting with an empty secret left %+v", k.s.Config.Get().Notify.Webhook)

@@ -19,7 +19,8 @@ func Value(c config.Config, key string) (any, error) {
 	case "update.machine_hold":
 		return short(c.Update.ComputerHold().String()), nil
 	case "notify.webhook.secret":
-		return SecretShown(c.Notify.Webhook.Secret), nil
+		// Whether there is one, never the secret, and nothing set_setting could save back as one.
+		return c.Notify.Webhook.Secret != "", nil
 	}
 	tree, err := treeOf(c)
 	if err != nil {
@@ -112,13 +113,3 @@ func short(d string) string {
 	}
 	return d
 }
-
-// SecretShown is how get_settings tells a secret of the settings: never itself, only whether there is one.
-func SecretShown(secret string) string {
-	if secret == "" {
-		return ""
-	}
-	return secretSet
-}
-
-const secretSet = "set"
