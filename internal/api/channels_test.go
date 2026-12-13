@@ -141,6 +141,9 @@ func TestWorkersHearTheSystemNotification(t *testing.T) {
 	task := finish(t, k.s.Store, "Fix the login", store.Failed, false)
 	k.s.lookForNews(context.Background())
 	events := next(func(e Event) bool { return e.Type == "desktop" })
+	if len(events) == 0 || events[len(events)-1].Type != "desktop" {
+		t.Fatalf("the workers heard no system notification: %+v", events)
+	}
 	data, _ := json.Marshal(events[len(events)-1].Data)
 	if !strings.Contains(string(data), `"title":"Did not work out · api"`) || !strings.Contains(string(data), task.ID) {
 		t.Errorf("the workers heard %s", data)
