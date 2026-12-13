@@ -752,14 +752,22 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
           full
           placeholder="https://"
           ok={(v) => v === "" || /^https?:\/\//.test(v)}
-          set={(url) => put({ webhook: { ...hook, url } })}
+          set={(url) => put({ webhook: { url, secret: "" } })}
         />
         <Opt k="notify.desktop.on">
           <input type="checkbox" className="check" checked={desk.on} aria-label={t("notify.desktop")} onChange={(e) => put({ desktop: { ...desk, on: e.target.checked } })} />
         </Opt>
       </div>
       <Advanced n={3}>
-        <TextOpt k="notify.webhook.secret" type="password" now={hook.secret} mono full set={(secret) => put({ webhook: { ...hook, secret } })} />
+        <TextOpt
+          k="notify.webhook.secret"
+          type="password"
+          now=""
+          placeholder={hook.secret ? "••••••••" : ""}
+          mono
+          full
+          set={(secret) => put({ webhook: { url: hook.url, secret } })}
+        />
         <TextOpt k="notify.desktop.command" now={desk.command} mono full set={(command) => put({ desktop: { ...desk, command } })} />
         <Opt k="notify.contact" wide>
           <input

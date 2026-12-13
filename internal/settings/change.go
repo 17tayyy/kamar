@@ -61,7 +61,7 @@ type UpdateIn struct {
 type NotifyIn struct {
 	config.Notify
 	Release *config.ReleaseNotify `json:"release"`
-	// Webhook and Desktop left out keep the ones kamar.yaml has.
+	// Webhook and Desktop left out keep the ones kamar.yaml has; so does a webhook's empty secret.
 	Webhook *config.Webhook `json:"webhook"`
 	Desktop *config.Desktop `json:"desktop"`
 }
@@ -429,7 +429,13 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			}
 			webhook, desktop := c.Notify.Webhook, c.Notify.Desktop
 			if w := in.Notify.Webhook; w != nil {
-				webhook = config.Webhook{URL: strings.TrimSpace(w.URL), Secret: strings.TrimSpace(w.Secret)}
+				// The apps never see the secret: an empty one, or the one they were shown, keeps the one there is, unless
+				// the webhook goes.
+				secret := strings.TrimSpace(w.Secret)
+				if (secret == "" || secret == SecretShown(webhook.Secret)) && strings.TrimSpace(w.URL) != "" {
+					secret = webhook.Secret
+				}
+				webhook = config.Webhook{URL: strings.TrimSpace(w.URL), Secret: secret}
 			}
 			if d := in.Notify.Desktop; d != nil {
 				desktop = config.Desktop{On: d.On, Command: strings.TrimSpace(d.Command)}

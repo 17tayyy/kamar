@@ -28,6 +28,9 @@ func Show(ctx context.Context, command, title, body string) error {
 	switch {
 	case strings.TrimSpace(command) != "":
 		cmd = append(strings.Fields(command), title, body)
+	case runtime.GOOS == "linux" && inWSL():
+		// The Windows app runs the worker in WSL: the toast is Windows', through its PowerShell.
+		cmd = []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", windowsToast}
 	case runtime.GOOS == "darwin":
 		cmd = []string{"osascript", "-e", "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run", title, body}
 	case runtime.GOOS == "linux" || runtime.GOOS == "freebsd":
@@ -40,9 +43,27 @@ func Show(ctx context.Context, command, title, body string) error {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
 	c := exec.CommandContext(cctx, cmd[0], cmd[1:]...)
-	c.Env = append(os.Environ(), "KAMAR_NOTICE_TITLE="+title, "KAMAR_NOTICE_BODY="+body)
+	c.Env = append(os.Environ(), "KAMAR_NOTICE_TITLE="+title, "KAMAR_NOTICE_BODY="+body, "WSLENV="+wslenv())
 	if out, err := c.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: %v: %s", cmd[0], err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// inWSL says whether this Linux runs inside Windows, in WSL.
+func inWSL() bool {
+	if os.Getenv("WSL_DISTRO_NAME") != "" || os.Getenv("WSL_INTEROP") != "" {
+		return true
+	}
+	b, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	return err == nil && strings.Contains(strings.ToLower(string(b)), "microsoft")
+}
+
+// wslenv is WSLENV with the notice's title and body, which WSL hands that way to the programs of Windows.
+func wslenv() string {
+	v := "KAMAR_NOTICE_TITLE:KAMAR_NOTICE_BODY"
+	if was := os.Getenv("WSLENV"); was != "" {
+		v = was + ":" + v
+	}
+	return v
 }

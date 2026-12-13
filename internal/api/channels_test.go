@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
@@ -45,28 +47,39 @@ func TestNotifyingOnChannels(t *testing.T) {
 	k.pair()
 	ctx := context.Background()
 	srv, calls := newHookReceiver(t)
-	dir := t.TempDir()
-	logf := filepath.Join(dir, "shown.log")
-	notifier := filepath.Join(dir, "notifier")
-	if err := os.WriteFile(notifier, []byte("#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> "+logf+"\n"), 0o755); err != nil {
-		t.Fatal(err)
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+	shown := func() []desktopNotice {
+		var out []desktopNotice
+		for {
+			select {
+			case e := <-events:
+				if d, ok := e.Data.(desktopNotice); ok && e.Type == "desktop" {
+					out = append(out, d)
+				}
+			default:
+				return out
+			}
+		}
 	}
-	shown := func() []string {
-		b, _ := os.ReadFile(logf)
-		os.Remove(logf)
-		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	look := func() {
+		k.s.lookForNews(ctx)
+		k.s.news.out.Wait()
 	}
-	k.s.lookForNews(ctx)
+	look()
 
 	k.s.Config.Update(func(c *config.Config) error { c.Address = "https://kamar.example.org"; return nil })
-	settings := `{"notify":{"webhook":{"url":"` + srv.URL + `","secret":"s3cret"},"desktop":{"on":true,"command":"` + notifier + `"}}}`
+	settings := `{"notify":{"webhook":{"url":"` + srv.URL + `","secret":"s3cret"},"desktop":{"on":true,"command":"my-notifier --quiet"}}}`
 	if code, body := k.do("POST", "/api/settings", settings); code != 200 {
 		t.Fatalf("turning the channels on: %d %s", code, body)
 	}
 
+	if code, body := k.do("GET", "/api/settings", ""); code != 200 || strings.Contains(body, "s3cret") || !strings.Contains(body, `"secret":"set"`) {
+		t.Fatalf("the settings show the webhook's secret, or not that there is one: %s", body)
+	}
 	task := finish(t, k.s.Store, "Fix the login", store.Failed, false)
-	k.s.lookForNews(ctx)
-	k.s.lookForNews(ctx)
+	look()
+	look()
 	got := calls()
 	if len(got) != 1 {
 		t.Fatalf("the webhook got %d calls, want 1", len(got))
@@ -82,15 +95,16 @@ func TestNotifyingOnChannels(t *testing.T) {
 		h["title"] != "Did not work out · api" || h["body"] != "Fix the login" || h["url"] != "https://kamar.example.org/tasks/"+task.ID {
 		t.Errorf("the webhook got %s", got[0].body)
 	}
-	if s := shown(); len(s) != 2 || s[0] != "Did not work out · api|Fix the login" || s[1] != "https://kamar.example.org/tasks/"+task.ID {
-		t.Errorf("the system showed %q", s)
+	if s := shown(); len(s) != 1 || s[0].Title != "Did not work out · api" || s[0].Body != "Fix the login\nhttps://kamar.example.org/tasks/"+task.ID ||
+		s[0].Command != "my-notifier --quiet" {
+		t.Errorf("the workers were sent %+v", s)
 	}
 
 	pr := finish(t, k.s.Store, "Add a cache", store.Done, true)
 	if err := k.s.Store.SetPR(pr.ID, 7, "https://github.com/o/api/pull/7"); err != nil {
 		t.Fatal(err)
 	}
-	k.s.lookForNews(ctx)
+	look()
 	got = calls()
 	if len(got) != 1 || !strings.Contains(string(got[0].body), `"pull_request":"https://github.com/o/api/pull/7"`) {
 		t.Fatalf("a pull request reached the webhook as %v", got)
@@ -102,13 +116,13 @@ func TestNotifyingOnChannels(t *testing.T) {
 	}
 	finish(t, k.s.Store, "Quietly", store.Failed, false)
 	k.s.Store.Propose(store.Proposal{Why: "Speed", Items: []store.Item{{Kind: store.ItemTask, Task: "Speed it up"}}})
-	k.s.lookForNews(ctx)
+	look()
 	got = calls()
-	if len(got) != 1 || !strings.Contains(string(got[0].body), `"group":"proposals"`) || got[0].sig != "" {
-		t.Fatalf("with tasks off, the webhook got %v", got)
+	if len(got) != 1 || !strings.Contains(string(got[0].body), `"group":"proposals"`) || got[0].sig != sign("s3cret", got[0].body) {
+		t.Fatalf("with tasks off, the webhook got %v, signed with the secret it kept", got)
 	}
-	if _, err := os.Stat(logf); err == nil {
-		t.Errorf("the system showed a notice with its channel off: %q", shown())
+	if s := shown(); len(s) != 0 {
+		t.Errorf("the workers were sent a notice with its channel off: %+v", s)
 	}
 }
 
@@ -124,6 +138,7 @@ func TestWaitingTaskReachesTheWebhookWithItsQuestion(t *testing.T) {
 	k.s.Store.Start(task.ID)
 	k.s.Store.Finish(task.ID, store.Waiting, json.RawMessage(`{"question":"Redis or memory?"}`), "")
 	k.s.lookForNews(context.Background())
+	k.s.news.out.Wait()
 	got := calls()
 	if len(got) != 1 || !strings.Contains(string(got[0].body), `"question":"Redis or memory?"`) || strings.Contains(string(got[0].body), `"url"`) {
 		t.Fatalf("the webhook got %v", got)
@@ -134,7 +149,7 @@ func TestWorkersHearTheSystemNotification(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	k.s.lookForNews(context.Background())
-	if code, body := k.do("POST", "/api/settings", `{"notify":{"desktop":{"on":true,"command":"true"}}}`); code != 200 {
+	if code, body := k.do("POST", "/api/settings", `{"notify":{"desktop":{"on":true}}}`); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	next := k.openStream("/api/events")
@@ -148,4 +163,53 @@ func TestWorkersHearTheSystemNotification(t *testing.T) {
 	if !strings.Contains(string(data), `"title":"Did not work out · api"`) || !strings.Contains(string(data), task.ID) {
 		t.Errorf("the workers heard %s", data)
 	}
+}
+
+func TestTheWebhookLinksTheSavedAddressAndHoldsNothingUp(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var bodies []string
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		mu.Unlock()
+		<-release
+	}))
+	defer slow.Close()
+	defer close(release)
+	if err := os.WriteFile(filepath.Join(k.s.Data, "address"), []byte("https://kamar.example.net\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k.s.lookForNews(context.Background())
+	if code, body := k.do("POST", "/api/settings", `{"notify":{"webhook":{"url":"`+slow.URL+`"}}}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	task := finish(t, k.s.Store, "Fix the login", store.Failed, false)
+	done := make(chan struct{})
+	go func() {
+		k.s.lookForNews(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a webhook that does not answer holds up the other notices")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		got := slices.Clone(bodies)
+		mu.Unlock()
+		if len(got) == 1 {
+			if !strings.Contains(got[0], `"url":"https://kamar.example.net/tasks/`+task.ID+`"`) {
+				t.Errorf("the webhook got %s", got[0])
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the webhook got nothing")
 }

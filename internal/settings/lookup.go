@@ -18,6 +18,8 @@ func Value(c config.Config, key string) (any, error) {
 		return short(c.Update.Hold().String()), nil
 	case "update.machine_hold":
 		return short(c.Update.ComputerHold().String()), nil
+	case "notify.webhook.secret":
+		return SecretShown(c.Notify.Webhook.Secret), nil
 	}
 	tree, err := treeOf(c)
 	if err != nil {
@@ -105,4 +107,13 @@ func short(d string) string {
 		d = strings.TrimSuffix(d, "0m")
 	}
 	return d
+}
+
+// SecretShown is how a secret of the settings shows: never itself, only whether there is one; saved back, it keeps
+// the one there is.
+func SecretShown(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	return "set"
 }

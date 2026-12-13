@@ -1035,6 +1035,7 @@ export interface NotifySettings {
   release: { day: string; at: string; pulls: number; days: number };
   // webhook and desktop are the channels kamar tells the same things on besides the devices: a URL it posts JSON to,
   // signed when it has a secret, and the system's notifications on kamar's computer.
+  // secret is "set" when it has one, which kamar never sends back: an empty secret keeps the one there is.
   webhook: { url: string; secret: string };
   desktop: { on: boolean; command: string };
   kinds: string[];

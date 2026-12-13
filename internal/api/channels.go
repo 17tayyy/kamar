@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/notifier"
 )
 
 // hookNotice is a notice as the webhook gets it: enough to understand it without opening kamar.
@@ -40,7 +39,7 @@ func (s *Server) hookOf(h happening) hookNotice {
 	if h.Kind == hWaiting || h.Kind == hChatAsk {
 		out.Question = h.Subject
 	}
-	if a := s.knownAddress(); a != "" && h.URL != "" {
+	if a := s.Address(); a != "" && h.URL != "" {
 		out.URL = strings.TrimRight(a, "/") + h.URL
 	}
 	lines := []string{n.Title}
@@ -56,32 +55,34 @@ func (s *Server) hookOf(h happening) hookNotice {
 	return out
 }
 
-func (s *Server) knownAddress() string {
-	if s.Config == nil {
-		return ""
-	}
-	return s.Config.Get().Address
-}
-
-// tellChannels tells h on the webhook and the system's notifications the user turned on.
+// tellChannels tells h on the webhook and, through the workers, on the system's notifications of their computers,
+// when the user turned them on. The webhook goes on its own, so that a receiver that is down holds nothing up.
 func (s *Server) tellChannels(ctx context.Context, h happening, want config.Notify) {
 	if want.Webhook.URL == "" && !want.Desktop.On {
 		return
 	}
 	k := s.hookOf(h)
-	if want.Webhook.URL != "" {
-		if err := s.postHook(ctx, want.Webhook, k); err != nil {
-			log.Printf("notifications: webhook: %v", err)
-		}
-	}
 	if want.Desktop.On {
-		// The workers show it on their computers too.
 		title, body := desktopText(k)
-		s.Hub.Publish(Event{Type: "desktop", Data: map[string]string{"title": title, "body": body, "key": k.Key}})
-		if err := notifyDesktop(ctx, want.Desktop, k); err != nil {
-			log.Printf("notifications: system notification: %v", err)
-		}
+		s.Hub.Publish(Event{Type: "desktop", Data: desktopNotice{Title: title, Body: body, Key: k.Key, Command: want.Desktop.Command}})
 	}
+	if want.Webhook.URL != "" {
+		s.news.out.Add(1)
+		go func() {
+			defer s.news.out.Done()
+			if err := s.postHook(ctx, want.Webhook, k); err != nil {
+				log.Printf("notifications: webhook: %v", err)
+			}
+		}()
+	}
+}
+
+// desktopNotice is a system notification on its way to the workers, with the notifier of Settings, if any.
+type desktopNotice struct {
+	Title   string `json:"title"`
+	Body    string `json:"body"`
+	Key     string `json:"key"`
+	Command string `json:"command,omitempty"`
 }
 
 // sign is the signature of body with secret, as the X-Kamar-Signature header carries it.
@@ -125,9 +126,4 @@ func desktopText(k hookNotice) (string, string) {
 		body = strings.TrimSpace(body + "\n" + extra)
 	}
 	return k.Title, body
-}
-
-func notifyDesktop(ctx context.Context, d config.Desktop, k hookNotice) error {
-	title, body := desktopText(k)
-	return notifier.Show(ctx, d.Command, title, body)
 }

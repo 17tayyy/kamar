@@ -232,6 +232,8 @@ type news struct {
 	started time.Time
 	told    map[string]time.Time
 	looking map[string]time.Time
+	// out are the webhooks still on their way.
+	out sync.WaitGroup
 }
 
 // newsWindow is how far back kamar looks for news each time: long enough for a task's pull request to open after it

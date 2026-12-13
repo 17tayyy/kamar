@@ -47,3 +47,31 @@ func TestTheWorkerShowsEachSystemNotificationOnce(t *testing.T) {
 	}
 	t.Fatal("the worker showed nothing")
 }
+
+func TestTheWorkerUsesTheNotifierOfSettings(t *testing.T) {
+	dir := t.TempDir()
+	logf := filepath.Join(dir, "shown")
+	bin := filepath.Join(dir, "notifier")
+	os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s|%s|%s\\n' \"$1\" \"$2\" \"$3\" >> "+logf+"\n"), 0o755)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "data: {\"type\":\"desktop\",\"data\":{\"title\":\"Task done · api\",\"body\":\"Fix\",\"key\":\"task:2\",\"command\":%q}}\n\n", bin+" --quiet")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	t.Setenv("KAMAR_NOTIFIER", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go showNotices(ctx, remote.Client{Server: srv.URL}, func(string) {})
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, _ := os.ReadFile(logf); len(b) > 0 {
+			if got := strings.TrimSpace(string(b)); got != "--quiet|Task done · api|Fix" {
+				t.Fatalf("the worker showed %q", got)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the worker showed nothing")
+}

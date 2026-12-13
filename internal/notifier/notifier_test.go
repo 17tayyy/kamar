@@ -25,3 +25,14 @@ func TestShowHandsTitleAndBodyToTheCommand(t *testing.T) {
 		t.Errorf("the notifier got %q", b)
 	}
 }
+
+func TestWSLHandsTheNoticeToWindows(t *testing.T) {
+	t.Setenv("WSLENV", "PATH/l")
+	if got := wslenv(); got != "PATH/l:KAMAR_NOTICE_TITLE:KAMAR_NOTICE_BODY" {
+		t.Errorf("WSLENV is %q", got)
+	}
+	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
+	if !inWSL() {
+		t.Error("WSL_DISTRO_NAME set and not in WSL")
+	}
+}

@@ -907,14 +907,14 @@ type Notify struct {
 }
 
 // Webhook is where kamar posts each notice as JSON, none when URL is empty; with a Secret, the body is signed with
-// HMAC-SHA256 in the X-Kamar-Signature header.
+// HMAC-SHA256 in the X-Kamar-Signature header. The apps never see the secret.
 type Webhook struct {
 	URL    string `yaml:"url,omitempty" json:"url"`
 	Secret string `yaml:"secret,omitempty" json:"secret"`
 }
 
-// Desktop is a notification of the system on kamar's computer, when On: notify-send on Linux and osascript on macOS,
-// or Command, which gets the title and the body as its two arguments.
+// Desktop is a notification of the system on each computer that runs kamar worker, when On: notify-send on Linux,
+// osascript on macOS and a toast on Windows, or Command, which gets the title and the body as its two last arguments.
 type Desktop struct {
 	On      bool   `yaml:"on,omitempty" json:"on"`
 	Command string `yaml:"command,omitempty" json:"command"`
