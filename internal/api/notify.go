@@ -43,6 +43,9 @@ type happening struct {
 	Cause   string
 	// release is, in a notice of a repository's next release, the release in short; Subject says why it tells.
 	release *releaseNotice
+	// Task and Pull are the id of the task it is about and its pull request, for the channels outside the apps.
+	Task string
+	Pull string
 }
 
 // Kinds of happening.
@@ -264,7 +267,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 	}
 	for _, t := range demoted {
 		// Recommended carries how the task it went after ended, which the notice says in the device's language.
-		found = append(found, happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID,
+		found = append(found, happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Task: t.ID,
 			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: t.Demoted.After, Recommended: string(t.Demoted.State)})
 	}
 	asking, err := s.Store.Asking()
@@ -283,7 +286,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
 			name = sc.Name
 		}
-		found = append(found, happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/?view=waits",
+		found = append(found, happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/?view=waits", Task: t.ID,
 			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: name})
 	}
 	fired, err := s.Store.GuardRunsSince(since)
@@ -331,7 +334,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 // request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
 	h := happening{Key: "task:" + t.ID + "@" + t.Finished.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
-		Subject: firstLine(t.Text, 120)}
+		Subject: firstLine(t.Text, 120), Task: t.ID, Pull: t.PRURL}
 	switch t.State {
 	case store.Waiting:
 		h.Kind = hWaiting
@@ -400,6 +403,7 @@ func (s *Server) tell(ctx context.Context, h happening) {
 	if !want.Wants(h.group()) {
 		return
 	}
+	s.tellChannels(ctx, h, want)
 	looking := s.someoneLooking()
 	s.Hub.Publish(Event{Type: "notify", Data: told{h, looking}})
 	if looking || s.PushKeys == nil {
@@ -638,7 +642,7 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 		Guard: g.Kind, Outcome: r.Outcome, Cause: r.Cause, Recommended: r.Who}
 	switch {
 	case r.Task != "":
-		h.URL = "/tasks/" + r.Task
+		h.URL, h.Task = "/tasks/"+r.Task, r.Task
 		if g.Start == store.Ask && r.Outcome != store.GuardAdded {
 			h.Outcome = guardAsk
 		}

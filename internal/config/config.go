@@ -901,6 +901,23 @@ type Notify struct {
 	Contact string        `yaml:"contact,omitempty" json:"contact"`
 	Summary string        `yaml:"summary,omitempty" json:"summary"`
 	Release ReleaseNotify `yaml:"release,omitempty" json:"release"`
+	// Webhook and Desktop are channels kamar tells the same things on besides the devices that take notifications.
+	Webhook Webhook `yaml:"webhook,omitempty" json:"webhook"`
+	Desktop Desktop `yaml:"desktop,omitempty" json:"desktop"`
+}
+
+// Webhook is where kamar posts each notice as JSON, none when URL is empty; with a Secret, the body is signed with
+// HMAC-SHA256 in the X-Kamar-Signature header.
+type Webhook struct {
+	URL    string `yaml:"url,omitempty" json:"url"`
+	Secret string `yaml:"secret,omitempty" json:"secret"`
+}
+
+// Desktop is a notification of the system on kamar's computer, when On: notify-send on Linux and osascript on macOS,
+// or Command, which gets the title and the body as its two arguments.
+type Desktop struct {
+	On      bool   `yaml:"on,omitempty" json:"on"`
+	Command string `yaml:"command,omitempty" json:"command"`
 }
 
 // ReleaseNotify is when kamar tells the user what the next release of each repository carries: each week on Day at
@@ -1507,6 +1524,9 @@ func (c *Config) check() error {
 			return fmt.Errorf("two error trackers are named %q", e.Name)
 		}
 		trackers[e.Name] = true
+	}
+	if u := c.Notify.Webhook.URL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return fmt.Errorf("notify.webhook.url %q: give an http or https address", u)
 	}
 	if err := c.Notify.Release.check(); err != nil {
 		return err
