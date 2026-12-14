@@ -41,7 +41,7 @@ func init() {
 				"on the computer kamar's server runs on. It goes to a project of its owner's or folder's, and an agent then " +
 				"reads it and proposes its setup and gates, which list_repos shows and edit_repo accepts; when the answer says proposing is false, none comes yet. Before calling it, " +
 				"show the user the repository you will add and add it only once they agree; never on your own. Removing a " +
-				"repository and its secrets stay in kamar's app.",
+				"repository stays in kamar's app; its secrets go in kamar's app or with `kamar secrets set` in a terminal, never in the conversation.",
 			InputSchema: object([]string{"repo"}, map[string]any{
 				"repo": str("The repository: owner/name or a GitHub URL, such as https://github.com/acme/api, or the full path of a " +
 					"checkout's folder on kamar's server, or one starting with ~/."),
@@ -56,8 +56,8 @@ func init() {
 				"and with the same checks, or accept or dismiss the setup and gates kamar's agent proposed for it. Only what " +
 				"you pass changes: the rest of its settings stay as they are. Before calling it, show the user the repository, " +
 				"each setting as it is now and as it will be, and change it only once they agree; never on your own. It " +
-				"answers with the repository's settings before and after. Its automerge, its secrets and removing it stay in " +
-				"kamar's app.",
+				"answers with the repository's settings before and after. Its automerge and removing it stay in kamar's app; its " +
+				"secrets go in kamar's app or with `kamar secrets set` in a terminal, never in the conversation.",
 			InputSchema: object([]string{"repo"}, map[string]any{
 				"repo":    str(repoArg + " It must be one of kamar's repositories."),
 				"gates":   list(gatesArg),

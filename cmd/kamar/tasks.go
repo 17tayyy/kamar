@@ -188,6 +188,7 @@ one of this computer's own kamar instead.`,
 		},
 	}
 	cmd.Flags().BoolVar(&local, "local", false, "show a task of this computer's kamar, even when it is connected to a server")
+	cmd.AddCommand(newTaskSecretCmd())
 	return cmd
 }
 

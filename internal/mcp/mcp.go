@@ -57,8 +57,8 @@ Look before you answer: status for what is going on and what waits for the user,
 	`unfollow choose which, and kamar watch prints a line each time one of them ends, waits or stops. After add_task, ` +
 	`start_task, answer_task or follow, start kamar watch with the Monitor tool, unless this session has one running ` +
 	`already: with the longest timeout Monitor allows, and again whenever it times out; their result says so when the ` +
-	`session has none. When it waits for a secret, the user gives it in kamar's app, ` +
-	`never in this conversation. Before preparing a release, take it with take_release, and prepare it only once ` +
+	`session has none. When it waits for a secret, the user gives it in kamar's app or with ` +
+	"`kamar secrets set`" + ` in a terminal, never in this conversation. Before preparing a release, take it with take_release, and prepare it only once ` +
 	`taken: when another session holds it, say so to the user and leave it; get_next_release says what it carries and ` +
 	`what is left to do on deploying. ` +
 	`status lists the proposals that wait for the user, such as the notes a task learned for their brain, each note by ` +
