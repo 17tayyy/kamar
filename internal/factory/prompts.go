@@ -164,8 +164,22 @@ func minorPrompt(w repo.Worktree, findings string) (string, error) {
 }
 
 func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, error) {
+	if strings.HasPrefix(reply, ComputerBack) {
+		return execute(computerBackTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply)})
+	}
 	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered, "Cut": cut})
 }
+
+// ComputerBack starts what kamar, not the user, tells a task to go on with once the computer running it, which stopped
+// answering mid-run, answers again; the store's reply is this.
+const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished"
+
+var computerBackTemplate = template.Must(template.New("computer-back").Parse(`{{.Reply}}
+
+Whatever you had changed is still in this worktree, on {{.Branch}}; check where you were with git status and git log before going on, without redoing what is done. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user only if you must.
+
+When you finish, reply with the summary you were asked for, ending with its "Verified:" line. No introduction and no closing remarks.
+`))
 
 var ranOutTemplate = template.Must(template.New("ran-out").Parse(`You ran out of {{.What}} before you finished. What you changed so far is still in this worktree, on {{.Branch}}.
 

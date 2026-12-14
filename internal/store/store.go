@@ -677,11 +677,15 @@ func (s *Store) Claim() (Task, bool, error) {
 
 // ClaimFor takes the oldest queued task that runs on the computer called machine and marks it running there, by the
 // paired device worker, or reports there is none.
-func (s *Store) ClaimFor(machine, worker string) (Task, bool, error) {
+func (s *Store) ClaimFor(machine, worker string, still ...string) (Task, bool, error) {
 	now := stamp(time.Now())
+	// A task the worker still runs, as when kamar queued it again after its computer stopped answering, waits for that
+	// run to end, so that its end is not taken for the new run's.
+	busy, _ := json.Marshal(append([]string{}, still...))
 	row := s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = 0, worker = ?, lease = ?, `+firstStart+` WHERE id =
-		(SELECT id FROM tasks WHERE state = ? AND machine = ? AND machine != '' ORDER BY schedule = '' AND guard = '', created_at, rowid LIMIT 1) RETURNING `+columns,
-		Running, now, worker, now, now, Queued, machine)
+		(SELECT id FROM tasks WHERE state = ? AND machine = ? AND machine != '' AND id NOT IN (SELECT value FROM json_each(?))
+		ORDER BY schedule = '' AND guard = '', created_at, rowid LIMIT 1) RETURNING `+columns,
+		Running, now, worker, now, now, Queued, machine, string(busy))
 	t, err := scan(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
@@ -707,23 +711,44 @@ func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 	return stop, nil
 }
 
-// Lapse marks failed the tasks running on a computer that has not said it still runs them for longer than after, as
-// when it was turned off, and returns how many. Each says which computer it was and since when it said nothing.
+// Lapse takes back the tasks running on a computer that has not said it still runs them for longer than after, as
+// when it was turned off, and returns how many. A task whose agent left a session goes back to the queue on the same
+// computer, to go on in that session when it answers again, told so by ComputerBack; once a round: one cut again
+// before it ends, or with no session to go on in, fails, saying which computer it was and since when it said nothing.
 func (s *Store) Lapse(after time.Duration) (int, error) {
 	before := stamp(time.Now().Add(-after))
-	type lapsed struct{ id, machine, lease string }
-	gone, err := many(s.db, `SELECT id, machine, lease FROM tasks WHERE state = ? AND worker != '' AND lease < ?`, func(row scanner) (lapsed, error) {
+	type lapsed struct {
+		id, machine, lease string
+		again              bool
+	}
+	// A task goes on only when its report has a session for its agent to go on in and kamar did not already have it
+	// go on in the round that runs: the one kamar started told ComputerBack, or the one cut before it when the run that
+	// went on said nothing of how it goes, which wentOn marks in the report kamar queued until the run sends its own.
+	gone, err := many(s.db, `SELECT id, machine, lease, CASE WHEN NOT json_valid(report) THEN 0 ELSE json_type(report, '$.`+wentOn+`') IS NULL
+			AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE COALESCE(json_extract(value, '$.Agent.SessionID'), '') != '')
+			AND (reply != ? OR (COALESCE(json_extract(report, '$.Rounds[#-1].Told'), '') != ?
+				AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE json_extract(value, '$.Told') = ?))) END
+		FROM tasks WHERE state = ? AND worker != '' AND lease < ?`, func(row scanner) (lapsed, error) {
 		var l lapsed
-		return l, row.Scan(&l.id, &l.machine, &l.lease)
-	}, Running, before)
+		return l, row.Scan(&l.id, &l.machine, &l.lease, &l.again)
+	}, ComputerBack, ComputerBack, ComputerBack, Running, before)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, l := range gone {
 		now := stamp(time.Now())
+		if l.again {
+			k, err := s.requeueLapsed(l.id, before, now)
+			if err != nil {
+				return n, err
+			}
+			n += k
+			continue
+		}
 		why := fmt.Sprintf("the computer running it, %s, stopped answering at %s", l.machine, l.lease)
-		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`
+		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`,
+			report = CASE WHEN json_valid(report) THEN json_remove(report, '$.`+wentOn+`') ELSE report END
 			WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Failed, why, now, PartWorker, now, why, now, l.id, Running, before)
 		k, err := rows(res, err)
 		if err != nil {
@@ -732,6 +757,35 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 		n += int(k)
 	}
 	return n, nil
+}
+
+// ComputerBack is what kamar tells a task's agent as it goes on after the computer running it stopped answering.
+const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished, and it answers again. " +
+	"Go on with what you were doing, from where you were, and end as you were asked to."
+
+// wentOn marks the report of a task kamar queued again after its computer stopped answering, until the run that goes
+// on sends a report of its own, which has no such field.
+const wentOn = "KamarWentOn"
+
+// requeueLapsed queues again, on its computer, a running task whose computer stopped answering, for kamar, not a
+// person, to have it go on, and reports whether it was still so.
+func (s *Store) requeueLapsed(id, before, now string) (int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', `+worked+`,
+		report = json_set(report, '$.`+wentOn+`', json_array_length(report, '$.Rounds'))
+		WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Queued, ComputerBack, now, id, Running, before)
+	k, err := rows(res, err)
+	if err != nil || k == 0 {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO task_replies (task, after, by, at) VALUES (?, ?, ?, ?)`, id, Running, ByKamar, now); err != nil {
+		return 0, err
+	}
+	return 1, tx.Commit()
 }
 
 // Mine reports whether a running task is run by the device worker, so that only that device records how it goes.
