@@ -654,3 +654,31 @@ func TestABranchThatLacksWhatSomebodyPushedSaysWhichCommits(t *testing.T) {
 		t.Errorf("the upstream's kamar/t1 is at %s, not at what somebody else pushed, %s", got, theirs)
 	}
 }
+
+func TestAPushWhoseRemoteBranchCannotBeCheckedSaysWhy(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "task.txt"), []byte("task\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add task.txt")
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody deletes the branch: the lease refuses the push, and there is no branch to fetch and compare.
+	run(t, bare, "git", "update-ref", "-d", "refs/heads/kamar/t1")
+	err = w.Push(ctx, bare, "")
+	if err == nil || !strings.Contains(err.Error(), "stale info") || !strings.Contains(err.Error(), "(checking kamar/t1 there: git fetch "+bare) {
+		t.Errorf("Push = %v", err)
+	}
+}

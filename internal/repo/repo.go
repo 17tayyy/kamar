@@ -466,6 +466,7 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 		there, lacks, cerr := w.behind(ctx, url, token, head)
 		switch {
 		case cerr != nil:
+			out = fmt.Sprintf("%s (checking %s there: %v)", strings.TrimSpace(out), w.Branch, cerr)
 		case len(lacks) > 0:
 			return fmt.Errorf("git push to %s: %s there has commits the branch lacks: %s", url, w.Branch, strings.Join(lacks, "; "))
 		default:
