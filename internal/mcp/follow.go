@@ -12,7 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// followSet is what a Claude Code session follows.
+// followSet is what an agent's session follows.
 type followSet struct {
 	tasks, skipped, issues, repos, projects map[string]bool
 	all                                     bool
@@ -47,7 +47,7 @@ func (s *Server) followSetOf(ctx context.Context) (followSet, error) {
 	return fs, nil
 }
 
-var errNoSession = errors.New("this is not a Claude Code session: kamar knows a session by its CLAUDE_CODE_SESSION_ID, which kamar mcp did not get")
+var errNoSession = errors.New("this is not a Claude Code session: kamar knows a session by the id the agent passes in session, or by its CLAUDE_CODE_SESSION_ID, and got neither")
 
 // takes says whether a session that follows fs follows the task t.
 func (s *Server) takes(ctx context.Context, fs followSet, t store.Task) bool {
@@ -168,7 +168,7 @@ func following(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	return s.followingView(ctx)
 }
 
-// FollowingView is what a Claude Code session follows; Skipped are tasks it stopped following though it follows
+// FollowingView is what an agent's session follows; Skipped are tasks it stopped following though it follows
 // their issue, repository or project.
 type FollowingView struct {
 	Session  string   `json:"session"`

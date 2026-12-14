@@ -1,0 +1,92 @@
+package mcp
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func initialize(client string) string {
+	return fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":%q,"version":"1"}}}`, client)
+}
+
+func instructionsOf(t *testing.T, a answer) string {
+	t.Helper()
+	var r struct{ Instructions string }
+	if err := json.Unmarshal(a.Result, &r); err != nil || r.Instructions == "" {
+		t.Fatalf("no instructions in %s", a.Result)
+	}
+	return r.Instructions
+}
+
+func TestOnlyClaudeCodeIsToldToRunKamarWatchWithMonitor(t *testing.T) {
+	s, _ := world(t)
+	got := instructionsOf(t, serve(t, s, initialize("claude-code"))[0])
+	for _, want := range []string{"start kamar watch with the Monitor tool", "kamar watch prints a line each time", "any session of a coding agent"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Claude Code's instructions lack %q:\n%s", want, got)
+		}
+	}
+	for _, client := range []string{"codex-mcp-client", "opencode", "cursor-vscode", ""} {
+		got := instructionsOf(t, serve(t, s, initialize(client))[0])
+		if strings.Contains(got, "Monitor") || strings.Contains(got, "kamar watch") || strings.Contains(got, "Claude Code session") {
+			t.Errorf("%q is told of Monitor or kamar watch:\n%s", client, got)
+		}
+		for _, want := range []string{"notifications they set up in kamar", "status or get_task"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%q's instructions lack %q", client, want)
+			}
+		}
+	}
+	discover := `{"jsonrpc":"2.0","id":2,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","version":"1"}}}}`
+	if got := instructionsOf(t, serve(t, s, discover)[0]); !strings.Contains(got, "Monitor") {
+		t.Errorf("Claude Code that discovers the server is not told of Monitor:\n%s", got)
+	}
+}
+
+func TestAnotherAgentFollowsWithoutClaudeCodesSession(t *testing.T) {
+	s, ids := world(t)
+	s.Session = ""
+	watched := false
+	s.Watching = func(string) bool { watched = true; return false }
+	followed := fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"follow","arguments":{"task":%q}}}`, ids["running"])
+	listed := `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"following","arguments":{}}}`
+	got := serve(t, s, initialize("codex-mcp-client"), followed, listed)
+	if len(got) != 3 {
+		t.Fatalf("answers: %+v", got)
+	}
+	var view FollowingView
+	for _, a := range got[1:] {
+		var r struct {
+			Content []struct{ Text string }
+			IsError bool
+		}
+		if err := json.Unmarshal(a.Result, &r); err != nil || r.IsError || len(r.Content) != 1 {
+			t.Fatalf("a call failed or was reminded of kamar watch: %s", a.Result)
+		}
+		if err := json.Unmarshal([]byte(r.Content[0].Text), &view); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(view.Tasks, []string{ids["running"]}) || !strings.HasPrefix(view.Session, "mcp-") {
+			t.Errorf("the connection's session follows %+v", view)
+		}
+	}
+	if watched {
+		t.Error("another agent was checked for a kamar watch, which only Claude Code runs")
+	}
+	if again := serve(t, s, listed); strings.Contains(string(again[0].Result), ids["running"]) {
+		t.Errorf("another connection follows what the first one did: %s", again[0].Result)
+	}
+
+	var own FollowingView
+	asOK(t, s, "", "follow", fmt.Sprintf(`{"task":%q,"session":"agent-7"}`, ids["running"]), &own)
+	asOK(t, s, "", "following", `{"session":"agent-7"}`, &own)
+	if own.Session != "agent-7" || !slices.Equal(own.Tasks, []string{ids["running"]}) {
+		t.Errorf("the session the agent names follows %+v", own)
+	}
+	if text, failed := as(t, s, "", "following", `{"session":"bad\nid"}`); !failed {
+		t.Errorf("a session's id with a line break: %s", text)
+	}
+}
