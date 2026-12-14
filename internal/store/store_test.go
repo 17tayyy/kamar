@@ -338,8 +338,12 @@ func TestATaskCutOnAQuietComputerGoesOnOnceARound(t *testing.T) {
 		if err := s.Progress(task.ID, json.RawMessage(report)); err != nil {
 			t.Fatal(err)
 		}
+		before, _ := s.Version()
 		if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
 			t.Fatalf("Lapse = %d, %v", n, err)
+		}
+		if v, _ := s.Version(); v == before {
+			t.Error("the store's version stayed as it was, so the apps and kamar watch do not hear of it")
 		}
 		after, _ := s.Get(task.ID)
 		return after
