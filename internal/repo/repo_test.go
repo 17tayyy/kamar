@@ -493,7 +493,8 @@ func TestARebasedBranchIsPushedOverWhatKamarPushedOfIt(t *testing.T) {
 	run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
 	theirs := run(t, other, "git", "rev-parse", "HEAD")
 	run(t, w.Dir, "git", "commit", "--quiet", "--amend", "-m", "add task.txt again")
-	if err := w.Push(ctx, bare, ""); err == nil || !strings.Contains(err.Error(), "stale info") {
+	short := run(t, other, "git", "rev-parse", "--short", "HEAD")
+	if err := w.Push(ctx, bare, ""); err == nil || !strings.Contains(err.Error(), "kamar/t1 there has commits the branch lacks: "+short+" somebody else's") {
 		t.Errorf("pushing over somebody else's push = %v", err)
 	}
 	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != theirs {
@@ -557,5 +558,127 @@ func TestABranchPushedBeforeKamarKeptItsHeadLeasesOnWhatItPushed(t *testing.T) {
 	}
 	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != theirs {
 		t.Errorf("the upstream's kamar/t1 is at %s, not at what somebody else pushed, %s", got, theirs)
+	}
+}
+
+func TestABranchSomebodyBroughtUpToDateIsPushedOnTopOfIt(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "task.txt"), []byte("task\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add task.txt")
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	run(t, src, "git", "push", "--quiet", bare, "main")
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	// main moves on, and somebody merges it into the branch by hand and pushes it.
+	other := filepath.Join(t.TempDir(), "other")
+	run(t, data, "git", "clone", "--quiet", bare, other)
+	run(t, other, "git", "checkout", "--quiet", "main")
+	os.WriteFile(filepath.Join(other, "main.txt"), []byte("main\n"), 0o644)
+	run(t, other, "git", "add", ".")
+	run(t, other, "git", "commit", "--quiet", "-m", "main moves on")
+	run(t, other, "git", "push", "--quiet", "origin", "main")
+	run(t, other, "git", "checkout", "--quiet", "kamar/t1")
+	run(t, other, "git", "merge", "--quiet", "--no-edit", "main")
+	run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
+	merged := run(t, other, "git", "rev-parse", "HEAD")
+	// The agent works on top of that merge.
+	run(t, w.Dir, "git", "fetch", "--quiet", bare, "kamar/t1")
+	run(t, w.Dir, "git", "merge", "--quiet", "--ff-only", "FETCH_HEAD")
+	os.WriteFile(filepath.Join(w.Dir, "more.txt"), []byte("more\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add more.txt")
+	head := run(t, w.Dir, "git", "rev-parse", "HEAD")
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatalf("pushing the branch on top of the merge: %v", err)
+	}
+	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != head {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at %s", got, head)
+	}
+	if base := run(t, bare, "git", "merge-base", "kamar/t1", merged); base != merged {
+		t.Errorf("the pushed branch lost the merge %s", merged)
+	}
+	if got := run(t, w.Dir, "git", "rev-parse", pushedRef("kamar/t1")); got != head {
+		t.Errorf("kamar kept %s as the head it pushed, not %s", got, head)
+	}
+}
+
+func TestABranchThatLacksWhatSomebodyPushedSaysWhichCommits(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "task.txt"), []byte("task\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add task.txt")
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "other")
+	run(t, data, "git", "clone", "--quiet", "--branch", "kamar/t1", bare, other)
+	for _, subject := range []string{"fix the typo", "add a test"} {
+		run(t, other, "git", "commit", "--quiet", "--allow-empty", "-m", subject)
+	}
+	run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
+	theirs := run(t, other, "git", "rev-parse", "HEAD")
+	log := run(t, other, "git", "log", "--format=%h %s", "-2")
+	os.WriteFile(filepath.Join(w.Dir, "more.txt"), []byte("more\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add more.txt")
+	err = w.Push(ctx, bare, "")
+	if want := "kamar/t1 there has commits the branch lacks: " + strings.ReplaceAll(log, "\n", "; "); err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("Push = %v, want it to end in %q", err, want)
+	}
+	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != theirs {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at what somebody else pushed, %s", got, theirs)
+	}
+}
+
+func TestAPushWhoseRemoteBranchCannotBeCheckedSaysWhy(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "task.txt"), []byte("task\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add task.txt")
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody deletes the branch: the lease refuses the push, and there is no branch to fetch and compare.
+	run(t, bare, "git", "update-ref", "-d", "refs/heads/kamar/t1")
+	err = w.Push(ctx, bare, "")
+	if err == nil || !strings.Contains(err.Error(), "stale info") || !strings.Contains(err.Error(), "(checking kamar/t1 there: git fetch "+bare) {
+		t.Errorf("Push = %v", err)
 	}
 }

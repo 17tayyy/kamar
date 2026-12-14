@@ -439,7 +439,9 @@ func pushedRef(branch string) string {
 // branch is still the head kamar pushed last from here: that lease keeps whatever somebody else pushed there since.
 // For a branch kamar pushed before it kept that head, the lease is url's branch as it is now, when the local branch
 // was once there, as kamar's own pushes left it; otherwise the branch is pushed only when url's is behind it, or not
-// there.
+// there. When url's branch is not what the lease expects, as when somebody brought it up to date by hand and the agent
+// worked on top, the branch is pushed leasing on url's when it has all of it; when it does not, Push says which commits
+// of url's it lacks.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if _, err := os.Stat(w.Dir); err != nil {
 		return fmt.Errorf("git push to %s: the worktree %s is not on this computer: %w", url, w.Dir, err)
@@ -457,7 +459,21 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if last != "" {
 		args = append(args, "--force-with-lease="+ref+":"+last)
 	}
-	if out, err := w.remoteGit(ctx, token, append(args, url, head+":"+ref)...); err != nil {
+	out, err := w.remoteGit(ctx, token, append(args, url, head+":"+ref)...)
+	if err != nil && ctx.Err() == nil && strings.Contains(out, "[rejected]") {
+		// url's branch is not what kamar pushed last, as when somebody brought it up to date by hand: a branch that
+		// still has all of it is pushed leasing on it, and one that does not says what it lacks.
+		there, lacks, cerr := w.behind(ctx, url, token, head)
+		switch {
+		case cerr != nil:
+			out = fmt.Sprintf("%s (checking %s there: %v)", strings.TrimSpace(out), w.Branch, cerr)
+		case len(lacks) > 0:
+			return fmt.Errorf("git push to %s: %s there has commits the branch lacks: %s", url, w.Branch, strings.Join(lacks, "; "))
+		default:
+			out, err = w.remoteGit(ctx, token, "push", "--quiet", "--force-with-lease="+ref+":"+there, url, head+":"+ref)
+		}
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			err = context.Cause(ctx)
 		}
@@ -470,6 +486,36 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	// the branch was there.
 	_, _ = git(ctx, w.Dir, "update-ref", pushedRef(w.Branch), head)
 	return nil
+}
+
+// maxLacks is how many of the commits url's branch has over the local one behind lists, the newest first.
+const maxLacks = 10
+
+// behind fetches url's branch and says the commit it points to and, when head does not have it, the commits it has
+// that head lacks, as a short sha and its subject each.
+func (w Worktree) behind(ctx context.Context, url, token, head string) (string, []string, error) {
+	if out, err := w.remoteGit(ctx, token, "fetch", "--quiet", "--no-tags", url, "refs/heads/"+w.Branch); err != nil {
+		return "", nil, fmt.Errorf("git fetch %s: %v: %s", url, err, strings.TrimSpace(out))
+	}
+	there, err := git(ctx, w.Dir, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", there, head); err == nil {
+		return there, nil, nil
+	}
+	out, err := git(ctx, w.Dir, "log", "--format=%h %s", head+".."+there)
+	if err != nil {
+		return "", nil, err
+	}
+	if out == "" {
+		return "", nil, fmt.Errorf("%s is not in %s, yet it has no commits over it", there, head)
+	}
+	lacks := strings.Split(out, "\n")
+	if len(lacks) > maxLacks {
+		lacks = append(lacks[:maxLacks], fmt.Sprintf("and %d more", len(lacks)-maxLacks))
+	}
+	return there, lacks, nil
 }
 
 // wasThere is the commit url's branch points to, when the local branch once pointed to it too, as its reflog says:

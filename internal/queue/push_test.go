@@ -99,6 +99,54 @@ func TestARebasedBranchIsPushedAndItsPullRequestHasItsNewHead(t *testing.T) {
 	}
 }
 
+func TestABranchSomebodyMergedMainIntoIsPushedAndItsPullRequestUpdated(t *testing.T) {
+	st := t.TempDir()
+	upstream := filepath.Join(t.TempDir(), "upstream.git")
+	// In its second round the agent takes the branch as it is on GitHub, where somebody merged main into it, and adds
+	// a file on top.
+	s, f := setup(t, `n=$(( $(cat "`+st+`/n" 2>/dev/null || echo 0) + 1 )); echo $n > "`+st+`/n"
+if [ $n -ge 2 ]; then git fetch --quiet "`+upstream+`" "$(git branch --show-current)" && git merge --quiet --ff-only FETCH_HEAD; fi
+echo $n > "w$n.txt"`)
+	git(t, st, "init", "--quiet", "--bare", upstream)
+	p := &gitPublisher{fakePublisher: &fakePublisher{}, upstream: upstream}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	src := source(t)
+	task, _ := s.Add(store.Task{Source: src, Text: "Add w1.txt", WantsPR: true})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "main moves on")
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, filepath.Dir(other), "clone", "--quiet", "--branch", p.branch, upstream, other)
+	git(t, other, "fetch", "--quiet", src, "main")
+	git(t, other, "merge", "--quiet", "--no-edit", "FETCH_HEAD")
+	git(t, other, "push", "--quiet", "origin", p.branch)
+	merged := git(t, other, "rev-parse", "HEAD")
+
+	s.Answer(task.ID, "Add w2.txt.")
+	again, _, _ := s.Claim()
+	r, err := e.Run(context.Background(), again, nil)
+	if err != nil {
+		t.Fatalf("the round on top of the merge: %v", err)
+	}
+	got, _ := s.Get(task.ID)
+	if rr := report(t, got); got.State != store.Done || got.Error != "" || rr.NeedsHuman || rr.Unpushed != nil || p.pushed != 2 {
+		t.Fatalf("after the round: %s, %q; report needs a person %v, %q; pushed %d", got.State, got.Error, rr.NeedsHuman, rr.Why, p.pushed)
+	}
+	head := git(t, r.Worktree.Dir, "rev-parse", "HEAD")
+	if pushed := git(t, upstream, "rev-parse", p.branch); pushed != head {
+		t.Errorf("the upstream's branch is at %s, not at the branch's %s", pushed, head)
+	}
+	if base := git(t, upstream, "merge-base", p.branch, merged); base != merged {
+		t.Errorf("the pushed branch lost the merge %s", merged)
+	}
+	if len(p.edited) != 1 || strings.Contains(p.edited[0].Title, "needs human") || !strings.Contains(p.edited[0].Body, "in 2 rounds") ||
+		strings.Contains(p.edited[0].Body, "stale info") || p.body != p.edited[0].Body {
+		t.Errorf("the pull request after the round: %+v", p.edited)
+	}
+}
+
 func TestATaskWhoseBranchIsNotPushedNeedsAPerson(t *testing.T) {
 	t.Run("its pull request's update", func(t *testing.T) {
 		s, e, task, _, p := rebasingTask(t)
@@ -110,13 +158,14 @@ func TestATaskWhoseBranchIsNotPushedNeedsAPerson(t *testing.T) {
 		git(t, other, "push", "--quiet", "origin", p.branch)
 		s.Answer(task.ID, "Rebase it on main.")
 		again, _, _ := s.Claim()
-		if _, err := e.Run(context.Background(), again, nil); err == nil || !strings.Contains(err.Error(), "stale info") {
+		lacks := "there has commits the branch lacks: " + git(t, other, "rev-parse", "--short", "HEAD") + " somebody else's"
+		if _, err := e.Run(context.Background(), again, nil); err == nil || !strings.Contains(err.Error(), lacks) {
 			t.Fatalf("Run = %v", err)
 		}
 		got, _ := s.Get(task.ID)
 		r := report(t, got)
 		if got.State != store.NeedsHuman || !r.NeedsHuman ||
-			!strings.HasPrefix(got.Error, "updating its pull request: pushing "+p.branch+": ") || !strings.Contains(got.Error, "stale info") ||
+			!strings.HasPrefix(got.Error, "updating its pull request: pushing "+p.branch+": ") || !strings.Contains(got.Error, lacks) ||
 			r.Why != got.Error || len(p.edited) != 0 {
 			t.Errorf("a task whose branch was not pushed = %s, %q; report needs a person %v, %q; edited %d",
 				got.State, got.Error, r.NeedsHuman, r.Why, len(p.edited))
