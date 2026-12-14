@@ -314,7 +314,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID)
+			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID, in.Running...)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, err)
 				return
@@ -617,6 +617,11 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 	}
 	if !endings[in.State] {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is not how a task ends", in.State))
+		return
+	}
+	if t.State == store.Queued {
+		// A run its computer ended after it stopped answering: kamar queued the task again to go on in its session.
+		reply(w, http.StatusOK, map[string]any{})
 		return
 	}
 	first := t.State == store.Running

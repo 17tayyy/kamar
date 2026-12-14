@@ -475,6 +475,8 @@ type taskLine struct {
 	Started *time.Time `json:"started,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
+	// BackInQueue says kamar queued it again on its own, as when the computer running it stopped answering.
+	BackInQueue bool `json:"back_in_queue,omitempty"`
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
 	// command line on a computer, or kamar on its own, by its part. A task stopped before kamar kept it has none.
 	Stopped *store.Stop `json:"stopped,omitempty"`
@@ -590,6 +592,9 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if t.State == store.Done {
 		l.Why = t.Error
+	} else if t.State == store.Queued && t.Reply == store.ComputerBack {
+		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
+		l.BackInQueue = true
 	} else {
 		l.Why = t.Error
 		if r, ok := report(t); ok && l.Why == "" {
