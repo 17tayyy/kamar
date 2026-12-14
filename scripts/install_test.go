@@ -277,42 +277,71 @@ func TestInstallRefusesAnotherSigner(t *testing.T) {
 	}
 }
 
-// Without curl, install.sh downloads with wget, also over https only: the fake GitHub answers over TLS here, and wget,
-// which logs how it was called, takes its certificate.
-func TestInstallWithWgetOnly(t *testing.T) {
-	r := newRelease(t)
-	real, err := exec.LookPath("wget")
-	if err != nil {
+// withWget runs install.sh against the fake GitHub over TLS, served by handler, with wget and no curl. Its wget logs
+// how it was called, takes the test's certificate, and, as busybox's does, knows no --https-only.
+func (r *release) withWget(t *testing.T, handler http.Handler) (out, log string, err error) {
+	t.Helper()
+	real, lookErr := exec.LookPath("wget")
+	if lookErr != nil {
 		t.Skip("no wget on this computer")
 	}
-	tls := httptest.NewTLSServer(r.server.Config.Handler)
+	tls := httptest.NewTLSServer(handler)
 	t.Cleanup(tls.Close)
 	// Only the tools install.sh and the fake cosign use, so that there is no curl.
 	tools := filepath.Join(r.fake, "tools")
 	os.MkdirAll(tools, 0o755)
-	for _, name := range []string{"sh", "uname", "mktemp", "rm", "sed", "grep", "awk", "cut", "tr", "tail", "sha256sum",
-		"mkdir", "chmod", "cp", "mv", "cat"} {
-		path, err := exec.LookPath(name)
-		if err != nil {
+	for _, name := range []string{"sh", "uname", "mktemp", "rm", "sed", "grep", "awk", "cut", "tr", "tail", "head",
+		"sha256sum", "mkdir", "chmod", "cp", "mv", "cat"} {
+		path, lookErr := exec.LookPath(name)
+		if lookErr != nil {
 			t.Skipf("no %s on this computer", name)
 		}
+		os.Remove(filepath.Join(tools, name))
 		if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wget := "#!/bin/sh\necho \"wget $*\" >> \"$FAKE/wget.log\"\nexec " + real + " --no-check-certificate \"$@\"\n"
+	wget := "#!/bin/sh\necho \"wget $*\" >> \"$FAKE/wget.log\"\n" +
+		"case \" $* \" in *\" --https-only \"*) echo \"wget: unrecognized option: https-only\" >&2; exit 1 ;; esac\n" +
+		"exec " + real + " --no-check-certificate \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(tools, "wget"), []byte(wget), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.run(t, "PATH="+filepath.Join(r.fake, "bin")+":"+tools, "KAMAR_GITHUB="+tls.URL)
-	if err != nil || r.installed(t) != "kamar "+tag {
-		t.Fatalf("install with wget: %v\n%s", err, out)
-	}
+	out, err = r.run(t, "PATH="+filepath.Join(r.fake, "bin")+":"+tools, "KAMAR_GITHUB="+tls.URL)
 	b, _ := os.ReadFile(filepath.Join(r.fake, "wget.log"))
-	log := strings.TrimSpace(string(b))
-	// The latest release, then the build, SHA256SUMS and its signature, each over https only.
-	if lines := strings.Split(log, "\n"); len(lines) != 4 || strings.Count(log, "--https-only") != 4 ||
-		!strings.Contains(lines[0], "--spider") || !strings.Contains(lines[0], "/releases/latest") {
+	return out, strings.TrimSpace(string(b)), err
+}
+
+// Without curl, install.sh downloads with wget: the latest release, then the build, SHA256SUMS and its signature.
+func TestInstallWithWgetOnly(t *testing.T) {
+	r := newRelease(t)
+	out, log, err := r.withWget(t, r.server.Config.Handler)
+	if err != nil || r.installed(t) != "kamar "+tag {
+		t.Fatalf("install with wget: %v\n%s\nwget:\n%s", err, out, log)
+	}
+	if lines := strings.Split(log, "\n"); len(lines) != 4 || !strings.Contains(lines[0], "/releases/latest") {
 		t.Errorf("wget was called as:\n%s", log)
+	}
+}
+
+// wget follows a redirect to http, which curl's --proto refuses: install.sh refuses it from what wget shows.
+func TestInstallWithWgetRefusesARedirectToHTTP(t *testing.T) {
+	r := newRelease(t)
+	r.old(t)
+	file := "/kamar-" + runtime.GOOS + "-" + runtime.GOARCH
+	handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, file) {
+			http.Redirect(w, req, r.server.URL+req.URL.Path, http.StatusFound)
+			return
+		}
+		r.server.Config.Handler.ServeHTTP(w, req)
+	})
+	out, log, err := r.withWget(t, handler)
+	if err == nil || !strings.Contains(out, "sent the download to "+r.server.URL+"/owner/kamar/releases/download/"+tag+file+", which is not https") ||
+		!strings.Contains(out, "could not download") || !strings.Contains(out, "nothing was installed") {
+		t.Errorf("a redirect to http: %v\n%s\nwget:\n%s", err, out, log)
+	}
+	if got := r.installed(t); got != "kamar old" {
+		t.Errorf("after refusing, kamar says %q, want kamar old", got)
 	}
 }

@@ -20,10 +20,15 @@ github=${KAMAR_GITHUB:-https://github.com}
 dir=${KAMAR_INSTALL_DIR:-$HOME/.local/bin}
 version=${KAMAR_VERSION:-}
 issuer=https://token.actions.githubusercontent.com
-# Downloads take https only, but for a KAMAR_GITHUB at http, as in tests: curl's --proto, or wget's --https-only.
+# Downloads take https only, but for a KAMAR_GITHUB at http, as in tests: curl with --proto, and wget, which has no
+# option that every wget knows for it, by refusing a redirect to http in the headers it shows.
 proto='=https'
-https_only=--https-only
+https_only=1
 case $github in http://*) proto='=https,http' https_only= ;; esac
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
 
 # cosign's release that install.sh uses when there is none on the PATH, and its checksum for each system.
 cosign_version=v3.1.6
@@ -43,24 +48,37 @@ fail() {
 	exit 1
 }
 
+# get downloads $1 to $2 with wget, keeping in $tmp/wget.log the addresses it was sent to, which wget -S shows as
+# "Location: <url>", with " [following]" after it in GNU's wget; it fails on a redirect to http.
+get() {
+	wget -S -O "$2" "$1" 2>"$tmp/wget.log" || return 1
+	tr -d '\r' <"$tmp/wget.log" | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' >"$tmp/wget.to"
+	if [ -n "$https_only" ] && grep -qi '^http:' "$tmp/wget.to"; then
+		say "$1 sent the download to $(grep -i '^http:' "$tmp/wget.to" | head -n 1), which is not https"
+		return 1
+	fi
+}
+
 # fetch downloads $1 to $2.
 fetch() {
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsSL --proto "$proto" -o "$2" "$1"
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q $https_only -O "$2" "$1"
+		get "$1" "$2"
 	else
 		fail "neither curl nor wget is installed"
 	fi
 }
 
 # latest prints the tag of the repository's latest release, which GitHub's /releases/latest redirects to.
-# wget says where it goes as "Location: <url> [following]".
 latest() {
 	if command -v curl >/dev/null 2>&1; then
 		url=$(curl -fsSL --proto "$proto" -o /dev/null -w '%{url_effective}' "$github/$repo/releases/latest")
+	elif command -v wget >/dev/null 2>&1; then
+		get "$github/$repo/releases/latest" /dev/null || return 1
+		url=$(tail -n 1 "$tmp/wget.to")
 	else
-		url=$(wget -S --spider $https_only "$github/$repo/releases/latest" 2>&1 | tr -d '\r' | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' | tail -n 1)
+		fail "neither curl nor wget is installed"
 	fi
 	case $url in
 	*/releases/tag/*) echo "${url##*/releases/tag/}" ;;
@@ -101,10 +119,6 @@ esac
 if printf '%s' "$version" | grep -q '[^A-Za-z0-9._+-]'; then
 	fail "the release $version has characters a release tag does not take"
 fi
-
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-trap 'exit 1' INT TERM
 
 base=$github/$repo/releases/download/$version
 say "downloading $file of $repo $version"
