@@ -34,9 +34,10 @@ func TestALessonAlmostLikeANoteIsProposedAsAnUpdateOfIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	weigh := fk.get(t, "prompt-3")
+	// The agent, the run that writes the pull request's title and description, learning, and then the weighing.
+	weigh := fk.get(t, "prompt-4")
 	if !strings.Contains(weigh, "## Your note webhooks-retry") || !strings.Contains(weigh, "### projects/demo/webhook-retries.md") ||
-		strings.Contains(weigh, "waiting/") || !strings.Contains(fk.get(t, "args-3"), "--resume\nimpl-1\n") {
+		strings.Contains(weigh, "waiting/") || !strings.Contains(fk.get(t, "args-4"), "--resume\nimpl-1\n") {
 		t.Errorf("the run that weighs the lessons was told:\n%s", weigh)
 	}
 	if len(r.Learned) != 2 {
@@ -65,7 +66,8 @@ func TestLessonsWithNoNoteCloseAreNotWeighed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fk.get(t, "count") != "2\n" || len(r.Learned) != 1 || r.Learned[0].Action != "" {
+	// The agent, the pull request's title and description, and learning: no weighing.
+	if fk.get(t, "count") != "3\n" || len(r.Learned) != 1 || r.Learned[0].Action != "" {
 		t.Errorf("a lesson no note is close to was weighed: %+v", r.Learned)
 	}
 }
@@ -125,14 +127,15 @@ func TestOnlyLearningGetsTheUsersOwnNotes(t *testing.T) {
 		Preferences: map[string]string{"me/no-mocks.md": prefs}}); err != nil {
 		t.Fatal(err)
 	}
-	if weigh := fk.get(t, "prompt-3"); !strings.Contains(weigh, "### me/no-mocks.md") || !strings.Contains(weigh, "### projects/demo/webhook-retries.md") {
+	// The agent, the pull request's title and description, learning, the weighing and the reviewer of the notes.
+	if weigh := fk.get(t, "prompt-4"); !strings.Contains(weigh, "### me/no-mocks.md") || !strings.Contains(weigh, "### projects/demo/webhook-retries.md") {
 		t.Errorf("learning did not weigh the preference against the user's own notes:\n%s", weigh)
 	}
-	if brain := fk.get(t, "brain-4"); strings.Contains(brain, "PRIVATE-PREFERENCE") || strings.Contains(brain, "me/") || !strings.Contains(brain, "webhook-retries") {
+	if brain := fk.get(t, "brain-5"); strings.Contains(brain, "PRIVATE-PREFERENCE") || strings.Contains(brain, "me/") || !strings.Contains(brain, "webhook-retries") {
 		t.Errorf("the reviewer of the notes got the user's own notes:\n%s", brain)
 	}
-	for i := 1; i <= 4; i++ {
-		if i != 3 && strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", i)), "PRIVATE-PREFERENCE") {
+	for i := 1; i <= 5; i++ {
+		if i != 4 && strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", i)), "PRIVATE-PREFERENCE") {
 			t.Errorf("run %d got the user's own notes", i)
 		}
 	}

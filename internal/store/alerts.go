@@ -1,0 +1,128 @@
+package store
+
+import (
+	"encoding/json"
+	"slices"
+	"sync"
+	"time"
+)
+
+// Alert is something of kamar's that runs in the background, such as a guard, that failed again and again, and that
+// kamar stopped trying until the user does what Fix says. Key is what it is, such as "guard:<id>"; Kind its sort and
+// Ref its id among them; Name and Repo how the user knows it. Fix is a code of what to do, which the app says in the
+// user's language, and Why the last error. Times is how many times in a row it failed, since Since; At is when kamar
+// stopped trying. Machine, when set, is the computer it waits for.
+type Alert struct {
+	Key     string    `json:"key"`
+	Kind    string    `json:"kind"`
+	Ref     string    `json:"ref,omitempty"`
+	Name    string    `json:"name,omitempty"`
+	Repo    string    `json:"repo,omitempty"`
+	Machine string    `json:"machine,omitempty"`
+	Fix     string    `json:"fix"`
+	Why     string    `json:"why"`
+	Times   int       `json:"times"`
+	Since   time.Time `json:"since"`
+	At      time.Time `json:"at"`
+}
+
+// The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
+// not run again and again; and one left to a computer kamar does not know, as one renamed or removed, which waits
+// for it, and its pull request to merge, until a computer of that name asks for work.
+const (
+	AlertGuard      = "guard"
+	AlertMergeCheck = "merge_check"
+	AlertNoComputer = "no_computer"
+)
+
+const alertFlag = "alert:"
+
+// RaiseAlert keeps a, which stops what it names until ClearAlert.
+func (s *Store) RaiseAlert(a Alert) error {
+	b, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	return s.SetFlag(alertFlag+a.Key, string(b))
+}
+
+// ClearAlert forgets the alert under key, so that kamar tries again what it names, and says whether there was one.
+func (s *Store) ClearAlert(key string) (bool, error) {
+	was, err := s.AlertOf(key)
+	if err != nil || was == nil {
+		return false, err
+	}
+	return true, s.SetFlag(alertFlag+key, "")
+}
+
+// AlertOf is the alert under key, or nil while what it names runs.
+func (s *Store) AlertOf(key string) (*Alert, error) {
+	v, _, err := s.Flag(alertFlag + key)
+	if err != nil || v == "" {
+		return nil, err
+	}
+	var a Alert
+	if json.Unmarshal([]byte(v), &a) != nil {
+		return nil, nil
+	}
+	return &a, nil
+}
+
+// Alerts are the alerts raised, the newest first.
+func (s *Store) Alerts() ([]Alert, error) {
+	all, err := s.FlagsWith(alertFlag)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Alert, 0, len(all))
+	for _, v := range all {
+		var a Alert
+		if json.Unmarshal([]byte(v), &a) == nil && a.Key != "" {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(a, b Alert) int { return b.At.Compare(a.At) })
+	return out, nil
+}
+
+// Streak counts, in memory, how many times in a row each thing failed and since when, to tell a failure that passes
+// from one that will not go away by trying again: it is Due once it failed at least Times times over at least For.
+// A restart forgets the counts, which only delays an alert.
+type Streak struct {
+	Times int
+	For   time.Duration
+	mu    sync.Mutex
+	runs  map[string]streakRun
+}
+
+type streakRun struct {
+	times int
+	since time.Time
+}
+
+// DefaultStreak is the streak after which a guard stops: three failures in a row over an hour at least, so that a
+// blip in a network or a service does not stop it.
+func DefaultStreak() *Streak { return &Streak{Times: 3, For: time.Hour} }
+
+// Fail counts a failure of key at now, and says how many there were in a row, since when, and whether that is Due.
+func (s *Streak) Fail(key string, now time.Time) (int, time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.runs == nil {
+		s.runs = map[string]streakRun{}
+	}
+	r := s.runs[key]
+	if r.times == 0 {
+		r.since = now
+	}
+	r.times++
+	s.runs[key] = r
+	return r.times, r.since, r.times >= s.Times && now.Sub(r.since) >= s.For
+}
+
+// Clear forgets the failures of key, after it went well or once its alert is raised.
+func (s *Streak) Clear(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.runs, key)
+}

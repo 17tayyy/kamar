@@ -14,6 +14,8 @@ interface TaskMessage {
   text: string;
   at: string;
   delivered?: string;
+  // sender is "kamar" for what kamar itself told the agent, such as another error of the incident it investigates.
+  sender?: string;
 }
 
 const Rounds = createContext<Map<number, Round>>(new Map());
@@ -81,12 +83,14 @@ export default function TaskSession({ task }: { task: TaskView }) {
   }, [said, rounds]);
   const pending = useMemo(
     () => [
-      ...(said || []).filter((m) => !m.delivered).map((m) => ({ text: m.text, queued: running ? ("way" as const) : ("late" as const) })),
+      ...(said || []).filter((m) => !m.delivered && m.sender !== "kamar").map((m) => ({ text: m.text, queued: running ? ("way" as const) : ("late" as const) })),
       ...sent.map((x) => ({ text: x.text })),
     ],
     [said, sent, running],
   );
-  const all = useMemo(() => taskMessages(task, steps || [], { running, pending }), [task, steps, running, pending]);
+  // What kamar itself tells the agent is no message of the user's: it shows as kamar's, until the agent reads it.
+  const told = useMemo(() => (said || []).filter((m) => !m.delivered && m.sender === "kamar").map((m) => m.text), [said]);
+  const all = useMemo(() => taskMessages(task, steps || [], { running, pending, told }), [task, steps, running, pending, told]);
   const steady = useSteady(all);
   const messages = useMemo(() => (steady.length > count ? steady.slice(steady.length - count) : steady), [steady, count]);
   const stick = useStickToBottom({ initial: "instant", resize: "smooth" });
@@ -187,6 +191,13 @@ function Note() {
           <Markdown text={round.agent_asked} />
         </div>
       ) : null;
+    case "kamar":
+      return (
+        <div className="tc-question">
+          <b>{t("tc.kamarTells")}</b>
+          <Markdown text={note.text} />
+        </div>
+      );
     case "checks":
       return round ? <Checks round={round} /> : null;
     case "verdict":

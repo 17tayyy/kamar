@@ -26,6 +26,10 @@ type Values struct {
 	CIFix bool `json:"ci_fix"`
 	// Rounds is the most rounds of a task before it needs a person.
 	Rounds int `json:"rounds"`
+	// BriefWait is how many minutes a pull request of someone else's goes without a push before kamar briefs it.
+	BriefWait int `json:"brief_wait"`
+	// BriefsPerDay is how many briefs of each pull request of someone else's kamar writes on its own a day.
+	BriefsPerDay int `json:"briefs_per_day"`
 	// Brain is how kamar keeps the brain true: on its own unless off, with at most so many fixes a day.
 	Brain BrainView `json:"brain"`
 	// ReadyEvery is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
@@ -34,6 +38,8 @@ type Values struct {
 	Chat ChatView `json:"chat"`
 	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
 	OOMScore int `json:"oom_score_adj"`
+	// Memory, such as 4G, is the most memory the tasks kamar's server runs take together, empty for no limit.
+	Memory string `json:"memory"`
 	// FoldLines is how many lines a file's diff may have before the web folds it, 0 for no limit.
 	FoldLines int `json:"fold_lines"`
 	// Generated are the globs of the files the web closes by default.
@@ -160,6 +166,7 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 // Of is kamar's own settings in c, defaults filled in.
 func Of(c config.Config) Values {
 	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(), Rounds: c.ReviewRounds(),
+		BriefWait: int(c.BriefQuiet() / time.Minute), BriefsPerDay: c.BriefsADay(),
 		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: fixesPerDay(c.Brain), IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
@@ -167,7 +174,7 @@ func Of(c config.Config) Values {
 			Release: releaseNotifyOf(c.Notify.Release)},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(), FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
+		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: PromptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},
 		NoteUse: NoteUseView{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),

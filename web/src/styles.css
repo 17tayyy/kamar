@@ -1447,6 +1447,10 @@ span.lines {
   font-size: 12.5px;
 }
 
+.banner > svg {
+  flex: none;
+}
+
 .verdict {
   padding: 16px 18px;
   border-radius: 12px;
@@ -1560,6 +1564,8 @@ span.lines {
   font-family: var(--mono);
   font-size: 11.5px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
   color: var(--text-2);
 }
 
@@ -2747,6 +2753,22 @@ button.wb-card {
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 16px 12px;
+}
+
+.new-task-note {
+  padding: 0 16px 12px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.new-task-note a {
+  color: var(--text-2);
+  text-decoration: underline;
+}
+
+.pill:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .pill {
@@ -8870,6 +8892,57 @@ tr.ctx-on > td {
   min-width: 0;
 }
 
+.machine-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.machine-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.mem-problem {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 var(--hair) var(--line);
+  color: var(--text-2);
+  white-space: normal;
+}
+
+.mem-problem > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-3);
+}
+
+.mem-problem b {
+  color: var(--text);
+  font-weight: var(--w-semi);
+}
+
+.mem-problem .lines {
+  gap: 4px;
+}
+
+.mem-problem .connect-command {
+  margin-top: 4px;
+}
+
+.mem-detail {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 .connect-command code {
   flex: 1;
   min-width: 0;
@@ -11256,6 +11329,9 @@ button.ib-proof:hover {
   gap: 4px;
   margin-top: 22px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   border-bottom: var(--hair) solid var(--line);
   scrollbar-width: none;
 }
@@ -11520,6 +11596,11 @@ button.ib-proof:hover {
     padding: 0 12px;
   }
 
+  .tk-page .md th,
+  .tk-page .md td {
+    padding: 8px 6px;
+  }
+
   .tk-sum {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
@@ -11571,6 +11652,38 @@ button.ib-proof:hover {
 
 .tk-asks .description {
   color: var(--text-2);
+}
+
+.tk-page .md,
+.tk-report-left {
+  overflow-wrap: break-word;
+}
+
+.tk-page .md pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+}
+
+.tk-page .md table {
+  width: 100%;
+}
+
+.tk-page .md th,
+.tk-page .md td {
+  overflow-wrap: anywhere;
+}
+
+/* Cells break anywhere, which lets the table fit a phone; this keeps a short word of a narrow column whole. */
+.tk-page .md th::before,
+.tk-page .md td::before {
+  content: "";
+  display: block;
+  width: 3em;
+}
+
+.tk-page .md th {
+  white-space: normal;
 }
 
 .tk-report-left {
@@ -16395,6 +16508,18 @@ a.ch-said-chip:hover {
   transform: translateY(-1px);
 }
 
+.sch-incident {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--sunk);
+}
+.sch-incident-title {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding-top: 2px;
+}
 .sch-run-what {
   flex: 1;
   min-width: 0;
@@ -16560,4 +16685,33 @@ a.ch-said-chip:hover {
   .sch-title .ui-chip {
     display: none;
   }
+}
+
+.hidden-secret {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--sunk);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.hidden-secret-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--orange);
+}
+
+.hidden-secret .faint {
+  margin-top: 2px;
+}
+
+.hidden-secret-use {
+  margin-top: 8px;
+}
+
+.rp-secret-hidden {
+  color: var(--orange);
+  font-size: 12px;
 }

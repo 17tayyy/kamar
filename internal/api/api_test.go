@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -846,7 +847,8 @@ func TestAStopApprovedInTheAppKeepsTheDevice(t *testing.T) {
 func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	report, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Review production", ReportOnly: true})
+	tracked := &store.TrackedError{Tracker: "prod", ID: "17", Linear: "ENG-3"}
+	report, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Review production", ReportOnly: true, Investigates: tracked})
 	code, body := k.do("POST", "/api/tasks/"+report.ID+"/duplicate", `{}`)
 	var out struct{ ID string }
 	json.Unmarshal([]byte(body), &out)
@@ -857,6 +859,9 @@ func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	if err != nil || !copied.ReportOnly || copied.WantsPR || len(copied.Gates) != 0 {
 		t.Errorf("the copy = %+v, %v", copied, err)
 	}
+	if copied.Investigates == nil || !reflect.DeepEqual(*copied.Investigates, *tracked) {
+		t.Errorf("the copy of an error's investigation looks into %+v, not %+v", copied.Investigates, tracked)
+	}
 }
 
 func TestTheAppReadsTheStatusWhole(t *testing.T) {
@@ -864,5 +869,87 @@ func TestTheAppReadsTheStatusWhole(t *testing.T) {
 	in, err := whole(query("project"))(r)
 	if err != nil || in["whole"] != true || in["project"] != "Web" {
 		t.Errorf("the status the app asks for: %v, %v", in, err)
+	}
+}
+
+// TestARouteToAToolActsAsTheUserWithoutSayingSo has a route made with tool, and nothing else, stop a task: the task
+// keeps that the user stopped it from the device that asked, not a Claude Code session.
+func TestARouteToAToolActsAsTheUserWithoutSayingSo(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "stop me"})
+	h := k.s.paired(k.s.tool("cancel_task", pathAndMaybe("id")))
+	req := httptest.NewRequest(http.MethodPost, "/any/route", strings.NewReader(`{"reason":"r"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
+	req.SetPathValue("id", task.ID)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cancel = %d %s", rec.Code, rec.Body)
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" {
+		t.Errorf("the task stopped by an unmarked route keeps %+v", got.Stopped)
+	}
+}
+
+// TestPairingIsLimitedByOrigin has one origin ask for pairings past the limit, which kamar refuses with 429, while
+// another origin still pairs, and the first pairs again once the while has passed.
+func TestPairingIsLimitedByOrigin(t *testing.T) {
+	k := setup(t)
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	k.s.Now = func() time.Time { return at }
+	ask := func(from string) int {
+		t.Helper()
+		code, _ := k.do("POST", "/api/pair", `{"name":"x"}`, "X-Forwarded-For", "198.51.100.9, "+from)
+		return code
+	}
+	for i := range pairsPerOrigin {
+		if code := ask("203.0.113.7"); code != http.StatusOK {
+			t.Fatalf("pairing %d = %d", i+1, code)
+		}
+	}
+	if code := ask("203.0.113.7"); code != http.StatusTooManyRequests {
+		t.Errorf("past the limit, pairing = %d, want 429", code)
+	}
+	if code := ask("203.0.113.8"); code != http.StatusOK {
+		t.Errorf("another origin pairs with %d", code)
+	}
+	at = at.Add(store.PairingLife + time.Second)
+	if code := ask("203.0.113.7"); code != http.StatusOK {
+		t.Errorf("once the while has passed, pairing = %d", code)
+	}
+}
+
+func TestClientOfTrustsOnlyAProxyOnThisMachine(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/api/pair", nil)
+	r.RemoteAddr = "192.0.2.4:5000"
+	r.Header.Set("X-Forwarded-For", "203.0.113.7")
+	r.Header.Set("CF-Connecting-IP", "203.0.113.8")
+	if got := clientOf(r); got != "192.0.2.4" {
+		t.Errorf("a request from afar is from %s", got)
+	}
+	r.RemoteAddr = "127.0.0.1:5000"
+	if got := clientOf(r); got != "203.0.113.7" {
+		t.Errorf("through a proxy that is not Cloudflare's, a request that says CF-Connecting-IP is from %s", got)
+	}
+	through := r.WithContext(access.WithIdentity(r.Context(), access.Identity{Email: "someone@example.com"}))
+	if got := clientOf(through); got != "203.0.113.8" {
+		t.Errorf("through Cloudflare Access, a request is from %s", got)
+	}
+	r.Header.Del("CF-Connecting-IP")
+	r.Header.Set("X-Forwarded-For", "198.51.100.1, 203.0.113.7")
+	if got := clientOf(r); got != "203.0.113.7" {
+		t.Errorf("through a proxy, a request is from %s", got)
+	}
+	r.Header.Set("X-Forwarded-For", "2001:db8:1:2:aaaa::1")
+	a := clientOf(r)
+	r.Header.Set("X-Forwarded-For", "2001:db8:1:2:bbbb::9")
+	if b := clientOf(r); a != b || a != "2001:db8:1:2::/64" {
+		t.Errorf("two addresses of one IPv6 /64 are %s and %s", a, b)
+	}
+	r.Header.Set("X-Forwarded-For", "2001:db8:1:3::1")
+	if c := clientOf(r); c == a {
+		t.Errorf("another /64 counts as the same origin, %s", c)
 	}
 }

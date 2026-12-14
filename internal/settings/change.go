@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // Change is a change of kamar's own settings, as POST /api/settings takes it: each block or setting it carries
@@ -22,9 +23,12 @@ type Change struct {
 	Review  *bool                  `json:"review_notes"`
 	CIFix   *bool                  `json:"ci_fix"`
 	Rounds  *int                   `json:"rounds"`
+	BWait   *int                   `json:"brief_wait"`
+	BPerDay *int                   `json:"briefs_per_day"`
 	Brain   *BrainView             `json:"brain"`
 	Chat    *ChatView              `json:"chat"`
 	OOM     *int                   `json:"oom_score_adj"`
+	Memory  *string                `json:"memory"`
 	Fold    *int                   `json:"fold_lines"`
 	Gen     *[]string              `json:"generated"`
 	Live    *LiveView              `json:"live_changes"`
@@ -115,6 +119,18 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			config.MaxUnusedWeeks, config.MinRepeatScore, config.MaxRepeatScore, config.MaxHalfLifeWeeks, config.MinSearchWeight,
 			config.MaxSearchWeight, config.MaxIgnoredAfter)
 	}
+	if m := in.Memory; m != nil {
+		*m = strings.ToUpper(strings.TrimSpace(*m))
+		if *m != "" {
+			n, err := proc.ParseSize(*m)
+			if err != nil {
+				return err
+			}
+			if n < config.MinMemory {
+				return errors.New("give the tasks at least 512M of memory")
+			}
+		}
+	}
 	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
 		return fmt.Errorf("worktrees kept ready are looked at every %d to %d minutes",
 			int(config.MinReadyEvery/time.Minute), int(config.MaxReadyEvery/time.Minute))
@@ -156,6 +172,12 @@ func Save(live *config.Live, in Change, machine Machines) error {
 	}
 	if in.Rounds != nil && (*in.Rounds < 1 || *in.Rounds > config.MaxRounds) {
 		return fmt.Errorf("rounds goes from 1 to %d", config.MaxRounds)
+	}
+	if in.BWait != nil && (*in.BWait < 1 || *in.BWait > config.MaxBriefWait) {
+		return fmt.Errorf("brief_wait goes from 1 to %d minutes", config.MaxBriefWait)
+	}
+	if in.BPerDay != nil && (*in.BPerDay < 1 || *in.BPerDay > config.MaxBriefsPerDay) {
+		return fmt.Errorf("briefs_per_day goes from 1 to %d", config.MaxBriefsPerDay)
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		return errors.New("oom_score_adj goes from 0, for none, to 1000")
@@ -252,6 +274,21 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if *in.Rounds == config.DefaultRounds {
 				c.Rounds = 0
 			}
+		}
+		if in.BWait != nil {
+			c.BriefWait = *in.BWait
+			if *in.BWait == config.DefaultBriefWait {
+				c.BriefWait = 0
+			}
+		}
+		if in.BPerDay != nil {
+			c.BriefsPerDay = *in.BPerDay
+			if *in.BPerDay == config.DefaultBriefsPerDay {
+				c.BriefsPerDay = 0
+			}
+		}
+		if in.Memory != nil {
+			c.Memory = *in.Memory
 		}
 		if in.OOM != nil {
 			c.OOMScore = in.OOM

@@ -13,20 +13,25 @@ import (
 )
 
 type guardLine struct {
-	ID      string         `json:"id"`
-	Name    string         `json:"name"`
-	Kind    string         `json:"kind"`
-	Repos   []string       `json:"repos"`
-	Start   string         `json:"start"`
-	Cap     int            `json:"cap"`
-	Machine string         `json:"machine"`
-	On      bool           `json:"on"`
-	Source  string         `json:"source"`
-	Days    int            `json:"days"`
-	Plan    int            `json:"plan_percent"`
-	Problem string         `json:"problem"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	Repos   []string `json:"repos"`
+	Start   string   `json:"start"`
+	Cap     int      `json:"cap"`
+	Machine string   `json:"machine"`
+	On      bool     `json:"on"`
+	Source  string   `json:"source"`
+	Days    int      `json:"days"`
+	Plan    int      `json:"plan_percent"`
+	Problem string   `json:"problem"`
+	Stopped *struct {
+		Times int       `json:"times"`
+		Since time.Time `json:"since"`
+	} `json:"stopped"`
 	Last    *guardRunLine  `json:"last"`
 	Runs    []guardRunLine `json:"runs"`
+	Waiting []guardRunLine `json:"waiting"`
 }
 
 type guardRunLine struct {
@@ -38,13 +43,20 @@ type guardRunLine struct {
 	Who     string    `json:"who"`
 	Task    string    `json:"task"`
 	State   string    `json:"state"`
+	Cause   string    `json:"cause"`
 }
 
 func (r guardRunLine) String() string {
 	what := map[string]string{store.GuardFlaky: "flaky, green when run again", store.GuardBilling: "GitHub did not start it for billing",
-		store.GuardTold: "told you", store.GuardCapped: "no task, past its cap"}[r.Outcome]
+		store.GuardTold: "told you", store.GuardCapped: "no task, past its cap", store.GuardWaiting: "waits for the cap"}[r.Outcome]
 	if r.Task != "" {
 		what = "task " + r.Task + ", " + strings.ReplaceAll(r.State, "_", " ")
+		if r.Outcome == store.GuardAdded {
+			what = "added to " + what
+		}
+	}
+	if r.Cause == store.CauseRegression || r.Cause == store.CauseBurst {
+		what = map[string]string{store.CauseRegression: "came back", store.CauseBurst: "bursts"}[r.Cause] + "; " + what
 	}
 	about := strings.TrimSpace(strings.Join([]string{r.Subject, r.Detail}, " · "))
 	about = strings.Trim(about, " ·")
@@ -80,6 +92,10 @@ func describeGuard(out io.Writer, g guardLine) {
 	fmt.Fprintln(out)
 	if g.Problem != "" {
 		fmt.Fprintf(out, "  cannot look: %s\n", g.Problem)
+	}
+	if g.Stopped != nil {
+		fmt.Fprintf(out, "  stopped: it failed %d times in a row since %s; once you fix it, edit it or turn it off and on to try again\n",
+			g.Stopped.Times, g.Stopped.Since.Local().Format("Jan 2 15:04"))
 	}
 	if g.Last != nil && len(g.Runs) == 0 {
 		fmt.Fprintf(out, "  last: %s\n", g.Last)
@@ -183,8 +199,9 @@ func newGuardCmd() *cobra.Command {
   ci           the CI of main goes red: kamar runs the failed jobs again once; green again, it keeps it as flaky,
                with the test the log names; still red, it makes the task to fix it, with the log and the commit
                that broke it. When GitHub did not start the CI for billing, it only tells.
-  errors       a new error in an error tracker of kamar.yaml: a task that looks into it and proposes the fix,
-               waiting for your OK unless you say otherwise.
+  errors       a new error in an error tracker of kamar.yaml: a task that investigates it without changing
+               anything and ends with its report and a decision on what kamar does with the error, waiting
+               for your OK unless you say otherwise. kamar guard investigate does the same with any issue.
   stale_pulls  an open pull request of someone else's sits idle for some days: it tells you in the Inbox with
                kamar's brief of it.
 
@@ -221,6 +238,12 @@ this computer's own kamar's.`,
 		describeGuard(out, g)
 		for _, r := range g.Runs {
 			fmt.Fprintf(out, "  %s\n", r)
+		}
+		if len(g.Waiting) > 0 {
+			fmt.Fprintf(out, "  waiting for the cap, in this order:\n")
+			for _, r := range g.Waiting {
+				fmt.Fprintf(out, "    %s\n", r)
+			}
 		}
 		return nil
 	}
@@ -259,7 +282,40 @@ this computer's own kamar's.`,
 				return map[string]any{"id": a[0], "on": on}, nil
 			}, one)}
 	}
-	cmd.AddCommand(add, edit, switcher(true), switcher(false),
+	var into, machine string
+	var backlog bool
+	investigate := &cobra.Command{
+		Use:   "investigate <tracker> <issue>",
+		Short: "Have kamar investigate an issue of an error tracker, as an errors guard does with a new one",
+		Long: `Makes the task an errors guard makes for a new error, for any issue of an error tracker of kamar.yaml, past
+ones too: it reads the issue whole, investigates it without changing anything, and ends with its report and a
+decision on what kamar does with the error. The repository is the one the errors guards of that tracker make their
+tasks in, unless --repo says.`,
+		Example: `  kamar guard investigate prod 17
+  kamar guard investigate prod 17 --repo owner/name --backlog`,
+		Args: cobra.ExactArgs(2),
+		RunE: run("investigate_error", func(cmd *cobra.Command, a []string) (map[string]any, error) {
+			in := map[string]any{"tracker": a[0], "issue": a[1], "repo": into, "start": !backlog}
+			if cmd.Flags().Changed("machine") {
+				in["machine"] = machine
+			}
+			return in, nil
+		}, func(out io.Writer, raw json.RawMessage) error {
+			var t struct {
+				ID, State, Repo string
+				IssueURL        string `json:"issue_url"`
+			}
+			if err := json.Unmarshal(raw, &t); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "task %s, %s, on %s: investigates %s\n", t.ID, t.State, t.Repo, t.IssueURL)
+			return nil
+		}),
+	}
+	investigate.Flags().StringVar(&into, "repo", "", "the repository whose code it investigates, as owner/name")
+	investigate.Flags().BoolVar(&backlog, "backlog", false, "leave it in the backlog instead of starting it")
+	investigate.Flags().StringVar(&machine, "machine", "", "where it runs: server, or the name of one of your computers")
+	cmd.AddCommand(add, edit, switcher(true), switcher(false), investigate,
 		&cobra.Command{Use: "show <id or name>", Short: "Show a guard and each time it went off", Args: cobra.ExactArgs(1),
 			RunE: run("get_guard", byID, one)},
 		&cobra.Command{Use: "rm <id or name>", Short: "Remove a guard and its history; the tasks it made stay", Args: cobra.ExactArgs(1),

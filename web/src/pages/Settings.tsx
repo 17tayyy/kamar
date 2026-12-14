@@ -32,6 +32,8 @@ import {
   TriangleAlert,
   X,
   Copy,
+  Pencil,
+  RotateCcw,
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import {
@@ -41,6 +43,7 @@ import {
   type Device,
   type Guard,
   type Machine,
+  type MemoryState,
   type KeyState,
   type LiveChanges,
   type ProjectSetting,
@@ -58,6 +61,7 @@ import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { MachinePicker } from "../components/MachinePicker";
+import { contextMenu } from "../components/ContextMenu";
 import { Field, Section } from "../components/SetField";
 import { serverWork } from "../components/Queue";
 import { whenText } from "../components/Schedules";
@@ -860,12 +864,20 @@ function TrackersSection({ s, save }: { s: SettingsData; save: Save }) {
       {list.length === 0 && <div className="boxed tracker-none">{t("trackers.none")}</div>}
       {list.map((tr, i) => (
         <div className="boxed set-fields tracker-box" key={i}>
+          <Field label={t("trackers.f.kind")}>
+            <Select
+              value={tr.kind || ""}
+              onChange={(v) => put(i, { kind: v || undefined })}
+              label={t("trackers.f.kind")}
+              options={["", ...s.tracker_kinds].map((k) => ({ value: k, label: t(("trackers.kind." + (k || "auto")) as "trackers.kind.auto") }))}
+            />
+          </Field>
           {trackerFields.map((f) => (
             <Field key={f.key} label={t(f.label)}>
               <input
                 className="input"
                 value={tr[f.key] || ""}
-                placeholder={f.key === "name" ? t("trackers.f.nameHint") : f.hint}
+                placeholder={f.key === "name" ? t("trackers.f.nameHint") : f.key === "query" && tr.kind === "other" ? t("trackers.f.queryNone") : f.hint}
                 aria-label={t(f.label)}
                 onChange={(e) => put(i, { [f.key]: e.target.value })}
               />
@@ -989,8 +1001,14 @@ function Keys({ s, save }: { s: SettingsData; save: Save }) {
   const [owner, setOwner] = useState("");
   const anyToken = owners.length > 0 || (s.keys.github && s.keys.github.state !== "missing");
   const [tokens, setTokens] = useState(false);
+  const { data: me } = useData<{ github?: boolean }>("/me");
   return (
     <Section title="GitHub" desc={t("settings.githubPageDesc")}>
+      {me?.github === false && (
+        <div className="banner">
+          <TriangleAlert size={14} /> {t("gh.off")}
+        </div>
+      )}
       <div className="boxed">
         <GitHubConnect />
       </div>
@@ -1537,6 +1555,8 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
             <input type="checkbox" className="check" checked={s.ci_fix} onChange={(e) => save("/settings", { ci_fix: e.target.checked }, t("settings.saved"))} />
           </Opt>
           <NumberOpt k="rounds" now={s.rounds} lo={1} hi={10} set={(n) => save("/settings", { rounds: n }, t("settings.saved"))} />
+          <NumberOpt k="brief_wait" now={s.brief_wait} lo={1} hi={1440} set={(n) => save("/settings", { brief_wait: n }, t("settings.saved"))} />
+          <NumberOpt k="briefs_per_day" now={s.briefs_per_day} lo={1} hi={50} set={(n) => save("/settings", { briefs_per_day: n }, t("settings.saved"))} />
           <Opt k="pull_decisions.on">
             <input
               type="checkbox"
@@ -1702,37 +1722,21 @@ function AutoMergeSection({ s }: { s: SettingsData }) {
 
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
+  const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 10 }}>
         <Opt k="machine">
           <MachinePicker value={s.machine} align="right" onChange={(m) => save("/settings", { machine: m || "server" }, t("settings.saved"))} />
         </Opt>
+        <TextOpt k="memory" now={s.memory || ""} placeholder="4G" mono ok={(v) => v === "" || memoryOK(v)} set={(v) => save("/settings", { memory: v }, t("settings.saved"))} />
+        {server?.memory.problem && <MemoryProblem m={server.memory} who={t("mem.theServer")} />}
       </div>
       {desktop && <ThisComputer machines={data} />}
       <div className="boxed">
         {!data && <Skeleton rows={1} />}
         {data?.map((m) => (
-          <div className="row tall" key={m.name}>
-            <Monitor size={15} className="lead faint" />
-            <span className="lines">
-              <span className="title">
-                {m.name}
-                <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
-              </span>
-              <span className="sub">
-                {m.updating
-                  ? t("where.updating")
-                  : m.slots === 0
-                    ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
-                    : m.online
-                      ? t("where.on", { slots: m.slots })
-                      : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
-                {m.running > 0 && " · " + tn("where.running", m.running)}
-                {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
-              </span>
-            </span>
-          </div>
+          <MachineRow key={m.name} m={m} />
         ))}
         <ConnectOther />
       </div>
@@ -1744,6 +1748,180 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
   );
 }
 
+// memoryOK says whether v is an amount of memory kamar takes, such as 10G or 512M: at least 512M.
+function memoryOK(v: string): boolean {
+  const m = /^(\d+(?:\.\d+)?)\s*([KMGT]?)B?$/i.exec(v.trim());
+  if (!m) return false;
+  const bytes = Number(m[1]) * 1024 ** " KMGT".indexOf((m[2] || " ").toUpperCase());
+  return bytes >= 512 * 1024 ** 2;
+}
+
+// MachineRow is one of the user's computers: whether it is on, what it runs, how its tasks are held to a memory
+// limit, why they are not when they cannot be, and, for one that runs tasks, its slots and memory to change, which its
+// kamar worker takes with no restart.
+function MachineRow({ m }: { m: Machine }) {
+  const [open, setOpen] = useState(false);
+  const [slots, setSlots] = useState("");
+  const [memory, setMemory] = useState("");
+  const [busy, setBusy] = useState(false);
+  const runs = m.worker || m.slots > 0 || !!m.settings;
+  const limit = m.memory?.limit;
+  function edit() {
+    setSlots(String(m.settings?.slots || m.slots || 1));
+    setMemory(m.settings ? m.settings.memory : limit || "");
+    setOpen(true);
+  }
+  const n = Number(slots);
+  const ok = Number.isInteger(n) && n >= 1 && n <= 32 && (memory.trim() === "" || memoryOK(memory));
+  async function forget() {
+    try {
+      await api("/machines/settings/forget", { name: m.name });
+      toast(t("mem.forgotten", { name: m.name }));
+      setOpen(false);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    }
+  }
+  async function store() {
+    setBusy(true);
+    try {
+      await api("/machines/settings", { name: m.name, slots: n, memory: memory.trim() });
+      toast(t("mem.saved", { name: m.name }));
+      setOpen(false);
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div
+      className="row tall machine-row"
+      {...contextMenu(
+        runs
+          ? (close) => (
+              <>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    edit();
+                  }}
+                >
+                  <Pencil size={13} /> {t("mem.editMenu")}
+                </button>
+                {m.settings && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      forget();
+                    }}
+                  >
+                    <RotateCcw size={13} /> {t("mem.forget")}
+                  </button>
+                )}
+              </>
+            )
+          : null,
+      )}
+    >
+      <Monitor size={15} className="lead faint" />
+      <span className="lines">
+        <span className="title">
+          {m.name}
+          <span className={"dot " + (m.online ? "on" : "off")} aria-hidden="true" />
+        </span>
+        <span className="sub">
+          {m.updating
+            ? t("where.updating")
+            : m.slots === 0
+              ? t("where.noTasks", { when: m.seen ? ago(m.seen) : "" })
+              : m.online
+                ? t("where.on", { slots: m.slots })
+                : t("where.offSince", { when: m.seen ? ago(m.seen) : "" })}
+          {m.running > 0 && " · " + tn("where.running", m.running)}
+          {m.waiting > 0 && " · " + tn("where.waiting", m.waiting)}
+          {m.memory && " · " + (limit ? t("mem.limit", { limit }) : t("mem.none"))}
+        </span>
+        {m.memory?.problem && <MemoryProblem m={m.memory} who={m.name} />}
+        {open && (
+          <span className="machine-form">
+            <label className="machine-field">
+              <span className="faint">{t("mem.slots")}</span>
+              <input className="input live-number" type="number" min={1} max={32} value={slots} onChange={(e) => setSlots(e.target.value)} />
+            </label>
+            <label className="machine-field">
+              <span className="faint">{t("mem.memory")}</span>
+              <input
+                className="input live-number mono"
+                value={memory}
+                placeholder={t("mem.noLimit")}
+                onChange={(e) => setMemory(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && ok && store()}
+              />
+            </label>
+            <button className="btn primary" disabled={busy || !ok} onClick={store}>
+              {t("mem.save")}
+            </button>
+            <button className="btn" onClick={() => setOpen(false)}>
+              {t("mem.cancel")}
+            </button>
+            {m.settings && (
+              <button className="btn" onClick={forget}>
+                {t("mem.forget")}
+              </button>
+            )}
+          </span>
+        )}
+        {open && <span className="sub wrap">{t("mem.formNote")}</span>}
+      </span>
+      {runs && !open && (
+        <span className="end">
+          <button className="btn" onClick={edit}>
+            {t("mem.edit")}
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+// MemoryProblem says why the tasks of a computer, or of kamar's server, run with no memory limit, and how to fix it.
+function MemoryProblem({ m, who }: { m: MemoryState; who: string }) {
+  const p = m.problem;
+  if (!p) return null;
+  const command = p.kind === "manager" ? "sudo loginctl enable-linger " + (p.user || "$USER") : p.kind === "systemd" ? "systemctl --user status kamar.slice" : "";
+  return (
+    <span className="mem-problem">
+      <TriangleAlert size={14} />
+      <span className="lines">
+        <b>{t(("mem.problem." + p.kind) as Key, { who, limit: m.limit || "" })}</b>
+        <span>{t(("mem.fix." + p.kind) as Key)}</span>
+        {command && (
+          <span className="connect-command">
+            <code className="mono">{command}</code>
+            <button
+              className="icon-btn"
+              title={t("task.resumeCopy")}
+              aria-label={t("task.resumeCopy")}
+              onClick={() =>
+                navigator.clipboard?.writeText(command).then(
+                  () => toast(t("task.resumeCopied")),
+                  () => {},
+                )
+              }
+            >
+              <Copy size={13} />
+            </button>
+          </span>
+        )}
+        {p.detail && <span className="faint mono mem-detail">{p.detail}</span>}
+      </span>
+    </span>
+  );
+}
+
 // ConnectOther gives the command that connects another computer of the user's, such as a Mac, to paste in its
 // terminal: it installs kamar there, connects it and brings kamar's plugin for Claude Code.
 function ConnectOther() {
@@ -1751,11 +1929,14 @@ function ConnectOther() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [command, setCommand] = useState("");
+  // withAccess says the command carries the Access key of the user's computers, behind Cloudflare Access.
+  const [withAccess, setWithAccess] = useState(false);
   async function create() {
     setBusy(true);
     try {
-      const got = await api<{ command: string }>("/machines/join", { name: name.trim() });
+      const got = await api<{ command: string; access?: boolean }>("/machines/join", { name: name.trim() });
       setCommand(got.command);
+      setWithAccess(!!got.access);
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
     } finally {
@@ -1801,7 +1982,7 @@ function ConnectOther() {
             </button>
           </span>
         )}
-        {command && <span className="sub wrap faint">{t("where.connectNote")}</span>}
+        {command && <span className="sub wrap faint">{t(withAccess ? "where.connectNoteAccess" : "where.connectNote")}</span>}
       </span>
       {!open && (
         <span className="end">
@@ -1912,7 +2093,22 @@ function ServerSection({ s, save }: { s: SettingsData; save: Save }) {
 // in is up to date; the app updates itself from here.
 function DesktopSection() {
   const { data, error } = useData<DesktopApp>("/app/windows");
-  if (error && !data) return null;
+  // Without the app, the page says so and why rather than stay blank: built without it, as the server's 404 says, or
+  // whatever else its server answered.
+  if (error && !data)
+    return (
+      <Section title={t("app.title")} desc={t("app.desc")}>
+        <div className="boxed">
+          <div className="row tall">
+            <Monitor size={15} className="lead faint" />
+            <span className="lines">
+              <span className="title">{t("app.none")}</span>
+              <span className="sub wrap">{error.includes("without the desktop app") ? t("app.notBuilt") : t("app.noneWhy", { why: error })}</span>
+            </span>
+          </div>
+        </div>
+      </Section>
+    );
   const behind = desktop && data && desktop.version !== data.version && desktop.version !== "dev";
   return (
     <Section title={t("app.title")} desc={t("app.desc")}>

@@ -36,6 +36,25 @@ sources: [file:api/deploy.sh]
 Through the pipeline.
 `
 
+func TestANoteForTheSessionsSaysSoThroughTheAPI(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	b := memory.Brain{Store: k.s.Store}
+	only := "---\nname: dictation\ndescription: How the user dictates\nkind: preference\nscope: global\naudience: sessions\n---\n\nRead it by context.\n"
+	if _, err := b.Create("me", []byte(only), "PC"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Create("acme", []byte(strings.Replace(deploy, "kind: preference", "kind: preference\naudience: sessions", 1)), "PC"); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := k.do("GET", "/api/wong/note?path=dictation", ""); !strings.Contains(body, `"audience":"sessions"`) {
+		t.Errorf("the note for the sessions does not say so: %s", body)
+	}
+	if _, body := k.do("GET", "/api/wong/note?path=deploy", ""); strings.Contains(body, `"audience"`) {
+		t.Errorf("a note of a project's shelf, which every task of it gets even marked, says an audience: %s", body)
+	}
+}
+
 func TestWongsLibraryNotesAndHistoryThroughTheAPI(t *testing.T) {
 	k := setup(t)
 	k.pair()

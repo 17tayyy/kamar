@@ -109,7 +109,7 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := store.Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, WantsPR: t.WantsPR, State: store.Backlog, Machine: t.Machine,
-		ReportOnly: t.ReportOnly}
+		ReportOnly: t.ReportOnly, Investigates: t.Investigates}
 	if in.Start {
 		n.State = store.Queued
 		if in.On != "" {
@@ -186,7 +186,7 @@ func (s *Server) sayToTask(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusCreated, m)
 }
 
-// taskMessages is everything the user said to a task's agent while it worked.
+// taskMessages is everything the user, and kamar itself, said to a task's agent while it worked: Sender tells which.
 func (s *Server) taskMessages(w http.ResponseWriter, r *http.Request) {
 	ms, err := s.Store.TaskMessages(r.PathValue("id"))
 	if err != nil {

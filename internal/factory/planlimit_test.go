@@ -171,7 +171,8 @@ func TestAnAgentThePlansLimitStopsWaitsAndGoesOnInItsRound(t *testing.T) {
 	}
 	w.heard(t, lf, at)
 	lf.resumed(t, "cut-1")
-	if lf.calls() != 3 || !r.PlanWait.IsZero() {
+	// The cut run, the one that goes on, the reviewer, and the pull request's title and description.
+	if lf.calls() != 4 || !r.PlanWait.IsZero() {
 		t.Errorf("runs = %d, plan wait = %v", lf.calls(), r.PlanWait)
 	}
 	log, _ := os.ReadFile(r.Rounds[0].Log)

@@ -41,7 +41,7 @@ func init() {
 				"on the computer kamar's server runs on. It goes to a project of its owner's or folder's, and an agent then " +
 				"reads it and proposes its setup and gates, which list_repos shows and edit_repo accepts; when the answer says proposing is false, none comes yet. Before calling it, " +
 				"show the user the repository you will add and add it only once they agree; never on your own. Removing a " +
-				"repository and its secrets stay in kamar's app.",
+				"repository stays in kamar's app; its secrets go in kamar's app or with `kamar secrets set` in a terminal, never in the conversation.",
 			InputSchema: object([]string{"repo"}, map[string]any{
 				"repo": str("The repository: owner/name or a GitHub URL, such as https://github.com/acme/api, or the full path of a " +
 					"checkout's folder on kamar's server, or one starting with ~/."),
@@ -56,8 +56,8 @@ func init() {
 				"and with the same checks, or accept or dismiss the setup and gates kamar's agent proposed for it. Only what " +
 				"you pass changes: the rest of its settings stay as they are. Before calling it, show the user the repository, " +
 				"each setting as it is now and as it will be, and change it only once they agree; never on your own. It " +
-				"answers with the repository's settings before and after. Its automerge, its secrets and removing it stay in " +
-				"kamar's app.",
+				"answers with the repository's settings before and after. Its automerge and removing it stay in kamar's app; its " +
+				"secrets go in kamar's app or with `kamar secrets set` in a terminal, never in the conversation.",
 			InputSchema: object([]string{"repo"}, map[string]any{
 				"repo":    str(repoArg + " It must be one of kamar's repositories."),
 				"gates":   list(gatesArg),
@@ -92,6 +92,9 @@ type repoProposal struct {
 	Verify string              `json:"verify,omitempty"`
 	Notes  string              `json:"notes,omitempty"`
 	Error  string              `json:"error,omitempty"`
+	// Blocked says Claude Code could not read the repository, not installed or not signed in, as Error says with how to
+	// fix it; the proposal waits for the user in the inbox.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 type repoSettings struct {
@@ -114,7 +117,7 @@ func (s *Server) settingsOf(ctx context.Context, rp config.Repo) repoSettings {
 		v.Gates = append(v.Gates, repoGate{Name: g.Name, Command: strings.TrimSpace(g.Command), Paths: g.Paths, Spec: rp.Gates[i]})
 	}
 	if sg, ok := repos.SuggestionOf(s.Store, rp.Source); ok && sg.Pending() {
-		v.Proposal = &repoProposal{State: sg.State, Setup: sg.Setup, Gates: sg.Gates, Verify: sg.Verify, Notes: sg.Notes, Error: sg.Error}
+		v.Proposal = &repoProposal{State: sg.State, Setup: sg.Setup, Gates: sg.Gates, Verify: sg.Verify, Notes: sg.Notes, Error: sg.Error, Blocked: sg.Blocked}
 	}
 	return v
 }

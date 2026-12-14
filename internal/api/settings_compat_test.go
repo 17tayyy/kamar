@@ -185,6 +185,10 @@ var oldValues = map[string]any{
 	"agents.briefs.model": "claude-opus-5-5", "agents.briefs.effort": "medium", "agents.strange.model": "claude-opus-5-5", "agents.strange.effort": "medium",
 	// Nor has it rounds: its tasks take the 2 they took.
 	"rounds": 2,
+	// Nor the quiet time and the daily cap of the briefs of someone else's pull requests.
+	"brief_wait": 30, "briefs_per_day": 3,
+	// Nor a memory limit for the server's tasks: they run with none, as they did.
+	"memory": "",
 }
 
 func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
@@ -240,7 +244,7 @@ func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, block := range []string{"strange", "linear", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
-		"oom_score_adj", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
+		"oom_score_adj", "memory", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
 		"inbox_review", "autostart", "error_trackers", "agents"} {
 		if view[block] == nil {
 			t.Fatalf("/api/settings has no %s", block)

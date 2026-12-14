@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -44,9 +45,16 @@ type Watcher struct {
 	Secrets func(source string) map[string]string
 	now     func() time.Time
 	fetch   func(github.Repo) string
-	mu      sync.Mutex
+	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
+	checkMerge func(context.Context, factory.MergeCheck) (factory.MergeChecked, error)
+	mu         sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.
 	forbidden map[string]bool
+	// oldWorkers are the checks, by task and computer, said to wait for kamar on that computer to be updated.
+	oldWorkers map[string]bool
+	// Streak is how many failures in a row of the check of a pull request on its moved base stop it until the user sees
+	// to it in the Inbox, store.DefaultStreak unless set.
+	Streak *store.Streak
 	// undoing keeps the user from undoing a pull request twice at once.
 	undoing sync.Mutex
 	// Work, when set, counts the checks of pull requests on their moved base as merges kamar serve is doing.
@@ -113,6 +121,11 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		}
 		if w.Closed != nil && task != "" && !p.Open() && (berr != nil || before.Pull.Open()) {
 			w.Closed(ctx, task)
+		}
+		if task == "" && p.Open() && (berr != nil || before.Pull.HeadSHA != p.HeadSHA) {
+			if err := w.pushed(name, p, berr != nil); err != nil {
+				return err
+			}
 		}
 	}
 	// Only a repository GitHub says is public, or does not say, has the open pull requests of its tasks rewritten:
@@ -279,7 +292,9 @@ func Automatic(briefs, visibility string) bool {
 }
 
 // BriefNext briefs up to n of the pull requests that need it, those of repositories briefed on their own and those
-// the user asked for, and returns how many it briefed. A brief after an
+// the user asked for, and returns how many it briefed. One no task of kamar's made, and the user did not ask for,
+// waits until the quiet time of kamar.yaml has gone by since its last push, and until the next day once it got the day's
+// briefs. A brief after an
 // earlier one tells what changed since. A brief that fails is kept with its error, so the same commit is not tried
 // again, along with the earlier brief, which still tells what the pull request was.
 func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
@@ -300,14 +315,25 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	cfg := w.Config.Get()
+	day := w.clock().In(cfg.Location()).Format(time.DateOnly)
 	done := 0
 	for _, p := range pulls {
 		if done == n || ctx.Err() != nil {
 			break
 		}
 		r, ok := sources[p.Repo]
-		if !ok || !(Automatic(r.Briefs, seen[p.Repo]) || p.AskedNow()) {
+		asked := p.AskedNow()
+		if !ok || !(Automatic(r.Briefs, seen[p.Repo]) || asked) {
 			continue
+		}
+		mine := p.TaskID != ""
+		if !asked && !mine {
+			if hold, err := w.holdBrief(p, cfg, day); err != nil {
+				return done, err
+			} else if hold {
+				continue
+			}
 		}
 		gr, _ := github.ParseRemote("https://github.com/" + p.Repo)
 		var before *factory.Brief
@@ -342,9 +368,91 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		if err := w.Store.SetBrief(p.Repo, p.Pull.Number, p.Pull.HeadSHA, data); err != nil {
 			return done, err
 		}
+		if err == nil && !asked && !mine {
+			if err := w.countBrief(p, day); err != nil {
+				return done, err
+			}
+		}
 		done++
 	}
 	return done, nil
+}
+
+// BriefsOnDay is the flag that keeps how many briefs kamar wrote on its own of a pull request no task of kamar's made,
+// and on which day, in the user's time zone, as "2006-01-02 n".
+func BriefsOnDay(name string, number int) string {
+	return fmt.Sprintf("briefs-day:%s#%d", name, number)
+}
+
+// PushedAt is the flag that keeps the head of a pull request no task of kamar's made and when kamar saw it pushed,
+// as "<sha> <RFC 3339 time>".
+func PushedAt(name string, number int) string {
+	return fmt.Sprintf("pushed-at:%s#%d", name, number)
+}
+
+// pushed records that a pull request no task of kamar's made has a new head: now, or, the first time kamar sees the
+// pull request, when GitHub says it last moved, if that was earlier.
+func (w *Watcher) pushed(name string, p github.Pull, first bool) error {
+	at := w.clock()
+	if first && !p.Updated.IsZero() && p.Updated.Before(at) {
+		at = p.Updated
+	}
+	return w.Store.SetFlag(PushedAt(name, p.Number), p.HeadSHA+" "+at.UTC().Format(time.RFC3339))
+}
+
+// lastPush is when kamar saw the pull request's head pushed, or, when it kept no record of that head, when GitHub
+// says the pull request last moved.
+func (w *Watcher) lastPush(p store.Pull) (time.Time, error) {
+	v, _, err := w.Store.Flag(PushedAt(p.Repo, p.Pull.Number))
+	if err != nil {
+		return time.Time{}, err
+	}
+	if sha, at, ok := strings.Cut(v, " "); ok && sha == p.Pull.HeadSHA {
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			return t, nil
+		}
+	}
+	return p.Pull.Updated, nil
+}
+
+// holdBrief says whether a pull request no task of kamar's made waits for its brief: while it is open and its last
+// push is within the quiet time, so that a run of pushes gets one brief and not one each, or once kamar wrote on its
+// own as many of its briefs as it may on day.
+func (w *Watcher) holdBrief(p store.Pull, cfg config.Config, day string) (bool, error) {
+	if p.Pull.Open() {
+		last, err := w.lastPush(p)
+		if err != nil {
+			return false, err
+		}
+		if w.clock().Sub(last) < cfg.BriefQuiet() {
+			return true, nil
+		}
+	}
+	n, err := w.briefsOn(p, day)
+	return n >= cfg.BriefsADay(), err
+}
+
+// briefsOn is how many briefs kamar wrote on its own of a pull request on day.
+func (w *Watcher) briefsOn(p store.Pull, day string) (int, error) {
+	v, _, err := w.Store.Flag(BriefsOnDay(p.Repo, p.Pull.Number))
+	if err != nil {
+		return 0, err
+	}
+	on, count, _ := strings.Cut(v, " ")
+	if on != day {
+		return 0, nil
+	}
+	n, _ := strconv.Atoi(count)
+	return n, nil
+}
+
+// countBrief counts one more brief kamar wrote on its own of a pull request on day; those that failed do not count.
+func (w *Watcher) countBrief(p store.Pull, day string) error {
+	n, err := w.briefsOn(p, day)
+	if err != nil {
+		return err
+	}
+	return w.Store.SetFlag(BriefsOnDay(p.Repo, p.Pull.Number), fmt.Sprintf("%s %d", day, n+1))
 }
 
 func (w *Watcher) decisions(ctx context.Context, name string) []memory.DecisionNote {
@@ -504,6 +612,10 @@ func (w *Watcher) context(p store.Pull) string {
 		last := r.Last()
 		if s := strings.TrimSpace(last.Agent.Text); s != "" {
 			b.WriteString("\nWhat its agent said when it finished:\n" + s + "\n")
+		}
+		if verified, _ := r.Verified(); last.Minors && verified != "" {
+			// The round at the minor findings does not try the change again: the trial of the approved change stands.
+			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
 		}
 		if v := last.Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")

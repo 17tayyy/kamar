@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --always --dirty --exclude='*')
 
-.PHONY: build web test plugin-version app server dist release deploy icons
+.PHONY: build web test commits plugin-version app server dist release deploy icons
 
 # build makes kamar with its interface inside: the pages of web/, built first.
 build: web
@@ -15,11 +15,18 @@ test:
 	go test ./...
 	cd web && pnpm install --frozen-lockfile && pnpm run check && pnpm test
 	go run ./scripts/pluginversion $(BASE)
+	go run ./scripts/commits $(BASE)
+	$(MAKE) app
+	cd app && GOWORK=off go test $$(GOWORK=off go list ./... | grep -v '^github.com/17tayyy/kamar/app$$')
 
 # plugin-version fails when plugin/ changed against BASE (origin/main if not given) and the plugin's version did not grow.
 BASE ?= origin/main
 plugin-version:
 	go run ./scripts/pluginversion $(BASE)
+
+# commits fails when a commit since BASE is not type(scope): description, the repository's convention.
+commits:
+	go run ./scripts/commits $(BASE)
 
 # icons makes every icon of the web and the desktop app from scripts/icons/icon.svg and icon-small.svg.
 icons:

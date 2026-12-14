@@ -61,9 +61,18 @@ type Config struct {
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
+	// Memory, such as 4G, is the most memory the agents, setups and gates of the tasks kamar serve runs take together,
+	// out of kamar serve's own; empty for no limit. It needs systemd's user manager, kept running with linger.
+	Memory string `yaml:"memory,omitempty" json:"memory,omitempty"`
 	// Rounds is the most rounds of implementing, checking and reviewing before a task needs a person, from 1 to
 	// MaxRounds; DefaultRounds unless set. kamar's --rounds flag goes over it.
 	Rounds int `yaml:"rounds,omitempty" json:"rounds,omitempty"`
+	// BriefWait is how many minutes a pull request no task of kamar's made has to go without a push before kamar
+	// briefs it on its own, from 1 to MaxBriefWait; DefaultBriefWait unless set.
+	BriefWait int `yaml:"brief_wait,omitempty" json:"brief_wait,omitempty"`
+	// BriefsPerDay is how many briefs kamar writes on its own of each such pull request a day, from 1 to
+	// MaxBriefsPerDay; DefaultBriefsPerDay unless set.
+	BriefsPerDay int `yaml:"briefs_per_day,omitempty" json:"briefs_per_day,omitempty"`
 	// Diff is how the web shows the changes of a task or a pull request.
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
@@ -88,9 +97,10 @@ type Config struct {
 }
 
 // ErrorTracker is where kamar reads the errors of the user's software, for a guard to act on each new one. Kind is
-// its API: TrackerSentry, the issues API trackers compatible with Sentry have, unless set. Token is the name of a
-// secret of kamar's, of the repository a guard's tasks work on, that holds its token. Project and Environment narrow
-// what it reads, and Query is the search, "is:unresolved" unless set. Every is how often kamar asks, DefaultTrackerEvery
+// its API: TrackerSentry, the issues API trackers compatible with Sentry have, unless set, or TrackerOther, the same API
+// on a tracker that does not take Sentry's search. Token is the name of a secret of kamar's, of the repository a guard's
+// tasks work on, that holds its token. Project and Environment narrow what it reads, and Query is the search, the
+// kind's own unless set (see Search). Every is how often kamar asks, DefaultTrackerEvery
 // unless set: a tracker's webhooks may not reach a server behind a login.
 type ErrorTracker struct {
 	Name        string `yaml:"name" json:"name"`
@@ -103,11 +113,18 @@ type ErrorTracker struct {
 	Every       string `yaml:"every,omitempty" json:"every,omitempty"`
 }
 
-// The kinds of error tracker kamar reads.
-const TrackerSentry = "sentry"
+// The kinds of error tracker kamar reads: Sentry, and any other tracker with Sentry's issues API that does not take
+// Sentry's search, which kamar asks for its latest issues with no search unless one is set.
+const (
+	TrackerSentry = "sentry"
+	TrackerOther  = "other"
+)
 
 // TrackerKinds are the kinds of error tracker kamar reads.
-var TrackerKinds = []string{TrackerSentry}
+var TrackerKinds = []string{TrackerSentry, TrackerOther}
+
+// SentrySearch is what kamar asks Sentry for unless the tracker says: the errors nobody resolved.
+const SentrySearch = "is:unresolved"
 
 // How often kamar asks an error tracker for new errors unless kamar.yaml says, and how often at most.
 const (
@@ -123,12 +140,16 @@ func (e ErrorTracker) Interval() time.Duration {
 	return DefaultTrackerEvery
 }
 
-// Search is what kamar asks the tracker for.
+// Search is what kamar asks the tracker for: its Query, or else its kind's own, Sentry's SentrySearch or no search at
+// all for another tracker, whose search may read Sentry's as words to look for and find nothing.
 func (e ErrorTracker) Search() string {
 	if q := strings.TrimSpace(e.Query); q != "" {
 		return q
 	}
-	return "is:unresolved"
+	if e.Kind == TrackerOther {
+		return ""
+	}
+	return SentrySearch
 }
 
 var secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
@@ -477,6 +498,37 @@ func (c Config) ReviewRounds() int {
 	}
 	return min(c.Rounds, MaxRounds)
 }
+
+// DefaultBriefWait is how many minutes a pull request of someone else's goes without a push before kamar briefs it,
+// unless kamar.yaml says otherwise, and MaxBriefWait the most it may say. DefaultBriefsPerDay is how many briefs of
+// each such pull request kamar writes on its own a day, and MaxBriefsPerDay the most it may say.
+const (
+	DefaultBriefWait    = 30
+	MaxBriefWait        = 24 * 60
+	DefaultBriefsPerDay = 3
+	MaxBriefsPerDay     = 50
+)
+
+// BriefQuiet is how long a pull request no task of kamar's made has to go without a push before kamar briefs it on
+// its own, so that a run of pushes gets one brief and not one each.
+func (c Config) BriefQuiet() time.Duration {
+	if c.BriefWait <= 0 {
+		return DefaultBriefWait * time.Minute
+	}
+	return time.Duration(min(c.BriefWait, MaxBriefWait)) * time.Minute
+}
+
+// BriefsADay is how many briefs of each pull request no task of kamar's made kamar writes on its own a day.
+func (c Config) BriefsADay() int {
+	if c.BriefsPerDay <= 0 {
+		return DefaultBriefsPerDay
+	}
+	return min(c.BriefsPerDay, MaxBriefsPerDay)
+}
+
+// MinMemory is the least memory limit kamar takes for the tasks of a computer or of its server: less would kill any
+// agent.
+const MinMemory = 512 << 20
 
 // DefaultOOMScore is the oom_score_adj of what kamar serve starts unless kamar.yaml says otherwise.
 const DefaultOOMScore = 500
@@ -1188,8 +1240,9 @@ const (
 )
 
 // DefaultProtected are the paths a pull request merged on its own may not touch, unless the repository says others:
-// its CI, its deploy scripts, kamar's secrets and access, and the sums of its published migrations.
-var DefaultProtected = []string{".github/**", "scripts/deploy*", "internal/vault/**", "internal/access/**", "internal/store/testdata/migrations.sha256"}
+// the files of its CI and of its deploy, whatever the repository is. The paths that matter to one repository only, such
+// as where it keeps its secrets, go in its automerge_protected in kamar.yaml.
+var DefaultProtected = []string{".github/**", ".gitlab-ci.yml", ".circleci/**", "scripts/deploy*"}
 
 // DefaultAutoMergeLines is how many lines, added and removed, a pull request merged on its own may change at most.
 const DefaultAutoMergeLines = 400
@@ -1347,6 +1400,12 @@ func (c *Config) check() error {
 	}
 	if c.Rounds < 0 || c.Rounds > MaxRounds {
 		return fmt.Errorf("rounds goes from 1 to %d", MaxRounds)
+	}
+	if c.BriefWait < 0 || c.BriefWait > MaxBriefWait {
+		return fmt.Errorf("brief_wait goes from 1 to %d minutes", MaxBriefWait)
+	}
+	if c.BriefsPerDay < 0 || c.BriefsPerDay > MaxBriefsPerDay {
+		return fmt.Errorf("briefs_per_day goes from 1 to %d", MaxBriefsPerDay)
 	}
 	seen := map[string]bool{}
 	for i, r := range c.Repos {

@@ -230,6 +230,21 @@ repos:
 	}
 }
 
+// The paths every repository protects by default are those of any repository's CI and deploy, not those of one
+// repository, such as where kamar keeps its own secrets: a repository that has such paths names them itself.
+func TestTheDefaultProtectedPathsFitAnyRepository(t *testing.T) {
+	for _, p := range DefaultProtected {
+		if strings.HasPrefix(p, "internal/") {
+			t.Errorf("%s is a path of one repository, not of any", p)
+		}
+	}
+	for _, p := range []string{".github/**", "scripts/deploy*"} {
+		if !slices.Contains(DefaultProtected, p) {
+			t.Errorf("the defaults do not protect %s: %v", p, DefaultProtected)
+		}
+	}
+}
+
 func TestAGateSaysThePathsItChecks(t *testing.T) {
 	c, err := LoadFile(write(t, `
 repos:

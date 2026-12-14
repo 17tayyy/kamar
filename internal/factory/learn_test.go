@@ -24,8 +24,9 @@ func TestTheAgentsReadTheBrainAndSayWhatTheyLearned(t *testing.T) {
 	if review := fk.get(t, "prompt-2"); !strings.Contains(review, "BRAIN-NOTES") || !strings.Contains(review, "conventions") {
 		t.Errorf("the reviewer did not get the brain's notes:\n%s", review)
 	}
-	learn := fk.get(t, "args-3")
-	if !strings.Contains(learn, "--resume\nimpl-1\n") || !strings.Contains(fk.get(t, "prompt-3"), "file:"+strings.TrimSuffix(lastPart(src), ".git")+"/") {
+	// After the agent and the reviewer, the pull request's title and description, and then learning.
+	learn := fk.get(t, "args-4")
+	if !strings.Contains(learn, "--resume\nimpl-1\n") || !strings.Contains(fk.get(t, "prompt-4"), "file:"+strings.TrimSuffix(lastPart(src), ".git")+"/") {
 		t.Errorf("the learn run: %s", learn)
 	}
 	if len(r.Learned) != 1 || r.Learned[0].Name != "work-file" || r.Learn == nil || !r.Done() {
@@ -37,7 +38,8 @@ func TestTheAgentsReadTheBrainAndSayWhatTheyLearned(t *testing.T) {
 	if _, err := q.Run(context.Background(), Task{Source: src, Text: "Add work.txt"}); err != nil {
 		t.Fatal(err)
 	}
-	if quiet.get(t, "count") != "1\n" {
+	// The agent and the pull request's title and description.
+	if quiet.get(t, "count") != "2\n" {
 		t.Error("an agent said what it learned without being asked")
 	}
 
@@ -107,12 +109,17 @@ func TestLearnGoesOnWithWhatTheSessionsLastRunHad(t *testing.T) {
 			if _, err := f.Run(context.Background(), task); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", c.last+1)), "The work is over") {
-				t.Fatalf("run %d is not the learn run", c.last+1)
+			// The pull request's title and description go between the session's last run and learning, and go on as it
+			// did too.
+			if !strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", c.last+1)), "write the pull request's description") {
+				t.Fatalf("run %d is not the one of the pull request's title and description", c.last+1)
 			}
-			last, learn := fk.get(t, fmt.Sprintf("args-%d", c.last)), fk.get(t, fmt.Sprintf("args-%d", c.last+1))
-			if !slices.Equal(requestArgs(last), requestArgs(learn)) {
-				t.Errorf("learn does not go on as the session's last run did, so its prompt cache is lost:\nlast run:\n%s\nlearn:\n%s", last, learn)
+			if !strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", c.last+2)), "The work is over") {
+				t.Fatalf("run %d is not the learn run", c.last+2)
+			}
+			last, describe, learn := fk.get(t, fmt.Sprintf("args-%d", c.last)), fk.get(t, fmt.Sprintf("args-%d", c.last+1)), fk.get(t, fmt.Sprintf("args-%d", c.last+2))
+			if !slices.Equal(requestArgs(last), requestArgs(learn)) || !slices.Equal(requestArgs(last), requestArgs(describe)) {
+				t.Errorf("learn does not go on as the session's last run did, so its prompt cache is lost:\nlast run:\n%s\ndescribe:\n%s\nlearn:\n%s", last, describe, learn)
 			}
 			if !strings.Contains(learn, "--resume\nimpl-1\n") || !strings.Contains(learn, fmt.Sprintf("--max-turns\n%d\n", learnTurns)) {
 				t.Errorf("the learn run: %s", learn)

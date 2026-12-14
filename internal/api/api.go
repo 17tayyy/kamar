@@ -64,6 +64,8 @@ type Server struct {
 	Version string
 	// Update, when set, says what version runs and how kamar's updates of itself went.
 	Update func() upgrade.Status
+	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
+	Memory func() MemoryState
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
 	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.
@@ -129,6 +131,8 @@ type Server struct {
 	// chatFiles are the paired devices whose kamar worker says it takes the files of a message, with the message.
 	chatFiles map[string]bool
 	drafts    drafts
+	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
+	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.
 	shelving atomic.Bool
 }
@@ -213,7 +217,7 @@ func (s *Server) Handler() http.Handler {
 	open := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, guard(h)) }
 	paired := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, guard(s.paired(h))) }
 
-	open("POST /api/pair", s.startPairing)
+	open("POST /api/pair", s.limited(&s.pairs, pairsPerOrigin, store.PairingLife, s.startPairing))
 	open("GET /api/pair/{id}", s.claimPairing)
 	paired("GET /api/me", s.me)
 	paired("POST /api/unpair", s.unpair)
@@ -239,7 +243,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/tasks/{id}/delete", s.deleteTask)
 	paired("POST /api/tasks/{id}/say", s.sayToTask)
 	paired("GET /api/tasks/{id}/messages", s.taskMessages)
-	paired("POST /api/tasks/{id}/cancel", s.asUser(s.tool("cancel_task", pathAndMaybe("id"))))
+	paired("POST /api/tasks/{id}/cancel", s.tool("cancel_task", pathAndMaybe("id")))
 	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
 	paired("POST /api/tasks/{id}/start-mode", s.tool("set_start", pathAnd("id")))
 	paired("GET /api/autostart", s.autostartNow)
@@ -256,8 +260,9 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/guards/{id}/edit", s.tool("edit_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/switch", s.tool("switch_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/delete", s.tool("delete_guard", pathAndMaybe("id")))
+	paired("POST /api/alerts/retry", s.tool("retry_alert", body))
 	paired("POST /api/tasks/{id}/publish", s.doing(busy.Publish, s.tool("publish_task", path("id"))))
-	paired("POST /api/tasks/{id}/answer", s.asUser(s.tool("answer_task", pathAnd("id"))))
+	paired("POST /api/tasks/{id}/answer", s.tool("answer_task", pathAnd("id")))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))
 	paired("GET /api/pulls/{owner}/{name}/{number}", s.tool("get_pull", pull))
 	paired("GET /api/pulls/{owner}/{name}/{number}/changes", s.pullChanges)
@@ -272,6 +277,9 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/decisions", s.openDecisions)
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)
+	paired("POST /api/machines/settings", s.setMachine)
+	paired("POST /api/machines/settings/forget", s.forgetMachine)
+	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
 	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)
@@ -293,6 +301,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/prtext", s.workPRText)
 	paired("POST /api/worker/tasks/{id}/published", s.workPublished)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
+	paired("POST /api/worker/checks/{id}", s.workChecked)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
 	paired("POST /api/worker/chats/poll", s.pollChats)
 	paired("POST /api/worker/chats/{id}/lines", s.workChatLines)
@@ -313,10 +322,10 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)
-	paired("GET /api/next/{owner}/{name}", s.asUser(s.tool("get_next_release", repoPath)))
-	paired("POST /api/next/{owner}/{name}/take", s.asUser(s.tool("take_release", repoPath)))
-	paired("POST /api/next/{owner}/{name}/drop", s.asUser(s.tool("drop_release", repoPath)))
-	paired("POST /api/next/{owner}/{name}/check", s.asUser(s.tool("check_release_item", repoPathAnd)))
+	paired("GET /api/next/{owner}/{name}", s.tool("get_next_release", repoPath))
+	paired("POST /api/next/{owner}/{name}/take", s.tool("take_release", repoPath))
+	paired("POST /api/next/{owner}/{name}/drop", s.tool("drop_release", repoPath))
+	paired("POST /api/next/{owner}/{name}/check", s.tool("check_release_item", repoPathAnd))
 	paired("GET /api/issues", s.listIssues)
 	paired("GET /api/memory", s.memoryShelves)
 	paired("GET /api/memory/notes", s.memoryNotes)
@@ -597,6 +606,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		out["machine"] = s.Config.Get().Machine
 	}
 	out["access"] = s.Access != nil
+	// github says whether kamar reaches GitHub at all, so that the app leaves off what needs it, such as pull requests.
+	out["github"] = github.Connected()
 	if s.Access != nil {
 		_, kept := readServiceToken()
 		out["accessKept"] = kept
@@ -674,9 +685,23 @@ func (s *Server) Agent(task string, e agent.Event) {
 	}
 }
 
-// tool answers with what one of the user's tools gives back, its arguments taken from the request by args.
+// tool answers with what one of the user's tools gives back, its arguments taken from the request by args. The tool
+// acts as the user, from the device that asks, as every route of kamar's app does: a tool that keeps who did something
+// keeps the user. A route that acts as someone else says so with toolAs.
 func (s *Server) tool(name string, args func(*http.Request) (map[string]any, error)) http.HandlerFunc {
+	return s.toolAs(asUser, name, args)
+}
+
+// caller is who a route's request acts as, put in its context for the tool to read.
+type caller func(*http.Request) context.Context
+
+// asUser has a tool act as the user, from the device that asks, rather than as a Claude Code session.
+func asUser(r *http.Request) context.Context { return mcp.AsUser(r.Context(), writer(r)) }
+
+// toolAs is tool acting as who says.
+func (s *Server) toolAs(who caller, name string, args func(*http.Request) (map[string]any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(who(r))
 		in := map[string]any{}
 		if args != nil {
 			var err error
@@ -744,13 +769,6 @@ func query(names ...string) func(*http.Request) (map[string]any, error) {
 
 func path(name string) func(*http.Request) (map[string]any, error) {
 	return func(r *http.Request) (map[string]any, error) { return map[string]any{name: r.PathValue(name)}, nil }
-}
-
-// asUser has a tool act as the user, from the device that asks, rather than as a Claude Code session.
-func (s *Server) asUser(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		h(w, r.WithContext(mcp.AsUser(r.Context(), writer(r))))
-	}
 }
 
 func repoPath(r *http.Request) (map[string]any, error) {
@@ -855,12 +873,15 @@ func (s *Server) askBrief(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusAccepted, map[string]any{"asked": true})
 }
 
+// errNoDesktopApp is why a kamar has no desktop app to give, which the settings show as it is.
+var errNoDesktopApp = errors.New("this kamar was built without the desktop app for Windows, which only a build with make server carries inside it")
+
 // desktopApp says which version of the desktop app for Windows this kamar carries, so that the app can tell it is
 // behind and update itself.
 func (s *Server) desktopApp(w http.ResponseWriter, r *http.Request) {
 	exe, v, ok := desktop.App()
 	if !ok {
-		fail(w, http.StatusNotFound, errors.New("this kamar was built without the desktop app"))
+		fail(w, http.StatusNotFound, errNoDesktopApp)
 		return
 	}
 	sum := sha256.Sum256(exe)
@@ -870,7 +891,7 @@ func (s *Server) desktopApp(w http.ResponseWriter, r *http.Request) {
 func (s *Server) downloadDesktopApp(w http.ResponseWriter, r *http.Request) {
 	exe, _, ok := desktop.App()
 	if !ok {
-		fail(w, http.StatusNotFound, errors.New("this kamar was built without the desktop app"))
+		fail(w, http.StatusNotFound, errNoDesktopApp)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")

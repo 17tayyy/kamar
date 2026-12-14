@@ -1,6 +1,6 @@
 import { Pencil, Power, ShieldAlert, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, changed, useData, type Guard, type GuardKind, type GuardRun, type Machine, type Settings, type Status } from "../api";
+import { api, changed, retryAlert, useData, type Alert, type Guard, type GuardKind, type GuardRun, type Machine, type Settings, type Status } from "../api";
 import { at as clockAt, shortRepo } from "../format";
 import { t, tn } from "../i18n";
 import { link } from "../router";
@@ -27,10 +27,37 @@ function taskState(r: GuardRun): string {
   return (r.state === "removed" ? t("start.removed") : t(("state." + (r.state || "backlog")) as "state.done")).toLowerCase();
 }
 
+function taskTone(r: GuardRun): Tone {
+  return r.state === "done" ? "green" : ["failed", "not_done"].includes(r.state || "") ? "red" : ["cancelled", "removed"].includes(r.state || "") ? "gray" : "yellow";
+}
+
+// byIncident are a guard's runs in their order, with those of one incident together where its newest is: an errors
+// guard's incident of more than one error comes as a group.
+export function byIncident(runs: GuardRun[]): { incident?: string; runs: GuardRun[] }[] {
+  const out: { incident?: string; runs: GuardRun[] }[] = [];
+  const at = new Map<string, number>();
+  for (const r of runs) {
+    const i = r.incident ? at.get(r.incident) : undefined;
+    if (i !== undefined) {
+      out[i].runs.push(r);
+      continue;
+    }
+    if (r.incident) at.set(r.incident, out.length);
+    out.push({ incident: r.incident, runs: [r] });
+  }
+  return out;
+}
+
 // guardRunSays is how a time a guard went off went: the task it made and where that stands, or what it told.
 export function guardRunSays(kind: GuardKind, r: GuardRun, cap?: number): { tone: Tone | "gray"; text: string } {
   const where = r.repo ? shortRepo(r.repo) + " · " : "";
+  const what = r.subject || "";
+  const about = kind !== "errors" || !what ? "" : (r.cause === "regression" || r.cause === "burst" ? t(`guard.run.${r.cause}`, { what }) : what) + ": ";
   switch (r.outcome) {
+    case "waiting":
+      return { tone: "gray", text: where + about + t("guard.run.waiting") };
+    case "added":
+      return { tone: taskTone(r), text: where + about + t("guard.run.added", { id: r.task || "", state: taskState(r) }) };
     case "flaky":
       return { tone: "yellow", text: where + t("guard.run.flaky", { what: r.detail || r.subject || "" }) };
     case "billing":
@@ -38,10 +65,8 @@ export function guardRunSays(kind: GuardKind, r: GuardRun, cap?: number): { tone
     case "capped":
       return { tone: "gray", text: where + (r.subject ? r.subject + ": " : "") + t("guard.run.capped", { n: cap || 1 }) };
     case "task": {
-      const tone: Tone =
-        r.state === "done" ? "green" : ["failed", "not_done"].includes(r.state || "") ? "red" : ["cancelled", "removed"].includes(r.state || "") ? "gray" : "yellow";
       const made = t(kind === "ci" ? "guard.run.ciTask" : "guard.run.task", { id: r.task || "", state: taskState(r) });
-      return { tone, text: where + (kind === "errors" && r.subject ? r.subject + ": " : "") + made };
+      return { tone: taskTone(r), text: where + about + made };
     }
   }
   if (kind === "stale_pulls") return { tone: "orange", text: where + t("guard.run.stale", { pull: r.subject || "", who: r.who || "" }) };
@@ -58,8 +83,20 @@ export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }
       detail: [tn("inbox.guard.staleDetail", n.days || 3, { who: n.who || "" }), n.detail].filter(Boolean).join(" · "),
       tone: "orange",
     };
-  const after = n.outcome === "task" ? t("inbox.guard.taskDetail", { id: n.task || "" }) : n.outcome === "capped" ? t("inbox.guard.cappedDetail", { n: cap || 1 }) : undefined;
-  if (n.kind === "errors") return { title: t("inbox.guard.error", { source: n.who || "", title: n.subject || "" }), detail: after || n.detail, tone: "red" };
+  const after =
+    n.outcome === "task"
+      ? t("inbox.guard.taskDetail", { id: n.task || "" })
+      : n.outcome === "added"
+        ? t("inbox.guard.addedDetail", { id: n.task || "" })
+        : n.outcome === "waiting"
+          ? t("inbox.guard.waitingDetail")
+          : n.outcome === "capped"
+            ? t("inbox.guard.cappedDetail", { n: cap || 1 })
+            : undefined;
+  if (n.kind === "errors") {
+    const title = n.cause === "regression" ? "inbox.guard.errorBack" : n.cause === "burst" ? "inbox.guard.errorBurst" : "inbox.guard.error";
+    return { title: t(title, { source: n.who || "", title: n.subject || "" }), detail: after || n.detail, tone: "red" };
+  }
   switch (n.outcome) {
     case "flaky":
       return { title: t("inbox.guard.ciFlaky", { repo }), detail: t("inbox.guard.flakyDetail", { what: n.detail || n.subject || "" }), tone: "yellow" };
@@ -69,6 +106,69 @@ export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }
       return { title: t("inbox.guard.ciTold", { repo }), detail: n.detail || n.subject, tone: "red" };
   }
   return { title: t("inbox.guard.ciRed", { repo }), detail: [n.detail, after].filter(Boolean).join(" · "), tone: "red" };
+}
+
+// alertSays is what an alert of something kamar stopped tells: its title, what happened, what to do step by step, and
+// where in the app to do it.
+export function alertSays(a: Alert): { title: string; what: string; steps: string[]; to: string } {
+  const [repo, number] = (a.name || "").split("#");
+  const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
+  if (a.kind === "merge_check") {
+    return {
+      title: t("alert.mergeCheck.title", { name: a.name || "" }),
+      what: t("alert.mergeCheck.what", { n: a.times, since: clockAt(a.since), why: a.why }),
+      steps: [t("alert.fix.retry"), t("alert.then")],
+      to: pull,
+    };
+  }
+  if (a.kind === "no_computer") {
+    return {
+      title: t("alert.noComputer.title", { name: a.name || "" }),
+      what: t("alert.noComputer.what", { name: a.name || "", machine: a.machine || "" }),
+      steps: [t("alert.fix.computer", { machine: a.machine || "" }), t("alert.then")],
+      to: "/settings/computers",
+    };
+  }
+  const guard = "/tasks?tab=schedules&guard=" + (a.ref || "");
+  const to = { tracker: "/settings/errors", search: "/settings/errors", secret: "/settings/repos", token: "/settings/repos", github: "/settings/github" }[a.fix as string] || guard;
+  return {
+    title: t("alert.guard.title", { name: a.name || "" }),
+    what: t("alert.guard.what", { n: a.times, since: clockAt(a.since), why: a.why }),
+    steps: [t(("alert.fix." + a.fix) as "alert.fix.retry"), t("alert.then")],
+    to,
+  };
+}
+
+// tryAgain has kamar try again what it stopped, and says so.
+export function tryAgain(a: Alert) {
+  return act(() => retryAlert(a.key), t("alert.retried", { name: a.name || "" }));
+}
+
+// RunLine is a time a guard went off, in its history: what it did, linked to its task or to what set it off, and when.
+function RunLine({ kind, r, cap, zone }: { kind: GuardKind; r: GuardRun; cap?: number; zone?: string }) {
+  const said = guardRunSays(kind, r, cap);
+  const to = r.task ? "/tasks/" + r.task : undefined;
+  return (
+    <div className="sch-run">
+      <span className="ui-dot" style={{ background: `var(--${said.tone === "gray" ? "text-4" : said.tone})` }} />
+      <span className="sch-run-what">
+        {to ? (
+          <a className="link" {...link(to)}>
+            {said.text}
+          </a>
+        ) : r.url ? (
+          <a className="link" href={r.url} target="_blank" rel="noopener noreferrer">
+            {said.text}
+          </a>
+        ) : (
+          said.text
+        )}
+      </span>
+      <span className="sch-run-at" title={clockAt(r.at)}>
+        {dayAt(r.at, zone)}
+      </span>
+    </div>
+  );
 }
 
 function StartChip({ start }: { start: Guard["start"] }) {
@@ -156,7 +256,12 @@ function GuardRow({ g, on, onEdit, zone }: { g: Guard; on: boolean; onEdit: () =
         </div>
       </div>
       <div className="sch-end">
-        {g.problem ? (
+        {g.stopped ? (
+          <span className="sch-last red" title={g.stopped.why}>
+            <span className="ui-dot" style={{ background: "var(--red)" }} />
+            {t("guard.stopped", { n: g.stopped.times })}
+          </span>
+        ) : g.problem ? (
           <span className="sch-last red" title={g.problem}>
             <span className="ui-dot" style={{ background: "var(--red)" }} />
             {t("guard.problem", { why: g.problem })}
@@ -435,7 +540,17 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
             <Switch on={draft.on} label={t("sched.f.on")} onChange={(v) => set({ on: v })} />
           </dd>
         </dl>
-        {shown?.problem && <div className="error">{t("guard.problem", { why: shown.problem })}</div>}
+        {shown?.stopped ? (
+          <div className="error">
+            <p>{t("alert.guard.what", { n: shown.stopped.times, since: clockAt(shown.stopped.since), why: shown.stopped.why })}</p>
+            <p>{t(("alert.fix." + shown.stopped.fix) as "alert.fix.retry")}</p>
+            <button className="btn quiet" onClick={() => tryAgain(shown.stopped!).then(() => reload())}>
+              {t("alert.retry")}
+            </button>
+          </div>
+        ) : (
+          shown?.problem && <div className="error">{t("guard.problem", { why: shown.problem })}</div>
+        )}
         {err && <div className="error">{err}</div>}
         <div className="sch-actions">
           {!fresh && guard && (
@@ -452,31 +567,27 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
           <>
             <div className="sch-label sch-runs-title">{t("sched.runs")}</div>
             {!whole?.runs?.length && <div className="sch-hint">{t("guard.never")}</div>}
-            {whole?.runs?.map((r) => {
-              const said = guardRunSays(whole.kind, r, whole.cap);
-              const to = r.task ? "/tasks/" + r.task : undefined;
-              return (
-                <div className="sch-run" key={r.seq}>
-                  <span className="ui-dot" style={{ background: `var(--${said.tone === "gray" ? "text-4" : said.tone})` }} />
-                  <span className="sch-run-what">
-                    {to ? (
-                      <a className="link" {...link(to)}>
-                        {said.text}
-                      </a>
-                    ) : r.url ? (
-                      <a className="link" href={r.url} target="_blank" rel="noopener noreferrer">
-                        {said.text}
-                      </a>
-                    ) : (
-                      said.text
-                    )}
-                  </span>
-                  <span className="sch-run-at" title={clockAt(r.at)}>
-                    {dayAt(r.at, zone)}
-                  </span>
-                </div>
-              );
-            })}
+            {whole &&
+              byIncident(whole.runs || []).map((group) =>
+                group.runs.length > 1 ? (
+                  <div className="sch-incident" key={group.incident}>
+                    <div className="sch-incident-title">{t("guard.incident", { n: group.runs.length })}</div>
+                    {group.runs.map((r) => (
+                      <RunLine key={r.seq} kind={whole.kind} r={r} cap={whole.cap} zone={zone} />
+                    ))}
+                  </div>
+                ) : (
+                  <RunLine key={group.runs[0].seq} kind={whole.kind} r={group.runs[0]} cap={whole.cap} zone={zone} />
+                ),
+              )}
+            {!!whole?.waiting?.length && (
+              <>
+                <div className="sch-label sch-runs-title">{t("guard.waiting")}</div>
+                {whole.waiting.map((r) => (
+                  <RunLine key={r.seq} kind={whole.kind} r={r} cap={whole.cap} zone={zone} />
+                ))}
+              </>
+            )}
           </>
         )}
       </div>

@@ -522,6 +522,11 @@ function tabLink(id: string, tab: TaskTab) {
   };
 }
 
+// showReport scrolls the summary down to the report written there.
+function showReport() {
+  document.getElementById("tk-report")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 // Summary is a task at a glance: what it did, what its agent said in the last round, the points of when it is done with
 // their proofs, what it learned, what its runs cost and how to go on with it in Claude Code; beside them, what waits for
 // the user.
@@ -681,7 +686,7 @@ function Points({ task, round }: { task: TaskView; round: Round }) {
 function Written({ task }: { task: TaskView }) {
   if (!task.report && !task.unpublished?.length && !task.issues?.length) return null;
   return (
-    <section className="tk-section tk-report">
+    <section className="tk-section tk-report" id="tk-report">
       <div className="block-title">{t("report.title")}</div>
       {task.unpublished && task.unpublished.length > 0 && (
         <div className="tk-report-left">
@@ -1185,11 +1190,27 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
         return (
           <Band
             {...band}
-            icon={FileText}
-            tone="green"
+            icon={task.closed_failed ? CircleAlert : FileText}
+            tone={task.closed_failed ? "orange" : "green"}
             title={t("task.next.report")}
-            what={task.issues ? tn("task.next.reportIssues", task.issues.length) : t("task.next.reportWhat")}
+            what={
+              task.closed ? (
+                <>
+                  {t("task.next.reportClosed", { did: task.closed })}
+                  {task.closed_failed && <span className="tk-warn-text"> {t("task.next.reportClosedFailed", { why: task.closed_failed })}</span>}
+                </>
+              ) : task.issues ? (
+                tn("task.next.reportIssues", task.issues.length)
+              ) : (
+                t("task.next.reportWhat")
+              )
+            }
           >
+            {!!(task.report || task.unpublished?.length || task.issues?.length) && (
+              <button className="btn primary" onClick={showReport}>
+                <FileText size={13} /> {t("task.next.seeReport")}
+              </button>
+            )}
             {askChanges}
           </Band>
         );

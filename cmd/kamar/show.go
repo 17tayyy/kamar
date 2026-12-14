@@ -138,11 +138,14 @@ func report(out io.Writer, r factory.Report) {
 		fmt.Fprintln(out, "events: "+filepath.Dir(l))
 	}
 	switch {
+	case r.Done():
+		fmt.Fprintln(out, "done")
+	case r.NeedsHuman && r.Why != "":
+		// Before any round too, as when Claude Code could not run to plan the task.
+		fmt.Fprintln(out, "needs a human: "+r.Why)
 	case len(r.Rounds) == 0:
 	case r.Question != "":
 		fmt.Fprintln(out, "asks the user: "+r.Question)
-	case r.Done():
-		fmt.Fprintln(out, "done")
 	case r.NeedsHuman:
 		fmt.Fprintln(out, "needs a human: "+r.Why)
 	default:

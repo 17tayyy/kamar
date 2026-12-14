@@ -2,6 +2,29 @@
 
 A self-hosted system that runs coding agents on your issues.
 
+```sh
+kamar demo                 # an example task from issue to pull request: no network, none of your plan
+kamar doctor               # checks what kamar needs on this computer, and says how to fix what fails
+kamar init ~/code/myproject   # adds a repository to kamar.yaml, with the gates its files call for
+```
+
+`kamar demo` runs one task through the whole pipeline on an example repository it makes:
+a planner turns an issue into a task, an agent works it in rounds judged by a gate, it
+tries its change end to end, a reviewer reads it, and it ends in a draft pull request,
+written as a file. Every agent there is a scripted claude, so you see what kamar does
+before it spends any of your Claude plan, and it needs neither Claude Code nor GitHub.
+
+`kamar doctor` checks Claude Code and its sign-in, git and who commits, GitHub and its
+token, systemd (or launchd on macOS), kamar's data folder, `kamar.yaml` and the port
+`kamar serve` listens on, and says how to fix each thing that fails.
+
+`kamar init` reads a repository's `go.mod`, `package.json`, `pyproject.toml`,
+`Cargo.toml` or `Makefile`, at its root and in the folders right under it, shows the
+entry it would add to `kamar.yaml`, with the setup and the gates, and saves it once you
+say yes; `--agent` has a Claude Code agent read its CI and docs instead. Then `kamar run`
+or `kamar serve`, below, take tasks on it. None of this needs Linear, Tailscale or
+Cloudflare: they are for later, if you want them.
+
 You talk to kamar from Claude Code, in its desktop app, a terminal or on your phone: kamar's
 plugin gives any session its tools and Strange, the orchestrator, who reads what is going on
 and hands ready work to the factory. The factory runs several Claude Code agents in parallel,
@@ -139,8 +162,12 @@ notify:
   the failed jobs again once: green again, its history keeps it as flaky, with the test the log
   names; still red, it makes the task to fix it, with the log and the commit that broke it, the
   first red one after the last green. When GitHub did not start the CI for billing, it only
-  tells. A new error in an error tracker makes a task that looks into it and proposes the fix,
-  waiting for your OK by default; and an open pull request of someone else's that sits idle
+  tells. A new error in an error tracker makes a task that investigates it and changes nothing,
+  following the skill `investigate-error` of kamar's plugin, waiting for your OK by default: its
+  report opens with its verdict, and ends with one decision on what kamar does with the error,
+  the task that fixes it, the report as a comment on it, a state in the tracker, or nothing.
+  `kamar guard investigate <tracker> <issue>`, or the `investigate_error` tool, does the same
+  with any issue of a tracker, past ones too; and an open pull request of someone else's that sits idle
   for some days reaches the Inbox with kamar's brief. Each goes off once for the same thing,
   makes as many tasks a day in each repository as its cap at most and none while the plan is
   over kamar's threshold, and tells you in the Inbox and by push. They live with the
@@ -148,16 +175,24 @@ notify:
   `kamar guard add|edit|on|off|show|rm`; and the `*_guard` tools of `kamar mcp`. Error
   trackers go in `kamar.yaml`, or in Settings, Error trackers; kamar asks them every few
   minutes, as their webhooks may not reach a server behind a login, with the issues API of
-  trackers compatible with Sentry, and reads their token from a secret of the repository:
+  trackers compatible with Sentry, and reads their token from a secret of the repository. Its
+  kind sets the search kamar asks unless it has its own: `is:unresolved` for `sentry`, none for
+  `other`; with no kind, kamar asks Sentry's and, if the tracker answers as another does or
+  refuses it, asks with none from then on:
 
   ```yaml
   error_trackers:
     - name: production
+      kind: other              # sentry, or another tracker with Sentry's issues API
       url: https://errors.example.com
       token: ERRORS_TOKEN      # a secret of the repository the guard's tasks work on
-      project: "1"             # optional, as are environment, query (is:unresolved) and every (5m)
+      project: "1"             # optional, as are environment, query and every (5m)
       environment: production
   ```
+
+  A guard that fails three times in a row over an hour, such as one whose tracker does not take
+  its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
+  you try it again there, edit it, or turn it off and on.
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
   command, on the server and on your computers alike; nothing else reaches them. Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
@@ -404,7 +439,12 @@ server or one of your computers, and waits for that computer while it is off; Se
 where new tasks go. A computer runs the setup and the checks of one task at a time, and gives
 each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `worker.yaml`,
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
-user slice. With `claude_config: ~/.claude-agents`, its agents, conversations and Remote Control
+user slice. What goes over it dies, and kamar, out of the slice, goes on. Settings, Computers
+changes how many tasks each computer runs at once and its memory limit, over its `worker.yaml`,
+and its `kamar worker` takes them the next time it asks for work, with no restart. When systemd
+cannot hold a computer's tasks to the limit, as without `loginctl enable-linger` for its user,
+they run with none, and Settings, Computers says why and how to fix it; kamar tries again every
+minute. With `claude_config: ~/.claude-agents`, its agents, conversations and Remote Control
 run with the Claude Code configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so
 they can spend another account's plan than the one you use yourself on that computer.
 
@@ -426,13 +466,36 @@ never answers one for you. It stops its Claude Code after `chat.idle` (30m)
 waiting for you, to go on in the same session with your next message. If the computer it runs
 on goes off in the middle, the conversation goes on on the server from a summary of it. On the
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
-out the kernel kills them before kamar serve.
+out the kernel kills them before kamar serve, and so do they on your computers. With `memory: 4G`
+in `kamar.yaml`, or in Settings, Computers, the agents, setups and checks of the server's tasks
+share at most that much, in the slice of the systemd user manager of kamar's user, which
+`sudo loginctl enable-linger <user>` keeps running for a service.
 
 The Changes tab of a task or a pull request draws the lines near the screen first and the rest
 while the browser is idle. It comes with the files that match `diff.generated` closed (globs, by
 default lockfiles, snapshots, minified, vendored and built files), and any file of more than
 `diff.fold_lines` lines of diff (600 by default, 0 for none) behind a button; Settings,
 Appearance changes both.
+
+### Kamar's own repository
+
+A pull request merged on its own (`automerge: safe`) may not touch the files of any
+repository's CI and deploy: `.github/**`, `.gitlab-ci.yml`, `.circleci/**` and
+`scripts/deploy*`. A repository names its own paths in `automerge_protected`, which replaces
+those. A kamar that works on this repository names, in its `kamar.yaml`, where kamar keeps its
+secrets and its Access and the sums of its published migrations:
+
+```yaml
+repos:
+  - source: <this repository>
+    automerge: safe
+    automerge_protected:
+      - .github/**
+      - scripts/deploy*
+      - internal/vault/**
+      - internal/access/**
+      - internal/store/testdata/migrations.sha256
+```
 
 ### Deploying the server
 
@@ -549,7 +612,10 @@ The download is a zip, which loses the binaries' executable bit.
   stream-json output, a session id and narrow permissions. Lint, types and tests run
   outside the agent, and the agent that implements cannot touch the tests that judge it.
   Agents commit locally; kamar pushes the branch and opens the pull request, so agents
-  never hold a token that writes to GitHub.
+  never hold a token that writes to GitHub in their environment.
+- **The agents' boundary.** What each agent may read, write, run and reach today, what
+  text others wrote reaches them, what the Claude Code sandbox closes as tried, and the
+  plan to close the rest: [docs/agent-boundary.md](docs/agent-boundary.md).
 - **You talk to it from Claude Code.** Kamar keeps no chat of its own: any Claude Code
   session with kamar's plugin reads the tasks, the pull requests, what reached production
   and the brain, and hands ready work to the factory, which you confirm before it runs.

@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -48,6 +49,10 @@ type Claimed struct {
 	Clean []Cleanup `json:"clean,omitempty"`
 	// Publish are tasks the computer ran whose branches it is to push, opening their pull requests, with no agent.
 	Publish []ClaimedTask `json:"publish,omitempty"`
+	// Checks are pull requests of tasks the computer ran to check merged into their bases, with no agent, each in one of
+	// its slots; StopChecks those it runs that are no longer its to run.
+	Checks     []ClaimedCheck `json:"checks,omitempty"`
+	StopChecks []int64        `json:"stop_checks,omitempty"`
 	// Version and Platform are this kamar's, for a computer that runs it too to update itself.
 	Version  string `json:"version,omitempty"`
 	Platform string `json:"platform,omitempty"`
@@ -60,12 +65,32 @@ type Claimed struct {
 	ReadyEvery time.Duration `json:"ready_every,omitempty"`
 	// Updating says the computer gets no new tasks for now: it is to end those it runs and update kamar there.
 	Updating bool `json:"updating,omitempty"`
+	// Settings, when set, are how many tasks the computer runs at once and the most memory they take, as the user set
+	// them in Settings, over what its worker.yaml says.
+	Settings *store.MachineSettings `json:"settings,omitempty"`
+}
+
+// MemoryState is how a computer holds the processes of its tasks to a memory limit: Limit is the one asked, such as
+// 10G, empty for none, and Problem, when set, why they run with no limit, all or some, for the apps to say how to fix
+// it.
+type MemoryState struct {
+	Limit   string        `json:"limit,omitempty"`
+	Problem *proc.Problem `json:"problem,omitempty"`
 }
 
 // Cleanup is a task whose worktree and branch a computer can remove, with the repository they are of.
 type Cleanup struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`
+}
+
+// ClaimedCheck is a check of the pull request of a task a computer ran, merged into its base as it is now, which it runs
+// with its own clone and memory limit and whose outcome it sends back by its id: what to check, with the GitHub token to
+// fetch the pull request with and the repository's secrets for its setup and gates.
+type ClaimedCheck struct {
+	ID    int64              `json:"id"`
+	Task  string             `json:"task"`
+	Check factory.MergeCheck `json:"check"`
 }
 
 // ClaimedTask is a task a computer is to run, with the GitHub token for its repository, which the computer borrows to
@@ -137,8 +162,12 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Draining bool     `json:"draining"`
 		Updates  bool     `json:"updates"`
 		Running  []string `json:"running"`
-		Wait     int      `json:"wait"`
-		Ready    bool     `json:"ready"`
+		// Checks are the checks of pull requests it runs; nil from a kamar of before them, which runs none.
+		Checks []int64 `json:"checks"`
+		Wait   int     `json:"wait"`
+		Ready  bool    `json:"ready"`
+		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
+		Memory *MemoryState `json:"memory"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -161,6 +190,17 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	memory := ""
+	if in.Memory != nil {
+		data, _ := json.Marshal(in.Memory)
+		memory = string(data)
+	}
+	if changed, err := s.Store.SetMachineMemory(d.ID, memory); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
 	if _, err := s.Store.Lapse(machineQuiet); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -170,12 +210,37 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, Version: s.Version, Platform: platform, Platforms: s.platforms()}
+	stopChecks, err := s.Store.RenewMergeChecks(d.ID, in.Checks)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update.
+	old := ""
+	if in.Checks == nil {
+		old = strings.TrimSpace(in.Version)
+		if old == "" {
+			old = "of before"
+		}
+	}
+	if was, _, _ := s.Store.Flag(store.OldWorker(in.Machine)); was != old {
+		if err := s.Store.SetFlag(store.OldWorker(in.Machine), old); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, StopChecks: stopChecks, Version: s.Version, Platform: platform, Platforms: s.platforms()}
 	if out.Stop == nil {
 		out.Stop = []string{}
 	}
 	if s.Config != nil {
 		out.ReadyEvery = s.Config.Get().ReadyInterval()
+	}
+	if ms, ok, err := s.Store.MachineSettingsOf(in.Machine); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if ok {
+		out.Settings = &ms
 	}
 	if in.Ready && len(in.Running) == 0 {
 		out.Ready = s.ReadyRepos(r.Context(), true)
@@ -187,13 +252,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// The computer's conversations take its slots as its tasks do.
+	// The computer's conversations and checks take its slots as its tasks do.
 	chats, err := s.Store.RunningChats(d.ID)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	busy := len(in.Running) - len(stop) + len(chats)
+	busy := len(in.Running) - len(stop) + len(chats) + len(in.Checks) - len(stopChecks)
 	free := in.Slots - busy
 	held, err := s.holdOutdated(d.ID, in.Version, in.Platform, in.Updates, busy)
 	if err != nil {
@@ -225,6 +290,23 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, t := range ts {
 			out.Publish = append(out.Publish, s.claimed(r.Context(), t))
+		}
+		// A check costs no agent, so it does not wait for the plan nor for the queue; it waits for a free slot, and for
+		// a kamar there that runs checks.
+		takes := free
+		if in.Checks == nil {
+			takes = 0
+		}
+		cs, err := s.Store.TakeMergeChecks(in.Machine, d.ID, takes)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		for _, c := range cs {
+			if cc, ok := s.claimedCheck(r.Context(), d.ID, c); ok {
+				out.Checks = append(out.Checks, cc)
+				free--
+			}
 		}
 		for free > 0 && !s.holding() {
 			if s.Stale != nil {
@@ -280,7 +362,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				}(t.ID)
 			}
 		}
-		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || len(out.Publish) > 0 || !time.Now().Before(deadline) {
+		if len(out.Tasks) > 0 || len(out.Stop) > 0 || len(out.Clean) > 0 || len(out.Publish) > 0 || len(out.Checks) > 0 || len(out.StopChecks) > 0 ||
+			!time.Now().Before(deadline) {
 			break
 		}
 		select {
@@ -293,6 +376,52 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// claimedCheck is a check as the computer of the paired device worker gets it, with the GitHub token and the secrets of
+// its repository; one kamar cannot read ends at once, as one that could not run.
+func (s *Server) claimedCheck(ctx context.Context, worker string, c store.MergeCheck) (ClaimedCheck, bool) {
+	var mc factory.MergeCheck
+	if err := json.Unmarshal(c.Ask, &mc); err != nil {
+		_ = s.Store.EndMergeCheck(c.ID, worker, nil, "kamar could not read what to check: "+err.Error())
+		return ClaimedCheck{}, false
+	}
+	mc.Token, mc.Secrets = s.tokenFor(ctx, mc.Source), s.secretsFor(mc.Source)
+	return ClaimedCheck{ID: c.ID, Task: c.Task, Check: mc}, true
+}
+
+// workChecked keeps how a check of a pull request the computer was handed went: how its merge, setup and gates went,
+// or why it could not run.
+func (s *Server) workChecked(w http.ResponseWriter, r *http.Request) {
+	d := r.Context().Value(deviceKey{}).(store.Device)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, fmt.Errorf("no check %s", r.PathValue("id")))
+		return
+	}
+	var in struct {
+		Result  *factory.MergeChecked `json:"result"`
+		Failure string                `json:"failure"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err := dec.Decode(&in); err != nil || (in.Result == nil) == (in.Failure == "") {
+		fail(w, http.StatusBadRequest, errors.New("send how the check went in result, or why it could not run in failure"))
+		return
+	}
+	var result json.RawMessage
+	if in.Result != nil {
+		result, _ = json.Marshal(in.Result)
+	}
+	err = s.Store.EndMergeCheck(id, d.ID, result, clip(in.Failure, 4000))
+	switch {
+	case errors.Is(err, store.ErrNoMergeCheck):
+		fail(w, http.StatusGone, err)
+		return
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{})
 }
 
 // ReadyRepos are the repositories kamar's computers keep a worktree ready for, those with a setup that do not turn it
@@ -697,6 +826,10 @@ type machineView struct {
 	This     bool       `json:"this,omitempty"`
 	// Last is the task it ended last.
 	Last *machineTask `json:"last,omitempty"`
+	// Memory is how it holds its tasks to a memory limit, as it last said, and Settings what Settings say of how
+	// it runs tasks, when they say anything.
+	Memory   *MemoryState           `json:"memory,omitempty"`
+	Settings *store.MachineSettings `json:"settings,omitempty"`
 }
 
 type machineTask struct {
@@ -728,6 +861,15 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 			seen := m.Seen
 			v.Seen = &seen
 		}
+		if m.Memory != "" {
+			var ms MemoryState
+			if json.Unmarshal([]byte(m.Memory), &ms) == nil {
+				v.Memory = &ms
+			}
+		}
+		if ms, ok, err := s.Store.MachineSettingsOf(m.Name); err == nil && ok {
+			v.Settings = &ms
+		}
 		for _, t := range tasks {
 			if t.Machine != m.Name {
 				continue
@@ -746,6 +888,79 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// setMachine keeps how one of the user's computers runs tasks, as Settings say: how many at once and the most memory
+// they take together, empty for no limit. Its kamar worker takes them the next time it asks for work, with no restart.
+func (s *Server) setMachine(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string `json:"name"`
+		Slots  int    `json:"slots"`
+		Memory string `json:"memory"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !slices.ContainsFunc(ms, func(m store.Machine) bool { return m.Name == in.Name }) {
+		fail(w, http.StatusNotFound, fmt.Errorf("no computer is called %q", in.Name))
+		return
+	}
+	if in.Slots < 1 || in.Slots > 32 {
+		fail(w, http.StatusBadRequest, errors.New("slots go from 1 to 32"))
+		return
+	}
+	in.Memory = strings.ToUpper(strings.TrimSpace(in.Memory))
+	if in.Memory != "" {
+		n, err := proc.ParseSize(in.Memory)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if n < config.MinMemory {
+			fail(w, http.StatusBadRequest, errors.New("give the tasks at least 512M of memory"))
+			return
+		}
+	}
+	set := store.MachineSettings{Slots: in.Slots, Memory: in.Memory}
+	if err := s.Store.SetMachineSettings(in.Name, set); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, set)
+}
+
+// forgetMachine drops what Settings say of how one of the user's computers runs tasks: its kamar worker goes back to
+// what its worker.yaml says the next time it asks for work, with no restart.
+func (s *Server) forgetMachine(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.Store.ForgetMachineSettings(in.Name); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{})
+}
+
+// serverMemory says how kamar's server holds the processes of its tasks to the memory limit its settings give.
+func (s *Server) serverMemory(w http.ResponseWriter, r *http.Request) {
+	var ms MemoryState
+	if s.Memory != nil {
+		ms = s.Memory()
+	}
+	reply(w, http.StatusOK, map[string]any{"memory": ms})
 }
 
 // connectMachine pairs kamar on the computer of the device that asks, such as the desktop app, so that the computer

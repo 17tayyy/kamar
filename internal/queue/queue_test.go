@@ -45,13 +45,24 @@ func source(t *testing.T) string {
 // setup makes a store and a factory whose agent runs body and then reports a result and the plan's usage.
 func setup(t *testing.T, body string) (*store.Store, factory.Factory) {
 	t.Helper()
+	return reporting(t, body, usage)
+}
+
+// reporting is setup with the plan's usage that every run of claude reports, the task's agent and the run that writes
+// the pull request's title and description alike, as both run on the same plan.
+func reporting(t *testing.T, body, usage string) (*store.Store, factory.Factory) {
+	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
 	bin := filepath.Join(t.TempDir(), "claude")
-	script := "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r _ ;; *) cat > /dev/null ;; esac\n" + body + "\necho '" + usage + "'\necho '" + result + "'\n"
+	// Asked for the pull request's title and description, as at the end of every task, it answers at once and changes
+	// nothing, as the agent is told to: body is what it does as the task's agent.
+	script := "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r prompt ;; *) prompt=$(cat) ;; esac\n" +
+		"case $prompt in *\"write the pull request's description\"*) echo '" + usage + "'; echo '" + result + "'; exit 0 ;; esac\n" +
+		body + "\necho '" + usage + "'\necho '" + result + "'\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -451,6 +462,89 @@ func TestAHoldThatBeganWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// whileAllAgentsWork runs a worker of two agents on two tasks whose agents wait for a gate and report the plan's usage
+// as reports says, and has hold begin once both run and the worker waits for a slot. It opens the gate and checks that
+// the next task, queued meanwhile, does not start once both ended; then it has free end the hold, and checks the next
+// task runs.
+func whileAllAgentsWork(t *testing.T, w func(s *store.Store, f factory.Factory) *Worker, reports string, hold, free func(s *store.Store)) {
+	t.Helper()
+	gate := filepath.Join(t.TempDir(), "go")
+	s, f := reporting(t, "while [ ! -e '"+gate+"' ]; do sleep 0.05; done\necho hi > done.txt", reports)
+	first, _ := s.Add(store.Task{Source: source(t), Text: "first"})
+	second, _ := s.Add(store.Task{Source: source(t), Text: "second"})
+	worker := w(s, f)
+	var mu sync.Mutex
+	var said []string
+	worker.Say = func(line string) { mu.Lock(); said = append(said, line); mu.Unlock() }
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(ctx) }()
+	for ctx.Err() == nil {
+		a, _ := s.Get(first.ID)
+		b, _ := s.Get(second.ID)
+		if a.State == store.Running && b.State == store.Running {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	next, _ := s.Add(store.Task{Source: source(t), Text: "next"})
+	// The worker waits for a slot now, past where each turn looks at what holds the queue.
+	time.Sleep(200 * time.Millisecond)
+	hold(s)
+	os.WriteFile(gate, nil, 0o644)
+	for ctx.Err() == nil {
+		a, _ := s.Get(first.ID)
+		b, _ := s.Get(second.ID)
+		if a.State != store.Running && b.State != store.Running {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if got, _ := s.Get(next.ID); got.State != store.Queued {
+		t.Errorf("the next task, once a slot freed while the queue was held, is %s", got.State)
+	}
+	free(s)
+	for ctx.Err() == nil {
+		if got, _ := s.Get(next.ID); got.State == store.Done {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got, _ := s.Get(next.ID); got.State != store.Done {
+		t.Errorf("once the queue goes on, the next task is %s", got.State)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Logf("the worker said: %q", said)
+}
+
+func TestAPauseThatBeganWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
+	whileAllAgentsWork(t, func(s *store.Store, f factory.Factory) *Worker {
+		return &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 2, Every: 20 * time.Millisecond}
+	}, usage, func(s *store.Store) {
+		if err := s.SetPaused(true); err != nil {
+			t.Fatal(err)
+		}
+	}, func(s *store.Store) { s.SetPaused(false) })
+}
+
+func TestThePlansLimitReachedWhileAllAgentsWorkedKeepsTheNextTask(t *testing.T) {
+	// The agents, and the runs that write their pull requests' text after them, report the plan at 95% of its five-hour
+	// window as they end.
+	full := strings.Replace(usage, `"five_hour":{"utilization":0.2`, `"five_hour":{"utilization":0.95`, 1)
+	whileAllAgentsWork(t, func(s *store.Store, f factory.Factory) *Worker {
+		return &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 2, Every: 20 * time.Millisecond, Pause: plan.Limits{FiveHour: 0.9}}
+	}, full, func(*store.Store) {}, func(s *store.Store) {
+		if err := s.SetUsage(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.2, ResetsAt: time.Now().Add(time.Hour)}}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestNoTaskStartsWhileTheQueueIsPaused(t *testing.T) {

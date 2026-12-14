@@ -162,7 +162,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 	}
 	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan,
-		ReportOnly: t.ReportOnly, MarkedPublic: e.markedPublic(t.Source)}
+		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, MarkedPublic: e.markedPublic(t.Source)}
 	ft.Planned = func(text string) {
 		t.Text = text
 		if err := e.record().SetPlanned(t.ID, text); err != nil {
@@ -625,8 +625,17 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		}
-		// A hold of the server that began while the worker waited for a slot counts before it takes a task.
+		// A pause of the queue, a hold of the server or the plan's limit that began while the worker waited for a slot
+		// counts before it takes a task: it gives the slot back and the next turn says why it waits.
+		if p, _, err := w.Exec.Store.Paused(); err == nil && p {
+			<-slots
+			continue
+		}
 		if on, _, _, err := w.Exec.Store.ServerHeld(); err == nil && on {
+			<-slots
+			continue
+		}
+		if until, _, _ := w.hold(); !until.IsZero() {
 			<-slots
 			continue
 		}

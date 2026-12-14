@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	guards "github.com/17tayyy/kamar/internal/guard"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -112,5 +113,181 @@ func TestSettingsKeepTheErrorTrackers(t *testing.T) {
 	}
 	if got := k.s.Config.Get().Errors; len(got) != 1 || got[0].Environment != "production" {
 		t.Fatalf("kamar.yaml has %+v", got)
+	}
+}
+
+// A guard kamar stopped after it failed again and again shows in the status with what to do, and in the guard; trying it
+// again clears it, and so does editing the guard.
+func TestAStoppedGuardReachesTheInboxAndTryingAgainClearsIt(t *testing.T) {
+	k, _ := summaryKit(t)
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Errors = []config.ErrorTracker{{Name: "prod", URL: "https://errors.example", Token: "ERRORS_TOKEN"}}
+		return nil
+	})
+	code, body := k.do("POST", "/api/guards", `{"name":"New error","kind":"errors","repos":["api"],"source":"prod"}`)
+	if code != 200 {
+		t.Fatalf("making it: %d %s", code, body)
+	}
+	var g struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal([]byte(body), &g)
+	key := guards.AlertKey(g.ID)
+	at := time.Now().UTC().Truncate(time.Second)
+	raise := func() {
+		if err := k.s.Store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertGuard, Ref: g.ID, Name: "New error", Fix: guards.FixSecret,
+			Why: "the repository has no secret ERRORS_TOKEN with prod's token", Times: 3, Since: at.Add(-time.Hour), At: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raise()
+	if code, body = k.do("GET", "/api/status", ""); code != 200 || !strings.Contains(body, `"alerts":[{"key":"`+key+`"`) || !strings.Contains(body, `"fix":"secret"`) {
+		t.Fatalf("the inbox does not see it: %d %s", code, body)
+	}
+	if code, body = k.do("GET", "/api/guards/"+g.ID, ""); code != 200 || !strings.Contains(body, `"stopped":{`) {
+		t.Fatalf("the guard does not say it stopped: %d %s", code, body)
+	}
+	if code, body = k.do("POST", "/api/alerts/retry", `{"key":"`+key+`"}`); code != 200 || !strings.Contains(body, `"cleared":true`) {
+		t.Fatalf("trying again: %d %s", code, body)
+	}
+	if code, body = k.do("GET", "/api/status", ""); strings.Contains(body, `"alerts"`) {
+		t.Fatalf("still in the status: %s", body)
+	}
+	if code, body = k.do("POST", "/api/alerts/retry", `{"key":"`+key+`"}`); code == 200 {
+		t.Fatalf("trying again what runs: %d %s", code, body)
+	}
+	raise()
+	if code, body = k.do("POST", "/api/guards/"+g.ID+"/edit", `{"name":"New error in prod"}`); code != 200 || strings.Contains(body, `"stopped"`) {
+		t.Fatalf("editing it: %d %s", code, body)
+	}
+	if a, _ := k.s.Store.AlertOf(key); a != nil {
+		t.Fatalf("editing the guard kept its alert: %+v", a)
+	}
+}
+
+// The alerts of the checks of pull requests on their moved base reach the Inbox too, with the computer one waits for,
+// and trying again clears them.
+func TestAnAlertOfACheckOfAPullRequestReachesTheInboxAndTryingAgainClearsIt(t *testing.T) {
+	k, _ := summaryKit(t)
+	at := time.Now().UTC().Truncate(time.Second)
+	for _, a := range []store.Alert{
+		{Key: "merge_check:acme/api#7", Kind: store.AlertMergeCheck, Ref: "t1", Name: "acme/api#7", Fix: "retry", Why: "desk could not run it", Times: 3, Since: at, At: at},
+		{Key: "no_computer:acme/api#8", Kind: store.AlertNoComputer, Ref: "t2", Name: "acme/api#8", Machine: "old-desk", Fix: "computer", Why: "no such computer", Times: 1, Since: at, At: at},
+	} {
+		if err := k.s.Store.RaiseAlert(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, body := k.do("GET", "/api/status", "")
+	for _, want := range []string{`"key":"merge_check:acme/api#7"`, `"kind":"no_computer"`, `"machine":"old-desk"`, `"fix":"computer"`} {
+		if code != 200 || !strings.Contains(body, want) {
+			t.Errorf("the inbox does not see %s: %d %s", want, code, body)
+		}
+	}
+	if code, body = k.do("POST", "/api/alerts/retry", `{"key":"merge_check:acme/api#7"}`); code != 200 || !strings.Contains(body, `"cleared":true`) {
+		t.Fatalf("trying it again: %d %s", code, body)
+	}
+	if a, _ := k.s.Store.AlertOf("merge_check:acme/api#7"); a != nil {
+		t.Errorf("trying it again kept its alert: %+v", a)
+	}
+}
+
+// The history of an errors guard says which incident grouped which errors and what waits for the cap, and a regression
+// reaches the phone as one.
+func TestAGuardOfErrorsShowsItsIncidentsAndWhatWaitsForTheCap(t *testing.T) {
+	k, ps := summaryKit(t)
+	k.s.lookForNews(context.Background())
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Errors = []config.ErrorTracker{{Name: "prod", URL: "https://errors.example", Token: "ERRORS_TOKEN"}}
+		return nil
+	})
+	code, body := k.do("POST", "/api/guards", `{"name":"New error","kind":"errors","repos":["api"],"source":"prod","cap":1}`)
+	if code != 200 {
+		t.Fatalf("making it: %d %s", code, body)
+	}
+	var g struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal([]byte(body), &g)
+	guard, _ := k.s.Store.GetGuard(g.ID)
+	since := time.Now().Add(-24 * time.Hour)
+	task := &store.Task{Source: "/code/api", Text: "Investigate the errors"}
+	head := store.GuardRun{At: time.Now(), Repo: "api", Key: "error:prod:7", Subject: "RateLimitError: embeddings", Who: "prod", Cause: store.CauseNew, Issue: "prod:7"}
+	head, _, err := k.s.Store.OpenIncident(guard, head, task, since)
+	if err != nil || head.Outcome != store.GuardTask {
+		t.Fatal(head, err)
+	}
+	added := store.GuardRun{At: time.Now(), Repo: "api", Key: "error:prod:8", Subject: "EmbeddingTimeout: batch", Who: "prod", Cause: store.CauseNew, Issue: "prod:8"}
+	if added, _, err = k.s.Store.JoinIncident(guard, added, head); err != nil || added.Outcome != store.GuardAdded {
+		t.Fatal(added, err)
+	}
+	back := store.GuardRun{At: time.Now(), Repo: "api", Key: "regression:prod:3@x", Subject: "ValueError: totals", Who: "prod", Cause: store.CauseRegression, Issue: "prod:3"}
+	if back, _, err = k.s.Store.OpenIncident(guard, back, task, since); err != nil || back.Outcome != store.GuardWaiting {
+		t.Fatal(back, err)
+	}
+	code, body = k.do("GET", "/api/guards/"+g.ID, "")
+	var whole struct {
+		Runs []struct {
+			Outcome  string `json:"outcome"`
+			Task     string `json:"task"`
+			Incident string `json:"incident"`
+			Cause    string `json:"cause"`
+		} `json:"runs"`
+		Waiting []struct {
+			Subject string `json:"subject"`
+			Cause   string `json:"cause"`
+		} `json:"waiting"`
+	}
+	if err := json.Unmarshal([]byte(body), &whole); code != 200 || err != nil || len(whole.Runs) != 3 {
+		t.Fatalf("its history: %d %s", code, body)
+	}
+	if r := whole.Runs[1]; r.Outcome != "added" || r.Incident != "error:prod:7" || r.Task != head.Task {
+		t.Errorf("the error that joined the incident: %+v", r)
+	}
+	if r := whole.Runs[2]; r.Outcome != "task" || r.Incident != "error:prod:7" || r.Cause != "new" {
+		t.Errorf("the first error of the incident: %+v", r)
+	}
+	if len(whole.Waiting) != 1 || whole.Waiting[0].Subject != "ValueError: totals" || whole.Waiting[0].Cause != "regression" {
+		t.Errorf("what waits for the cap: %s", body)
+	}
+	k.s.lookForNews(context.Background())
+	titles := map[string]string{}
+	for _, n := range ps.take() {
+		titles[n.Title] = n.Body
+	}
+	if titles["Ha vuelto un error · prod"] != "ValueError: totals · Espera al tope: kamar lo investiga cuando el tope lo permita" ||
+		titles["Error nuevo · prod"] == "" {
+		t.Fatalf("the phone got %v", titles)
+	}
+}
+
+// The messages of a task say which kamar itself told the agent, such as another error of the incident it investigates,
+// so that the page does not show them as the user's.
+func TestATasksMessagesSayWhichKamarToldTheAgent(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, err := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Investigate the errors"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.s.Store.SayToTask(task.ID, "Keep the old flag"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := k.s.Store.TellTaskForKamar(task.ID, "kamar: the tracker saw another error of the same incident."); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	code, body := k.do("GET", "/api/tasks/"+task.ID+"/messages", "")
+	var said []struct {
+		Text   string `json:"text"`
+		Sender string `json:"sender"`
+	}
+	if err := json.Unmarshal([]byte(body), &said); code != 200 || err != nil || len(said) != 2 {
+		t.Fatalf("its messages: %d %s", code, body)
+	}
+	if said[0].Text != "Keep the old flag" || said[0].Sender != "" || said[1].Sender != "kamar" {
+		t.Errorf("its messages: %s", body)
 	}
 }

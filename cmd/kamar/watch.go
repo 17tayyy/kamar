@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -86,8 +88,9 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 		defer work.Start(kind)()
 		return do()
 	}
+	var unconnected saidOnce
 	for {
-		if err := w.Sync(ctx); err != nil && ctx.Err() == nil {
+		if err := unconnected.filter(w.Sync(ctx), say); err != nil && ctx.Err() == nil {
 			say("watching: " + err.Error())
 		}
 		if err := doing(busy.Merge, func() error { return w.Follow(ctx) }); err != nil && ctx.Err() == nil {
@@ -428,4 +431,32 @@ func short(sha string) string {
 		return sha[:7]
 	}
 	return sha
+}
+
+// saidOnce keeps the watch from saying every few minutes that GitHub is not connected, which the settings show: it
+// says it once, and once more only after GitHub was reached in between.
+type saidOnce struct{ said bool }
+
+// filter says once that GitHub is not connected when err says so, and gives back the rest of err.
+func (o *saidOnce) filter(err error, say func(string)) error {
+	var errs []error
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = j.Unwrap()
+	} else if err != nil {
+		errs = []error{err}
+	}
+	var rest []error
+	unconnected := false
+	for _, e := range errs {
+		if errors.Is(e, github.ErrNotConnected) {
+			unconnected = true
+		} else {
+			rest = append(rest, e)
+		}
+	}
+	if unconnected && !o.said {
+		say("watching: GitHub is not connected, so kamar does not follow pull requests: connect it in kamar's settings")
+	}
+	o.said = unconnected
+	return errors.Join(rest...)
 }

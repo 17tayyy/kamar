@@ -233,7 +233,7 @@ func newServeCmd() *cobra.Command {
 			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
 				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide, Pause: w.Pause,
-					Update: up.Status, Started: time.Now(),
+					Update: up.Status, Started: time.Now(), GitHub: github.Connected,
 					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
@@ -246,14 +246,32 @@ func newServeCmd() *cobra.Command {
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
 				Secrets: w.Exec.SecretsFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
+			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
+			finished := w.Exec.OnFinish
+			settled := func(ctx context.Context, id string) {
+				wt.Settle(ctx, id)
+				finished(ctx, id)
+			}
+			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
+			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
+				Secrets: w.Exec.SecretsFor, Linear: commentOnLinear}
+			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
+			apps.Tools.PullQuestions, apps.Tools.AnswerPull = apps.PullQuestions, apps.AnswerPull
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
 			apps.Update = up.Status
+			// The agents, setups and gates of the server's tasks take at most the memory kamar.yaml gives them, out of
+			// kamar serve's own.
+			mem := &memoryLimit{say: say}
+			if limit := cfg.Get().Memory; limit != "" {
+				mem.set(cmd.Context(), limit)
+			}
+			apps.Memory = mem.state
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
 				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
 			apps.Autostart = auto
@@ -277,6 +295,7 @@ func newServeCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			interrupted = func() bool { return ctx.Err() != nil }
+			go mem.keep(ctx, func() string { return cfg.Get().Memory })
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
 			say(fmt.Sprintf("kamar's settings live in %s: the apps change them, and so can you by hand", cfg.Path()))
@@ -375,8 +394,7 @@ func newServeCmd() *cobra.Command {
 			guarded := make(chan struct{})
 			go func() {
 				defer close(guarded)
-				(&guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
-					Secrets: w.Exec.SecretsFor}).Run(ctx)
+				guards.Run(ctx)
 			}()
 			readied := make(chan struct{})
 			go func() {
@@ -422,6 +440,15 @@ func sources(cfg *config.Live, data string) map[string]api.Source {
 		"issue":  &api.GitHubIssues{Config: cfg, Access: githubAccess(), Keyed: github.Connected},
 		"linear": api.LinearIssues{Config: cfg, Key: linearKey},
 	}
+}
+
+// commentOnLinear comments body on the issue of Linear issue, with kamar's Linear key.
+func commentOnLinear(ctx context.Context, issue, body string) error {
+	key, err := linearKey()
+	if err != nil {
+		return fmt.Errorf("kamar has no Linear key: %w", err)
+	}
+	return linear.Client{Key: key}.Comment(ctx, issue, body)
 }
 
 func linearKey() (string, error) {

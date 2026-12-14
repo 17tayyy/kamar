@@ -1,0 +1,251 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/api"
+)
+
+// doctorWorld is a computer where every check of kamar doctor passes: programs that answer as the real ones do on
+// a PATH of their own, a git identity, a GitHub token GitHub takes, and empty folders for kamar's config and data.
+type doctorWorld struct {
+	bin, config, data string
+	d                 doctor
+}
+
+func newDoctorWorld(t *testing.T) *doctorWorld {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
+	w := &doctorWorld{bin: t.TempDir(), config: t.TempDir(), data: filepath.Join(t.TempDir(), "kamar")}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", w.config)
+	t.Setenv("KAMAR_DATA", w.data)
+	t.Setenv("PATH", w.bin)
+	gitconfig := filepath.Join(home, ".gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", gitconfig)
+	if err := os.WriteFile(gitconfig, []byte("[user]\n\tname = Ada\n\temail = ada@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.program(t, "git", `exec "`+git+`" "$@"`)
+	w.program(t, "claude", `case "$1" in
+--version) echo "2.1.0 (Claude Code)" ;;
+auth) echo '{"loggedIn": true, "authMethod": "claude.ai"}' ;;
+esac`)
+	w.program(t, "gh", "exit 0")
+	w.program(t, "systemctl", "exit 0")
+	w.program(t, "launchctl", "exit 0")
+	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/user" || r.Header.Get("Authorization") != "Bearer good-token" {
+			rw.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		rw.Write([]byte(`{"login":"ada"}`))
+	}))
+	t.Cleanup(api.Close)
+	w.token(t, "good-token", 0o600)
+	w.d = doctor{Listen: "127.0.0.1:0", OS: "linux", GitHubAPI: api.URL, Data: w.data}
+	return w
+}
+
+func (w *doctorWorld) program(t *testing.T, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(w.bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *doctorWorld) token(t *testing.T, token string, perm os.FileMode) {
+	t.Helper()
+	path := filepath.Join(w.config, "kamar", "github-token")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(token+"\n"), perm); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, perm); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// found is the checked of the check named name, which the test fails without.
+func found(t *testing.T, fs []checked, name string) checked {
+	t.Helper()
+	for _, f := range fs {
+		if f.Name == name {
+			return f
+		}
+	}
+	t.Fatalf("no check of %s in %+v", name, fs)
+	return checked{}
+}
+
+func TestDoctorPassesWhereKamarHasAllItNeeds(t *testing.T) {
+	w := newDoctorWorld(t)
+	fs := w.d.check(context.Background())
+	for _, f := range fs {
+		if f.Status != checkOK {
+			t.Errorf("%s: %s %s", f.Name, f.Status, f.Detail)
+		}
+	}
+	var out bytes.Buffer
+	if failed := printChecks(&out, fs); failed != 0 || !strings.Contains(out.String(), "kamar has all it needs here.") {
+		t.Errorf("printed:\n%s", out.String())
+	}
+}
+
+// TestDoctorFindsEachFailure breaks one thing at a time on a computer where every check passes, and checks that the
+// check of that thing, and only it, finds it and says how to fix it.
+func TestDoctorFindsEachFailure(t *testing.T) {
+	for _, c := range []struct {
+		name, check, status, detail, fix string
+		breakIt                          func(t *testing.T, w *doctorWorld)
+	}{
+		{"no claude", "Claude Code", checkFail, "cannot find claude", "install.sh",
+			func(t *testing.T, w *doctorWorld) { os.Remove(filepath.Join(w.bin, "claude")) }},
+		{"a claude that does not run", "Claude Code", checkFail, "does not run", "install it again",
+			func(t *testing.T, w *doctorWorld) { w.program(t, "claude", "echo broken >&2; exit 2") }},
+		{"claude signed out", "Claude Code's sign-in", checkFail, "not signed in", "/login",
+			func(t *testing.T, w *doctorWorld) {
+				w.program(t, "claude", `case "$1" in --version) echo "2.1.0 (Claude Code)" ;; *) echo '{"loggedIn": false}'; exit 1 ;; esac`)
+			}},
+		{"a claude too old to say", "Claude Code's sign-in", checkWarn, "could not tell", "claude update",
+			func(t *testing.T, w *doctorWorld) {
+				w.program(t, "claude", `case "$1" in --version) echo "1.0.0 (Claude Code)" ;; *) echo "unknown command auth" >&2; exit 1 ;; esac`)
+			}},
+		{"no git", "git", checkFail, "cannot find git", "package manager",
+			func(t *testing.T, w *doctorWorld) { os.Remove(filepath.Join(w.bin, "git")) }},
+		{"a git that does not run", "git", checkFail, "does not run", "install git again",
+			func(t *testing.T, w *doctorWorld) { w.program(t, "git", "echo broken >&2; exit 2") }},
+		{"no git identity", "who commits", checkFail, "no user.name or user.email", "git config --global user.name",
+			func(t *testing.T, w *doctorWorld) { os.WriteFile(os.Getenv("GIT_CONFIG_GLOBAL"), nil, 0o644) }},
+		{"a token others can read", "GitHub", checkFail, "can be read by others", "chmod 600",
+			func(t *testing.T, w *doctorWorld) { w.token(t, "good-token", 0o644) }},
+		{"a token GitHub refuses", "GitHub", checkFail, "does not take the token", "make a new one",
+			func(t *testing.T, w *doctorWorld) { w.token(t, "expired-token", 0o600) }},
+		{"no GitHub", "GitHub", checkWarn, "not connected", "fine-grained token",
+			func(t *testing.T, w *doctorWorld) { os.Remove(filepath.Join(w.config, "kamar", "github-token")) }},
+		{"gh signed out", "gh", checkWarn, "not signed in", "gh auth login",
+			func(t *testing.T, w *doctorWorld) { w.program(t, "gh", "exit 1") }},
+		{"no systemd", "service manager", checkWarn, "no systemd", "loginctl enable-linger",
+			func(t *testing.T, w *doctorWorld) { os.Remove(filepath.Join(w.bin, "systemctl")) }},
+		{"systemd without a user manager", "service manager", checkWarn, "no systemd", "login session",
+			func(t *testing.T, w *doctorWorld) {
+				w.program(t, "systemctl", "echo 'Failed to connect to bus' >&2; exit 1")
+			}},
+		{"no launchctl", "service manager", checkWarn, "no launchctl", "by hand",
+			func(t *testing.T, w *doctorWorld) { w.d.OS = "darwin"; os.Remove(filepath.Join(w.bin, "launchctl")) }},
+		{"a data folder that is a file", "data folder", checkFail, "is a file", "KAMAR_DATA",
+			func(t *testing.T, w *doctorWorld) { os.WriteFile(w.data, nil, 0o644) }},
+		{"a data folder kamar cannot write", "data folder", checkFail, "cannot write in", "KAMAR_DATA",
+			func(t *testing.T, w *doctorWorld) {
+				if os.Getuid() == 0 {
+					t.Skip("root writes anywhere")
+				}
+				os.MkdirAll(w.data, 0o500)
+				os.Chmod(w.data, 0o500)
+				t.Cleanup(func() { os.Chmod(w.data, 0o700) })
+			}},
+		{"a data folder kamar cannot make", "data folder", checkFail, "cannot make", "KAMAR_DATA",
+			func(t *testing.T, w *doctorWorld) {
+				if os.Getuid() == 0 {
+					t.Skip("root writes anywhere")
+				}
+				parent := filepath.Dir(w.data)
+				os.Chmod(parent, 0o500)
+				t.Cleanup(func() { os.Chmod(parent, 0o700) })
+			}},
+		{"a data folder kamar cannot look into", "data folder", checkFail, "permission denied", "KAMAR_DATA",
+			func(t *testing.T, w *doctorWorld) {
+				if os.Getuid() == 0 {
+					t.Skip("root looks anywhere")
+				}
+				parent := filepath.Dir(w.data)
+				os.Chmod(parent, 0o000)
+				t.Cleanup(func() { os.Chmod(parent, 0o700) })
+			}},
+		{"a kamar.yaml kamar cannot read", "kamar.yaml", checkFail, "kamar.yaml", "move",
+			func(t *testing.T, w *doctorWorld) {
+				os.WriteFile(filepath.Join(w.config, "kamar", "kamar.yaml"), []byte("repos: [{source: x, nonsense: 1}]\n"), 0o600)
+			}},
+		{"a port another program holds", "port", checkFail, "is taken by another program", "--listen",
+			func(t *testing.T, w *doctorWorld) {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { ln.Close() })
+				w.d.Listen = ln.Addr().String()
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newDoctorWorld(t)
+			c.breakIt(t, w)
+			fs := w.d.check(context.Background())
+			f := found(t, fs, c.check)
+			if f.Status != c.status || !strings.Contains(f.Detail, c.detail) || !strings.Contains(f.Fix, c.fix) {
+				t.Errorf("%s = %s %q, fix %q; want %s with %q and %q", c.check, f.Status, f.Detail, f.Fix, c.status, c.detail, c.fix)
+			}
+			for _, other := range fs {
+				if other.Name != c.check && other.Status != checkOK {
+					t.Errorf("%s also found %s: %s", other.Name, other.Status, other.Detail)
+				}
+			}
+		})
+	}
+}
+
+// TestDoctorTakesThePortOfAKamarServeThatRuns checks that a kamar serve already on the port, as one that runs as a
+// service, is no failure: doctor knows it by how kamar's API answers, and only another program fails the check.
+func TestDoctorTakesThePortOfAKamarServeThatRuns(t *testing.T) {
+	w := newDoctorWorld(t)
+	srv := httptest.NewServer((&api.Server{}).Handler())
+	defer srv.Close()
+	w.d.Listen = srv.Listener.Addr().String()
+	if f := found(t, w.d.check(context.Background()), "port"); f.Status != checkOK || !strings.Contains(f.Detail, "kamar serve runs at") {
+		t.Errorf("a kamar serve on the port = %s %q", f.Status, f.Detail)
+	}
+	other := httptest.NewServer(http.NotFoundHandler())
+	defer other.Close()
+	w.d.Listen = other.Listener.Addr().String()
+	if f := found(t, w.d.check(context.Background()), "port"); f.Status != checkFail {
+		t.Errorf("another web server on the port = %s %q", f.Status, f.Detail)
+	}
+}
+
+func TestDoctorSaysWhatToFixAndFailsTheCommand(t *testing.T) {
+	w := newDoctorWorld(t)
+	os.Remove(filepath.Join(w.bin, "claude"))
+	os.Remove(filepath.Join(w.bin, "systemctl"))
+	// The command asks GitHub itself: with no token, it asks nothing.
+	os.Remove(filepath.Join(w.config, "kamar", "github-token"))
+	out, err := execute(t, "doctor", "--listen", "127.0.0.1:0")
+	if err != errQuiet {
+		t.Errorf("doctor with a failure = %v", err)
+	}
+	for _, want := range []string{"FAIL  Claude Code: kamar cannot find claude", "      fix: install it with curl", "ok    git: ",
+		"\n1 thing to fix before kamar can run here.\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("doctor's output lacks %q:\n%s", want, out)
+		}
+	}
+	// With the claude back, only what kamar works without is left.
+	w.program(t, "claude", `case "$1" in --version) echo "2.1.0 (Claude Code)" ;; auth) echo '{"loggedIn": true}' ;; esac`)
+	out, err = execute(t, "doctor", "--listen", "127.0.0.1:0")
+	if err != nil || !strings.Contains(out, "kamar can run here; 2 warnings are things it works without.") {
+		t.Errorf("doctor with a warning = %v\n%s", err, out)
+	}
+}

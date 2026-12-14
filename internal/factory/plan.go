@@ -163,7 +163,7 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 		prompt = planPromptFor(p, t, w, brain, f.language())
 	}
 	spec := agent.Spec{Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: planSchema,
-		Dirs: dirs, MaxTurns: planTurns, Untrusted: true, Resume: session}
+		Dirs: dirs, MaxTurns: planTurns, Resume: session}
 	head, herr := w.Head(ctx)
 	defer func() {
 		if herr != nil {

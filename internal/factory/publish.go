@@ -300,11 +300,12 @@ func nested(text string) string {
 var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 
 // kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
-// task's report, which change from one round to the next: whether it needs a person, what its agent says and
-// verified, what it chose not to fix, its review and its checks.
+// task's report, which change from one round to the next: the task, below the agent's description, under a heading no
+// template for pull requests would have, whether it needs a person, what its agent says and verified, what it chose
+// not to fix, its review and its checks.
 func kamarHeading(line string) bool {
 	for _, w := range []prWords{english, spanish} {
-		for _, h := range []string{w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks} {
+		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks} {
 			if line == "## "+h {
 				return true
 			}
@@ -326,10 +327,14 @@ func kamarFooter(line string) bool {
 	return false
 }
 
-// prTitle is the subject of the branch's first commit, the one of its main change, whole: the next ones tend to be
-// fixes. Commits kamar made of what an agent left uncommitted do not count; with no other, it is the first line of the
-// task.
+// prTitle is the title the agent wrote at the end of its last round, of the branch as it stands. Without one, as for a
+// task done before kamar asked for it, it is the subject of the branch's first commit, the one of its main change,
+// whole: the next ones tend to be fixes. Commits kamar made of what an agent left uncommitted do not count; with no
+// other, it is the first line of the task.
 func prTitle(r Report, t Task) string {
+	if title := strings.TrimSpace(r.Title); title != "" {
+		return title
+	}
 	if c := mainCommit(r, false); c != "" {
 		return c
 	}
@@ -349,6 +354,9 @@ func mainCommit(r Report, public bool) string {
 
 // publicTitle is prTitle for a public repository: with only kamar's commits, the first line of the agent's description.
 func publicTitle(r Report) string {
+	if title := strings.TrimSpace(r.Title); title != "" {
+		return title
+	}
 	if c := mainCommit(r, true); c != "" {
 		return c
 	}
@@ -392,18 +400,18 @@ func publicBody(r Report) string {
 // prWords are the words of the text kamar adds to a pull request, in one language.
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
-	flaky, verified, page, notFixed, skipped                                                 string
+	flaky, verified, page, notFixed, skipped, task, afterMinors                              string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
 	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
 	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix",
-	"skipped: the change touches none of %s"}
+	"skipped: the change touches none of %s", "The task, as it was asked", "After the minor findings of the review:"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
 	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar",
-	"no se pasa: el cambio no toca %s"}
+	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió", "Tras los hallazgos menores de la revisión:"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -417,21 +425,31 @@ func wordsFor(language string) prWords {
 // githubIssue is an issue on GitHub as kamar names it, such as acme/api#12.
 var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
 
-// prBody is the text of a task's pull request: the task, or the repository's template for pull requests as its agent
-// filled it, and, unless its repository says not to, the line that links its issue, of Linear or GitHub, when it has
-// one. Its evidence stays in kamar, which address links to: the pull request carries only what the agent says it
-// verified.
+// prBody is the text of a task's pull request: the repository's template for pull requests as its agent filled it, or
+// else the description its agent wrote of the branch as it stands, with the task below it, or the task alone when the
+// agent wrote none, as for a task done before kamar asked for one; and, unless its repository says not to, the line
+// that links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, which address links to: the
+// pull request carries only what the agent says it verified.
 func prBody(r Report, t Task, language, address string) string {
 	w := wordsFor(language)
 	var b strings.Builder
-	head := strings.TrimSpace(t.Text)
-	if d := strings.TrimSpace(r.Description); r.Template && d != "" {
-		// The repository's template, as the agent filled it, says what the change is in the repository's own words.
+	task := strings.TrimSpace(t.Text)
+	head, d := task, strings.TrimSpace(r.Description)
+	if d != "" {
+		// The repository's template, as the agent filled it, says what the change is in the repository's own words; the
+		// agent's description, what it is after its last round, which may no longer be what the task asked at first.
 		head = d
 	}
 	b.WriteString(head + "\n")
-	if issue := strings.TrimSpace(t.Issue); !t.NoFixes && (linearIssue.MatchString(issue) || githubIssue.MatchString(issue)) && trailerOf(head) == "" {
+	// Below a description that is not the template goes the task, which may end with the line that links its issue, as
+	// one saved before kamar wrote that line only here.
+	withTask := head == d && !r.Template && task != ""
+	if issue := strings.TrimSpace(t.Issue); !t.NoFixes && (linearIssue.MatchString(issue) || githubIssue.MatchString(issue)) && trailerOf(head) == "" &&
+		!(withTask && trailerOf(task) != "") {
 		b.WriteString("\nFixes " + issue + "\n")
+	}
+	if withTask {
+		b.WriteString("\n## " + w.task + "\n\n" + nested(task) + "\n")
 	}
 	last := r.Last()
 	if r.NeedsHuman {
@@ -441,14 +459,18 @@ func prBody(r Report, t Task, language, address string) string {
 	if last.Verified != "" {
 		summary = withoutVerified(summary)
 	}
+	verified, minors := r.Verified()
 	if slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors }) {
 		summary = withoutNotFixed(summary)
 	}
 	if summary != "" {
 		b.WriteString("\n## " + w.agentSays + "\n\n" + nested(summary) + "\n")
 	}
-	if last.Verified != "" {
-		b.WriteString("\n## " + w.verified + "\n\n" + nested(last.Verified) + "\n")
+	if verified != "" {
+		b.WriteString("\n## " + w.verified + "\n\n" + nested(verified) + "\n")
+		if minors != "" {
+			b.WriteString("\n" + w.afterMinors + " " + nested(minors) + "\n")
+		}
 	}
 	if left := stillLeft(r.Rounds); len(left) > 0 {
 		b.WriteString("\n## " + w.notFixed + "\n\n")

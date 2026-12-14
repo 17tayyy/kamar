@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repos"
@@ -56,7 +57,11 @@ func (s *Server) detect(ctx context.Context, rp config.Repo) {
 	defer cancel()
 	got, err := s.Detector(ctx, rp.Source, rp.Base)
 	if err != nil {
-		s.setSuggestion(rp.Source, suggestion{State: "failed", Error: err.Error(), At: time.Now().UTC()})
+		sg := suggestion{State: "failed", Error: err.Error(), At: time.Now().UTC()}
+		if why := agent.Unavailable(err); why != nil {
+			sg.Error, sg.Blocked = why.Error(), true
+		}
+		s.setSuggestion(rp.Source, sg)
 		return
 	}
 	s.setSuggestion(rp.Source, suggestion{State: "ready", Setup: got.Setup, Gates: got.Gates, Verify: got.Verify, Notes: got.Notes, At: time.Now().UTC()})
@@ -83,9 +88,10 @@ func (s *Server) DetectMissing(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		// One left reading when kamar stopped is read again.
+		// One left reading when kamar stopped is read again, and so is one Claude Code could not read, missing or
+		// signed out, as the user may have fixed it since.
 		sg, ok := s.suggestionOf(rp.Source)
-		if ok && sg.State != "detecting" || !ok && (rp.Setup != "" || len(rp.Gates) > 0) {
+		if ok && sg.State != "detecting" && !(sg.State == "failed" && sg.Blocked) || !ok && (rp.Setup != "" || len(rp.Gates) > 0) {
 			continue
 		}
 		for s.Holding != nil && s.Holding() {
@@ -165,12 +171,13 @@ type suggestionLine struct {
 	Repo   string `json:"repo"`
 }
 
-// suggestions are the proposals waiting for the user.
+// suggestions are the proposals waiting for the user, those being read, and those Claude Code could not read for
+// lack of an install or a sign-in.
 func (s *Server) suggestions(w http.ResponseWriter, r *http.Request) {
 	out := []suggestionLine{}
 	if s.Config != nil {
 		for _, rp := range s.Config.Get().Repos {
-			if sg, ok := s.suggestionOf(rp.Source); ok && (sg.State == "ready" || sg.State == "detecting") {
+			if sg, ok := s.suggestionOf(rp.Source); ok && (sg.Waits() || sg.State == "detecting") {
 				name := repo.Name(rp.Source)
 				if s.Tools != nil {
 					name = s.Tools.RepoOf(r.Context(), rp.Source)
