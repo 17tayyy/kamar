@@ -542,7 +542,7 @@ uncommitted and new files too. `make plugin-version` runs it alone, against `ori
 
 On a push to `main`, once those pass, the `build` job runs `make server` with the version
 `make deploy` would give the same commit (`git describe --always --dirty --exclude='*'`) and
-keeps what it makes for 30 days as the artifact `kamar-<version>` of that run: the Linux
+keeps what it makes for 3 days as the artifact `kamar-<version>` of that run: the Linux
 binary `kamar-linux-amd64`, with the desktop app inside, the binaries of `dist/` and
 `SHA256SUMS`. It is under the run's Summary in the repository's Actions tab, or with the
 GitHub CLI:

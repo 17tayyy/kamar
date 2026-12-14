@@ -145,4 +145,5 @@ jobs:
           name: kamar-${{ steps.version.outputs.version }}
           path: build/artifact/
           if-no-files-found: error
-          retention-days: 30
+          # A server only installs the newest build; every push to main leaves one, and the account's artifact storage is small.
+          retention-days: 3
