@@ -666,6 +666,11 @@ func (c Client) MCP(ctx context.Context, message []byte) ([]byte, error) {
 
 // Events listens to the server's events until ctx ends or the connection drops, and hands the type of each to seen.
 func (c Client) Events(ctx context.Context, seen func(kind string)) error {
+	return c.EventsData(ctx, func(kind string, _ json.RawMessage) { seen(kind) })
+}
+
+// EventsData is Events with the data of each event too.
+func (c Client) EventsData(ctx context.Context, seen func(kind string, data json.RawMessage)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/events", nil)
 	if err != nil {
 		return err
@@ -693,10 +698,11 @@ func (c Client) Events(ctx context.Context, seen func(kind string)) error {
 			continue
 		}
 		var e struct {
-			Type string `json:"type"`
+			Type string          `json:"type"`
+			Data json.RawMessage `json:"data"`
 		}
 		if json.Unmarshal([]byte(strings.TrimSpace(data)), &e) == nil {
-			seen(e.Type)
+			seen(e.Type, e.Data)
 		}
 	}
 	if err := scanner.Err(); err != nil {

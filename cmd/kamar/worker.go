@@ -313,6 +313,7 @@ func newWorkerCmd() *cobra.Command {
 			}()
 			w.Update = update
 			go keepBrain(ctx, wc, say)
+			go showNotices(ctx, wc.client(), say)
 			go mem.keep(ctx, nil)
 			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data}, Say: say}
 			talked := make(chan struct{})
