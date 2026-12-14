@@ -974,4 +974,12 @@ func TestWatchTellsATaskBackInTheQueueAfterItsComputerStoppedAnsweringAndWhenItF
 	if !strings.HasPrefix(out.String(), "kamar task "+task.ID+" failed (api): the computer running it, desk, stopped answering at 20") {
 		t.Errorf("after the second cut the watch said %q", out.String())
 	}
+	// A person has the failed task go on: queued again, it is no news, whatever why its report keeps.
+	out.Reset()
+	if err := st.Answer(task.ID, "Go on"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.check(context.Background()); err != nil || out.String() != "" {
+		t.Errorf("a task a person had go on = %q, %v", out.String(), err)
+	}
 }

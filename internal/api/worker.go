@@ -314,7 +314,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID)
+			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID, in.Running...)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, err)
 				return

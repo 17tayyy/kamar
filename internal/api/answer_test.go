@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +215,12 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 				t.Fatalf("the task cut with a session did not go back to the queue: %s %q", got.State, got.Reply)
 			}
 			k.token = desk.Token
+			// The computer that still runs the cut run is told to stop it, and is not given the task again meanwhile.
+			var c Claimed
+			_, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1,"running":["`+task.ID+`"]}`)
+			if err := json.Unmarshal([]byte(body), &c); err != nil || len(c.Tasks) != 0 || !slices.Contains(c.Stop, task.ID) {
+				t.Errorf("the computer that still ran the cut run got %s", body)
+			}
 			if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/finish", `{"state":"cancelled","report":{}}`); code != http.StatusOK {
 				t.Errorf("the late end of the cut run = %d %s", code, body)
 			}

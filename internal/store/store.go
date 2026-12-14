@@ -677,11 +677,15 @@ func (s *Store) Claim() (Task, bool, error) {
 
 // ClaimFor takes the oldest queued task that runs on the computer called machine and marks it running there, by the
 // paired device worker, or reports there is none.
-func (s *Store) ClaimFor(machine, worker string) (Task, bool, error) {
+func (s *Store) ClaimFor(machine, worker string, still ...string) (Task, bool, error) {
 	now := stamp(time.Now())
+	// A task the worker still runs, as when kamar queued it again after its computer stopped answering, waits for that
+	// run to end, so that its end is not taken for the new run's.
+	busy, _ := json.Marshal(append([]string{}, still...))
 	row := s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = 0, worker = ?, lease = ?, `+firstStart+` WHERE id =
-		(SELECT id FROM tasks WHERE state = ? AND machine = ? AND machine != '' ORDER BY schedule = '' AND guard = '', created_at, rowid LIMIT 1) RETURNING `+columns,
-		Running, now, worker, now, now, Queued, machine)
+		(SELECT id FROM tasks WHERE state = ? AND machine = ? AND machine != '' AND id NOT IN (SELECT value FROM json_each(?))
+		ORDER BY schedule = '' AND guard = '', created_at, rowid LIMIT 1) RETURNING `+columns,
+		Running, now, worker, now, now, Queued, machine, string(busy))
 	t, err := scan(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
@@ -718,13 +722,16 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 		again              bool
 	}
 	// A task goes on only when its report has a session for its agent to go on in and kamar did not already have it
-	// go on after its computer stopped answering.
-	gone, err := many(s.db, `SELECT id, machine, lease, json_valid(report) AND reply != ? AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds')
+	// go on in the round that runs: the one kamar started told ComputerBack, or the one cut before it when the run that
+	// went on was cut before it said how it goes.
+	gone, err := many(s.db, `SELECT id, machine, lease, json_valid(report) AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds')
 			WHERE COALESCE(json_extract(value, '$.Agent.SessionID'), '') != '')
+			AND (reply != ? OR (COALESCE(json_extract(report, '$.Rounds[#-1].Told'), '') != ?
+				AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE json_extract(value, '$.Told') = ?)))
 		FROM tasks WHERE state = ? AND worker != '' AND lease < ?`, func(row scanner) (lapsed, error) {
 		var l lapsed
 		return l, row.Scan(&l.id, &l.machine, &l.lease, &l.again)
-	}, ComputerBack, Running, before)
+	}, ComputerBack, ComputerBack, ComputerBack, Running, before)
 	if err != nil {
 		return 0, err
 	}

@@ -325,3 +325,44 @@ func TestEndedShortWithReadsTheRoundsOfAReportHoweverItIsSpaced(t *testing.T) {
 		t.Errorf("EndedShortWith = %v, not %v", ids, want)
 	}
 }
+
+func TestATaskCutOnAQuietComputerGoesOnOnceARound(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/code/api", Text: "Cut", Machine: "desk"})
+	cut := func(report string, still ...string) Task {
+		t.Helper()
+		got, ok, err := s.ClaimFor("desk", "dev-desk", still...)
+		if err != nil || !ok || got.ID != task.ID {
+			t.Fatalf("the desk claimed %+v, %v, %v", got, ok, err)
+		}
+		if err := s.Progress(task.ID, json.RawMessage(report)); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
+		after, _ := s.Get(task.ID)
+		return after
+	}
+	first := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`
+	if got := cut(first); got.State != Queued || got.Reply != ComputerBack || got.Machine != "desk" {
+		t.Fatalf("cut once: %s %q on %q", got.State, got.Reply, got.Machine)
+	}
+	if _, ok, _ := s.ClaimFor("desk", "dev-desk", task.ID); ok {
+		t.Fatal("the desk got the task again while it still ran its cut run")
+	}
+	// The round kamar started went on, and the reviewer sent the task to a new round, which is cut: that one goes on too.
+	later := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true}]}`
+	if got := cut(later); got.State != Queued || got.Reply != ComputerBack {
+		t.Fatalf("cut in a new round: %s %q", got.State, got.Reply)
+	}
+	same := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `","Cut":true}]}`
+	if got := cut(same); got.State != Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") {
+		t.Fatalf("cut again in the round that went on: %s %q", got.State, got.Error)
+	}
+	if replies, _ := s.RepliesOf(task.ID); len(replies) != 2 || replies[0].By != ByKamar || replies[1].By != ByKamar {
+		t.Errorf("kamar's going on was kept as %+v", replies)
+	}
+}

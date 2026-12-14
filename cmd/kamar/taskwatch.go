@@ -168,6 +168,7 @@ type watched struct {
 	Secret      string `json:"secret"`
 	Ended       string `json:"ended"`
 	WantsPR     bool   `json:"wants_pr"`
+	BackInQueue bool   `json:"back_in_queue"`
 	StartsAlone bool   `json:"starts_alone"`
 	GatesPassed *bool  `json:"gates_passed"`
 	Review      *struct {
@@ -670,16 +671,15 @@ func newsLine(t watched) string {
 	case store.Cancelled:
 		return head + " cancelled" + where + ": " + what
 	case store.Queued:
-		if t.Why != "" {
+		if t.BackInQueue {
 			return head + " queued again" + where + ": " + why
 		}
 	}
 	return head + " " + t.State + where
 }
 
-// backToQueue says whether kamar queued a task again on its own, as when the computer running it stopped answering:
-// a queued task has a why only then.
-func backToQueue(t watched) bool { return store.State(t.State) == store.Queued && t.Why != "" }
+// backToQueue says whether kamar queued a task again on its own, as when the computer running it stopped answering.
+func backToQueue(t watched) bool { return store.State(t.State) == store.Queued && t.BackInQueue }
 
 // oneLine is text on a single line, cut to n characters.
 func oneLine(s string, n int) string {
