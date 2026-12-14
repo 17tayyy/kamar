@@ -90,3 +90,30 @@ func TestAnotherAgentFollowsWithoutClaudeCodesSession(t *testing.T) {
 		t.Errorf("a session's id with a line break: %s", text)
 	}
 }
+
+func TestTheSessionAnAgentNamesQueuesAndListsItsTasks(t *testing.T) {
+	s, _ := world(t)
+	s.Session = ""
+	var added struct{ ID string }
+	asOK(t, s, "", "add_task", `{"repo":"api","task":"Add a pager","session":"agent-7"}`, &added)
+	var view FollowingView
+	asOK(t, s, "", "following", `{"session":"agent-7"}`, &view)
+	if !slices.Contains(view.Tasks, added.ID) {
+		t.Errorf("the session that queued %s follows %+v", added.ID, view)
+	}
+	var listed []taskLine
+	asOK(t, s, "", "list_tasks", `{"followed":true,"session":"agent-7"}`, &listed)
+	if len(listed) != 1 || listed[0].ID != added.ID {
+		t.Errorf("list_tasks followed by the named session = %+v", listed)
+	}
+}
+
+func TestAConnectionsOwnSessionHoldsNoRelease(t *testing.T) {
+	s := nextWorld(t, customRelease)
+	if text, failed := as(t, s, ConnectionSession(), "take_release", `{"repo":"acme/api"}`); !failed || !strings.Contains(text, "names no session") {
+		t.Errorf("a connection's own session took the release: %s", text)
+	}
+	if text, failed := as(t, s, "", "take_release", `{"repo":"acme/api","session":"agent-7"}`); failed || !strings.Contains(text, "agent-7") {
+		t.Errorf("the session the agent names could not take it: %s", text)
+	}
+}

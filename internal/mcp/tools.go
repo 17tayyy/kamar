@@ -98,7 +98,6 @@ const (
 )
 
 var followProps = map[string]any{
-	"session": str(sessionArg),
 	"task":    str(taskArg),
 	"issue":   str("An issue: its Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123."),
 	"repo":    str(repoArg + " It must be one of kamar's repositories."),
@@ -217,7 +216,6 @@ var tools = []tool{
 			"tasks it queues already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
 		Annotations: idempotent,
-		sessioned:   true,
 		run:         follow,
 	},
 	{
@@ -228,16 +226,14 @@ var tools = []tool{
 			"Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
 		Annotations: idempotent,
-		sessioned:   true,
 		run:         unfollow,
 	},
 	{
 		Name:        "following",
 		Title:       "What this session follows",
 		Description: "What this session follows: the tasks it queued or follows, and the issues, repositories and projects whose tasks it follows.",
-		InputSchema: object(nil, map[string]any{"session": str(sessionArg)}),
+		InputSchema: object(nil, map[string]any{}),
 		Annotations: readOnly,
-		sessioned:   true,
 		run:         following,
 	},
 	{

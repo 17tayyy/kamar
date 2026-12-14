@@ -47,7 +47,7 @@ func (s *Server) followSetOf(ctx context.Context) (followSet, error) {
 	return fs, nil
 }
 
-var errNoSession = errors.New("this is not a Claude Code session: kamar knows a session by the id the agent passes in session, or by its CLAUDE_CODE_SESSION_ID, and got neither")
+var errNoSession = errors.New("this request names no session: pass this session's own id in session, or run in an agent kamar knows a session of, such as Claude Code with its CLAUDE_CODE_SESSION_ID")
 
 // takes says whether a session that follows fs follows the task t.
 func (s *Server) takes(ctx context.Context, fs followSet, t store.Task) bool {

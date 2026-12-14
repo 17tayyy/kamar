@@ -69,7 +69,7 @@ func TestATaskIsFollowedByTheSessionThatQueuesIt(t *testing.T) {
 	if got, _ := s.Store.Followers(added.ID); len(got) != 0 {
 		t.Errorf("a task queued outside any session is followed by %v", got)
 	}
-	if text, failed := as(t, s, "", "follow", `{"all":true}`); !failed || !strings.Contains(text, "not a Claude Code session") {
+	if text, failed := as(t, s, "", "follow", `{"all":true}`); !failed || !strings.Contains(text, "names no session") {
 		t.Errorf("following outside a session = %q", text)
 	}
 }

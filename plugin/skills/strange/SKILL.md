@@ -81,8 +81,9 @@ any coding agent; how it hears of its tasks depends on which:
 
 - In any agent but Claude Code, kamar tells the user itself, through the notifications they set up in kamar (its app,
   a webhook or their computer's notifications), each time a task ends, waits for them or stops; when the user asks
-  how one stands, look with `status` or `get_task`. `follow`, `unfollow` and `following` take this session's own id
-  in `session` when you have one; without it, kamar knows the session by one of this connection's.
+  how one stands, look with `status` or `get_task`. When you have this session's own id, pass it in `session` to
+  the tools that take one, such as `add_task`, `follow`, `following` and `take_release`; without it, kamar knows the
+  session by one of this connection's, which cannot take a release.
 - In Claude Code, after `add_task`, `start_task`, `answer_task` or `follow`, run `kamar watch` with the Monitor tool, unless this
   session has one running already, as their result reminds you when it has none: with the longest timeout Monitor allows, and again whenever it times out. It ends on its own only once every task it
   watches has ended (done, not done, needing a person, failed or cancelled), and keeps going while one waits for the

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -71,8 +73,9 @@ const watchClaudeCode = `kamar watch prints a line each time one of them ends, w
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +
 	`notifications they set up in kamar, such as its app, a webhook or their computer's notifications; when the user ` +
-	`asks how they stand, look with status or get_task. follow, unfollow and following take this session's own id in ` +
-	`session when you have one; without it, kamar knows this session by one of this connection's. `
+	`asks how they stand, look with status or get_task. When you have this session's own id, pass it in session to the ` +
+	`tools that take one, such as add_task, follow, following and take_release; without it, kamar knows this session ` +
+	`by one of this connection's, which cannot take a release. `
 
 const instructionsTail = `When it waits for a secret, the user gives it in kamar's app or with ` +
 	"`kamar secrets set`" + ` in a terminal, never in this conversation. Before preparing a release, take it with take_release, and prepare it only once ` +
@@ -336,8 +339,40 @@ func ConnectionSession() string {
 	return "mcp-" + hex.EncodeToString(b)
 }
 
+var connectionSession = regexp.MustCompile(`^mcp-[0-9a-f]{16}$`)
+
+// ofConnection says whether a session's id is one ConnectionSession made, which ends with its connection.
+func ofConnection(id string) bool { return connectionSession.MatchString(id) }
+
 // tools are the ones this server offers.
-func (s *Server) tools() []tool { return tools }
+func (s *Server) tools() []tool {
+	sessionOnce.Do(takeSession)
+	return tools
+}
+
+// sessionTools are the tools that act as a session, and take the agent's own id for it in session.
+var sessionTools = []string{"status", "list_tasks", "add_task", "follow", "unfollow", "following", "investigate_error",
+	"get_next_release", "take_release", "drop_release", "check_release_item"}
+
+var sessionOnce sync.Once
+
+// takeSession gives each of sessionTools its session argument.
+func takeSession() {
+	for i := range tools {
+		if !slices.Contains(sessionTools, tools[i].Name) {
+			continue
+		}
+		tools[i].sessioned = true
+		props, _ := tools[i].InputSchema["properties"].(map[string]any)
+		copied := maps.Clone(props)
+		if copied == nil {
+			copied = map[string]any{}
+		}
+		copied["session"] = str(sessionArg)
+		tools[i].InputSchema = maps.Clone(tools[i].InputSchema)
+		tools[i].InputSchema["properties"] = copied
+	}
+}
 
 // Writes reports whether a tool of this server's may change what kamar keeps, as its readOnlyHint says: false for those
 // that only read and for those it does not offer. Every tool says it, true or false, and a test fails for one that
