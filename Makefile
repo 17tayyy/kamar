@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --always --dirty --exclude='*')
 
-.PHONY: build web test commits plugin-version app server dist deploy icons
+.PHONY: build web test commits plugin-version app server dist release deploy icons
 
 # build makes kamar with its interface inside: the pages of web/, built first.
 build: web
@@ -66,6 +66,18 @@ dist:
 		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath -ldflags "-s -w -X main.release=$(VERSION)" \
 			-o build/dist/kamar-$${p%/*}-$${p#*/} ./cmd/kamar || exit 1; \
 	done
+
+# release makes what a release of kamar publishes, in build/release: kamar with its interface inside for each system
+# install.sh installs on, and their SHA256SUMS, which .github/workflows/release.yml signs. Its first line, a comment
+# that sha256sum -c skips, names the version, so that the signature ties the checksums to it.
+RELEASE = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+release: web
+	rm -rf build/release && mkdir -p build/release
+	for p in $(RELEASE); do \
+		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -tags webui -trimpath -ldflags "-s -w -X main.release=$(VERSION)" \
+			-o build/release/kamar-$${p%/*}-$${p#*/} ./cmd/kamar || exit 1; \
+	done
+	cd build/release && { echo "# kamar $(VERSION)"; sha256sum kamar-*; } > SHA256SUMS && sha256sum --strict -c SHA256SUMS
 
 # deploy builds kamar from a clean, tested tree and installs it on the server KAMAR_DEPLOY_SSH names (an ssh
 # destination), refusing while tasks run: WAIT=1 pauses the queue and deploys once they end, FORCE=1 does not look.
