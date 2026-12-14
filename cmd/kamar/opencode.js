@@ -1,0 +1,92 @@
+// kamar for OpenCode: it runs `kamar hook` and hands on what kamar says. kamar setup --agent opencode writes it.
+import { spawn } from "node:child_process"
+
+const tools = new Set(["read", "write", "edit", "bash", "shell", "apply_patch"])
+const writes = new Set(["write", "edit", "apply_patch"])
+const kamar = "__KAMAR__"
+
+function hookOf(event, input) {
+  return new Promise((resolve) => {
+    let out = ""
+    let child
+    try {
+      child = spawn(kamar, ["hook", event, "--agent", "opencode"], { stdio: ["pipe", "pipe", "ignore"] })
+    } catch {
+      return resolve("")
+    }
+    const timer = setTimeout(() => child.kill(), 30_000)
+    child.stdout.on("data", (data) => (out += data))
+    child.on("error", () => {
+      clearTimeout(timer)
+      resolve("")
+    })
+    child.on("close", () => {
+      clearTimeout(timer)
+      resolve(out.trim())
+    })
+    child.stdin.on("error", () => {})
+    child.stdin.end(JSON.stringify(input))
+  })
+}
+
+function sessions(directory) {
+  const started = new Map()
+  return (sessionID) => {
+    if (!started.has(sessionID)) started.set(sessionID, hookOf("session-start", { session_id: sessionID, cwd: directory }))
+    return started.get(sessionID)
+  }
+}
+
+async function notes(directory, sessionID, tool, args) {
+  if (!tools.has(tool)) return ""
+  const input = { session_id: sessionID, cwd: directory, tool_name: tool, tool_input: args ?? {} }
+  const said = [await hookOf("pre-tool-use", input)]
+  if (writes.has(tool)) said.push(await hookOf("post-tool-use", input))
+  return said.filter(Boolean).join("\n\n")
+}
+
+export default {
+  id: "kamar",
+
+  // OpenCode 2
+  async setup(ctx) {
+    const directory = ctx.location.directory
+    const start = sessions(directory)
+    await ctx.session.hook("context", async (event) => {
+      const text = await start(event.sessionID)
+      if (text) event.system.push({ type: "text", text })
+    })
+    await ctx.tool.hook("execute.after", async (event) => {
+      if (event.status !== "completed") return
+      const text = await notes(directory, event.sessionID, event.tool, event.input)
+      if (!text) return
+      const content = event.result.content ?? []
+      event.result = {
+        ...event.result,
+        content: typeof content === "string" ? `${content}\n\n${text}` : [...content, { type: "text", text }],
+      }
+    })
+    await ctx.session.hook("experimental.idle", async (event) => {
+      await hookOf("session-end", { session_id: event.sessionID, cwd: directory })
+    })
+  },
+
+  // OpenCode 1
+  async server({ directory }) {
+    const start = sessions(directory)
+    return {
+      "experimental.chat.system.transform": async (input, output) => {
+        if (!input.sessionID) return
+        const text = await start(input.sessionID)
+        if (text) output.system.push(text)
+      },
+      "tool.execute.after": async (input, output) => {
+        const text = await notes(directory, input.sessionID, input.tool, input.args)
+        if (text) output.output = `${output.output}\n\n${text}`
+      },
+      event: async ({ event }) => {
+        if (event.type === "session.idle") await hookOf("session-end", { session_id: event.properties.sessionID, cwd: directory })
+      },
+    }
+  },
+}
