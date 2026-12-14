@@ -11679,7 +11679,7 @@ button.ib-proof:hover {
 .tk-page .md td::before {
   content: "";
   display: block;
-  width: 3.5em;
+  width: 3em;
 }
 
 .tk-page .md th {
