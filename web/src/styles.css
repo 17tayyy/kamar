@@ -1564,6 +1564,8 @@ span.lines {
   font-family: var(--mono);
   font-size: 11.5px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
   color: var(--text-2);
 }
 
@@ -11327,6 +11329,9 @@ button.ib-proof:hover {
   gap: 4px;
   margin-top: 22px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   border-bottom: var(--hair) solid var(--line);
   scrollbar-width: none;
 }
@@ -11642,6 +11647,35 @@ button.ib-proof:hover {
 
 .tk-asks .description {
   color: var(--text-2);
+}
+
+.tk-page .md,
+.tk-report-left {
+  overflow-wrap: anywhere;
+}
+
+.tk-page .md pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+}
+
+.tk-page .md-table {
+  overflow-x: hidden;
+}
+
+.tk-page .md table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.tk-page .md th,
+.tk-page .md td {
+  overflow-wrap: anywhere;
+}
+
+.tk-page .md th {
+  white-space: normal;
 }
 
 .tk-report-left {

@@ -522,6 +522,18 @@ function tabLink(id: string, tab: TaskTab) {
   };
 }
 
+// showReport opens the summary, if another tab is open, and scrolls down to the report written there.
+function showReport(id: string) {
+  if (tabOf(query("tab"), query("part")) !== "summary") navigate(taskPath(id, "summary"), true);
+  let tries = 0;
+  const go = () => {
+    const el = document.getElementById("tk-report");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    else if (++tries < 30) requestAnimationFrame(go);
+  };
+  requestAnimationFrame(go);
+}
+
 // Summary is a task at a glance: what it did, what its agent said in the last round, the points of when it is done with
 // their proofs, what it learned, what its runs cost and how to go on with it in Claude Code; beside them, what waits for
 // the user.
@@ -681,7 +693,7 @@ function Points({ task, round }: { task: TaskView; round: Round }) {
 function Written({ task }: { task: TaskView }) {
   if (!task.report && !task.unpublished?.length && !task.issues?.length) return null;
   return (
-    <section className="tk-section tk-report">
+    <section className="tk-section tk-report" id="tk-report">
       <div className="block-title">{t("report.title")}</div>
       {task.unpublished && task.unpublished.length > 0 && (
         <div className="tk-report-left">
@@ -1201,6 +1213,11 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
               )
             }
           >
+            {!!(task.report || task.unpublished?.length || task.issues?.length) && (
+              <button className="btn primary" onClick={() => showReport(task.id)}>
+                <FileText size={13} /> {t("task.next.seeReport")}
+              </button>
+            )}
             {askChanges}
           </Band>
         );
