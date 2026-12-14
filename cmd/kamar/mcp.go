@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -26,12 +28,14 @@ func newMCPCmd() *cobra.Command {
 	var local bool
 	cmd := &cobra.Command{
 		Use:   "mcp",
-		Short: "Serve kamar to Claude Code over MCP, on standard input and output",
-		Long: `Serve kamar to Claude Code over the Model Context Protocol, on standard input and output: its tasks, the pull
-requests and releases it follows with their briefs, and work to queue, answer, stop or publish.
+		Short: "Serve kamar to any coding agent over MCP, on standard input and output",
+		Long: `Serve kamar to any coding agent, such as Claude Code, over the Model Context Protocol, on standard input and
+output: its tasks, the pull requests and releases it follows with their briefs, and work to queue, answer, stop or
+publish. A session is the one CLAUDE_CODE_SESSION_ID names in Claude Code, the one the agent names in session, or
+else one of the connection's own.
 
 On a computer connected to a kamar server with kamar worker connect, it serves that server's tasks, pull requests
-and releases, so that any Claude Code session of yours can hand work to kamar and follow it; --local serves this
+and releases, so that any session of a coding agent of yours can hand work to kamar and follow it; --local serves this
 computer's own kamar instead. kamar's plugin for Claude Code brings it; without the plugin, add it with:
 
   claude mcp add --scope user kamar -- kamar mcp`,
@@ -41,11 +45,16 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 				if wc, err := loadWorker(); err == nil {
 					c := wc.client()
 					c.HTTP = &http.Client{Timeout: 3 * time.Minute}
-					c.Session = os.Getenv("CLAUDE_CODE_SESSION_ID")
-					session := mcp.CleanSession(c.Session)
+					session := mcp.CleanSession(os.Getenv("CLAUDE_CODE_SESSION_ID"))
+					c.Session = cmp.Or(session, mcp.ConnectionSession())
+					var client atomic.Value
+					client.Store("")
 					return bridge(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), func(ctx context.Context, line []byte) ([]byte, error) {
+						if name, ok := mcp.ClientOf(line); ok {
+							client.Store(name)
+						}
 						answer, err := c.MCP(ctx, line)
-						if err != nil || session == "" {
+						if err != nil || session == "" || client.Load() != "" && client.Load() != mcp.ClaudeCode {
 							return answer, err
 						}
 						return mcp.RemindWatch(line, answer, func() bool { return watchRunning(session, time.Now()) }), nil
@@ -81,7 +90,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 }
 
 // bridge hands each line of in to ask, several at once, and writes each answer as a line to out; when ask fails, a
-// request gets an error for an answer, so that Claude Code does not wait for one.
+// request gets an error for an answer, so that the agent does not wait for one.
 func bridge(ctx context.Context, in io.Reader, out io.Writer, ask func(context.Context, []byte) ([]byte, error)) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64<<10), 4<<20)

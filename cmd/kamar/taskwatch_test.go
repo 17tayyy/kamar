@@ -157,8 +157,8 @@ func TestEachSessionHearsOnlyOfItsOwnTasks(t *testing.T) {
 		t.Errorf("add_task keeps the session of CLAUDE_CODE_SESSION_ID: %v", got)
 	}
 	outside := addAs(t, "", "api", "Fix the logger")
-	if got, _ := st.Followers(outside); len(got) != 0 {
-		t.Errorf("a task queued outside Claude Code is followed by %v", got)
+	if got, _ := st.Followers(outside); len(got) != 1 || !strings.HasPrefix(got[0], "mcp-") {
+		t.Errorf("a task queued outside Claude Code is followed by %v, not by its connection's own session", got)
 	}
 	if out, ended := watchAs(t, "session-a"); out != "" || ended {
 		t.Errorf("while its task runs: %q, ended %v", out, ended)
