@@ -20,9 +20,10 @@ github=${KAMAR_GITHUB:-https://github.com}
 dir=${KAMAR_INSTALL_DIR:-$HOME/.local/bin}
 version=${KAMAR_VERSION:-}
 issuer=https://token.actions.githubusercontent.com
-# Downloads take https only, but for a KAMAR_GITHUB at http, as in tests.
+# Downloads take https only, but for a KAMAR_GITHUB at http, as in tests: curl's --proto, or wget's --https-only.
 proto='=https'
-case $github in http://*) proto='=https,http' ;; esac
+https_only=--https-only
+case $github in http://*) proto='=https,http' https_only= ;; esac
 
 # cosign's release that install.sh uses when there is none on the PATH, and its checksum for each system.
 cosign_version=v3.1.6
@@ -47,18 +48,19 @@ fetch() {
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsSL --proto "$proto" -o "$2" "$1"
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q -O "$2" "$1"
+		wget -q $https_only -O "$2" "$1"
 	else
 		fail "neither curl nor wget is installed"
 	fi
 }
 
 # latest prints the tag of the repository's latest release, which GitHub's /releases/latest redirects to.
+# wget says where it goes as "Location: <url> [following]".
 latest() {
 	if command -v curl >/dev/null 2>&1; then
 		url=$(curl -fsSL --proto "$proto" -o /dev/null -w '%{url_effective}' "$github/$repo/releases/latest")
 	else
-		url=$(wget -S --spider "$github/$repo/releases/latest" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tail -n 1 | tr -d '\r')
+		url=$(wget -S --spider $https_only "$github/$repo/releases/latest" 2>&1 | tr -d '\r' | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' | tail -n 1)
 	fi
 	case $url in
 	*/releases/tag/*) echo "${url##*/releases/tag/}" ;;

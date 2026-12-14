@@ -276,3 +276,43 @@ func TestInstallRefusesAnotherSigner(t *testing.T) {
 		}
 	}
 }
+
+// Without curl, install.sh downloads with wget, also over https only: the fake GitHub answers over TLS here, and wget,
+// which logs how it was called, takes its certificate.
+func TestInstallWithWgetOnly(t *testing.T) {
+	r := newRelease(t)
+	real, err := exec.LookPath("wget")
+	if err != nil {
+		t.Skip("no wget on this computer")
+	}
+	tls := httptest.NewTLSServer(r.server.Config.Handler)
+	t.Cleanup(tls.Close)
+	// Only the tools install.sh and the fake cosign use, so that there is no curl.
+	tools := filepath.Join(r.fake, "tools")
+	os.MkdirAll(tools, 0o755)
+	for _, name := range []string{"sh", "uname", "mktemp", "rm", "sed", "grep", "awk", "cut", "tr", "tail", "sha256sum",
+		"mkdir", "chmod", "cp", "mv", "cat"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Skipf("no %s on this computer", name)
+		}
+		if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wget := "#!/bin/sh\necho \"wget $*\" >> \"$FAKE/wget.log\"\nexec " + real + " --no-check-certificate \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(tools, "wget"), []byte(wget), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.run(t, "PATH="+filepath.Join(r.fake, "bin")+":"+tools, "KAMAR_GITHUB="+tls.URL)
+	if err != nil || r.installed(t) != "kamar "+tag {
+		t.Fatalf("install with wget: %v\n%s", err, out)
+	}
+	b, _ := os.ReadFile(filepath.Join(r.fake, "wget.log"))
+	log := strings.TrimSpace(string(b))
+	// The latest release, then the build, SHA256SUMS and its signature, each over https only.
+	if lines := strings.Split(log, "\n"); len(lines) != 4 || strings.Count(log, "--https-only") != 4 ||
+		!strings.Contains(lines[0], "--spider") || !strings.Contains(lines[0], "/releases/latest") {
+		t.Errorf("wget was called as:\n%s", log)
+	}
+}
