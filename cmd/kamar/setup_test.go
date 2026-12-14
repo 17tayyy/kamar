@@ -157,7 +157,7 @@ func TestSetupOpenCode(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", "")
 	writeFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
-		`{"$schema":"https://opencode.ai/config.json","model":"some/model","mcp":{"docs":{"type":"local","command":["docs-server"]}}}`)
+		"{\n\t\"$schema\": \"https://opencode.ai/config.json\",\n\t\"model\": \"some/model\",\n\t\"mcp\": {\"docs\": {\"type\": \"local\", \"command\": [\"docs-server\"]}}\n}\n")
 	writeFile(t, filepath.Join(home, ".config", "opencode", "plugins", "other.js"), "export default {}\n")
 	checkRoundTrip(t, home, "opencode", func(files map[string]string) {
 		config := jsonOf(t, files[".config/opencode/opencode.json"])

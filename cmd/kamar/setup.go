@@ -374,6 +374,7 @@ func keyOrder(dec *json.Decoder, orig []byte, path string, order map[string][]st
 }
 
 func writeLike(b *bytes.Buffer, v any, path, prefix, indent string, compact bool, order map[string][]string, raws map[string][]byte) error {
+	spaced := !compact
 	if raw, ok := raws[path]; ok {
 		var was any
 		dec := json.NewDecoder(bytes.NewReader(raw))
@@ -382,6 +383,10 @@ func writeLike(b *bytes.Buffer, v any, path, prefix, indent string, compact bool
 			b.Write(raw)
 			return nil
 		}
+		if len(raw) > 0 && (raw[0] == '{' || raw[0] == '[') && !bytes.Contains(raw, []byte("\n")) {
+			compact = true
+			spaced = bytes.Contains(raw, []byte(": ")) || bytes.Contains(raw, []byte(", "))
+		}
 	}
 	open := func(c byte) {
 		b.WriteByte(c)
@@ -389,6 +394,9 @@ func writeLike(b *bytes.Buffer, v any, path, prefix, indent string, compact bool
 	next := func(first bool, inner string) {
 		if !first {
 			b.WriteByte(',')
+			if compact && spaced {
+				b.WriteByte(' ')
+			}
 		}
 		if !compact {
 			b.WriteString("\n" + inner)
@@ -414,7 +422,7 @@ func writeLike(b *bytes.Buffer, v any, path, prefix, indent string, compact bool
 			next(i == 0, inner)
 			b.WriteString(jsonString(k))
 			b.WriteByte(':')
-			if !compact {
+			if spaced {
 				b.WriteByte(' ')
 			}
 			if err := writeLike(b, v[k], path+"\x00"+k, inner, indent, compact, order, raws); err != nil {
