@@ -436,13 +436,13 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 		ids[t.ID] = true
 		key := t.State + "@" + t.Ended
 		before, had := w.seen[t.ID]
-		if before == key || !slices.Contains(notable, st) || (!had && w.fresh && !named[t.ID]) {
+		if before == key || !(slices.Contains(notable, st) || backToQueue(t)) || (!had && w.fresh && !named[t.ID]) {
 			// The first time, what ended before is news only for what the session named one by one.
 			w.seen[t.ID] = key
 			delete(w.held, t.ID)
 			continue
 		}
-		if w.on != nil && !w.on[st] {
+		if w.on != nil && !w.on[st] && !(backToQueue(t) && w.on[store.Failed]) {
 			// Left untold, for the hooks and the watches of the same session that do tell it.
 			delete(w.held, t.ID)
 			continue
@@ -669,9 +669,17 @@ func newsLine(t watched) string {
 		return head + " failed" + where + ": " + why
 	case store.Cancelled:
 		return head + " cancelled" + where + ": " + what
+	case store.Queued:
+		if t.Why != "" {
+			return head + " queued again" + where + ": " + why
+		}
 	}
 	return head + " " + t.State + where
 }
+
+// backToQueue says whether kamar queued a task again on its own, as when the computer running it stopped answering:
+// a queued task has a why only then.
+func backToQueue(t watched) bool { return store.State(t.State) == store.Queued && t.Why != "" }
 
 // oneLine is text on a single line, cut to n characters.
 func oneLine(s string, n int) string {

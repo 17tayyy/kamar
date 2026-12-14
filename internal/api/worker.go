@@ -619,6 +619,11 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is not how a task ends", in.State))
 		return
 	}
+	if t.State == store.Queued {
+		// A run its computer ended after it stopped answering: kamar queued the task again to go on in its session.
+		reply(w, http.StatusOK, map[string]any{})
+		return
+	}
 	first := t.State == store.Running
 	if err := s.Store.Finish(t.ID, in.State, in.Report, clip(in.Failure, 4000)); err != nil {
 		fail(w, http.StatusInternalServerError, err)
