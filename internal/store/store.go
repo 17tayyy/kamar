@@ -723,11 +723,11 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 	}
 	// A task goes on only when its report has a session for its agent to go on in and kamar did not already have it
 	// go on in the round that runs: the one kamar started told ComputerBack, or the one cut before it when the run that
-	// went on was cut before it said how it goes.
-	gone, err := many(s.db, `SELECT id, machine, lease, json_valid(report) AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds')
-			WHERE COALESCE(json_extract(value, '$.Agent.SessionID'), '') != '')
+	// went on said nothing of how it goes, which wentOn marks in the report kamar queued until the run sends its own.
+	gone, err := many(s.db, `SELECT id, machine, lease, CASE WHEN NOT json_valid(report) THEN 0 ELSE json_type(report, '$.`+wentOn+`') IS NULL
+			AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE COALESCE(json_extract(value, '$.Agent.SessionID'), '') != '')
 			AND (reply != ? OR (COALESCE(json_extract(report, '$.Rounds[#-1].Told'), '') != ?
-				AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE json_extract(value, '$.Told') = ?)))
+				AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE json_extract(value, '$.Told') = ?))) END
 		FROM tasks WHERE state = ? AND worker != '' AND lease < ?`, func(row scanner) (lapsed, error) {
 		var l lapsed
 		return l, row.Scan(&l.id, &l.machine, &l.lease, &l.again)
@@ -747,7 +747,8 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			continue
 		}
 		why := fmt.Sprintf("the computer running it, %s, stopped answering at %s", l.machine, l.lease)
-		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`
+		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`,
+			report = CASE WHEN json_valid(report) THEN json_remove(report, '$.`+wentOn+`') ELSE report END
 			WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Failed, why, now, PartWorker, now, why, now, l.id, Running, before)
 		k, err := rows(res, err)
 		if err != nil {
@@ -762,6 +763,10 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished, and it answers again. " +
 	"Go on with what you were doing, from where you were, and end as you were asked to."
 
+// wentOn marks the report of a task kamar queued again after its computer stopped answering, until the run that goes
+// on sends a report of its own, which has no such field.
+const wentOn = "KamarWentOn"
+
 // requeueLapsed queues again, on its computer, a running task whose computer stopped answering, for kamar, not a
 // person, to have it go on, and reports whether it was still so.
 func (s *Store) requeueLapsed(id, before, now string) (int, error) {
@@ -770,7 +775,8 @@ func (s *Store) requeueLapsed(id, before, now string) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', `+worked+`
+	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', `+worked+`,
+		report = json_set(report, '$.`+wentOn+`', json_array_length(report, '$.Rounds'))
 		WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Queued, ComputerBack, now, id, Running, before)
 	k, err := rows(res, err)
 	if err != nil || k == 0 {
