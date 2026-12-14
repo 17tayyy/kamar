@@ -932,3 +932,46 @@ func TestStaleSignsOfLifeAreTakenAway(t *testing.T) {
 		t.Errorf("a watch that ended leaves its folder: %v", err)
 	}
 }
+
+func TestWatchTellsATaskBackInTheQueueAfterItsComputerStoppedAnsweringAndWhenItFailsCutAgain(t *testing.T) {
+	st := watchWorld(t)
+	task, err := st.Add(store.Task{Source: "/code/api", Text: "Make two files", Machine: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	var out bytes.Buffer
+	w := &taskWatch{tasks: []string{task.ID}, out: &out, errs: &out, statePath: filepath.Join(t.TempDir(), "w.json"),
+		call: localCall(mcpServer(t, k), "")}
+	cut := func() {
+		t.Helper()
+		if _, ok, err := st.ClaimFor("desk", "dev-desk"); !ok || err != nil {
+			t.Fatalf("the desk claimed nothing: %v", err)
+		}
+		if err := st.Progress(task.ID, json.RawMessage(`{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := w.check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := st.Lapse(-time.Second); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
+		if _, _, err := w.check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cut()
+	if want := "kamar task " + task.ID + " queued again (api): the computer running it, desk, stopped answering: it goes on in its session once that computer answers again\n"; out.String() != want {
+		t.Errorf("after the first cut the watch said %q, not %q", out.String(), want)
+	}
+	out.Reset()
+	cut()
+	if !strings.HasPrefix(out.String(), "kamar task "+task.ID+" failed (api): the computer running it, desk, stopped answering at 20") {
+		t.Errorf("after the second cut the watch said %q", out.String())
+	}
+}
