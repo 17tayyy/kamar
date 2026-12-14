@@ -522,16 +522,9 @@ function tabLink(id: string, tab: TaskTab) {
   };
 }
 
-// showReport opens the summary, if another tab is open, and scrolls down to the report written there.
-function showReport(id: string) {
-  if (tabOf(query("tab"), query("part")) !== "summary") navigate(taskPath(id, "summary"), true);
-  let tries = 0;
-  const go = () => {
-    const el = document.getElementById("tk-report");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    else if (++tries < 30) requestAnimationFrame(go);
-  };
-  requestAnimationFrame(go);
+// showReport scrolls the summary down to the report written there.
+function showReport() {
+  document.getElementById("tk-report")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // Summary is a task at a glance: what it did, what its agent said in the last round, the points of when it is done with
@@ -1214,7 +1207,7 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
             }
           >
             {!!(task.report || task.unpublished?.length || task.issues?.length) && (
-              <button className="btn primary" onClick={() => showReport(task.id)}>
+              <button className="btn primary" onClick={showReport}>
                 <FileText size={13} /> {t("task.next.seeReport")}
               </button>
             )}

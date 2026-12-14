@@ -11651,7 +11651,7 @@ button.ib-proof:hover {
 
 .tk-page .md,
 .tk-report-left {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .tk-page .md pre {
@@ -11660,17 +11660,12 @@ button.ib-proof:hover {
   overflow-x: hidden;
 }
 
-.tk-page .md-table {
-  overflow-x: hidden;
-}
-
 .tk-page .md table {
-  table-layout: fixed;
   width: 100%;
 }
 
-.tk-page .md th,
-.tk-page .md td {
+.tk-page .md td code,
+.tk-page .md td a {
   overflow-wrap: anywhere;
 }
 
