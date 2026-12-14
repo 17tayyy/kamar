@@ -2,10 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/wong/memory/hook"
+
+	"github.com/17tayyy/kamar/plugin"
 )
 
 // setupFiles reads every file under dir, by its path from dir.
@@ -195,5 +200,17 @@ func TestSetupUnknownAgent(t *testing.T) {
 	s := &agentSetup{home: t.TempDir(), kamar: "kamar"}
 	if err := s.run("other"); err == nil {
 		t.Error("setup took an unknown agent")
+	}
+}
+
+func TestSetupNamesCodexSkillAsInstalled(t *testing.T) {
+	if got := agentSkill(hook.Codex, "kamar:maintain-brain"); got != "maintain-brain" {
+		t.Errorf("Codex is told of %q", got)
+	}
+	if _, err := fs.Stat(plugin.Files, "skills/maintain-brain/SKILL.md"); err != nil {
+		t.Errorf("setup installs no skill by that name: %v", err)
+	}
+	if got := agentSkill(hook.Claude, "kamar:maintain-brain"); got != "kamar:maintain-brain" {
+		t.Errorf("Claude Code is told of %q", got)
 	}
 }
