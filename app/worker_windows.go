@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/17tayyy/kamar/app/notice"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"log"
 	"os"
 	"os/exec"
@@ -119,8 +121,14 @@ func (wsl) Start() (keeper.Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := wslCommand(`exec "$HOME/.local/bin/kamar" worker`)
-	cmd.Stdout, cmd.Stderr = out, out
+	// With KAMAR_NOTICE_LINES the worker hands its system notifications to the app, which shows them as Kamar.
+	cmd := wslCommand(`KAMAR_NOTICE_LINES=1 exec "$HOME/.local/bin/kamar" worker`)
+	lines := &notice.Writer{W: out, Show: func(n notice.Notice) {
+		if err := notices.SendNotification(notifications.NotificationOptions{ID: n.Key, Title: n.Title, Body: n.Body}); err != nil {
+			log.Printf("showing a notification: %v", err)
+		}
+	}}
+	cmd.Stdout, cmd.Stderr = lines, out
 	if err := cmd.Start(); err != nil {
 		out.Close()
 		return nil, err

@@ -18,6 +18,9 @@ func Value(c config.Config, key string) (any, error) {
 		return short(c.Update.Hold().String()), nil
 	case "update.machine_hold":
 		return short(c.Update.ComputerHold().String()), nil
+	case "notify.webhook.secret":
+		// Whether there is one, never the secret, and nothing set_setting could save back as one.
+		return c.Notify.Webhook.Secret != "", nil
 	}
 	tree, err := treeOf(c)
 	if err != nil {
@@ -65,6 +68,10 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 			at = at[part].(map[string]any)
 		}
 		at[parts[len(parts)-1]] = value
+		if key == "notify.webhook.secret" && strings.TrimSpace(strings.Trim(string(value), `"`)) == "" {
+			// Set on its own, an empty secret is taken away rather than kept.
+			at["remove_secret"] = true
+		}
 		body[parts[0]] = tree[parts[0]]
 	}
 	raw, err := json.Marshal(body)
