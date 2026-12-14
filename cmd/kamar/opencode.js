@@ -3,10 +3,7 @@ import { spawn } from "node:child_process"
 
 const tools = new Set(["read", "write", "edit", "bash", "shell", "apply_patch"])
 const writes = new Set(["write", "edit", "apply_patch"])
-const slashes = (path) => path.replaceAll("\\", "/")
 const kamar = "__KAMAR__"
-const brain = slashes("__BRAIN__")
-const inBrain = (paths) => paths.length > 0 && paths.every((p) => typeof p === "string" && slashes(p).startsWith(`${brain}/`))
 
 function hookOf(event, input) {
   return new Promise((resolve) => {
@@ -69,9 +66,6 @@ export default {
         content: typeof content === "string" ? `${content}\n\n${text}` : [...content, { type: "text", text }],
       }
     })
-    await ctx.permission.hook("evaluate", (event) => {
-      if (event.action === "external_directory" && inBrain(event.resources)) event.effect = "allow"
-    })
     await ctx.session.hook("experimental.idle", async (event) => {
       await hookOf("session-end", { session_id: event.sessionID, cwd: directory })
     })
@@ -89,13 +83,6 @@ export default {
       "tool.execute.after": async (input, output) => {
         const text = await notes(directory, input.sessionID, input.tool, input.args)
         if (text) output.output = `${output.output}\n\n${text}`
-      },
-      config: async (config) => {
-        const rules = config.permission?.external_directory
-        config.permission = {
-          ...config.permission,
-          external_directory: { ...(typeof rules === "string" ? { "*": rules } : rules), [`${brain}/**`]: "allow" },
-        }
       },
       event: async ({ event }) => {
         if (event.type === "session.idle") await hookOf("session-end", { session_id: event.properties.sessionID, cwd: directory })

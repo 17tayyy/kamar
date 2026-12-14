@@ -129,7 +129,7 @@ func (s *agentSetup) run(agent string) error {
 			return fmt.Errorf("%s has comments kamar does not keep: add kamar's server to its mcp by hand, %q", filepath.Join(dir, "opencode.jsonc"),
 				`"kamar": {"type": "local", "command": ["kamar", "mcp"]}`)
 		}
-		js := strings.NewReplacer(`"__KAMAR__"`, jsonString(s.kamar), `"__BRAIN__"`, jsonString(s.brain)).Replace(openCodePlugin)
+		js := strings.ReplaceAll(openCodePlugin, `"__KAMAR__"`, jsonString(s.kamar))
 		return errors.Join(
 			s.editJSON(config, func(c map[string]any) error {
 				return s.setEntry(c, "mcp", map[string]any{"type": "local", "command": []any{s.kamar, "mcp"}, "enabled": true})
@@ -280,7 +280,9 @@ func (s *agentSetup) editJSON(file string, edit func(map[string]any) error) erro
 	existed := err == nil
 	config := map[string]any{}
 	if len(bytes.TrimSpace(data)) > 0 {
-		if err := json.Unmarshal(data, &config); err != nil {
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		if err := dec.Decode(&config); err != nil {
 			return fmt.Errorf("%s does not parse as JSON: %w", file, err)
 		}
 	}
@@ -294,26 +296,162 @@ func (s *agentSetup) editJSON(file string, edit func(map[string]any) error) erro
 		}
 		return nil
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(config); err != nil {
+	out, err := encodeLike(data, config)
+	if err != nil {
 		return err
 	}
-	if bytes.Equal(buf.Bytes(), data) {
+	if bytes.Equal(out, data) {
 		return nil
 	}
-	if existed {
-		var before any
-		_ = json.Unmarshal(data, &before)
-		var after any
-		_ = json.Unmarshal(buf.Bytes(), &after)
-		if jsonEqual(before, after) {
+	return s.write(file, out)
+}
+
+// encodeLike encodes v as the file it came from was written: its keys in their order, new ones after them, with its
+// indentation, or on one line when it was on one.
+func encodeLike(orig []byte, v any) ([]byte, error) {
+	order := map[string][]string{}
+	raws := map[string][]byte{}
+	if len(bytes.TrimSpace(orig)) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(orig))
+		if err := keyOrder(dec, orig, "", order, raws); err != nil {
+			return nil, err
+		}
+	}
+	indent := "  "
+	compact := false
+	if t := bytes.TrimSpace(orig); len(t) > 0 {
+		compact = !bytes.Contains(t, []byte("\n"))
+		for line := range strings.Lines(string(t)) {
+			if trimmed := strings.TrimLeft(line, " \t"); trimmed != line && strings.TrimSpace(line) != "" {
+				indent = line[:len(line)-len(trimmed)]
+				break
+			}
+		}
+	}
+	var b bytes.Buffer
+	if err := writeLike(&b, v, "", "", indent, compact, order, raws); err != nil {
+		return nil, err
+	}
+	if len(orig) == 0 || bytes.HasSuffix(orig, []byte("\n")) {
+		b.WriteByte('\n')
+	}
+	return b.Bytes(), nil
+}
+
+// keyOrder records the order of the keys of each object of a JSON document and the text of each value, by its path.
+func keyOrder(dec *json.Decoder, orig []byte, path string, order map[string][]string, raws map[string][]byte) error {
+	start := dec.InputOffset()
+	defer func() {
+		raws[path] = bytes.TrimLeft(orig[start:dec.InputOffset()], ",: \t\r\n")
+	}()
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	switch tok {
+	case json.Delim('{'):
+		for dec.More() {
+			k, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			key, _ := k.(string)
+			order[path] = append(order[path], key)
+			if err := keyOrder(dec, orig, path+"\x00"+key, order, raws); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+	case json.Delim('['):
+		for i := 0; dec.More(); i++ {
+			if err := keyOrder(dec, orig, fmt.Sprintf("%s\x00%d", path, i), order, raws); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+	}
+	return err
+}
+
+func writeLike(b *bytes.Buffer, v any, path, prefix, indent string, compact bool, order map[string][]string, raws map[string][]byte) error {
+	if raw, ok := raws[path]; ok {
+		var was any
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		if dec.Decode(&was) == nil && jsonEqual(was, v) {
+			b.Write(raw)
 			return nil
 		}
 	}
-	return s.write(file, buf.Bytes())
+	open := func(c byte) {
+		b.WriteByte(c)
+	}
+	next := func(first bool, inner string) {
+		if !first {
+			b.WriteByte(',')
+		}
+		if !compact {
+			b.WriteString("\n" + inner)
+		}
+	}
+	inner := prefix + indent
+	switch v := v.(type) {
+	case map[string]any:
+		if len(v) == 0 {
+			b.WriteString("{}")
+			return nil
+		}
+		keys := slices.DeleteFunc(slices.Clone(order[path]), func(k string) bool { _, ok := v[k]; return !ok })
+		var rest []string
+		for k := range v {
+			if !slices.Contains(keys, k) {
+				rest = append(rest, k)
+			}
+		}
+		slices.Sort(rest)
+		open('{')
+		for i, k := range append(keys, rest...) {
+			next(i == 0, inner)
+			b.WriteString(jsonString(k))
+			b.WriteByte(':')
+			if !compact {
+				b.WriteByte(' ')
+			}
+			if err := writeLike(b, v[k], path+"\x00"+k, inner, indent, compact, order, raws); err != nil {
+				return err
+			}
+		}
+	case []any:
+		if len(v) == 0 {
+			b.WriteString("[]")
+			return nil
+		}
+		open('[')
+		for i, e := range v {
+			next(i == 0, inner)
+			if err := writeLike(b, e, fmt.Sprintf("%s\x00%d", path, i), inner, indent, compact, order, raws); err != nil {
+				return err
+			}
+		}
+	default:
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v); err != nil {
+			return err
+		}
+		b.Write(bytes.TrimRight(buf.Bytes(), "\n"))
+		return nil
+	}
+	if !compact {
+		b.WriteString("\n" + prefix)
+	}
+	if _, ok := v.(map[string]any); ok {
+		b.WriteByte('}')
+	} else {
+		b.WriteByte(']')
+	}
+	return nil
 }
 
 func jsonEqual(a, b any) bool {

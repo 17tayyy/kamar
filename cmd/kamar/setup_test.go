@@ -72,11 +72,7 @@ func checkRoundTrip(t *testing.T, home, agent string, check func(files map[strin
 	runSetup(t, home, agent, true)
 	after := setupFiles(t, home)
 	for name, data := range before {
-		if strings.HasSuffix(name, ".json") {
-			if !jsonEqual(jsonOf(t, data), jsonOf(t, after[name])) {
-				t.Errorf("--remove left %s as\n%s\nnot\n%s", name, after[name], data)
-			}
-		} else if after[name] != data {
+		if after[name] != data {
 			t.Errorf("--remove left %s as\n%s\nnot\n%s", name, after[name], data)
 		}
 	}
@@ -134,7 +130,7 @@ func TestSetupCodex(t *testing.T) {
 func TestSetupCursor(t *testing.T) {
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, ".cursor", "mcp.json"), `{"mcpServers":{"docs":{"command":"docs-server"}}}`)
-	writeFile(t, filepath.Join(home, ".cursor", "hooks.json"), `{"version":1,"hooks":{"preToolUse":[{"command":"guard.sh","matcher":"Shell"}]}}`)
+	writeFile(t, filepath.Join(home, ".cursor", "hooks.json"), "{\n    \"version\": 1,\n    \"hooks\": {\n        \"preToolUse\": [\n            {\"command\": \"guard.sh\", \"matcher\": \"Shell\", \"timeout\": 2.5}\n        ]\n    }\n}\n")
 	checkRoundTrip(t, home, "cursor", func(files map[string]string) {
 		mcp := jsonOf(t, files[".cursor/mcp.json"])["mcpServers"].(map[string]any)
 		if mcp["docs"] == nil || mcp["kamar"] == nil {
