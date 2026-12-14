@@ -11596,6 +11596,11 @@ button.ib-proof:hover {
     padding: 0 12px;
   }
 
+  .tk-page .md th,
+  .tk-page .md td {
+    padding: 8px 6px;
+  }
+
   .tk-sum {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
@@ -11664,9 +11669,17 @@ button.ib-proof:hover {
   width: 100%;
 }
 
-.tk-page .md td code,
-.tk-page .md td a {
+.tk-page .md th,
+.tk-page .md td {
   overflow-wrap: anywhere;
+}
+
+/* Cells break anywhere, which lets the table fit a phone; this keeps a short word of a narrow column whole. */
+.tk-page .md th::before,
+.tk-page .md td::before {
+  content: "";
+  display: block;
+  width: 3.5em;
 }
 
 .tk-page .md th {
