@@ -65,11 +65,11 @@ func TestATaskIsFollowedByTheSessionThatQueuesIt(t *testing.T) {
 		t.Errorf("a server for one session: %v", got)
 	}
 	s.Session = ""
-	callOK(t, s, "add_task", `{"repo":"api","task":"Add a metric"}`, &added)
+	asOK(t, s, "", "add_task", `{"repo":"api","task":"Add a metric"}`, &added)
 	if got, _ := s.Store.Followers(added.ID); len(got) != 0 {
-		t.Errorf("a task queued outside Claude Code is followed by %v", got)
+		t.Errorf("a task queued outside any session is followed by %v", got)
 	}
-	if text, failed := call(t, s, "follow", `{"all":true}`); !failed || !strings.Contains(text, "not a Claude Code session") {
+	if text, failed := as(t, s, "", "follow", `{"all":true}`); !failed || !strings.Contains(text, "names no session") {
 		t.Errorf("following outside a session = %q", text)
 	}
 }

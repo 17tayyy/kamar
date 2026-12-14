@@ -61,7 +61,7 @@ func TestTheServerKnowsTheClaudeCodeSessionThatQueuesATask(t *testing.T) {
 		t.Errorf("the sessions that follow it = %v", got)
 	}
 	_, body = k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"following","arguments":{}}}`)
-	if !strings.Contains(body, "not a Claude Code session") {
+	if !strings.Contains(body, "names no session") {
 		t.Errorf("following without a session = %s", body)
 	}
 }

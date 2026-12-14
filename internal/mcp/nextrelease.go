@@ -101,14 +101,15 @@ func (s *Server) stopper(ctx context.Context, reason string) store.Stop {
 	return store.Stop{By: store.StopBySession, Name: s.session(ctx), Machine: machine, Reason: reason}
 }
 
-// actor is who a request comes from, or errNoSession when it is neither the user nor a session.
+// actor is who a request comes from, or errNoSession when it is neither the user nor a session the agent names: one
+// of a connection's own ends with it, and could hold a release nobody can drop again.
 func (s *Server) actor(ctx context.Context) (store.Actor, error) {
 	machine, _ := ctx.Value(machineKey{}).(string)
 	if user, _ := ctx.Value(userKey{}).(bool); user {
 		return store.Actor{User: true, Machine: machine}, nil
 	}
 	session := s.session(ctx)
-	if session == "" {
+	if session == "" || ofConnection(session) {
 		return store.Actor{}, errNoSession
 	}
 	return store.Actor{Session: session, Machine: machine}, nil

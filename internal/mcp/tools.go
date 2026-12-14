@@ -39,7 +39,9 @@ type tool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations"`
 	scoped      bool
-	run         func(ctx context.Context, s *Server, args json.RawMessage) (any, error)
+	// sessioned tools take the agent's own session's id in session, ahead of the one the connection has.
+	sessioned bool
+	run       func(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 }
 
 func object(required []string, props map[string]any) map[string]any {
@@ -85,7 +87,9 @@ const (
 	limitArg = "How many to list at most."
 	projArg  = "Only the work of this project, one of the names the status lists for the repositories."
 
-	followedArg = "Only the tasks this Claude Code session queued or follows."
+	followedArg = "Only the tasks this session queued or follows."
+	sessionArg  = "This session's own id, when the agent knows one; without it, kamar knows the session by the one this " +
+		"connection has, such as Claude Code's CLAUDE_CODE_SESSION_ID."
 
 	startArg = "How it starts from the backlog: manual, when the user starts it, as by default; or auto, on its own once " +
 		"the factory works alone, the tasks it goes after are in and there is room for it."
@@ -207,8 +211,8 @@ var tools = []tool{
 	{
 		Name:  "follow",
 		Title: "Follow tasks in this session",
-		Description: "Have this Claude Code session follow a task, the tasks of an issue, of a repository or of a project, " +
-			"or all of them, so that kamar watch tells it when one ends, waits for the user or stops. A session follows the " +
+		Description: "Have this session follow a task, the tasks of an issue, of a repository or of a project, " +
+			"or all of them, so that it hears when one ends, waits for the user or stops. A session follows the " +
 			"tasks it queues already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
 		Annotations: idempotent,
@@ -217,7 +221,7 @@ var tools = []tool{
 	{
 		Name:  "unfollow",
 		Title: "Stop following tasks in this session",
-		Description: "Have this Claude Code session stop following what follow or add_task had it follow: a task, an issue, " +
+		Description: "Have this session stop following what follow or add_task had it follow: a task, an issue, " +
 			"a repository, a project or all. A task unfollowed stays out even when the session follows its repository. " +
 			"Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
@@ -227,7 +231,7 @@ var tools = []tool{
 	{
 		Name:        "following",
 		Title:       "What this session follows",
-		Description: "What this Claude Code session follows: the tasks it queued or follows, and the issues, repositories and projects whose tasks it follows.",
+		Description: "What this session follows: the tasks it queued or follows, and the issues, repositories and projects whose tasks it follows.",
 		InputSchema: object(nil, map[string]any{}),
 		Annotations: readOnly,
 		run:         following,
