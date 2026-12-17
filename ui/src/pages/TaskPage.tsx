@@ -1144,7 +1144,19 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
     </Button>
   );
   const asked =
-    task.can_go_on && changes ? <Reply task={task} placeholder={t("goOn.donePlaceholder")} label={t("goOn.doneSend")} focus onCancel={() => setChanges(false)} /> : undefined;
+    task.can_go_on && changes ? (
+      <Reply
+        task={task}
+        placeholder={t("goOn.donePlaceholder")}
+        label={t("goOn.doneSend")}
+        focus
+        onCancel={() => setChanges(false)}
+        onLeave={() => {
+          setChanges(false);
+          return () => setChanges(true);
+        }}
+      />
+    ) : undefined;
   const band = { facts, below: asked };
 
   switch (task.state) {

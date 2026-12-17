@@ -203,6 +203,26 @@ for (const decision of [undefined, { question: "Which?", options: [{ option: 1, 
     }
   });
 
+test("the box to ask for changes is closed once they are made, and open again when kamar does not take them", async () => {
+  let took = false;
+  answers = (path) => {
+    if (path === "/tasks/t1/answer") return took ? {} : 502;
+    return path === "/tasks/t1" ? { ...task("t1", "done", { started: "2026-01-01T10:00:00Z", ended: "2026-01-01T11:00:00Z" }), asked: "Task t1", can_go_on: true } : work(path);
+  };
+  const box = () => document.querySelector("textarea");
+  await show(<pages.TaskPage id="t1" />);
+  await press("Ask for changes");
+  await type(box()!, "Shorter");
+  await press("Ask for changes");
+  await again();
+  expect(box()!.value).toBe("Shorter");
+  took = true;
+  await press("Ask for changes");
+  await again();
+  expect(document.body.textContent).toContain("Ask for changes");
+  expect(box()).toBeNull();
+});
+
 test("Stop can be pressed again in a row when kamar did not stop its task", async () => {
   const { StopTask } = await import("~/components/work/StopTask");
   localStorage.setItem("kamar.tasks.view", "list");
