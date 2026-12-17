@@ -608,6 +608,7 @@ const en = {
   "move.endedAnyPublished":
     "Its next round runs on the first computer that can take it. If that is another one, a new agent goes on from its published branch. What it has not published stays where it is now.",
   "move.unpublished": "Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: {from}.",
+  "move.unpublishedBack": "Nothing of it is published, so on {name} it goes on from what it did there before; what it did since stays on: {from}.",
   "places.title": "Order and repositories",
   "places.desc": "A task on “any computer” goes to the first of this order that is on, has room and takes its repository. No computer runs tasks of a repository it does not take.",
   "places.all": "Every repository",
@@ -3485,6 +3486,7 @@ const es: Record<Key, string> = {
   "move.endedAnyPublished":
     "Su siguiente ronda corre en el primer ordenador que pueda cogerla. Si es otro, un agente nuevo sigue desde su rama publicada. Lo que no haya publicado se queda donde está ahora.",
   "move.unpublished": "No tiene nada publicado, así que en otro ordenador empieza desde el principio; lo que lleva hecho se queda en: {from}.",
+  "move.unpublishedBack": "No tiene nada publicado, así que en {name} sigue desde lo que hizo allí antes; lo que ha hecho después se queda en: {from}.",
   "places.title": "Orden y repos",
   "places.desc":
     "Una tarea en «cualquier ordenador» la coge el primero de este orden que esté encendido, tenga hueco y coja su repo. Ningún ordenador corre tareas de un repo que no coge.",

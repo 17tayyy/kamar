@@ -402,6 +402,12 @@ test("where a task runs is changed from its page, at once, and it says what that
   await press(option("laptop"));
   const dialog = () => document.querySelector('[role="dialog"]')!;
   expect(dialog().textContent).toContain("Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: desk.");
+  const whole = line;
+  line = { ...line, rounds: [{ number: 1, machine: "laptop" }] } as typeof line;
+  await again();
+  expect(dialog().textContent).toContain("on laptop it goes on from what it did there before; what it did since stays on: desk.");
+  line = whole;
+  await again();
   await press(option("Any computer"));
   await press(button("Change", dialog()));
   expect(sent).toEqual([{ machine: "any", stop: false }]);

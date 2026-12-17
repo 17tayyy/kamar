@@ -244,7 +244,7 @@ var tools = []tool{
 		Description: "Change where a task runs, at any moment before its work is in. One in the backlog or the queue just waits " +
 			"there. One that runs is stopped and goes back to the queue on the new computer; with \"any\" it is not stopped, and " +
 			"its next round may run on another. One that waits for the user, or ended, has its next round there. On a new " +
-			"computer the task goes on with a new agent from its published branch, or starts anew when nothing was published: " +
+			"computer the task goes on with a new agent from its published branch, or, when nothing was published, from what it did there before or anew: " +
 			"what it left unpublished stays on the computer before. Only when the user asks.",
 		InputSchema: object([]string{"id", "machine"}, map[string]any{
 			"id":      str(taskArg),
@@ -1776,7 +1776,7 @@ func workedOn(t store.Task) string {
 }
 
 // startsAnew says, for a task that worked on another computer than machine, where it is to run now, and published
-// nothing, that it starts from the beginning there.
+// nothing, that it starts from the beginning there, or from what it did there before.
 func startsAnew(t store.Task, machine string) string {
 	had := workedOn(t)
 	if t.PRURL != "" || had == "" || had == store.MachineKey(machine) {
@@ -1787,6 +1787,9 @@ func startsAnew(t store.Task, machine string) string {
 	}
 	if machine == store.AnyMachine {
 		return ", from the start if that is not " + had + ", as nothing of it is published"
+	}
+	if r, ok := report(t); ok && slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Machine == store.MachineKey(machine) }) {
+		return ", from what it did there before, as nothing of it is published: what it did since stays on " + had
 	}
 	return ", from the start, as nothing of it is published: what it did so far stays on " + had
 }

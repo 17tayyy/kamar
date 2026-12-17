@@ -111,6 +111,21 @@ func TestMovingATaskSaysWhenItStartsFromTheBeginning(t *testing.T) {
 	if note := set("desk"); strings.Contains(note, "from the start") {
 		t.Errorf("queued, back to the one that has its work: %q", note)
 	}
+
+	// Once another computer worked on it, going back is not starting from nothing.
+	set("laptop")
+	if _, ok, err := s.Store.ClaimFor("laptop", devices["laptop"]); !ok || err != nil {
+		t.Fatalf("laptop took nothing: %v", err)
+	}
+	data, _ = json.Marshal(factory.Report{Machine: "laptop", Worktree: repo.Worktree{Dir: "/w/" + task.ID, Branch: "kamar/" + task.ID},
+		NewAgent: &factory.NewAgent{After: 1}, Rounds: []factory.Round{{Number: 1, Machine: "desk", Agent: agent.Result{SessionID: "s-1"}},
+			{Number: 2, Machine: "laptop", Agent: agent.Result{SessionID: "s-2"}}}})
+	if err := s.Store.Finish(task.ID, store.Done, data, ""); err != nil {
+		t.Fatal(err)
+	}
+	if note := set("desk"); !strings.Contains(note, "from what it did there before") || !strings.Contains(note, "stays on laptop") {
+		t.Errorf("done on laptop, back to desk: %q", note)
+	}
 }
 
 func TestTheSessionOfAMovedTaskIsWhereItRan(t *testing.T) {

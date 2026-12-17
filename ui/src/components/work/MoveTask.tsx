@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { act, onTasks } from "~/data/act";
 import { api, useData } from "~/data/api";
-import type { TaskLine } from "~/data/work";
+import type { TaskLine, TaskView } from "~/data/work";
 import { t } from "~/i18n";
 import { useEscape } from "~/lib/escape";
 import { Button } from "~/components/ui/button";
@@ -41,11 +41,13 @@ export function MoveTask() {
 }
 
 // effect says what changing the computer of a task to another does, as it is now.
-function effect(task: TaskLine, to: string): string {
+function effect(task: TaskLine & Partial<Pick<TaskView, "rounds">>, to: string): string {
   const name = placeName(to);
   const any = to === anyMachine;
   const worked = task.worked_on === "server" ? "" : task.worked_on;
-  const unpublished = task.pr || worked === undefined || worked === to ? "" : " " + t("move.unpublished", { from: placeName(worked) });
+  // The computer it goes back to still has what it did there.
+  const before = task.rounds?.some((r) => r.machine === (to || "server"));
+  const unpublished = task.pr || worked === undefined || worked === to ? "" : " " + t(before ? "move.unpublishedBack" : "move.unpublished", { name, from: placeName(worked) });
   switch (task.state) {
     case "backlog":
     case "queued":
@@ -70,7 +72,7 @@ function movedTo(task: TaskLine, to: string): TaskLine {
 
 function Dialog({ task: opened }: { task: TaskLine }) {
   // What changing it does depends on what the task does now, which may have changed since the dialog opened.
-  const task = useData<TaskLine>("/tasks/" + opened.id).data ?? opened;
+  const task = useData<TaskView>("/tasks/" + opened.id).data ?? opened;
   const now = task.next_machine ? (task.next_machine === "server" ? "" : task.next_machine) : task.machine || "";
   const [to, setTo] = useState(now);
   const stops = task.state === "running" && to !== anyMachine && to !== now;

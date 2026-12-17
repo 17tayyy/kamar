@@ -249,6 +249,7 @@ export const en = {
   "move.endedAnyPublished":
     "Its next round runs on the first computer that can take it. If that is another one, a new agent goes on from its published branch. What it has not published stays where it is now.",
   "move.unpublished": "Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: {from}.",
+  "move.unpublishedBack": "Nothing of it is published, so on {name} it goes on from what it did there before; what it did since stays on: {from}.",
   "prop.machine": "Runs on",
   "pull.noRisks": "no risks",
   "pull.newRisks": "{n} new risks",
@@ -1354,6 +1355,7 @@ export const es: Record<keyof typeof en, string> = {
   "move.endedAnyPublished":
     "Su siguiente ronda corre en el primer ordenador que pueda cogerla. Si es otro, un agente nuevo sigue desde su rama publicada. Lo que no haya publicado se queda donde está ahora.",
   "move.unpublished": "No tiene nada publicado, así que en otro ordenador empieza desde el principio; lo que lleva hecho se queda en: {from}.",
+  "move.unpublishedBack": "No tiene nada publicado, así que en {name} sigue desde lo que hizo allí antes; lo que ha hecho después se queda en: {from}.",
   "prop.machine": "Se ejecuta en",
   "pull.noRisks": "sin riesgos",
   "pull.newRisks": "{n} riesgos nuevos",
