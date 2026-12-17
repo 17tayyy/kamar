@@ -6,7 +6,6 @@ import {
   CircleCheck,
   CircleMinus,
   CircleX,
-  Cloud,
   Copy,
   ExternalLink,
   FileText,
@@ -19,7 +18,6 @@ import {
   ListChecks,
   Loader,
   MessageCircleQuestionMark,
-  Monitor,
   MonitorCheck,
   MoreHorizontal,
   Pencil,
@@ -37,7 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, changed, useData, type Finding, type Machine, type PullView, type Risk, type Round, type TaskView } from "../api";
+import { api, changed, useData, type Finding, type Machine, type Place, type PullView, type Risk, type Round, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { Chip, type Tone } from "../components/Chip";
 import { DoneWhen } from "../components/DoneWhen";
@@ -46,7 +44,8 @@ import { Findings } from "../components/Findings";
 import { Clamp } from "../components/Fold";
 import { GoOn, Reply } from "../components/GoOn";
 import { LearnedNotes } from "../components/Learned";
-import { MachinePicker } from "../components/MachinePicker";
+import { anyMachine, MachinePicker, PlaceIcon, placeName, useHome } from "../components/MachinePicker";
+import { movable, moveTask } from "../components/MoveTask";
 import { Markdown } from "../components/Markdown";
 import { copyLink, Menu } from "../components/Menu";
 import { Proofs } from "../components/Proofs";
@@ -1343,18 +1342,34 @@ function Band({
 // Where says what runs a task: kamar's server, or one of the user's computers, and that a queued task waits for that
 // computer while it is off.
 function Where({ task }: { task: TaskView }) {
-  const { data: machines } = useData<Machine[]>(task.machine ? "/machines" : null);
-  if (!task.machine)
-    return (
-      <span className="inline">
-        <Cloud size={13} className="faint" /> {t("where.server")}
-      </span>
-    );
-  const m = machines?.find((x) => x.name === task.machine);
+  const { data: machines } = useData<Machine[]>("/machines");
+  const { data: places } = useData<Place[]>("/machines/places");
+  const machine = task.machine || "";
+  const m = machines?.find((x) => x.name === machine);
+  const names = places?.find((p) => p.name === (machine || "server"))?.names;
+  const waits =
+    task.state !== "queued"
+      ? ""
+      : machine === anyMachine
+        ? t("where.waitingForAny")
+        : names && !names.includes(task.repo)
+          ? t("where.notItsRepo", { name: placeName(machine) })
+          : m && !m.online
+            ? t("where.waitingFor", { name: machine })
+            : "";
+  const next = task.next_machine && t(task.moving ? "where.moving" : "where.next", { name: placeName(task.next_machine) });
   return (
-    <span className="inline">
-      <Monitor size={13} className="faint" /> <span className="strong">{task.machine}</span>
-      {task.state === "queued" && m && !m.online && <span className="faint"> · {t("where.waitingFor", { name: task.machine })}</span>}
+    <span className="inline tk-place">
+      <span className="faint inline">
+        <PlaceIcon machine={machine} size={13} />
+      </span>
+      <span className={machine ? "strong" : ""}>{placeName(machine)}</span>
+      {(next || waits) && <span className="faint"> · {next || waits}</span>}
+      {movable(task) && !!machines?.length && (
+        <button className="btn quiet tk-move" onClick={() => moveTask(task)}>
+          {t("move.change")}
+        </button>
+      )}
     </span>
   );
 }
@@ -1363,10 +1378,10 @@ function Where({ task }: { task: TaskView }) {
 // or drop it.
 function StartTask({ task, facts }: { task: TaskView; facts: ReactNode }) {
   const { data: machines } = useData<Machine[]>("/machines");
-  const { data: me } = useData<{ machine?: string }>("/me");
   const [where, setWhere] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const machine = where ?? task.machine ?? me?.machine ?? "";
+  const home = useHome(task.repo);
+  const machine = where ?? task.machine ?? (task.placed ? "" : home);
   async function start() {
     setBusy(true);
     try {
@@ -1397,7 +1412,7 @@ function StartTask({ task, facts }: { task: TaskView; facts: ReactNode }) {
       </button>
       {machines && machines.length > 0 && (
         <div className="start-where">
-          <MachinePicker value={machine} onChange={setWhere} />
+          <MachinePicker value={machine} onChange={setWhere} repo={task.repo} />
         </div>
       )}
       <button className="btn primary" disabled={busy} onClick={start}>
