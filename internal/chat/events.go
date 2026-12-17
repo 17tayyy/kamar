@@ -111,6 +111,9 @@ type Read struct {
 	Events    []Event
 	SessionID string
 	Model     string
+	// Starts says a turn starts: Claude Code says so first in each, also in one it starts by itself, as when a command it
+	// left in the background ends.
+	Starts bool
 	// Title is the one Claude Code gave the conversation, when the line gives it.
 	Title string
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
@@ -168,7 +171,7 @@ func (rd *Reader) Line(line []byte) Read {
 		r.Tidied = true
 	case "system":
 		if head.Subtype == "init" {
-			r.SessionID, r.Model = head.SessionID, head.Model
+			r.Starts, r.SessionID, r.Model = true, head.SessionID, head.Model
 		}
 		if strings.Contains(head.Subtype, "title") && strings.TrimSpace(head.Title) != "" {
 			r.Title = strings.TrimSpace(head.Title)

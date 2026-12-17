@@ -187,6 +187,12 @@ func fetch(ctx context.Context, dir, branch string) {
 	_ = cmd.Run()
 }
 
+// changes are the files of the worktree at dir that are not as committed, one a line, whatever the user's git is set to
+// show: a new folder's, one by one, and those of a submodule too.
+func changes(ctx context.Context, dir string) (string, error) {
+	return gitOut(ctx, dir, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+}
+
 // held is what the worktree of the conversation id on the repository at source holds, and the repository it is of;
 // false when it has no worktree here.
 func held(ctx context.Context, data, id, source string) (l Left, from string, ok bool, err error) {
@@ -197,7 +203,7 @@ func held(ctx context.Context, data, id, source string) (l Left, from string, ok
 	if from = source; !isFolder(source) {
 		from = repo.CloneDir(data, source)
 	}
-	out, err := gitOut(ctx, l.Dir, "status", "--porcelain")
+	out, err := changes(ctx, l.Dir)
 	if err != nil {
 		return l, from, true, err
 	}
@@ -257,6 +263,8 @@ func (h *Host) Tidy(id, source string) {
 	defer cancel()
 	l, _, ok, err := held(ctx, h.Data, id, source)
 	if !ok {
+		// Its folder may have gone and not its branch, when kamar stopped in between.
+		_ = removeWorktree(h.Data, id, source)
 		return
 	}
 	if err == nil && !l.Any() {
@@ -292,7 +300,7 @@ func removeWorktree(data, id, source string) error {
 	}
 	dir, from := worktreeDir(data, id), source
 	if isFolder(source) {
-		if !isWorktree(dir) {
+		if !isWorktree(dir) && !(repo.Clone{Dir: source}).Has(context.Background(), "refs/heads/"+Branch(id)) {
 			return nil
 		}
 	} else if from = repo.CloneDir(data, source); !isWorktree(from) {
@@ -304,7 +312,7 @@ func removeWorktree(data, id, source string) error {
 		defer cancel()
 		if isWorktree(dir) {
 			var out string
-			if out, err = gitOut(ctx, dir, "status", "--porcelain"); err != nil || out != "" {
+			if out, err = changes(ctx, dir); err != nil || out != "" {
 				return
 			}
 			var loose int

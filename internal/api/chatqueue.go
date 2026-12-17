@@ -289,25 +289,56 @@ func (s *Server) sendQueuedNow(w http.ResponseWriter, r *http.Request) {
 // the user's, and otherwise say what it holds. One in a turn waits for it to end, and one on a computer, for the computer
 // to take it. The caller holds the conversation's lock, so that no turn starts in between.
 func (s *Server) tidyChat(id string) {
+	if tidy := s.orderTidy(id); tidy != nil {
+		go tidy()
+	}
+}
+
+// orderTidy is tidyChat, but that on kamar's server it returns what tidies the worktree, for the caller to run once it
+// let go of the lock.
+func (s *Server) orderTidy(id string) func() {
 	c, err := s.Store.GetChat(id)
 	if err != nil || !c.Worktree || !c.Archived || c.State.InTurn() {
-		return
+		return nil
 	}
 	if c.Machine == "" {
-		if h := s.chatHost(); h != nil {
-			s.countTidies(id, 1)
-			go h.Tidy(id, c.Repo)
+		h := s.chatHost()
+		if h == nil {
+			return nil
 		}
-		return
+		s.countTidies(id, 1)
+		return func() { h.Tidy(id, c.Repo) }
 	}
 	_ = s.dropTidy(id)
 	data, _ := json.Marshal(map[string]string{"repo": c.Repo})
 	s.countTidies(id, 1)
 	if err := s.Store.QueueChatCommand(id, c.Device, "tidy", data); err != nil {
 		s.countTidies(id, -1)
-		return
+		return nil
 	}
 	s.wakeWorker(c.Device)
+	return nil
+}
+
+// tidyLeft tidies the worktrees of the archived conversations of kamar's server that it stopped before it had, one at a
+// time.
+func (s *Server) tidyLeft() {
+	cs, err := s.Store.ChatsToTidy()
+	if err != nil {
+		log.Printf("the worktrees of the archived conversations: %v", err)
+		return
+	}
+	for _, c := range cs {
+		if s.ctx != nil && s.ctx.Err() != nil {
+			return
+		}
+		unlock := s.lockChat(c.ID)
+		tidy := s.orderTidy(c.ID)
+		unlock()
+		if tidy != nil {
+			tidy()
+		}
+	}
 }
 
 // tidies is how many orders to tidy a conversation's worktree are not over, and when the latest was given.

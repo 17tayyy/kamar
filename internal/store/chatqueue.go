@@ -82,6 +82,12 @@ func (s *Store) SetQueuedNow(chat string, id int64) error {
 	return affected(res, err, ErrNotQueued)
 }
 
+// UnsetQueuedNow has no message go before the others of the conversation's queue.
+func (s *Store) UnsetQueuedNow(chat string) error {
+	_, err := s.db.Exec(`UPDATE chat_queue SET now = 0 WHERE chat = ?`, chat)
+	return err
+}
+
 // Unqueue takes the message id out of its conversation's queue.
 func (s *Store) Unqueue(chat string, id int64) error {
 	res, err := s.db.Exec(`DELETE FROM chat_queue WHERE chat = ? AND id = ?`, chat, id)
@@ -104,6 +110,12 @@ func (s *Store) MoveChatQueue(from, to string) error {
 func (s *Store) HoldChatQueue(chat string, held bool) error {
 	_, err := s.db.Exec(`UPDATE chats SET queue_held = ? WHERE id = ?`, held, chat)
 	return err
+}
+
+// ChatsToTidy are the archived conversations of kamar's server, in no turn, whose worktree nobody said what it holds:
+// it went, or kamar stopped before it looked.
+func (s *Store) ChatsToTidy() ([]ClaudeChat, error) {
+	return s.chats(`SELECT `+chatColumns+` FROM chats WHERE machine = '' AND archived = 1 AND worktree = 1 AND worktree_left = '' AND state = ? ORDER BY id`, ChatIdle)
 }
 
 // ChatsToGoOn are the conversations in no turn whose queue waits for nothing but a place to run.

@@ -191,6 +191,16 @@ func (s *Store) SetChatState(id string, state ChatState) (bool, error) {
 	return n > 0, err
 }
 
+// StartChatTurn has the conversation answer when it was idle, and says whether it was.
+func (s *Store) StartChatTurn(id string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE chats SET state = ?, updated_at = ? WHERE id = ? AND state = ?`, ChatAnswering, nano(time.Now()), id, ChatIdle)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // SetChatRunning keeps whether the conversation's Claude Code runs.
 func (s *Store) SetChatRunning(id string, running bool) error {
 	return s.updateChat(id, `running = ?`, running)

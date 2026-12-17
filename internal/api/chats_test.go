@@ -66,8 +66,10 @@ func (k *kit) waitChat(id, what string, ok func(store.ClaudeChat, []chat.Event) 
 	k.t.Helper()
 	var evs []chat.Event
 	chattest.Eventually(k.t, what, func() bool {
+		// Its state first: an event is kept before the state it brings.
+		c := k.chatState(id)
 		evs = k.chatEventsOf(id)
-		return ok(k.chatState(id), evs)
+		return ok(c, evs)
 	})
 	return evs
 }

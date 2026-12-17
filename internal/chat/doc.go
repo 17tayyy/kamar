@@ -7,8 +7,9 @@
 // names in its provider. Today that is only claude, the official claude binary in stream-json, which Reader reads; the
 // next provider brings a reader of its own lines into the same events, and the apps and the store do not change.
 //
-// A conversation is a list of turns. A turn starts with a user event and ends with a turn_end, whose stop says why, in
-// the words of the Agent Client Protocol's stop reasons with failed added. In between come, in the order they happened:
+// A conversation is a list of turns. A turn starts with a user event, but for one the agent starts by itself, as when a
+// command it left in the background ends, and ends with a turn_end, whose stop says why, in the words of the Agent
+// Client Protocol's stop reasons with failed added. In between come, in the order they happened:
 //
 //	text, thinking     what the agent wrote or thought, whole (ACP: agent_message_chunk, agent_thought_chunk)
 //	tool_use           a call to a tool: tool, tool_id, tool_kind and input (ACP: tool_call)
@@ -30,10 +31,11 @@
 //
 // # Where a conversation stands
 //
-// Its state is answering while the agent is in a turn, waiting while a permission or a question of the turn waits for
-// the user, idle between turns, and closed once it takes no more messages. What the user says in the middle of a turn
-// waits in the conversation's queue and goes when the turn ends, one message a turn, in order. A turn that does not end
-// well, because it failed or the user stopped it, holds the queue until the user says something more, so that nothing
-// queued for what Claude was doing runs on top of what went wrong. What they say to an archived conversation while its
-// worktree is tidied waits there too, with the conversation idle, and goes once that is over.
+// Its state is answering while the agent is in a turn, whoever started it, waiting while a permission or a question of
+// the turn waits for the user, idle between turns, and closed once it takes no more messages. What the user says in the
+// middle of a turn waits in the conversation's queue and goes when the turn ends, one message a turn, in order. A turn
+// that does not end well, because it failed or the user stopped it, holds the queue, also a message the user had asked
+// to send now, until they say something more, so that nothing queued for what Claude was doing runs on top of what went
+// wrong. What they say to an archived conversation while its worktree is tidied waits there too, with the conversation
+// idle, and goes once that is over.
 package chat

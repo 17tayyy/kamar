@@ -156,11 +156,12 @@ func (h *Host) Start(id string, spec Spec) error {
 	return nil
 }
 
-// saw keeps whether the conversation is in a turn, or asks the user something, for it to stop only once it waits for
+// saw keeps whether the conversation is in a turn, also one Claude Code starts by itself, or asks the user something, for it to stop only once it waits for
 // the user with nothing asked.
 func (h *Host) saw(id string, r *running, line []byte) {
 	var head struct {
 		Type    string `json:"type"`
+		Subtype string `json:"subtype"`
 		Request struct {
 			Subtype string `json:"subtype"`
 		} `json:"request"`
@@ -171,6 +172,9 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch {
+	case head.Type == "system" && head.Subtype == "init":
+		r.busy = true
+		h.arm(id, r)
 	case head.Type == "result":
 		r.busy, r.asking = false, false
 		h.arm(id, r)

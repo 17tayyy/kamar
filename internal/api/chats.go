@@ -298,6 +298,12 @@ func (s *Server) chatLine(id string, line []byte) {
 	if r.Tidied {
 		s.tidyEnded(id)
 	}
+	if r.Starts {
+		// One the user's message starts is answering already: this one Claude Code started by itself.
+		if by, err := s.Store.StartChatTurn(id); err == nil && by {
+			s.chatChanged(id)
+		}
+	}
 	if r.SessionID != "" {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
@@ -835,7 +841,7 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.startChat(r.Context(), c); err != nil {
-		_ = s.Store.RemoveChat(c.ID)
+		s.forgetChat(c)
 		chatFail(w, err)
 		return
 	}
@@ -847,6 +853,16 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusCreated, s.chatOrZero(c.ID))
+}
+
+// forgetChat forgets a new conversation that could not start, with the worktree made for it on kamar's server.
+func (s *Server) forgetChat(c store.ClaudeChat) {
+	if h := s.chatHost(); c.Machine == "" && h != nil {
+		if err := h.End(c.ID, c.Repo); err != nil {
+			log.Printf("conversation %s: removing its worktree: %v", c.ID, err)
+		}
+	}
+	_ = s.Store.RemoveChat(c.ID)
 }
 
 // chatEvents are a conversation's events after seq, as the apps show them.
@@ -906,7 +922,8 @@ func (s *Server) sayChat(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusAccepted, s.chatOrZero(r.PathValue("id")))
 }
 
-// interruptChat has a conversation's Claude Code stop the turn it is in.
+// interruptChat has a conversation's Claude Code stop the turn it is in, and its queue wait, also the messages the user
+// had asked to send now.
 func (s *Server) interruptChat(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
@@ -915,6 +932,10 @@ func (s *Server) interruptChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if !c.Running || !c.State.InTurn() {
 		reply(w, http.StatusOK, map[string]any{"interrupted": false})
+		return
+	}
+	if err := s.Store.UnsetQueuedNow(c.ID); err != nil {
+		chatFail(w, err)
 		return
 	}
 	if err := s.writeChat(c, agent.InterruptLine("kamar-"+randomID())); err != nil {
@@ -1190,7 +1211,7 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.startChat(r.Context(), n); err != nil {
-		_ = s.Store.RemoveChat(n.ID)
+		s.forgetChat(n)
 		chatFail(w, err)
 		return
 	}
@@ -1483,7 +1504,8 @@ func (s *Server) workChatEnded(w http.ResponseWriter, r *http.Request) {
 }
 
 // settleChats readies the conversations of kamar's server as it starts: none runs, since their Claude Code ended
-// with the kamar serve before, and one cut in the middle of a turn says so.
+// with the kamar serve before, and one cut in the middle of a turn says so. The worktrees of those archived that it had
+// yet to tidy it tidies now.
 func (s *Server) settleChats() {
 	cs, err := s.Store.RunningChats("")
 	if err != nil {
@@ -1497,6 +1519,7 @@ func (s *Server) settleChats() {
 			s.setChatState(c.ID, store.ChatIdle)
 		}
 	}
+	go s.tidyLeft()
 }
 
 // watchChats looks every so often at the conversations that run on the user's computers: one whose computer went

@@ -522,3 +522,133 @@ func TestWhatTheUserSaysTakesBackAnOrderToTidyItsComputerHasYetToTake(t *testing
 		t.Errorf("once that was over, the computer got %v", got)
 	}
 }
+
+func TestATurnClaudeCodeStartsByItselfIsOneAsAnyOther(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{"where":"server","text":"BACKGROUND"}`)
+	k.waitChat(c.ID, "its first turn", func(c store.ClaudeChat, evs []chat.Event) bool { return turns(1)(c, evs) && c.State == store.ChatIdle })
+	os.WriteFile(filepath.Join(dir, "wake"), nil, 0o644)
+	k.waitChat(c.ID, "the turn it starts", func(c store.ClaudeChat, _ []chat.Event) bool { return c.State == store.ChatAnswering })
+	k.say(c.ID, "meanwhile")
+	if v := k.viewOf(c.ID); v.queued() != "meanwhile" || v.State != store.ChatAnswering {
+		t.Errorf("in the turn it started, the list has %+v", v)
+	}
+	k.finish(c.ID)
+	evs := k.waitChat(c.ID, "the turns", turns(3))
+	if got := turnsOf(evs); got != "BACKGROUND end_turn end_turn meanwhile end_turn" {
+		t.Errorf("the conversation went %s", got)
+	}
+}
+
+func TestStoppingATurnAlsoHoldsWhatTheUserHadAskedToSendNow(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.slow(dir)
+	k.say(c.ID, "SLOW again")
+	k.say(c.ID, "urgent")
+	q := k.viewOf(c.ID).Queue
+	for _, i := range []int{1, 0} {
+		if err := k.s.Store.SetQueuedNow(c.ID, q[i].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/interrupt", `{}`); code != http.StatusAccepted {
+		t.Fatalf("stopping it = %d %s", code, out)
+	}
+	k.waitChat(c.ID, "the stopped turn", func(c store.ClaudeChat, evs []chat.Event) bool { return turns(1)(c, evs) && c.State == store.ChatIdle })
+	if v := k.viewOf(c.ID); v.queued() != "SLOW again,urgent" || !v.QueueHeld || v.Queue[0].Now || v.Queue[1].Now {
+		t.Errorf("after the stop, the list has %+v", v)
+	}
+}
+
+// shopChats is a server whose repository shop is the folder it returns, and the claude its conversations run.
+func (k *kit) shopChats() (repo, dir string) {
+	k.t.Helper()
+	repo = gitRepo(k.t)
+	dir = k.chats()
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: repo})
+		return nil
+	})
+	return repo, dir
+}
+
+func branchesOf(t *testing.T, repo string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", repo, "branch", "--list", "kamar/*", "--format=%(refname:short)").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git branch: %v: %s", err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestAServerThatStoppedBeforeItTidiedAWorktreeDoesItAsItStarts(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	repo, _ := k.shopChats()
+	ids := map[string]string{}
+	for _, what := range []string{"clean", "changed", "said", "listed"} {
+		c, err := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto", Repo: repo, Worktree: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[what] = c.ID
+		at, err := chat.Dir(k.s.Data, c.ID, chat.Spec{Repo: repo, Worktree: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if what == "changed" || what == "said" {
+			os.WriteFile(filepath.Join(at, "draft.txt"), []byte("mine"), 0o644)
+		}
+		if what == "said" {
+			k.s.Store.SetChatWorktreeLeft(c.ID, json.RawMessage(`{"files":1}`))
+		}
+		k.s.Store.SetChatArchived(c.ID, what != "listed")
+	}
+	// The clean one was cut in the middle of a turn.
+	k.s.Store.SetChatRunning(ids["clean"], true)
+	k.s.Store.SetChatState(ids["clean"], store.ChatAnswering)
+	k.s.settleChats()
+	k.worktreeGone(ids["clean"], "the worktree of the one cut to go")
+	evs := k.waitChat(ids["changed"], "what the changed one holds", func(c store.ClaudeChat, evs []chat.Event) bool { return c.WorktreeLeft != nil && len(evs) > 0 })
+	if evs[0].Code != chat.NoticeWorktreeKept {
+		t.Errorf("the changed one says %+v", evs)
+	}
+	chattest.Eventually(t, "git to be done", func() bool { return k.s.countTidies(ids["changed"], 0) == 0 })
+	if evs := k.chatEventsOf(ids["said"]); len(evs) != 0 {
+		t.Errorf("the one that had said what it holds says it again: %+v", evs)
+	}
+	for _, what := range []string{"changed", "said", "listed"} {
+		if got := branchesOf(t, repo); !strings.Contains(got, ids[what]) {
+			t.Errorf("the branch of the %s one went: %s", what, got)
+		}
+	}
+	if got := branchesOf(t, repo); strings.Contains(got, ids["clean"]) {
+		t.Errorf("the branch of the clean one stays: %s", got)
+	}
+}
+
+func TestAConversationThatCannotStartLeavesNoWorktree(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	repo, dir := k.shopChats()
+	from, err := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto", Machine: "desk", Device: "d", Repo: repo, Worktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{"/api/chats": `{"where":"server","repo":"shop","worktree":true,"text":"hi"}`, "/api/chats/" + from.ID + "/continue": `{}`} {
+		if code, out := k.do("POST", path, body); code != http.StatusInternalServerError {
+			t.Errorf("%s with no claude = %d %s", path, code, out)
+		}
+	}
+	left, _ := filepath.Glob(filepath.Join(k.s.Data, "chats", "*"))
+	if cs, _ := k.s.Store.Chats(10); len(left) != 0 || branchesOf(t, repo) != "" || len(cs) != 1 {
+		t.Errorf("they left the worktrees %v, the branches %q and %d conversations", left, branchesOf(t, repo), len(cs))
+	}
+}

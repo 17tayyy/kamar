@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
@@ -244,4 +245,74 @@ func TestATurnThatStartsWhileItsWorktreeIsLookedAtIsNotCut(t *testing.T) {
 	if isWorktree(worktreeDir(h.Data, "a")) || len(h.Running()) != 0 {
 		t.Error("between turns, its worktree stays")
 	}
+}
+
+// What the user's git is set to show does not decide what a worktree holds.
+func TestAWorktreeHoldsItsNewFilesAlsoWhenGitIsSetNotToShowThem(t *testing.T) {
+	h, hd, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	gitMust(t, folder, "config", "status.showUntrackedFiles", "no")
+	at, err := Dir(h.Data, "a", Spec{Repo: folder, Worktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(at, "drafts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"one.txt", "two.txt", "three.txt"} {
+		if err := os.WriteFile(filepath.Join(at, "drafts", name), []byte("mine"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.Tidy("a", folder)
+	if !isWorktree(at) || hd.count("a", `"files":3`) != 1 {
+		t.Errorf("archived with three new files in a new folder, its worktree is there: %v, and it says %v", isWorktree(at), hd.lines["a"])
+	}
+	if err := Remove(h.Data, "a", folder); err != nil || !isWorktree(at) {
+		t.Errorf("closed with them, its worktree is there: %v, %v", isWorktree(at), err)
+	}
+}
+
+func TestTidyTakesTheBranchOfAWorktreeThatWentWithoutIt(t *testing.T) {
+	h, _, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	for _, id := range []string{"a", "b"} {
+		at, err := Dir(h.Data, id, Spec{Repo: folder, Worktree: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == "b" {
+			gitMust(t, at, "commit", "-q", "--allow-empty", "-m", "mine")
+		}
+		gitMust(t, folder, "worktree", "remove", "--force", at)
+		h.Tidy(id, folder)
+	}
+	if got := gitMust(t, folder, "branch", "--list", "kamar/*", "--format=%(refname:short)"); got != "kamar/chat-b" {
+		t.Errorf("the branches left are %q, want only the one with a commit of its own", got)
+	}
+}
+
+// A turn Claude Code starts by itself, as when what it left in the background ends, is a turn as any other.
+func TestATurnClaudeCodeStartsByItselfIsNotCut(t *testing.T) {
+	h, hd, dir := newHost(t)
+	folder := folderWithOrigin(t)
+	if err := h.Start("a", Spec{Repo: folder, Worktree: true, Idle: 300 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.Write("a", agent.UserLine("BACKGROUND"))
+	chattest.Eventually(t, "its first turn", func() bool { return hd.count("a", `"type":"result"`) == 1 })
+	if err := os.WriteFile(filepath.Join(dir, "wake"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chattest.Eventually(t, "the turn it starts", func() bool { return hd.count("a", "Working") == 1 })
+	if !h.InTurn("a") || h.Busy() != 1 {
+		t.Errorf("in the turn it started, in a turn = %v, busy = %d", h.InTurn("a"), h.Busy())
+	}
+	h.Tidy("a", folder)
+	time.Sleep(400 * time.Millisecond)
+	if !isWorktree(worktreeDir(h.Data, "a")) || h.Len() != 1 {
+		t.Fatal("archived in it, or idle for long, it was cut")
+	}
+	_ = h.Write("a", agent.UserLine("go on"))
+	chattest.Eventually(t, "its end", func() bool { return hd.count("a", "Done slowly.") == 1 })
 }
