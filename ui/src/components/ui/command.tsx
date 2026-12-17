@@ -53,7 +53,7 @@ function CommandInput({ className, ...props }: Autocomplete.Input.Props) {
 
 function CommandList({ className, ...props }: Autocomplete.List.Props) {
   return (
-    <ScrollArea className="flex min-h-0 flex-1 flex-col" observeContent radius="none" scrollFade>
+    <ScrollArea className="flex min-h-0 flex-1 flex-col" scrollFade>
       <Autocomplete.List className={cn("not-empty:scroll-py-2 not-empty:p-2", className)} data-slot="command-list" {...props} />
     </ScrollArea>
   );

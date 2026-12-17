@@ -13,24 +13,14 @@ function MenuTrigger(props: MenuPrimitive.Trigger.Props) {
 function MenuPopup({
   children,
   className,
-  sideOffset = 4,
   align = "start",
-  side = "bottom",
   ...props
 }: MenuPrimitive.Popup.Props & {
   align?: MenuPrimitive.Positioner.Props["align"];
-  sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
-  side?: MenuPrimitive.Positioner.Props["side"];
 }) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner
-        align={align}
-        className="z-[130] data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
-        data-slot="menu-positioner"
-        side={side}
-        sideOffset={sideOffset}
-      >
+      <MenuPrimitive.Positioner align={align} className="z-[130] data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0" data-slot="menu-positioner" sideOffset={4}>
         <MenuPrimitive.Popup
           className={cn(
             "dropdown-glass relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] origin-(--transform-origin) rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] outline-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
@@ -77,8 +67,4 @@ function MenuGroupLabel({ className, ...props }: MenuPrimitive.GroupLabel.Props)
   return <MenuPrimitive.GroupLabel className={cn("px-2 py-1.5 font-medium text-muted-foreground text-xs", className)} data-slot="menu-label" {...props} />;
 }
 
-function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
-  return <MenuPrimitive.Separator className={cn("mx-2 my-1 h-px bg-border", className)} data-slot="menu-separator" {...props} />;
-}
-
-export { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger };
+export { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger };

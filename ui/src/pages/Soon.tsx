@@ -9,7 +9,7 @@ export function Soon({ icon: Icon, title, text, today, children }: { icon: Lucid
   return (
     <Empty>
       <EmptyHeader className="max-w-md">
-        <EmptyMedia variant="icon">
+        <EmptyMedia>
           <Icon />
         </EmptyMedia>
         <EmptyTitle className="text-balance">{title}</EmptyTitle>

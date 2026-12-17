@@ -50,7 +50,7 @@ export function AppSidebar({ sidebar, path, onSearch, onFollow, className }: { s
           <Keys keys="c" />
         </a>
       </div>
-      <ScrollArea className="flex-1 rounded-none" observeContent>
+      <ScrollArea className="flex-1">
         <div className="flex flex-col gap-px px-2 pb-4">
           {sections.map((s) => {
             const n = sidebar.counts[s.name] || 0;

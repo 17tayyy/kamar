@@ -36,4 +36,4 @@ function Button({ className, variant, size, render, ...props }: ButtonProps) {
   return useRender({ defaultTagName: "button", props: mergeProps<"button">(defaultProps, props), render });
 }
 
-export { Button, buttonVariants };
+export { Button };
