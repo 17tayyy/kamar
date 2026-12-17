@@ -117,6 +117,9 @@ func startSignIn(ctx context.Context, bin, dir, folder string, on func(Login)) (
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			on(Login{Stage: Failed, Folder: folder, Error: "nobody finished signing in within " + LoginLife.String()})
 			return
+		case err != nil && errors.Is(ctx.Err(), context.Canceled):
+			on(Login{Stage: Failed, Folder: folder, Error: "kamar stopped there before the account connected"})
+			return
 		case err != nil:
 			why := strings.TrimSpace(stderr.String())
 			if why == "" {

@@ -178,6 +178,15 @@ func TestSigningInGoesByClaudesPageAndItsCode(t *testing.T) {
 	if l := stage(account.Failed); !strings.Contains(l.Error, "account of the tasks") {
 		t.Errorf("signing in to the folder of the tasks: %+v", l)
 	}
+
+	// kamar stopping halfway says so, and not the signal it stopped Claude Code with.
+	halfway, stop := context.WithCancel(ctx)
+	k.Do(halfway, account.Order{Do: "start"})
+	stage(account.Waiting)
+	stop()
+	if l := stage(account.Failed); !strings.Contains(l.Error, "kamar stopped") {
+		t.Errorf("kamar stopped halfway: %+v", l)
+	}
 }
 
 func TestASessionGoesToTheFolderTheConversationNowRunsWith(t *testing.T) {
