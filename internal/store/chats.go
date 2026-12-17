@@ -349,8 +349,9 @@ func (s *Store) LastChatEvent(id string) (int64, error) {
 	return seq, err
 }
 
-// LastChatEnds is, for each conversation of ids that has one, its latest event of the kinds given.
-func (s *Store) LastChatEnds(ids []string, kinds ...string) (map[string]ChatEvent, error) {
+// LastChatEnds is, for each conversation of ids that has one, its latest event of the kinds given, but for the notices with
+// the code but.
+func (s *Store) LastChatEnds(ids []string, but string, kinds ...string) (map[string]ChatEvent, error) {
 	out := map[string]ChatEvent{}
 	if len(ids) == 0 || len(kinds) == 0 {
 		return out, nil
@@ -362,8 +363,10 @@ func (s *Store) LastChatEnds(ids []string, kinds ...string) (map[string]ChatEven
 	for _, id := range ids {
 		args = append(args, id)
 	}
+	args = append(args, but)
 	rows, err := s.db.Query(`SELECT e.chat, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN (SELECT chat, MAX(seq) AS seq FROM chat_events
-		WHERE kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) AND chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`) GROUP BY chat) m
+		WHERE kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) AND chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+		AND CASE kind WHEN 'notice' THEN json_extract(data, '$.code') IS NOT ? ELSE 1 END GROUP BY chat) m
 		ON e.chat = m.chat AND e.seq = m.seq`, args...)
 	if err != nil {
 		return nil, err

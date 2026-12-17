@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -925,4 +926,114 @@ func TestTheCommandsClaudeTakesAreKeptForTheNextConversation(t *testing.T) {
 		_, out := k.do("GET", "/api/chats/commands", "")
 		return strings.Contains(out, want)
 	})
+}
+
+// Claude Code answers a change of model while it writes: one it refuses neither cuts the answer nor hides how a turn ended.
+func TestAnEffortRefusedInTheMiddleOfAnAnswerLeavesTheAnswerAsItWas(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 1)
+	c := k.newChat(`{"effort":"low","text":"hi"}`)
+	w.poll()
+	list := func() map[string]any {
+		_, out := k.do("GET", "/api/chats", "")
+		var cs []map[string]any
+		if err := json.Unmarshal([]byte(out), &cs); err != nil || len(cs) != 1 {
+			t.Fatalf("the list = %s", out)
+		}
+		return cs[0]
+	}
+	// refuse has the user pick xhigh, which Claude Code says it took, going on with low.
+	refuse := func() {
+		t.Helper()
+		if code, out := k.do("POST", "/api/chats/"+c.ID+"/model", `{"effort":"xhigh"}`); code != http.StatusOK {
+			t.Fatalf("picking an effort = %d %s", code, out)
+		}
+		for _, response := range []string{`{}`, `{"applied":{"model":"claude-fake-1","effort":"low"}}`} {
+			cmds := w.poll(c.ID)
+			id := regexp.MustCompile(`kamar-[0-9a-f]+-[a-z]+`).FindString(string(cmds[len(cmds)-1].Data))
+			w.lines(c.ID, fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":%s}}`, id, response))
+		}
+	}
+	delta := func(text string) string {
+		return fmt.Sprintf(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":%q}}}`, text)
+	}
+	app := &follower{}
+	read := k.openStream("/api/chats/" + c.ID + "/events?after=0")
+	w.lines(c.ID, `{"type":"system","subtype":"init","session_id":"s-desk","model":"claude-fake-1"},
+		{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t-1","name":"Read","input":{}}]}},`+delta("Half an "))
+	refuse()
+	if got := list()["tool"]; got != "Read" {
+		t.Errorf("after the notice, the list says it uses %v", got)
+	}
+	w.lines(c.ID, delta("answer"))
+	read(func(e Event) bool { app.takes(t, e); return app.draft == "Half an answer" })
+	w.lines(c.ID, `{"type":"assistant","message":{"content":[{"type":"text","text":"Half an answer"}]}},{"type":"result","subtype":"success","is_error":true,"result":"no credit"}`)
+	evs := k.chatEventsOf(c.ID)
+	if want := []string{"user", "tool_use", "notice", "text", "cost", "turn_end"}; !slices.Equal(eventKinds(evs), want) || evs[3].Text != "Half an answer" {
+		t.Errorf("the conversation has %v, want %v: %+v", eventKinds(evs), want, evs)
+	}
+
+	refuse()
+	if evs = k.chatEventsOf(c.ID); evs[len(evs)-1].Code != chat.NoticeModelKept {
+		t.Fatalf("the conversation does not say what Claude Code did not take: %v", eventKinds(evs))
+	}
+	if got := list()["failed"]; got != true {
+		t.Errorf("after the notice, the list says of the turn that failed: %v", got)
+	}
+}
+
+func TestTheCommandsAreThoseOfTheComputerAConversationRunsOn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	says := func(w *worker, name string) store.ClaudeChat {
+		t.Helper()
+		c := k.newChat(`{"text":"hi"}`)
+		w.poll()
+		w.lines(c.ID, fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":"kamar-commands","response":{"commands":[{"name":%q}]}}}`, name))
+		return c
+	}
+	desk := k.worker("desk", 1)
+	onDesk := says(desk, "of-desk")
+	laptop := k.worker("laptop", 1)
+	onLaptop := says(laptop, "of-laptop")
+	if onDesk.Machine != "desk" || onLaptop.Machine != "laptop" {
+		t.Fatalf("they run on %s and %s", onDesk.Machine, onLaptop.Machine)
+	}
+	offers := func(query, want string) {
+		t.Helper()
+		if code, out := k.do("GET", "/api/chats/commands?"+query, ""); code != http.StatusOK || out != `[{"name":"`+want+`"}]`+"\n" {
+			t.Errorf("the commands of %s = %d %s, want %s", query, code, out, want)
+		}
+	}
+	offers("chat="+onDesk.ID, "of-desk")
+	offers("chat="+onLaptop.ID, "of-laptop")
+	if code, _ := k.do("GET", "/api/chats/commands?chat=none", ""); code != http.StatusNotFound {
+		t.Errorf("those of no conversation = %d", code)
+	}
+	// A new one has those of where it would run.
+	for _, c := range []struct {
+		store.ClaudeChat
+		says string
+	}{{onLaptop, "of-laptop"}, {onDesk, "of-desk"}} {
+		other := onDesk
+		if c.ID == onDesk.ID {
+			other = onLaptop
+		}
+		_ = k.s.Store.SetChatRunning(c.ID, false)
+		_ = k.s.Store.SetChatRunning(other.ID, true)
+		offers("repo=", c.says)
+	}
+
+	// Said again, the same ones change nothing the apps would load their lists again for.
+	before, err := k.s.Store.Version()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for w, c := range map[*worker]store.ClaudeChat{desk: onDesk, laptop: onLaptop} {
+		w.lines(c.ID, fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":"kamar-commands","response":{"commands":[{"name":"of-%s"}]}}}`, c.Machine))
+	}
+	if after, _ := k.s.Store.Version(); after != before {
+		t.Error("the same commands said again count as a change")
+	}
 }

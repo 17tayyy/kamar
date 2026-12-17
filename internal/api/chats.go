@@ -184,6 +184,10 @@ func (d draft) movedTo(seq int64) draft {
 	return draft{After: seq, Parts: parts}
 }
 
+// aside says an event says nothing of the turn it comes in the middle of, which goes on as it was: Claude Code answers a
+// change of model while it writes.
+func aside(e chat.Event) bool { return e.Kind == chat.Notice && e.Code == chat.NoticeModelKept }
+
 // addChatEvent keeps an event of a conversation and shows it. A turn that ends or is cut with a draft keeps the draft
 // first, as Claude Code sends no whole block of what it was writing when it stops: what it changed and its cost come before
 // its end.
@@ -193,7 +197,7 @@ func (s *Server) addChatEvent(id string, e chat.Event) {
 	}
 	s.drafts.mu.Lock()
 	defer s.drafts.mu.Unlock()
-	if d := s.drafts.of[id]; d != nil && slices.Contains([]string{chat.Notice, chat.FilesChanged, chat.Cost, chat.TurnEnd}, e.Kind) {
+	if d := s.drafts.of[id]; d != nil && !aside(e) && slices.Contains([]string{chat.Notice, chat.FilesChanged, chat.Cost, chat.TurnEnd}, e.Kind) {
 		for _, p := range d.Parts {
 			if strings.TrimSpace(p.Text) != "" {
 				s.keepChatEvent(id, chat.Event{Kind: p.Block, Text: p.Text, At: e.At})
@@ -203,8 +207,8 @@ func (s *Server) addChatEvent(id string, e chat.Event) {
 	s.keepChatEvent(id, e)
 }
 
-// keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu. A subagent's does not
-// end what Claude was writing: the draft goes on after it, and is shown again.
+// keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu. A subagent's, or one
+// aside, does not end what Claude was writing: the draft goes on after it, and is shown again.
 func (s *Server) keepChatEvent(id string, e chat.Event) {
 	changes := e.Changes
 	if changes != nil {
@@ -226,7 +230,7 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 	}
 	s.usingTool(id, e)
 	next := draft{After: seq}
-	if d := s.drafts.of[id]; d != nil && (e.Parent != "" || e.Kind == chat.SubagentEnd) {
+	if d := s.drafts.of[id]; d != nil && (e.Parent != "" || e.Kind == chat.SubagentEnd || aside(e)) {
 		next = d.movedTo(seq)
 	}
 	if e.Kind == chat.TurnEnd {
@@ -246,6 +250,9 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 // usingTool follows the tool a conversation's Claude Code uses now, and tells the apps when it changes, as chat: not as
 // changed, which would have every app load its lists again on each call; the caller holds s.drafts.mu.
 func (s *Server) usingTool(id string, e chat.Event) {
+	if aside(e) {
+		return
+	}
 	was := s.toolNow(id)
 	open := s.drafts.tools[id]
 	switch e.Kind {
@@ -290,7 +297,7 @@ func failed(k store.ChatEvent) bool {
 	if e.Kind == chat.TurnEnd {
 		return e.IsError && e.Stop != chat.StopCancelled
 	}
-	return e.Code != "" && e.Code != chat.NoticeInterrupted && e.Code != chat.NoticeWorktreeKept && e.Code != chat.NoticeModelKept
+	return e.Code != "" && e.Code != chat.NoticeInterrupted && e.Code != chat.NoticeWorktreeKept
 }
 
 // addDelta shows a fragment of what a conversation's Claude Code writes, and keeps it in its draft.
@@ -774,7 +781,7 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	for i, c := range cs {
 		ids[i] = c.ID
 	}
-	ends, err := s.Store.LastChatEnds(ids, chat.TurnEnd, chat.Notice)
+	ends, err := s.Store.LastChatEnds(ids, chat.NoticeModelKept, chat.TurnEnd, chat.Notice)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -1384,8 +1391,9 @@ func (s *Server) tookModel(id string, a chat.Answer) {
 	}
 }
 
-// commandsFlag names the flag with the commands Claude Code last said it takes in a repository.
-const commandsFlag = "chat-commands:"
+// commandsFlag names the flag with the commands Claude Code last said it takes on a computer, none for kamar's server, in
+// a repository: each computer has skills of its own.
+func commandsFlag(machine, repo string) string { return "chat-commands:" + machine + ":" + repo }
 
 // keepCommands keeps what the user can call with a slash where the conversation id runs, for the apps to offer it also
 // before a conversation starts there.
@@ -1398,29 +1406,61 @@ func (s *Server) keepCommands(id string, commands []chat.Command) {
 	if err != nil {
 		return
 	}
-	if was, _, err := s.Store.Flag(commandsFlag + c.Repo); err == nil && was == string(data) {
+	name := commandsFlag(c.Machine, c.Repo)
+	if was, _, err := s.Store.Flag(name); err == nil && was == string(data) {
 		return
 	}
-	if err := s.Store.SetFlag(commandsFlag+c.Repo, string(data)); err != nil {
+	if err := s.Store.SetFlag(name, string(data)); err != nil {
 		log.Printf("conversation %s: keeping its commands: %v", id, err)
 	}
 }
 
-// chatCommands are the commands and skills Claude Code takes in the repository repo names, as it last said, or those of
-// no repository while it has said none there.
+// chatCommands are the commands and skills Claude Code takes, as it last said, where the conversation chat names runs, or
+// else where a new one on the repository repo names would: those of no repository while it has said none in that one.
 func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
-	source, err := s.chatRepo(r.URL.Query().Get("repo"))
-	if err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
+	var source string
+	var machines []string
+	if id := r.URL.Query().Get("chat"); id != "" {
+		c, err := s.Store.GetChat(id)
+		if err != nil {
+			chatFail(w, err)
+			return
+		}
+		source, machines = c.Repo, []string{c.Machine}
+	} else {
+		var err error
+		if source, err = s.chatRepo(r.URL.Query().Get("repo")); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		machines = s.chatPlaces()
 	}
 	for _, repo := range []string{source, ""} {
-		if said, _, err := s.Store.Flag(commandsFlag + repo); err == nil && said != "" {
-			reply(w, http.StatusOK, json.RawMessage(said))
-			return
+		for _, machine := range machines {
+			if said, _, err := s.Store.Flag(commandsFlag(machine, repo)); err == nil && said != "" {
+				reply(w, http.StatusOK, json.RawMessage(said))
+				return
+			}
 		}
 	}
 	reply(w, http.StatusOK, []chat.Command{})
+}
+
+// chatPlaces are the names of the computers a conversation may run on, none for kamar's server: first the one a new
+// conversation would go to now, when there is room for it.
+func (s *Server) chatPlaces() []string {
+	var names []string
+	if m, err := s.placeChat(""); err == nil {
+		names = append(names, m.Name)
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		log.Printf("reading the computers: %v", err)
+	}
+	for _, m := range ms {
+		names = append(names, m.Name)
+	}
+	return append(names, "")
 }
 
 // pinChat keeps a conversation above the others in the list, or lets it go back among them.
