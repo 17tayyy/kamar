@@ -89,6 +89,11 @@ type running struct {
 	leaving bool
 	// watch follows what each turn changes in the conversation's worktree; nil when it has none.
 	watch *turnWatch
+	// reads follows the subagents Claude Code has in the background, for watch; left says one was as the latest turn ended.
+	reads Reader
+	left  bool
+	// writing is held while a line is written, with what goes before it, so that the lines go in the order they came.
+	writing sync.Mutex
 	// gone closes once the conversation is no longer here and OnEnd heard it ended.
 	gone chan struct{}
 }
@@ -186,6 +191,9 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	if json.Unmarshal(line, &head) != nil {
 		return
 	}
+	if r.watch != nil && head.Type != "stream_event" {
+		r.reads.Line(line)
+	}
 	if head.Type == "result" {
 		h.say(id, r.watch.ends())
 	}
@@ -202,7 +210,7 @@ func (h *Host) saw(id string, r *running, line []byte) {
 		}
 		h.arm(id, r)
 	case head.Type == "result":
-		r.busy, r.asking = false, false
+		r.busy, r.asking, r.left = false, false, r.reads.Background()
 		h.arm(id, r)
 	case head.Type == "control_request" && head.Request.Subtype == "can_use_tool":
 		r.asking = true
@@ -230,12 +238,19 @@ func (h *Host) arm(id string, r *running) {
 	})
 }
 
-// Write sends line to the conversation's Claude Code.
+// Write sends line to the conversation's Claude Code, after those of the calls before it.
 func (h *Host) Write(id string, line []byte) error {
 	h.mu.Lock()
 	r, ok := h.convs[id]
-	starts := false
-	if ok = ok && !r.leaving; ok {
+	h.mu.Unlock()
+	if !ok {
+		return ErrNotRunning
+	}
+	r.writing.Lock()
+	defer r.writing.Unlock()
+	h.mu.Lock()
+	starts, left := false, r.left
+	if ok = h.convs[id] == r && !r.leaving; ok {
 		var head struct {
 			Type string `json:"type"`
 		}
@@ -252,7 +267,7 @@ func (h *Host) Write(id string, line []byte) error {
 		return ErrNotRunning
 	}
 	if starts {
-		r.watch.starts(false)
+		r.watch.starts(left)
 	}
 	return r.c.Write(line)
 }

@@ -59,7 +59,8 @@ const lookTime = 20 * time.Second
 
 // turnWatch tells what each turn of a conversation changes in its worktree, from what the worktree holds as the turn
 // starts and as it ends. A turn Claude Code starts by itself counts from the end of the one before: what a subagent or a
-// command left in the background changed in between is what it answers to.
+// command left in the background changed in between is what it answers to. So does one the user starts with a subagent in
+// the background, as no other turn would say what that one changed in between.
 type turnWatch struct {
 	w    repo.Worktree
 	base string
@@ -71,13 +72,14 @@ type turnWatch struct {
 	from, last string
 }
 
-func (t *turnWatch) starts(byItself bool) {
+// starts takes that a turn starts, which counts from the end of the one before when goesOn.
+func (t *turnWatch) starts(goesOn bool) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.from = t.last; byItself && t.from != "" {
+	if t.from = t.last; goesOn && t.from != "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), lookTime)

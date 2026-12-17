@@ -157,11 +157,20 @@ type Reader struct {
 	loaded map[string]string
 	// parents are the calls to tools of subagents whose result has not come, each with its Parent.
 	parents map[string]string
-	// background are the calls that launched a subagent that goes on without them and has not ended.
-	background map[string]bool
+	// background are the calls that launched a subagent that goes on without them and has not ended, each with its Parent.
+	background map[string]string
 	// stopped says Claude Code said the user interrupted the turn, whose result then comes as an error.
 	stopped bool
 }
+
+// NewReader reads on the output of a Claude Code whose earlier lines another Reader read, which left background, the
+// calls of the subagents still in the background, each with its Parent.
+func NewReader(background map[string]string) *Reader {
+	return &Reader{background: background}
+}
+
+// Background says whether a subagent goes on in the background.
+func (rd *Reader) Background() bool { return len(rd.background) > 0 }
 
 // Line reads the next line of Claude Code's output.
 func (rd *Reader) Line(line []byte) Read {
@@ -215,10 +224,12 @@ func (rd *Reader) Line(line []byte) Read {
 		}
 		switch {
 		case head.Subtype == "task_started" && head.TaskType == "local_agent" && head.Backgrounded:
-			rd.leaves(head.ToolUseID)
-		case head.Subtype == "task_notification" && rd.background[head.ToolUseID]:
-			delete(rd.background, head.ToolUseID)
-			add(Event{Kind: SubagentEnd, ToolID: head.ToolUseID, Text: clip(head.Summary, maxOutput), IsError: head.Status != "completed"})
+			rd.leaves(head.ToolUseID, rd.parents[head.ToolUseID])
+		case head.Subtype == "task_notification":
+			if by, ok := rd.background[head.ToolUseID]; ok {
+				delete(rd.background, head.ToolUseID)
+				add(Event{Kind: SubagentEnd, ToolID: head.ToolUseID, Parent: by, Text: clip(head.Summary, maxOutput), IsError: head.Status != "completed"})
+			}
 		}
 		if strings.Contains(head.Subtype, "title") && strings.TrimSpace(head.Title) != "" {
 			r.Title = strings.TrimSpace(head.Title)
@@ -306,7 +317,7 @@ func (rd *Reader) Line(line []byte) Read {
 				}
 				sub, apart := launches(b.Name, b.Input)
 				if apart {
-					rd.leaves(b.ID)
+					rd.leaves(b.ID, parent)
 				}
 				add(Event{Kind: ToolUse, Tool: b.Name, ToolKind: toolKind(b.Name), ToolID: b.ID, Input: b.Input, Subagent: sub})
 			case b.Type == "tool_result":
@@ -323,8 +334,8 @@ func (rd *Reader) Line(line []byte) Read {
 				if b.IsError {
 					delete(rd.background, b.ToolUseID)
 				}
-				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError,
-					Background: rd.background[b.ToolUseID]})
+				_, goesOn := rd.background[b.ToolUseID]
+				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError, Background: goesOn})
 			}
 		}
 	case "control_request":
@@ -396,12 +407,12 @@ func toolKind(name string) string {
 	return ToolOther
 }
 
-// leaves keeps that the subagent the call id launched goes on without it.
-func (rd *Reader) leaves(id string) {
+// leaves keeps that the subagent launched by the call id, of parent, goes on without it.
+func (rd *Reader) leaves(id, parent string) {
 	if rd.background == nil {
-		rd.background = map[string]bool{}
+		rd.background = map[string]string{}
 	}
-	rd.background[id] = true
+	rd.background[id] = parent
 }
 
 // launches is the subagent a call to a tool launches, if it does, and whether it goes on without the call: Claude

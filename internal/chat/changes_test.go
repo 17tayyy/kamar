@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
@@ -117,6 +119,58 @@ func TestATurnClaudeCodeStartsByItselfHasWhatChangedSinceTheOneBefore(t *testing
 	all, _ := hd.changed(t, "a")
 	if len(all) != 2 || brief(all[0].Turn) != "" || brief(all[1].Turn) != "late.txt added +1-0" {
 		t.Errorf("its turns changed %+v", all)
+	}
+}
+
+// What a subagent in the background changed before the user wrote again is of the turn that starts then: no other says it.
+func TestATurnOfTheUsersHasWhatASubagentInTheBackgroundChangedBefore(t *testing.T) {
+	h, hd, _ := newHost(t)
+	if err := h.Start("a", Spec{Repo: folderWithOrigin(t), Worktree: true}); err != nil {
+		t.Fatal(err)
+	}
+	for n, text := range []string{"hello", "APART please", "hello", "hello"} {
+		write(t, filepath.Join(worktreeDir(h.Data, "a"), strconv.Itoa(n)+".txt"), "between turns\n")
+		if err := h.Write("a", agent.UserLine(text)); err != nil {
+			t.Fatal(err)
+		}
+		chattest.Eventually(t, text, func() bool { return hd.count("a", `"type":"result"`) == n+1 && !h.InTurn("a") })
+	}
+	all, _ := hd.changed(t, "a")
+	var got []string
+	for _, c := range all {
+		got = append(got, brief(c.Turn))
+	}
+	if want := []string{"", "", "2.txt added +1-0", "3.txt added +1-0"}; !slices.Equal(got, want) {
+		t.Errorf("its turns changed %q, want %q", got, want)
+	}
+}
+
+// What is written while a message waits for a look at the worktree goes after it.
+func TestWhatIsWrittenGoesInOrder(t *testing.T) {
+	h, hd, dir := newHost(t)
+	if err := h.Start("a", Spec{Repo: folderWithOrigin(t), Worktree: true}); err != nil {
+		t.Fatal(err)
+	}
+	looking, open := chattest.GitGate(t, "add")
+	said := make(chan error, 2)
+	go func() { said <- h.Write("a", agent.UserLine("SLOW")) }()
+	chattest.Eventually(t, "git to look at the worktree", looking)
+	go func() { said <- h.Write("a", agent.InterruptLine("stop-1")) }()
+	select {
+	case err := <-said:
+		t.Errorf("a line was written before the look ended: %v", err)
+		said <- err
+	case <-time.After(200 * time.Millisecond):
+	}
+	open()
+	for range 2 {
+		if err := <-said; err != nil {
+			t.Error(err)
+		}
+	}
+	chattest.Eventually(t, "the turn's end", func() bool { return hd.count("a", "error_during_execution") == 1 })
+	if in := chattest.Read(t, dir, "stdin"); strings.Index(in, "SLOW") > strings.Index(in, "stop-1") {
+		t.Errorf("it was told to stop before the message:\n%s", in)
 	}
 }
 
