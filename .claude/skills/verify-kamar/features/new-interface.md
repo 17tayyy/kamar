@@ -21,6 +21,9 @@ settings. Each section and each conversation has its address, which says for now
 
 - `/next/`, `/next/tasks`, `/next/pulls`, `/next/schedules`, `/next/guards`, `/next/memory`, `/next/chat`,
   `/next/chat/<id>`, `/next/settings`. `/` is still the web.
+- `/next/schedules?open=<id|new>` and `/next/guards?open=<id|new>` open the editor beside the list, and
+  `/next/settings/repos`, `/secrets`, `/computers`, `/devices` and `/appearance` the settings that are here. The others
+  are in the menu with an arrow, and open in the web at `/`.
 
 ## Driving it with verify-kamar
 
@@ -42,8 +45,14 @@ Preconditions:
 - **A conversation's page.** Close a conversation and archive it with `$V api POST /chats/<id>/archive
   '{"archived":true}'`: `goto=/next/chat/<id> expect='main::<its title>'` still has it, and
   `goto=/next/chat/00000000 expect='main::There is no such page'`.
-- **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings click='role=button[name="Dark"]'
-  wait='html[data-theme=dark]'`.
+- **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings/appearance
+  click='role=button[name="Dark"]' wait='html[data-theme=dark]'`.
+- **Scheduled tasks and guards.** `goto=/next/schedules?open=new fill='#sched-name::Review'
+  fill='#sched-task::LIST the files' click='role=radio[name="Asks for your OK"]' click='role=button[name="Create"]'
+  click='role=button[name="Run now"]'`: "Latest runs" has the run, waiting for the user's OK, on both pages. A guard is
+  the same with `/next/guards?open=new` and `#guard-name`.
+- **A secret.** `goto=/next/settings/secrets fill='[aria-label="NAME"]::DEPLOY_KEY' fill='[aria-label="Value"]::x'
+  click='role=button[name="Add a secret"]' wait='text=DEPLOY_KEY'`: the page shows its name only.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
   press=Enter url=/next/guards`.
 - **Live.** With a page open in a journey that waits, `$V api POST /chats …` adds its row within about two seconds.
