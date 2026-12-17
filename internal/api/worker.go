@@ -177,6 +177,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
 		return
 	}
+	if strings.EqualFold(in.Machine, store.AnyMachine) || strings.EqualFold(in.Machine, store.ServerMachine) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a computer cannot be called %q, which tells tasks where to run: name it otherwise", in.Machine))
+		return
+	}
 	in.Slots = min(max(in.Slots, 0), 32)
 	capacity := in.Slots
 	if in.Capacity > 0 {
@@ -630,6 +634,11 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
+	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
+		// It was stopped for the user to move it: it has not ended.
+		reply(w, http.StatusOK, map[string]any{})
+		return
+	}
 	if first && s.OnFinish != nil {
 		s.turns.Add(1)
 		go func() {

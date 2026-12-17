@@ -15,6 +15,11 @@ import (
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
 	dropMCP(f.Data, id)
+	return f.dropWorktree(ctx, source, id)
+}
+
+// dropWorktree removes a task's worktree and its local branch from this computer, if it has them.
+func (f Factory) dropWorktree(ctx context.Context, source, id string) error {
 	err := f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
 		PublicBranchOf(id, ""), publicPrefix+"*-"+branchToken(id))
 	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.

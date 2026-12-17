@@ -102,6 +102,10 @@ type Task struct {
 	// Investigates, with ReportOnly, says the report investigates an error of an error tracker: it ends with the
 	// decision on what kamar does with the error, which kamar gives the user once the reviewer approves the report.
 	Investigates bool
+	// Machine is the computer the task runs on, as store.MachineKey names it, and Moved says another one has its
+	// worktree and its agent's session: with Prior, it goes on here from its published branch, with a new agent.
+	Machine string
+	Moved   bool
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
 	// planWait, when set, has a run the plan's limit stopped wait for the plan and go on.
@@ -308,6 +312,8 @@ type Report struct {
 	NoteReview   *agent.Result        `json:",omitempty"`
 	// Lost says why the task can no longer go on where it ran, as when its worktree is gone from that computer.
 	Lost string `json:",omitempty"`
+	// Machine is the computer that has its worktree, as store.MachineKey names it.
+	Machine string `json:",omitempty"`
 	// Plan is what the planner made of the task's issue before its first round, when it had one.
 	Plan *Plan `json:",omitempty"`
 	// Public says the task's repository was public, or kamar could not tell, when its worktree was made: its branch
@@ -508,7 +514,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 }
 
 func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
-	r = Report{ID: t.ID, ReportOnly: t.ReportOnly}
+	r = Report{ID: t.ID, ReportOnly: t.ReportOnly, Machine: t.Machine}
 	if r.ID == "" {
 		r.ID = newID()
 	}
@@ -538,6 +544,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	before, answered, cut := 0, false, false
 	// again is what the user said to go on with a task that starts again once Claude Code runs.
 	var again string
+	// movedNote is what the agent of a task that goes on on another computer is told besides the task.
+	var movedNote string
 	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
 	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
 	extra, minors, minorsHad := 0, false, false
@@ -646,6 +654,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 		}
 	}
+	startsHere := t.startsHere()
+	if startsHere && replans(t) {
+		// Nothing of it is anywhere but the planner's questions: its worktree is made here anew.
+		if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
+			return *t.Prior, err
+		}
+		prior := *t.Prior
+		prior.Worktree, prior.Setup, prior.Lost = repo.Worktree{}, nil, ""
+		t.Prior = &prior
+	}
 	if t.Prior != nil && replans(t) {
 		// The planner had not made the task: it makes it again, with what the user answered, before the first round.
 		r = *t.Prior
@@ -654,6 +672,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if r.Worktree, r.Public, r.Setup, err = f.worktree(ctx, t, r.ID); err != nil {
 				return r, err
 			}
+			r.Machine = t.Machine
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
 			r.Lost = "its worktree, " + r.Worktree.Dir + ", is gone from the computer that ran it"
 			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
@@ -666,6 +685,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, err
 		}
 		t.Prior, t.Reply = nil, ""
+	} else if startsHere {
+		var published bool
+		if r, published, err = f.startHere(ctx, t, r.ID); err != nil {
+			return r, err
+		}
+		before = len(r.Rounds)
+		movedNote = movedPrompt(*t.Prior, r.Worktree, t.Reply, published)
+		progress()
 	} else if p, ok := unblocked(t.Prior); ok && !hasSession(p.Rounds) {
 		// Claude Code could not run, missing or signed out, before its agent did anything to go on from: once the user
 		// fixed it, the task starts again in its worktree, as a new one would.
@@ -703,7 +730,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, err
 		}
 	}
-	if t.Prior == nil && t.Setup != "" && r.Setup == nil {
+	if (t.Prior == nil || startsHere) && t.Setup != "" && r.Setup == nil {
 		o := f.setup(ctx, t, r.ID, r.Worktree)
 		r.Setup = &o
 		if !o.OK {
@@ -750,7 +777,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case minors:
 			minors = false
 			prompt, perr = minorPrompt(r.Worktree, feedback)
-		case n+extra == 1 && t.Prior != nil:
+		case n+extra == 1 && t.Prior != nil && !startsHere:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
 			if t.ReportOnly {
 				prompt += reportReminder
@@ -784,6 +811,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if perr != nil {
 			return r, perr
+		}
+		if n+extra == 1 && startsHere {
+			prompt += movedNote
+			if round.Told = strings.TrimSpace(t.Reply); round.Told != "" {
+				heardMu.Lock()
+				said = append(said, round.Told)
+				heardMu.Unlock()
+			}
 		}
 		if n+extra == 1 && again != "" {
 			prompt += "\n\nWhat the user said when they had the task start again:\n\n" + again + "\n"

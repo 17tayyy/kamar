@@ -222,6 +222,15 @@ func (s *Store) HomeOf(machine, source string) string {
 	return machine
 }
 
+// PlaceFor is where a task of the repository at source goes: machine, which has to take the repository when someone
+// chose it for the task, and gives way to any computer when only kamar's settings did.
+func (s *Store) PlaceFor(machine string, chosen bool, source string) (string, error) {
+	if chosen {
+		return machine, s.CheckTakes(machine, source)
+	}
+	return s.HomeOf(machine, source), nil
+}
+
 // nextFor returns the queued task that runs next on machine, as MachineKey names it, besides those of busy: the oldest
 // of its own and of those any computer may run that no free computer before it in the order takes, all of repositories
 // it takes.

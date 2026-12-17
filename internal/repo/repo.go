@@ -102,6 +102,21 @@ func (c Clone) AddWorktree(ctx context.Context, dir, branch, base string) (Workt
 	return Worktree{Dir: dir, Branch: branch, Base: start}, nil
 }
 
+// AddPublished makes a worktree at dir on the local branch that goes on from what origin has of it, as another computer
+// pushed it, and reports whether origin has it: none is made when not. Base is the one the branch was made from, such as
+// origin/main. The next push of the branch leases on what origin has now.
+func (c Clone) AddPublished(ctx context.Context, dir, branch, base string) (Worktree, bool, error) {
+	head, err := c.Resolve(ctx, "refs/remotes/origin/"+branch)
+	if err != nil {
+		return Worktree{}, false, nil
+	}
+	if _, err := git(ctx, c.Dir, "worktree", "add", "--quiet", "-b", branch, dir, head); err != nil {
+		return Worktree{}, true, err
+	}
+	_, err = git(ctx, c.Dir, "update-ref", pushedRef(branch), head)
+	return Worktree{Dir: dir, Branch: branch, Base: base}, true, err
+}
+
 // Tag is a tag of the clone: its name, the commit it names, and when it was made.
 type Tag struct {
 	Name string

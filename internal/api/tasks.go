@@ -109,7 +109,7 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := store.Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, WantsPR: t.WantsPR, State: store.Backlog, Machine: t.Machine,
-		ReportOnly: t.ReportOnly, Investigates: t.Investigates}
+		Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
 	if in.Start {
 		n.State = store.Queued
 		if in.On != "" {
