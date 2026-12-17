@@ -201,6 +201,11 @@ test("a page that is not here yet opens in the web of today, also from the searc
   expect(to("Memory of the server's tasks")).toBe("/settings/computers#opt-memory");
 });
 
+test("the Claude account of the chats has its place among the computers, with a link to the web of today", async () => {
+  await show(<pages.SettingsPage page="computers" />);
+  expect(document.querySelector("#opt-chat-claude_config a")!.getAttribute("href")).toBe("/settings/computers#opt-chat-claude_config");
+});
+
 test("another computer connects with the command kamar gives for its name", async () => {
   await show(<pages.SettingsPage page="computers" />);
   expect(says()).toContain("desk");

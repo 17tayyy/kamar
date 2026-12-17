@@ -1,4 +1,4 @@
-import { Copy, Monitor, Pencil, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Copy, Monitor, Pencil, Plus, RotateCcw, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
@@ -13,6 +13,7 @@ import type { Machine, MemoryState, Settings } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { ago } from "~/work/format";
+import { anchor } from "~/work/options";
 import { Advanced, Opt } from "./Opt";
 import { Places } from "./Places";
 import { onSettings } from "./save";
@@ -239,7 +240,8 @@ function Connect() {
 
 // Computers are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is always
 // on, or one of them, which runs them while it is on. The card the desktop app has to run tasks on the computer it is on
-// is still in the web at /, which is the one that app opens.
+// is still in the web at /, which is the one that app opens, and so is the Claude account of the conversations of each,
+// which has a link to it.
 export function Computers({ s }: { s: Settings }) {
   const { data, error } = useData<Machine[]>("/machines");
   const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
@@ -270,6 +272,12 @@ export function Computers({ s }: { s: Settings }) {
             <MemoryProblem m={server.memory} who={t("mem.theServer")} />
           </div>
         )}
+        <Opt k="chat.claude_config">
+          <Button render={<a href={"/settings/computers#" + anchor("chat.claude_config")} />} variant="outline">
+            {t("soon.today")}
+            <ArrowUpRight />
+          </Button>
+        </Opt>
       </Box>
       {error && !data && <Failure>{t("common.error", { why: error })}</Failure>}
       <Box>
