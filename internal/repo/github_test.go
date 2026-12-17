@@ -3,6 +3,8 @@ package repo
 import (
 	"context"
 	"encoding/base64"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -10,8 +12,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/network"
 )
+
+func init() { network.Waits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond} }
 
 // privateGitHub serves the repositories under root over git's smart HTTP, as GitHub does a private one: only to
 // x-access-token with token. git reaches it for https://github.com/, as if it were GitHub.
@@ -70,5 +78,170 @@ func TestAPrivateRepositoryOnGitHubIsReadWithTheToken(t *testing.T) {
 	other := filepath.Join(t.TempDir(), "elsewhere")
 	if _, err := Sync(ctx, src, other, "s3cret"); err != nil {
 		t.Errorf("a folder with a token: %v", err)
+	}
+}
+
+// shaky serves a repository at url over git's smart HTTP, as GitHub does, but the next bad requests of service, any
+// when empty, are answered by fail. asked counts those of service since it was told to fail.
+type shaky struct {
+	url     string
+	service string
+	bad     atomic.Int32
+	asked   atomic.Int32
+	fail    http.HandlerFunc
+}
+
+func newShaky(t *testing.T) *shaky {
+	t.Helper()
+	root := t.TempDir()
+	run(t, root, "git", "clone", "--quiet", "--bare", source(t), filepath.Join(root, "api.git"))
+	run(t, filepath.Join(root, "api.git"), "git", "config", "http.receivepack", "true")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
+	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	s := &shaky{fail: cutOff}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.service == "" || r.URL.Query().Get("service") == s.service {
+			s.asked.Add(1)
+			if s.bad.Add(-1) >= 0 {
+				s.fail(w, r)
+				return
+			}
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	s.url = srv.URL + "/api.git"
+	return s
+}
+
+// failing has fail answer the next n requests of service.
+func (s *shaky) failing(service string, n int32, fail http.HandlerFunc) {
+	s.service, s.fail = service, fail
+	s.bad.Store(n)
+	s.asked.Store(0)
+}
+
+func cutOff(w http.ResponseWriter, _ *http.Request) {
+	if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+		conn.Close()
+	}
+}
+
+func answers(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+}
+
+func TestGitIsTriedAgainWhileTheNetworkFails(t *testing.T) {
+	ctx := context.Background()
+	s := newShaky(t)
+	for name, fail := range map[string]http.HandlerFunc{"cut": cutOff, "502": answers(http.StatusBadGateway), "429": answers(http.StatusTooManyRequests)} {
+		dir := filepath.Join(t.TempDir(), "api")
+		s.failing("", 2, fail)
+		c, err := Sync(ctx, s.url, dir, "")
+		if err != nil {
+			t.Fatalf("%s: cloning: %v", name, err)
+		}
+		s.failing("", 2, fail)
+		if _, err := Sync(ctx, s.url, dir, ""); err != nil {
+			t.Errorf("%s: fetching: %v", name, err)
+		}
+		s.failing("", 2, fail)
+		if err := c.Fetch(ctx, s.url, "", "+refs/heads/main:refs/kamar/base/main"); err != nil {
+			t.Errorf("%s: fetching a ref: %v", name, err)
+		}
+		w, err := c.AddWorktree(ctx, filepath.Join(t.TempDir(), "t1"), "kamar/"+name, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.failing("git-receive-pack", 2, fail)
+		if err := w.Push(ctx, s.url, ""); err != nil || s.asked.Load() != 3 {
+			t.Errorf("%s: pushing: %v, after %d requests", name, err, s.asked.Load())
+		}
+		// Kamar keeps no head it pushed: what the branch is there has to be read first.
+		run(t, w.Dir, "git", "update-ref", "-d", pushedRef(w.Branch))
+		run(t, w.Dir, "git", "commit", "--quiet", "--amend", "--allow-empty", "-m", "rewritten")
+		s.failing("git-upload-pack", 2, fail)
+		if err := w.Push(ctx, s.url, ""); err != nil || s.asked.Load() != 3 {
+			t.Errorf("%s: pushing over what is there: %v, after %d requests", name, err, s.asked.Load())
+		}
+	}
+}
+
+func TestGitThatTheNetworkKeepsFailingSaysHowManyTimesItTried(t *testing.T) {
+	ctx := context.Background()
+	s := newShaky(t)
+	c, err := Sync(ctx, s.url, filepath.Join(t.TempDir(), "api"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(t.TempDir(), "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.failing("git-receive-pack", 1000, cutOff)
+	if err := w.Push(ctx, s.url, ""); err == nil || !strings.HasPrefix(err.Error(), "git push to "+s.url+": exit status 128 (tried 4 times): fatal: unable to access") {
+		t.Errorf("Push = %v", err)
+	}
+	s.failing("", 1000, cutOff)
+	if _, err := Sync(ctx, s.url, c.Dir, ""); err == nil || !strings.Contains(err.Error(), "(tried 4 times)") || s.asked.Load() != 4 {
+		t.Errorf("Sync = %v, after %d requests", err, s.asked.Load())
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.Close()
+	if err := c.Fetch(ctx, "http://"+ln.Addr().String()+"/api.git", "", "main"); err == nil || !strings.Contains(err.Error(), "(tried 4 times)") {
+		t.Errorf("fetching from where nobody listens = %v", err)
+	}
+}
+
+func TestGitThatGitHubRefusesIsNotTriedAgain(t *testing.T) {
+	ctx := context.Background()
+	s := newShaky(t)
+	c, err := Sync(ctx, s.url, filepath.Join(t.TempDir(), "api"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound} {
+		s.failing("", 1000, answers(status))
+		if _, err := Sync(ctx, s.url, c.Dir, ""); err == nil || strings.Contains(err.Error(), "tried") || s.asked.Load() != 1 {
+			t.Errorf("a %d: Sync = %v, after %d requests", status, err, s.asked.Load())
+		}
+	}
+}
+
+func TestGitStopsAsSoonAsItIsCancelled(t *testing.T) {
+	s := newShaky(t)
+	c, err := Sync(context.Background(), s.url, filepath.Join(t.TempDir(), "api"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(context.Background(), filepath.Join(t.TempDir(), "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := errors.New("stopped by its user")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	over := make(chan struct{})
+	defer close(over)
+	// GitHub takes the request and never answers.
+	s.failing("", 1000, func(http.ResponseWriter, *http.Request) {
+		cancel(stopped)
+		<-over
+	})
+	done := make(chan error, 1)
+	go func() { done <- w.Push(ctx, s.url, "") }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), stopped.Error()) || s.asked.Load() != 1 {
+			t.Errorf("Push = %v, after %d requests", err, s.asked.Load())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the push goes on after it was cancelled")
 	}
 }

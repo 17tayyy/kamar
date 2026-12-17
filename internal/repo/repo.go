@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/network"
 )
 
 // Clone is kamar's copy of a repository.
@@ -42,12 +44,12 @@ func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 			return c, err
 		}
-		if _, err := gitEnv(ctx, "", env, append(auth, "clone", "--quiet", "--no-local", source, dir)...); err != nil {
+		if err := reach(ctx, "", env, append(auth, "clone", "--quiet", "--no-local", source, dir)...); err != nil {
 			return c, err
 		}
 	} else if err != nil {
 		return c, err
-	} else if _, err := gitEnv(ctx, dir, env, append(auth, "fetch", "--quiet", "--prune", "origin")...); err != nil {
+	} else if err := reach(ctx, dir, env, append(auth, "fetch", "--quiet", "--prune", "origin")...); err != nil {
 		return c, err
 	}
 	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)
@@ -311,8 +313,7 @@ func (c Clone) Revert(ctx context.Context, dir, branch, base, commit string, id 
 // Fetch brings refs from url into the clone, with token as the password when url asks for one.
 func (c Clone) Fetch(ctx context.Context, url, token string, refspecs ...string) error {
 	args := append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper, "fetch", "--quiet", "--no-tags", url}, refspecs...)
-	_, err := gitEnv(ctx, c.Dir, []string{"KAMAR_PUSH_TOKEN=" + token}, args...)
-	return err
+	return reach(ctx, c.Dir, []string{"KAMAR_PUSH_TOKEN=" + token}, args...)
 }
 
 // Worktrees are the clone's worktrees but its own checkout: where each is, and its branch, empty when it has none.
@@ -526,7 +527,7 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 		}
 	}
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !errors.Is(err, context.Cause(ctx)) {
 			err = context.Cause(ctx)
 		}
 		if msg := strings.TrimSpace(out); msg != "" {
@@ -596,11 +597,37 @@ func (w Worktree) wasThere(ctx context.Context, url, token string) string {
 // remoteGit runs git in the worktree for a command that reaches url, with token as the password when url asks for
 // one, and returns what it printed.
 func (w Worktree) remoteGit(ctx context.Context, token string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}, args...)...)
-	cmd.Dir = w.Dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "KAMAR_PUSH_TOKEN="+token)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return remoteGit(ctx, w.Dir, []string{"KAMAR_PUSH_TOKEN=" + token},
+		append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}, args...)...)
+}
+
+// remoteGit runs git in dir, with env added to kamar's own, for a command that reaches another repository, again while
+// the network fails, and returns what it printed the last time.
+func remoteGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	var out []byte
+	var err error
+	tries := network.Retry(ctx, func() bool {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		// network.FailedGit reads git's messages in English.
+		cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
+		// The process git reaches the network with outlives it when ctx ends, with the output open.
+		cmd.WaitDelay = time.Second
+		out, err = cmd.CombinedOutput()
+		return err != nil && network.FailedGit(string(out))
+	})
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return string(out), network.Tried(tries, err)
+}
+
+// reach is remoteGit for a command whose output only matters when it fails.
+func reach(ctx context.Context, dir string, env []string, args ...string) error {
+	if out, err := remoteGit(ctx, dir, env, args...); err != nil {
+		return fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(out))
+	}
+	return nil
 }
 
 // Commits lists the subjects of the commits the branch has over its base, oldest first.
