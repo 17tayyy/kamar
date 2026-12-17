@@ -210,7 +210,7 @@ func (a App) oauth(ctx context.Context, form url.Values) (UserToken, error) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	status, data, err := send(&http.Client{Timeout: 30 * time.Second}, req, "POST /login/oauth/access_token", networkFailed)
+	status, data, _, err := send(&http.Client{Timeout: 30 * time.Second}, req, "POST /login/oauth/access_token", networkFailed)
 	if err != nil {
 		return UserToken{}, err
 	}

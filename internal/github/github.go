@@ -306,29 +306,32 @@ func readBody(r io.Reader, what string) ([]byte, error) {
 
 // call asks GitHub's API, again while the network fails.
 func (c Client) call(ctx context.Context, method, path string, in, out any) (int, string, error) {
-	return c.ask(ctx, method, path, in, out, networkFailed)
+	status, body, _, err := c.ask(ctx, method, path, in, out, networkFailed)
+	return status, body, err
 }
 
 // callOnce is call for what GitHub would do twice if asked twice, as leaving a comment: it asks again only when GitHub
 // did not take the request.
 func (c Client) callOnce(ctx context.Context, method, path string, in, out any) (int, string, error) {
-	return c.ask(ctx, method, path, in, out, func(status int, err error) bool {
+	status, body, _, err := c.ask(ctx, method, path, in, out, func(status int, err error) bool {
 		return network.Unsent(err) || err == nil && status == http.StatusTooManyRequests
 	})
+	return status, body, err
 }
 
-func (c Client) ask(ctx context.Context, method, path string, in, out any, again func(int, error) bool) (int, string, error) {
+// ask is call with when to ask again, and says too how many times it asked.
+func (c Client) ask(ctx context.Context, method, path string, in, out any, again func(int, error) bool) (int, string, int, error) {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return 0, "", err
+			return 0, "", 0, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(c.api(), "/")+path, body)
 	if err != nil {
-		return 0, "", err
+		return 0, "", 0, err
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
@@ -342,16 +345,16 @@ func (c Client) ask(ctx context.Context, method, path string, in, out any, again
 	if hc == nil {
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
-	status, data, err := send(hc, req, method+" "+path, again)
+	status, data, tries, err := send(hc, req, method+" "+path, again)
 	if err != nil {
-		return status, "", err
+		return status, "", tries, err
 	}
 	if status/100 == 2 && out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
-			return status, string(data), fmt.Errorf("github: %w", err)
+			return status, string(data), tries, fmt.Errorf("github: %w", err)
 		}
 	}
-	return status, string(data), nil
+	return status, string(data), tries, nil
 }
 
 func networkFailed(status int, err error) bool {
@@ -362,9 +365,9 @@ func networkFailed(status int, err error) bool {
 }
 
 // send sends req, which what names, as many times as network.Retry does while again says of its answer that it may go
-// again, and returns the status and body of the last one. One that still says so after more than one try is an error,
-// with how many there were.
-func send(hc *http.Client, req *http.Request, what string, again func(status int, err error) bool) (int, []byte, error) {
+// again, and returns the status and body of the last one and how many times it sent it. One that still says so after
+// more than one try is an error, with how many there were.
+func send(hc *http.Client, req *http.Request, what string, again func(status int, err error) bool) (int, []byte, int, error) {
 	var status int
 	var data []byte
 	var err error
@@ -375,7 +378,7 @@ func send(hc *http.Client, req *http.Request, what string, again func(status int
 	if err == nil && tries > 1 && again(status, nil) {
 		err = fmt.Errorf("github: %s: %d %s", what, status, strings.TrimSpace(string(data)))
 	}
-	return status, data, network.Tried(tries, err)
+	return status, data, tries, network.Tried(tries, err)
 }
 
 func sendOnce(hc *http.Client, req *http.Request, what string) (int, []byte, error) {

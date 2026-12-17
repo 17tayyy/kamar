@@ -138,17 +138,32 @@ func TestACommentIsNotLeftTwice(t *testing.T) {
 }
 
 func TestAMergeWhoseAnswerWasLostIsDone(t *testing.T) {
-	for _, merged := range []bool{true, false} {
-		c, _ := failingFirst(t, 1, cutOff, func(w http.ResponseWriter, r *http.Request) {
+	for _, c := range []struct {
+		name     string
+		lost     int32
+		merged   bool
+		mergedOK bool
+	}{
+		{"lost, and merged", 1, true, true},
+		{"lost, and not merged", 1, false, false},
+		// Somebody else merged it before kamar's first try: the merge is not kamar's.
+		{"refused at the first try", 0, true, false},
+	} {
+		asked := 0
+		client, _ := failingFirst(t, c.lost, cutOff, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPut {
 				answers(405, `{"message":"Pull Request is not mergeable"}`)(w, r)
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"merged": merged})
+			asked++
+			json.NewEncoder(w).Encode(map[string]any{"merged": c.merged})
 		})
-		err := c.Merge(context.Background(), api, 4, "squash", "abc")
-		if merged != (err == nil) || err != nil && !strings.Contains(err.Error(), "405 Pull Request is not mergeable") {
-			t.Errorf("merged %v: Merge = %v", merged, err)
+		err := client.Merge(context.Background(), api, 4, "squash", "abc")
+		if c.mergedOK != (err == nil) || err != nil && !strings.Contains(err.Error(), "405 Pull Request is not mergeable") {
+			t.Errorf("%s: Merge = %v", c.name, err)
+		}
+		if read := c.lost > 0; read != (asked == 1) {
+			t.Errorf("%s: read the pull request %d times", c.name, asked)
 		}
 	}
 }
