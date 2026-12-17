@@ -1282,11 +1282,28 @@ func (s *Store) SetUsage(u agent.Usage) error {
 	return s.SetUsageAt(u, time.Now())
 }
 
-// SetUsageAt is SetUsage with the usage read at at. A usage the plan's limit reported, which may know only the window
-// that is full, keeps what the store had of the other.
+// SetUsageAt is SetUsage with the usage read at at, on kamar's server.
 func (s *Store) SetUsageAt(u agent.Usage, at time.Time) error {
+	return s.SetUsageOf("", u, at)
+}
+
+// keptUsage is the plan's usage as the store keeps it, with the account it is of when kamar knows it.
+type keptUsage struct {
+	agent.Usage
+	Account string `json:",omitempty"`
+}
+
+// SetUsageOf keeps the plan's usage of the account of the tasks on the computer called machine, kamar's server when
+// empty, read at at. A usage the plan's limit reported, which may know only the window that is full, keeps what the
+// store had of the other, unless that was another account's.
+func (s *Store) SetUsageOf(machine string, u agent.Usage, at time.Time) error {
+	a, err := s.ChatAccountOf(machine)
+	if err != nil {
+		return err
+	}
+	whose := a.State.Tasks.Email
 	if u.Status == "rejected" && (u.FiveHour == (agent.Window{}) || u.SevenDay == (agent.Window{})) {
-		if had, _, err := s.Usage(); err == nil {
+		if had, _, err := s.keptUsage(); err == nil && (had.Account == whose || had.Account == "" || whose == "") {
 			if u.FiveHour == (agent.Window{}) {
 				u.FiveHour = had.FiveHour
 			}
@@ -1295,7 +1312,7 @@ func (s *Store) SetUsageAt(u agent.Usage, at time.Time) error {
 			}
 		}
 	}
-	data, err := json.Marshal(u)
+	data, err := json.Marshal(keptUsage{u, whose})
 	if err != nil {
 		return err
 	}
@@ -1306,15 +1323,27 @@ func (s *Store) SetUsageAt(u agent.Usage, at time.Time) error {
 
 // Usage is the plan's usage as the latest run reported it, and when; zero before any run.
 func (s *Store) Usage() (agent.Usage, time.Time, error) {
+	u, at, err := s.keptUsage()
+	return u.Usage, at, err
+}
+
+// UsageAccount is whose plan Usage is of, empty while kamar does not know: a computer says whose the account of its
+// tasks is only when its conversations have another.
+func (s *Store) UsageAccount() (string, error) {
+	u, _, err := s.keptUsage()
+	return u.Account, err
+}
+
+func (s *Store) keptUsage() (keptUsage, time.Time, error) {
 	var data, at string
 	err := s.db.QueryRow(`SELECT usage, updated_at FROM usage`).Scan(&data, &at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return agent.Usage{}, time.Time{}, nil
+		return keptUsage{}, time.Time{}, nil
 	}
 	if err != nil {
-		return agent.Usage{}, time.Time{}, err
+		return keptUsage{}, time.Time{}, err
 	}
-	var u agent.Usage
+	var u keptUsage
 	if err := json.Unmarshal([]byte(data), &u); err != nil {
 		return u, time.Time{}, err
 	}

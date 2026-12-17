@@ -60,8 +60,14 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 	}
 	// While the plan holds the queue, its own readings say when it goes on.
 	if r.TasksUsage != nil && !s.holding() {
-		if err := s.Store.SetUsageAt(*r.TasksUsage, now); err != nil {
+		spends, err := s.spendsForTasks(machine)
+		if err != nil {
 			return err
+		}
+		if spends {
+			if err := s.Store.SetUsageOf(machine, *r.TasksUsage, now); err != nil {
+				return err
+			}
 		}
 	}
 	if r.Login != nil {
@@ -79,6 +85,22 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	return nil
+}
+
+// spendsForTasks says whether the account of the tasks on the computer called machine, kamar's server when empty, is the
+// one kamar's tasks spend: the one where the last task started, or the same on another computer. Before any task,
+// any is.
+func (s *Server) spendsForTasks(machine string) (bool, error) {
+	last, err := s.Store.LastRanOn()
+	if err != nil || last == "" || last == store.MachineKey(machine) {
+		return err == nil, err
+	}
+	a, err := s.Store.ChatAccountOf(machine)
+	if err != nil {
+		return false, err
+	}
+	whose, err := s.Store.UsageAccount()
+	return whose != "" && whose == a.State.Tasks.Email, err
 }
 
 func (s *Server) setLogin(machine string, l *account.Login) {
@@ -264,16 +286,25 @@ func (s *Server) takeOrders(device string) []account.Order {
 
 // chatFolderFor is the folder Settings name for the conversations of the paired device, nil when they name none.
 func (s *Server) chatFolderFor(device string) (*string, error) {
+	machine, err := s.machineOf(device)
+	if err != nil || machine == "" {
+		return nil, err
+	}
+	a, err := s.Store.ChatAccountOf(machine)
+	return a.Folder, err
+}
+
+// machineOf is what the computer of the paired device is called, empty before it asks for work.
+func (s *Server) machineOf(device string) (string, error) {
 	ms, err := s.Store.Machines()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	i := slices.IndexFunc(ms, func(m store.Machine) bool { return m.Device == device })
 	if i < 0 {
-		return nil, nil
+		return "", nil
 	}
-	a, err := s.Store.ChatAccountOf(ms[i].Name)
-	return a.Folder, err
+	return ms[i].Name, nil
 }
 
 // workAccount takes what a computer says of its accounts.
@@ -284,17 +315,16 @@ func (s *Server) workAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	ms, err := s.Store.Machines()
+	machine, err := s.machineOf(d.ID)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	i := slices.IndexFunc(ms, func(m store.Machine) bool { return m.Device == d.ID })
-	if i < 0 {
+	if machine == "" {
 		fail(w, http.StatusConflict, errors.New("this computer asked for no work yet"))
 		return
 	}
-	if err := s.KeepAccount(ms[i].Name, in); err != nil {
+	if err := s.KeepAccount(machine, in); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

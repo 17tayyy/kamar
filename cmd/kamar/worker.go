@@ -274,6 +274,7 @@ func newWorkerCmd() *cobra.Command {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
 			accounts := chatAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
+			accounts.Kept = filepath.Join(data, "chat-folder.json")
 			if folder := accounts.Folder(); folder != "" {
 				say("the conversations and Remote Control run here with the Claude account in " + folder)
 			}

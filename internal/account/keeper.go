@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +23,8 @@ type Keeper struct {
 	Bin, Data string
 	// Own is the folder this computer's own settings name, empty for the account of its tasks.
 	Own func() string
+	// Kept, when set, is the file that keeps what kamar's Settings said last, to go by it from the start the next time.
+	Kept string
 	// Tell takes each report to kamar's server.
 	Tell func(ctx context.Context, r Report) error
 	// SignedIn, when set, readies the folder of an account the user just signed in to.
@@ -34,9 +37,11 @@ type Keeper struct {
 	// folder nobody told it of; 5 seconds when zero.
 	Every, Look time.Duration
 
-	mu      sync.Mutex
-	set     *string
-	signing *signIn
+	mu  sync.Mutex
+	set *string
+	// recalled says set was read from Kept, or tried to; stored, that Kept says what set does.
+	recalled, stored bool
+	signing          *signIn
 	// turn is which signing in is the last one: what an earlier one still says no longer counts.
 	turn  int
 	wake  chan struct{}
@@ -62,17 +67,58 @@ func (k *Keeper) hearing() chan struct{} {
 // Settle has the conversations use the folder kamar's Settings name for this computer, over its own when set is not nil.
 func (k *Keeper) Settle(set *string) {
 	k.mu.Lock()
+	k.recall()
 	same := (set == nil) == (k.set == nil) && (set == nil || *set == *k.set)
 	k.set = set
+	var err error
+	if k.Kept != "" && (!same || !k.stored) {
+		err = k.keep()
+		k.stored = true
+	}
 	select {
 	case <-k.hearing():
 	default:
 		close(k.heard)
 	}
 	k.mu.Unlock()
+	if err != nil {
+		k.say("keeping which Claude account the conversations use here: " + err.Error())
+	}
 	if !same {
 		k.Wake()
 	}
+}
+
+// settled is what Kept has: the folder kamar's Settings name for this computer, null when they leave it to its own.
+type settled struct {
+	Folder *string `json:"folder"`
+}
+
+// recall has set be what kamar's Settings said the last time kamar ran here, until they say it again.
+func (k *Keeper) recall() {
+	if k.recalled || k.Kept == "" {
+		return
+	}
+	k.recalled = true
+	var was settled
+	if raw, err := os.ReadFile(k.Kept); err == nil && json.Unmarshal(raw, &was) == nil {
+		k.set, k.stored = was.Folder, true
+	}
+}
+
+// keep writes Kept whole or not at all, so that one cut short never leaves the conversations to the other account.
+func (k *Keeper) keep() error {
+	raw, err := json.Marshal(settled{Folder: k.set})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(k.Kept), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(k.Kept+".new", raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(k.Kept+".new", k.Kept)
 }
 
 // Wake has Run read the accounts again now, and what runs leave an account that is no longer its own.
@@ -96,6 +142,7 @@ func (k *Keeper) waker() chan struct{} {
 // Folder is the folder the conversations use as the settings write it, empty for the account of the tasks.
 func (k *Keeper) Folder() string {
 	k.mu.Lock()
+	k.recall()
 	set := k.set
 	k.mu.Unlock()
 	if set != nil {

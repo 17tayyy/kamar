@@ -613,7 +613,11 @@ func (s *Server) workUsage(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.Store.SetUsage(u); err != nil {
+	machine, err := s.machineOf(r.Context().Value(deviceKey{}).(store.Device).ID)
+	if err == nil {
+		err = s.Store.SetUsageOf(machine, u, time.Now())
+	}
+	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

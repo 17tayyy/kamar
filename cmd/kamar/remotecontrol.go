@@ -28,7 +28,8 @@ type remoteControl struct {
 	// account, when set, is the folder of the Claude account it runs with, that of the conversations; empty for the one
 	// kamar worker runs with.
 	account func() (string, error)
-	// heard, when set, closes once kamar's Settings said which that is: it waits for it a little before it starts.
+	// heard, when set, closes once kamar's Settings said which that is: it waits for it a little before it starts, and
+	// then goes by what they said the last time.
 	heard <-chan struct{}
 
 	mu      sync.Mutex

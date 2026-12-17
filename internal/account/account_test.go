@@ -286,3 +286,40 @@ func TestAPlanClaudeCodeSaysNothingOfIsSaidOnce(t *testing.T) {
 		t.Errorf("its log says %q", lines)
 	}
 }
+
+func TestWhatSettingsSaidLastHoldsFromTheStart(t *testing.T) {
+	home, bin := setup(t)
+	kept := filepath.Join(home, "data", "chat-folder.json")
+	own := func() string { return "" }
+	chats := "~/.claude-chats"
+	write(t, filepath.Join(home, ".claude-chats", "who"), "chats@example.com")
+	write(t, filepath.Join(home, ".claude-chats", "used"), "5")
+	first := &account.Keeper{Bin: bin, Data: t.TempDir(), Own: own, Kept: kept, Tell: (&reports{}).tell}
+	first.Settle(&chats)
+
+	// The next time kamar worker starts, before kamar's server answers, it goes by what Settings said.
+	var said reports
+	next := &account.Keeper{Bin: bin, Data: t.TempDir(), Own: own, Kept: kept, Tell: said.tell, Look: 10 * time.Millisecond}
+	if got := next.Folder(); got != chats {
+		t.Errorf("before Settings speak, the folder is %q, not %q", got, chats)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); next.Run(ctx) }()
+	r := said.wait(t, "the first report", func(r account.Report) bool { return r.State != nil })
+	cancel()
+	<-done
+	if r.State.Folder != chats || r.ChatsUsage == nil {
+		t.Errorf("the first report says folder %q, usage of the chats %v", r.State.Folder, r.ChatsUsage)
+	}
+
+	// Leaving it to the computer is kept too.
+	next.Settle(nil)
+	if got := (&account.Keeper{Own: own, Kept: kept}).Folder(); got != "" {
+		t.Errorf("left to the computer, the next start has %q", got)
+	}
+	// What a computer of before had, with no such file, is as it was.
+	if got := (&account.Keeper{Own: own, Kept: filepath.Join(home, "none.json")}).Folder(); got != "" {
+		t.Errorf("with nothing kept, the folder is %q", got)
+	}
+}

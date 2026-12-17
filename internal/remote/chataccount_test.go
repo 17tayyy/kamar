@@ -247,3 +247,67 @@ func TestAPlanOfTheChatsNobodyCouldReadShowsItsAccountWithNoData(t *testing.T) {
 		t.Errorf("with nobody signed in, chat_plans = %s", got)
 	}
 }
+
+func TestOnlyTheAccountThatRunsTheTasksSetsTheirPlan(t *testing.T) {
+	s, st, url, token := server(t)
+	s.Config = config.Fixed(config.Config{})
+	s.Tools = &mcp.Server{Store: st, Config: s.Config}
+	d, _ := st.DeviceByToken(token)
+	st.SetMachine(d.ID, "desk", 2)
+	at := func(used float64) *agent.Usage {
+		return &agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: used, ResetsAt: time.Now().Add(time.Hour)}}
+	}
+	tell := func(tasks string, used float64) {
+		t.Helper()
+		r := account.Report{State: &account.State{Folder: "~/.claude-chats", Chats: account.Identity{SignedIn: true, Email: "chats@example.com"},
+			Tasks: account.Identity{SignedIn: true, Email: tasks}}, ChatsUsage: at(0.05), TasksUsage: at(used)}
+		if err := s.KeepAccount("desk", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := func() (who string, used float64) {
+		t.Helper()
+		_, body := call(t, url, token, "GET", "/api/status", "")
+		var v struct {
+			Plan struct {
+				Account  string  `json:"account"`
+				FiveHour float64 `json:"five_hour_used_percent"`
+			} `json:"plan"`
+		}
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Plan.Account, v.Plan.FiveHour
+	}
+
+	// Before any task, the computer's reading is the plan of the tasks, by its name.
+	tell("desk@example.com", 0.3)
+	if who, used := plan(); who != "desk@example.com" || used != 30 {
+		t.Errorf("before any task the plan is %q at %v", who, used)
+	}
+	// Once kamar's server runs them, with an account the computer does not have, the computer's says nothing of it.
+	task, _ := st.Add(store.Task{Source: t.TempDir(), Text: "On the server"})
+	if got, ok, err := st.Claim(); err != nil || !ok || got.ID != task.ID {
+		t.Fatalf("claim = %v %v", ok, err)
+	}
+	if err := st.SetUsageAt(*at(0.6), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	tell("desk@example.com", 0.95)
+	if who, used := plan(); who != "" || used != 60 {
+		t.Errorf("a computer that runs no task set the plan to %q at %v", who, used)
+	}
+	if u, _, _ := st.Usage(); u.FiveHour.Utilization != 0.6 {
+		t.Errorf("the plan that holds the queue is at %v", u.FiveHour.Utilization)
+	}
+	// A task of the computer's makes its account the one the tasks spend.
+	if err := s.KeepAccount("desk", account.Report{State: &account.State{Folder: "~/.claude-chats", Tasks: account.Identity{SignedIn: true, Email: "desk@example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetUsageOf("desk", *at(0.4), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if who, used := plan(); who != "desk@example.com" || used != 40 {
+		t.Errorf("a task's reading on the computer is %q at %v", who, used)
+	}
+}
