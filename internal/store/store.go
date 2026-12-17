@@ -674,6 +674,7 @@ func (s *Store) Add(t Task) (Task, error) {
 		return t, err
 	}
 	t.After = after
+	t.Placed = t.Placed || t.Machine != ""
 	t.Created = time.Now().UTC().Truncate(time.Second)
 	place := `(SELECT coalesce(max(position), 0) + 1 FROM tasks)`
 	if t.Schedule != "" || t.Guard != "" {
@@ -684,7 +685,7 @@ func (s *Store) Add(t Task) (Task, error) {
 		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, placed, position)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Placed || t.Machine != "").Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Placed).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}

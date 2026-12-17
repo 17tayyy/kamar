@@ -61,7 +61,7 @@ func (f Factory) removeWorktree(ctx context.Context, source, dir string, branche
 				}
 			}
 		}
-		if len(dirs) == 0 {
+		if len(dirs) == 0 && len(names) == 0 {
 			return
 		}
 		for _, d := range dirs {

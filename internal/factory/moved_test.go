@@ -49,7 +49,10 @@ func TestATaskMovedToAnotherComputerGoesOnFromItsPublishedBranch(t *testing.T) {
 		t.Errorf("the round says it was told %q", r2.Rounds[1].Told)
 	}
 
-	// Back on the first, whose own worktree is behind, it takes what the second published.
+	// Back on the first, whose own worktree is behind and lost its folder, it takes what the second published.
+	if err := os.RemoveAll(r.Worktree.Dir); err != nil {
+		t.Fatal(err)
+	}
 	git(t, r2.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+r.Worktree.Branch)
 	task.Machine, task.Prior, task.Reply, task.Setup = "desk", &r2, "One more.", ""
 	r3, err := desk.Run(context.Background(), task)
