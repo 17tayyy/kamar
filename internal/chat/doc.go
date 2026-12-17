@@ -12,17 +12,47 @@
 // Client Protocol's stop reasons with failed added. In between come, in the order they happened:
 //
 //	text, thinking     what the agent wrote or thought, whole (ACP: agent_message_chunk, agent_thought_chunk)
-//	tool_use           a call to a tool: tool, tool_id, tool_kind and input (ACP: tool_call)
-//	tool_result        its result, by tool_id: text and is_error (ACP: tool_call_update)
+//	tool_use           a call to a tool: tool, tool_id, tool_kind and input, and subagent when it launches one
+//	                   (ACP: tool_call)
+//	tool_result        its result, by tool_id: text and is_error, and background when the subagent it launched goes on
+//	                   (ACP: tool_call_update)
+//	subagent_end       a subagent left in the background ended, by the tool_id of its call: text, what it answered, and
+//	                   is_error
 //	permission         the agent waits for the user: a permission, or questions when its tool is AskTool
 //	                   (ACP: session/request_permission)
 //	permission_answer  how the user answered it, by request: decision, with text or answers
+//	files_changed      the files the turn changed in the conversation's worktree, in changes, right before it ends
 //	cost               what the turn used: tokens, and cost_usd when the provider says it
 //	notice             something kamar says of the conversation itself, by code
 //
 // delta is a fragment of a text or thinking event that has not come whole yet. It is shown live and never kept: the
 // kept events are enough to show the conversation again. Every kept event has a seq, from 1 and with no gaps in a
 // conversation, for an app to ask for those after the latest it has.
+//
+// # Subagents
+//
+// The agent may launch another with a call to a tool, to do a part of the work. What that one does comes among the rest
+// with the tool_id of the call in parent: its text and thinking, the tools it calls with their results, and the
+// permissions it asks for. One that launches a third is the parent of its events in turn. An event with no parent is of
+// the agent the user talks with. Nothing a subagent writes comes as a delta. One that goes on in the background may have
+// events after the result of its call, and between turns, until its subagent_end, which always comes: with is_error and no
+// text when the agent itself ended, as it takes its subagents with it.
+//
+// An app that does not know of parent would show what a subagent writes as said by the agent the user talks with. The API
+// leaves out the text and thinking of subagents, and subagent_end, unless the app asks for them with subagents=1, and then
+// the seqs of what it gets have gaps.
+//
+// # What each turn changed
+//
+// A conversation with a worktree of its own says which files each turn changed there, committed or not, from how the
+// worktree was when the turn started to how it is when it ends, however it ends; a turn that changed none says nothing.
+// Up to 300 files are said, with how many more there are in more, and unread says the worktree could not be read, or took
+// too long, so that what changed is not known.
+// files_changed carries each file's path, status and lines, and the API their diffs, by the event's seq, as well as what
+// the whole conversation changes over its base branch by its latest turn. A turn the agent starts by itself counts
+// what changed since the one before ended, which is what its background work did, and so does one the user starts while a
+// subagent is in the background. The computer that runs the conversation
+// looks at the worktree, and says it in a line of kamar's own among those of the agent.
 //
 // A field only one provider has is optional, and left out when it says nothing, so that no app needs it. Those of
 // Claude Code are, in an event, subtype (the result's own word for how the turn ended, which stop says for all),

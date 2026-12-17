@@ -1,4 +1,9 @@
+import { en as pullsEn, es as pullsEs } from "./strings/pulls";
+import { en as workEn, es as workEs } from "./strings/work";
+
 const en = {
+  ...workEn,
+  ...pullsEn,
   "nav.now": "Now",
   "nav.tasks": "Work",
   "nav.pulls": "Pull requests",
@@ -89,6 +94,8 @@ const en = {
 type Key = keyof typeof en;
 
 const es: Record<Key, string> = {
+  ...workEs,
+  ...pullsEs,
   "nav.now": "Ahora",
   "nav.tasks": "Trabajos",
   "nav.pulls": "PRs",
@@ -178,11 +185,19 @@ const es: Record<Key, string> = {
 
 export const locale = navigator.language || "en";
 const spanish = locale.toLowerCase().startsWith("es");
+export type { Key };
 const strings = spanish ? es : en;
 document.documentElement.lang = spanish ? "es" : "en";
 
+// t is the words of a key; a key made from what kamar answers may have none, and shows as it is.
 export function t(key: Key, vars: Record<string, string | number> = {}): string {
-  return strings[key].replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
+  return (strings[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
+}
+
+// tn is t for a number of things, with the words for one when there are any.
+export function tn(key: Key, n: number, vars: Record<string, string | number> = {}): string {
+  const one = (key + ".one") as Key;
+  return t(n === 1 && one in en ? one : key, { n, ...vars });
 }
 
 // ago is how long ago something was, as short as a row of the sidebar needs.

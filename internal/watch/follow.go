@@ -49,6 +49,9 @@ func (w *Watcher) Follow(ctx context.Context) error {
 	if err := w.settledBaseFixes(ctx); err != nil {
 		errs = append(errs, err.Error())
 	}
+	if err := w.settledByMerge(ctx); err != nil {
+		errs = append(errs, err.Error())
+	}
 	fixes := w.Config.Get().FixesCI()
 	var moved []baseCheck
 	defer func() { w.checkBases(ctx, moved) }()
@@ -404,6 +407,16 @@ func (w *Watcher) settledBaseFixes(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// settledByMerge closes as done the tasks that needed a person and whose pull request was merged since, as what kamar
+// keeps of the pull request says: whoever merged it saw to them.
+func (w *Watcher) settledByMerge(ctx context.Context) error {
+	ts, err := w.Store.NeedingPersonWithPull()
+	for _, t := range ts {
+		w.settle(ctx, t, false)
+	}
+	return err
+}
+
 // settle is Settle on t; ask says whether to ask GitHub when the store does not know the pull request was merged.
 func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 	switch t.State {
@@ -425,7 +438,8 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 			told = rd.Told
 		}
 	}
-	if !strings.HasPrefix(told, BaseFix) && !strings.HasPrefix(told, BaseBroke) {
+	base := strings.HasPrefix(told, BaseFix) || strings.HasPrefix(told, BaseBroke)
+	if !base && t.State != store.NeedsHuman {
 		return false
 	}
 	gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
@@ -435,7 +449,7 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 	merged := false
 	if p, err := w.Store.GetPull(gr.String(), t.PRNumber); err == nil && p.Pull.Merged != nil {
 		merged = true
-	} else if ask {
+	} else if ask && base {
 		if gr, client, err := w.GitHub(ctx, t.Source); err == nil {
 			if st, err := client.PullState(ctx, gr, t.PRNumber); err == nil {
 				merged = st.Merged
@@ -463,7 +477,9 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 		w.say("closing task %s as done: %v", t.ID, err)
 		return false
 	}
-	if done {
+	if done && !base {
+		w.say("%s#%d was merged while task %s needed a person: the task is done", repo.Name(t.Source), t.PRNumber, t.ID)
+	} else if done {
 		w.say("%s#%d was merged while task %s brought it up to date: the task is done, and what its round changed is left out",
 			repo.Name(t.Source), t.PRNumber, t.ID)
 	}

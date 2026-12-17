@@ -506,6 +506,12 @@ func (s *Server) session(ctx context.Context) string {
 	return id
 }
 
+// chat is the user's conversation in kamar whose agent makes a request, or empty when it comes from anywhere else.
+func (s *Server) chat(ctx context.Context) string {
+	id, _ := s.Store.ChatOfSession(s.named(ctx))
+	return id
+}
+
 // named is the session the agent named for a request, by its own id, leaving out the one of the connection.
 func (s *Server) named(ctx context.Context) string {
 	if id, ok := ctx.Value(sessionKey{}).(string); ok && id != "" {
