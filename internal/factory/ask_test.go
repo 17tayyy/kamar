@@ -74,6 +74,31 @@ func TestATaskWaitsForTheUsersAnswerAndGoesOn(t *testing.T) {
 	}
 }
 
+func TestATaskThatGoesOnFindsItsBaseAsItIsNow(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nOne line or many?`)
+	f := fk.factory(t, true)
+	task := Task{Source: src, Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || r.Question == "" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	// main moves on while the task waits, and the agent that goes on has no way of its own to fetch it.
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "main moves on")
+	tip := git(t, src, "rev-parse", "HEAD")
+	seen := filepath.Join(fk.state, "origin-main")
+	fk.set(t, "implementer", "git rev-parse origin/main > "+seen+"; echo more >> work.txt && git add work.txt && git commit --quiet -m more")
+
+	task.Prior, task.Reply = &r, "Many lines."
+	if _, err := f.Run(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(fk.get(t, "origin-main")); got != tip {
+		t.Errorf("the agent that went on found origin/main at %s, not at main's tip %s", got, tip)
+	}
+}
+
 func TestTheUserTellsATaskThatNeedsAPersonHowToGoOn(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)

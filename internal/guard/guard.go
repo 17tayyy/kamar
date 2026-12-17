@@ -222,7 +222,7 @@ func (r *Runner) task(g store.Guard, source, text string) (*store.Task, error) {
 	for _, rp := range cfg.Repos {
 		if rp.Source == source {
 			return &store.Task{Source: rp.Source, Base: rp.Base, Text: text, Gates: gates.Parse(rp.Gates), WantsPR: true,
-				Machine: queue.MachineOf(cfg, g.Machine)}, nil
+				Machine: queue.MachineOf(r.Store, cfg, g.Machine, rp.Source), Placed: true}, nil
 		}
 	}
 	return nil, fix(FixGuard, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(source)))

@@ -42,7 +42,9 @@ const (
 	// WaitsUpdate is a computer that updates kamar, and takes no new tasks until it has.
 	WaitsUpdate = "machine_updating"
 	WaitsSlot   = "slot"
-	WaitsOK     = "ok"
+	// WaitsRepo is a computer that does not take the tasks of the repository, as Settings say.
+	WaitsRepo = "machine_repo"
+	WaitsOK   = "ok"
 )
 
 // Outlook is where a task of the backlog stands to start: on which computer it would run, "" for kamar's server, and
@@ -120,6 +122,45 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 		free[m.Name], online[m.Name] = m.Slots-used, on
 		look.Slots = append(look.Slots, Slot{Machine: m.Name, Slots: m.Slots, Taken: used, Online: on, Updating: updating[m.Name]})
 	}
+	places, err := a.Store.Places(now)
+	if err != nil {
+		return look, err
+	}
+	// first is the computer that would take now a task of any of them from source, and whether any of those that take it
+	// is on.
+	first := func(source string) (name string, room, on bool) {
+		for _, p := range places {
+			m := p.Name
+			if m == store.ServerMachine {
+				m = ""
+			}
+			if !p.TakesAny(source) || !p.On {
+				continue
+			}
+			on = true
+			if free[m] > 0 {
+				return m, true, true
+			}
+		}
+		return "", false, on
+	}
+	takes := func(machine, source string) bool {
+		for _, p := range places {
+			if p.Name == store.MachineKey(machine) {
+				return p.Takes(source)
+			}
+		}
+		return true
+	}
+	waiting, err := a.Store.QueuedForAny()
+	if err != nil {
+		return look, err
+	}
+	for _, t := range waiting {
+		if m, ok, _ := first(t.Source); ok {
+			free[m]--
+		}
+	}
 	if u, _, err := a.Store.Usage(); err == nil {
 		look.Held, look.Why = a.Pause.Wait(u, now)
 	}
@@ -168,11 +209,16 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 		}
 		if o.Waits == "" {
 			machine := t.Machine
-			if machine == "" && a.Machine != nil {
-				machine = a.Machine()
+			if machine == "" && !t.Placed && a.Machine != nil {
+				machine = a.Store.HomeOf(a.Machine(), t.Source)
 			}
 			where, ok := a.where(machine, set.Fallback, online)
 			o.Machine = where
+			slot := where
+			room := free[where] > 0
+			if where == store.AnyMachine {
+				slot, room, ok = first(t.Source)
+			}
 			switch {
 			case !set.On:
 				o.Waits = WaitsOff
@@ -182,13 +228,15 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 				o.Waits, o.Until = WaitsPlan, look.Held
 			case !ok:
 				o.Waits = WaitsMachine
+			case where != store.AnyMachine && !takes(where, t.Source):
+				o.Waits = WaitsRepo
 			case updating[where]:
 				o.Waits = WaitsUpdate
-			case free[where] <= 0:
+			case !room:
 				o.Waits = WaitsSlot
 			default:
 				o.Now = true
-				free[where]--
+				free[slot]--
 			}
 		}
 		if o.Now && !dry {
@@ -288,13 +336,13 @@ func (a *Autostart) in(t store.Task, found bool) (in, bad bool) {
 
 // where is the computer a task for machine runs on, and whether it is on: its own, or the fallback while it is off.
 func (a *Autostart) where(machine, fallback string, online map[string]bool) (string, bool) {
-	if online[machine] {
+	if online[machine] || machine == store.AnyMachine {
 		return machine, true
 	}
 	switch {
 	case fallback == config.FallbackServer:
 		return "", true
-	case fallback != "" && online[fallback]:
+	case fallback != "" && (online[fallback] || fallback == store.AnyMachine):
 		return fallback, true
 	}
 	return machine, false
@@ -342,8 +390,11 @@ func (a *Autostart) say(format string, args ...any) {
 }
 
 func machineName(m string) string {
-	if m == "" {
+	switch m {
+	case "":
 		return "kamar's server"
+	case store.AnyMachine:
+		return "the first computer that can take it"
 	}
 	return m
 }

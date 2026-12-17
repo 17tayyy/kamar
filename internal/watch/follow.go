@@ -281,9 +281,10 @@ func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Clie
 			fmt.Fprintf(&b, "- %s\n", f)
 		}
 	}
-	fmt.Fprintf(&b, "\nMerge %s into your branch (git fetch origin %s, then git merge origin/%s), resolve the conflicts keeping what both sides "+
+	fmt.Fprintf(&b, "\nMerge %s into your branch with git merge origin/%s: kamar fetched it before this round, and you may have no "+
+		"access of your own to fetch it. Then resolve the conflicts keeping what both sides "+
 		"meant, run your gates again, commit the merge and stop; kamar pushes it. Do not rebase: the pull request's commits stay. "+
-		"If you cannot resolve them, say why and ask the user.\n", base, base, base)
+		"If you cannot resolve them, say why and ask the user.\n", base, base)
 	if err := w.Store.GoOnForKamar(t.ID, b.String()); err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import { Empty } from "~/components/work/Empty";
 import { Failure, Hint, Input, Labeled, Segments, SidePanel, Switch, Textarea, Toggles } from "~/components/work/Form";
 import { LatestRuns, RunLine } from "~/components/work/LatestRuns";
 import { NotUpdated } from "~/components/work/NotUpdated";
+import { anyMachine, placeName } from "~/components/work/MachinePicker";
 import { Select } from "~/components/work/Select";
 import { Skeleton } from "~/components/work/Skeleton";
 import { Topbar } from "~/components/work/Topbar";
@@ -259,6 +260,7 @@ function Editor({ schedule }: { schedule?: Schedule }) {
           onChange={(machine) => set({ machine })}
           options={[
             { value: "", label: t("sched.machine.settings") },
+            { value: anyMachine, label: placeName(anyMachine) },
             { value: "server", label: t("sched.machine.server") },
             ...takers.map((m) => ({ value: m.name, label: m.name })),
           ]}

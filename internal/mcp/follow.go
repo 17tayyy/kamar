@@ -226,10 +226,10 @@ type shortView struct {
 func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	v := shortView{taskLine: s.taskLine(ctx, t)}
 	r, ok := report(t)
+	v.CanGoOn = goesOn(t, r, ok, v.PRState)
 	if !ok {
 		return v
 	}
-	v.CanGoOn = canGoOn(t, r, v.PRState) == nil
 	// Why each round was needed only splits the cost into parts: the total needs no replies.
 	v.CostUSD = metrics.CostOf(metrics.Input{Task: t}).USD
 	if r.Setup != nil && !r.Setup.OK {

@@ -177,6 +177,15 @@ test("the latest runs of both come together, each with its task or why it made n
   }
 });
 
+test("one for any computer says so where its tasks run", async () => {
+  schedules = [schedule({ machine: "any" })];
+  guards = [guard({ machine: "any" })];
+  await show("/schedules?open=s1", <pages.SchedulesPage />);
+  expect(document.querySelector("aside")!.textContent).toContain("Any computer");
+  await show("/guards?open=g1", <pages.GuardsPage />);
+  expect(document.querySelector("aside")!.textContent).toContain("Any computer");
+});
+
 test("one that never ran says so where its runs go", async () => {
   await show("/schedules?open=s1", <pages.SchedulesPage />);
   expect(document.querySelector("aside section")!.textContent).toContain("Never ran");

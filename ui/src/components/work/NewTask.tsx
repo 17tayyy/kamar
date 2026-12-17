@@ -1,5 +1,5 @@
 import { Select } from "~/components/work/Select";
-import { MachinePicker } from "~/components/work/MachinePicker";
+import { MachinePicker, useHome } from "~/components/work/MachinePicker";
 import { Box, GitBranch, GitPullRequest, ListOrdered, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, useData } from "~/data/api";
@@ -42,7 +42,7 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const { data: machines } = useData<Machine[]>("/machines");
-  const { data: me } = useData<{ machine?: string; github?: boolean }>("/me");
+  const { data: me } = useData<{ github?: boolean }>("/me");
   // Without GitHub there is nowhere to open a pull request: the change stays in its branch.
   const noGitHub = me?.github === false;
   const wantsPR = pr && !noGitHub;
@@ -51,7 +51,8 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
   const [after, setAfter] = useState("");
   const { data: others } = useData<TaskLine[]>("/tasks?limit=100");
   const before = (others || []).filter((x) => !["cancelled", "failed", "not_done"].includes(x.state));
-  const machine = where ?? me?.machine ?? "";
+  const home = useHome(repo);
+  const machine = where ?? home;
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => area.current?.focus(), []);
 
@@ -125,7 +126,7 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
                 <GitBranch size={13} />
                 <input placeholder={t("task.baseHint")} value={base} onChange={(e) => setBase(e.target.value)} />
               </label>
-              {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} />}
+              {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} repo={repo} />}
               <button
                 className={cn(
                   "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0",

@@ -77,8 +77,8 @@ func (s *Server) startJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if !machineName.MatchString(in.Name) {
-		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
+	if err := checkMachineName(in.Name); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	headers := ""
