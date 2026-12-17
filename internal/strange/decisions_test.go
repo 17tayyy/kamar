@@ -2,6 +2,7 @@ package strange
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -78,5 +79,110 @@ func TestADecisionThatKeepsToTheBrainsConfirmsItsNote(t *testing.T) {
 	if len(pr.Items) != 1 || pr.Items[0].Path != "projects/api/deploy.md" || err != nil || n.Description != "Deploys on tags" ||
 		!slices.Contains(n.Sources, "https://github.com/acme/api/pull/3") || !strings.Contains(n.Body, "Tags.") || !strings.Contains(n.Body, "Tags are reviewed.") {
 		t.Errorf("the confirmed note = %+v %+v %v", pr.Items, n, err)
+	}
+}
+
+// decide proposes what the user decided of a decision of a pull request, approves it and says what came of it.
+func decide(t *testing.T, s *Strange, d Decided) string {
+	t.Helper()
+	id, err := s.ProposeDecision(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Decide(context.Background(), id, []int{1}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.Items[0].Outcome
+}
+
+func pullOf(number int, title string) store.Pull {
+	return store.Pull{Repo: "acme/api", Pull: github.Pull{Number: number, Title: title, URL: fmt.Sprintf("https://github.com/acme/api/pull/%d", number)}}
+}
+
+func TestDecisionsOnOtherSubjectsAreAllWritten(t *testing.T) {
+	for language, ds := range map[string][]Decided{
+		"es": {
+			{Pull: pullOf(183, "fix(blog): la cola de publicación no pierde entradas ni las saca vacías"),
+				Kept:     "Con una hora explícita, la entrada sale a esa hora aunque no sea un hueco de la cola.",
+				Rejected: "Mover la entrada al siguiente hueco libre de la cola."},
+			{Pull: pullOf(183, "fix(blog): la cola de publicación no pierde entradas ni las saca vacías"),
+				Kept:     "Un borrador sin texto se queda en la lista y avisa a quien lo escribió.",
+				Rejected: "Borrarlo al pasar una semana."},
+			{Pull: pullOf(184, "fix(http): un cliente que cuelga a medias ya no cuenta como un 500"),
+				Kept:     "Las peticiones que corta el cliente se apuntan como 499 y no avisan a nadie.",
+				Rejected: "Seguir contándolas como errores del servidor."},
+			{Pull: pullOf(185, "fix(panel): el resumen ya no enseña las reglas internas"),
+				Kept:     "Si una sola acusación no tiene pruebas, se quita esa y se enseña el resto.",
+				Rejected: "Descartar el resumen entero."},
+		},
+		"en": {
+			{Pull: pullOf(21, "fix(blog): the queue loses no posts"),
+				Kept:     "A post with a set time goes out then, even outside the queue.",
+				Rejected: "Move it to the next free slot."},
+			{Pull: pullOf(21, "fix(blog): the queue loses no posts"),
+				Kept:     "An empty draft stays listed and warns its author.",
+				Rejected: "Delete it after a week."},
+			{Pull: pullOf(22, "fix(http): a client that hangs up is no 500"),
+				Kept:     "Requests cut by the client are logged as 499.",
+				Rejected: "Count them as server errors."},
+		},
+	} {
+		s, _ := setup(t)
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}, Strange: config.Strange{Language: language}})
+		s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "laptop", "push")
+		for _, d := range ds {
+			if got := decide(t, s, d); !strings.HasPrefix(got, "wrote the note projects/api/") {
+				t.Errorf("%s: the decision %q = %s", language, d.Kept, got)
+			}
+		}
+	}
+}
+
+func TestADecisionTheBrainHasIsNotWrittenTwice(t *testing.T) {
+	for language, ds := range map[string][2]Decided{
+		"es": {
+			{Pull: pullOf(184, "fix(http): un cliente que cuelga a medias ya no cuenta como un 500"),
+				Kept:     "Las peticiones que corta el cliente se apuntan como 499 y no avisan a nadie.",
+				Rejected: "Seguir contándolas como errores del servidor."},
+			{Pull: pullOf(201, "feat(registro): estados más claros"),
+				Kept:     "Cuando el cliente corta una petición, se apunta como 499 y no avisan a nadie.",
+				Rejected: "Contarlas como errores del servidor."},
+		},
+		"en": {
+			{Pull: pullOf(22, "fix(http): a client that hangs up is no 500"),
+				Kept:     "Requests cut by the client are logged as 499.",
+				Rejected: "Count them as server errors."},
+			{Pull: pullOf(40, "feat(log): clearer states"),
+				Kept:     "Log as 499 the requests the client cut.",
+				Rejected: "Server errors."},
+		},
+	} {
+		s, _ := setup(t)
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}, Strange: config.Strange{Language: language}})
+		s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "laptop", "push")
+		if got := decide(t, s, ds[0]); !strings.HasPrefix(got, "wrote the note ") {
+			t.Fatalf("%s: the first decision = %s", language, got)
+		}
+		again := ds[0]
+		again.Pull, again.Subject = ds[1].Pull, "499"
+		for _, d := range []Decided{again, ds[1]} {
+			if got := decide(t, s, d); !strings.HasPrefix(got, "not written: This looks like the same subject as projects/api/") {
+				t.Errorf("%s: the same decision, as %q = %s", language, d.Kept, got)
+			}
+		}
+	}
+}
+
+func TestTheNameOfADecisionsNoteDropsItsAccents(t *testing.T) {
+	for text, want := range map[string]string{
+		"Si una sola acusación no tiene pruebas, se quita esa.": "si-una-sola-acusacion-no-tiene-pruebas-se-quita-esa",
+		"Un id inválido rechaza la petición\nentera":            "un-id-invalido-rechaza-la-peticion",
+		"ÑANDÚ, pingüino y Çedilla":                             "nandu-pinguino-y-cedilla",
+		"…":                                                     "decision",
+	} {
+		if got := noteName(text); got != want {
+			t.Errorf("noteName(%q) = %s, want %s", text, got, want)
+		}
 	}
 }

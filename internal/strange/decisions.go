@@ -10,6 +10,7 @@ import (
 
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/search"
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -271,9 +272,9 @@ func (s *Strange) confirmDecision(d Decided, es bool) (store.Item, error) {
 	return store.Item{Kind: store.ItemNote, Shelf: shelf, Path: f.Path, Sha: f.Sha, Note: string(content), Task: n.Name + ": " + n.Description}, nil
 }
 
-// noteName is a note's name from what it decided: its first words, as a file name.
+// noteName is a note's name from what it decided: its first words without accents, as a file name.
 func noteName(text string) string {
-	words := strings.FieldsFunc(strings.ToLower(firstLine(text)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	words := strings.FieldsFunc(search.Fold(firstLine(text)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	name := ""
 	for _, w := range words {
 		next := strings.Trim(name+"-"+w, "-")
